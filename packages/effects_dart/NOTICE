@@ -8,3 +8,6 @@ licensed under the MIT License or the Apache License, Version 2.0. CraftBridge i
 EffectCraft by the ArtCraft team (https://github.com/storytold/effectcraft), under the same
 licences. EffectsDart contains no ArtCraft name, wordmark or logo; the ArtCraft marks are
 trademarks of the ArtCraft Team and are not covered by this licence.
+
+The launcher icons of example/ are the ones Flutter's own app template writes (BSD-3-Clause, The Flutter
+Authors, https://github.com/flutter/flutter); the app is an example, and the library holds no icon.

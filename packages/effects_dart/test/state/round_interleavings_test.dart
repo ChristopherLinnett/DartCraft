@@ -463,7 +463,7 @@ final class DocumentWalk {
 
   /// Disposes of the document, after which no round sends a line and nobody is kept waiting.
   void dispose() {
-    _happens('dispose', document.dispose);
+    _happens('dispose', () => unawaited(document.dispose()));
     disposed = true;
     roundsAtDispose = _roundLines;
     toldAtDispose = _told;
@@ -769,7 +769,7 @@ void main() {
       unawaited(h.document.refresh().then((_) => refreshed = true));
       await settle();
       expect(h.rounds.last, <String>[...eagerReads, readProject]);
-      h.document.dispose();
+      await h.document.dispose();
       h.transport.answerHeld();
       await settle();
       expect(refreshed, isTrue);
@@ -792,7 +792,7 @@ void main() {
       h.transport.answerHeld();
       await settle();
       expect(h.rounds.last, <String>[readComposition]);
-      h.document.dispose();
+      await h.document.dispose();
       h.transport.answerHeld();
       await settle();
       expect(layers.value!.layers, hasLength(7), reason: 'as it was');

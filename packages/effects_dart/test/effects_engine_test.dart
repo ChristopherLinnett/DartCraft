@@ -54,7 +54,7 @@ final List<CraftException> everyKind = <CraftException>[
   const InternalErrorException('d', message: 'internal'),
 ];
 
-/// Each of the engine's eight calls, made with what it needs and nothing else.
+/// Each call an engine makes through its transport, made with what it needs and nothing else.
 final Map<String, Future<Object?> Function(EffectsEngine)> everyCall =
     <String, Future<Object?> Function(EffectsEngine)>{
       'exec': (EffectsEngine e) => e.exec('a.command'),
@@ -67,14 +67,17 @@ final Map<String, Future<Object?> Function(EffectsEngine)> everyCall =
       'timings': (EffectsEngine e) => e.timings(),
       'replay': (EffectsEngine e) => e.replay('s'),
       'mcp': (EffectsEngine e) => e.mcp('l'),
+      'mcpJson': (EffectsEngine e) => e.mcpJson(<String, Object?>{'id': 1}),
+      'recovery': (EffectsEngine e) => e.recovery(),
+      'shutDown': (EffectsEngine e) => e.shutDown(),
     };
 
 /// A transport that breaks its contract by throwing [failure] at once, before any future.
 final class ThrowingTransport implements EngineTransport {
-  /// A transport whose every request and line throws [failure] at once.
+  /// A transport whose every call throws [failure] at once.
   ThrowingTransport(this.failure);
 
-  /// What every request and line throws.
+  /// What every call throws.
   final CraftException failure;
 
   @override
@@ -89,6 +92,12 @@ final class ThrowingTransport implements EngineTransport {
     Object? message, {
     Object? Function(Object? reply)? thenParse,
   }) => answerMcpJson(mcp, message, thenParse: thenParse);
+
+  @override
+  Future<Recovery> recovery() => throw failure;
+
+  @override
+  Future<void> shutDown() => throw failure;
 }
 
 void main() {
@@ -531,6 +540,110 @@ void main() {
 
     test('answers null for a line that needs no reply', () async {
       expect(await EffectsEngine(RecordingTransport()).mcp('in'), isNull);
+    });
+  });
+
+  group('mcpJson', () {
+    const Map<String, Object?> message = <String, Object?>{
+      'jsonrpc': '2.0',
+      'id': 1,
+      'method': 'ping',
+    };
+
+    test('hands the message to the transport as it is, and answers the '
+        'engine\'s reply decoded', () async {
+      final RecordingTransport transport = RecordingTransport(
+        mcpReply: '{"id":1,"result":{"ok":true}}',
+      );
+      expect(await EffectsEngine(transport).mcpJson(message), <String, Object?>{
+        'id': 1,
+        'result': <String, Object?>{'ok': true},
+      });
+      expect(transport.lines, <String>[
+        '{"jsonrpc":"2.0","id":1,"method":"ping"}',
+      ]);
+      expect(transport.requests, isEmpty);
+    });
+
+    test('answers what the second parse makes of the reply', () async {
+      final RecordingTransport transport = RecordingTransport(
+        mcpReply: '{"result":{"text":"[1,2]"}}',
+      );
+      expect(
+        await EffectsEngine(transport).mcpJson(
+          message,
+          thenParse: (Object? reply) => switch (reply) {
+            {'result': {'text': final String text}} => jsonDecode(text),
+            _ => fail('the reply $reply has another shape'),
+          },
+        ),
+        <Object?>[1, 2],
+      );
+    });
+
+    test('answers null for a message that needs no reply', () async {
+      expect(
+        await EffectsEngine(RecordingTransport()).mcpJson(message),
+        isNull,
+      );
+    });
+
+    test('refuses a message that is not JSON, naming where, before anything '
+        'is sent', () async {
+      await expectRefused(
+        (EffectsEngine engine) => engine.mcpJson(<String, Object?>{
+          'params': <Object?>[1, double.nan],
+        }),
+        'message.params[1] is not JSON: NaN',
+      );
+      // A transport that fails whatever it is handed is never handed it: the refusal is the
+      // engine's own, and not the transport's failure.
+      await expectLater(
+        EffectsEngine(
+          ThrowingTransport(const NotFoundException('d', message: 'not found')),
+        ).mcpJson(Object()),
+        throwsA(
+          isA<InvalidParamsException>().having(
+            (InvalidParamsException e) => e.message,
+            'message',
+            'message is not JSON: Object',
+          ),
+        ),
+      );
+    });
+  });
+
+  group('recovery', () {
+    test('answers the report the transport gives, as it is', () async {
+      const Recovery report = Recovery(
+        removed: <String>['/c/out.mp4'],
+        untouched: <String>['/c/kept.mp4'],
+        refused: <RecoveryNote>[
+          RecoveryNote(path: '/c/link', reason: 'a link'),
+        ],
+        failed: <RecoveryNote>[RecoveryNote(path: '/c/busy', reason: 'busy')],
+        journal: <String>['one journal read'],
+      );
+      final RecordingTransport transport = RecordingTransport();
+      transport.life.recovered = report;
+      expect(await EffectsEngine(transport).recovery(), same(report));
+      expect(transport.life.recoveries, 1);
+      expect(transport.life.shutDowns, 0);
+      expect(transport.requests, isEmpty);
+      expect(transport.lines, isEmpty);
+    });
+  });
+
+  group('shutDown', () {
+    test('ends the engine through the transport, once, and asks it nothing '
+        'else', () async {
+      final RecordingTransport transport = RecordingTransport();
+      await EffectsEngine(transport).shutDown();
+      expect(transport.life.shutDowns, 1);
+      expect(transport.life.hasEnded, isTrue);
+      expect(transport.life.recoveries, 0);
+      expect(transport.requests, isEmpty);
+      expect(transport.lines, isEmpty);
     });
   });
 

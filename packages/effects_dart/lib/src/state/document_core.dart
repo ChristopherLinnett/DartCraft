@@ -29,7 +29,7 @@ final class _Changes {
   /// What a round changed in a document that has ended when [_hasEnded] says so.
   _Changes(this._hasEnded);
 
-  /// Whether the document was disposed of, which a listener may do as it is told.
+  /// Whether the document has ended, which a listener may bring about as it is told.
   final bool Function() _hasEnded;
 
   /// The slices whose value changed, or that closed, in the order they did.
@@ -359,15 +359,17 @@ final class _PropertySource extends _LayerHeldSource<PropertyState> {
 /// listeners what changed.
 final class DocumentCore {
   /// The state layer of the engine behind [transport], which reads a slice whose last reply was
-  /// longer than [heavyReadLength] only in a round that is the last for now.
+  /// longer than [heavyReadLength] only in a round that is the last for now, and whose [end] ends
+  /// that engine too when [endsEngine] says the document started it.
   DocumentCore(
     EngineTransport transport, {
     this.heavyReadLength = defaultHeavyReadLength,
+    this.endsEngine = false,
   }) : _transport = transport {
     // What a refresh is told is said here, once. A round that answers its waiters leaves reads
-    // for later only when a burst is open, and the scheduler is stopped only when the document is
-    // disposed of. A round of a disposed document says that it left reads too, to nobody: the
-    // scheduler has told every waiter of the dispose by then. And the scheduler says it of a round
+    // for later only when a burst is open, and the scheduler is stopped only when the document
+    // ends. A round of a document that has ended says that it left reads too, to nobody: the
+    // scheduler has told every waiter of the end by then. And the scheduler says it of a round
     // that throws, which this one does not: what a read fails with is caught and kept as the
     // read's.
     _scheduler = RoundScheduler<RefreshOutcome>(
@@ -376,7 +378,7 @@ final class DocumentCore {
       leftForLater: RefreshOutcome.leftForBurst,
       stopped: RefreshOutcome.disposed,
     );
-    door = DocumentDoor(transport, _askForRound);
+    door = DocumentDoor(transport, _askForRound, dispose);
     engine = EffectsEngine(door);
     _state = _StateSource(_askForRound);
     _project = _ProjectSource(_askForRound);
@@ -390,6 +392,10 @@ final class DocumentCore {
   /// The length of a reply's text above which this document reads the slices it backs only in a
   /// round that is the last for now: what it was made with, and never another.
   final int heavyReadLength;
+
+  /// Whether the document started its engine, which it then ends when it ends: an engine nobody
+  /// else holds. One made over a transport leaves the engine to whoever made the transport.
+  final bool endsEngine;
 
   static final Expando<DocumentCore> _cores = Expando<DocumentCore>(
     'the state layer of a document',
@@ -430,9 +436,9 @@ final class DocumentCore {
 
   final ValueNotifier<bool> _ended = ValueNotifier<bool>(false);
 
-  /// Whether the document was disposed of. It turns `true` once, as the document ends, and
-  /// whoever holds something open for the document, as a gesture holds its burst, lets go of it
-  /// then.
+  /// Whether the document has ended, by [dispose] or by a shut down asked of its engine. It turns
+  /// `true` once, as the document ends, and whoever holds something open for the document, as a
+  /// gesture holds its burst, lets go of it then.
   ValueListenable<bool> get hasEnded => _ended;
 
   bool get _disposed => _ended.value;
@@ -492,7 +498,7 @@ final class DocumentCore {
 
   /// Asks for a round, and answers when a round that started after the ask has ended, with how
   /// it ended: it read every slice that is listened to, or a burst that is open kept the slices
-  /// over [heavyReadLength] for its end. Once the document was disposed of, the answer is that.
+  /// over [heavyReadLength] for its end. Once the document has ended, the answer is that.
   Future<RefreshOutcome> refresh() => _scheduler.request();
 
   void _askForRound() => unawaited(_scheduler.request());
@@ -576,6 +582,15 @@ final class DocumentCore {
     tellListeners(() => _ended.value = true);
     _scheduler.stop();
     _tellEverythingRead();
+  }
+
+  /// Ends the document: the state layer at once, as [dispose] does, and the engine too when the
+  /// document started it ([endsEngine]), unless a shut down through [engine] ended it or is ending
+  /// it, which this answers instead. Completes when the engine has ended, and fails as its shut
+  /// down fails; a document over an engine it did not start completes at once.
+  Future<void> end() {
+    dispose();
+    return endsEngine ? door.endEngine() : Future<void>.value();
   }
 
   /// Every source that holds an id.

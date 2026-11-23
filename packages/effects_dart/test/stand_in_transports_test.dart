@@ -1,6 +1,8 @@
 // Every stand-in transport answers a message handed over as JSON the one way: through the helper
-// the tests share, which is held here to what `EngineTransport.mcpJson` promises.
+// the tests share, which is held here to what `EngineTransport.mcpJson` promises. It answers what
+// its engine's start did, and ends its engine, the one way too: through the helpers of those two.
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:analyzer/dart/analysis/utilities.dart';
@@ -8,11 +10,12 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/engine_life.dart';
 import 'support/expectations.dart';
 import 'support/hand_written_names.dart';
 import 'support/mcp_json.dart';
 
-/// How a stand-in answers `mcpJson`.
+/// How a stand-in answers one member of the transport.
 enum Answers {
   /// By a call of the shared helper, and nothing else.
   throughTheHelper,
@@ -20,16 +23,31 @@ enum Answers {
   /// With `null`, to every message.
   withNothing,
 
+  /// By throwing, and nothing else, before any future.
+  byThrowing,
+
   /// In some way of its own.
   itsOwnWay,
 }
 
-/// The stand-in transports [source] declares, each by its name with how it answers `mcpJson`, and
-/// those declared in Dart that [source] holds as text, as a test that compiles a package does.
+/// The helper every stand-in answers each of these members of the transport through.
+const Map<String, String> helpers = <String, String>{
+  'mcpJson': 'answerMcpJson',
+  'recovery': 'answerRecovery',
+  'shutDown': 'answerShutDown',
+};
+
+/// The stand-in transports [source] declares, each by its name with how it answers [member],
+/// `mcpJson` unless another is named, and those declared in Dart that [source] holds as text, as a
+/// test that compiles a package does.
 ///
 /// A text [source] holds is read as Dart as far as it is Dart: one that only speaks of a stand-in
 /// declares none.
-Map<String, Answers> standInsOf(String source, {bool isHeldText = false}) {
+Map<String, Answers> standInsOf(
+  String source, {
+  String member = 'mcpJson',
+  bool isHeldText = false,
+}) {
   final Map<String, Answers> found = <String, Answers>{};
   for (final CompilationUnitMember declared in parseString(
     content: source,
@@ -40,32 +58,35 @@ Map<String, Answers> standInsOf(String source, {bool isHeldText = false}) {
               (NamedType type) => type.name.lexeme == 'EngineTransport',
             ) ??
             false)) {
-      found[declared.namePart.typeName.lexeme] = _answers(declared);
+      found[declared.namePart.typeName.lexeme] = _answers(declared, member);
     }
   }
   if (!isHeldText) {
     for (final String text in literalsIn(source)) {
       if (text.contains('implements EngineTransport')) {
-        found.addAll(standInsOf(text, isHeldText: true));
+        found.addAll(standInsOf(text, member: member, isHeldText: true));
       }
     }
   }
   return found;
 }
 
-Answers _answers(ClassDeclaration standIn) {
+Answers _answers(ClassDeclaration standIn, String name) {
   for (final ClassMember member in standIn.body.members) {
-    if (member is MethodDeclaration && member.name.lexeme == 'mcpJson') {
+    if (member is MethodDeclaration && member.name.lexeme == name) {
       final FunctionBody body = member.body;
       if (body is ExpressionFunctionBody) {
         final Expression answer = body.expression;
         if (answer is MethodInvocation &&
             answer.target == null &&
-            answer.methodName.name == 'answerMcpJson') {
+            answer.methodName.name == helpers[name]) {
           return Answers.throughTheHelper;
         }
         if (answer is NullLiteral) {
           return Answers.withNothing;
+        }
+        if (answer is ThrowExpression) {
+          return Answers.byThrowing;
         }
       }
     }
@@ -73,55 +94,96 @@ Answers _answers(ClassDeclaration standIn) {
   return Answers.itsOwnWay;
 }
 
+/// Every stand-in transport of the tests and of the example, each by its file and its name with
+/// how it answers [member]. A folder no commit holds, of a build or of a tool, holds none.
+Map<String, Answers> everyStandIn(String member) {
+  final Map<String, Answers> found = <String, Answers>{};
+  void read(Directory folder) {
+    for (final FileSystemEntity entity in folder.listSync()) {
+      final String name = entity.uri.pathSegments.lastWhere(
+        (String segment) => segment.isNotEmpty,
+      );
+      if (entity is Directory && name != 'build' && !name.startsWith('.')) {
+        read(entity);
+      } else if (entity is File &&
+          name.endsWith('.dart') &&
+          entity.path != thisFile) {
+        for (final MapEntry<String, Answers> standIn in standInsOf(
+          entity.readAsStringSync(),
+          member: member,
+        ).entries) {
+          found['${entity.path}: ${standIn.key}'] = standIn.value;
+        }
+      }
+    }
+  }
+
+  for (final String folder in <String>['test', 'example']) {
+    read(Directory(folder));
+  }
+  return found;
+}
+
 /// This file, whose own text holds stand-ins the check is tried on, and none that is used.
 const String thisFile = 'test/stand_in_transports_test.dart';
 
 void main() {
   group('every stand-in transport of the tests and of the example', () {
-    final Map<String, Answers> standIns = <String, Answers>{
-      for (final String folder in <String>['test', 'example'])
-        for (final FileSystemEntity entity in Directory(
-          folder,
-        ).listSync(recursive: true))
-          if (entity is File &&
-              entity.path.endsWith('.dart') &&
-              entity.path != thisFile)
-            for (final MapEntry<String, Answers> standIn in standInsOf(
-              entity.readAsStringSync(),
-            ).entries)
-              '${entity.path}: ${standIn.key}': standIn.value,
-    };
+    final Map<String, Answers> standIns = everyStandIn('mcpJson');
 
-    // The two that are compiled where the tests' support cannot be imported, the example and the
-    // package a generator test builds, answer no line at all, so they have nothing to decode.
-    const Set<String> answerNoLine = <String>{
-      'example/example.dart: PrintingTransport',
+    // The two that are compiled where the tests' support cannot be imported, the example's own
+    // package and the package a generator test builds, answer no line at all, so they have
+    // nothing to decode. Nothing asks either what its engine's start did, or to end it.
+    const Set<String> compiledApart = <String>{
+      'example/test/tour_test.dart: TourEngine',
       'test/generator/emit_test.dart: Recording',
     };
+
+    // The one that breaks the transport's contract by throwing at once, which is what it is for.
+    const String throwsAtOnce =
+        'test/effects_engine_test.dart: ThrowingTransport';
+
+    const List<String> known = <String>[
+      ...compiledApart,
+      throwsAtOnce,
+      'test/support/recording_transport.dart: RecordingTransport',
+      'test/one_package_test.dart: MissingLayer',
+      'test/state/document_failures_test.dart: BrokenTransport',
+    ];
 
     test('answers a message handed over as JSON through the one helper, or '
         'with nothing where it answers no line: none decodes a line its own '
         'way', () {
-      expect(
-        standIns.keys,
-        containsAll(<String>[
-          ...answerNoLine,
-          'test/support/recording_transport.dart: RecordingTransport',
-          'test/effects_engine_test.dart: ThrowingTransport',
-          'test/one_package_test.dart: MissingLayer',
-          'test/state/document_failures_test.dart: BrokenTransport',
-        ]),
-      );
+      expect(standIns.keys, containsAll(known));
       standIns.forEach((String standIn, Answers answers) {
         expect(
           answers,
-          answerNoLine.contains(standIn)
+          compiledApart.contains(standIn)
               ? Answers.withNothing
               : Answers.throughTheHelper,
           reason: standIn,
         );
       });
     });
+
+    for (final String member in <String>['recovery', 'shutDown']) {
+      test('answers $member through the one helper, or by throwing where it '
+          'is asked for none or breaks the contract: none has an engine\'s '
+          'start or end of its own', () {
+        final Map<String, Answers> answers = everyStandIn(member);
+        expect(answers.keys, standIns.keys);
+        expect(answers.keys, containsAll(known));
+        answers.forEach((String standIn, Answers answer) {
+          expect(
+            answer,
+            compiledApart.contains(standIn) || standIn == throwsAtOnce
+                ? Answers.byThrowing
+                : Answers.throughTheHelper,
+            reason: standIn,
+          );
+        });
+      });
+    }
 
     test('is found by what it implements, and read by how it answers', () {
       expect(
@@ -163,6 +225,120 @@ const String held = 'final class G implements EngineTransport {}';
           'G': Answers.itsOwnWay,
         },
       );
+    });
+
+    test('is read the same way for what its engine\'s start did and for its '
+        'end, each by the helper of its own', () {
+      const String source = r'''
+final class A implements EngineTransport {
+  @override
+  Future<Recovery> recovery() => answerRecovery(life);
+  @override
+  Future<void> shutDown() => answerShutDown(life, failure: failure);
+}
+final class B implements EngineTransport {
+  @override
+  Future<Recovery> recovery() => throw failure;
+  @override
+  Future<void> shutDown() => throw UnimplementedError();
+}
+final class C implements EngineTransport {
+  @override
+  Future<Recovery> recovery() async => nothingRecovered;
+  @override
+  Future<void> shutDown() async {}
+}
+final class D implements EngineTransport {
+  @override
+  Future<Recovery> recovery() => answerShutDown(life);
+  @override
+  Future<void> shutDown() => answerRecovery(life);
+}
+final class E implements EngineTransport {}
+''';
+      expect(standInsOf(source, member: 'recovery'), <String, Answers>{
+        'A': Answers.throughTheHelper,
+        'B': Answers.byThrowing,
+        'C': Answers.itsOwnWay,
+        'D': Answers.itsOwnWay,
+        'E': Answers.itsOwnWay,
+      });
+      expect(standInsOf(source, member: 'shutDown'), <String, Answers>{
+        'A': Answers.throughTheHelper,
+        'B': Answers.byThrowing,
+        'C': Answers.itsOwnWay,
+        'D': Answers.itsOwnWay,
+        'E': Answers.itsOwnWay,
+      });
+    });
+  });
+
+  group('the helpers answer what an engine\'s start did, and end it, as a '
+      'transport must:', () {
+    const NotFoundException failure = NotFoundException('d', message: 'm');
+    const Recovery report = Recovery(
+      removed: <String>['/c/out.mp4'],
+      untouched: <String>[],
+      refused: <RecoveryNote>[],
+      failed: <RecoveryNote>[],
+      journal: <String>[],
+    );
+
+    test('a start that recovered nothing is the report until another is '
+        'given, and every ask is counted', () async {
+      final EngineLife life = EngineLife();
+      expect(await answerRecovery(life), same(nothingRecovered));
+      life.recovered = report;
+      expect(await answerRecovery(life), same(report));
+      expect(life.recoveries, 2);
+      expect(life.shutDowns, 0);
+      expect(life.hasEnded, isFalse);
+    });
+
+    test('a shut down ends the engine, and from then on a second one and '
+        'what the start recovered are refused as every call is', () async {
+      final EngineLife life = EngineLife();
+      expect(life.refusal, isNull);
+      await answerShutDown(life);
+      expect(life.hasEnded, isTrue);
+      expect(life.refusal, same(shutDownAlready));
+      await expectLater(answerShutDown(life), throwsA(same(shutDownAlready)));
+      await expectLater(answerRecovery(life), throwsA(same(shutDownAlready)));
+      expect(life.shutDowns, 2);
+      expect(life.recoveries, 1);
+      expect(
+        shutDownAlready,
+        internalError('not-started: the stand-in engine was shut down'),
+      );
+    });
+
+    test('a shut down a test holds in flight ends the engine only once what '
+        'holds it has completed', () async {
+      final EngineLife life = EngineLife();
+      final Completer<void> ends = Completer<void>();
+      life.endsWhen = ends.future;
+      bool answered = false;
+      final Future<void> shutDown = answerShutDown(life)
+          .then((_) => answered = true);
+      await pumpEventQueue();
+      expect(life.shutDowns, 1);
+      expect(life.hasEnded, isFalse);
+      expect(answered, isFalse);
+      ends.complete();
+      await shutDown;
+      expect(life.hasEnded, isTrue);
+    });
+
+    test('a stand-in made to fail fails both, through the future, and a '
+        'shut down that failed did not end the engine', () async {
+      final EngineLife life = EngineLife();
+      final Future<Recovery> recovery = answerRecovery(life, failure: failure);
+      final Future<void> shutDown = answerShutDown(life, failure: failure);
+      await expectLater(recovery, throwsA(same(failure)));
+      await expectLater(shutDown, throwsA(same(failure)));
+      expect(life.hasEnded, isFalse);
+      expect(life.refusal, isNull);
+      expect(await answerRecovery(life), same(nothingRecovered));
     });
   });
 

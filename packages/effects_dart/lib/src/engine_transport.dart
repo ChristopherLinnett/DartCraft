@@ -3,8 +3,9 @@
 import 'package:dart_craft/dart_craft.dart';
 
 /// How an `EffectsEngine` reaches the engine: it sends a method of the engine's method table with
-/// its JSON parameters and gets the JSON reply, and it sends one line of the MCP transport and gets
-/// the line the engine answers with, as text or as JSON.
+/// its JSON parameters and gets the JSON reply, it sends one line of the MCP transport and gets
+/// the line the engine answers with, as text or as JSON, and it asks what the engine's start did
+/// and ends the engine.
 ///
 /// `dart_craft`'s engine is adapted to this interface; an app's own tests, and a UI library built
 /// on `effects_dart`, stand in a transport of their own to run an `EffectsEngine` with no engine.
@@ -16,9 +17,12 @@ import 'package:dart_craft/dart_craft.dart';
 abstract interface class EngineTransport {
   /// Sends [method], such as `exec`, with [params], and answers the engine's JSON reply.
   ///
-  /// [params] holds JSON and values that are [JsonRepresentable]; write it with
-  /// `dart:convert`'s `jsonEncode`, which asks such a value to write itself. The reply is JSON as
-  /// `dart:convert` reads it: `null`, a bool, a number, a string, a list or a map with string keys.
+  /// [params] holds JSON and values that are [JsonRepresentable]. The engine's own transport writes
+  /// them with [encodeJson], the one writer of what crosses to an engine, so a whole number reaches
+  /// the engine whole whether an `int` or a `double` holds it. A stand-in that only records them
+  /// may write them with `dart:convert`'s `jsonEncode`, which asks such a value to write itself
+  /// too. The reply is JSON as `dart:convert` reads it: `null`, a bool, a number, a string, a list
+  /// or a map with string keys.
   Future<Object?> request(String method, Map<String, Object?> params);
 
   /// Sends one [line] of the MCP transport, and answers the one line the engine replies with, or
@@ -48,4 +52,12 @@ abstract interface class EngineTransport {
     Object? message, {
     Object? Function(Object? reply)? thenParse,
   });
+
+  /// Answers what the engine's start did about the files an export left behind when the system
+  /// killed the app. The start has done all of it by the time an engine is in hand: this only tells
+  /// it back.
+  Future<Recovery> recovery();
+
+  /// Ends the engine: its thread finishes, and every later call through this transport fails.
+  Future<void> shutDown();
 }

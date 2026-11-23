@@ -1,15 +1,19 @@
 // A gesture over a document: at most one call a frame and one at a time, inside one burst; what
 // it shows meanwhile; and that it ends its burst and asks for no more frames however it ends.
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/state/document_door.dart';
+import 'package:effects_dart/src/state/document_life.dart';
+import 'package:effects_dart/src/state/reply_parsers.dart' show HistoryAnswer;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/document_harness.dart';
+import '../support/engine_life.dart';
 import '../support/expectations.dart';
 import '../support/manual_frames.dart';
 import '../support/recorded_engine.dart';
@@ -49,6 +53,17 @@ final class Rig {
   /// The gesture under test.
   late final DocumentGesture<double> gesture;
 
+  /// What holds a shut down of the document's engine in flight, until a test calls [release].
+  final Completer<void> _shutDownMayEnd = Completer<void>();
+
+  /// Lets a shut down that [documentEnds] holds on its way end, and lets what follows run.
+  Future<void> release() async {
+    if (!_shutDownMayEnd.isCompleted) {
+      _shutDownMayEnd.complete();
+    }
+    await settle();
+  }
+
   /// The door of the document, which says whether a burst is open.
   DocumentDoor get door => DocumentDoor.of(h.document);
 
@@ -75,6 +90,38 @@ final class Rig {
   void stepOnTop(String id) =>
       h.engine.history(withStepOnTop(recorded(harnessHistory), id: id));
 }
+
+/// One way a document ends while a gesture of it is open.
+typedef DocumentEnd = ({
+  String how,
+  // Whether the document's engine has ended when [end] has returned.
+  bool engineEnded,
+  Future<void> Function(Rig rig) end,
+});
+
+/// The ways a document ends, which every gesture ends its burst for alike: its dispose, a shut down
+/// through its engine that the engine has answered, and one the engine has not answered yet.
+final List<DocumentEnd> documentEnds = <DocumentEnd>[
+  (
+    how: 'the dispose of its document',
+    engineEnded: false,
+    end: (Rig rig) => rig.h.document.dispose(),
+  ),
+  (
+    how: 'a shut down of its document\'s engine',
+    engineEnded: true,
+    end: (Rig rig) => rig.h.document.engine.shutDown(),
+  ),
+  (
+    how: 'a shut down of its document\'s engine that is still on its way',
+    engineEnded: false,
+    end: (Rig rig) async {
+      rig.h.transport.life.endsWhen = rig._shutDownMayEnd.future;
+      unawaited(rig.h.document.engine.shutDown());
+      await settle();
+    },
+  ),
+];
 
 /// The history the harness's stand-in answers with.
 const String harnessHistory = 'facts.fields.3.history';
@@ -389,12 +436,7 @@ void main() {
           ('its end', (Rig rig) => rig.gesture.end()),
           ('its cancel', (Rig rig) => rig.gesture.cancel()),
           ('its dispose', (Rig rig) async => rig.gesture.dispose()),
-          (
-            'the dispose of its document',
-            (Rig rig) async {
-              rig.h.document.dispose();
-            },
-          ),
+          for (final DocumentEnd ended in documentEnds) (ended.how, ended.end),
         ]) {
       test('$how ends the burst and leaves no frame asked for, with a value '
           'waiting or with none', () async {
@@ -414,13 +456,15 @@ void main() {
           rig.gesture.update(9);
           expect(rig.frames.isAsked, isFalse, reason: 'a late value');
           expect(rig.gesture.pending.value, isNull);
+          await rig.release();
         }
       });
     }
 
     test('a gesture made over a document that was disposed of is born '
         'ended', () async {
-      final Harness h = Harness()..document.dispose();
+      final Harness h = Harness();
+      await h.document.dispose();
       final ManualFrames frames = ManualFrames();
       final DocumentGesture<double> gesture = DocumentGesture<double>(
         h.document,
@@ -433,6 +477,110 @@ void main() {
       await gesture.end();
       expect(h.transport.requests, isEmpty);
     });
+  });
+
+  group('a document that ends while a gesture of it is open', () {
+    for (final DocumentEnd ended in documentEnds) {
+      test('by ${ended.how} says so once, ends the gesture and its burst, and '
+          'a cancel after it undoes nothing and does not hang', () async {
+        final Rig rig = Rig()..gesture.update(1);
+        await rig.frame();
+        rig.gesture.update(2);
+        rig.stepOnTop('sGesture');
+        final Calls told = Calls(DocumentLife.hasEnded(rig.h.document));
+        final int changes = DocumentLife.changesMade(rig.h.document);
+        await ended.end(rig);
+        await settle();
+        expect(told.count, 1);
+        expect(DocumentLife.hasEnded(rig.h.document).value, isTrue);
+        expect(rig.gesture.hasEnded, isTrue);
+        expect(rig.gesture.pending.value, isNull);
+        expect(rig.door.isBurstOpen, isFalse);
+        expect(rig.frames.isAsked, isFalse);
+        await rig.release();
+        await rig.h.document.dispose();
+        await rig.h.document.engine.shutDown().then<void>(
+          (_) {},
+          onError: (Object _) {},
+        );
+        expect(told.count, 1, reason: 'a second end tells nobody');
+        final List<String> before = rig.commands;
+        expect(
+          await rig.gesture.cancel().timeout(const Duration(seconds: 5)),
+          isFalse,
+        );
+        expect(
+          rig.commands,
+          before,
+          reason: 'a cancel after it undoes nothing',
+        );
+        expect(rig.sent, <Object?>[
+          1.0,
+        ], reason: 'the waiting value is dropped');
+        expect(
+          DocumentLife.changesMade(rig.h.document),
+          changes,
+          reason: 'an end is no call that changes the document',
+        );
+      });
+
+      test('by ${ended.how} while a call of the gesture is unanswered ends the '
+          'gesture at once: the call\'s answer is the gesture\'s as any is, '
+          'and sends nothing more, asks for no frame, reads nothing and undoes '
+          'nothing', () async {
+        final Rig rig = Rig()..gesture.update(1);
+        rig.h.transport.holdRequests = true;
+        await rig.frame();
+        expect(rig.sent, <Object?>[1.0], reason: 'the call in flight');
+        rig.gesture.update(2);
+        rig.stepOnTop('sGesture');
+        final Calls told = Calls(DocumentLife.hasEnded(rig.h.document));
+        await ended.end(rig);
+        await settle();
+        expect(told.count, 1);
+        expect(rig.gesture.hasEnded, isTrue, reason: 'before the answer');
+        expect(rig.gesture.pending.value, isNull);
+        expect(rig.door.isBurstOpen, isFalse);
+        expect(
+          await rig.gesture.cancel().timeout(const Duration(seconds: 5)),
+          isFalse,
+        );
+        final int lines = rig.h.transport.lines.length;
+        rig.h.transport
+          ..holdRequests = false
+          ..answerHeldRequest();
+        await rig.release();
+        expect(rig.frames.isAsked, isFalse, reason: 'the value that waited');
+        await rig.frame();
+        expect(rig.commands, <String>[
+          command,
+        ], reason: 'nothing more is sent, and nothing is undone');
+        expect(rig.h.transport.lines, hasLength(lines), reason: 'no read');
+        expect(told.count, 1);
+        expect(rig.gesture.hasEnded, isTrue);
+        // An engine that has ended refuses the call, which is the gesture's refusal as any is.
+        expect(rig.gesture.answered, ended.engineEnded ? 0 : 1);
+        expect(
+          rig.gesture.error.value,
+          ended.engineEnded ? same(shutDownAlready) : isNull,
+        );
+      });
+
+      test('by ${ended.how} leaves the history to be read alone: answered '
+          'while the engine runs, refused with its typed error once it has '
+          'ended', () async {
+        final Rig rig = Rig()..gesture.update(1);
+        await ended.end(rig);
+        await settle();
+        final Future<HistoryAnswer> read = DocumentLife.history(rig.h.document);
+        if (ended.engineEnded) {
+          await expectLater(read, throwsA(isA<InternalErrorException>()));
+        } else {
+          expect((await read).states, isPositive);
+        }
+        await rig.release();
+      });
+    }
   });
 
   group('how a gesture ends', () {
@@ -492,6 +640,7 @@ void main() {
         ..update(2)
         ..dispose();
       expect(rig.gesture.hasEnded, isTrue, reason: 'at once');
+      rig.h.expectRunning();
       expect(rig.gesture.pending.value, isNull);
       rig.h.transport.holdRequests = false;
       rig.h.transport.answerHeldRequest();
@@ -617,10 +766,10 @@ void main() {
       expect(shown, <double?>[1.0, 0.0, null]);
     });
 
-    for (final (String how, void Function(Rig rig) stop)
-        in <(String, void Function(Rig rig))>[
-          ('the gesture\'s dispose', (Rig rig) => rig.gesture.dispose()),
-          ('its document\'s dispose', (Rig rig) => rig.h.document.dispose()),
+    for (final (String how, Future<void> Function(Rig rig) stop)
+        in <(String, Future<void> Function(Rig rig))>[
+          ('the gesture\'s dispose', (Rig rig) async => rig.gesture.dispose()),
+          for (final DocumentEnd ended in documentEnds) (ended.how, ended.end),
         ]) {
       test('that $how cuts short sends no undo', () async {
         final Rig rig = Rig()..gesture.update(1);
@@ -630,7 +779,7 @@ void main() {
         final Future<bool> cancelled = rig.gesture.cancel();
         await settle();
         expect(historyReadsAlone(rig), 2, reason: 'the cancel reads');
-        stop(rig);
+        await stop(rig);
         expect(await cancelled, isFalse);
         while (rig.h.transport.held.isNotEmpty) {
           rig.h.transport.answerHeld();
@@ -638,6 +787,7 @@ void main() {
         }
         expect(rig.commands, <String>[command]);
         expect(rig.door.isBurstOpen, isFalse);
+        await rig.release();
       });
     }
 

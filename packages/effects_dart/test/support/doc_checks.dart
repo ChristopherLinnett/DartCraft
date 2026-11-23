@@ -18,12 +18,14 @@ String wordsShown(String escaped) => _plain(
       .join(' '),
 );
 
-/// The engine's [text] as [wordsShown] gives the words of a doc comment that shows it unchanged: the
-/// Markdown package gives a text as HTML writes it, which `dart:convert` writes the same.
-String wordsOf(String text) => _plain(
-  const HtmlEscape(HtmlEscapeMode(escapeLtGt: true, escapeQuot: true))
-      .convert(text),
-);
+/// The engine's [text] as [wordsShown] gives the words of a doc comment that shows it unchanged.
+String wordsOf(String text) => _plain(asMarkdownGives(text));
+
+/// [text] as the Markdown package gives the text of what it read: as HTML writes it, which
+/// `dart:convert` writes the same.
+String asMarkdownGives(String text) =>
+    const HtmlEscape(HtmlEscapeMode(escapeLtGt: true, escapeQuot: true))
+        .convert(text);
 
 String _plain(String words) =>
     words.replaceAll('`', '').replaceAll(RegExp(r'\s+'), ' ').trim();

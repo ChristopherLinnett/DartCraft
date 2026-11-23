@@ -3,6 +3,7 @@
 import 'package:dart_craft/dart_craft.dart';
 import 'package:flutter/foundation.dart';
 
+import '../core_transport.dart';
 import '../effects_engine.dart';
 import '../engine_transport.dart';
 import '../own_words.dart';
@@ -27,8 +28,8 @@ enum RefreshOutcome {
   /// An app that means no burst to be open and is answered this has one it never ended.
   leftForBurst,
 
-  /// The document was disposed of before a round answered the ask: nothing was read for it, and
-  /// nothing is read any more.
+  /// The document ended before a round answered the ask, by its dispose or by a shut down of its
+  /// engine: nothing was read for it, and nothing is read any more.
   disposed,
 }
 
@@ -36,17 +37,34 @@ enum RefreshOutcome {
 /// door for every call that can change it.
 ///
 /// ```dart
-/// final EffectsDocument document = EffectsDocument(transport);
+/// final EffectsDocument document = await EffectsDocument.start();
 /// final DocumentSlice<CompositionsState> compositions = document.compositions;
 /// compositions.addListener(() => print(compositions.value?.compositions));
 /// await document.engine.exec('a.command');
+/// await document.dispose();
 /// ```
+///
+/// **A document starts its engine, and ends it.** [start] starts an engine natively and answers
+/// the document that holds it: the engine is reached through [engine] alone, so no call an app
+/// makes of it goes unseen. [dispose] ends the document and that engine, and so does `shutDown` of
+/// [engine]: either ends the document's state as it is asked. A dispose asks the engine to end
+/// only when no shut down through the document has ended it or is ending it, so a dispose after
+/// either, or after another dispose, asks for nothing more. A call made through [engine] once the
+/// document has ended, a second `shutDown` among them, is answered as the engine answers it, with
+/// a [CraftException] for an engine that has ended, and is followed by no round. An app's own
+/// tests, and a UI library built on this package, make a document over a transport of their own
+/// instead, with no engine: `EffectsDocument(transport)`, whose [dispose] ends the document alone.
+///
+/// `dart_craft`'s `CraftEngine`, which this package exports, reaches the same native engines with
+/// no document in front of them: what is done through one of those is read by no round until
+/// [refresh] is asked for.
 ///
 /// **Every call goes through [engine].** The engine pushes nothing, so the document reads again
 /// after every call an app makes that can change it: `exec`, `run`, `set`, `replay` and any `mcp`
 /// line, whether the call succeeded or failed. The bridge's own reads, `props`, `get` and
-/// `timings`, change nothing and are followed by no read. An app that changes the document some
-/// other way calls [refresh].
+/// `timings`, change nothing and are followed by no read, and neither is `recovery`, which only
+/// tells back what the engine's start did. An app that changes the document some other way calls
+/// [refresh].
 ///
 /// **A read is one round, and rounds never pile up.** A round is one line to the engine that reads
 /// the jobs, the editor's state and the history, and then each slice that has a listener. One round
@@ -101,17 +119,24 @@ final class EffectsDocument {
   ///
   /// Throws an [InvalidParamsException] that names [heavyReadLength] when it is below 0, which is
   /// no length.
+  ///
+  /// The engine behind [transport] is whoever made the transport's to end: [dispose] ends the
+  /// document alone, and `shutDown` of [engine] ends both.
   EffectsDocument(
     EngineTransport transport, {
     int heavyReadLength = defaultHeavyReadLength,
-  }) : _core = DocumentCore(
-         transport,
-         heavyReadLength: _notBelowZero(
-           'heavyReadLength',
-           heavyReadLength,
-           'a length',
+  }) : this._(
+         DocumentCore(
+           transport,
+           heavyReadLength: _notBelowZero(
+             'heavyReadLength',
+             heavyReadLength,
+             'a length',
+           ),
          ),
-       ) {
+       );
+
+  EffectsDocument._(this._core) {
     DocumentCore.bind(this, _core);
   }
 
@@ -138,6 +163,37 @@ final class EffectsDocument {
   /// is its bytes but for the characters outside ASCII a name may hold.
   static const int defaultHeavyReadLength = DocumentCore.defaultHeavyReadLength;
 
+  /// Starts an EffectCraft engine natively, and answers the document it holds.
+  ///
+  /// The engine starts as `EffectsEngine.start` starts one: in [folders], or in the folders the
+  /// platform gives the app when there are none, asking for a GPU as [gpu] says, with a document of
+  /// its own that it keeps in memory. [heavyReadLength] is the document's, as the constructor
+  /// takes it.
+  ///
+  /// The engine is reached through [engine] alone, so every call an app makes that can change the
+  /// document is followed by a read. The document is the engine's one holder: [dispose] ends both,
+  /// and so does `shutDown` of [engine]. Short of that the engine runs until the Flutter engine
+  /// that started it detaches.
+  ///
+  /// Throws a [CraftException] for whatever refuses the start, as `EffectsEngine.start` does, and
+  /// an [InvalidParamsException] that names [heavyReadLength] when it is below 0: no engine is
+  /// started then.
+  static Future<EffectsDocument> start({
+    Folders? folders,
+    GpuChoice gpu = GpuChoice.preferred,
+    int heavyReadLength = defaultHeavyReadLength,
+  }) async {
+    // Refused before an engine is started for it: a start that fails must leave none running.
+    _notBelowZero('heavyReadLength', heavyReadLength, 'a length');
+    return EffectsDocument._(
+      DocumentCore(
+        await CoreTransport.start(folders: folders, gpu: gpu),
+        heavyReadLength: heavyReadLength,
+        endsEngine: true,
+      ),
+    );
+  }
+
   final DocumentCore _core;
 
   /// The length of a reply's text above which this document reads the slices it backs only in a
@@ -146,7 +202,8 @@ final class EffectsDocument {
   int get heavyReadLength => _core.heavyReadLength;
 
   /// The engine an app calls: an [EffectsEngine] whose every call the document sees, and reads
-  /// again after when it can have changed the document.
+  /// again after when it can have changed the document. Its `shutDown` ends the engine, and the
+  /// document as it is asked.
   EffectsEngine get engine => _core.engine;
 
   /// Asks for a round, and completes when a round that started after the ask has ended, with how
@@ -163,8 +220,8 @@ final class EffectsDocument {
   /// - [RefreshOutcome.leftForBurst]: a [burst] is open, and the slices over [heavyReadLength] are
   ///   left for its end. A refresh does not wait for a burst, since its end is the app's own to
   ///   bring about: code inside a burst may await one.
-  /// - [RefreshOutcome.disposed]: the document was disposed of, before the ask or while it
-  ///   waited, and nothing was read for it.
+  /// - [RefreshOutcome.disposed]: the document ended, by [dispose] or by `shutDown` of [engine],
+  ///   before the ask or while it waited, and nothing was read for it.
   Future<RefreshOutcome> refresh() => _core.refresh();
 
   /// Makes everything [calls] does one burst, and answers what it answers.
@@ -200,7 +257,7 @@ final class EffectsDocument {
   ///
   /// A burst that is never ended costs one thing, and nothing bounds it, since the document keeps
   /// no clock: a slice over [heavyReadLength] stays as it was last read until the burst ends or
-  /// the document is disposed of. Every other slice is read after every call all the same, and no
+  /// the document ends. Every other slice is read after every call all the same, and no
   /// call waits. It shows: a [refresh] that answers [RefreshOutcome.leftForBurst] while the app
   /// means no burst to be open says that one was never ended.
   Future<T> burst<T>(Future<T> Function() calls) => _core.door.burst(calls);
@@ -233,8 +290,15 @@ final class EffectsDocument {
   /// Ends the document: no round starts any more, no slice tells its listeners anything more, and
   /// a [refresh] that waits completes, answering [RefreshOutcome.disposed]. Called by a listener
   /// as it is told, it lets the slice that is telling reach the rest of its own listeners, and no
-  /// other slice tells anyone.
-  void dispose() => _core.dispose();
+  /// other slice tells anyone. All of that is done when this returns.
+  ///
+  /// A document that started its engine ([start]) ends the engine too, as `shutDown` of [engine]
+  /// does, and the future completes once the engine has ended, or fails with the engine's typed
+  /// failure when it could not be ended. The engine is asked to end once: a dispose after
+  /// `shutDown` of [engine], or after another dispose, asks nothing more and answers as that end
+  /// does, unless that end failed, when it asks again. A document made over a transport leaves the
+  /// engine behind it running, and completes at once.
+  Future<void> dispose() => _core.end();
 }
 
 /// The slices of one composition, held by its id.

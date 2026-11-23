@@ -1,21 +1,27 @@
-// The engine's door: the calls of the engine's method table that need only a way to send a
-// method and read its reply.
+// The engine's door: its start, the calls of the engine's method table that need only a way to
+// send a method and read its reply, and its end.
 
 import 'package:dart_craft/dart_craft.dart';
 
+import 'core_transport.dart';
 import 'engine_methods.dart';
 import 'engine_transport.dart';
 import 'item_reference.dart';
 import 'reply_shape.dart';
 import 'run_step.dart';
 
-/// An EffectCraft engine, as an app holds it: the calls that send one request of the engine's
-/// method table and answer its reply.
+/// An EffectCraft engine, as an app holds it: its start, the calls that send one request of the
+/// engine's method table and answer its reply, and its end.
 ///
 /// ```dart
-/// final engine = EffectsEngine(transport);
+/// final engine = await EffectsEngine.start();
 /// await engine.exec('a.command', params: {'name': 'Title'});
+/// await engine.shutDown();
 /// ```
+///
+/// [start] answers an engine that runs natively. An app's own tests, and a UI library built on this
+/// package, make one over a transport of their own instead, and run the same calls with no engine:
+/// `EffectsEngine(transport)`.
 ///
 /// Every value a call carries is checked to be JSON before anything is sent: a value that is not
 /// is refused with an `InvalidParamsException` that names where it sits, and never reaches the
@@ -32,6 +38,31 @@ import 'run_step.dart';
 final class EffectsEngine {
   /// An engine that sends its requests through the transport it is given.
   const EffectsEngine(this._transport);
+
+  /// Starts an EffectCraft engine natively, and answers it.
+  ///
+  /// No document sees an engine started here, so this is the start of an app that keeps none of
+  /// the document's state. An app that does starts a document, which starts its engine and hands
+  /// it out: `EffectsDocument.start`.
+  ///
+  /// The engine starts in [folders], or in the folders the platform gives the app when there are
+  /// none, and asks for a GPU as [gpu] says. It has its own thread and its own document, which it
+  /// keeps in memory and nowhere on disk until a call writes one. The start checks that it can
+  /// write where the folders point, and removes what an export the system stopped left behind:
+  /// [recovery] tells what it did.
+  ///
+  /// Starting again starts another engine, with a document of its own: an app may run one for each
+  /// document. An engine runs until [shutDown], or until the Flutter engine that started it
+  /// detaches, and a start after a shut down is a new engine, which holds nothing of the one before.
+  ///
+  /// Throws a [CraftException] for whatever refuses the start: an [IoException] that names the
+  /// folder when one of [folders] cannot be made or written, and an [UnsupportedException] that
+  /// names the platform when the app runs where this package registers no engine.
+  static Future<EffectsEngine> start({
+    Folders? folders,
+    GpuChoice gpu = GpuChoice.preferred,
+  }) async =>
+      EffectsEngine(await CoreTransport.start(folders: folders, gpu: gpu));
 
   final EngineTransport _transport;
 
@@ -181,6 +212,37 @@ final class EffectsEngine {
   ///
   /// Throws a [CraftException] when the engine refuses the line outright.
   Future<String?> mcp(String line) async => _transport.mcp(line);
+
+  /// Passes one [message] of the MCP transport to the engine as JSON, and returns its reply
+  /// decoded, or `null` for a message that needs no reply. It is [mcp] for a caller that holds JSON
+  /// rather than text.
+  ///
+  /// [thenParse], when given, is the second parse of the reply, of the JSON a tool answers as text
+  /// inside the reply's envelope. It runs in the same place as the first parse, which for a long
+  /// reply is another isolate, so it captures only what an isolate may be sent, and what it answers
+  /// is what this returns.
+  ///
+  /// Throws a [CraftException] when the engine refuses the message, or answers text that is not
+  /// JSON. Anything [thenParse] throws that is no `FormatException` is thrown as it is.
+  Future<Object?> mcpJson(
+    Object? message, {
+    Object? Function(Object? reply)? thenParse,
+  }) async {
+    checkJson(message, path: 'message');
+    return _transport.mcpJson(message, thenParse: thenParse);
+  }
+
+  /// What the engine's start did about the files an export left behind when the system killed the
+  /// app: what it deleted, what it left as it was, and what it could not delete.
+  ///
+  /// Throws a [CraftException] when the engine cannot answer, as one that was shut down cannot.
+  Future<Recovery> recovery() async => _transport.recovery();
+
+  /// Ends the engine: its thread finishes and its document is gone. Every later call on it fails
+  /// with an [InternalErrorException], and so does a second shut down.
+  ///
+  /// Throws a [CraftException] when the engine could not be ended.
+  Future<void> shutDown() async => _transport.shutDown();
 
   /// Sends [method] with the entries of [fields] that hold a value, each checked to be JSON
   /// under its own key, so a refusal names the argument to fix, and answers its reply as the JSON

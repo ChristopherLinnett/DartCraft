@@ -1454,6 +1454,7 @@ void main() {
       expect(frames.asked, hasLength(2));
       inspector.dispose();
       await settle();
+      h.expectRunning();
       expect(DocumentDoor.of(h.document).isBurstOpen, isFalse);
       expect(frames.isAsked, isFalse);
       expect((scrub.hasEnded, drag.hasEnded), (true, true));
@@ -1462,7 +1463,7 @@ void main() {
 
     test('whose document is disposed of ends its burst', () async {
       final DocumentGesture<Object> scrub = begin()..update(1);
-      h.document.dispose();
+      await h.document.dispose();
       await settle();
       expect(scrub.hasEnded, isTrue);
       expect(DocumentDoor.of(h.document).isBurstOpen, isFalse);

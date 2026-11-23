@@ -1,0 +1,21 @@
+name: effects_dart_example
+description: The smallest app that uses effects_dart, and where its integration tests run.
+publish_to: none
+resolution: workspace
+environment:
+  sdk: ^3.14.0
+dependencies:
+  effects_dart:
+    path: ../
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

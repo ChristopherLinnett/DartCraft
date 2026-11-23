@@ -475,7 +475,7 @@ void main() {
       expect(property.value!.value, 33.0);
       expect(h.document.error.value, isNull);
       expect(h.transport.lines, hasLength(1 + 33 + 2));
-      h.document.dispose();
+      await h.document.dispose();
       expect(await refreshed(), <RefreshOutcome>[
         RefreshOutcome.disposed,
       ], reason: 'nothing is read');

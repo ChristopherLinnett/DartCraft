@@ -6,6 +6,9 @@ description: >-
 version: 0.1.0
 repository: https://github.com/ChristopherLinnett/EffectsDart
 
+workspace:
+  - example
+
 environment:
   sdk: ^3.14.0
   flutter: ">=3.50.0"
@@ -23,6 +26,14 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   markdown: ^7.3.1
+  pana: ^0.23.19
   path: ^1.9.1
   pub_semver: ^2.2.1
   yaml: ^3.1.4
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: io.github.christopherlinnett.effectsdart
+        pluginClass: EffectsDartPlugin

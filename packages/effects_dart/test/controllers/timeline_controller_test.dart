@@ -863,6 +863,7 @@ void main() {
       expect(frames.asked, hasLength(2));
       timeline.dispose();
       await settle();
+      h.expectRunning();
       expect(DocumentDoor.of(h.document).isBurstOpen, isFalse);
       expect(frames.isAsked, isFalse);
       expect((first.hasEnded, second.hasEnded), (true, true));
@@ -877,7 +878,7 @@ void main() {
 
     test('whose document is disposed of ends its burst', () async {
       final DocumentGesture<double> drag = begin()..update(1);
-      h.document.dispose();
+      await h.document.dispose();
       await settle();
       expect(drag.hasEnded, isTrue);
       expect(DocumentDoor.of(h.document).isBurstOpen, isFalse);

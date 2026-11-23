@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/document_harness.dart';
+import '../support/engine_life.dart';
 import '../support/expectations.dart';
 import '../support/mcp_json.dart';
 import '../support/recorded_engine.dart';
@@ -17,6 +18,8 @@ import '../support/reply_changes.dart';
 
 /// A transport that breaks its contract: its line throws what is no `CraftException`.
 final class BrokenTransport implements EngineTransport {
+  final EngineLife _life = EngineLife();
+
   @override
   Future<Object?> request(String method, Map<String, Object?> params) async =>
       <String, Object?>{};
@@ -29,6 +32,12 @@ final class BrokenTransport implements EngineTransport {
     Object? message, {
     Object? Function(Object? reply)? thenParse,
   }) => answerMcpJson(mcp, message, thenParse: thenParse);
+
+  @override
+  Future<Recovery> recovery() => answerRecovery(_life);
+
+  @override
+  Future<void> shutDown() => answerShutDown(_life);
 }
 
 void main() {
@@ -448,7 +457,7 @@ void main() {
       final List<String> told = <String>[];
       h.document.activeComposition.addListener(() {
         told.add('the active composition');
-        h.document.dispose();
+        unawaited(h.document.dispose());
       });
       h.document.activeComposition.addListener(() => told.add('its second'));
       h.document.selection.addListener(() => told.add('the selection'));
@@ -462,7 +471,7 @@ void main() {
       final List<String> told = <String>[];
       h.document.activeComposition.error.addListener(() {
         told.add('the active composition\'s error');
-        h.document.dispose();
+        unawaited(h.document.dispose());
       });
       h.document.playhead.error.addListener(() => told.add('the playhead\'s'));
       h.document.error.addListener(() => told.add('the document\'s'));
@@ -499,7 +508,7 @@ void main() {
       // order they were asked for, and the first to be told ends the document.
       calls.stop();
       otherCalls.stop();
-      layers.error.addListener(h.document.dispose);
+      layers.error.addListener(() => unawaited(h.document.dispose()));
       final Calls otherErrors = Calls(others.error);
       final int sent = h.transport.lines.length;
       await h.document.refresh();
@@ -588,8 +597,9 @@ void main() {
   test('a transport that answers the replies of other reads gives each read a '
       'typed error, never a cast error', () async {
     final Harness other = Harness(
-      decode: (String line, Object? Function(Object?)? thenParse) =>
-          (decodeLineInPlace(line, thenParse)! as List<Object?>).reversed
+      decode: (String line, Object? Function(Object?)? thenParse) async =>
+          ((await decodeLineInPlace(line, thenParse))! as List<Object?>)
+              .reversed
               .toList(),
     );
     final Calls selection = Calls(other.document.selection);

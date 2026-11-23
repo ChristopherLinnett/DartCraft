@@ -2,6 +2,8 @@
 // makes, and it is the one way in for a call that does not go through the transport. It lives in a
 // library the package does not export, so an app never sees it.
 
+import 'package:dart_craft/dart_craft.dart';
+
 import '../engine_methods.dart';
 import '../engine_transport.dart';
 import 'document_core.dart';
@@ -15,7 +17,8 @@ import 'effects_document.dart';
 /// decides when the document reads again: it is made through [changing] when it can change the
 /// document, and followed by [readAnswered] when it cannot. What changes the document with no call
 /// of this package around it, such as an export that ends, is followed by [changeAnswered]. Calls
-/// an app paces itself, as a drag's, are made one through [burst].
+/// an app paces itself, as a drag's, are made one through [burst]. A shut down of the engine goes
+/// through the door as every call does, and ends the document as it is asked.
 ///
 /// ```dart
 /// final DocumentDoor door = DocumentDoor.of(document);
@@ -23,8 +26,8 @@ import 'effects_document.dart';
 /// ```
 final class DocumentDoor implements EngineTransport {
   /// The door in front of the transport, which calls [_onChange] after every call that can change
-  /// the document.
-  DocumentDoor(this._transport, this._onChange);
+  /// the document, and [_onEnding] as the engine is asked to shut down.
+  DocumentDoor(this._transport, this._onChange, this._onEnding);
 
   /// The door of [document].
   static DocumentDoor of(EffectsDocument document) =>
@@ -32,6 +35,11 @@ final class DocumentDoor implements EngineTransport {
 
   final EngineTransport _transport;
   final void Function() _onChange;
+  final void Function() _onEnding;
+
+  /// The shut down asked through this door that ended the engine or is ending it: `null` before
+  /// one is asked, and again once the one it held has failed.
+  Future<void>? _ending;
 
   /// How many calls made through [changing] are not answered yet.
   int _unanswered = 0;
@@ -126,4 +134,39 @@ final class DocumentDoor implements EngineTransport {
     Object? message, {
     Object? Function(Object? reply)? thenParse,
   }) => changing(() => _transport.mcpJson(message, thenParse: thenParse));
+
+  // What the engine's start did is told back, and changes nothing.
+  @override
+  Future<Recovery> recovery() async {
+    try {
+      return await _transport.recovery();
+    } finally {
+      readAnswered();
+    }
+  }
+
+  // An engine asked to shut down holds no document to read from then on, whether its end succeeds
+  // or not, so the document ends as it is asked: what a read made meanwhile is answered with, the
+  // engine's refusal of a read it met as it ended among them, reaches no listener. One that fails
+  // leaves an engine the document no longer reads, which a later shut down asks to end again. The
+  // handler of a failure runs after this has kept the future it handles, so it knows its own.
+  @override
+  Future<void> shutDown() {
+    _onEnding();
+    late final Future<void> ending;
+    ending = Future<void>.sync(_transport.shutDown)
+        .catchError((Object failure, StackTrace trace) {
+          if (identical(_ending, ending)) {
+            _ending = null;
+          }
+          Error.throwWithStackTrace(failure, trace);
+        });
+    _ending ??= ending;
+    return ending;
+  }
+
+  /// Ends the engine, unless a shut down asked through this door ended it or is ending it, which
+  /// this answers instead: a document that started its engine ends it once, however often it is
+  /// told to.
+  Future<void> endEngine() => _ending ?? shutDown();
 }

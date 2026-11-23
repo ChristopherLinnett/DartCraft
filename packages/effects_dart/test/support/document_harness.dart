@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart/src/state/document_life.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -70,6 +71,14 @@ final class Harness {
 
   /// Fails unless the stand-in had a reply for every call it was sent.
   void expectAllAnswered() => expect(engine.unanswered, isEmpty);
+
+  /// Fails unless the document has not ended and its engine was never asked to shut down: what a
+  /// controller or a gesture leaves when it is disposed of, since a document that started its
+  /// engine ends that engine as it ends.
+  void expectRunning() {
+    expect(DocumentLife.hasEnded(document).value, isFalse, reason: 'ended');
+    expect(transport.life.shutDowns, 0, reason: 'asked to shut down');
+  }
 }
 
 /// The calls [line] makes, each as the tool's name and its arguments.

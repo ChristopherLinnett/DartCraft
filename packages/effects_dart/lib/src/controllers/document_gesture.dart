@@ -65,8 +65,8 @@ enum _Phase {
 /// - [cancel]: the value not sent yet is dropped, and the gesture's own undo step is taken back,
 ///   so the document is as it was when the gesture began;
 /// - [dispose], which the controller that made it calls when it is disposed of, and which the
-///   gesture does itself when its document is: nothing more is sent and nothing is waited for,
-///   and what the engine took stays.
+///   gesture does itself when its document ends, by its dispose or by a shut down asked of its
+///   engine: nothing more is sent and nothing is waited for, and what the engine took stays.
 ///
 /// **A call the engine refuses ends the gesture too,** and its burst. [error] holds the typed
 /// error from then on, and [end] and [cancel] throw it, so it reaches whoever ends the gesture.
@@ -85,7 +85,7 @@ final class DocumentGesture<T extends Object> {
   /// given, makes the value to show and to send of each value [update] is given, as a drag of
   /// layers keeps to whole frames.
   ///
-  /// A gesture made over a document that was disposed of is born ended.
+  /// A gesture made over a document that has ended is born ended.
   DocumentGesture(
     EffectsDocument document, {
     required this._send,
@@ -278,7 +278,7 @@ final class DocumentGesture<T extends Object> {
   /// Ends the gesture at once, for whoever cannot wait: nothing more is sent, what the engine has
   /// taken stays, the burst ends, [pending] turns `null` and no round is waited for. The
   /// controller that made the gesture calls it when it is disposed of, and the gesture calls it
-  /// itself when its document is. A gesture that has ended ignores it.
+  /// itself when its document ends. A gesture that has ended ignores it.
   void dispose() {
     if (_phase == _Phase.ended) {
       return;

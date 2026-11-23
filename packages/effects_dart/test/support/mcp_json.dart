@@ -29,26 +29,20 @@ Future<Object?> answerMcpJson(
 }
 
 /// Decodes [line] where it is called, both parses in place, as `dart_craft`'s engine decodes a
-/// short reply.
-///
-/// It stands in for `dart_craft`'s decoder of an `mcp` line, which the commit of `dart_craft` this
-/// package is built on does not hold yet, and its words for text that is not JSON are that
-/// decoder's: one sentence for the line, another for a `FormatException` the second parse throws.
-Object? decodeLineInPlace(
+/// short reply. It is that engine's own decoder of an `mcp` line, told to stay where it is
+/// whatever the line's length, so its words for text that is not JSON are the engine's: one
+/// sentence for the line, another for a `FormatException` the second parse throws.
+Future<Object?> decodeLineInPlace(
   String line,
   Object? Function(Object? reply)? thenParse,
-) {
-  final Object? tree = _parsed(
-    'the engine answered with text that is not JSON',
-    () => jsonDecode(line),
-  );
-  return thenParse == null
-      ? tree
-      : _parsed(
-          'the engine answered a line whose inner text is not JSON',
-          () => thenParse(tree),
-        );
-}
+) => decodeJson(
+  utf8.encode(line),
+  kind: JsonKind.mcpLine,
+  thenParse: thenParse,
+  runOffIsolate: _whereItIsCalled,
+);
+
+Future<R> _whereItIsCalled<R>(R Function() computation) async => computation();
 
 /// Decodes [line] on another isolate, both parses there, as `dart_craft`'s engine decodes a long
 /// reply: [thenParse] and what it answers cross to that isolate and back.
@@ -56,14 +50,3 @@ Future<Object?> decodeLineOffIsolate(
   String line,
   Object? Function(Object? reply)? thenParse,
 ) => Isolate.run(() => decodeLineInPlace(line, thenParse));
-
-/// What [parse] answers, with a `FormatException` it throws made the internal failure that says
-/// [what] happened.
-T _parsed<T>(String what, T Function() parse) {
-  try {
-    return parse();
-  } on FormatException catch (error) {
-    final String words = '$what: ${error.message}';
-    throw InternalErrorException(words, message: words);
-  }
-}

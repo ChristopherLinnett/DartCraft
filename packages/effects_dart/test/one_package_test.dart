@@ -4,12 +4,15 @@
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/engine_life.dart';
 import 'support/mcp_json.dart';
 
 /// An app's own stand-in, written as an app writes it: every request fails as a missing layer.
 final class MissingLayer implements EngineTransport {
   /// What each request was sent with.
   final List<Map<String, Object?>> sent = <Map<String, Object?>>[];
+
+  final EngineLife _life = EngineLife();
 
   @override
   Future<Object?> request(String method, Map<String, Object?> params) async {
@@ -25,6 +28,12 @@ final class MissingLayer implements EngineTransport {
     Object? message, {
     Object? Function(Object? reply)? thenParse,
   }) => answerMcpJson(mcp, message, thenParse: thenParse);
+
+  @override
+  Future<Recovery> recovery() => answerRecovery(_life);
+
+  @override
+  Future<void> shutDown() => answerShutDown(_life);
 }
 
 void main() {

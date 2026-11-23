@@ -11,10 +11,11 @@ import 'reply_parsers.dart';
 ///
 /// A gesture holds a burst open and asks for frames while it lives, shows its own value until the
 /// slices are the truth again, and takes its own step back when it is cancelled. Nothing of the
-/// document's public face says that the document was disposed of under it, when every slice has
+/// document's public face says that the document has ended under it, when every slice has
 /// been read, where the history stands, or which calls were made beside its own.
 abstract final class DocumentLife {
-  /// Whether [document] was disposed of: `false` until it is, and `true` for good from then on,
+  /// Whether [document] has ended, by its dispose or by a shut down asked of its engine, whether
+  /// or not the engine has answered yet: `false` until it has, and `true` for good from then on,
   /// with its listeners told once.
   static ValueListenable<bool> hasEnded(EffectsDocument document) =>
       DocumentCore.of(document).hasEnded;

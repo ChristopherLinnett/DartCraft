@@ -109,14 +109,17 @@ final class _NamedTypes extends RecursiveAstVisitor<void> {
   }
 }
 
+/// The program that calls the facade written from [everything]. The workbench runs it from its
+/// `test/` folder, so it names the package's files by their paths from there.
 const String driver = r'''
 import 'dart:convert';
 
 import 'package:dart_craft/dart_craft.dart';
-import 'package:facade_workbench/src/effects_engine.dart';
-import 'package:facade_workbench/src/engine_transport.dart';
-import 'package:facade_workbench/src/generated/facade.dart';
-import 'package:facade_workbench/src/item_reference.dart';
+
+import '../lib/src/effects_engine.dart';
+import '../lib/src/engine_transport.dart';
+import '../lib/src/generated/facade.dart';
+import '../lib/src/item_reference.dart';
 
 final class Recording implements EngineTransport {
   final List<Object?> sent = <Object?>[];
@@ -137,6 +140,13 @@ final class Recording implements EngineTransport {
     Object? message, {
     Object? Function(Object? reply)? thenParse,
   }) async => null;
+
+  // A command of the facade is a request: nothing here asks for these two.
+  @override
+  Future<Recovery> recovery() => throw UnimplementedError();
+
+  @override
+  Future<void> shutDown() => throw UnimplementedError();
 }
 
 Future<void> main() async {
@@ -214,9 +224,11 @@ void main() {
       );
       bench = Workbench.create(files);
       analysis = await bench.analyze();
-      final (int code, String output) = await bench.run(driver);
+      final (int code, String output, List<String> printed) = await bench.run(
+        driver,
+      );
       expect(code, 0, reason: output);
-      sent = jsonDecode(output.trim().split('\n').last) as List<Object?>;
+      sent = jsonDecode(printed.single) as List<Object?>;
     });
 
     tearDownAll(() => bench.dispose());

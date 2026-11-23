@@ -312,7 +312,7 @@ void main() {
       unawaited(h.document.refresh().then(ended.add));
       await settle();
       expect(h.transport.held, hasLength(1), reason: 'its round is in flight');
-      h.document.dispose();
+      await h.document.dispose();
       await settle();
       expect(ended, <RefreshOutcome>[RefreshOutcome.disposed]);
       // The round's line is answered after all, and tells nobody anything else.
@@ -469,7 +469,7 @@ void main() {
       h.engine.project(
         savedAt(recorded('facts.fields.1.get_project'), 'saved.ecproj'),
       );
-      h.document.dispose();
+      await h.document.dispose();
       h.transport.answerHeld();
       await settle();
       await h.document.engine.exec('a.command');

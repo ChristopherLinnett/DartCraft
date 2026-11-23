@@ -67,19 +67,58 @@ final class Workbench {
     return (result.exitCode, '${result.stdout}${result.stderr}');
   }
 
-  /// Runs [driver], a program that imports the generated files, and answers
-  /// what it prints.
-  Future<(int, String)> run(String driver) async {
-    final File file = File(p.join(directory.path, 'bin', 'driver.dart'))
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync(driver);
-    final ProcessResult result = await Process.run('dart', <String>[
-      'run',
-      file.path,
-    ], workingDirectory: directory.path);
-    return (result.exitCode, '${result.stdout}${result.stderr}');
+  /// Runs [driver], a program that imports the package's files by their paths from its `test/`
+  /// folder, and answers how the run ended, everything it said, and each line the program printed.
+  ///
+  /// The sources the generated files import are built on Flutter, so the program runs where
+  /// `dart:ui` is, which the plain Dart VM is not: as the one test of a `flutter test`. That run is
+  /// started in the repository, whose resolved packages are the ones the sources name, and answers
+  /// in the test runner's own JSON protocol, where a line the program prints is an event of its
+  /// own.
+  Future<(int, String, List<String>)> run(String driver) async {
+    final Directory tests = Directory(p.join(directory.path, 'test'))
+      ..createSync();
+    File(p.join(tests.path, _driverProgram)).writeAsStringSync(driver);
+    final File test = File(p.join(tests.path, 'driver_test.dart'))
+      ..writeAsStringSync(_driverTest);
+    final ProcessResult result = await Process.run('flutter', <String>[
+      'test',
+      '--no-pub',
+      '--reporter',
+      'json',
+      test.path,
+    ], workingDirectory: repositoryRoot.path);
+    final List<String> printed = <String>[];
+    for (final String line in const LineSplitter().convert(
+      '${result.stdout}',
+    )) {
+      final Object? event;
+      try {
+        event = jsonDecode(line);
+      } on FormatException {
+        // The tool may say something of its own between the runner's events.
+        continue;
+      }
+      if (event case {'type': 'print', 'message': final String message}) {
+        printed.add(message);
+      }
+    }
+    return (result.exitCode, '${result.stdout}${result.stderr}', printed);
   }
 }
+
+/// The file a driver is written as, beside the test that runs it.
+const String _driverProgram = 'driver.dart';
+
+/// The test a driver runs as: the program's own `main`, and nothing else.
+const String _driverTest =
+    """
+import 'package:flutter_test/flutter_test.dart';
+
+import '$_driverProgram' as driver;
+
+void main() => test('the driver runs', driver.main);
+""";
 
 /// The files the sources [from] import, export or hold as a part by a relative path, and those,
 /// from the repository's root.

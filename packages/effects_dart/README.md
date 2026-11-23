@@ -8,7 +8,77 @@ An editor's timeline and inspector are built on two controllers over the documen
 
 EffectsDart is an independent library, based on EffectCraft by the ArtCraft team (https://github.com/storytold/effectcraft).
 
-**Status:** pre-release. Nothing is published yet.
+**Status:** pre-release. Nothing is published yet. An engine starts on Android; iOS follows.
+
+## What an Android app must set
+
+`effects_dart` is a Flutter plugin for Android. An app adds it to its `pubspec.yaml` and sets this in `android/app/build.gradle.kts`, and nothing else: no repository, no dependency, no settings entry and no keep rule of its own.
+
+```kotlin
+android {
+    compileSdk = 37
+
+    defaultConfig {
+        minSdk = 29
+        ndk {
+            abiFilters.clear()
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+    }
+}
+```
+
+- `compileSdk = 37` and `minSdk = 29` (Android 10) are the levels CraftBridge's Kotlin SDK is built for.
+- The two ABI filters are the ABIs CraftBridge's native library is built for. Without them an app is packed for ABIs that hold no engine.
+- A release build that shrinks with R8 needs nothing more: CraftBridge's libraries bring their own keep rules.
+
+The example app in [`example/`](example) is a new Flutter app set up exactly so, and a test holds each line above to its build file.
+
+Before CraftBridge has a release, the plugin finds the Kotlin libraries of the pinned CraftBridge commit in a folder named by the environment variable `CRAFTBRIDGE_PARENTS`, which must be set in the shell that starts Gradle (an IDE sees it only when started from such a shell); a build without it is refused in words that say so.
+
+## Using it
+
+An app starts a document, which starts its engine, calls the engine through the document, and disposes of the document, which ends the engine too. The example app does it so (`example/lib/main.dart`), walking the engine through its tour of the typed commands (`tour`, in `example/lib/tour.dart`, which says each step it read back through `_say`):
+
+```dart
+final EffectsDocument document = await EffectsDocument.start();
+try {
+  await tour(document.engine, _say);
+  await document.refresh();
+} finally {
+  await document.dispose();
+}
+```
+
+The document is the one way to its engine. Every call made through `document.engine` that can change the document is followed by a read, so the document's state stays what the engine last answered, and `refresh` waits for that read. `dart_craft`'s `CraftEngine`, which this package exports, reaches the same native engines with no document in front of them, so what is done through it is not read until `refresh`: an app calls its engine through `document.engine` alone. State is slices, each a `ValueListenable` of Flutter's own that an app's widgets listen to, read only while it is listened to:
+
+```dart
+ValueListenableBuilder<CompositionsState?>(
+  valueListenable: document.compositions,
+  builder: (_, CompositionsState? state, _) =>
+      ListTile(title: Text(describeCompositions(state))),
+),
+```
+
+An engine has its own thread and its own document: an app may start one for each document, in the folders the platform gives the app or in folders it names, and a start after a shut down is a new engine. `dispose` ends the document and its engine, and so does `document.engine.shutDown()`; whichever comes first ends the document's state at once, and a `dispose` after either asks the engine for nothing more. A widget that holds a document disposes of it in its own `dispose`, as the example's screen does. An app that keeps no state starts an engine alone, with `EffectsEngine.start()`, and ends it with `shutDown`: no document sees that engine.
+
+Every engine command is a method of its namespace, with a named parameter for each key, as the example's tour of them shows (`example/lib/tour.dart`):
+
+```dart
+await engine.layer.addMask(layer: layer, shape: LayerAddMaskShape.ellipse);
+```
+
+Every call is a future, and every failure is a `CraftException` of the kind that says what to do about it:
+
+```dart
+try {
+  await engine.layer.addMask(layer: absentLayer);
+} on NotFoundException catch (refusal) {
+  say('make the layer first: ${refusal.message}');
+}
+```
+
+A start where the package registers no engine, on iOS today, is such a failure too: an `UnsupportedException` that names the platform. So is a call through a document that has ended, which never waits. An app's own tests run the same calls with no engine, over a transport of their own: `EffectsDocument(transport)` and `EffectsEngine(transport)`; such a document's `dispose` leaves the transport's engine to the test. The package ships no widget and no platform view.
 
 ## Working on it
 
@@ -16,10 +86,10 @@ EffectsDart is an independent library, based on EffectCraft by the ArtCraft team
 flutter pub get --enforce-lockfile
 dart run craft_gate:gate            # the gate: every stage
 dart run craft_gate:gate format     # or the stages for what a change touches
-dart run craft_gate:generate        # writes the generated command facade, lib/src/generated/
+dart run craft_gate:generate        # rewrite every generated file; nothing else writes one
 ```
 
-The gate is `craft_gate`, DartCraft's, taken at the commit `pubspec_overrides.yaml` names. Its `generated` stage and the tests that read CraftBridge need the folder of built CraftBridge parents, named in `CRAFTBRIDGE_PARENTS`. The rules every change follows are in [`AGENTS.md`](AGENTS.md).
+The gate is `craft_gate`, DartCraft's, taken at the commit `pubspec_overrides.yaml` names. Its `generated` stage and the tests that read CraftBridge need the folder of built CraftBridge parents, named in `CRAFTBRIDGE_PARENTS`. The package is built on Flutter, so its tests run with `flutter test`, which the gate does; the tests of the native side and of a running engine run in the example app, on a device (commands in [`AGENTS.md`](AGENTS.md), "The native side"). The rules every change follows are in [`AGENTS.md`](AGENTS.md).
 
 ## Licence
 

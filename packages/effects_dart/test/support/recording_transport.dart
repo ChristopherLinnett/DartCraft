@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'engine_life.dart';
 import 'mcp_json.dart';
 
 /// What one request sent: the method, and the parameters as the JSON text an encoder writes.
@@ -58,7 +59,7 @@ final class RecordingTransport implements EngineTransport {
   /// What every line answers with, unless [answerLine] is set.
   String? mcpReply;
 
-  /// What every request and line fails with, when set.
+  /// What every call fails with, when set.
   CraftException? failure;
 
   /// What answers each line from the line itself, when set, as a stand-in engine does.
@@ -81,6 +82,10 @@ final class RecordingTransport implements EngineTransport {
 
   /// The requests that wait for their answer, the oldest first.
   final List<HeldRequest> heldRequests = <HeldRequest>[];
+
+  /// What the engine was asked of its start and of its end, and whether it has ended: once it was
+  /// shut down, every call fails as [EngineLife.refusal] says.
+  final EngineLife life = EngineLife();
 
   /// Every request sent, in order.
   final List<Sent> requests = <Sent>[];
@@ -110,7 +115,7 @@ final class RecordingTransport implements EngineTransport {
   }
 
   Object? _answerToRequest(String method, Map<String, Object?> params) {
-    final CraftException? error = failure;
+    final CraftException? error = failure ?? life.refusal;
     if (error != null) {
       throw error;
     }
@@ -145,7 +150,7 @@ final class RecordingTransport implements EngineTransport {
   }
 
   String? _answerTo(String line) {
-    final CraftException? error = failure;
+    final CraftException? error = failure ?? life.refusal;
     if (error != null) {
       throw error;
     }
@@ -170,6 +175,12 @@ final class RecordingTransport implements EngineTransport {
       waiting._answer.completeError(error);
     }
   }
+
+  @override
+  Future<Recovery> recovery() => answerRecovery(life, failure: failure);
+
+  @override
+  Future<void> shutDown() => answerShutDown(life, failure: failure);
 }
 
 /// The parameters of each command [transport] was sent, in order: what an `exec` carries under

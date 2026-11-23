@@ -1,4 +1,5 @@
 analyzer:
   exclude:
     - build/**
+    - android/**
 include: package:craft_gate/analysis_options.yaml

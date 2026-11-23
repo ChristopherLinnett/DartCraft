@@ -11,6 +11,14 @@ generators:
     folder: lib/src/generated
     command: [dart, run, tool/generate.dart]
     needs: parent
+  # What the plugin's Kotlin takes from its parent: `dart_craft`'s Gradle
+  # script reads this file to find the parent's libraries and to hold these
+  # modules of them to the pinned version. The gate's own program writes it
+  # from `parent.yaml` alone, so it needs no built parent, and the hosted run
+  # compares it too.
+  - name: craftbridge-properties
+    folder: android/generated
+    command: [dart, run, craft_gate:craftbridge_properties, --name, craftbridge-properties, --modules, "core,effects"]
 
 # Points pana loses, named as pana's own report names them: its section id and
 # the name of the point, each with why the package cannot earn it yet. All four

@@ -48,10 +48,10 @@ void main() {
     expect(ended.value, isFalse);
     await h.edit();
     expect((ended.value, told.count), (false, 0));
-    h.document.dispose();
+    await h.document.dispose();
     expect((ended.value, told.count), (true, 1));
     expect(found, <bool>[true]);
-    h.document.dispose();
+    await h.document.dispose();
     expect(told.count, 1, reason: 'a second dispose tells nobody');
   });
 
@@ -67,7 +67,7 @@ void main() {
     await runZonedGuarded(() async {
       DocumentLife.hasEnded(h.document)
           .addListener(() => throw StateError('a listener'));
-      h.document.dispose();
+      await h.document.dispose();
       await h.document.engine.exec('a.command');
       await settle();
       outcome = await h.document.refresh();
@@ -151,7 +151,7 @@ void historyAndReads() {
       unawaited(h.document.burst(() => dragEnded.future));
       final Future<void> everything = DocumentLife.everythingRead(h.document);
       await settle();
-      h.document.dispose();
+      await h.document.dispose();
       await everything;
       await DocumentLife.everythingRead(h.document);
     });
