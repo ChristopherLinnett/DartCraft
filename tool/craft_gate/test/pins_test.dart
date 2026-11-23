@@ -367,6 +367,19 @@ void main() {
       expect(said, ['gate: pins: ${pinPath()}: craftbridge/commit is missing']);
     });
 
+    test('a pin without a repository is refused by name', () async {
+      write(
+        parentFile,
+        'craftbridge:\n'
+        '  commit: $_coreCommit\n'
+        '  version: 0.1.0\n',
+      );
+      expect(await runPins(), isFalse);
+      expect(said, [
+        'gate: pins: ${pinPath()}: craftbridge/repository is missing',
+      ]);
+    });
+
     test('a second section is refused by name', () async {
       write(parentFile, '${parentYaml()}notes: hi\n');
       expect(await runPins(), isFalse);

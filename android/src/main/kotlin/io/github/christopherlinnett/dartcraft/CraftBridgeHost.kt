@@ -1,0 +1,164 @@
+package io.github.christopherlinnett.dartcraft
+
+import android.content.Context
+import io.github.christopherlinnett.craftbridge.core.Folders
+import io.github.christopherlinnett.craftbridge.ffi.core.GpuChoice
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * The engines one Flutter engine started, and the bridge's answer to every call Dart makes of them.
+ *
+ * Every body runs inside [onIo]: each parent engine has one thread, which resumes every call made of it, and
+ * whatever runs on that thread after a call answers holds every other call of the same engine back. A reply
+ * encoded there, or on the platform thread, would be such work, so a body does none of it before the hop.
+ *
+ * A host ends the engines it started when it is [detach]ed, and no others: the engines of another Flutter engine
+ * in the same process are theirs.
+ */
+class CraftBridgeHost(
+    private val context: Context,
+    private val defaultFolders: (Context) -> Folders = Folders::appDefault,
+    private val encodeReply: (String) -> ByteArray = { it.toByteArray(Charsets.UTF_8) },
+) : CraftBridgeApi {
+    private val engines = ConcurrentHashMap<Long, Held>()
+
+    @Volatile private var detached = false
+
+    private class Held(
+        val noun: String,
+        val engine: BridgeEngine,
+    )
+
+    override suspend fun startEngine(
+        noun: String,
+        options: StartMessage,
+    ): Long =
+        onIo {
+            val starter = EngineRegistry.starterFor(noun)
+            val folders = options.folders?.toFolders() ?: defaultFolders(context)
+            val gpu =
+                when (options.gpu) {
+                    GpuChoiceMessage.PREFERRED -> GpuChoice.PREFERRED
+                    GpuChoiceMessage.CPU_ONLY -> GpuChoice.CPU_ONLY
+                }
+            val engine = starter.start(context, folders, gpu)
+            val handle = nextHandle.incrementAndGet()
+            engines[handle] = Held(noun, engine)
+            if (detached) {
+                // The Flutter engine went while this start ran: nothing is left to call the engine, and nothing
+                // would end it.
+                engines.remove(handle)
+                engine.shutDown()
+                throw FlutterError("not-started", "the Flutter engine this engine was started for has detached", null)
+            }
+            handle
+        }
+
+    override suspend fun runningEngines(): List<RunningEngineMessage> =
+        onIo {
+            engines.entries
+                .sortedBy { it.key }
+                .map { RunningEngineMessage(handle = it.key, noun = it.value.noun) }
+        }
+
+    override suspend fun request(
+        handle: Long,
+        method: String,
+        params: ByteArray,
+    ): ByteArray =
+        onIo {
+            // Decoding the parameters and encoding the reply are the work the hop is for.
+            encodeReply(engineFor(handle).request(method, String(params, Charsets.UTF_8)))
+        }
+
+    override suspend fun mcp(
+        handle: Long,
+        line: ByteArray,
+    ): ByteArray? =
+        onIo {
+            engineFor(handle).mcp(String(line, Charsets.UTF_8))?.let(encodeReply)
+        }
+
+    override suspend fun recovery(handle: Long): RecoveryMessage =
+        onIo {
+            val report = engineFor(handle).recovery()
+            RecoveryMessage(
+                removed = report.removed,
+                untouched = report.untouched,
+                refused = report.refused.map { RecoveryNoteMessage(path = it.path, reason = it.reason) },
+                failed = report.failed.map { RecoveryNoteMessage(path = it.path, reason = it.reason) },
+                journal = report.journal,
+            )
+        }
+
+    override suspend fun shutDown(handle: Long) {
+        onIo {
+            // Taken out first, so a call made while the engine ends is refused as not started rather than waiting
+            // on an engine that is going.
+            val held = engines.remove(handle) ?: throw notStarted(handle)
+            held.engine.shutDown()
+        }
+    }
+
+    /**
+     * Ends every engine this host started, and refuses new starts. Answers the job that does it, which a caller
+     * that wants the engines gone joins; the Flutter engine's own thread never waits.
+     */
+    fun detach(): Job {
+        detached = true
+        val ending = engines.keys.toList().mapNotNull { engines.remove(it) }
+        return CoroutineScope(Dispatchers.IO).launch {
+            for (held in ending) {
+                // One engine that cannot end must not leave the others running.
+                try {
+                    held.engine.shutDown()
+                } catch (failure: CancellationException) {
+                    throw failure
+                } catch (@Suppress("TooGenericExceptionCaught") failure: Exception) {
+                    // Nothing is left to report it to: the Flutter engine this host answered is gone.
+                }
+            }
+        }
+    }
+
+    private fun engineFor(handle: Long): BridgeEngine = (engines[handle] ?: throw notStarted(handle)).engine
+
+    private fun notStarted(handle: Long) = FlutterError("not-started", "no engine is running under handle $handle", null)
+
+    private companion object {
+        /** One count for the process, so a handle is never two engines' even across Flutter engines. */
+        val nextHandle = AtomicLong()
+    }
+}
+
+/**
+ * Runs [body] on the IO dispatcher, whatever thread called, and answers what it answers, with any failure as the
+ * [FlutterError] Dart reads. This is the hop every body takes first: nothing of a call runs before it.
+ */
+private suspend fun <T> onIo(body: suspend () -> T): T =
+    try {
+        withContext(Dispatchers.IO) { body() }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (@Suppress("TooGenericExceptionCaught") failure: Throwable) {
+        throw failure.toFlutterError()
+    }
+
+private fun FoldersMessage.toFolders() =
+    Folders(
+        container = container,
+        bundle = bundle,
+        config = config,
+        cache = cache,
+        models = models,
+        staged = staged,
+        plugins = plugins,
+        fonts = fonts,
+    )

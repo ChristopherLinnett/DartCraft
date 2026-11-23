@@ -23,6 +23,9 @@ void expectRefused(Object? value, String detail, {String? path}) {
   );
 }
 
+/// [value] as the one writer writes it, read back as the text it is.
+String written(Object? value) => utf8.decode(encodeJson(value));
+
 /// The parameters of the brief's own example: a point whose `x` is no JSON.
 Map<String, Object?> offExample() => <String, Object?>{
   'points': <Object?>[
@@ -226,35 +229,30 @@ void main() {
 
   group('the typed values write the JSON the parent writes', () {
     test('Vec2 writes [x, y]', () {
-      expect(jsonEncode(const Vec2(1.5, -2.0).toJson()), '[1.5,-2.0]');
-      expect(jsonEncode(const Vec2(0.0, 0.0).toJson()), '[0.0,0.0]');
+      expect(written(const Vec2(1.5, -2.0)), '[1.5,-2]');
+      expect(written(const Vec2(0.0, 0.0)), '[0,0]');
+      expect(written(const Vec2(3.0, 4.0)), '[3,4]');
     });
 
     test('Vec3 writes [x, y, z]', () {
-      expect(
-        jsonEncode(const Vec3(1.5, -2.0, 3.25).toJson()),
-        '[1.5,-2.0,3.25]',
-      );
+      expect(written(const Vec3(1.5, -2.0, 3.25)), '[1.5,-2,3.25]');
     });
 
     test('RgbColor writes the three channels as an array', () {
-      expect(
-        jsonEncode(const RgbColor(0.0, 0.5, 1.0).toJson()),
-        '[0.0,0.5,1.0]',
-      );
+      expect(written(const RgbColor(0.0, 0.5, 1.0)), '[0,0.5,1]');
     });
 
     test('HexColor writes the hex string', () {
-      expect(jsonEncode(const HexColor('#ff8800').toJson()), '"#ff8800"');
+      expect(written(const HexColor('#ff8800')), '"#ff8800"');
     });
 
-    test('an encoder writes a typed value standing in the parameters', () {
+    test('the writer writes a typed value standing in the parameters', () {
       expect(
-        jsonEncode(<String, Object?>{
+        written(<String, Object?>{
           'anchor': const Vec2(1.5, -2.0),
           'color': const HexColor('#ff8800'),
         }),
-        '{"anchor":[1.5,-2.0],"color":"#ff8800"}',
+        '{"anchor":[1.5,-2],"color":"#ff8800"}',
       );
     });
   });
@@ -329,6 +327,122 @@ void main() {
       expect(<CraftColor>[
         const RgbColor(1.0, 1.0, 1.0),
       ], isNot(<CraftColor>[const HexColor('#ffffff')]));
+    });
+  });
+
+  // An engine reads an id, a count or an index as an integer, and a number written `3.0` is none
+  // of them to it: the parent's own Kotlin and Swift writers write a whole number whole, and so
+  // does the one writer here, whatever holds the number.
+  group('the one writer of what crosses', () {
+    test('writes a whole double whole, wherever it stands', () {
+      expect(written(3.0), '3');
+      expect(written(-7.0), '-7');
+      expect(written(<Object?>[1.0, 2.0, 2.5]), '[1,2,2.5]');
+      expect(
+        written(<String, Object?>{
+          'steps': 3.0,
+          'extra': <String, Object?>{
+            'to': 2.0,
+            'points': <Object?>[
+              <String, Object?>{'point': 2.0},
+            ],
+          },
+        }),
+        '{"steps":3,"extra":{"to":2,"points":[{"point":2}]}}',
+      );
+    });
+
+    test('writes a double with a fraction as it is', () {
+      expect(written(2.5), '2.5');
+      expect(written(-0.1), '-0.1');
+      expect(written(1e-7), '1e-7');
+      expect(written(3.0000000000000004), '3.0000000000000004');
+    });
+
+    test('writes an int as an int', () {
+      expect(written(3), '3');
+      expect(written(-1), '-1');
+      expect(written(9007199254740992), '9007199254740992');
+      expect(written(1152921504606846976), '1152921504606846976');
+    });
+
+    test('writes a zero whole, whichever zero it is', () {
+      expect(written(0.0), '0');
+      expect(written(-0.0), '0');
+    });
+
+    test('writes a whole double beyond 2^53 whole, every digit of it, up to '
+        '9.0e18', () {
+      expect(written(9007199254740992.0), '9007199254740992');
+      expect(written(9007199254740994.0), '9007199254740994');
+      expect(written(1e17), '100000000000000000');
+      expect(written(9.0e18), '9000000000000000000');
+      expect(written(-9.0e18), '-9000000000000000000');
+    });
+
+    test('writes a double beyond 9.0e18 as the real number it is', () {
+      // The doubles next to the line on its far side, then well past it.
+      expect(written(9000000000000001024.0), '9000000000000001000.0');
+      expect(written(-9000000000000001024.0), '-9000000000000001000.0');
+      expect(written(1e19), '10000000000000000000.0');
+      expect(written(1e22), '1e+22');
+      expect(written(1.5e300), '1.5e+300');
+    });
+
+    test('writes the same number the same, an int or a double', () {
+      for (final whole in <int>[0, 1, -1, 42, 9007199254740992, 1 << 60]) {
+        expect(written(whole.toDouble()), written(whole), reason: '$whole');
+      }
+    });
+
+    test('what it writes reads back as the number it was given', () {
+      final numbers = <double>[3.0, 2.5, -0.0, 1e17, 9.0e18, 1e19, 1e-7];
+      expect(jsonDecode(written(numbers)), numbers);
+    });
+
+    test('refuses what checkJson refuses, in the same words', () {
+      for (final (value, detail) in <(Object?, String)>[
+        (double.nan, 'params is not JSON: NaN'),
+        (double.infinity, 'params is not JSON: Infinity'),
+        (
+          <String, Object?>{'x': double.negativeInfinity},
+          'params.x is not JSON: -Infinity',
+        ),
+        (
+          9007199254740993,
+          'params is not JSON: no double holds 9007199254740993 exactly',
+        ),
+        (<Object?>[DateTime(2026)], 'params[0] is not JSON: DateTime'),
+      ]) {
+        expectRefused(value, detail);
+        expect(
+          () => encodeJson(value),
+          throwsA(
+            isA<InvalidParamsException>().having(
+              (InvalidParamsException refusal) => refusal.detail,
+              'detail',
+              detail,
+            ),
+          ),
+        );
+      }
+      expect(
+        () => encodeJson(double.nan, path: 'message'),
+        throwsA(
+          isA<InvalidParamsException>().having(
+            (InvalidParamsException refusal) => refusal.detail,
+            'detail',
+            'message is not JSON: NaN',
+          ),
+        ),
+      );
+    });
+
+    test('writes UTF-8, and leaves what it was given as it was', () {
+      final given = <Object?>[1.0, 'é 日本語'];
+      expect(encodeJson(given), utf8.encode('[1,"é 日本語"]'));
+      expect(given, <Object?>[1.0, 'é 日本語']);
+      expect(given.first, isA<double>());
     });
   });
 }

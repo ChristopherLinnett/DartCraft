@@ -4,3 +4,7 @@ build/
 .idea/
 *.iml
 .DS_Store
+.build/
+.swiftpm/
+android/.gradle/
+android/local.properties

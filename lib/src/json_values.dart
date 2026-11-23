@@ -1,16 +1,18 @@
-// The JSON a call is made of: the one check that a value is JSON before it is sent, and the
-// typed values that write themselves as JSON.
+// The JSON a call is made of: the one check that a value is JSON, the one writer of the bytes that
+// cross, and the typed values that write themselves as JSON.
+
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'craft_exception.dart';
 
 /// A value that is passed to an engine as JSON: not JSON itself, but knowing how to write itself
 /// as it.
 ///
-/// [checkJson] accepts such a value by asking it, and `dart:convert` writes a value that stands
-/// in the parameters of a call by calling this same method on it.
+/// [checkJson] accepts such a value by asking it, and [encodeJson] writes one that stands in the
+/// parameters of a call by calling this same method on it.
 abstract interface class JsonRepresentable {
-  /// The value as the engine takes it: data made of JSON alone, which an encoder writes as it
-  /// stands.
+  /// The value as the engine takes it: data made of JSON alone, which [encodeJson] writes.
   Object? toJson();
 }
 
@@ -32,47 +34,113 @@ abstract interface class JsonRepresentable {
 /// [path] is the value's name among a call's parameters, and a value inside another is named
 /// through it — `params.points[2].x` — so the refusal says which value to fix.
 void checkJson(Object? value, {String path = 'params'}) =>
-    _checkJson(value, path, Set<Object>.identity());
+    _asWritten(value, path, Set<Object>.identity());
 
-/// [checkJson] of [value] at [path], inside the lists, maps and typed values in [enclosing]: the
-/// ones the walk is inside of, by identity, so a value met again among its own contents is a cycle
-/// refused by name rather than a walk with no end.
-void _checkJson(Object? value, String path, Set<Object> enclosing) {
+/// The one writer of the JSON that crosses to an engine: [value] as UTF-8 JSON text, checked as
+/// [checkJson] checks it, with the same refusal and the same [path].
+///
+/// **A whole number is written whole**, with no decimal point and no exponent, whether an [int] or
+/// a [double] holds it: `3.0` is written `3`, and `[1.0, 2.0, 2.5]` as `[1,2,2.5]`. An engine
+/// reads an id, a count or an index as an integer, and `3.0` is none of them to it, while a number
+/// written whole still answers every call that reads its parameter as a real one. This is the
+/// rule the parent's own Kotlin and Swift writers hold, so a value reaches the engine as the same
+/// text from every platform. In full:
+///
+/// - an [int] is written as it is;
+/// - a [double] that is whole and no further from zero than 9.0e18 is written as the whole number
+///   it is, every digit of it (`1e17` is `100000000000000000`, and `-0.0` is `0`);
+/// - any other [double], one with a fraction or one beyond 9.0e18, is written as `dart:convert`
+///   writes a double, which is a real number to an engine (`2.5`, `1e+22`);
+/// - NaN and the infinities are refused, as [checkJson] refuses them.
+///
+/// A [JsonRepresentable] is written as what it says it is, by the same rule. Every caller that
+/// sends JSON to an engine writes it with this, so no caller, and no method generated from the
+/// parent, has to hold a whole number in an [int] to be read as one.
+Uint8List encodeJson(Object? value, {String path = 'params'}) {
+  final List<int> bytes = _utf8Json.convert(
+    _asWritten(value, path, Set<Object>.identity()),
+  );
+  return bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
+}
+
+final JsonUtf8Encoder _utf8Json = JsonUtf8Encoder();
+
+/// The furthest from zero a whole [double] is written whole. An [int] holds every whole number to
+/// this and a little beyond, and the parent's Kotlin writer draws its line at this same number.
+const double _writtenWhole = 9.0e18;
+
+/// [value] at [path] as it is written: the same JSON, with each typed value replaced by what it
+/// says it is and each whole [double] by the [int] of the same number, so that `dart:convert`
+/// writes it whole. Refuses what is not JSON, as [checkJson] documents.
+///
+/// [enclosing] holds the lists, maps and typed values the walk is inside of, by identity, so a
+/// value met again among its own contents is a cycle refused by name rather than a walk with no
+/// end.
+Object? _asWritten(Object? value, String path, Set<Object> enclosing) {
   switch (value) {
     case null || bool() || String():
-      return;
+      return value;
     case final int number:
       if (!_heldExactly(number)) {
         throw _notJson(path, 'no double holds $number exactly');
       }
+      return number;
     case final double number:
       if (!number.isFinite) {
         throw _notJson(path, '$number');
       }
-    case JsonRepresentable() || List<Object?>() || Map<Object?, Object?>():
-      if (!enclosing.add(value)) {
-        throw _notJson(path, 'it holds itself');
-      }
-      switch (value) {
-        case final JsonRepresentable typed:
-          _checkJson(typed.toJson(), path, enclosing);
-        case final List<Object?> list:
-          for (var index = 0; index < list.length; index++) {
-            _checkJson(list[index], '$path[$index]', enclosing);
+      return number == number.truncateToDouble() &&
+              number.abs() <= _writtenWhole
+          ? number.toInt()
+          : number;
+    case final JsonRepresentable typed:
+      return _inside(
+        typed,
+        path,
+        enclosing,
+        () => _asWritten(typed.toJson(), path, enclosing),
+      );
+    case final List<Object?> list:
+      return _inside(
+        list,
+        path,
+        enclosing,
+        () => <Object?>[
+          for (var index = 0; index < list.length; index++)
+            _asWritten(list[index], '$path[$index]', enclosing),
+        ],
+      );
+    case final Map<Object?, Object?> map:
+      return _inside(map, path, enclosing, () {
+        final written = <String, Object?>{};
+        for (final MapEntry<Object?, Object?> entry in map.entries) {
+          final Object? key = entry.key;
+          if (key is! String) {
+            throw _notJson(path, 'its key $key is not text');
           }
-        case final Map<Object?, Object?> map:
-          for (final MapEntry<Object?, Object?> entry in map.entries) {
-            final Object? key = entry.key;
-            if (key is! String) {
-              throw _notJson(path, 'its key $key is not text');
-            }
-            _checkJson(entry.value, '$path.$key', enclosing);
-          }
-      }
-      enclosing.remove(value);
+          written[key] = _asWritten(entry.value, '$path.$key', enclosing);
+        }
+        return written;
+      });
     default:
       throw _notJson(path, '${value.runtimeType}');
   }
+}
+
+/// What [write] makes of the contents of [holder], which sits at [path]: a holder the walk is
+/// already inside of holds itself, and is refused rather than walked again.
+Object? _inside(
+  Object holder,
+  String path,
+  Set<Object> enclosing,
+  Object? Function() write,
+) {
+  if (!enclosing.add(holder)) {
+    throw _notJson(path, 'it holds itself');
+  }
+  final Object? written = write();
+  enclosing.remove(holder);
+  return written;
 }
 
 /// 2^53: a double holds every whole number from minus this to this exactly.

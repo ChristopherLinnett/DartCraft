@@ -1,0 +1,464 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dart_craft/dart_craft.dart';
+import 'package:dart_craft/src/craft_engine.dart';
+import 'package:dart_craft/src/generated/bridge.g.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'support/line_parses.dart';
+
+const _codec = CraftBridgeApi.pigeonChannelCodec;
+const _prefix = 'dev.flutter.pigeon.dart_craft.CraftBridgeApi.';
+
+/// A native side made of closures: one for each host method, handed the arguments the call carried, answering what
+/// Pigeon's reply carries: `[value]` for a result and `[code, message, details]` for a failure.
+final class _Host {
+  final Map<String, Object? Function(List<Object?> arguments)> handlers = {};
+  final List<(String, List<Object?>)> calls = [];
+
+  void install(TestDefaultBinaryMessenger messenger) {
+    for (final method in [
+      'startEngine',
+      'runningEngines',
+      'request',
+      'mcp',
+      'recovery',
+      'shutDown',
+    ]) {
+      messenger.setMockMessageHandler('$_prefix$method', (message) async {
+        final arguments =
+            (_codec.decodeMessage(message) as List<Object?>?) ?? const [];
+        calls.add((method, arguments));
+        final handler = handlers[method];
+        return handler == null
+            ? null
+            : _codec.encodeMessage(handler(arguments));
+      });
+    }
+  }
+}
+
+List<Object?> _failure(String code, String message, [Object? details]) => [
+  code,
+  message,
+  details,
+];
+
+void main() {
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+  late _Host host;
+  late CraftBridge bridge;
+  late List<bool> offIsolate;
+
+  setUp(() {
+    host = _Host()..install(binding.defaultBinaryMessenger);
+    offIsolate = [];
+    bridge = CraftBridge(
+      binaryMessenger: binding.defaultBinaryMessenger,
+      runOffIsolate: <R>(R Function() computation) async {
+        offIsolate.add(true);
+        return computation();
+      },
+    );
+  });
+
+  Future<CraftEngine> started([String noun = 'stand-in']) {
+    host.handlers['startEngine'] = (arguments) => [7];
+    return bridge.startEngine(noun);
+  }
+
+  Uint8List bytes(String text) => Uint8List.fromList(utf8.encode(text));
+
+  group('start', () {
+    test(
+      'names the noun, the default folders and the GPU it asks for',
+      () async {
+        final engine = await started('effects');
+        expect(engine.noun, 'effects');
+        expect(engine.handle, 7);
+        final options = host.calls.single.$2[1]! as StartMessage;
+        expect(host.calls.single.$2[0], 'effects');
+        expect(options.folders, isNull);
+        expect(options.gpu, GpuChoiceMessage.preferred);
+      },
+    );
+
+    test('carries the folders and a CPU-only choice', () async {
+      host.handlers['startEngine'] = (arguments) => [1];
+      await bridge.startEngine(
+        'effects',
+        gpu: GpuChoice.cpuOnly,
+        folders: const Folders(
+          container: '/c',
+          bundle: '/b',
+          config: '/c/config',
+          cache: '/c/cache',
+          models: '/c/models',
+          staged: '/c/staged',
+          plugins: null,
+          fonts: ['/f'],
+        ),
+      );
+      final options = host.calls.single.$2[1]! as StartMessage;
+      expect(options.gpu, GpuChoiceMessage.cpuOnly);
+      final folders = options.folders!;
+      expect(folders.container, '/c');
+      expect(folders.bundle, '/b');
+      expect(folders.config, '/c/config');
+      expect(folders.cache, '/c/cache');
+      expect(folders.models, '/c/models');
+      expect(folders.staged, '/c/staged');
+      expect(folders.plugins, isNull);
+      expect(folders.fonts, ['/f']);
+    });
+
+    test('an unknown noun is an internal failure that names it', () {
+      host.handlers['startEngine'] = (arguments) => _failure(
+        'unknown-noun',
+        'no Craft plugin registered an engine under "film"',
+      );
+      expect(
+        bridge.startEngine('film'),
+        throwsA(
+          isA<InternalErrorException>().having(
+            (error) => error.message,
+            'message',
+            'unknown-noun: no Craft plugin registered an engine under "film"',
+          ),
+        ),
+      );
+    });
+  });
+
+  group('request', () {
+    test('carries UTF-8 JSON both ways and any method', () async {
+      final engine = await started();
+      host.handlers['request'] = (arguments) => [bytes('{"echo":[1,"é"]}')];
+      final reply = await engine.request('anything.at.all', {
+        'a': [1, 'é'],
+      });
+      expect(reply, {
+        'echo': [1, 'é'],
+      });
+      final (_, arguments) = host.calls.last;
+      expect(arguments[0], 7);
+      expect(arguments[1], 'anything.at.all');
+      expect(utf8.decode(arguments[2]! as Uint8List), '{"a":[1,"é"]}');
+    });
+
+    test('writes a whole number whole, whatever holds it', () async {
+      final engine = await started();
+      host.handlers['request'] = (arguments) => [bytes('null')];
+      await engine.request('edit.history', {
+        'steps': 3.0,
+        'at': const Vec2(3.0, 4.0),
+        'scale': 2.5,
+        'index': 2,
+      });
+      expect(
+        utf8.decode(host.calls.last.$2[2]! as Uint8List),
+        '{"steps":3,"at":[3,4],"scale":2.5,"index":2}',
+      );
+    });
+
+    test('refuses what is not JSON before anything is sent', () async {
+      final engine = await started();
+      host.calls.clear();
+      await expectLater(
+        engine.request('m', {'x': DateTime(2000)}),
+        throwsA(isA<InvalidParamsException>()),
+      );
+      expect(host.calls, isEmpty);
+    });
+
+    test('a reply over the limit is decoded off the UI isolate', () async {
+      final engine = await started();
+      String padded(int length) => '["${'x' * (length - 4)}"]';
+      host.handlers['request'] = (arguments) => [
+        bytes(padded(replyInlineLimit)),
+      ];
+      await engine.request('m', {});
+      expect(offIsolate, isEmpty);
+      host.handlers['request'] = (arguments) => [
+        bytes(padded(replyInlineLimit + 1)),
+      ];
+      await engine.request('m', {});
+      expect(offIsolate, [true]);
+    });
+
+    test('a reply that is not JSON is an internal failure', () async {
+      final engine = await started();
+      host.handlers['request'] = (arguments) => [bytes('oops')];
+      await expectLater(
+        engine.request('m', {}),
+        throwsA(isA<InternalErrorException>()),
+      );
+    });
+
+    test('a call on a handle that is not running is not-started', () async {
+      final engine = await started();
+      host.handlers['request'] = (arguments) =>
+          _failure('not-started', 'no engine is running under handle 7');
+      await expectLater(
+        engine.request('m', {}),
+        throwsA(
+          isA<InternalErrorException>().having(
+            (error) => error.message,
+            'message',
+            'not-started: no engine is running under handle 7',
+          ),
+        ),
+      );
+    });
+
+    test(
+      'an app without the plugin gets a typed failure, not a crash',
+      () async {
+        final engine = await started();
+        host.handlers.remove('request');
+        binding.defaultBinaryMessenger.setMockMessageHandler(
+          '${_prefix}request',
+          null,
+        );
+        await expectLater(
+          engine.request('m', {}),
+          throwsA(
+            isA<InternalErrorException>().having(
+              (error) => error.message,
+              'message',
+              'channel-error: Unable to establish connection on channel: '
+                  '"${_prefix}request".',
+            ),
+          ),
+        );
+      },
+    );
+  });
+
+  group('every kind the parent refuses with arrives as its type', () {
+    final reports = <(String, Object?, TypeMatcher<CraftException>)>[
+      ('invalidParams', {'detail': 'd'}, isA<InvalidParamsException>()),
+      (
+        'commandFailed',
+        {'detail': 'd', 'command': 'layer.new', 'step': 2},
+        isA<CommandFailedException>()
+            .having((e) => e.command, 'command', 'layer.new')
+            .having((e) => e.step, 'step', 2),
+      ),
+      ('notFound', {'detail': 'd'}, isA<NotFoundException>()),
+      ('unsupported', {'detail': 'd'}, isA<UnsupportedException>()),
+      ('cancelled', <String, Object?>{}, isA<CancelledException>()),
+      ('io', {'detail': 'd'}, isA<IoException>()),
+      ('gpu', {'detail': 'd'}, isA<GpuException>()),
+      ('internal', {'detail': 'd'}, isA<InternalErrorException>()),
+    ];
+    for (final (kind, details, matcher) in reports) {
+      test(kind, () async {
+        final engine = await started();
+        host.handlers['request'] = (arguments) =>
+            _failure(kind, 'the engine\'s words for $kind', details);
+        await expectLater(
+          engine.request('m', {}),
+          throwsA(
+            matcher.having(
+              (CraftException e) => e.message,
+              'message',
+              'the engine\'s words for $kind',
+            ),
+          ),
+        );
+      });
+    }
+  });
+
+  group('mcp', () {
+    test('carries a line as UTF-8 and answers the line as text', () async {
+      final engine = await started();
+      host.handlers['mcp'] = (arguments) => [bytes('{"id":1,"é":true}')];
+      expect(await engine.mcp('{"id":1}'), '{"id":1,"é":true}');
+      expect(utf8.decode(host.calls.last.$2[1]! as Uint8List), '{"id":1}');
+    });
+
+    test('a line that needs no reply answers null', () async {
+      final engine = await started();
+      host.handlers['mcp'] = (arguments) => [null];
+      expect(await engine.mcp('{}'), isNull);
+    });
+
+    test('a reply that is not UTF-8 is an internal failure', () async {
+      final engine = await started();
+      host.handlers['mcp'] = (arguments) => [
+        Uint8List.fromList([0xff, 0xfe]),
+      ];
+      await expectLater(
+        engine.mcp('{}'),
+        throwsA(isA<InternalErrorException>()),
+      );
+    });
+  });
+
+  group('mcpJson', () {
+    test('writes the message by the one writer and answers the reply '
+        'decoded', () async {
+      final engine = await started();
+      host.handlers['mcp'] = (arguments) => [
+        bytes('{"id":1,"result":{"é":[1,2.5]}}'),
+      ];
+      expect(
+        await engine.mcpJson({
+          'id': 1.0,
+          'method': 'tools/call',
+          'params': {
+            'arguments': {'layer': 2.0},
+          },
+        }),
+        {
+          'id': 1,
+          'result': {
+            'é': [1, 2.5],
+          },
+        },
+      );
+      expect(
+        utf8.decode(host.calls.last.$2[1]! as Uint8List),
+        '{"id":1,"method":"tools/call","params":{"arguments":{"layer":2}}}',
+      );
+      expect(offIsolate, isEmpty);
+    });
+
+    test('a message that needs no reply answers null', () async {
+      final engine = await started();
+      host.handlers['mcp'] = (arguments) => [null];
+      expect(await engine.mcpJson({'method': 'notified'}), isNull);
+    });
+
+    test('a reply at the line limit has both parses in place, and one just '
+        'over it has both in one hop', () async {
+      final engine = await started();
+      String line(int length) =>
+          '{"text":"${'y' * (length - '{"text":""}'.length)}"}';
+      host.handlers['mcp'] = (arguments) => [bytes(line(mcpLineInlineLimit))];
+      expect(
+        await engine.mcpJson({}, thenParse: textOf),
+        hasLength(mcpLineInlineLimit - 11),
+      );
+      expect(offIsolate, isEmpty);
+      host.handlers['mcp'] = (arguments) => [
+        bytes(line(mcpLineInlineLimit + 1)),
+      ];
+      expect(
+        await engine.mcpJson({}, thenParse: textOf),
+        hasLength(mcpLineInlineLimit - 10),
+      );
+      expect(offIsolate, [true], reason: 'one hop for both parses');
+    });
+
+    test('refuses a message that is not JSON before anything is sent, by '
+        'name', () async {
+      final engine = await started();
+      host.calls.clear();
+      await expectLater(
+        engine.mcpJson({'id': double.nan}),
+        throwsA(
+          isA<InvalidParamsException>().having(
+            (error) => error.message,
+            'message',
+            'message.id is not JSON: NaN',
+          ),
+        ),
+      );
+      expect(host.calls, isEmpty);
+    });
+
+    // The two failures of a line are told apart on both of its paths: at the limit, where both parses run in
+    // place, and one byte over it, where both run in the one hop.
+    for (final (where, length, hops) in [
+      ('in place', mcpLineInlineLimit, <bool>[]),
+      ('in one hop', mcpLineInlineLimit + 1, [true]),
+    ]) {
+      test(
+        'a reply of $length bytes that is not JSON, and one whose inner '
+        'text is not, are internal failures that say which, $where',
+        () async {
+          final engine = await started();
+          Uint8List padded(String start) => bytes(start.padRight(length));
+          Matcher failsWith(String words) => throwsA(
+            isA<InternalErrorException>().having(
+              (error) => error.message,
+              'message',
+              startsWith(words),
+            ),
+          );
+          host.handlers['mcp'] = (arguments) => [padded('oops')];
+          await expectLater(
+            engine.mcpJson({}, thenParse: innerJsonOf),
+            failsWith('the engine answered with text that is not JSON: '),
+          );
+          expect(offIsolate, hops);
+          offIsolate.clear();
+          host.handlers['mcp'] = (arguments) => [padded('{"text":"oops"}')];
+          await expectLater(
+            engine.mcpJson({}, thenParse: innerJsonOf),
+            failsWith(
+              'the engine answered a line whose inner text is not JSON: ',
+            ),
+          );
+          expect(offIsolate, hops);
+        },
+      );
+    }
+  });
+
+  test('recovery reads the whole report', () async {
+    final engine = await started();
+    host.handlers['recovery'] = (arguments) => [
+      RecoveryMessage(
+        removed: ['a'],
+        untouched: ['b'],
+        refused: [RecoveryNoteMessage(path: 'c', reason: 'link')],
+        failed: [RecoveryNoteMessage(path: 'd', reason: 'busy')],
+        journal: ['e'],
+      ),
+    ];
+    final report = await engine.recovery();
+    expect(report.removed, ['a']);
+    expect(report.untouched, ['b']);
+    expect(report.refused, [const RecoveryNote(path: 'c', reason: 'link')]);
+    expect(report.failed, [const RecoveryNote(path: 'd', reason: 'busy')]);
+    expect(report.journal, ['e']);
+  });
+
+  test('shut down names the handle', () async {
+    final engine = await started();
+    host.handlers['shutDown'] = (arguments) => [null];
+    await engine.shutDown();
+    expect(host.calls.last.$1, 'shutDown');
+    expect(host.calls.last.$2, [7]);
+  });
+
+  group('running', () {
+    test(
+      'finds the engines again from a bridge made after a restart',
+      () async {
+        host.handlers['runningEngines'] = (arguments) => [
+          [
+            RunningEngineMessage(handle: 3, noun: 'effects'),
+            RunningEngineMessage(handle: 4, noun: 'film'),
+          ],
+        ];
+        final restarted = CraftBridge(
+          binaryMessenger: binding.defaultBinaryMessenger,
+        );
+        final all = await restarted.runningEngines();
+        expect(
+          [for (final e in all) (e.noun, e.handle)],
+          [('effects', 3), ('film', 4)],
+        );
+        final film = await restarted.runningEngines(noun: 'film');
+        expect([for (final e in film) e.handle], [4]);
+      },
+    );
+  });
+}

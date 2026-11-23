@@ -5,6 +5,9 @@ description: >-
 version: 0.1.0
 repository: https://github.com/ChristopherLinnett/DartCraft
 
+workspace:
+  - example
+
 environment:
   sdk: ^3.14.0
   flutter: ">=3.50.0"
@@ -12,9 +15,21 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  meta: ^1.17.0
 
 dev_dependencies:
   craft_gate:
     path: tool/craft_gate
   flutter_test:
     sdk: flutter
+  path: ^1.9.1
+  pigeon: ^30.0.4
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: io.github.christopherlinnett.dartcraft
+        pluginClass: DartCraftPlugin
+      ios:
+        pluginClass: DartCraftPlugin

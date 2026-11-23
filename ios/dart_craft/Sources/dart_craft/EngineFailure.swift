@@ -1,0 +1,41 @@
+import CraftBridge
+import Foundation
+
+/// What crosses to Dart for `error`: a report in the three parts of a platform channel's error, which Dart's
+/// `CraftException.fromReport` reads. The code is the kind's word, the message the parent's own sentence, and the
+/// details the failure's own parts, each as the parent holds it.
+///
+/// The `switch` has no `default`, so a kind the parent adds is a compile error here until Dart has a type for it
+/// too. A failure that is no refusal of the parent's is the internal kind, in its own words, so nothing a body
+/// throws reaches Dart as anything else.
+func crossing(_ error: any Error) -> PigeonError {
+  if let crossed = error as? PigeonError {
+    return crossed
+  }
+  guard let refusal = error as? CraftError else {
+    let words = "the native side failed: \(error)"
+    return PigeonError(code: "internal", message: words, details: ["detail": words])
+  }
+  let words = refusal.errorDescription ?? String(describing: refusal)
+  switch refusal {
+  case .InvalidParams(let detail):
+    return PigeonError(code: "invalidParams", message: words, details: ["detail": detail])
+  case .CommandFailed(let command, let detail, let step):
+    // A step is absent, not null, when the failed call was no `run`.
+    var parts: [String: any Sendable] = ["detail": detail, "command": command]
+    if let step { parts["step"] = Int64(step) }
+    return PigeonError(code: "commandFailed", message: words, details: parts)
+  case .NotFound(let detail):
+    return PigeonError(code: "notFound", message: words, details: ["detail": detail])
+  case .Unsupported(let detail):
+    return PigeonError(code: "unsupported", message: words, details: ["detail": detail])
+  case .Cancelled:
+    return PigeonError(code: "cancelled", message: words, details: [String: String]())
+  case .Io(let detail):
+    return PigeonError(code: "io", message: words, details: ["detail": detail])
+  case .Gpu(let detail):
+    return PigeonError(code: "gpu", message: words, details: ["detail": detail])
+  case .Internal(let detail):
+    return PigeonError(code: "internal", message: words, details: ["detail": detail])
+  }
+}
