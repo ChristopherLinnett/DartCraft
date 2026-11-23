@@ -84,7 +84,7 @@ class CraftBridgeHost(
     ): ByteArray =
         onIo {
             // Decoding the parameters and encoding the reply are the work the hop is for.
-            encodeReply(engineFor(handle).request(method, String(params, Charsets.UTF_8)))
+            replyBytes(engineFor(handle).request(method, String(params, Charsets.UTF_8)))
         }
 
     override suspend fun mcp(
@@ -92,7 +92,7 @@ class CraftBridgeHost(
         line: ByteArray,
     ): ByteArray? =
         onIo {
-            engineFor(handle).mcp(String(line, Charsets.UTF_8))?.let(encodeReply)
+            engineFor(handle).mcp(String(line, Charsets.UTF_8))?.let(::replyBytes)
         }
 
     override suspend fun recovery(handle: Long): RecoveryMessage =
@@ -104,7 +104,7 @@ class CraftBridgeHost(
                 refused = report.refused.map { RecoveryNoteMessage(path = it.path, reason = it.reason) },
                 failed = report.failed.map { RecoveryNoteMessage(path = it.path, reason = it.reason) },
                 journal = report.journal,
-            )
+            ).refusedIfOver()
         }
 
     override suspend fun shutDown(handle: Long) {
@@ -125,7 +125,7 @@ class CraftBridgeHost(
         job: Long,
         method: String,
         params: ByteArray,
-    ): ByteArray = onIo { encodeReply(jobs.run(handle, job, method, String(params, Charsets.UTF_8))) }
+    ): ByteArray = onIo { replyBytes(jobs.run(handle, job, method, String(params, Charsets.UTF_8))) }
 
     override suspend fun cancelJob(job: Long) {
         onIo { jobs.cancel(job) }
@@ -133,7 +133,7 @@ class CraftBridgeHost(
 
     override suspend fun listJobs(): List<HeldJobMessage> = onIo { jobs.held() }
 
-    override suspend fun awaitJob(job: Long): ByteArray = onIo { encodeReply(jobs.join(job)) }
+    override suspend fun awaitJob(job: Long): ByteArray = onIo { replyBytes(jobs.join(job)) }
 
     override suspend fun forgetJob(job: Long) {
         onIo { jobs.forget(job) }
@@ -230,6 +230,15 @@ class CraftBridgeHost(
                 }
             }
         }
+    }
+
+    /**
+     * [text], an engine's reply or a job's result, as the bytes that cross. A reply over [MAX_REPLY_BYTES] is refused
+     * before any of it is copied: no part of the bridge's path to Dart can refuse one itself once it is made.
+     */
+    private fun replyBytes(text: String): ByteArray {
+        text.refuseIfOver()
+        return encodeReply(text)
     }
 
     private fun engineFor(handle: Long): BridgeEngine = (engines[handle] ?: throw notStarted(handle)).engine

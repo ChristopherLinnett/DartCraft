@@ -43,6 +43,10 @@ sealed class CraftException implements Exception {
   /// Each part is one the parent's own exception holds as it is, so a native side builds a report
   /// without reading any of the engine's words.
   ///
+  /// One kind is the bridge's own and no refusal of the parent's: `reply-too-large`, whose [details]
+  /// hold the reply's `size` and the `limit` it went over, both in bytes, as a
+  /// [ReplyTooLargeException].
+  ///
   /// A kind this version does not know — a newer parent's, or a native failure that is no
   /// refusal of the parent's, which Pigeon reports by its type's name — is an
   /// [InternalErrorException] holding the kind word and the message, whatever its details, so
@@ -90,6 +94,7 @@ sealed class CraftException implements Exception {
       'internal' => fromDetail(
         (String detail) => InternalErrorException(detail, message: message),
       ),
+      'reply-too-large' => _replyTooLarge(kind, parts, message),
       // A kind this version does not know: keep the kind word and the message, and fail as the
       // one internal kind does, so a newer parent cannot stop an app built on an older core.
       _ => ownWords('$kind: $message'),
@@ -126,6 +131,17 @@ CraftException _commandFailed(
     _ => _unreadable(kind, 'whose step is no count'),
   };
 }
+
+/// A refused reply's exception from its report's [parts]: its size, and the limit it is over.
+CraftException _replyTooLarge(
+  String kind,
+  Map<Object?, Object?> parts,
+  String message,
+) => switch ((parts['size'], parts['limit'])) {
+  (final int size, final int limit) when limit >= 0 && size > limit =>
+    ReplyTooLargeException(size: size, limit: limit, message: message),
+  _ => _unreadable(kind, 'with no size over its limit'),
+};
 
 /// The failure of a report of [kind] this version cannot read, for [reason].
 InternalErrorException _unreadable(String kind, String reason) => ownWords(
@@ -204,6 +220,30 @@ final class GpuException extends CraftException {
 
   /// The device or surface that failed, in the driver's or the core's words.
   final String detail;
+}
+
+/// A reply longer than the bridge carries (`maxReplyBytes`), which the native side refused before
+/// copying any of it.
+///
+/// **The engine has done what it was asked.** Only its answer did not cross: a command that changed
+/// the document has changed it, and a job has run to its end. So an app does not repeat the call to
+/// get the answer, which would do the work again and be refused again. It asks the engine for what
+/// it needs in smaller parts. The engine and the app go on, and the next call answers.
+final class ReplyTooLargeException extends CraftException {
+  /// The refusal of a reply of [size] bytes, over the [limit].
+  const ReplyTooLargeException({
+    required this.size,
+    required this.limit,
+    required super.message,
+  });
+
+  /// How long the reply is, in bytes of UTF-8: exact for an engine's reply, which is always
+  /// well-formed. Android counts a surrogate with no partner as three bytes, so for a text holding
+  /// one this is an upper bound.
+  final int size;
+
+  /// The most bytes of reply the bridge carries.
+  final int limit;
 }
 
 /// A failure no other kind fits: a caught panic, after which the engine keeps the document, or a

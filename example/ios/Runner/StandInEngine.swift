@@ -1,6 +1,7 @@
 import CraftBridge
 import Foundation
 import dart_craft
+import os
 
 /// The noun the stand-in engine registers under.
 let standInNoun = "stand-in"
@@ -13,7 +14,13 @@ let standInNoun = "stand-in"
 /// - `echo`: answers the parameters as they came.
 /// - `fail` (`kind`, `detail`, `command`, `step`): refuses with the parent's error of that kind.
 /// - `work` (`ms`): holds the engine's queue for that long.
-/// - `big` (`bytes`): answers a JSON string of about that size, which it keeps.
+/// - `big` (`bytes`): answers a JSON string of about that size, which it keeps until another size is asked, so a
+///   program that walks the sizes up never has the smaller ones in memory beside the one it measures.
+/// - `edit` (`bytes`): changes the engine's document, which is a count of the edits made, and answers as `big` does. A
+///   reply the bridge refuses shows the change was made all the same.
+/// - `edits`: answers the count of the document's edits, under `edits`.
+/// - `memory`: answers how many bytes the system lets the app still allocate before it ends it, under `available`:
+///   how a program that measures large replies says what sets its limit.
 /// - `threads`: answers whether the last `recovery` ran on the main thread, under `recoveryOnMain`, or `null`
 ///   before one. It is what a test on a device can read of the bridge's threads here.
 /// - `copyCost` (`width`, `height`, `reps`): copies its frame of that size into the bridge's own C memory `reps`
@@ -50,7 +57,9 @@ final class StandInEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
     static let standInPNG = Data([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]) + Data("stand-in".utf8)
 
     private let queue = DispatchQueue(label: "stand-in-engine")
-    private var big: [Int: String] = [:]
+    private var big: (bytes: Int, text: String)?
+    /// How many `edit` calls the engine has run: the stand-in's document, which a refused reply leaves changed.
+    private var edits = 0
     private var frames: [String: Data] = [:]
     private var pictures: [String: [UInt8]] = [:]
     /// How many frames of a source that says `failAfter` the engine has drawn. Touched on the engine's queue only.
@@ -241,12 +250,12 @@ final class StandInEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
             let ms = params["ms"] as? Int ?? 0
             Thread.sleep(forTimeInterval: Double(ms) / 1000)
             return "{\"worked\":\(ms)}"
-        case "big":
-            let bytes = params["bytes"] as? Int ?? 0
-            if let kept = big[bytes] { return kept }
-            let made = "\"" + String(repeating: "x", count: bytes) + "\""
-            big[bytes] = made
-            return made
+        case "big": return bigReply(params["bytes"] as? Int ?? 0)
+        case "edit":
+            edits += 1
+            return bigReply(params["bytes"] as? Int ?? 0)
+        case "edits": return "{\"edits\":\(edits)}"
+        case "memory": return "{\"available\":\(os_proc_available_memory())}"
         case "threads":
             let onMain = recoveryRanOnMain.map { $0 ? "true" : "false" } ?? "null"
             return "{\"recoveryOnMain\":\(onMain)}"
@@ -269,6 +278,13 @@ final class StandInEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
         if let kept = frames["\(width)x\(height)"] { return kept }
         let made = Self.pattern(width, height)
         frames["\(width)x\(height)"] = made
+        return made
+    }
+
+    private func bigReply(_ bytes: Int) -> String {
+        if let kept = big, kept.bytes == bytes { return kept.text }
+        let made = "\"" + String(repeating: "x", count: bytes) + "\""
+        big = (bytes, made)
         return made
     }
 

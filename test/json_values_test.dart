@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:dart_craft/dart_craft.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/json_doubles.dart';
+
 /// Fails unless [value] is refused as no JSON, with the refusal naming exactly [detail].
 void expectRefused(Object? value, String detail, {String? path}) {
   expect(
@@ -445,20 +447,4 @@ void main() {
       expect(given.first, isA<double>());
     });
   });
-}
-
-/// A typed value that writes itself as itself, so asking it never reaches JSON.
-final class SelfWriting implements JsonRepresentable {
-  @override
-  Object? toJson() => this;
-}
-
-/// A value whose JSON is no JSON: asking it writes what an engine cannot read.
-final class LatePoint implements JsonRepresentable {
-  LatePoint(this.at);
-
-  final DateTime at;
-
-  @override
-  Object? toJson() => at;
 }

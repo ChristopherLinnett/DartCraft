@@ -36,10 +36,22 @@ Every call is a future of JSON values, and every failure is a `CraftException`. 
 `encodeJson`, the one writer of what crosses: a whole number is written whole (`3.0` as `3`) whether an `int` or a
 `double` holds it, because an engine reads an id, a count or an index as an integer. A reply larger than
 `replyInlineLimit` bytes is decoded on another isolate (`decodeJson` is the one helper, and an `mcp` line has its own,
-lower limit, which `mcpJson` holds a line's reply to). No size of reply is refused: the largest known to come back
-is 30 MB (an Android phone in release and the iOS simulator; 10 MB on an iPhone), and one of 60 MB once never came back
-in a debug build, so an app keeps a reply to a few megabytes and asks an engine for anything larger in parts. After a
-hot restart, `CraftEngine.running()` finds the engines the native side still holds. The package ships no widget and no
+lower limit, which `mcpJson` holds a line's reply to). **A reply of more than `maxReplyBytes` (16 MiB, 16,777,216 bytes)
+is refused natively, before any of it is copied,** with a `ReplyTooLargeException` holding the reply's `size` and the
+`limit`. **The engine has done the work by then:** a command that changed the document has changed it, and only its
+answer did not cross, so an app asks for what it needs in smaller parts and does not repeat the call. The engine and
+the app go on, and the next call answers. The limit holds for a request's reply, an `mcp` reply, a job's result and a
+recovery report alike. It leaves room below what ends an app: a reply is held in memory several times over on its way
+to Dart, and on an Android emulator whose heap may grow to 192 MB replies through 48 MB came back and a 56 MB one ended
+the app, with an `OutOfMemoryError` no plugin code can catch; an iPhone 12 Pro, walking up the sizes, carried 384 MB,
+and the next, 448 MB, never answered. **A reply under the limit can still end an app when little of the Android heap is
+free:** with 144 MB of that 192 MB heap held, a 10 MB reply came back and a 12 MB one ended the app the same way. Which
+allocation runs out first decides what an app meets: on an API 29 emulator's 48 MB heap, walking up the sizes, 12 MB
+failed in the stand-in engine's own allocation of the reply, a typed `InternalErrorException` with the app going on. A failure's
+words cross too, so each of its texts is cut to `maxFailureTextBytes` (64 KiB), ending with a note that says so, and
+the failure keeps its kind. A frame is no reply: its pixels are memory Dart is handed, and only its address crosses,
+so a frame of any size the engine can make comes back. `example/tool/measure_replies.dart` walks the sizes on a device
+and prints one line for each. After a hot restart, `CraftEngine.running()` finds the engines the native side still holds. The package ships no widget and no
 platform view.
 
 A call that runs for a while, such as an export, is a job:

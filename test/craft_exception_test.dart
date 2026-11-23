@@ -108,6 +108,13 @@ const List<ReportRow> rows = <ReportRow>[
     InternalErrorException,
     'internal | the engine has shut down',
   ),
+  ReportRow(
+    'reply-too-large',
+    'the reply is 21 bytes, over the 20 bytes the bridge carries',
+    <String, Object?>{'size': 21, 'limit': 20},
+    ReplyTooLargeException,
+    'reply-too-large | 21 | 20',
+  ),
 ];
 
 /// The parts [failure] carries for an app to act on. The switch names every type and has no
@@ -126,6 +133,8 @@ String partsOf(CraftException failure) => switch (failure) {
   CancelledException() => 'cancelled',
   IoException(:final String detail) => 'io | $detail',
   GpuException(:final String detail) => 'gpu | $detail',
+  ReplyTooLargeException(:final int size, :final int limit) =>
+    'reply-too-large | $size | $limit',
   InternalErrorException(:final String detail) => 'internal | $detail',
 };
 
@@ -140,6 +149,31 @@ List<Object?> acrossTheChannel(ReportRow row) {
 }
 
 void main() {
+  group('a refused reply whose report cannot be read', () {
+    for (final (String name, Object? details) in <(String, Object?)>[
+      ('no details', null),
+      ('no size', <String, Object?>{'limit': 20}),
+      ('no limit', <String, Object?>{'size': 21}),
+      ('a size that is text', <String, Object?>{'size': '21', 'limit': 20}),
+      ('a size at the limit', <String, Object?>{'size': 20, 'limit': 20}),
+      ('a limit below zero', <String, Object?>{'size': 21, 'limit': -1}),
+    ]) {
+      test('is an internal failure naming the kind: $name', () {
+        final CraftException failure = CraftException.fromReport(
+          kind: 'reply-too-large',
+          message: 'the words',
+          details: details,
+        );
+        expect(failure, isA<InternalErrorException>());
+        expect(
+          failure.message,
+          'the bridge reported a failure this version cannot read: a report '
+          'of kind reply-too-large with no size over its limit',
+        );
+      });
+    }
+  });
+
   group('the bridge report becomes the exception of its kind', () {
     test('every kind the parent can refuse a call with', () {
       for (final ReportRow row in rows) {
@@ -216,6 +250,7 @@ void main() {
         const IoException('a detail', message: 'its words'),
         const GpuException('a detail', message: 'its words'),
         const InternalErrorException('a detail', message: 'its words'),
+        const ReplyTooLargeException(size: 21, limit: 20, message: 'its words'),
       ]) {
         expect(
           () => throw failure,

@@ -605,6 +605,24 @@ import Testing
         #expect(await events().compactMap(\.status).last?.failure == nil)
     }
 
+    @Test func theRefusalInAPreviewsStatusIsHeldToTheFailureLimitWithItsKind() async throws {
+        let preview = try await created()
+        let long = String(repeating: "x", count: maxFailureTextBytes * 2)
+        let refusing = FlutterStandardTypedData(
+            bytes: Data(#"{"width":1080,"height":1920,"fail":{"kind":"gpu","detail":"\#(long)"},"failAfter":1}"#.utf8))
+        let started = try await played(preview, source: refusing)
+        #expect(try await vsync(Self.t0))
+        _ = try await started.value
+        pacers.vsync(Self.t0 + 33_334)
+        for _ in 0..<2000 where await events().compactMap(\.status).count < 2 {
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        let failure = await events().compactMap(\.status).last?.failure
+        #expect(failure?.kind == "gpu")
+        #expect(failure?.message.utf8.count == maxFailureTextBytes)
+        #expect(failure?.detail?.utf8.count == maxFailureTextBytes)
+    }
+
     @Test func theRefusalThatEndedAPlayIsToldEvenWhenANewerFrameIsDrawnBeforeTheMainThreadSendsIt() async throws {
         let preview = try await created()
         let started = try await played(preview, source: source(fail: "gpu", failAfter: 1))

@@ -8,6 +8,7 @@ import io.github.christopherlinnett.dartcraft.EngineRegistry
 import io.github.christopherlinnett.dartcraft.FlutterError
 import io.github.christopherlinnett.dartcraft.GpuChoiceMessage
 import io.github.christopherlinnett.dartcraft.GpuFeeds
+import io.github.christopherlinnett.dartcraft.MAX_FAILURE_TEXT_BYTES
 import io.github.christopherlinnett.dartcraft.PixelSize
 import io.github.christopherlinnett.dartcraft.PreviewEventSender
 import io.github.christopherlinnett.dartcraft.PreviewFeed
@@ -21,6 +22,7 @@ import io.github.christopherlinnett.dartcraft.PreviewSizeMessage
 import io.github.christopherlinnett.dartcraft.PreviewStateMessage
 import io.github.christopherlinnett.dartcraft.PreviewSurface
 import io.github.christopherlinnett.dartcraft.StartMessage
+import io.github.christopherlinnett.dartcraft.utf8Length
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -732,6 +734,20 @@ class PreviewTest : HostTesting() {
         show(preview, 9.0)
         assertEquals(listOf(PreviewStateMessage.READY, PreviewStateMessage.READY, PreviewStateMessage.READY), states())
         assertNull(events().mapNotNull { it.status }.last().failure)
+    }
+
+    @Test fun `the refusal in a preview's status is held to the failure limit, with its kind`() {
+        val preview = created()
+        val long = "x".repeat(MAX_FAILURE_TEXT_BYTES * 2)
+        val started = played(preview, source = json("""{"width":1080,"height":1920,"cost":0,"fail":{"kind":"gpu","detail":"$long"},"failAfter":1}"""))
+        assertTrue(vsync(T0))
+        started.answer()
+        pacers.vsync(T0 + FRAME_MICROS)
+        eventually("the refusal is told") { events().mapNotNull { it.status }.size == 2 }
+        val failure = events().mapNotNull { it.status }.last().failure!!
+        assertEquals("gpu", failure.kind)
+        assertEquals(MAX_FAILURE_TEXT_BYTES.toLong(), failure.message.utf8Length())
+        assertEquals(MAX_FAILURE_TEXT_BYTES.toLong(), failure.detail!!.utf8Length())
     }
 
     @Test fun `the refusal that ended a play is told even when a newer frame is drawn before the main thread sends it`() {
