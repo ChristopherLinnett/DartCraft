@@ -2,8 +2,8 @@ import CraftBridge
 import Foundation
 import os
 
-/// What the core needs of any Craft app's engine, and nothing more: the core names no Craft app. A Craft plugin
-/// adapts its engine to this.
+/// What the core needs of any Craft app's engine, and nothing more: the core names no Craft app. A Craft plugin hands
+/// its engine's calls to a `ParentEngineDoor`, whose `asBridgeEngine()` is this.
 ///
 /// Every call throws the parent's `CraftError`, or nothing: the bridge hands any other failure to Dart as an
 /// internal one.

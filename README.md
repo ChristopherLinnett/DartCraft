@@ -110,6 +110,30 @@ await preview.dispose();
   nothing of its end: the status does. A `show` the engine refuses fails by itself and leaves the status as it was.
 - **After a hot restart** the first preview the new Dart isolate makes ends every preview of the isolate before.
 
+A Craft plugin writes its native side as a registration and nothing else: under its app's noun it registers a starter that
+starts the parent's own engine and answers it through the core's adapter, which holds what the platforms differ in (JSON
+text against the parent's values, frames, the recovery report, and a job that is cancelled with the task that awaits it).
+In Kotlin the adapter is `Engine.asBridgeEngine()`; in Swift the plugin hands the engine's six generic calls (`request`,
+`mcp`, `frame`, a job, `recovery`, `shutDown`) to a `ParentEngineDoor`, whose `asBridgeEngine()` answers the engine, and
+`EngineGpu.parentChoice` is the parent's own name for the GPU choice. So a plugin holds no conversion, no error mapping,
+no JSON and no engine logic.
+
+On Android Dart is handed the engine's own reply text. On iOS the reply of a call (`request`, a job's answer) is the
+engine's values, written again, because the parent's Swift door carries a `JSONValue`, whose every number is a `Double` and whose object is a `Dictionary`. Four
+things differ on iOS until that door carries JSON as text (craftbridge#450) and this adapter passes the text through
+(DartCraft#46):
+
+- A whole number the engine wrote with a point (`2.0`) reaches Dart as the `int` `2`, where Android gives the `double`
+  `2.0`. An engine writes colours, property values, times, opacity, durations and frame rates so. Read a number of a
+  reply as a `num`.
+- The engine writes an object's keys sorted, and Android hands them on so. On iOS they come in an order that changes with
+  every process. Read a reply by its keys.
+- A whole number beyond 2 to the power 53 loses the digits a `Double` cannot hold.
+- A trailing comma in a call's parameters, which `encodeJson` never writes, is read where Android refuses it.
+
+A line of the MCP transport (`mcp`, `mcpJson`) is handed on as the engine wrote it on both platforms, and so differs in none
+of these.
+
 A Craft plugin makes its engine previewable natively: the object its starter answers also implements
 `PreviewRequests` (`previewParams`, which builds one frame's request from a source and a time and answers the
 content's pixel size), and `frame`, which every bridge engine has. Nothing else is registered.
