@@ -58,7 +58,8 @@ final _point = RegExp(r'^### \[(.)\] (\d+)/(\d+) points: (.+)$');
 ///
 /// The pana run is the one the lock file pins, so a run scores as its
 /// neighbours score and a scoring change arrives as a lock-file change. It
-/// needs the network and is the slowest stage, by seconds. pana exits 0
+/// needs the network, and takes several times as long as the publish
+/// stage's dry run. pana exits 0
 /// whatever it scores and prints its report as one JSON object when asked
 /// with `--json`, so the report is what the stage judges. Each section's
 /// points are numbers in it; the names of the points within a section are
@@ -84,7 +85,8 @@ Future<bool> panaStage(Gate gate) async {
   if (!await gate.resolve(gate.packages.first)) return false;
   // pana resolves and builds where it points, so it is pointed at the same
   // clean copy the publish stage judges, never at the tree under review.
-  final copy = await cleanCopy(gate);
+  final copy = await cleanCopy(gate, 'pana');
+  if (copy == null) return false;
   try {
     var passed = true;
     for (final package in published) {

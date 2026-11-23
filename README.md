@@ -83,8 +83,12 @@ dart run craft_gate:doctor          # what the machine is missing, each with its
 dart run craft_gate:parent build    # the parent of the pin, into $CRAFTBRIDGE_PARENTS
 ```
 
-The native tests run against the example app, whose native side registers the stand-in engine (commands in
-[`AGENTS.md`](AGENTS.md), "The native side"). `example/tool/measure_frames.dart` is the example built to measure what
+The gate's `android` and `ios` stages build and test the plugin's Kotlin and Swift in the example app, whose native
+side registers the stand-in engine. They need the built parent and each platform's toolchain: a machine that lacks a
+tool it can have fails the stage with the fix, and a stage is skipped, by name, only on the hosted run and, for `ios`,
+on a system that is no Mac. `ios` runs its tests in the simulator `CRAFT_GATE_SIMULATOR` names, and a run that names
+none is shown the machine's simulators with the words that name each. The integration tests need a device and are run
+by hand ([`AGENTS.md`](AGENTS.md), "The native side"). `example/tool/measure_frames.dart` is the example built to measure what
 a frame costs a phone in memory and time, and `example/tool/hot_restart.dart` the example run to restart its Dart for
 real while jobs run.
 

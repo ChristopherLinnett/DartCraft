@@ -18,6 +18,20 @@ Directory coreRepository() {
   return repo;
 }
 
+/// The commit the tests' pins name.
+const pinnedCommit = 'add9ae4f3aa6f569c0fa9a7ecc12803db16a850f';
+
+/// The first twelve characters of [pinnedCommit], which name the folder of
+/// its built parent.
+const pinnedShort = 'add9ae4f3aa6';
+
+/// The refusal of a run that names no folder of built parents, word for
+/// word.
+const parentsNotSetWords =
+    'CRAFTBRIDGE_PARENTS is not set: set it to the folder of built CraftBridge '
+    'parents (dart run craft_gate:parent build makes one there); an IDE sees '
+    'it only when started from a shell that has it';
+
 Directory _newRoot() => Directory(
   Directory.systemTemp
       .createTempSync('craft-gate-test-')
@@ -66,6 +80,15 @@ class TestTree {
       ..writeAsStringSync(text);
   }
 
+  /// Makes [file] a symbolic link whose target is [target], word for word:
+  /// a path from the link's own folder, or from anywhere, to a file, to a
+  /// folder or to nothing.
+  void link(String file, String target) {
+    Link(p.join(root.path, file))
+      ..parent.createSync(recursive: true)
+      ..createSync(target);
+  }
+
   /// Runs git in the tree, and expects it to have worked.
   void git(List<String> arguments) {
     final result = Process.runSync(
@@ -99,5 +122,38 @@ class TestTree {
       '--message',
       'tree',
     ]);
+  }
+}
+
+/// A tree that pins a parent, beside a folder of built parents that is no
+/// part of it and holds none until a test builds one.
+mixin PinnedParent on TestTree {
+  /// The folder of built parents.
+  final Directory parents = Directory(
+    Directory.systemTemp
+        .createTempSync('craft-gate-parents-')
+        .resolveSymbolicLinksSync(),
+  );
+
+  /// Writes the pin of [pinnedCommit].
+  void pin() => write(
+    parentFile,
+    'craftbridge:\n'
+    '  repository: https://github.com/ChristopherLinnett/craftbridge\n'
+    '  commit: $pinnedCommit\n'
+    '  version: 0.1.0\n',
+  );
+
+  /// The folder the built parent of the pin is in, there or not.
+  String get built => p.join(parents.path, pinnedShort);
+
+  /// The environment of a run on a machine that names the folder of built
+  /// parents.
+  Map<String, String> get withParents => {parentsVariable: parents.path};
+
+  /// Removes the tree and the folder of built parents.
+  void delete() {
+    root.deleteSync(recursive: true);
+    parents.deleteSync(recursive: true);
   }
 }

@@ -114,6 +114,8 @@ void main() {
         'android-sdk': sdk.path,
       }),
       'xcodebuild -version': 'Xcode 26.6\n',
+      'xcrun --find swift-format': '/machine/swift-format\n',
+      'swiftlint version': '0.65.1\n',
       'rustup --version': 'rustup 1.28.2\n',
     };
     javas = {p.join(jdk, 'bin', 'java'): javaVersion('21')};
@@ -134,6 +136,8 @@ void main() {
       'doctor: ok       Android build tools 37.0.0',
       'doctor: ok       JDK 21 for Gradle',
       'doctor: ok       Xcode',
+      'doctor: ok       swift-format',
+      'doctor: ok       SwiftLint',
       'doctor: ok       rustup, which runs the Rust toolchain the parent pins',
       'doctor: ok       CRAFTBRIDGE_PARENTS',
       'doctor: ok       the built parent of the pin',
@@ -148,6 +152,8 @@ void main() {
       'flutter config --machine',
       'flutter config --machine',
       'xcodebuild -version',
+      'xcrun --find swift-format',
+      'swiftlint version',
       'rustup --version',
     ]);
     expect(shell.captured.map((each) => each.command), [
@@ -462,13 +468,46 @@ void main() {
     );
   });
 
+  test(
+    'a machine without swift-format is told which Xcode brings it',
+    () async {
+      reads.remove('xcrun --find swift-format');
+      final (code, said) = await doctor();
+      expect(code, 1);
+      expect(
+        said.sublist(5, 7),
+        missing(
+          'swift-format',
+          'select an Xcode that brings it, Xcode 16 or later: sudo '
+              'xcode-select -s /Applications/Xcode.app',
+        ),
+      );
+    },
+  );
+
+  test('a machine without SwiftLint is told where to get it, and who names '
+      'the release the parent pins', () async {
+    reads.remove('swiftlint version');
+    final (code, said) = await doctor();
+    expect(code, 1);
+    expect(
+      said.sublist(6, 8),
+      missing(
+        'SwiftLint',
+        'install it as https://github.com/realm/SwiftLint says; the '
+            'parent\'s own doctor, tools/doctor.sh in a CraftBridge '
+            'checkout, names the release it pins',
+      ),
+    );
+  });
+
   test('a machine without rustup is told where to get it, and who names '
       'what else the parent\'s build needs', () async {
     reads.remove('rustup --version');
     final (code, said) = await doctor();
     expect(code, 1);
     expect(
-      said.sublist(5, 7),
+      said.sublist(7, 9),
       missing(
         'rustup, which runs the Rust toolchain the parent pins',
         'install rustup from https://rustup.rs; the toolchain the parent '
@@ -484,7 +523,7 @@ void main() {
         'checks say in the decided words', () async {
       final (code, said) = await doctor(machine: {parentsVariable: ' '});
       expect(code, 1);
-      expect(said.sublist(6), [
+      expect(said.sublist(8), [
         ...missing(
           'CRAFTBRIDGE_PARENTS',
           'set it to the folder of built CraftBridge parents (dart run '
@@ -502,7 +541,7 @@ void main() {
       final (code, said) = await doctor();
       expect(code, 1);
       expect(
-        said.sublist(7, 9),
+        said.sublist(9, 11),
         missing(
           'the built parent of the pin',
           'no built CraftBridge parent for the pinned commit $_commit in '
@@ -518,7 +557,7 @@ void main() {
       final (code, said) = await doctor();
       expect(code, 1);
       expect(
-        said.sublist(7, 9),
+        said.sublist(9, 11),
         missing(
           'the built parent of the pin',
           '${p.join(root().path, parentFile)}: craftbridge/repository is '
@@ -533,18 +572,21 @@ void main() {
     Directory(p.join(sdk.path, 'platforms', 'android-37.0'))
         .deleteSync(recursive: true);
     builtParentIn(parents.path, _commit).deleteSync();
-    reads.remove('xcodebuild -version');
+    reads
+      ..remove('xcodebuild -version')
+      ..remove('swiftlint version');
     final (code, said) = await doctor();
     expect(code, 1);
     expect(said.where((line) => line.startsWith('doctor: MISSING')), [
       'doctor: MISSING  Android platform 37',
       'doctor: MISSING  Xcode',
+      'doctor: MISSING  SwiftLint',
       'doctor: MISSING  the built parent of the pin',
     ]);
     expect(
       said.last,
-      'doctor: missing: Android platform 37, Xcode, the built parent of the '
-      'pin',
+      'doctor: missing: Android platform 37, Xcode, SwiftLint, the built '
+      'parent of the pin',
     );
   });
 }

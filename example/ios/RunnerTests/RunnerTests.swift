@@ -7,238 +7,244 @@ import UIKit
 
 /// What crosses the bridge's native side, its engines and its threads, with the stand-in engine.
 @Suite struct RunnerTests: HostTesting {
-  // MARK: what crosses
+    // MARK: what crosses
 
-  @Test func anyMethodCrossesAsUTF8JSONBothWays() async throws {
-    let host = host()
-    let handle = try await host.startEngine(noun: standInNoun, options: options)
-    let reply = try await host.request(handle: handle, method: "echo", params: json(#"{"é":[1,"ü"]}"#))
-    #expect(text(reply) == #"{"é":[1,"ü"]}"#)
-  }
-
-  @Test func anMcpLineCrossesAsUTF8AndALineWithNoAnswerIsNil() async throws {
-    let host = host()
-    let handle = try await host.startEngine(noun: standInNoun, options: options)
-    #expect(try await host.mcp(handle: handle, line: json("é")).map(text) == "re:é")
-    #expect(try await host.mcp(handle: handle, line: json("")) == nil)
-  }
-
-  @Test func recoveryCarriesEveryPartOfTheReport() async throws {
-    let host = host()
-    let handle = try await host.startEngine(noun: standInNoun, options: options)
-    let report = try await host.recovery(handle: handle)
-    #expect(report.removed == ["removed"] && report.untouched == ["untouched"] && report.journal == ["journal"])
-    #expect(report.refused == [RecoveryNoteMessage(path: "refused", reason: "a link")])
-    #expect(report.failed == [RecoveryNoteMessage(path: "failed", reason: "busy")])
-  }
-
-  // MARK: failures
-
-  @Test(arguments: ["invalidParams", "notFound", "unsupported", "io", "gpu", "internal"])
-  func eachKindTheParentRefusesWithCrossesAsItsKindWordItsWordsAndItsParts(kind: String) async throws {
-    let host = host()
-    let handle = try await host.startEngine(noun: standInNoun, options: options)
-    let error = await failure {
-      _ = try await host.request(
-        handle: handle, method: "fail", params: json(#"{"kind":"\#(kind)","detail":"the detail"}"#))
+    @Test func anyMethodCrossesAsUTF8JSONBothWays() async throws {
+        let host = host()
+        let handle = try await host.startEngine(noun: standInNoun, options: options)
+        let reply = try await host.request(handle: handle, method: "echo", params: json(#"{"é":[1,"ü"]}"#))
+        #expect(text(reply) == #"{"é":[1,"ü"]}"#)
     }
-    #expect(error?.code == kind)
-    #expect(error?.message?.contains("the detail") == true)
-    #expect(error?.details as? [String: String] == ["detail": "the detail"])
-  }
 
-  @Test func cancelledCarriesNoDetail() async throws {
-    let host = host()
-    let handle = try await host.startEngine(noun: standInNoun, options: options)
-    let error = await failure {
-      _ = try await host.request(handle: handle, method: "fail", params: json(#"{"kind":"cancelled"}"#))
+    @Test func anMcpLineCrossesAsUTF8AndALineWithNoAnswerIsNil() async throws {
+        let host = host()
+        let handle = try await host.startEngine(noun: standInNoun, options: options)
+        #expect(try await host.mcp(handle: handle, line: json("é")).map(text) == "re:é")
+        #expect(try await host.mcp(handle: handle, line: json("")) == nil)
     }
-    #expect(error?.code == "cancelled")
-    #expect(error?.message?.isEmpty == false)
-    #expect((error?.details as? [String: String])?.isEmpty == true)
-  }
 
-  @Test func aFailedCommandCarriesItsCommandAndItsStep() async throws {
-    let host = host()
-    let handle = try await host.startEngine(noun: standInNoun, options: options)
-    let withStep = await failure {
-      _ = try await host.request(
-        handle: handle, method: "fail", params: json(#"{"kind":"commandFailed","command":"c.d","step":3}"#))
+    @Test func recoveryCarriesEveryPartOfTheReport() async throws {
+        let host = host()
+        let handle = try await host.startEngine(noun: standInNoun, options: options)
+        let report = try await host.recovery(handle: handle)
+        #expect(report.removed == ["removed"] && report.untouched == ["untouched"] && report.journal == ["journal"])
+        #expect(report.refused == [RecoveryNoteMessage(path: "refused", reason: "a link")])
+        #expect(report.failed == [RecoveryNoteMessage(path: "failed", reason: "busy")])
     }
-    #expect(withStep?.code == "commandFailed")
-    let parts = withStep?.details as? [String: any Sendable]
-    #expect(parts?["command"] as? String == "c.d")
-    #expect(parts?["step"] as? Int64 == 3)
-    let noStep = await failure {
-      _ = try await host.request(
-        handle: handle, method: "fail", params: json(#"{"kind":"commandFailed","command":"c.d"}"#))
-    }
-    #expect((noStep?.details as? [String: any Sendable])?["step"] == nil)
-  }
 
-  @Test func aFailureThatIsNoRefusalOfTheParentIsTheInternalKindInItsOwnWords() async throws {
-    let host = host()
-    let handle = try await host.startEngine(noun: standInNoun, options: options)
-    let error = await failure {
-      _ = try await host.request(handle: handle, method: "fail", params: json(#"{"kind":"nothing-like-it"}"#))
-    }
-    #expect(error?.code == "internal")
-    #expect(error?.message?.hasPrefix("the native side failed: ") == true)
-  }
+    // MARK: failures
 
-  // MARK: engines
-
-  @Test func anUnknownNounIsRefusedAndNamed() async {
-    let error = await failure { _ = try await host().startEngine(noun: "nothing", options: options) }
-    #expect(error?.code == "unknown-noun")
-    #expect(error?.message == "no Craft plugin registered an engine under \"nothing\"")
-  }
-
-  @Test func aSecondStartOfOneNounIsASecondEngineUnderItsOwnHandle() async throws {
-    let host = host()
-    let first = try await host.startEngine(noun: standInNoun, options: options)
-    let second = try await host.startEngine(noun: standInNoun, options: options)
-    #expect(first != second)
-    #expect(try await host.runningEngines().map(\.handle) == [first, second])
-  }
-
-  @Test func registeringANounAgainKeepsTheStarterItHad() async throws {
-    let started = StartCount()
-    EngineRegistry.register("twice") { _, _ in
-      started.add()
-      return StandInEngine()
-    }
-    EngineRegistry.register("twice") { _, _ in fatalError("the second registration replaced the first") }
-    _ = try await host().startEngine(noun: "twice", options: options)
-    #expect(started.value == 1)
-  }
-
-  @Test func aCallOnAHandleThatIsNotRunningIsNotStarted() async throws {
-    let host = host()
-    let unknown = await failure { _ = try await host.request(handle: 404, method: "echo", params: json("{}")) }
-    #expect(unknown?.code == "not-started")
-    #expect(unknown?.message == "no engine is running under handle 404")
-    let handle = try await host.startEngine(noun: standInNoun, options: options)
-    try await host.shutDown(handle: handle)
-    let after = await failure { _ = try await host.request(handle: handle, method: "echo", params: json("{}")) }
-    #expect(after?.code == "not-started")
-    let twice = await failure { try await host.shutDown(handle: handle) }
-    #expect(twice?.code == "not-started")
-  }
-
-  @Test func aHostAskedAgainAfterARestartOfDartFindsItsEnginesUnderTheSameHandles() async throws {
-    let host = host()
-    let handle = try await host.startEngine(noun: standInNoun, options: options)
-    let found = try await host.runningEngines()
-    #expect(found.count == 1 && found[0].handle == handle && found[0].noun == standInNoun)
-    #expect(text(try await host.request(handle: found[0].handle, method: "echo", params: json("{}"))) == "{}")
-  }
-
-  @Test func twoFlutterEnginesInOneProcessEachEndOnlyTheirOwnEnginesWhenTheyDetach() async throws {
-    let first = host()
-    let second = host()
-    let ofFirst = try await first.startEngine(noun: standInNoun, options: options)
-    let ofSecond = try await second.startEngine(noun: standInNoun, options: options)
-    #expect(ofFirst != ofSecond)
-    await first.detach().value
-    let gone = await failure { _ = try await first.request(handle: ofFirst, method: "echo", params: json("{}")) }
-    #expect(gone?.code == "not-started")
-    #expect(text(try await second.request(handle: ofSecond, method: "echo", params: json("{}"))) == "{}")
-    // The registry is the process's: the detach took no starter.
-    _ = try await host().startEngine(noun: standInNoun, options: options)
-  }
-
-  @Test func aDetachEndsTheEnginesTheHostStarted() async throws {
-    let watched = WatchedEngines()
-    EngineRegistry.register("watched") { _, _ in watched.make() }
-    let host = host()
-    _ = try await host.startEngine(noun: "watched", options: options)
-    #expect(watched.engine?.isShutDown == false)
-    await host.detach().value
-    #expect(watched.engine?.isShutDown == true)
-    #expect(try await host.runningEngines().isEmpty)
-  }
-
-  @Test func aStartAfterTheDetachIsRefused() async {
-    let host = host()
-    await host.detach().value
-    let error = await failure { _ = try await host.startEngine(noun: standInNoun, options: options) }
-    #expect(error?.code == "not-started")
-  }
-
-  // MARK: threads
-
-  /// No body is on the main thread even when the call is made from it: the host's methods are nonisolated, and
-  /// what a body does without suspending is where a main-actor isolation would show. That is the folders a start
-  /// asks for, the encoding of a reply and of a line, and the engine's `recovery`.
-  @Test @MainActor func theBodyRunsOffTheMainThread() async throws {
-    let watched = WatchedEngines()
-    EngineRegistry.register("main-watch") { _, _ in watched.make() }
-    let onMain = Recorded()
-    let host = CraftBridgeHost(
-      defaultFolders: {
-        onMain.add(Thread.isMainThread)
-        return .appDefault
-      },
-      encodeReply: {
-        onMain.add(Thread.isMainThread)
-        return Data($0.utf8)
-      })
-    let handle = try await host.startEngine(noun: "main-watch", options: options)
-    #expect(Thread.isMainThread)
-    _ = try await host.request(handle: handle, method: "echo", params: json("{}"))
-    _ = try await host.mcp(handle: handle, line: json("line"))
-    _ = try await host.recovery(handle: handle)
-    #expect(onMain.values == [false, false, false])
-    #expect(watched.engine?.recoveryRanOnMain == false)
-  }
-
-  @Test func twoHundredMillisecondCallsToTwoEnginesRunTogether() async throws {
-    let host = host()
-    let first = try await host.startEngine(noun: standInNoun, options: options)
-    let second = try await host.startEngine(noun: standInNoun, options: options)
-    let clock = ContinuousClock()
-    let took = try await clock.measure {
-      try await withThrowingTaskGroup(of: Void.self) { group in
-        for handle in [first, second] {
-          group.addTask { _ = try await host.request(handle: handle, method: "work", params: json(#"{"ms":200}"#)) }
+    @Test(arguments: ["invalidParams", "notFound", "unsupported", "io", "gpu", "internal"])
+    func eachKindTheParentRefusesWithCrossesAsItsKindWordItsWordsAndItsParts(kind: String) async throws {
+        let host = host()
+        let handle = try await host.startEngine(noun: standInNoun, options: options)
+        let error = await failure {
+            _ = try await host.request(
+                handle: handle, method: "fail", params: json(#"{"kind":"\#(kind)","detail":"the detail"}"#))
         }
-        try await group.waitForAll()
-      }
+        #expect(error?.code == kind)
+        #expect(error?.message?.contains("the detail") == true)
+        #expect(error?.details as? [String: String] == ["detail": "the detail"])
     }
-    #expect(took < .milliseconds(300))
-  }
 
-  @Test func aOneKilobyteCallAnswersAtOnceWhileATenMegabyteReplyIsBeingEncoded() async throws {
-    let host = host()
-    let handle = try await host.startEngine(noun: standInNoun, options: options)
-    let large = json(#"{"bytes":10000000}"#)
-    _ = try await host.request(handle: handle, method: "big", params: large)
-    let small = json(#"{"s":"\#(String(repeating: "y", count: 1000))"}"#)
-    var fastest = Duration.seconds(10)
-    for _ in 0..<5 {
-      async let big = host.request(handle: handle, method: "big", params: large)
-      fastest = min(fastest, try await ContinuousClock().measure { _ = try await host.request(handle: handle, method: "echo", params: small) })
-      _ = try await big
+    @Test func cancelledCarriesNoDetail() async throws {
+        let host = host()
+        let handle = try await host.startEngine(noun: standInNoun, options: options)
+        let error = await failure {
+            _ = try await host.request(handle: handle, method: "fail", params: json(#"{"kind":"cancelled"}"#))
+        }
+        #expect(error?.code == "cancelled")
+        #expect(error?.message?.isEmpty == false)
+        #expect((error?.details as? [String: String])?.isEmpty == true)
     }
-    #expect(fastest < .milliseconds(50))
-  }
+
+    @Test func aFailedCommandCarriesItsCommandAndItsStep() async throws {
+        let host = host()
+        let handle = try await host.startEngine(noun: standInNoun, options: options)
+        let withStep = await failure {
+            _ = try await host.request(
+                handle: handle, method: "fail", params: json(#"{"kind":"commandFailed","command":"c.d","step":3}"#))
+        }
+        #expect(withStep?.code == "commandFailed")
+        let parts = withStep?.details as? [String: any Sendable]
+        #expect(parts?["command"] as? String == "c.d")
+        #expect(parts?["step"] as? Int64 == 3)
+        let noStep = await failure {
+            _ = try await host.request(
+                handle: handle, method: "fail", params: json(#"{"kind":"commandFailed","command":"c.d"}"#))
+        }
+        #expect((noStep?.details as? [String: any Sendable])?["step"] == nil)
+    }
+
+    @Test func aFailureThatIsNoRefusalOfTheParentIsTheInternalKindInItsOwnWords() async throws {
+        let host = host()
+        let handle = try await host.startEngine(noun: standInNoun, options: options)
+        let error = await failure {
+            _ = try await host.request(handle: handle, method: "fail", params: json(#"{"kind":"nothing-like-it"}"#))
+        }
+        #expect(error?.code == "internal")
+        #expect(error?.message?.hasPrefix("the native side failed: ") == true)
+    }
+
+    // MARK: engines
+
+    @Test func anUnknownNounIsRefusedAndNamed() async {
+        let error = await failure { _ = try await host().startEngine(noun: "nothing", options: options) }
+        #expect(error?.code == "unknown-noun")
+        #expect(error?.message == "no Craft plugin registered an engine under \"nothing\"")
+    }
+
+    @Test func aSecondStartOfOneNounIsASecondEngineUnderItsOwnHandle() async throws {
+        let host = host()
+        let first = try await host.startEngine(noun: standInNoun, options: options)
+        let second = try await host.startEngine(noun: standInNoun, options: options)
+        #expect(first != second)
+        #expect(try await host.runningEngines().map(\.handle) == [first, second])
+    }
+
+    @Test func registeringANounAgainKeepsTheStarterItHad() async throws {
+        let started = StartCount()
+        EngineRegistry.register("twice") { _, _ in
+            started.add()
+            return StandInEngine()
+        }
+        EngineRegistry.register("twice") { _, _ in fatalError("the second registration replaced the first") }
+        _ = try await host().startEngine(noun: "twice", options: options)
+        #expect(started.value == 1)
+    }
+
+    @Test func aCallOnAHandleThatIsNotRunningIsNotStarted() async throws {
+        let host = host()
+        let unknown = await failure { _ = try await host.request(handle: 404, method: "echo", params: json("{}")) }
+        #expect(unknown?.code == "not-started")
+        #expect(unknown?.message == "no engine is running under handle 404")
+        let handle = try await host.startEngine(noun: standInNoun, options: options)
+        try await host.shutDown(handle: handle)
+        let after = await failure { _ = try await host.request(handle: handle, method: "echo", params: json("{}")) }
+        #expect(after?.code == "not-started")
+        let twice = await failure { try await host.shutDown(handle: handle) }
+        #expect(twice?.code == "not-started")
+    }
+
+    @Test func aHostAskedAgainAfterARestartOfDartFindsItsEnginesUnderTheSameHandles() async throws {
+        let host = host()
+        let handle = try await host.startEngine(noun: standInNoun, options: options)
+        let found = try await host.runningEngines()
+        #expect(found.count == 1 && found[0].handle == handle && found[0].noun == standInNoun)
+        #expect(text(try await host.request(handle: found[0].handle, method: "echo", params: json("{}"))) == "{}")
+    }
+
+    @Test func twoFlutterEnginesInOneProcessEachEndOnlyTheirOwnEnginesWhenTheyDetach() async throws {
+        let first = host()
+        let second = host()
+        let ofFirst = try await first.startEngine(noun: standInNoun, options: options)
+        let ofSecond = try await second.startEngine(noun: standInNoun, options: options)
+        #expect(ofFirst != ofSecond)
+        await first.detach().value
+        let gone = await failure { _ = try await first.request(handle: ofFirst, method: "echo", params: json("{}")) }
+        #expect(gone?.code == "not-started")
+        #expect(text(try await second.request(handle: ofSecond, method: "echo", params: json("{}"))) == "{}")
+        // The registry is the process's: the detach took no starter.
+        _ = try await host().startEngine(noun: standInNoun, options: options)
+    }
+
+    @Test func aDetachEndsTheEnginesTheHostStarted() async throws {
+        let watched = WatchedEngines()
+        EngineRegistry.register("watched") { _, _ in watched.make() }
+        let host = host()
+        _ = try await host.startEngine(noun: "watched", options: options)
+        #expect(watched.engine?.isShutDown == false)
+        await host.detach().value
+        #expect(watched.engine?.isShutDown == true)
+        #expect(try await host.runningEngines().isEmpty)
+    }
+
+    @Test func aStartAfterTheDetachIsRefused() async {
+        let host = host()
+        await host.detach().value
+        let error = await failure { _ = try await host.startEngine(noun: standInNoun, options: options) }
+        #expect(error?.code == "not-started")
+    }
+
+    // MARK: threads
+
+    /// No body is on the main thread even when the call is made from it: the host's methods are nonisolated, and
+    /// what a body does without suspending is where a main-actor isolation would show. That is the folders a start
+    /// asks for, the encoding of a reply and of a line, and the engine's `recovery`.
+    @Test @MainActor func theBodyRunsOffTheMainThread() async throws {
+        let watched = WatchedEngines()
+        EngineRegistry.register("main-watch") { _, _ in watched.make() }
+        let onMain = Recorded()
+        let host = CraftBridgeHost(
+            defaultFolders: {
+                onMain.add(Thread.isMainThread)
+                return .appDefault
+            },
+            encodeReply: {
+                onMain.add(Thread.isMainThread)
+                return Data($0.utf8)
+            })
+        let handle = try await host.startEngine(noun: "main-watch", options: options)
+        #expect(Thread.isMainThread)
+        _ = try await host.request(handle: handle, method: "echo", params: json("{}"))
+        _ = try await host.mcp(handle: handle, line: json("line"))
+        _ = try await host.recovery(handle: handle)
+        #expect(onMain.values == [false, false, false])
+        #expect(watched.engine?.recoveryRanOnMain == false)
+    }
+
+    @Test func twoHundredMillisecondCallsToTwoEnginesRunTogether() async throws {
+        let host = host()
+        let first = try await host.startEngine(noun: standInNoun, options: options)
+        let second = try await host.startEngine(noun: standInNoun, options: options)
+        let clock = ContinuousClock()
+        let took = try await clock.measure {
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                for handle in [first, second] {
+                    group.addTask {
+                        _ = try await host.request(handle: handle, method: "work", params: json(#"{"ms":200}"#))
+                    }
+                }
+                try await group.waitForAll()
+            }
+        }
+        #expect(took < .milliseconds(300))
+    }
+
+    @Test func aOneKilobyteCallAnswersAtOnceWhileATenMegabyteReplyIsBeingEncoded() async throws {
+        let host = host()
+        let handle = try await host.startEngine(noun: standInNoun, options: options)
+        let large = json(#"{"bytes":10000000}"#)
+        _ = try await host.request(handle: handle, method: "big", params: large)
+        let small = json(#"{"s":"\#(String(repeating: "y", count: 1000))"}"#)
+        var fastest = Duration.seconds(10)
+        for _ in 0..<5 {
+            async let big = host.request(handle: handle, method: "big", params: large)
+            fastest = min(
+                fastest,
+                try await ContinuousClock().measure {
+                    _ = try await host.request(handle: handle, method: "echo", params: small)
+                })
+            _ = try await big
+        }
+        #expect(fastest < .milliseconds(50))
+    }
 }
 
 private final class StartCount: @unchecked Sendable {
-  private let lock = NSLock()
-  private var count = 0
-  func add() { lock.withLock { count += 1 } }
-  var value: Int { lock.withLock { count } }
+    private let lock = NSLock()
+    private var count = 0
+    func add() { lock.withLock { count += 1 } }
+    var value: Int { lock.withLock { count } }
 }
 
 private final class WatchedEngines: @unchecked Sendable {
-  private let lock = NSLock()
-  private var made: StandInEngine?
-  func make() -> StandInEngine {
-    let engine = StandInEngine()
-    lock.withLock { made = engine }
-    return engine
-  }
-  var engine: StandInEngine? { lock.withLock { made } }
+    private let lock = NSLock()
+    private var made: StandInEngine?
+    func make() -> StandInEngine {
+        let engine = StandInEngine()
+        lock.withLock { made = engine }
+        return engine
+    }
+    var engine: StandInEngine? { lock.withLock { made } }
 }

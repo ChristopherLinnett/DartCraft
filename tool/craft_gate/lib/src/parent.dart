@@ -261,6 +261,25 @@ final class Parent {
   }
 }
 
+/// The folder of the built parent of the pin of the repository at [root], on
+/// the machine whose environment is [environment], or the [PinRefusal]'s own
+/// words when there is none to read: the pin that is malformed, the variable
+/// that is not set, or the commit that is not built and the command that
+/// builds it.
+///
+/// Every part of the gate that reads the built parent, or hands it to a tool,
+/// finds it through this, so each refuses in the same words.
+({Directory? folder, String? problem}) findBuiltParent(
+  Directory root,
+  Map<String, String> environment,
+) {
+  try {
+    return (folder: Parent.read(root).built(environment), problem: null);
+  } on PinRefusal catch (refusal) {
+    return (folder: null, problem: refusal.message);
+  }
+}
+
 /// The `release` block of a pin: where a released CraftBridge is taken from.
 final class ParentRelease {
   /// A release whose Android artifacts come from [maven] and whose iOS

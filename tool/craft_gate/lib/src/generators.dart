@@ -211,9 +211,12 @@ final class Generator {
     List<String> held,
   ) async {
     final written = _writtenIn(scratch);
+    // A link in what the generator owns is named on its own, as a link
+    // ([_linked]): it is not read through, and it is no file to compare.
     final kept = {
       for (final file in held)
-        if (owns(file)) file: File(p.join(root.path, file)).readAsBytesSync(),
+        if (owns(file) && !isLink(root, file))
+          file: File(p.join(root.path, file)).readAsBytesSync(),
     };
     final problems = <String>[];
     // A generator that owns a file is weighed on that file even when neither
@@ -223,6 +226,7 @@ final class Generator {
       ...kept.keys,
       if (ownsFile) path,
     }.toList()..sort()) {
+      if (isLink(root, file)) continue;
       final fresh = written[file];
       final tree = kept[file];
       if (fresh != null) {
@@ -506,11 +510,11 @@ final class GeneratorRegistry {
   if (named is! String || named.isEmpty || p.posix.isAbsolute(named)) {
     return (path: null, wrong: "is no path from the repository's root");
   }
-  final path = p.posix.normalize(named);
-  final words = p.posix.split(path);
-  if (words.first == '..') {
+  if (climbsOut(named)) {
     return (path: null, wrong: "climbs out of the repository's root");
   }
+  final path = p.posix.normalize(named);
+  final words = p.posix.split(path);
   if (path == '.') {
     return (path: null, wrong: "is the repository's root itself");
   }
@@ -522,7 +526,7 @@ final class GeneratorRegistry {
   }
   for (var depth = 1; depth <= words.length; depth++) {
     final way = p.posix.joinAll(words.take(depth));
-    if (FileSystemEntity.isLinkSync(p.join(root.path, way))) {
+    if (isLink(root, way)) {
       return (
         path: null,
         wrong:
@@ -620,7 +624,9 @@ Future<int> runGenerate({
 /// Runs every generator the repository at [root] registers into a scratch
 /// folder and compares each with the tree byte for byte, answering every
 /// difference and every broken rule as one line. Every line names the
-/// generator and the file it is about.
+/// generator and the file it is about. A symbolic link in a place a generator
+/// owns is one such line, said of the tree as it stands before any generator
+/// runs.
 ///
 /// A comparison changes nothing of the tree, and the generator it runs, in the
 /// repository's root, must not either: a generator that changes any file of
@@ -650,7 +656,10 @@ Future<List<String>> checkGenerators({
   final registry = GeneratorRegistry.read(root);
   if (!registry.isSound) return registry.problems;
   var held = await filesOf(root, shell);
-  final problems = _noGeneratorWrites(held, registry.generators);
+  final problems = [
+    ..._noGeneratorWrites(held, registry.generators),
+    ..._linked(root, held, registry.generators),
+  ];
   final folder =
       scratch ?? await Directory.systemTemp.createTemp('craft-gate-generated-');
   final surroundings = environment ?? Platform.environment;
@@ -718,14 +727,8 @@ final class _BuiltParent {
   String? get problem => _found.problem;
 
   ({String? folder, String? problem}) _find() {
-    try {
-      return (
-        folder: Parent.read(_root).built(_environment).path,
-        problem: null,
-      );
-    } on PinRefusal catch (refusal) {
-      return (folder: null, problem: refusal.message);
-    }
+    final (:folder, :problem) = findBuiltParent(_root, _environment);
+    return (folder: folder?.path, problem: problem);
   }
 }
 
@@ -744,20 +747,46 @@ final class _BuiltParent {
 /// change in that tick. Dart answers a file's creation time here on Windows,
 /// which no rewrite moves, so there it sees a file a generator adds or
 /// removes, and not one it rewrites.
-Map<String, DateTime> _stampsOf(Directory root, List<String> files) => {
+///
+/// A symbolic link is stamped by the target it names, never by a time: the
+/// disk answers a time only for what a link leads to, which is no file of
+/// the tree when it lies outside it, changes when a folder it names gains a
+/// file, and is nothing at all for a link that dangles. So a link a
+/// generator points elsewhere, removes, or puts where a file was is told,
+/// and what happens beyond a link is not taken for a change to it.
+Map<String, Object> _stampsOf(Directory root, List<String> files) => {
   for (final file in files)
-    file: FileStat.statSync(p.join(root.path, file)).changed,
+    file: isLink(root, file)
+        ? Link(p.join(root.path, file)).targetSync()
+        : FileStat.statSync(p.join(root.path, file)).changed,
 };
 
 /// The files whose stamps differ between [before] and [after], one that came
 /// or went among them, in order.
-List<String> _touched(
-  Map<String, DateTime> before,
-  Map<String, DateTime> after,
+List<String> _touched(Map<String, Object> before, Map<String, Object> after) =>
+    [
+      for (final file in {...before.keys, ...after.keys})
+        if (before[file] != after[file]) file,
+    ]..sort();
+
+/// The symbolic links the tree holds in a place a generator owns, one line
+/// each, naming the link and the generator. A generated file is written by
+/// its generator, never linked: a link there is compared with nothing, since
+/// a commit holds the link and not the bytes beyond it, and it is named
+/// whether it leads to a file, to a folder or to nothing, and whether or not
+/// its generator runs on this run.
+List<String> _linked(
+  Directory root,
+  List<String> held,
+  List<Generator> generators,
 ) => [
-  for (final file in {...before.keys, ...after.keys})
-    if (before[file] != after[file]) file,
-]..sort();
+  for (final file in held)
+    if (isLink(root, file))
+      for (final generator in generators)
+        if (generator.owns(file))
+          '${generator.name}: $file: a symbolic link, and a generated file is '
+              'written by its generator, never linked',
+];
 
 /// The files the tree holds in a folder named [generatedFolder] that no
 /// generator owns, one line each. Nothing regenerates those, and no comparison

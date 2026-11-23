@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:package_config/package_config.dart'
@@ -17,6 +18,7 @@ final class Package {
     required this.published,
     required this.directDependencies,
     required this.overrides,
+    this.pluginPlatforms = const {},
   });
 
   /// Reads the package in [directory] from its manifest.
@@ -30,6 +32,8 @@ final class Package {
       throw FormatException('${file.path} is no package manifest');
     }
     final Object? dependencies = pubspec['dependencies'];
+    final Object? flutter = pubspec['flutter'];
+    final Object? plugin = flutter is YamlMap ? flutter['plugin'] : null;
     return Package(
       directory: directory,
       name: '${pubspec['name']}',
@@ -41,6 +45,9 @@ final class Package {
           ..._named(pubspec[section]),
       },
       overrides: _named(pubspec['dependency_overrides']),
+      pluginPlatforms: {
+        if (plugin is YamlMap) ..._named(plugin['platforms']).keys,
+      },
     );
   }
 
@@ -79,6 +86,12 @@ final class Package {
   /// file's, and are not among them.
   final Map<String, Object?> overrides;
 
+  /// The platforms its manifest declares it a Flutter plugin for, under
+  /// `flutter`, `plugin`, `platforms`: `android` and `ios` for a Craft plugin,
+  /// and none for a package that is no plugin, an app among them. Flutter
+  /// reads the same keys to build a plugin's native side into an app.
+  final Set<String> pluginPlatforms;
+
   /// The tool that resolves, tests and publishes this package.
   String get tool => usesFlutter ? 'flutter' : 'dart';
 
@@ -89,6 +102,12 @@ final class Package {
 /// The files of the repository at [root] that a commit of its tree as it
 /// stands would hold: tracked and untracked alike, ignored ones left out. Git
 /// answers, so the ignore rules are read by the tool that owns them.
+///
+/// A symbolic link is listed as the link it is, whatever it points to: a
+/// commit holds the link and never what lies beyond it, so one that points to
+/// a folder or to nothing is as much a path of the tree as one that points to
+/// a file. Whoever reads what a listed path holds asks [isLink] first, since
+/// reading through a link reads a file the listing does not name, or none.
 Future<List<String>> filesOf(Directory root, Shell shell) async {
   final listing = await shell.read('git', [
     'ls-files',
@@ -102,16 +121,99 @@ Future<List<String>> filesOf(Directory root, Shell shell) async {
   }
   return [
     for (final file in listing.split('\x00'))
-      // Git still lists a tracked file that was deleted and not yet committed.
-      if (file.isNotEmpty && File(p.join(root.path, file)).existsSync()) file,
+      if (file.isNotEmpty && _isHeld(p.join(root.path, file))) file,
   ]..sort();
+}
+
+/// Whether the disk holds a file or a symbolic link at [path], which is what
+/// a commit can hold there. Git still lists a tracked file that was deleted
+/// and not yet committed, and lists a repository nested in the tree as its
+/// folder: neither is a file of this tree. The path itself is asked, never
+/// what a link at it leads to.
+bool _isHeld(String path) =>
+    switch (FileSystemEntity.typeSync(path, followLinks: false)) {
+      FileSystemEntityType.file || FileSystemEntityType.link => true,
+      _ => false,
+    };
+
+/// Whether [path], a path from the repository's [root], is a symbolic link:
+/// the one question every reader of a listed path asks before it reads, and
+/// every rule about a place asks of the way to it.
+bool isLink(Directory root, String path) =>
+    FileSystemEntity.isLinkSync(p.join(root.path, path));
+
+/// The files of [listing], paths from the repository's [root] as [filesOf]
+/// answers them, that a tool of one language is handed: those that end in
+/// [extension] and are no symbolic link.
+///
+/// A stage hands a tool the files it judges by name, never a folder to walk:
+/// a folder of the tree also holds what git ignores, such as the copy of the
+/// plugin Flutter leaves in a build folder, with older files in it, and a
+/// tool walking it would judge those. A link is never handed over: the
+/// file it leads to in the tree is listed itself, and one that leads anywhere
+/// else, or nowhere, is no file of the tree to judge.
+List<String> filesOfKind(
+  Directory root,
+  List<String> listing,
+  String extension,
+) => [
+  for (final file in listing)
+    if (p.posix.extension(file) == extension && !isLink(root, file)) file,
+];
+
+/// The most bytes of file names one command line of the gate carries. An
+/// operating system refuses a command line past its limit (macOS: 1 MiB for
+/// the names and the environment together), so a tree with more files than
+/// fit is handed to its tool in several commands.
+const commandLineBudget = 100000;
+
+/// [files] split, in order, into runs of whole names that each fit
+/// [commandLineBudget]; a single name over the budget is a run of its own.
+List<List<String>> inBatches(List<String> files) {
+  final batches = <List<String>>[];
+  var size = 0;
+  for (final file in files) {
+    final bytes = utf8.encode(file).length + 1;
+    if (batches.isEmpty || size + bytes > commandLineBudget) {
+      batches.add([]);
+      size = 0;
+    }
+    batches.last.add(file);
+    size += bytes;
+  }
+  return batches;
+}
+
+/// Whether [path], a path from the repository's root in any spelling, climbs
+/// out of the root once it is resolved. A path that leaves the root and comes
+/// back in is one too: in another checkout the same words lead elsewhere.
+bool climbsOut(String path) =>
+    p.posix.split(p.posix.normalize(path)).first == '..';
+
+/// The target of the symbolic link at [link], a path from the repository's
+/// [root], when its words lead out of the repository, and null when they
+/// stay within it. They lead out when they are an absolute path, which leads
+/// to this machine's own files from any checkout and to nothing on another
+/// machine, or a path that climbs out of the root from the folder the link
+/// is in.
+///
+/// The words are weighed, never what the disk holds along them: a commit
+/// holds the words alone, so where they lead in another checkout is all that
+/// can be said of them.
+String? leadsOut(Directory root, String link) {
+  final target = Link(p.join(root.path, link)).targetSync();
+  if (p.isAbsolute(target)) return target;
+  final from = p.posix.joinAll([p.posix.dirname(link), ...p.split(target)]);
+  return climbsOut(from) ? target : null;
 }
 
 /// Whether git ignores [path] in the repository at [root]: `git check-ignore`
 /// answers, so the ignore rules are read by the tool that owns them. A git that
-/// cannot answer answers "not ignored", which no caller may read as a pass: a
-/// file not in [filesOf] fails on its own anyway, so the question only decides
-/// which line names the file, never whether the file is named.
+/// cannot answer answers "not ignored", which no caller may read as a pass:
+/// the `generated` stage fails a file not in [filesOf] on its own anyway, so
+/// there the question only decides which line names the file, never whether
+/// the file is named; and the gate takes out only a copy of Flutter's that git
+/// answers is ignored, so a git that cannot answer leaves it where it is.
 Future<bool> isIgnored(Directory root, Shell shell, String path) async =>
     await shell.read('git', [
       'check-ignore',
@@ -122,11 +224,18 @@ Future<bool> isIgnored(Directory root, Shell shell, String path) async =>
     null;
 
 /// Every package of the repository at [root], the root's own first.
+///
+/// A manifest is one the disk answers a file for. A link of a manifest's name
+/// that leads to a folder or to nothing makes no package: there is no
+/// manifest to read through it, and the stages that take the tree as it is
+/// listed still see the link.
 Future<List<Package>> packagesOf(Directory root, Shell shell) async {
   final folders = [
     for (final file in await filesOf(root, shell))
-      if (p.basename(file) == Package.manifest) p.dirname(file),
-  ]..sort((a, b) => p.split(a).length.compareTo(p.split(b).length));
+      if (p.basename(file) == Package.manifest &&
+          File(p.join(root.path, file)).existsSync())
+        p.dirname(file),
+  ]..sort((a, b) => _depth(a).compareTo(_depth(b)));
   return [
     for (final folder in folders)
       Package.read(Directory(p.normalize(p.join(root.path, folder)))),
@@ -187,3 +296,8 @@ Future<({Directory? folder, String? problem})> resolvedFolderOf(
   }
   return (folder: Directory.fromUri(root), problem: null);
 }
+
+/// How many folders below the root [folder] lies, a path from the root as
+/// `p.dirname` writes it: none for the root itself, which it writes `.`, so
+/// the root's own package comes before one a single folder down.
+int _depth(String folder) => folder == '.' ? 0 : p.split(folder).length;

@@ -2,14 +2,15 @@
 # clears and the stages for what it touches pass on the machine that built it, so nothing waits for this run:
 # it is the full Dart gate on what main now holds, and a failure here is fixed on a branch of its own.
 #
-# The stages that need a phone's toolchain or a device stay with the machine that has them: a private
-# repository's macOS minutes run out fast.
+# The gate's two native stages, `android` and `ios`, build against the built parent with a phone's toolchain, so
+# this run skips each by name, in a line that says why, and passes without them: they stay with the machine that
+# has both, as does whatever needs a device. A private repository's macOS minutes run out fast.
 #
 # This run cannot reach the private parent until the parent is released, so it holds no built parent, and it is
 # the one run that says so (CRAFT_GATE_NO_PARENT below). The `generated` stage then leaves out each generator that
-# reads the parent, naming it in a line, and a test that reads the parent is skipped: what those hold is checked
-# by every gate run that names the folder of built parents, so by every round and every merge, whose run fails by
-# name without that folder.
+# reads the parent, naming it in a line, a test that reads the parent is skipped, and so are the native stages:
+# what those hold is checked by every gate run that names the folder of built parents, so by every round and
+# every merge, whose run fails by name without that folder.
 #
 # A Craft plugin repository calls this workflow for its own gate, so every repository's hosted run is this one
 # definition. Until the repositories are public, the caller hands over a read-only deploy key for the private

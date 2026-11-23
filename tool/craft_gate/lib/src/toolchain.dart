@@ -188,6 +188,16 @@ Future<String?> _flutterConfigValue(
   }
 }
 
+/// The folder Flutter builds into, as a path from the folder it runs in: the
+/// `build-dir` of its configuration, or `build` where none is set, which is
+/// how Flutter itself takes it.
+Future<String> flutterBuildFolder(
+  Shell shell, {
+  required Directory directory,
+}) async =>
+    await _flutterConfigValue(shell, 'build-dir', directory: directory) ??
+    'build';
+
 /// The variables that name an Android SDK, in the order the Android Gradle
 /// plugin reads them.
 const _androidSdkVariables = ['ANDROID_HOME', 'ANDROID_SDK_ROOT'];
@@ -225,3 +235,61 @@ Future<(String? sdk, String? refusal)> findAndroidSdk(
   }
   return (named, null);
 }
+
+/// A tool of the iOS toolchain, which a Mac can have: the question that makes
+/// it answer, and the fix where it does not. The stage that builds and tests
+/// the Swift and the doctor ask one record, so neither words a tool or its
+/// fix a second time.
+typedef IosTool = ({
+  String name,
+  String executable,
+  List<String> arguments,
+  String fix,
+});
+
+/// Xcode, which builds the app and runs the tests: nothing of the `ios` stage
+/// runs without it.
+const IosTool xcodeTool = (
+  name: 'Xcode',
+  executable: 'xcodebuild',
+  arguments: ['-version'],
+  fix:
+      'install Xcode and select it: sudo xcode-select -s '
+      '/Applications/Xcode.app, then sudo xcodebuild -runFirstLaunch',
+);
+
+/// swift-format, which the selected Xcode brings.
+const IosTool swiftFormatTool = (
+  name: 'swift-format',
+  executable: 'xcrun',
+  arguments: ['--find', 'swift-format'],
+  fix:
+      'select an Xcode that brings it, Xcode 16 or later: sudo xcode-select '
+      '-s /Applications/Xcode.app',
+);
+
+/// SwiftLint, which no Xcode brings.
+const IosTool swiftLintTool = (
+  name: 'SwiftLint',
+  executable: 'swiftlint',
+  arguments: ['version'],
+  fix:
+      "install it as https://github.com/realm/SwiftLint says; the parent's "
+      'own doctor, tools/doctor.sh in a CraftBridge checkout, names the '
+      'release it pins',
+);
+
+/// What [tool] was asked, as a command line: the words that say what did not
+/// answer.
+String askedOf(IosTool tool) =>
+    '${tool.executable} ${tool.arguments.join(' ')}';
+
+/// Whether [tool] answers on this machine. Asking a tool what it is asks
+/// whether it is there, so a tool that is not is never started.
+Future<bool> toolAnswers(
+  Shell shell,
+  IosTool tool, {
+  required Directory directory,
+}) async =>
+    await shell.read(tool.executable, tool.arguments, directory: directory) !=
+    null;

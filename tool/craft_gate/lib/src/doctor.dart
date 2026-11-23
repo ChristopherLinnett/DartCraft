@@ -83,13 +83,12 @@ Future<int> runDoctor({
   );
   final (_, noJdk) = await findParentJdk(shell, directory: root);
   report('JDK $parentJdkMajor for Gradle', noJdk);
-  report(
-    'Xcode',
-    await shell.read('xcodebuild', ['-version'], directory: root) == null
-        ? 'install Xcode and select it: sudo xcode-select -s '
-              '/Applications/Xcode.app, then sudo xcodebuild -runFirstLaunch'
-        : null,
-  );
+  for (final tool in [xcodeTool, swiftFormatTool, swiftLintTool]) {
+    report(
+      tool.name,
+      await toolAnswers(shell, tool, directory: root) ? null : tool.fix,
+    );
+  }
   report(
     'rustup, which runs the Rust toolchain the parent pins',
     await shell.read('rustup', ['--version'], directory: root) == null
@@ -148,14 +147,8 @@ Future<String?> _flutterReleaseGap(Shell shell, Directory root) async {
 
 /// Why the built parent of the pin of the repository at [root] cannot be
 /// found, in the words of the one reader of the pin, or null when it stands.
-String? _builtParentGap(Directory root, Map<String, String> environment) {
-  try {
-    Parent.read(root).built(environment);
-    return null;
-  } on PinRefusal catch (refusal) {
-    return refusal.message;
-  }
-}
+String? _builtParentGap(Directory root, Map<String, String> environment) =>
+    findBuiltParent(root, environment).problem;
 
 /// Whether the SDK in [sdk] holds the platform of [androidApiLevel], under
 /// either name the SDK gives one: with its minor version, as it names a
