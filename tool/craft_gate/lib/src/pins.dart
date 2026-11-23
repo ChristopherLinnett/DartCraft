@@ -7,21 +7,21 @@ import 'gate.dart';
 import 'packages.dart';
 import 'parent.dart';
 
-/// The core every plugin is built on: with [gatePackage], which lives beside
-/// it in the same repository, one of the two whose commit must be written
-/// once.
-const _corePackage = 'dart_craft';
+/// The core every plugin is built on, as pub names it: with [gatePackage],
+/// which lives beside it in the same repository, one of the two whose commit
+/// must be written once.
+const corePackage = 'dart_craft';
 
 /// The two packages of DartCraft a repository can take from git, so the two
 /// whose source may name DartCraft's commit.
-const _dartCraftPackages = [_corePackage, gatePackage];
+const dartCraftPackages = [corePackage, gatePackage];
 
-/// The file a plugin repository names DartCraft's commit in: the one place
-/// it is written, as one anchor both DartCraft overrides use.
-const _overridesFile = 'pubspec_overrides.yaml';
+/// The file a plugin repository names DartCraft's commit in, at its root:
+/// the one place it is written, as one anchor both DartCraft overrides use.
+const overridesFile = 'pubspec_overrides.yaml';
 
 /// The `pins` stage. In every repository: `parent.yaml` is well formed. In a
-/// plugin repository, one whose own package depends on [_corePackage]: its
+/// plugin repository, one whose own package depends on [corePackage]: its
 /// pin names the same CraftBridge commit and version as the pin of the
 /// `dart_craft` pub resolved, found through pub's own package configuration
 /// so one rule holds for a path, a git and a hosted dependency alike; and
@@ -36,11 +36,10 @@ Future<bool> pinsStage(Gate gate) async {
     gate.say('gate: pins: ${refusal.message}');
     return false;
   }
-  final package = _ownPackage(gate);
-  if (package == null ||
-      !package.directDependencies.containsKey(_corePackage)) {
+  final package = rootPackageOf(gate.packages, gate.root);
+  if (package == null || !takesCoreFromPub(package)) {
     gate.say(
-      'gate: pins: no $_corePackage dependency: only the pin itself is '
+      'gate: pins: no $corePackage dependency: only the pin itself is '
       'checked',
     );
     return true;
@@ -50,16 +49,24 @@ Future<bool> pinsStage(Gate gate) async {
   return passed;
 }
 
-/// The package at the repository's root: the one pub resolves for the
-/// repository, so the one whose dependencies make it a plugin repository. A
-/// package below the root, such as an example that depends on the core, does
-/// not make the core's own repository a plugin's.
-Package? _ownPackage(Gate gate) {
-  for (final package in gate.packages) {
-    if (p.equals(package.directory.path, gate.root.path)) return package;
+/// The package at the root of the repository at [root], among its
+/// [packages]: the one pub resolves for the repository, so the one whose
+/// dependencies make it a plugin repository ([takesCoreFromPub]). A package
+/// below the root, such as an example that depends on the core, does not make
+/// the core's own repository a plugin's.
+Package? rootPackageOf(List<Package> packages, Directory root) {
+  for (final package in packages) {
+    if (p.equals(package.directory.path, root.path)) return package;
   }
   return null;
 }
+
+/// Whether [package], the root package of a repository, takes CraftBridge
+/// through the core `dart_craft`: it depends on it, as a plugin repository
+/// does. The core's own repository takes CraftBridge itself, and so does any
+/// repository whose package does not depend on the core.
+bool takesCoreFromPub(Package package) =>
+    package.directDependencies.containsKey(corePackage);
 
 /// Whether the repository's own pin names the same commit and version as the
 /// pin of the core pub resolved, naming both files and both values at every
@@ -89,33 +96,45 @@ Future<bool> _agreesWithTheResolvedCore(
   return passed;
 }
 
-/// The pin of the [_corePackage] pub resolved for [package], or null with a
+/// The pin of the [corePackage] pub resolved for [package], or null with a
 /// line saying why there is none to read.
 ///
 /// The package is resolved first, exactly as its lock file names it, so the
 /// package configuration read is pub's answer for the tree as it stands, never
-/// one an earlier resolution left behind. [resolvedFolderOf] reads it, for a
-/// path, a git and a hosted dependency alike.
+/// one an earlier resolution left behind.
 Future<Parent?> _readResolvedCore(Gate gate, Package package) async {
   if (!await gate.resolve(package)) return null;
-  final resolved = await resolvedFolderOf(package.directory, _corePackage);
+  return (await resolvedCore(
+    package,
+    (line) => gate.say('gate: pins: $line'),
+  ))?.pin;
+}
+
+/// The [corePackage] pub resolved for [package] as its package configuration
+/// stands, its folder and its pin, or null after [say] has been handed the
+/// line that says why there is none to read: the one reader of it, for the
+/// `pins` stage and for the command that moves a plugin repository's pin.
+/// [resolvedFolderOf] finds it, for a path, a git and a hosted dependency
+/// alike.
+Future<({Directory folder, Parent pin})?> resolvedCore(
+  Package package,
+  void Function(String line) say,
+) async {
+  final resolved = await resolvedFolderOf(package.directory, corePackage);
   final core = resolved.folder;
   if (core == null) {
-    gate.say('gate: pins: ${resolved.problem}');
+    say(resolved.problem ?? 'pub resolved no $corePackage');
     return null;
   }
   final pin = File(p.join(core.path, parentFile));
   if (!pin.existsSync()) {
-    gate.say(
-      'gate: pins: ${pin.path}: the resolved $_corePackage carries no '
-      '$parentFile',
-    );
+    say('${pin.path}: the resolved $corePackage carries no $parentFile');
     return null;
   }
   try {
-    return Parent.read(core);
+    return (folder: core, pin: Parent.read(core));
   } on PinRefusal catch (refusal) {
-    gate.say('gate: pins: ${refusal.message}');
+    say(refusal.message);
     return null;
   }
 }
@@ -127,7 +146,7 @@ Future<Parent?> _readResolvedCore(Gate gate, Package package) async {
 /// example's below the root included, and the override file of any package
 /// but the root.
 bool _commitIsWrittenOnce(Gate gate, Package root) {
-  final overrides = File(p.join(root.directory.path, _overridesFile));
+  final overrides = File(p.join(root.directory.path, overridesFile));
   var passed = true;
   for (final package in gate.packages) {
     final manifest = File(p.join(package.directory.path, Package.manifest));
@@ -140,7 +159,7 @@ bool _commitIsWrittenOnce(Gate gate, Package root) {
       }
     }
     if (identical(package, root)) continue;
-    final second = File(p.join(package.directory.path, _overridesFile));
+    final second = File(p.join(package.directory.path, overridesFile));
     final (:parses, :named) = _overridesIn(gate, second);
     if (!parses ||
         !_takesNoneFromGit(gate, second, 'override', named, overrides)) {
@@ -164,7 +183,7 @@ bool _takesNoneFromGit(
   File overrides,
 ) {
   var passed = true;
-  for (final name in _dartCraftPackages) {
+  for (final name in dartCraftPackages) {
     final Object? spec = named[name];
     final YamlNode? git = spec is YamlMap ? spec.nodes['git'] : null;
     if (git == null) continue;
@@ -219,7 +238,7 @@ bool _oneAnchor(Gate gate, File file) {
   final (:parses, :named) = _overridesIn(gate, file);
   if (!parses) return false;
   final refs = <(String, YamlNode)>[];
-  for (final name in _dartCraftPackages) {
+  for (final name in dartCraftPackages) {
     final Object? spec = named[name];
     final YamlNode? git = spec is YamlMap ? spec.nodes['git'] : null;
     if (git == null) continue;

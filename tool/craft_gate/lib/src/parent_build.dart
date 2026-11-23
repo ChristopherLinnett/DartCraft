@@ -14,21 +14,32 @@ import 'toolchain.dart';
 const parentUsage =
     'usage: $parentBuildCommand [<commit>] [--checkout <folder>]';
 
-/// The parent's two generated models a built parent carries in the folder
-/// [builtParentModels] names, each under its own file name, for the
-/// generators that read the parent from its built folder: what a refusal
-/// calls each, and where a checkout of the parent gives it.
-const parentModels = <({String what, String path})>[
-  (
-    what: 'facade model',
-    path:
-        'rust/effects/craftbridge-effects-codegen/generated/facade-model.json',
-  ),
-  (
-    what: 'api surface',
-    path: 'rust/effects/craftbridge-effects-codegen/generated/api-surface.json',
-  ),
-];
+/// The parent's facade model: one of the two generated models a built parent
+/// carries in the folder [builtParentModels] names, each under its own file
+/// name, for the generators that read the parent from its built folder. What
+/// a refusal calls it, and where a checkout of the parent gives it.
+const facadeModel = (
+  what: 'facade model',
+  path: 'rust/effects/craftbridge-effects-codegen/generated/facade-model.json',
+);
+
+/// The parent's API surface, the other of the two generated models: see
+/// [facadeModel]. Two surfaces are what the parent's own program compares to
+/// say what a move of the pin changed.
+const apiSurfaceModel = (
+  what: 'api surface',
+  path: 'rust/effects/craftbridge-effects-codegen/generated/api-surface.json',
+);
+
+/// Both generated models a built parent carries.
+const parentModels = [facadeModel, apiSurfaceModel];
+
+/// The API surface of the built parent in [builtParent], the folder
+/// [builtParentIn] names: where the models are copied to, under the name
+/// they have in a checkout.
+File builtApiSurface(Directory builtParent) => File(
+  p.join(builtParent.path, builtParentModels, p.basename(apiSurfaceModel.path)),
+);
 
 /// The name a build in progress holds the built parent of [commit] under,
 /// beside its final one in the folder of built parents [parents]: only a
@@ -205,25 +216,6 @@ Future<int> runParentBuild(
     return 1;
   }
 
-  // One build at a time: the lock is taken before anything is written, the
-  // command's own checkout included, and is given back on every way out but
-  // the death of the process, whose lock the next run names.
-  final lock = buildLockIn(parents);
-  try {
-    Directory(parents).createSync(recursive: true);
-  } on FileSystemException catch (error) {
-    say('parent: ${_wordsOf(error)}: nothing was built.');
-    return 1;
-  }
-  try {
-    lock.createSync(exclusive: true);
-  } on PathExistsException {
-    (await _heldLines(lock)).forEach(say);
-    return 1;
-  } on FileSystemException catch (error) {
-    say('parent: ${_wordsOf(error)}: nothing was built.');
-    return 1;
-  }
   final build = _Build(
     shell: shell,
     say: say,
@@ -240,27 +232,98 @@ Future<int> runParentBuild(
       : Directory(p.normalize(Directory(namedCheckout).absolute.path));
   final watch = interrupts?.listen((_) => build.interrupt());
   try {
-    lock.writeAsStringSync('${_holderRecord(commit, checkout)}\n');
-    // Asked again now that no other build can be finishing it: one may have
-    // ended, and given the lock back, since the question was first asked.
-    if (standsBuilt()) return 0;
-    return await build.run(checkout, own: namedCheckout == null);
-  } on FileSystemException catch (error) {
-    // A full disk, or a folder that cannot be written, reaches here from any
-    // step that writes: what was half written goes, as after a failed tool.
-    final fate = _removed(temporaryParentIn(parents, commit));
-    say('parent: ${_wordsOf(error)}: $fate.');
-    return 1;
+    return await _underLock(
+      parents,
+      commit,
+      checkout,
+      say,
+      refused: 1,
+      work: () async {
+        // Asked again now that no other build can be finishing it: one may
+        // have ended, and given the lock back, since the question was first
+        // asked.
+        if (standsBuilt()) return 0;
+        return build.run(checkout, own: namedCheckout == null);
+      },
+      failed: (error) {
+        // A full disk, or a folder that cannot be written, reaches here from
+        // any step that writes: what was half written goes, as after a failed
+        // tool.
+        final fate = _removed(temporaryParentIn(parents, commit));
+        say('parent: ${_wordsOf(error)}: $fate.');
+        return 1;
+      },
+    );
   } finally {
     await watch?.cancel();
-    try {
-      lock.deleteSync();
-    } on FileSystemException catch (error) {
-      say(
-        'parent: the lock could not be removed: ${_wordsOf(error)}; remove '
-        'it before the next run: rm "${lock.path}"',
-      );
-    }
+  }
+}
+
+/// Runs [work] with the build lock of the folder of built parents [parents]
+/// held, the lock saying that the build of [commit] holds it, working in
+/// [checkout]: one build at a time, since every build and every question of
+/// the command's own clone works in that one clone. The lock is taken before
+/// anything is written, the clone included, and is given back on every way
+/// out but the death of the process, whose lock the next run names.
+///
+/// Answers what [work] answers; [refused] when the lock is not taken, the
+/// refusal said; and what [failed] answers for a file system that refuses
+/// meanwhile, which runs while the lock is still held, so what it removes no
+/// other build can have begun to write.
+Future<T> _underLock<T>(
+  String parents,
+  String commit,
+  Directory checkout,
+  void Function(String line) say, {
+  required T refused,
+  required Future<T> Function() work,
+  required T Function(FileSystemException error) failed,
+}) async {
+  if (!await _takeLock(parents, say)) return refused;
+  final lock = buildLockIn(parents);
+  try {
+    lock.writeAsStringSync('${_holderRecord(commit, checkout)}\n');
+    return await work();
+  } on FileSystemException catch (error) {
+    return failed(error);
+  } finally {
+    _giveLockBack(lock, say);
+  }
+}
+
+/// Takes the build lock of the folder of built parents [parents], making the
+/// folder when it is not there, and answers whether it is held now. When it
+/// is not, the refusal has been said: a lock another build holds is
+/// described, and the way to look into it, never taken over.
+Future<bool> _takeLock(String parents, void Function(String line) say) async {
+  final lock = buildLockIn(parents);
+  try {
+    Directory(parents).createSync(recursive: true);
+  } on FileSystemException catch (error) {
+    say('parent: ${_wordsOf(error)}: nothing was built.');
+    return false;
+  }
+  try {
+    lock.createSync(exclusive: true);
+  } on PathExistsException {
+    (await _heldLines(lock)).forEach(say);
+    return false;
+  } on FileSystemException catch (error) {
+    say('parent: ${_wordsOf(error)}: nothing was built.');
+    return false;
+  }
+  return true;
+}
+
+/// Gives back the lock [_takeLock] took, saying so when it cannot be removed.
+void _giveLockBack(File lock, void Function(String line) say) {
+  try {
+    lock.deleteSync();
+  } on FileSystemException catch (error) {
+    say(
+      'parent: the lock could not be removed: ${_wordsOf(error)}; remove '
+      'it before the next run: rm "${lock.path}"',
+    );
   }
 }
 
@@ -564,10 +627,7 @@ final class _Build {
       return 1;
     }
 
-    // What the parent's own tools need of a machine is the parent's to name.
-    final doctor =
-        ' What the parent\'s build needs of a machine, its own doctor names '
-        'with each fix: "${p.join(checkout.path, 'tools', 'doctor.sh')}"';
+    final doctor = _doctorWords(checkout);
 
     // The native libraries, by the parent's own scripts and no other way.
     for (final script in ['build-android.sh', 'build-xcframework.sh']) {
@@ -667,6 +727,152 @@ final class _Build {
     return 0;
   }
 
+  /// What the parent's own tools need of a machine is the parent's to name:
+  /// the sentence that sends a person to its doctor in [checkout], after a
+  /// tool of the parent's could not start or failed.
+  String _doctorWords(Directory checkout) =>
+      ' What the parent\'s build needs of a machine, its own doctor names '
+      'with each fix: "${p.join(checkout.path, 'tools', 'doctor.sh')}"';
+
+  /// Fetches the parent's repository into the command's own clone
+  /// [checkout], and answers nothing when it did or the words that say how
+  /// it did not.
+  Future<String?> _fetch(Directory checkout) => _tool(
+    'git fetch',
+    'git',
+    ['fetch', 'origin'],
+    saying: 'fetching ${pin.repository} into ${checkout.path}',
+    directory: checkout,
+  );
+
+  /// The commit [name] names in the command's own clone [checkout], in full,
+  /// with the version the parent gives at it, or null after saying why there
+  /// is none: the repository holds no such commit or more than one, [name]
+  /// is a branch or a tag rather than the commit's id, its `main` does not
+  /// reach it, or it gives no version.
+  ///
+  /// Only the clone's objects and remote-tracking branches are read, so the
+  /// clone is fetched into, and only when it does not answer the question as
+  /// it stands, never switched.
+  Future<ParentCommit?> resolve(String name, Directory checkout) async {
+    if (!await _ownClone(checkout)) return null;
+    var fetched = false;
+    Future<bool> fetch() async {
+      fetched = true;
+      final failure = await _fetch(checkout);
+      if (failure == null) return true;
+      say('parent: $failure in ${checkout.path}: nothing was changed.');
+      return false;
+    }
+
+    final ask = ['rev-parse', '--verify', '--quiet', '$name^{commit}'];
+    var full = await _git(checkout, ask);
+    if (full == null) {
+      if (!await fetch()) return null;
+      full = await _git(checkout, ask);
+    }
+    if (full == null || !isCommitText(full)) {
+      say(
+        'parent: ${pin.repository} holds no one commit that $name names: '
+        'name a commit it has, by enough of its id to tell it from the rest.',
+      );
+      return null;
+    }
+    // Git takes a tag or a branch of that name before an id it abbreviates,
+    // and such a name moves: what is named must be the id of the commit.
+    if (!full.startsWith(name)) {
+      say(
+        'parent: $name is a branch or a tag of ${pin.repository}, at $full, '
+        'not the id of a commit: a pin moves only to a commit, named by its '
+        'id.',
+      );
+      return null;
+    }
+    final commit = full;
+    Future<bool> reached() async =>
+        await _git(checkout, [
+          'merge-base',
+          '--is-ancestor',
+          commit,
+          'refs/remotes/origin/$parentMain',
+        ]) !=
+        null;
+    // A commit made since the clone last fetched is found by fetching once.
+    final stands =
+        await reached() || (!fetched && await fetch() && await reached());
+    if (!stands) {
+      say(
+        'parent: ${pin.repository}\'s $parentMain does not reach $full: a '
+        'pin moves only to a commit $parentMain reaches, never to a branch, '
+        'a tag or a commit of another line.',
+      );
+      return null;
+    }
+    final cargo = await _git(checkout, ['show', '$full:$cargoManifest']);
+    final version = cargo == null ? null : cargoVersionIn(cargo);
+    if (version == null) {
+      say(
+        'parent: $cargoManifest at $full gives no [workspace.package] '
+        'version: $full is no commit to build from.',
+      );
+      return null;
+    }
+    return (commit: full, version: version);
+  }
+
+  /// Builds the Rust program called [name] at the commit, in the command's
+  /// own clone [checkout] checked out there, by the parent's own `cargo`
+  /// and its lock file, and runs it with [arguments]: answers what it
+  /// printed and how it ended, or null after saying why it did not run.
+  ///
+  /// The path of the binary is the one Cargo itself reports, and the build
+  /// state it leaves is the clone's own, git-ignored.
+  Future<RunResult?> program(
+    Directory checkout,
+    String name,
+    List<String> arguments,
+  ) async {
+    if (!await _ownCheckout(checkout)) return null;
+    final rust = Directory(p.join(checkout.path, 'rust'));
+    say('parent: building $name in ${rust.path}');
+    final RunResult built;
+    try {
+      built = await shell.capture('cargo', [
+        'build',
+        '--package',
+        name,
+        '--locked',
+        '--message-format=json-render-diagnostics',
+      ], directory: rust);
+    } on ProcessException catch (error) {
+      say(
+        'parent: cargo, the parent\'s Rust build, could not start: '
+        '${error.message}.${_doctorWords(checkout)}',
+      );
+      return null;
+    }
+    if (built.exitCode != 0) {
+      say('parent: cargo build of $name failed with exit ${built.exitCode}:');
+      for (final line in built.stderr.trim().split('\n')) {
+        say('parent:   $line');
+      }
+      say('parent:${_doctorWords(checkout)}');
+      return null;
+    }
+    final binary = _executableOf(built.stdout, name);
+    if (binary == null) {
+      say('parent: cargo built $name but reported no binary for it.');
+      return null;
+    }
+    say('parent: running $name ${arguments.join(' ')}');
+    try {
+      return await shell.capture(binary, arguments, directory: checkout);
+    } on ProcessException catch (error) {
+      say('parent: $binary could not start: ${error.message}');
+      return null;
+    }
+  }
+
   /// Whether [checkout], the one the caller named, is the top folder of a
   /// git checkout that stands at the commit with no change to a tracked file,
   /// the refusal said when it is not. Git is only asked here: nothing in a
@@ -696,13 +902,18 @@ final class _Build {
     );
   }
 
+  /// What to do about a clone that holds a change to a tracked file.
+  String _restoreWords(Directory checkout) =>
+      'restore them there, or remove the clone and run again, and the '
+      'command clones afresh: rm -rf "${checkout.path}"';
+
   /// Whether [checkout], the place of the command's own clone of the pinned
-  /// repository, holds that clone standing at the commit with no change to a
-  /// tracked file, the refusal said when it does not. The clone is made when
-  /// it is not there, fetched into only when it does not hold the commit,
-  /// and checked out only when it stands at another one, and neither while
-  /// it holds a change to a tracked file.
-  Future<bool> _ownCheckout(Directory checkout) async {
+  /// repository, holds that clone, made when it is not there, with no change
+  /// to a tracked file: the refusal said when it does not. Asked before the
+  /// clone is fetched into or switched: git would carry a change to a tracked
+  /// file over to the commit it checks out, or stop halfway at one it cannot
+  /// carry.
+  Future<bool> _ownClone(Directory checkout) async {
     final there = FileSystemEntity.typeSync(checkout.path, followLinks: false);
     if (there == FileSystemEntityType.notFound) {
       checkout.parent.createSync(recursive: true);
@@ -756,23 +967,21 @@ final class _Build {
       return false;
     }
 
-    // Asked before the clone is fetched into or switched: git would carry a
-    // change to a tracked file over to the commit it checks out, or stop
-    // halfway at one it cannot carry.
-    final restore =
-        'restore them there, or remove the clone and run again, and the '
-        'command clones afresh: rm -rf "${checkout.path}"';
-    if (!await _standsClean(checkout, restore)) return false;
+    return _standsClean(checkout, _restoreWords(checkout));
+  }
 
+  /// Whether [checkout], the place of the command's own clone of the pinned
+  /// repository, holds that clone standing at the commit with no change to a
+  /// tracked file, the refusal said when it does not. The clone is made when
+  /// it is not there, fetched into only when it does not hold the commit,
+  /// and checked out only when it stands at another one, and neither while
+  /// it holds a change to a tracked file.
+  Future<bool> _ownCheckout(Directory checkout) async {
+    if (!await _ownClone(checkout)) return false;
+    final restore = _restoreWords(checkout);
     final wanted = ['rev-parse', '--verify', '--quiet', '$commit^{commit}'];
     if (await _git(checkout, wanted) == null) {
-      final failure = await _tool(
-        'git fetch',
-        'git',
-        ['fetch', 'origin'],
-        saying: 'fetching ${pin.repository} into ${checkout.path}',
-        directory: checkout,
-      );
+      final failure = await _fetch(checkout);
       if (failure != null) {
         say('parent: $failure in ${checkout.path}: nothing was built.');
         return false;
@@ -811,11 +1020,19 @@ final class _Build {
 /// `[workspace.package]`, read by a TOML reader and never by a search of the
 /// text, or null when the file is not there, is no TOML or gives none.
 String? _cargoVersion(File cargo) {
-  final Object document;
   try {
-    document = TomlDocument.parse(cargo.readAsStringSync()).toMap();
+    return cargoVersionIn(cargo.readAsStringSync());
   } on FileSystemException {
     return null;
+  }
+}
+
+/// The version the text of a `rust/Cargo.toml` gives its
+/// `[workspace.package]`, or null when it is no TOML or gives none.
+String? cargoVersionIn(String cargo) {
+  final Object document;
+  try {
+    document = TomlDocument.parse(cargo).toMap();
   } on FormatException {
     return null;
   }
@@ -824,3 +1041,130 @@ String? _cargoVersion(File cargo) {
   final Object? version = package is Map ? package['version'] : null;
   return version is String && version.isNotEmpty ? version : null;
 }
+
+/// The executable Cargo reports it built for the binary [name], from the
+/// JSON messages of a build run with `--message-format=json`, or null when it
+/// reported none.
+String? _executableOf(String messages, String name) {
+  for (final line in messages.split('\n')) {
+    try {
+      if (jsonDecode(line)
+          case {
+            'reason': 'compiler-artifact',
+            'target': {
+              'name': final String target,
+              'kind': final List<Object?> kind,
+            },
+            'executable': final String executable,
+          }
+          when target == name && kind.contains('bin')) {
+        return executable;
+      }
+    } on FormatException {
+      // A line that is no JSON is no message of Cargo's.
+    }
+  }
+  return null;
+}
+
+/// The branch of the parent a pin moves along: a pin names only a commit it
+/// reaches.
+const parentMain = 'main';
+
+/// The parent's workspace manifest, by its path from the root of a checkout.
+const cargoManifest = 'rust/Cargo.toml';
+
+/// A commit of the parent in full, with the version the parent gives at it.
+typedef ParentCommit = ({String commit, String version});
+
+/// Runs [work] in the command's own clone of the parent, with the build lock
+/// of the folder [environment] names held, so that nothing else switches the
+/// clone meanwhile. Answers what [work] answers, or null after saying why it
+/// did not run: no folder of built parents, a held lock, or a file system
+/// that refuses.
+Future<T?> _inOwnClone<T>(
+  String commit, {
+  required Parent pin,
+  required Shell shell,
+  required void Function(String line) say,
+  required Map<String, String> environment,
+  required Future<T?> Function(_Build build, Directory checkout) work,
+}) async {
+  final named = parentsFolder(environment);
+  if (named == null) {
+    say('parent: $parentsNotSet');
+    return null;
+  }
+  final parents = p.normalize(Directory(named).absolute.path);
+  final checkout = ownedCheckoutIn(parents, pin.repository);
+  return _underLock(
+    parents,
+    commit,
+    checkout,
+    say,
+    refused: null,
+    work: () => work(
+      _Build(
+        shell: shell,
+        say: say,
+        pin: pin,
+        commit: commit,
+        pinned: false,
+        parents: parents,
+        tools: const {},
+      ),
+      checkout,
+    ),
+    failed: (error) {
+      say('parent: ${_wordsOf(error)}: nothing was changed.');
+      return null;
+    },
+  );
+}
+
+/// The commit [name], an id as git abbreviates it or in full, names in the
+/// parent's repository `pin` names, in full and with the version the parent
+/// gives at it, or null after saying why it names none: the repository holds
+/// no one such commit, or its `main` does not reach it.
+///
+/// It is asked of the command's own clone, the one [runParentBuild] keeps,
+/// under the lock it takes, and of no other checkout. The clone is made when
+/// it is not there and fetched into when it cannot answer; it is never
+/// switched, so nothing is built and nothing but the clone changes.
+Future<ParentCommit?> resolveParentCommit(
+  String name, {
+  required Parent pin,
+  required Shell shell,
+  required void Function(String line) say,
+  required Map<String, String> environment,
+}) => _inOwnClone(
+  name,
+  pin: pin,
+  shell: shell,
+  say: say,
+  environment: environment,
+  work: (build, checkout) => build.resolve(name, checkout),
+);
+
+/// Runs the program of the parent called [program], a binary of the parent's
+/// Rust workspace, with [arguments] as it is at [commit]: built by the
+/// parent's own `cargo` in the command's own clone, switched to [commit]
+/// under the build lock, and run there. Answers what it printed and its exit
+/// code, or null after saying why it did not run. The parent decides what the
+/// program says, and this decides nothing about it.
+Future<RunResult?> runParentProgram(
+  String commit,
+  String program,
+  List<String> arguments, {
+  required Parent pin,
+  required Shell shell,
+  required void Function(String line) say,
+  required Map<String, String> environment,
+}) => _inOwnClone(
+  commit,
+  pin: pin,
+  shell: shell,
+  say: say,
+  environment: environment,
+  work: (build, checkout) => build.program(checkout, program, arguments),
+);

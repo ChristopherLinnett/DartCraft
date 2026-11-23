@@ -328,6 +328,29 @@ Future<({String? udid, List<String> refusal})> _simulator(Gate gate) async {
   );
 }
 
+/// The UDID of the simulator the run names, or null once the gate has said,
+/// in the `ios` stage's name, why it names none and which the machine has.
+Future<String?> _namedSimulator(Gate gate) async {
+  final (:udid, :refusal) = await _simulator(gate);
+  if (udid == null) {
+    gate.say('gate: $_ios: ${refusal.first}');
+    for (final simulator in refusal.skip(1)) {
+      gate.say(simulator);
+    }
+  }
+  return udid;
+}
+
+/// What the `ios` stage asks of the machine before it builds: Xcode answers,
+/// and the run names one simulator the machine can boot. swift-format and
+/// SwiftLint the stage asks only when it runs. It is asked only of a run the
+/// stage is not skipped for ([iosMissing]). Asked, it says what is lacking as
+/// the stage does, so a run that would fail for it is refused before it
+/// builds ([gateReady]).
+Future<bool> iosBeforehand(Gate gate) async =>
+    _apps(gate, _ios).isEmpty ||
+    (await _answers(gate, xcodeTool) && await _namedSimulator(gate) != null);
+
 /// Holds the repository's written Swift to the parent's own formatting and
 /// lint, read from [parent], the built parent of the pin, and answers
 /// whether it holds.
@@ -474,14 +497,8 @@ Future<bool> iosStage(Gate gate) async {
   if (parent == null) return false;
   if (!await _answers(gate, xcodeTool)) return false;
   var passed = await _swiftHeld(gate, parent);
-  final (:udid, :refusal) = await _simulator(gate);
-  if (udid == null) {
-    gate.say('gate: $_ios: ${refusal.first}');
-    for (final simulator in refusal.skip(1)) {
-      gate.say(simulator);
-    }
-    return false;
-  }
+  final udid = await _namedSimulator(gate);
+  if (udid == null) return false;
   final environment = _withParents(parent);
   for (final app in apps) {
     if (!await gate.resolve(app) ||

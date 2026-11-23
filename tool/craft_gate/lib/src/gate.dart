@@ -54,18 +54,9 @@ final class Gate {
 
   /// Resolves [package]'s dependencies exactly as its lock file names them,
   /// once in a run however many stages need them.
-  ///
-  /// Flutter's resolving copies a plugin into the tree, so before Flutter
-  /// resolves, the copies it made before are taken out
-  /// ([_takeOutPluginCopies]).
   Future<bool> resolve(Package package) async {
     if (_resolved.contains(package.directory.path)) return true;
-    if (package.usesFlutter) await _takeOutPluginCopies();
-    final code = await shell.run(package.tool, [
-      'pub',
-      'get',
-      '--enforce-lockfile',
-    ], directory: package.directory);
+    final code = await pubGet(package, const ['--enforce-lockfile']);
     if (code != 0) {
       say(
         'gate: ${package.name}: its dependencies do not resolve as '
@@ -75,6 +66,27 @@ final class Gate {
     }
     _resolved.add(package.directory.path);
     return true;
+  }
+
+  /// Runs `pub get` with [arguments] in [package]'s folder and answers its
+  /// exit code: the one way the gate, and a command that resolves a package
+  /// beside it, resolve a package of the tree. The `publish` stage resolves
+  /// its clean copy, outside the tree, in the copy, and Flutter's copies there
+  /// go with it.
+  ///
+  /// Flutter's resolving copies a plugin into the tree, so before Flutter
+  /// resolves, the copies it made before are taken out
+  /// ([_takeOutPluginCopies]).
+  Future<int> pubGet(
+    Package package, [
+    List<String> arguments = const [],
+  ]) async {
+    if (package.usesFlutter) await _takeOutPluginCopies();
+    return shell.run(package.tool, [
+      'pub',
+      'get',
+      ...arguments,
+    ], directory: package.directory);
   }
 
   /// The folders, below Flutter's build folder, where Flutter keeps the
@@ -196,12 +208,35 @@ final class Gate {
 /// The exit code of a command line one of the gate's own programs cannot take.
 const usageError = 64;
 
+/// The command that runs the gate, as its usage line and every line that
+/// sends someone to it name it.
+const gateCommand = 'dart run craft_gate:gate';
+
 /// How the gate runs the analyzer: every info fatal, each package read by its
 /// own options. The analyze stage runs it over the whole tree once; the docs
 /// stage runs this same command over each published package's library, so
 /// the two can never drift into holding the rules, the documentation rule
 /// among them, to different bars.
 const analyzeArguments = ['analyze', '--fatal-infos'];
+
+/// Asks, of every stage this run can make that has something to ask of the
+/// machine beforehand ([Stage.beforehand]), whether it holds, and answers
+/// whether every one does. Each that does not has said so, in the words its
+/// own stage fails with.
+///
+/// A command about to write to the tree before it runs the gate asks it first,
+/// so a machine a stage would refuse for what it asks beforehand is refused
+/// before anything is written. What a stage finds lacking only when it runs,
+/// it fails for then.
+Future<bool> gateReady(Gate gate, List<Stage> stages) async {
+  var ready = true;
+  for (final stage in stages) {
+    final beforehand = stage.beforehand;
+    if (beforehand == null || await stage.missing?.call(gate) != null) continue;
+    if (!await beforehand(gate)) ready = false;
+  }
+  return ready;
+}
 
 /// Shows what a tool printed among the gate's own lines, so a finding reads
 /// as it does when the tool is run by hand.
@@ -233,17 +268,42 @@ Future<int> runGate(
   List<Stage> stages = allStages,
   Map<String, String>? environment,
   String? operatingSystem,
+}) async => (await runGateStages(
+  arguments,
+  root: root,
+  shell: shell,
+  say: say,
+  stages: stages,
+  environment: environment,
+  operatingSystem: operatingSystem,
+)).code;
+
+/// What a run of the gate came to: its exit code, as [runGate] answers it,
+/// and the name of each stage that failed, in the order they ran, for a
+/// caller that says which.
+typedef GateOutcome = ({int code, List<String> failed});
+
+/// The run [runGate] is, answering the stages that failed beside the exit
+/// code.
+Future<GateOutcome> runGateStages(
+  List<String> arguments, {
+  required Directory root,
+  required Shell shell,
+  required void Function(String line) say,
+  List<Stage> stages = allStages,
+  Map<String, String>? environment,
+  String? operatingSystem,
 }) async {
   final unknown = arguments.where(
     (argument) => stages.every((stage) => stage.name != argument),
   );
   if (unknown.isNotEmpty) {
     say('gate: no stage is called ${unknown.join(', ')}');
-    say('usage: dart run craft_gate:gate [stage…]');
+    say('usage: $gateCommand [stage…]');
     for (final stage in stages) {
       say('  ${stage.name}: ${stage.what}');
     }
-    return usageError;
+    return (code: usageError, failed: <String>[]);
   }
   final gate = Gate(
     root: root,
@@ -274,8 +334,8 @@ Future<int> runGate(
   if (skipped.isNotEmpty) say('gate: skipped: ${skipped.join(' ')}');
   if (failed.isEmpty) {
     say('gate: passed');
-    return 0;
+    return (code: 0, failed: failed);
   }
   say('gate: failed: ${failed.join(' ')}');
-  return 1;
+  return (code: 1, failed: failed);
 }

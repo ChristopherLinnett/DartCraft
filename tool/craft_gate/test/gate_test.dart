@@ -580,6 +580,25 @@ void main() {
       );
     });
 
+    test('is the road pubGet takes too, with the arguments it is given and '
+        'no cache: each call takes the copies out and runs pub get', () async {
+      final run = await gate([copy('.')]);
+      for (final arguments in [
+        const <String>[],
+        const ['--offline'],
+      ]) {
+        write(p.join(copy('.'), 'lib', 'stale.dart'), '');
+        expect(await run.pubGet(run.packages.first, arguments), 0);
+        expect(standing, isEmpty);
+      }
+      expect(
+        shell.ran
+            .map((each) => each.command)
+            .where((command) => command.startsWith('flutter pub get')),
+        ['flutter pub get', 'flutter pub get --offline'],
+      );
+    });
+
     test('takes the copies out again before each one, as the one before '
         'made them', () async {
       final run = await gate([copy('.'), copy('example')]);
