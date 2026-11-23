@@ -1,0 +1,633 @@
+// The preview as data: a texture id, sizes and listenables an app builds its own widget from, and the controller
+// that draws into the texture. Nothing here is a widget, and nothing here knows what an engine's request holds.
+
+import 'dart:async';
+import 'dart:ui' show Size;
+
+import 'package:flutter/foundation.dart';
+
+import 'craft_engine.dart';
+import 'craft_exception.dart';
+import 'generated/bridge.g.dart';
+import 'own_words.dart';
+
+/// What a preview shows, without its time: a Craft app's own request, which that app's plugin builds and reads.
+/// `dart_craft` carries it to the native side and never reads it.
+final class PreviewSource {
+  /// [params] is the plugin's request as UTF-8 JSON, without any time.
+  const PreviewSource(this.params);
+
+  /// The plugin's request as UTF-8 JSON, without any time.
+  final Uint8List params;
+}
+
+/// Where a preview stands.
+enum PreviewState {
+  /// Made; no frame is in the texture yet.
+  starting,
+
+  /// Frames can be drawn. The status's error is set when a play that was under way ended because the engine refused
+  /// a frame of it: the preview can draw again, and the next frame drawn clears the error.
+  ready,
+
+  /// The platform took the app off the screen, or the feed lost its surface or device without notice (the
+  /// status's error says which). The last request is drawn again by itself when the platform hands the surface
+  /// back; a new request draws when it can. A play ends here.
+  lost,
+
+  /// The engine this preview draws from has ended.
+  unavailable,
+
+  /// Disposed; every call answers a typed error.
+  disposed,
+}
+
+/// A state, and the typed error that caused it, when one did.
+final class PreviewStatus {
+  /// The status [state], caused by [error] when something failed.
+  const PreviewStatus(this.state, {this.error});
+
+  /// Where the preview stands.
+  final PreviewState state;
+
+  /// What caused the state, or `null` when nothing failed; on [PreviewState.ready], the refusal that ended a play
+  /// that was under way.
+  final CraftException? error;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PreviewStatus &&
+      other.state == state &&
+      identical(other.error, error);
+
+  @override
+  int get hashCode => Object.hash(state, error);
+
+  @override
+  String toString() =>
+      error == null ? 'PreviewStatus($state)' : 'PreviewStatus($state, $error)';
+}
+
+/// What fills a preview's texture, which decides what its size costs.
+enum PreviewFeed {
+  /// The engine renders every frame at the texture's size in use and the pixels are written into the texture:
+  /// the render's cost follows the texture's pixels, so a smaller texture is faster.
+  frame,
+
+  /// The engine renders at the composition's own size on the GPU and scales it into the texture: the texture's
+  /// size changes its memory, not the render's cost.
+  gpu,
+}
+
+/// What was put into the texture, and when: a report, never a clock.
+final class PreviewShown {
+  /// The report that [source] was drawn at [seconds] and put into the texture at [presentedMicros].
+  const PreviewShown({
+    required this.source,
+    required this.seconds,
+    required this.presentedMicros,
+  });
+
+  /// The source given to `show` or `play`, the same object (mapped back from a token; the native side holds no
+  /// Dart object).
+  final PreviewSource source;
+
+  /// The composition time drawn, in seconds.
+  final double seconds;
+
+  /// When it was put into the texture, in microseconds on the clock of Dart's `Timeline.now`.
+  final int presentedMicros;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PreviewShown &&
+      identical(other.source, source) &&
+      other.seconds == seconds &&
+      other.presentedMicros == presentedMicros;
+
+  @override
+  int get hashCode => Object.hash(source, seconds, presentedMicros);
+
+  @override
+  String toString() =>
+      'PreviewShown(seconds: $seconds, presentedMicros: $presentedMicros)';
+}
+
+/// A native playback's clock: what an app draws its own playhead from, with no message per frame.
+final class PreviewPlayback {
+  /// The clock of a play of [source] that started at [startMicros].
+  const PreviewPlayback({
+    required this.source,
+    required this.startMicros,
+    required this.from,
+    required this.framesPerSecond,
+    this.until,
+    this.rate = 1,
+    this.loop = false,
+  });
+
+  /// The source given to `play`, the same object.
+  final PreviewSource source;
+
+  /// The timestamp of the vsync at which the native pacer chose [from], in microseconds on the clock of
+  /// `Timeline.now`. [from] is due then, and every later frame is counted from it. The frame for [from] reaches
+  /// the texture one draw later and the screen at the end of a later Flutter frame.
+  final int startMicros;
+
+  /// The composition time the play starts at, in seconds.
+  final double from;
+
+  /// The composition time the play ends or wraps at, in seconds, or `null` when it has none.
+  final double? until;
+
+  /// How fast the composition's time passes against the clock's.
+  final double rate;
+
+  /// How many frames the composition has in a second.
+  final double framesPerSecond;
+
+  /// Whether the play wraps back to [from] at [until].
+  final bool loop;
+
+  /// The composition time, in seconds, of the frame the native pacer chooses for the vsync at [micros]: frame
+  /// `f0 + n` over [framesPerSecond], where `f0 = (from x framesPerSecond).round()` and `n` is the whole
+  /// composition frames elapsed at [rate] since [startMicros], rounded toward zero; wrapped back to `f0` at
+  /// [until] when [loop], held at [until] otherwise. Each time lands on its frame. A moment before [startMicros]
+  /// answers [from]'s frame, and no time is below zero.
+  ///
+  /// The picture on the screen at [micros] is older by the feed's delay: on the iPhone a frame is in the texture
+  /// 16 to 17 ms (p50) after its vsync with the UI isolate idle and 26 ms at 25 to 60 ms of UI work a frame, and
+  /// a Dart-paced ask reached the end of a Flutter frame 34 ms after it at 30 fps; on the Xiaomi 37 to 49 ms
+  /// (p50) with the GPU feed and 39 to 61 ms with the frame feed (read from ask-to-frame rows, not measured
+  /// against the pacer).
+  double timeAt(int micros) {
+    final first = (from * framesPerSecond).round();
+    final elapsed = micros > startMicros ? micros - startMicros : 0;
+    final passed = (elapsed.toDouble() * rate * framesPerSecond / 1000000)
+        .truncate();
+    var frame = first + passed;
+    final until = this.until;
+    if (until != null) {
+      final span = (until * framesPerSecond).round() - first;
+      if (span == 0) {
+        frame = first;
+      } else if (passed.sign == span.sign) {
+        // The play moves towards its end: it wraps there, or stays there.
+        if (loop) {
+          frame = first + passed.remainder(span);
+        } else if (passed.abs() >= span.abs()) {
+          frame = first + span;
+        }
+      }
+    }
+    return (frame < 0 ? 0 : frame) / framesPerSecond;
+  }
+
+  @override
+  String toString() =>
+      'PreviewPlayback(startMicros: $startMicros, from: $from, until: $until, '
+      'rate: $rate, framesPerSecond: $framesPerSecond, loop: $loop)';
+}
+
+/// What the feed managed. Counts are cumulative since the handle was made.
+final class PreviewStats {
+  /// The counts [drawn], [replaced] and [late], and the render time [renderMillis].
+  const PreviewStats({
+    this.drawn = 0,
+    this.replaced = 0,
+    this.late = 0,
+    this.renderMillis = 0,
+  });
+
+  /// Frames put into the texture.
+  final int drawn;
+
+  /// Requests replaced before they were drawn: a `show` overtaken by a newer one, a frame a play chose while
+  /// another was drawing, or a frame dropped because Flutter still held every buffer.
+  final int replaced;
+
+  /// Frames of a play put into the texture more than one play-frame period after the vsync they were chosen at:
+  /// `1 / (framesPerSecond x |rate|)` seconds, or one display period if that is longer. Frames of a `show` are
+  /// never late.
+  final int late;
+
+  /// Median over the last second of the native time from starting a frame to handing it to the texture: the
+  /// whole cost on a `frame` feed; the submission only on a `gpu` feed, whose GPU work shows later in Flutter's
+  /// raster (see [PreviewHandle.feed]).
+  final double renderMillis;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PreviewStats &&
+      other.drawn == drawn &&
+      other.replaced == replaced &&
+      other.late == late &&
+      other.renderMillis == renderMillis;
+
+  @override
+  int get hashCode => Object.hash(drawn, replaced, late, renderMillis);
+
+  @override
+  String toString() =>
+      'PreviewStats(drawn: $drawn, replaced: $replaced, late: $late, '
+      'renderMillis: $renderMillis)';
+}
+
+/// The preview as data: an app builds its own widget from it.
+final class PreviewHandle {
+  PreviewHandle._(this.textureId, this.feed, Size pixelSize)
+    : _pixelSize = ValueNotifier(pixelSize);
+
+  /// For Flutter's own `Texture(textureId: ...)`; stable for the handle's life, through every resize.
+  final int textureId;
+
+  /// What fills the texture, fixed for the handle's life: always `frame` on iOS; on Android `gpu` for an engine
+  /// with a GPU once the parent can write the composition's alpha, `frame` otherwise.
+  final PreviewFeed feed;
+
+  final ValueNotifier<Size> _pixelSize;
+  final ValueNotifier<PreviewStatus> _status = ValueNotifier(
+    const PreviewStatus(PreviewState.starting),
+  );
+  final ValueNotifier<PreviewShown?> _shown = ValueNotifier(null);
+  final ValueNotifier<PreviewStats> _stats = ValueNotifier(
+    const PreviewStats(),
+  );
+
+  /// The texture's size in use, in physical pixels: the size last asked for, scaled down (aspect kept) to the
+  /// largest size at which the fitted composition is at its own pixels when the asked size is larger, since more
+  /// pixels carry no detail. Changes when the app asks a new size or the composition's size changes.
+  ValueListenable<Size> get pixelSize => _pixelSize;
+
+  /// Where the preview stands, and the typed error that put it there when one did.
+  ValueListenable<PreviewStatus> get status => _status;
+
+  /// The newest report, delivered latest-wins: at most one in flight, a newer one replacing one not yet
+  /// delivered.
+  ValueListenable<PreviewShown?> get shown => _shown;
+
+  /// Delivered latest-wins, at most once a second while frames are drawn and once when drawing stops.
+  ValueListenable<PreviewStats> get stats => _stats;
+}
+
+/// Draws into one preview's texture: single frames an app asks for, and plays the native side paces itself.
+///
+/// The image form is not here: it is the engine's own frame call, whose request the same plugin builds. The
+/// texture's own pixels are that call with the composition's alpha, at the texture's size in use.
+final class PreviewController {
+  PreviewController._(this._previews, this._id, this.handle);
+
+  /// A preview of [engine], asking [pixelSize] physical pixels. The texture holds the composition with its own
+  /// alpha, premultiplied, without its background colour, fitted inside the texture and centred, the rest
+  /// transparent.
+  ///
+  /// Throws a [CraftException] when the preview cannot be made: an [UnsupportedException] for an engine whose
+  /// plugin offers no preview, and an [InternalErrorException] whose message begins `not-started` for an engine
+  /// that has ended.
+  static Future<PreviewController> create(
+    CraftEngine engine, {
+    required Size pixelSize,
+  }) => previewsOf(engine)._create(engine, pixelSize);
+
+  final Previews _previews;
+  final int _id;
+
+  /// The preview as data: the texture, its size, its status and its reports.
+  final PreviewHandle handle;
+
+  /// The sources the native side may still name, each by the token its call was given.
+  final Map<int, PreviewSource> _sources = {};
+  final Set<int> _asking = {};
+  int _nextToken = 0;
+  int? _playing;
+  int? _newest;
+
+  /// How many frames the preview had drawn by the newest report taken: a report that is not newer is not taken.
+  int _drawn = 0;
+  Future<void>? _sizing;
+  Future<void>? _disposal;
+
+  /// Draws [source] at [seconds]; latest wins natively. Completes with what was drawn, or null when a newer
+  /// request replaced it, or when the preview was disposed before it was drawn.
+  ///
+  /// Throws a [CraftException] when the engine refuses the request, which leaves the status as it was, or when
+  /// the feed could not draw.
+  Future<PreviewShown?> show(
+    PreviewSource source, {
+    required double seconds,
+  }) async {
+    _refuseDisposed();
+    final token = _asked(source);
+    try {
+      return _taken(
+        await _unlessOvertaken(
+          () => _previews._api.showPreview(_id, token, source.params, seconds),
+          // Not drawn.
+          null,
+        ),
+      );
+    } finally {
+      _answered(token);
+    }
+  }
+
+  /// Plays on the native side's own clock; completes when [from] is in the texture, with the clock a playhead
+  /// follows. Ends when the status leaves ready, at `stop`, or when drawing stops for any reason (a failed draw,
+  /// a new session, `dispose`); never resumes by itself. The playback answered does not say when the play ends:
+  /// `handle.status` does, and a play that ended because the engine refused a frame of it leaves the status
+  /// `ready` with that refusal as its error, which a listener of the status hears however soon a newer frame
+  /// clears it. [reportShown] false stops pushing `handle.shown` during the play. Rates of 0.5 and 2, [until] and
+  /// [loop] have been measured on the iPhone only, and a negative rate on neither phone.
+  ///
+  /// Throws an [InvalidParamsException] for a [framesPerSecond] that is not above zero or a number that is not
+  /// finite, and a [CraftException] when the first frame cannot be drawn.
+  Future<PreviewPlayback> play(
+    PreviewSource source, {
+    required double from,
+    required double framesPerSecond,
+    double rate = 1,
+    double? until,
+    bool loop = false,
+    bool reportShown = true,
+  }) async {
+    _refuseDisposed();
+    if (!(framesPerSecond.isFinite && framesPerSecond > 0)) {
+      throw _refused('framesPerSecond is $framesPerSecond: it must be above 0');
+    }
+    for (final (name, value) in [
+      ('from', from),
+      ('rate', rate),
+      ('until', until),
+    ]) {
+      if (value != null && !value.isFinite) {
+        throw _refused('$name is $value: it must be a finite number');
+      }
+    }
+    final token = _asked(source);
+    final earlier = _playing;
+    _playing = token;
+    try {
+      final startMicros = await _previews._crossing(
+        () => _previews._api.playPreview(
+          _id,
+          token,
+          source.params,
+          PreviewPlayMessage(
+            from: from,
+            framesPerSecond: framesPerSecond,
+            rate: rate,
+            until: until,
+            loop: loop,
+            reportShown: reportShown,
+          ),
+        ),
+      );
+      return PreviewPlayback(
+        source: source,
+        startMicros: startMicros,
+        from: from,
+        framesPerSecond: framesPerSecond,
+        until: until,
+        rate: rate,
+        loop: loop,
+      );
+    } on CraftException {
+      // The play never started: the reports of the one before it, if any, are still its own.
+      if (_playing == token) {
+        _playing = earlier;
+      }
+      rethrow;
+    } finally {
+      _answered(token);
+    }
+  }
+
+  /// Stops a play; completes with the last frame drawn. Later reports of that play are dropped. A play asked
+  /// before the stop and not yet started does not start, and a play asked after it is not stopped.
+  Future<PreviewShown?> stop() async {
+    _refuseDisposed();
+    // A token of its own: every request made before the stop has a lower one, and every one made after a higher.
+    final token = _nextToken++;
+    final shown = _taken(
+      await _unlessOvertaken(
+        () => _previews._api.stopPreview(_id, token),
+        null,
+      ),
+    );
+    if (_playing case final playing? when playing < token) {
+      _playing = null;
+    }
+    _forgetUnnamed();
+    return shown;
+  }
+
+  /// The newest report, on the app's own schedule.
+  Future<PreviewShown?> currentShown() async {
+    _refuseDisposed();
+    return _taken(
+      await _unlessOvertaken(() => _previews._api.shownPreview(_id), null),
+    );
+  }
+
+  /// Asks a texture size in physical pixels. Any size is accepted and none refused; the size in use is
+  /// `handle.pixelSize`. The next frame is drawn at it into the same texture. Completes when the size in use is
+  /// set.
+  Future<void> setPixelSize(Size pixelSize) async {
+    _refuseDisposed();
+    // One at a time, in the order they were asked: the native side answers a channel's calls on many threads,
+    // and of two sizes that crossed together the older could otherwise be the one in use.
+    final earlier = _sizing;
+    final asked = Completer<void>();
+    _sizing = asked.future;
+    try {
+      await earlier;
+      if (_disposal != null) {
+        return;
+      }
+      final inUse = await _unlessOvertaken<PreviewSizeMessage?>(
+        () => _previews._api.sizePreview(_id, _sizeMessage(pixelSize)),
+        null,
+      );
+      if (inUse != null && _disposal == null) {
+        handle._pixelSize.value = _size(inUse);
+      }
+    } finally {
+      asked.complete();
+    }
+  }
+
+  /// Ends every play and lets the texture go; later calls answer a typed error. Disposing again does nothing.
+  ///
+  /// A call asked before the dispose and not answered by then answers as if it had not been done: `show`, `stop`
+  /// and `currentShown` with null, `setPixelSize` with the size left as it was; a `play` that had not started
+  /// fails.
+  Future<void> dispose() => _disposal ??= _dispose();
+
+  Future<void> _dispose() async {
+    handle._status.value = const PreviewStatus(PreviewState.disposed);
+    // From here on nothing the native side tells or answers names this preview or a source of its.
+    _previews._controllers.remove(_id);
+    _sources.clear();
+    await _previews._crossing(() => _previews._api.endPreview(_id));
+  }
+
+  void _refuseDisposed() {
+    if (_disposal != null) {
+      throw ownWords('disposed: the preview has been disposed');
+    }
+  }
+
+  /// What [call] answers, or [overtaken] when it fails after the dispose: the dispose overtook a call asked before
+  /// it, which then found no preview natively to answer for and was not done.
+  Future<T> _unlessOvertaken<T>(Future<T> Function() call, T overtaken) async {
+    try {
+      return await _previews._crossing(call);
+    } on CraftException {
+      if (_disposal != null) {
+        return overtaken;
+      }
+      rethrow;
+    }
+  }
+
+  int _asked(PreviewSource source) {
+    final token = _nextToken++;
+    _sources[token] = source;
+    _asking.add(token);
+    return token;
+  }
+
+  void _answered(int token) {
+    _asking.remove(token);
+    _forgetUnnamed();
+  }
+
+  /// Drops every source no report can name any more: one whose call is not waiting for its answer, that is not
+  /// playing, and that the newest report does not name. A report that names a dropped source is older than the
+  /// newest, or of a play that has ended, and is not taken either way.
+  void _forgetUnnamed() => _sources.removeWhere(
+    (token, _) =>
+        !_asking.contains(token) && token != _playing && token != _newest,
+  );
+
+  /// The report in [message], which becomes `handle.shown` when it is newer than what that holds.
+  PreviewShown? _taken(PreviewShownMessage? message) {
+    final source = message == null ? null : _sources[message.token];
+    if (message == null || source == null) {
+      return null;
+    }
+    final shown = PreviewShown(
+      source: source,
+      seconds: message.seconds,
+      presentedMicros: message.presentedMicros,
+    );
+    if (message.drawn > _drawn) {
+      _drawn = message.drawn;
+      _newest = message.token;
+      handle._shown.value = shown;
+      _forgetUnnamed();
+    }
+    return shown;
+  }
+
+  /// Takes what the native side tells of this preview. A preview that is disposed is told nothing: its bridge
+  /// no longer knows it.
+  void _told(PreviewEventMessage event) {
+    if (event.size case final size?) {
+      handle._pixelSize.value = _size(size);
+    }
+    if (event.status case final status?) {
+      handle._status.value = _status(status);
+    }
+    _taken(event.shown);
+    if (event.stats case final stats?) {
+      handle._stats.value = PreviewStats(
+        drawn: stats.drawn,
+        replaced: stats.replaced,
+        late: stats.late,
+        renderMillis: stats.renderMillis,
+      );
+    }
+  }
+}
+
+/// The previews of one bridge: the one place the bridge's preview calls are made, and where what the native side
+/// tells unasked finds the controller it is for.
+///
+/// An app never makes one: [PreviewController.create] reaches the one its engine's bridge holds.
+final class Previews {
+  /// The previews made through the bridge's own API, whose calls fail as its crossing says, hearing the native
+  /// side's reports from its events, for the Dart isolate its session names.
+  Previews(this._api, this._crossing, this._events, this._session);
+
+  final CraftBridgeApi _api;
+  final Future<T> Function<T>(Future<T> Function() call) _crossing;
+  final Stream<PreviewEventMessage> Function() _events;
+  final int _session;
+  final Map<int, PreviewController> _controllers = {};
+  StreamSubscription<PreviewEventMessage>? _listening;
+
+  Future<PreviewController> _create(CraftEngine engine, Size pixelSize) async {
+    // Listening comes first, so that nothing a new preview tells is sent before anybody hears it.
+    _listening ??= _events().listen(
+      (event) => _controllers[event.preview]?._told(event),
+      // A stream that fails has nothing to tell: every call still answers for itself.
+      onError: (Object _) {},
+    );
+    final made = await _crossing(
+      () =>
+          _api.createPreview(_session, engine.handle, _sizeMessage(pixelSize)),
+    );
+    final controller = PreviewController._(
+      this,
+      made.preview,
+      PreviewHandle._(made.textureId, switch (made.feed) {
+        PreviewFeedMessage.frame => PreviewFeed.frame,
+        PreviewFeedMessage.gpu => PreviewFeed.gpu,
+      }, _size(made.size)),
+    );
+    _controllers[made.preview] = controller;
+    return controller;
+  }
+}
+
+/// The most pixels a side is asked: more than any texture has, so that a size past it, an endless one included,
+/// is still a number the native side counts with.
+const int _mostPixels = 1 << 24;
+
+int _pixels(double length) =>
+    length.isNaN ? 1 : length.clamp(1, _mostPixels.toDouble()).round();
+
+PreviewSizeMessage _sizeMessage(Size size) => PreviewSizeMessage(
+  width: _pixels(size.width),
+  height: _pixels(size.height),
+);
+
+Size _size(PreviewSizeMessage size) =>
+    Size(size.width.toDouble(), size.height.toDouble());
+
+PreviewStatus _status(PreviewStatusMessage status) {
+  final failure = status.failure;
+  return PreviewStatus(
+    switch (status.state) {
+      PreviewStateMessage.starting => PreviewState.starting,
+      PreviewStateMessage.ready => PreviewState.ready,
+      PreviewStateMessage.lost => PreviewState.lost,
+      PreviewStateMessage.unavailable => PreviewState.unavailable,
+    },
+    error: failure == null
+        ? null
+        : CraftException.fromReport(
+            kind: failure.kind,
+            message: failure.message,
+            details: {
+              'detail': ?failure.detail,
+              'command': ?failure.command,
+              'step': ?failure.step,
+            },
+          ),
+  );
+}
+
+InvalidParamsException _refused(String words) =>
+    InvalidParamsException(words, message: words);

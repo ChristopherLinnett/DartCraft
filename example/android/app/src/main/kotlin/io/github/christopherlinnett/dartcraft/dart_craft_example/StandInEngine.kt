@@ -17,6 +17,8 @@ import io.github.christopherlinnett.craftbridge.ffi.core.RecoveryNote
 import io.github.christopherlinnett.dartcraft.BridgeEngine
 import io.github.christopherlinnett.dartcraft.CLibraryMemory
 import io.github.christopherlinnett.dartcraft.EngineRegistry
+import io.github.christopherlinnett.dartcraft.PreviewParams
+import io.github.christopherlinnett.dartcraft.PreviewRequests
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +74,12 @@ val ioWorkerName: String by lazy {
  * - `copyCost` (`width`, `height`, `reps`): copies its frame of that size into the bridge's own C memory `reps`
  *   times and answers how many microseconds each allocation and each copy took. It needs a device: a JVM has no C
  *   memory to copy into.
+ * - `previewCost` (`reps`): builds a preview's request of 1080 by 1920 pixels `reps` times and reads each back as
+ *   a frame's request is read, and answers how many microseconds each took: what the request costs a frame apart
+ *   from the frame.
+ * - `previewRequest` (`source`, `seconds`, `width`, `height`): answers the request a preview's frame of `source`
+ *   at `seconds`, fitted inside `width` by `height`, is drawn from: a test hands it to the frame call to see what
+ *   the texture holds.
  * - anything else: refuses with the `notFound` kind.
  *
  * As a job, `count` (`beats`, `ms`, `hold`, `fail`) reports `beats` times, pausing `ms` before each report and
@@ -84,14 +92,29 @@ val ioWorkerName: String by lazy {
  * colour (200, 100, 50) at an alpha of 128, which is the bytes 25, 50, 100, 128. Asked for a PNG it answers
  * [STAND_IN_PNG]. `claimWidth`, `claimHeight`, `drop` (bytes left off the end) and `answerAs` (`png`,
  * `rgba8Straight` or `bgra8Premultiplied`) make the answer wrong in that way, and `fail` refuses the frame.
+ *
+ * It can be previewed, and a request that carries a `preview` is a preview's frame, which answers [StandInPicture]
+ * and none of the above. A preview's source is its own JSON: `width` and `height`, the pixel size of what it draws
+ * (1080 by 1920 when left out); `background`, the colour behind it as `#rrggbb`; `opaque`, which asks for the
+ * frame over that background, as a request that left `transparent` out would; `cost`, the milliseconds a frame
+ * holds the engine's thread; `fail`, a `fail` request's parameters, which refuses the frame; and `failAfter`, how
+ * many frames of such sources the engine draws before it refuses every later one. The request it
+ * builds from one carries the source under `preview`, with the frame's `time`, its `width` and `height` fitted
+ * inside the size asked and never above the content's own, and `transparent`.
  */
-class StandInEngine : BridgeEngine {
+class StandInEngine :
+    BridgeEngine,
+    PreviewRequests {
     private val thread =
         Executors.newSingleThreadExecutor { work ->
             Thread(work, STAND_IN_THREAD).apply { isDaemon = true }
         }
     private val big = HashMap<Int, String>()
     private val frames = HashMap<Pair<Int, Int>, ByteArray>()
+    private val pictures = HashMap<Triple<Int, Int, String?>, ByteArray>()
+
+    /** How many frames of a source that says `failAfter` the engine has drawn. Touched on the engine's thread only. */
+    private var failingFrames = 0
 
     @Volatile var isShutDown = false
         private set
@@ -144,6 +167,60 @@ class StandInEngine : BridgeEngine {
         onEngineThread { isShutDown = true }
         thread.shutdown()
         ended.incrementAndGet()
+    }
+
+    override suspend fun previewParams(
+        source: ByteArray,
+        seconds: Double,
+        width: Int,
+        height: Int,
+    ): PreviewParams {
+        enteredSuspending()
+        previewsAsked.incrementAndGet()
+        return request(source, seconds, width, height)
+    }
+
+    private fun request(
+        source: ByteArray,
+        seconds: Double,
+        width: Int,
+        height: Int,
+    ): PreviewParams {
+        val preview = JSONObject(String(source, Charsets.UTF_8))
+        val contentWidth = preview.optInt("width", StandInPicture.WIDTH)
+        val contentHeight = preview.optInt("height", StandInPicture.HEIGHT)
+        // Fitted inside the size asked, and never above the content's own pixels.
+        val scale = minOf(width.toDouble() / contentWidth, height.toDouble() / contentHeight, 1.0)
+        val request =
+            JSONObject()
+                .put("preview", preview)
+                .put("time", seconds)
+                .put("width", maxOf(1, Math.round(contentWidth * scale).toInt()))
+                .put("height", maxOf(1, Math.round(contentHeight * scale).toInt()))
+                .put("transparent", !preview.optBoolean("opaque"))
+        return PreviewParams(request.toString(), contentWidth, contentHeight)
+    }
+
+    /** How many preview requests this engine has been asked to build: one for each frame a preview drew or tried. */
+    val previewsAsked = AtomicInteger()
+
+    /** A frame of a preview, which the request says by carrying the preview's source. */
+    private fun renderPreview(
+        params: JSONObject,
+        preview: JSONObject,
+        format: PixelFormat,
+    ): FrameBytes {
+        preview.optJSONObject("fail")?.let { if (!preview.has("failAfter") || ++failingFrames > preview.getInt("failAfter")) throw refusal(it) }
+        preview.optLong("cost").takeIf { it > 0 }?.let(Thread::sleep)
+        val width = params.getInt("width")
+        val height = params.getInt("height")
+        val background = if (params.optBoolean("transparent")) null else preview.optString("background", "#000000")
+        // The picture is kept, as a real engine keeps what it has laid out, and each frame is a copy of its own:
+        // two previews of one engine hold a frame each at the same moment.
+        if (pictures.size >= PICTURES_KEPT && !pictures.containsKey(Triple(width, height, background))) pictures.clear()
+        val bytes = pictures.getOrPut(Triple(width, height, background)) { StandInPicture.picture(width, height, background) }.clone()
+        StandInPicture.stamp(bytes, width, height, params.getDouble("time"))
+        return FrameBytes(width.toUInt(), height.toUInt(), format, bytes)
     }
 
     private fun entered() {
@@ -215,6 +292,7 @@ class StandInEngine : BridgeEngine {
         asked: PixelFormat,
     ): FrameBytes {
         if (isShutDown) throw InternalErrorException("the engine has been shut down", "the engine has been shut down")
+        params.optJSONObject("preview")?.let { return renderPreview(params, it, asked) }
         params.optJSONObject("fail")?.let { throw refusal(it) }
         val width = params.getInt("width")
         val height = params.getInt("height")
@@ -299,8 +377,31 @@ class StandInEngine : BridgeEngine {
                     .toString()
             }
             "copyCost" -> copyCost(params.getInt("width"), params.getInt("height"), params.getInt("reps"))
+            "previewCost" -> previewCost(params.getInt("reps"))
+            "previewRequest" ->
+                request(
+                    params.getJSONObject("source").toString().toByteArray(),
+                    params.getDouble("seconds"),
+                    params.getInt("width"),
+                    params.getInt("height"),
+                ).params
             else -> throw NotFoundException("no method $method", "no method $method")
         }
+    }
+
+    private fun previewCost(reps: Int): String {
+        val source = JSONObject().put("width", StandInPicture.WIDTH).put("height", StandInPicture.HEIGHT).toString().toByteArray()
+        val builds = ArrayList<Long>()
+        val reads = ArrayList<Long>()
+        repeat(reps) { rep ->
+            val began = System.nanoTime()
+            val request = request(source, rep / COST_FRAMES_A_SECOND, StandInPicture.WIDTH, StandInPicture.HEIGHT)
+            val built = System.nanoTime()
+            JSONObject(request.params).let { it.getJSONObject("preview") to it.getInt("width") }
+            builds.add((built - began) / NANOS_IN_A_MICRO)
+            reads.add((System.nanoTime() - built) / NANOS_IN_A_MICRO)
+        }
+        return """{"buildMicros":$builds,"readMicros":$reads}"""
     }
 
     /** Runs [work] on the engine's thread and resumes the caller from it, as the parent's engine answers. */
@@ -341,7 +442,6 @@ class StandInEngine : BridgeEngine {
     companion object {
         private const val BYTES_PER_PIXEL = 4
         private const val MILLIS_IN_A_SECOND = 1000.0
-        private const val NANOS_IN_A_MICRO = 1000L
         private const val OPAQUE = 0xff.toByte()
 
         /** Straight (200, 100, 50) at an alpha of 128, premultiplied, blue first. */
@@ -349,6 +449,10 @@ class StandInEngine : BridgeEngine {
 
         /** What the stand-in answers a frame asked for as a PNG with: a PNG file's first eight bytes, and its own name. */
         val STAND_IN_PNG: ByteArray = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 13, 10, 26, 10) + "stand-in".toByteArray()
+        /** How many sizes of picture an engine keeps: a preview that is resized over and over holds no more. */
+        private const val PICTURES_KEPT = 4
+        private const val COST_FRAMES_A_SECOND = 30.0
+        private const val NANOS_IN_A_MICRO = 1000L
 
         private val started = AtomicInteger()
         private val ended = AtomicInteger()
@@ -359,11 +463,15 @@ class StandInEngine : BridgeEngine {
         /** How many of them have been shut down. */
         val endedCount: Int get() = ended.get()
 
+        /** The stand-in engine started last, for a test that asks it what it was asked. */
+        @Volatile var newest: StandInEngine? = null
+            private set
+
         /** Registers the stand-in under [STAND_IN_NOUN]: the one thing an app's engine plugin does at attach. */
         fun register() {
             EngineRegistry.register(STAND_IN_NOUN) { _, _, _ ->
                 started.incrementAndGet()
-                StandInEngine()
+                StandInEngine().also { newest = it }
             }
         }
     }

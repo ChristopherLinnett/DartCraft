@@ -12,5 +12,6 @@ export 'src/gpu_choice.dart';
 export 'src/jobs.dart' show CraftJob;
 export 'src/json_decoding.dart';
 export 'src/json_values.dart';
+export 'src/preview.dart' hide Previews;
 export 'src/progress.dart';
 export 'src/recovery.dart';

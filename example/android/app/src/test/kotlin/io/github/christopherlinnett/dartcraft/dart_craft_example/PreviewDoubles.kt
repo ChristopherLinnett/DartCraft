@@ -1,0 +1,304 @@
+package io.github.christopherlinnett.dartcraft.dart_craft_example
+
+import io.flutter.plugin.common.EventChannel
+import io.github.christopherlinnett.craftbridge.ffi.core.FrameBytes
+import io.github.christopherlinnett.craftbridge.ffi.core.PixelFormat
+import io.github.christopherlinnett.craftbridge.ffi.core.Recovery
+import io.github.christopherlinnett.dartcraft.BridgeEngine
+import io.github.christopherlinnett.dartcraft.MainThread
+import io.github.christopherlinnett.dartcraft.Pacer
+import io.github.christopherlinnett.dartcraft.Pacers
+import io.github.christopherlinnett.dartcraft.PigeonEventSink
+import io.github.christopherlinnett.dartcraft.PixelSize
+import io.github.christopherlinnett.dartcraft.PreviewEventMessage
+import io.github.christopherlinnett.dartcraft.PreviewParams
+import io.github.christopherlinnett.dartcraft.PreviewRequests
+import io.github.christopherlinnett.dartcraft.PreviewSurface
+import io.github.christopherlinnett.dartcraft.PreviewSurfaces
+import io.github.christopherlinnett.dartcraft.PreviewTrace
+import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+
+/** The name of the thread that stands in for the main thread in the preview's tests. */
+const val PREVIEW_MAIN = "preview-main-stand-in"
+
+/**
+ * A main thread of the test's own: one real thread, so whatever runs on any other shows by its name. Work posted
+ * for later waits until the test moves the time on.
+ */
+class StandInMain : MainThread {
+    private val thread = Executors.newSingleThreadExecutor { work -> Thread(work, PREVIEW_MAIN).apply { isDaemon = true } }
+    private val later = ArrayList<Pair<Long, Runnable>>()
+    private var now = 0L
+
+    /** The delay each post for later asked, in the order they were posted. */
+    val delays = CopyOnWriteArrayList<Long>()
+
+    override fun post(
+        delayMillis: Long,
+        work: Runnable,
+    ) {
+        if (delayMillis == 0L) {
+            thread.execute(work)
+        } else {
+            synchronized(later) {
+                delays.add(delayMillis)
+                later.add(now + delayMillis to work)
+            }
+        }
+    }
+
+    /** Moves the time on by [millis] and runs what has come due on the stand-in main thread. */
+    fun advance(millis: Long) {
+        val due =
+            synchronized(later) {
+                now += millis
+                later.filter { it.first <= now }.also(later::removeAll)
+            }
+        due.forEach { thread.submit(it.second).get() }
+    }
+
+    /** Waits until everything posted with no delay so far has run. */
+    fun settle() {
+        thread.submit {}.get()
+    }
+
+    /** Runs [work] on the stand-in main thread and waits for it: how a test makes a call of the platform's own. */
+    fun <T> call(work: () -> T): T = thread.submit(Callable(work)).get()
+
+    /** Runs [work] on the stand-in main thread and answers at once. */
+    fun begin(work: () -> Unit) = thread.submit(work)
+}
+
+/** A place a test holds a thread at: the thread says it has arrived, and waits to be let through. */
+class Gate {
+    private val arrived = CountDownLatch(1)
+    private val open = CountDownLatch(1)
+
+    /** Called by the thread under test: it has arrived, and goes on when the gate opens. */
+    fun pass() {
+        arrived.countDown()
+        open.await()
+    }
+
+    /** Waits for a thread to arrive. */
+    fun awaitArrival() = check(arrived.await(GATE_SECONDS, TimeUnit.SECONDS)) { "nothing arrived at the gate" }
+
+    /** Lets the thread that waits, and every later one, through. */
+    fun open() = open.countDown()
+
+    private companion object {
+        const val GATE_SECONDS = 20L
+    }
+}
+
+/** What one write put into a stand-in surface: the surface's size, the frame's, and the time the frame says. */
+data class Posted(
+    val size: PixelSize,
+    val frame: PixelSize,
+    val seconds: Double,
+)
+
+/** A preview's texture that keeps what was done to it, and on which thread. */
+class FakeSurface(
+    override val textureId: Long,
+) : PreviewSurface {
+    val sizes = CopyOnWriteArrayList<PixelSize>()
+    val loads = CopyOnWriteArrayList<PixelSize>()
+    val posts = CopyOnWriteArrayList<Posted>()
+
+    /** Everything done to the surface, in order: `size`, `load`, `post`, `callback`, `release`. */
+    val calls = CopyOnWriteArrayList<String>()
+
+    /** The thread each main-thread call came on. */
+    val mainCalls = CopyOnWriteArrayList<String>()
+
+    @Volatile var watching: PreviewSurface.Callback? = null
+
+    @Volatile var released = false
+
+    /** Held at, when set: the render's side of a draw, and the write itself. */
+    @Volatile var loadGate: Gate? = null
+
+    @Volatile var postGate: Gate? = null
+
+    /** What the next writes throw, one each. */
+    val postFailures = ConcurrentLinkedQueue<Exception>()
+
+    private var loaded: FrameBytes? = null
+    private var held: PixelSize? = null
+
+    override fun setCallback(callback: PreviewSurface.Callback?) {
+        mainCalls.add(Thread.currentThread().name)
+        calls.add("callback")
+        watching = callback
+    }
+
+    override fun setSize(size: PixelSize) {
+        calls.add("size")
+        sizes.add(size)
+    }
+
+    override fun load(frame: FrameBytes): Boolean {
+        loadGate?.pass()
+        val size = PixelSize(frame.width.toInt(), frame.height.toInt())
+        calls.add("load")
+        loads.add(size)
+        loaded = frame
+        return (held != size).also { held = size }
+    }
+
+    override fun post(size: PixelSize) {
+        postGate?.pass()
+        postFailures.poll()?.let { throw it }
+        val frame = loaded!!
+        // The stand-in's top rows say the time: red and green are the low and the high byte of its milliseconds.
+        val millis = ((frame.data[1].toInt() and BYTE) shl BYTE_BITS) or (frame.data[2].toInt() and BYTE)
+        calls.add("post")
+        posts.add(Posted(size, PixelSize(frame.width.toInt(), frame.height.toInt()), millis / MILLIS_IN_A_SECOND))
+    }
+
+    override fun release() {
+        mainCalls.add(Thread.currentThread().name)
+        calls.add("release")
+        released = true
+    }
+
+    private companion object {
+        const val BYTE = 0xff
+        const val BYTE_BITS = 8
+        const val MILLIS_IN_A_SECOND = 1000.0
+    }
+}
+
+/** Makes stand-in surfaces, numbered from 41, and keeps each. */
+class FakeSurfaces : PreviewSurfaces {
+    val made = CopyOnWriteArrayList<FakeSurface>()
+    val madeOn = CopyOnWriteArrayList<String>()
+    private val next = AtomicLong(FIRST_TEXTURE)
+
+    override fun make(): PreviewSurface {
+        madeOn.add(Thread.currentThread().name)
+        return FakeSurface(next.getAndIncrement()).also(made::add)
+    }
+
+    companion object {
+        const val FIRST_TEXTURE = 41L
+    }
+}
+
+/** Pacers the test ticks by hand. */
+class ManualPacers : Pacers {
+    class Started(
+        val onVsync: (Long) -> Boolean,
+    ) {
+        @Volatile var stopped = false
+    }
+
+    val started = CopyOnWriteArrayList<Started>()
+
+    override fun start(onVsync: (Long) -> Boolean): Pacer {
+        val pacer = Started(onVsync)
+        started.add(pacer)
+        return Pacer { pacer.stopped = true }
+    }
+
+    /** Tells the newest pacer of a vsync at [micros], and answers whether it wants the next. */
+    fun vsync(micros: Long): Boolean = started.last().onVsync(micros)
+}
+
+/** Keeps every note. */
+class RecordingTrace : PreviewTrace {
+    val notes = CopyOnWriteArrayList<String>()
+
+    override fun note(
+        of: Long,
+        what: String,
+    ) {
+        notes.add(what)
+    }
+}
+
+/** A sink that keeps the preview events it is sent, and the name of the thread each send came on. */
+class PreviewEvents {
+    val events = CopyOnWriteArrayList<PreviewEventMessage>()
+    val threads = CopyOnWriteArrayList<String>()
+
+    val sink =
+        PigeonEventSink<PreviewEventMessage>(
+            object : EventChannel.EventSink {
+                override fun success(event: Any?) {
+                    threads.add(Thread.currentThread().name)
+                    events.add(event as PreviewEventMessage)
+                }
+
+                override fun error(
+                    code: String?,
+                    message: String?,
+                    details: Any?,
+                ) = throw AssertionError("the sender reported an error: $code")
+
+                override fun endOfStream() = throw AssertionError("the sender ended the stream")
+            },
+        )
+}
+
+/** An engine as a plugin with no preview wrote it: the bridge's engine, and no preview requests. */
+class NoPreviewEngine : BridgeEngine {
+    private val inner = StandInEngine()
+
+    override suspend fun request(
+        method: String,
+        params: String,
+    ): String = inner.request(method, params)
+
+    override suspend fun mcp(line: String): String? = inner.mcp(line)
+
+    override fun recovery(): Recovery = inner.recovery()
+
+    override suspend fun shutDown() = inner.shutDown()
+
+    override suspend fun frame(
+        params: String,
+        format: PixelFormat,
+    ): FrameBytes = inner.frame(params, format)
+}
+
+/** An engine whose preview answers are the test's own, and which fails the test if anything else is asked of it. */
+class ScriptedEngine(
+    private val params: suspend () -> PreviewParams = { PreviewParams("{}", 2, 2) },
+    private val picture: suspend () -> FrameBytes = { FrameBytes(2u, 2u, PixelFormat.BGRA8_PREMULTIPLIED, ByteArray(BYTES_OF_TWO_BY_TWO)) },
+) : BridgeEngine,
+    PreviewRequests {
+    override suspend fun request(
+        method: String,
+        params: String,
+    ): String = throw AssertionError("the engine was asked $method")
+
+    override suspend fun mcp(line: String): String? = throw AssertionError("the engine was handed a line")
+
+    override fun recovery(): Recovery = throw AssertionError("the engine was asked its recovery")
+
+    override suspend fun shutDown() = Unit
+
+    override suspend fun frame(
+        params: String,
+        format: PixelFormat,
+    ): FrameBytes = picture()
+
+    override suspend fun previewParams(
+        source: ByteArray,
+        seconds: Double,
+        width: Int,
+        height: Int,
+    ): PreviewParams = params()
+
+    private companion object {
+        const val BYTES_OF_TWO_BY_TWO = 16
+    }
+}

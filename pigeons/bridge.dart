@@ -146,11 +146,156 @@ class FrameMessage {
   int height;
 }
 
+/// What fills a preview's texture, as [PreviewFeed](package:dart_craft) names it.
+enum PreviewFeedMessage {
+  /// The engine's frame, written into the texture.
+  frame,
+
+  /// The engine's GPU preview, attached to the texture.
+  gpu,
+}
+
+/// Where a preview stands, of the states the native side knows: a disposed preview is Dart's own to say.
+enum PreviewStateMessage {
+  /// Made; no frame is in the texture yet.
+  starting,
+
+  /// Frames can be drawn.
+  ready,
+
+  /// The platform took the surface, or the feed lost it without notice.
+  lost,
+
+  /// The engine the preview draws from has ended.
+  unavailable,
+}
+
+/// A size in physical pixels.
+class PreviewSizeMessage {
+  PreviewSizeMessage({required this.width, required this.height});
+
+  int width;
+  int height;
+}
+
+/// A preview the native side made: the id Dart addresses it by, its texture, what fills it, and the size it has in
+/// use.
+class PreviewMessage {
+  PreviewMessage({
+    required this.preview,
+    required this.textureId,
+    required this.feed,
+    required this.size,
+  });
+
+  int preview;
+  int textureId;
+  PreviewFeedMessage feed;
+  PreviewSizeMessage size;
+}
+
+/// One frame put into a preview's texture: the token of the source Dart gave, the composition time in seconds, the
+/// moment in microseconds on the clock of Dart's `Timeline.now`, and how many frames the preview had drawn by
+/// then, which puts every report of one preview in order.
+class PreviewShownMessage {
+  PreviewShownMessage({
+    required this.token,
+    required this.seconds,
+    required this.presentedMicros,
+    required this.drawn,
+  });
+
+  int token;
+  double seconds;
+  int presentedMicros;
+  int drawn;
+}
+
+/// How a preview plays: composition times in seconds, and whether each frame drawn is reported.
+class PreviewPlayMessage {
+  PreviewPlayMessage({
+    required this.from,
+    required this.framesPerSecond,
+    required this.rate,
+    required this.until,
+    required this.loop,
+    required this.reportShown,
+  });
+
+  double from;
+  double framesPerSecond;
+  double rate;
+  double? until;
+  bool loop;
+  bool reportShown;
+}
+
+/// A failure as a preview's status carries it: the parts of the report a refused call crosses with.
+class PreviewFailureMessage {
+  PreviewFailureMessage({
+    required this.kind,
+    required this.message,
+    required this.detail,
+    required this.command,
+    required this.step,
+  });
+
+  String kind;
+  String message;
+  String? detail;
+  String? command;
+  int? step;
+}
+
+/// A preview's state, and the failure that caused it when one did.
+class PreviewStatusMessage {
+  PreviewStatusMessage({required this.state, required this.failure});
+
+  PreviewStateMessage state;
+  PreviewFailureMessage? failure;
+}
+
+/// What a preview's feed managed, counted since the preview was made.
+class PreviewStatsMessage {
+  PreviewStatsMessage({
+    required this.drawn,
+    required this.replaced,
+    required this.late,
+    required this.renderMillis,
+  });
+
+  int drawn;
+  int replaced;
+  int late;
+  double renderMillis;
+}
+
+/// The newest of what one preview has to tell: each part is there only when it changed, and a newer event
+/// replaces one not yet sent, part by part.
+class PreviewEventMessage {
+  PreviewEventMessage({
+    required this.preview,
+    required this.status,
+    required this.shown,
+    required this.stats,
+    required this.size,
+  });
+
+  int preview;
+  PreviewStatusMessage? status;
+  PreviewShownMessage? shown;
+  PreviewStatsMessage? stats;
+  PreviewSizeMessage? size;
+}
+
 /// What the native side tells Dart unasked. It is sent on the platform thread only.
 @EventChannelApi()
 abstract class CraftBridgeEvents {
   /// The progress of every running job, each report naming its job.
   JobEventMessage jobEvents();
+
+  /// The newest state, frame, statistics and size of every preview, each event naming its preview.
+  PreviewEventMessage previewEvents();
 }
 
 @HostApi()
@@ -227,4 +372,62 @@ abstract class CraftBridgeApi {
   @async
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
   FrameMessage frame(int handle, Uint8List params, FrameFormatMessage format);
+
+  /// Makes a preview of the engine under [handle], asking a texture of [size], and answers it. [session] names
+  /// the Dart isolate that asks: a session the native side has not seen ends every preview of the one before.
+  @async
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  PreviewMessage createPreview(
+    int session,
+    int handle,
+    PreviewSizeMessage size,
+  );
+
+  /// Draws [source] at [seconds] into the preview's texture and answers what was drawn, or `null` when a newer
+  /// request replaced this one. [source] is the request of the engine's plugin as UTF-8 JSON, which only that
+  /// plugin reads, and [token] is what the reports name it by. Dart gives every request of one preview a higher
+  /// token than the one before, which is how the native side tells the newer of two that reached it out of
+  /// order: the calls of one channel are answered on many threads.
+  @async
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  PreviewShownMessage? showPreview(
+    int preview,
+    int token,
+    Uint8List source,
+    double seconds,
+  );
+
+  /// Plays [source] as [play] says on the native side's own clock, and answers, once the first frame is in the
+  /// texture, the moment of the vsync the pacer chose it at, in microseconds on the clock of `Timeline.now`.
+  @async
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  int playPreview(
+    int preview,
+    int token,
+    Uint8List source,
+    PreviewPlayMessage play,
+  );
+
+  /// Stops the preview's play and answers the last frame drawn, or `null` when none was. [token] is higher than
+  /// that of every request made before the stop and lower than that of every request made after it, so a play
+  /// that reaches the native side after the stop that followed it does not start, and one asked after the stop
+  /// that reaches the native side before it is not stopped.
+  @async
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  PreviewShownMessage? stopPreview(int preview, int token);
+
+  /// The last frame the preview drew, or `null` when it has drawn none.
+  @async
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  PreviewShownMessage? shownPreview(int preview);
+
+  /// Asks the preview a texture of [size] and answers the size it has in use from then on.
+  @async
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  PreviewSizeMessage sizePreview(int preview, PreviewSizeMessage size);
+
+  /// Ends the preview: its play stops and its texture is let go.
+  @async
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  void endPreview(int preview);
 }

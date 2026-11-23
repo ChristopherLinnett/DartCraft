@@ -9,6 +9,7 @@ import io.github.christopherlinnett.dartcraft.FlutterError
 import io.github.christopherlinnett.dartcraft.FrameMemory
 import io.github.christopherlinnett.dartcraft.GpuChoiceMessage
 import io.github.christopherlinnett.dartcraft.JobEventSender
+import io.github.christopherlinnett.dartcraft.PreviewHost
 import io.github.christopherlinnett.dartcraft.StartMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -35,8 +36,16 @@ abstract class HostTesting {
     protected fun host(
         events: JobEventSender = JobEventSender(),
         memory: FrameMemory = CLibraryMemory,
+        previews: PreviewHost = PreviewHost(),
         encode: (String) -> ByteArray = { it.toByteArray(Charsets.UTF_8) },
-    ) = CraftBridgeHost(context, defaultFolders = { folders }, encodeReply = encode, events = events, memory = memory)
+    ) = CraftBridgeHost(
+        context,
+        defaultFolders = { folders },
+        encodeReply = encode,
+        events = events,
+        memory = memory,
+        previews = previews,
+    )
 
     protected fun <T> pigeon(body: suspend () -> T): T = runBlocking(Dispatchers.Unconfined) { body() }
 

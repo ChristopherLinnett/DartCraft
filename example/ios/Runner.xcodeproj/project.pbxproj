@@ -8,6 +8,10 @@
 
 /* Begin PBXBuildFile section */
 		9A1C0DE000000000000000B1 /* StandInEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1C0DE000000000000000B2 /* StandInEngine.swift */; };
+		9A1C0DE0000000000000C5C1 /* StandInPicture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1C0DE0000000000000C5C2 /* StandInPicture.swift */; };
+		9A1C0DE0000000000000C5C3 /* ExampleProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1C0DE0000000000000C5C4 /* ExampleProbe.swift */; };
+		9A1C0DE0000000000000C5C5 /* PreviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1C0DE0000000000000C5C6 /* PreviewTests.swift */; };
+		9A1C0DE0000000000000C5C7 /* PreviewDoubles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1C0DE0000000000000C5C8 /* PreviewDoubles.swift */; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
 		9A1C0DE0000000000000C3C1 /* HostTesting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1C0DE0000000000000C3C2 /* HostTesting.swift */; };
@@ -47,6 +51,10 @@
 
 /* Begin PBXFileReference section */
 		9A1C0DE000000000000000B2 /* StandInEngine.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = StandInEngine.swift; sourceTree = "<group>"; };
+		9A1C0DE0000000000000C5C2 /* StandInPicture.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = StandInPicture.swift; sourceTree = "<group>"; };
+		9A1C0DE0000000000000C5C4 /* ExampleProbe.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ExampleProbe.swift; sourceTree = "<group>"; };
+		9A1C0DE0000000000000C5C6 /* PreviewTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = PreviewTests.swift; sourceTree = "<group>"; };
+		9A1C0DE0000000000000C5C8 /* PreviewDoubles.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = PreviewDoubles.swift; sourceTree = "<group>"; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
 		331C807B294A618700263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
@@ -90,6 +98,8 @@
 				9A1C0DE0000000000000C3C2 /* HostTesting.swift */,
 				9A1C0DE0000000000000C3C4 /* JobsTests.swift */,
 				9A1C0DE0000000000000C3C6 /* FramesTests.swift */,
+				9A1C0DE0000000000000C5C6 /* PreviewTests.swift */,
+				9A1C0DE0000000000000C5C8 /* PreviewDoubles.swift */,
 			);
 			path = RunnerTests;
 			sourceTree = "<group>";
@@ -138,6 +148,8 @@
 				1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */,
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				9A1C0DE000000000000000B2 /* StandInEngine.swift */,
+				9A1C0DE0000000000000C5C2 /* StandInPicture.swift */,
+				9A1C0DE0000000000000C5C4 /* ExampleProbe.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
@@ -293,6 +305,8 @@
 				9A1C0DE0000000000000C3C1 /* HostTesting.swift in Sources */,
 				9A1C0DE0000000000000C3C3 /* JobsTests.swift in Sources */,
 				9A1C0DE0000000000000C3C5 /* FramesTests.swift in Sources */,
+				9A1C0DE0000000000000C5C5 /* PreviewTests.swift in Sources */,
+				9A1C0DE0000000000000C5C7 /* PreviewDoubles.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -302,6 +316,8 @@
 			files = (
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				9A1C0DE000000000000000B1 /* StandInEngine.swift in Sources */,
+				9A1C0DE0000000000000C5C1 /* StandInPicture.swift in Sources */,
+				9A1C0DE0000000000000C5C3 /* ExampleProbe.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 			);

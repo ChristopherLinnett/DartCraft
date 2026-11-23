@@ -1,0 +1,680 @@
+import CoreVideo
+import Flutter
+import Foundation
+
+/// A value one task waits for and another gives, once.
+final class Answer<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var result: Result<Value, any Error>?
+    private var waiting: [CheckedContinuation<Value, any Error>] = []
+
+    /// Whether the value, or its failure, has been given.
+    var isGiven: Bool { lock.withLock { result != nil } }
+
+    /// Gives `result` to whoever waits and whoever asks later. A second gift is dropped.
+    func give(_ result: Result<Value, any Error>) {
+        let resumed = lock.withLock { () -> [CheckedContinuation<Value, any Error>] in
+            guard self.result == nil else { return [] }
+            self.result = result
+            defer { waiting = [] }
+            return waiting
+        }
+        for waiter in resumed { waiter.resume(with: result) }
+    }
+
+    /// The value, once it is given.
+    func value() async throws -> Value {
+        try await withCheckedThrowingContinuation { waiter in
+            let given = lock.withLock { () -> Result<Value, any Error>? in
+                if result == nil { waiting.append(waiter) }
+                return result
+            }
+            if let given { waiter.resume(with: given) }
+        }
+    }
+}
+
+/// Where a preview notes the rare things that happen to it, never a frame: a trip off the screen, a pool buffer
+/// made, a play's end. A test reads them, and on a device they are the log an app's developer reads a lifecycle
+/// fault from.
+typealias PreviewTrace = @Sendable (_ preview: Int64, _ what: String) -> Void
+
+/// One preview: a texture, the frame feed that fills it, and what Dart asked to see in it.
+///
+/// **Requests** are drawn one at a time, the newest wins: a request that comes while another is drawing waits, a
+/// newer one replaces the one waiting, and nothing ever replaces the one being drawn.
+///
+/// **The feed** awaits the plugin's request for a frame and the engine's frame for that request, in premultiplied
+/// BGRA, copies it into the middle of a buffer of the texture's size in use from the preview's own pool, sets that
+/// buffer as the texture's newest, and tells Flutter on the main thread. Everything before that runs in tasks that
+/// are on no actor.
+///
+/// **The generation** guards the texture. The app leaving the screen, a new size and the end of the preview each
+/// move it on, and a newer request never does. A draw reads it before it renders and sets its buffer only if it
+/// has not moved. What it skipped is drawn again: at the new size, or when the app is back.
+///
+/// **A play** is paced by a display link on a thread of its own, which counts composition frames from the vsync at
+/// which it chose the first. It ends when the app leaves the screen, when it is stopped, when a frame of it cannot
+/// be drawn and when the preview ends, and never starts again by itself.
+///
+/// Everything is told to Dart through the event sender, the newest of each kind, and each call's answer is its own
+/// reply.
+final class Preview: @unchecked Sendable {
+    /// One thing to draw: a `show`, a frame a play chose, or what the texture held, drawn again.
+    private final class Ask: @unchecked Sendable {
+        let token: Int64
+        let source: Data
+        let seconds: Double
+        /// Given what was drawn, or nil when it was replaced; a play's frames and a redraw have none.
+        let answer: Answer<PreviewShownMessage?>?
+        let play: Play?
+        /// The vsync a play chose this frame at, in microseconds.
+        let chosenAtMicros: Int64
+        /// Given when the request has left the preview, drawn or not.
+        let left = Answer<Void>()
+
+        init(
+            token: Int64, source: Data, seconds: Double, answer: Answer<PreviewShownMessage?>? = nil, play: Play? = nil,
+            chosenAtMicros: Int64 = 0
+        ) {
+            self.token = token
+            self.source = source
+            self.seconds = seconds
+            self.answer = answer
+            self.play = play
+            self.chosenAtMicros = chosenAtMicros
+        }
+
+        /// The same picture, asked by nobody: what a new size and a return to the screen draw.
+        func again() -> Ask { Ask(token: token, source: source, seconds: seconds) }
+    }
+
+    private final class Play: @unchecked Sendable {
+        let token: Int64
+        let source: Data
+        let clock: PlayClock
+        let reportShown: Bool
+        /// Given the vsync the play started at, when its first frame is in the texture.
+        let started = Answer<Int64>()
+        var pacer: (any PreviewPacer)?
+        var startMicros: Int64?
+        var lastVsyncMicros: Int64?
+        var vsyncPeriodMicros: Int64 = 0
+        var lastFrame: Int64?
+        var over = false
+        /// What the preview had drawn, and Flutter taken, when the play began, and the longest its pacer went between
+        /// two vsyncs.
+        var drawnBefore: Int64 = 0
+        var takenBefore = 0
+        var longestGapMicros: Int64 = 0
+
+        init(token: Int64, source: Data, clock: PlayClock, reportShown: Bool) {
+            self.token = token
+            self.source = source
+            self.clock = clock
+            self.reportShown = reportShown
+        }
+    }
+
+    private enum Outcome {
+        case drawn(presentedMicros: Int64, renderMillis: Double, generation: Int)
+        /// The app left the screen, the size changed or the preview ended before the buffer was set: nothing landed.
+        case skipped
+        /// Flutter still held every buffer of the pool: the frame was dropped, and nothing waited.
+        case dropped
+        case failed(any Error)
+    }
+
+    let id: Int64
+    let engineHandle: Int64
+    /// What Dart hands to Flutter's own `Texture`. Set once, on the main thread, before the preview is answered.
+    private(set) var textureId: Int64 = -1
+
+    private let engine: any BridgeEngine
+    private let requests: any PreviewRequests
+    private let textures: any PreviewTextures
+    private let events: PreviewEventSender
+    private let main: MainThread
+    private let pacers: any PreviewPacers
+    private let now: @Sendable () -> Int64
+    private let trace: PreviewTrace
+    private let texture = PreviewTexture()
+
+    /// Guards everything below.
+    private let state = NSLock()
+    /// Moves on when the app leaves the screen, at a new size and at the end, and never for a newer request.
+    private var generation = 0
+    private var asked: PixelSize
+    private var inUse: PixelSize
+    private var content: PixelSize?
+    /// The size of the buffers the texture was last given; nil until the first draw.
+    private var textureSize: PixelSize?
+    private var status = PreviewStatusMessage(state: .starting, failure: nil)
+    private var offScreen = false
+    private var ended = false
+    private var engineGone = false
+    private var inFlight: Ask?
+    private var waiting: Ask?
+    private var last: Ask?
+    private var drawnGeneration = -1
+    private var shown: PreviewShownMessage?
+    private var play: Play?
+    /// The highest token a request came with, the highest a play came with, and the one the last stop came with:
+    /// Dart numbers what it asks of a preview in the order it asks.
+    private var newestToken: Int64 = -1
+    private var newestPlay: Int64 = -1
+    private var stoppedBefore: Int64 = -1
+    private var counts = PreviewCounts()
+    private var statsSentAtMicros: Int64?
+    private var statsWaiting = false
+
+    /// Used by the one draw in flight, and by nothing else.
+    private var buffers = PreviewBuffers()
+
+    init(
+        id: Int64, engineHandle: Int64, engine: any BridgeEngine, requests: any PreviewRequests,
+        textures: any PreviewTextures, asked: PixelSize, events: PreviewEventSender, main: @escaping MainThread,
+        pacers: any PreviewPacers, now: @escaping @Sendable () -> Int64, trace: @escaping PreviewTrace
+    ) {
+        self.id = id
+        self.engineHandle = engineHandle
+        self.engine = engine
+        self.requests = requests
+        self.textures = textures
+        self.asked = asked
+        inUse = asked
+        self.events = events
+        self.main = main
+        self.pacers = pacers
+        self.now = now
+        self.trace = trace
+    }
+
+    /// Registers the texture. Called on the main thread, before anything is drawn.
+    func register() {
+        textureId = textures.register(texture)
+    }
+
+    /// The preview as Dart is first told of it.
+    var message: PreviewMessage {
+        PreviewMessage(preview: id, textureId: textureId, feed: .frame, size: state.withLock { inUse }.message)
+    }
+
+    // MARK: what Dart asks
+
+    /// Draws `source` at `seconds`, and answers what was drawn, or nil when a newer request replaced it.
+    func show(token: Int64, source: Data, seconds: Double) async throws -> PreviewShownMessage? {
+        let answer = Answer<PreviewShownMessage?>()
+        submit(Ask(token: token, source: source, seconds: seconds, answer: answer))
+        return try await answer.value()
+    }
+
+    /// Plays `source` as `how` says, and answers the vsync it started at once its first frame is in the texture.
+    func play(token: Int64, source: Data, how: PreviewPlayMessage) async throws -> Int64 {
+        let starting = Play(
+            token: token, source: source,
+            clock: PlayClock(
+                from: how.from, framesPerSecond: how.framesPerSecond, rate: how.rate, until: how.until, loop: how.loop),
+            reportShown: how.reportShown)
+        try state.withLock {
+            try refuseGone()
+            if offScreen {
+                throw PigeonError(
+                    code: "preview-lost",
+                    message: "the preview has no surface to play on until the app is back on the screen",
+                    details: nil)
+            }
+            // The calls of one channel are answered on many threads, so a play can arrive after the stop or the play
+            // that was asked after it. Its token says so, and it does not start.
+            if token < stoppedBefore || token < newestPlay {
+                throw PigeonError(
+                    code: "preview-play-ended", message: "the play was stopped or replaced before it started",
+                    details: nil)
+            }
+            newestPlay = token
+            newestToken = max(newestToken, token)
+            if let playing = play { end(playing, "a newer play replaced it") }
+            play = starting
+            starting.drawnBefore = counts.drawn
+            starting.takenBefore = texture.buffersTaken
+            // Started under the lock, so that whatever ends the play finds the pacer it has to stop.
+            starting.pacer = pacers.start { [weak self] micros in self?.onVsync(starting, micros) ?? false }
+        }
+        return try await starting.started.value()
+    }
+
+    /// Stops the play asked before the stop, waits for the frame of it that is being drawn, and answers the last frame
+    /// drawn. `token` is higher than that of every request Dart made before the stop, and lower than that of every
+    /// request made after it.
+    func stop(token: Int64) async throws -> PreviewShownMessage? {
+        let drawing = try state.withLock { () -> Answer<Void>? in
+            try refuseEnded()
+            stoppedBefore = max(stoppedBefore, token)
+            // A play asked after the stop can reach the preview before it: that play is not the stop's to end.
+            guard let playing = play, playing.token < token else { return nil }
+            end(playing, "it was stopped")
+            return inFlight?.play === playing ? inFlight?.left : nil
+        }
+        try await drawing?.value()
+        return state.withLock { shown }
+    }
+
+    /// The last frame drawn, or nil.
+    func newestShown() throws -> PreviewShownMessage? {
+        try state.withLock {
+            try refuseEnded()
+            return shown
+        }
+    }
+
+    /// Asks a texture of `size`, and answers the size in use from now on.
+    func resize(_ size: PixelSize) throws -> PreviewSizeMessage {
+        let target = try state.withLock { () -> PixelSize in
+            try refuseEnded()
+            asked = size
+            let target = content.map { sizeInUse(asked: size, content: $0) } ?? size
+            inUse = target
+            // A texture nothing has drawn into yet is sized by its first draw, once the content's size is known.
+            if let textureSize, textureSize != target {
+                self.textureSize = target
+                generation += 1
+            }
+            return target
+        }
+        redrawIfStale()
+        return target.message
+    }
+
+    // MARK: the app leaving the screen and coming back (main thread)
+
+    /// The app has left the screen: nothing is drawn until it is back, and a play ends.
+    func leftScreen() {
+        state.withLock {
+            if ended { return }
+            generation += 1
+            offScreen = true
+            if let playing = play { end(playing, "the app left the screen") }
+            tell(.lost, nil)
+        }
+        trace(id, "the app left the screen")
+    }
+
+    /// The app is coming back: what waits is drawn, or what the texture held is drawn again.
+    func backOnScreen() {
+        state.withLock {
+            if ended { return }
+            offScreen = false
+            // A preview that has drawn nothing has nothing to draw again: it is as it was made.
+            if last == nil && waiting == nil && inFlight == nil && !engineGone { tell(.starting, nil) }
+        }
+        trace(id, "the app is back on the screen")
+        redrawIfStale()
+    }
+
+    // MARK: the end
+
+    /// The engine this preview draws from has ended: nothing more can be drawn.
+    func engineEnded() {
+        state.withLock {
+            if ended || engineGone { return }
+            engineGone = true
+            if let playing = play { end(playing, "the engine has ended") }
+            if let ask = waiting { leave(ask, notStarted(engineHandle)) }
+            waiting = nil
+            tell(.unavailable, nil)
+        }
+    }
+
+    /// Ends the preview: nothing is drawn or told from here on. `release`, on the main thread, lets the texture go.
+    func close() {
+        state.withLock {
+            if ended { return }
+            ended = true
+            generation += 1
+            if let playing = play { end(playing, "the preview has ended") }
+            if let ask = waiting { leave(ask, nil) }
+            waiting = nil
+        }
+        events.forget(id)
+    }
+
+    /// Lets the texture go. Called on the main thread, once, after `close`. No frame is announced after it: a
+    /// frame's announcement is handed to the main thread under the lock `close` takes, so every one of them is in the
+    /// main thread's queue before this is.
+    func release() {
+        textures.unregister(textureId)
+    }
+
+    // MARK: requests
+
+    private func submit(_ ask: Ask) {
+        let start = state.withLock { () -> Bool in
+            if ended {
+                leave(ask, nil)
+                return false
+            }
+            if engineGone {
+                leave(ask, notStarted(engineHandle))
+                return false
+            }
+            if ask.play == nil {
+                // A request that arrives after a newer one was overtaken on the way: the newer one stands.
+                if ask.token < newestToken {
+                    replace(ask)
+                    return false
+                }
+                newestToken = ask.token
+            }
+            if inFlight != nil || offScreen {
+                if let overtaken = waiting { replace(overtaken) }
+                waiting = ask
+                return false
+            }
+            inFlight = ask
+            return true
+        }
+        if start { draw(from: ask) }
+    }
+
+    /// Draws what waits, or what the texture held if it has changed since, when nothing is being drawn.
+    private func redrawIfStale() {
+        let ask = state.withLock { () -> Ask? in
+            if inFlight != nil { return nil }
+            inFlight = next()
+            return inFlight
+        }
+        if let ask { draw(from: ask) }
+    }
+
+    /// What to draw next: the request that waits, or the texture's own picture when it is no longer what it shows.
+    /// Called under `state`.
+    private func next() -> Ask? {
+        if ended || engineGone || offScreen { return nil }
+        if let ask = waiting {
+            waiting = nil
+            return ask
+        }
+        return drawnGeneration != generation ? last?.again() : nil
+    }
+
+    /// Draws `first` and whatever follows it, in a task that is on no actor.
+    private func draw(from first: Ask) {
+        Task.detached(priority: .userInitiated) { [self] in
+            var ask: Ask? = first
+            while let drawing = ask {
+                let outcome: Outcome
+                do { outcome = try await draw(drawing) } catch { outcome = .failed(error) }
+                ask = settle(drawing, outcome)
+            }
+        }
+    }
+
+    private func draw(_ ask: Ask) async throws -> Outcome {
+        let began = now()
+        let (seen, fitting) = state.withLock { (generation, asked) }
+        let request = try await requests.previewParams(
+            source: ask.source, seconds: ask.seconds, width: fitting.width, height: fitting.height)
+        guard request.contentWidth > 0, request.contentHeight > 0 else {
+            let words =
+                "the plugin answered a preview's content as \(request.contentWidth) x \(request.contentHeight) pixels"
+            throw PigeonError(code: "internal", message: words, details: ["detail": words])
+        }
+        let content = PixelSize(width: request.contentWidth, height: request.contentHeight)
+        let target = sizeInUse(asked: fitting, content: content)
+        // The content's size sets the size in use before the frame is drawn.
+        let holding = state.withLock { () -> Int? in
+            // A request built for a size that is no longer asked is drawn again for the one that is.
+            if generation != seen || asked != fitting { return nil }
+            self.content = content
+            if textureSize != target {
+                textureSize = target
+                generation += 1
+            }
+            if inUse != target {
+                inUse = target
+                if !ended { events.post(event(size: target.message)) }
+            }
+            return generation
+        }
+        guard let holding else { return .skipped }
+        let frame = try await engine.frame(params: request.params, format: .bgra8Premultiplied)
+        guard frame.format == .bgra8Premultiplied, frame.width > 0, frame.height > 0,
+            frame.data.count == frame.width * frame.height * PreviewBuffers.bytesPerPixel
+        else {
+            let words =
+                "the engine answered a preview frame that is not \(frame.width) x \(frame.height) pixels of "
+                + "premultiplied BGRA: \(frame.data.count) bytes of \(frame.format)"
+            throw PigeonError(code: "internal", message: words, details: ["detail": words])
+        }
+        guard let buffer = try buffers.take(target) else { return .dropped }
+        if try buffers.fill(buffer, target, with: frame) {
+            trace(id, "buffer \(buffers.made) of the pool made for \(target.width) x \(target.height)")
+        }
+        let set = state.withLock { () -> Bool in
+            if generation != holding { return false }
+            texture.set(buffer)
+            // Flutter takes a new frame's announcement on the platform thread alone. It is handed over here, under the
+            // lock, so that it is in that thread's queue before anything that ends the preview can be.
+            main(0) { [textures, textureId] in textures.frameAvailable(textureId) }
+            return true
+        }
+        guard set else { return .skipped }
+        let presented = now()
+        return .drawn(presentedMicros: presented, renderMillis: Double(presented - began) / 1000, generation: holding)
+    }
+
+    /// Takes `outcome` as what became of `ask`, and answers what to draw next.
+    private func settle(_ ask: Ask, _ outcome: Outcome) -> Ask? {
+        state.withLock {
+            switch outcome {
+            case .drawn(let presentedMicros, let renderMillis, let generation):
+                drew(ask, presentedMicros, renderMillis, generation)
+            case .skipped:
+                if ended {
+                    leave(ask, nil)
+                } else if waiting == nil {
+                    // Drawn again at the new size, or when the app is back, unless a newer request waits.
+                    waiting = ask
+                } else {
+                    replace(ask)
+                }
+            case .dropped:
+                // Counted with the requests that were replaced, whoever asked: the frame was not drawn.
+                counts.replacedOne()
+                statsChanged()
+                leave(ask, nil)
+            case .failed(let failure):
+                failed(ask, failure)
+            }
+            inFlight = next()
+            return inFlight
+        }
+    }
+
+    private func drew(_ ask: Ask, _ presentedMicros: Int64, _ renderMillis: Double, _ generation: Int) {
+        let playing = ask.play
+        let late =
+            playing.map {
+                Double(presentedMicros - ask.chosenAtMicros) > max($0.clock.periodMicros, Double($0.vsyncPeriodMicros))
+            } ?? false
+        counts.drew(atMicros: presentedMicros, millis: renderMillis, isLate: late)
+        let report = PreviewShownMessage(
+            token: ask.token, seconds: ask.seconds, presentedMicros: presentedMicros, drawn: counts.drawn)
+        shown = report
+        last = ask
+        drawnGeneration = generation
+        if !ended {
+            // A frame that landed just as the app left the screen does not make the preview ready.
+            if !offScreen { tell(.ready, nil) }
+            // The answer of `stop` is final: a frame of a play that has ended is told to nobody.
+            if playing.map({ $0.reportShown && !$0.over }) ?? true { events.post(event(shown: report)) }
+            statsChanged()
+        }
+        if let playing, !playing.started.isGiven {
+            playing.started.give(.success(playing.startMicros ?? ask.chosenAtMicros))
+        }
+        ask.answer?.give(.success(report))
+        ask.left.give(.success(()))
+    }
+
+    private func failed(_ ask: Ask, _ failure: any Error) {
+        let error = crossing(failure)
+        // A buffer that cannot be had changes the state. A request the engine refuses fails by itself, which is all a
+        // `show` has to say; a play that was under way has no call left to fail, so the refusal that ended it is the
+        // status's error, and the next frame drawn clears it.
+        if failure is PreviewBufferFailure && !ended { tell(.lost, error) }
+        if let playing = ask.play {
+            let ongoing = playing.started.isGiven && !playing.over
+            end(playing, "a frame of it could not be drawn: \(error.message ?? error.code)", error)
+            if ongoing && !(failure is PreviewBufferFailure) && !ended && status.state == .ready { tell(.ready, error) }
+        }
+        if ask.answer == nil && ask.play == nil {
+            trace(id, "the texture's picture could not be drawn again: \(error.message ?? error.code)")
+        }
+        leave(ask, ended ? nil : error)
+    }
+
+    /// Completes `ask` as left undrawn: failed with `error`, or replaced when there is none.
+    private func leave(_ ask: Ask, _ error: PigeonError?) {
+        if let error { ask.answer?.give(.failure(error)) } else { ask.answer?.give(.success(nil)) }
+        ask.left.give(.success(()))
+    }
+
+    /// `ask` was overtaken before it was drawn. What nobody asked, a redraw, is not counted.
+    private func replace(_ ask: Ask) {
+        if ask.answer != nil || ask.play != nil {
+            counts.replacedOne()
+            statsChanged()
+        }
+        leave(ask, nil)
+    }
+
+    // MARK: a play
+
+    /// Tells `playing` of the vsync at `micros`, on the pacer's thread, and answers whether it wants the next.
+    private func onVsync(_ playing: Play, _ micros: Int64) -> Bool {
+        let (ask, more) = state.withLock { () -> (Ask?, Bool) in
+            if playing.over { return (nil, false) }
+            let start = playing.startMicros ?? micros
+            playing.startMicros = start
+            if let before = playing.lastVsyncMicros {
+                playing.vsyncPeriodMicros = micros - before
+                playing.longestGapMicros = max(playing.longestGapMicros, micros - before)
+            }
+            playing.lastVsyncMicros = micros
+            let frame = playing.clock.frame(atMicros: micros - start)
+            // A play that has reached an end it stays at has nothing more to choose.
+            let more = !playing.clock.stays(at: frame)
+            if frame == playing.lastFrame { return (nil, more) }
+            playing.lastFrame = frame
+            return (
+                Ask(
+                    token: playing.token, source: playing.source, seconds: playing.clock.seconds(of: frame),
+                    play: playing,
+                    chosenAtMicros: micros), more
+            )
+        }
+        if let ask { submit(ask) }
+        return more
+    }
+
+    /// Ends `playing` for `why`: its pacer stops, and the frame of it that waits is dropped. Called under `state`.
+    private func end(_ playing: Play, _ why: String, _ error: PigeonError? = nil) {
+        if playing.over { return }
+        playing.over = true
+        playing.pacer?.stop()
+        // The pacer holds what it tells, which is this play: let go, the two are freed together.
+        playing.pacer = nil
+        if play === playing { play = nil }
+        if let ask = waiting, ask.play === playing {
+            waiting = nil
+            leave(ask, nil)
+        }
+        if !playing.started.isGiven {
+            playing.started.give(
+                .failure(
+                    error
+                        ?? PigeonError(
+                            code: "preview-play-ended",
+                            message: "the play ended before its first frame was drawn: \(why)",
+                            details: nil)))
+        }
+        trace(
+            id,
+            "a play ended (\(why)): it put \(counts.drawn - playing.drawnBefore) frames into the texture, Flutter took up "
+                + "\(texture.buffersTaken - playing.takenBefore) buffers meanwhile, and the longest gap between its vsyncs was "
+                + "\(Double(playing.longestGapMicros) / 1000) ms")
+    }
+
+    // MARK: what Dart is told
+
+    private func event(
+        status: PreviewStatusMessage? = nil, shown: PreviewShownMessage? = nil, stats: PreviewStatsMessage? = nil,
+        size: PreviewSizeMessage? = nil
+    ) -> PreviewEventMessage {
+        PreviewEventMessage(preview: id, status: status, shown: shown, stats: stats, size: size)
+    }
+
+    /// Sets the status and tells Dart, when it changed. Called under `state`.
+    private func tell(_ to: PreviewStateMessage, _ error: PigeonError?) {
+        let next = PreviewStatusMessage(state: to, failure: error.map(previewFailure))
+        if next == status { return }
+        status = next
+        events.post(event(status: next))
+    }
+
+    /// Tells Dart the statistics at most once a second: at once when a second has passed since the last time, and
+    /// otherwise when it has, which is also what tells them once drawing has stopped. Called under `state`.
+    private func statsChanged() {
+        if statsWaiting { return }
+        let wait = statsSentAtMicros.map { max(0, $0 + 1_000_000 - now()) } ?? 0
+        if wait == 0 {
+            sendStats()
+            return
+        }
+        statsWaiting = true
+        main((wait + 999) / 1000) { [self] in
+            state.withLock {
+                statsWaiting = false
+                if !ended { sendStats() }
+            }
+        }
+    }
+
+    private func sendStats() {
+        let at = now()
+        statsSentAtMicros = at
+        events.post(event(stats: counts.message(nowMicros: at)))
+    }
+
+    private func refuseEnded() throws {
+        if ended { throw unknownPreview(id) }
+    }
+
+    private func refuseGone() throws {
+        try refuseEnded()
+        if engineGone { throw notStarted(engineHandle) }
+    }
+}
+
+extension PixelSize {
+    fileprivate var message: PreviewSizeMessage { PreviewSizeMessage(width: Int64(width), height: Int64(height)) }
+}
+
+/// The failure as a status carries it: the parts of the report a refused call crosses with.
+func previewFailure(_ error: PigeonError) -> PreviewFailureMessage {
+    let parts = error.details as? [String: Any]
+    return PreviewFailureMessage(
+        kind: error.code, message: error.message ?? error.code, detail: parts?["detail"] as? String,
+        command: parts?["command"] as? String, step: (parts?["step"] as? NSNumber)?.int64Value)
+}
+
+/// The refusal of a call that names a preview this host does not hold: one that ended, or was never made.
+func unknownPreview(_ id: Int64) -> PigeonError {
+    PigeonError(code: "unknown-preview", message: "no preview is held under id \(id)", details: nil)
+}
+
+/// The refusal of a call that names an engine this host does not hold: one that has ended, or never started.
+func notStarted(_ handle: Int64) -> PigeonError {
+    PigeonError(code: "not-started", message: "no engine is running under handle \(handle)", details: nil)
+}

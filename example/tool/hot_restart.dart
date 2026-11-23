@@ -9,6 +9,11 @@
 //
 // The Dart that restarted finds the engine still running, and must find the second job, with its answer, and the
 // third, whose progress goes on and whose answer arrives; the first is not found again.
+//
+// It also makes two previews of the engine, one showing a frame and one playing, and says how many pacer threads
+// the native side runs, to `CORE56 STARTED`. The Dart that restarted holds none of them: its first preview must end
+// both natively, with the play's pacer thread, a second preview must end nothing, and both must draw, to
+// `CORE56 DONE`. The native side notes the end of the earlier previews in the device's log, under `dart_craft`.
 
 // The lines are this program's output.
 // ignore_for_file: avoid_print
@@ -21,6 +26,7 @@ import 'package:dart_craft/dart_craft.dart';
 // ignore: implementation_imports
 import 'package:dart_craft/src/craft_engine.dart';
 import 'package:dart_craft_example/main.dart';
+import 'package:dart_craft_example/stand_in.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -65,12 +71,66 @@ Future<void> _start() async {
   await untold.result;
   final heard = await engine.startJob('count', {'beats': 1});
   await heard.result;
+  // The previews come before the running job: its work holds the engine's one thread, which a frame needs too.
+  final showing = await PreviewController.create(
+    engine,
+    pixelSize: const Size(270, 480),
+  );
+  await showing.show(standInSource(), seconds: 1);
+  final playing = await PreviewController.create(
+    engine,
+    pixelSize: const Size(270, 480),
+  );
+  await playing.play(standInSource(), from: 0, framesPerSecond: 30);
   final running = await engine.startJob('count', {'beats': 200, 'ms': 50});
   await running.progress.first;
   print(
     'CORE34 STARTED engine ${engine.handle}: heard and said so ${heard.id}, '
     'heard and never said so ${untold.id}, running ${running.id}',
   );
+  print(
+    'CORE56 STARTED previews with textures ${showing.handle.textureId} and '
+    '${playing.handle.textureId}, the second playing; pacer threads '
+    '${await _pacerThreads()}',
+  );
+}
+
+const _probe = MethodChannel('dart_craft_example/probe');
+
+Future<int?> _pacerThreads() => _probe.invokeMethod<int>('pacerThreads');
+
+/// What the Dart that restarted finds of the previews the one before it made, which it holds none of.
+Future<void> _previewsAfterRestart(CraftEngine engine) async {
+  print('CORE56 FOUND pacer threads ${await _pacerThreads()}');
+  final first = await PreviewController.create(
+    engine,
+    pixelSize: const Size(270, 480),
+  );
+  // A pacer's thread ends a moment after its play does.
+  var threads = await _pacerThreads();
+  for (var tries = 0; tries < 20 && threads != 0; tries++) {
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    threads = await _pacerThreads();
+  }
+  print(
+    'CORE56 FIRST texture ${first.handle.textureId}; pacer threads $threads',
+  );
+  final second = await PreviewController.create(
+    engine,
+    pixelSize: const Size(270, 480),
+  );
+  final drawn = [
+    for (final preview in [first, second])
+      (await preview.show(standInSource(), seconds: 2))?.seconds,
+  ];
+  print(
+    'CORE56 SECOND texture ${second.handle.textureId}; both draw: $drawn; '
+    'statuses ${first.handle.status.value.state.name} '
+    '${second.handle.status.value.state.name}',
+  );
+  await first.dispose();
+  await second.dispose();
+  print('CORE56 DONE');
 }
 
 Future<void> _find(CraftEngine engine) async {
@@ -99,6 +159,7 @@ Future<void> _find(CraftEngine engine) async {
   // What the native side has been told was heard, it lists no more.
   await Future<void>.delayed(const Duration(milliseconds: 300));
   print('CORE34 LEFT ${[for (final job in await engine.jobs()) job.id]}');
+  await _previewsAfterRestart(engine);
   await engine.shutDown();
   print('CORE34 DONE');
 }

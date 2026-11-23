@@ -1,0 +1,609 @@
+package io.github.christopherlinnett.dartcraft
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * One preview: a texture, the feed that fills it, and what Dart asked to see in it.
+ *
+ * **Requests** are drawn one at a time, the newest wins: a request that comes while another is drawing waits, a
+ * newer one replaces the one waiting, and nothing ever replaces the one being drawn.
+ *
+ * **The generation** guards the surface. The platform taking the surface, a new size and the end of the preview
+ * each move it on, and a newer request never does. A draw reads it before it renders and writes only if it has not
+ * moved, so a render that lost a race with any of the three never lands on a newer surface. What it skipped is
+ * drawn again: at the new size, or when the platform hands the surface back.
+ *
+ * **A play** is paced by a pacer on a thread of its own, which counts composition frames from the vsync at which
+ * it chose the first. It ends when the surface is taken, when it is stopped, when a frame of it cannot be drawn
+ * and when the preview ends, and never starts again by itself.
+ *
+ * Everything is told to Dart through [events], the newest of each kind, and each call's answer is its own reply.
+ */
+@Suppress("LongParameterList", "TooManyFunctions")
+internal class Preview(
+    val id: Long,
+    val engineHandle: Long,
+    private val requests: PreviewRequests,
+    private val surface: PreviewSurface,
+    private val feed: PreviewFeed,
+    asked: PixelSize,
+    private val events: PreviewEventSender,
+    private val main: MainThread,
+    private val pacers: Pacers,
+    private val scope: CoroutineScope,
+    private val now: () -> Long,
+    private val trace: PreviewTrace,
+) : PreviewSurface.Callback {
+    /** One thing to draw: a `show`, a frame a play chose, or what the texture held, drawn again. */
+    private class Ask(
+        val token: Long,
+        val source: ByteArray,
+        val seconds: Double,
+        /** Completed with what was drawn, or null when it was replaced; a play's frames and a redraw have none. */
+        val answer: CompletableDeferred<PreviewShownMessage?>? = null,
+        val play: Play? = null,
+        /** The vsync a play chose this frame at, in microseconds. */
+        val chosenAtMicros: Long = 0,
+    ) {
+        /** Completed when the request has left the preview, drawn or not. */
+        val left = CompletableDeferred<Unit>()
+
+        /** The same picture, asked by nobody: what a new size and a surface handed back draw. */
+        fun again() = Ask(token, source, seconds)
+    }
+
+    private class Play(
+        val token: Long,
+        val source: ByteArray,
+        val clock: PlayClock,
+        val reportShown: Boolean,
+    ) {
+        /** Completed, with the vsync the play started at, when its first frame is in the texture. */
+        val started = CompletableDeferred<Long>()
+        var pacer: Pacer? = null
+        var startMicros: Long? = null
+        var lastVsyncMicros: Long? = null
+        var vsyncPeriodMicros = 0L
+        var lastFrame: Long? = null
+        var over = false
+
+        /** What the preview had drawn when the play began, and the longest its pacer went between two vsyncs. */
+        var drawnBefore = 0L
+        var longestGapMicros = 0L
+    }
+
+    private sealed interface Outcome {
+        class Drawn(
+            val presentedMicros: Long,
+            val renderMillis: Double,
+            val generation: Int,
+        ) : Outcome
+
+        /** The surface was taken, resized or let go before the write: nothing landed. */
+        object Skipped : Outcome
+
+        class Failed(
+            val failure: Throwable,
+        ) : Outcome
+    }
+
+    /** Moves on at a cleanup, a new size and the end, and never for a newer request. */
+    private val generation = AtomicInteger()
+
+    /** What the surface was last sized to; null until the first draw. Guarded by the feed's lock. */
+    private var surfaceSize: PixelSize? = null
+
+    /** Guards everything below. Never taken before the feed's lock by a thread that holds it. */
+    private val state = Any()
+    private var asked = asked
+    private var inUse = asked
+    private var content: PixelSize? = null
+    private var status = PreviewStatusMessage(PreviewStateMessage.STARTING, null)
+    private var surfaceGone = false
+    private var returned = false
+
+    /** When the cleanup that took the surface returned, and how many writes have begun since: none should. */
+    private var goneSinceMicros: Long? = null
+    private var writesWhileGone = 0
+    private var ended = false
+    private var engineGone = false
+    private var inFlight: Ask? = null
+    private var waiting: Ask? = null
+    private var last: Ask? = null
+    private var drawnGeneration = -1
+    private var shown: PreviewShownMessage? = null
+    private var play: Play? = null
+
+    /**
+     * The highest token a request came with, the highest a play came with, and the one the last stop came with:
+     * Dart numbers what it asks of a preview in the order it asks.
+     */
+    private var newestToken = -1L
+    private var newestPlay = -1L
+    private var stoppedBefore = -1L
+    private val counts = PreviewCounts()
+    private var statsSentAtMicros: Long? = null
+    private var statsWaiting = false
+
+    /** The preview as Dart is first told of it. */
+    val message: PreviewMessage
+        get() = PreviewMessage(id, surface.textureId, feed.kind, synchronized(state) { inUse }.message())
+
+    // ---- what Dart asks
+
+    /** Draws [source] at [seconds], and answers what was drawn, or null when a newer request replaced it. */
+    suspend fun show(
+        token: Long,
+        source: ByteArray,
+        seconds: Double,
+    ): PreviewShownMessage? {
+        val answer = CompletableDeferred<PreviewShownMessage?>()
+        submit(Ask(token, source, seconds, answer))
+        return answer.await()
+    }
+
+    /** Plays [source] as [how] says, and answers the vsync it started at once its first frame is in the texture. */
+    suspend fun play(
+        token: Long,
+        source: ByteArray,
+        how: PreviewPlayMessage,
+    ): Long {
+        val starting = Play(token, source, PlayClock(how.from, how.framesPerSecond, how.rate, how.until, how.loop), how.reportShown)
+        synchronized(state) {
+            refuseGone()
+            if (surfaceGone) {
+                throw FlutterError("preview-lost", "the preview has no surface to play on until the app is back on the screen", null)
+            }
+            // The calls of one channel are answered on many threads, so a play can arrive after the stop or the
+            // play that was asked after it. Its token says so, and it does not start.
+            if (token < stoppedBefore || token < newestPlay) {
+                throw FlutterError("preview-play-ended", "the play was stopped or replaced before it started", null)
+            }
+            newestPlay = token
+            newestToken = maxOf(newestToken, token)
+            play?.let { end(it, "a newer play replaced it") }
+            play = starting
+            starting.drawnBefore = counts.drawn
+            // Started under the lock, so that whatever ends the play finds the pacer it has to stop.
+            starting.pacer = pacers.start { micros -> onVsync(starting, micros) }
+        }
+        return starting.started.await()
+    }
+
+    /**
+     * Stops the play asked before the stop, waits for the frame of it that is being drawn, and answers the last frame
+     * drawn. [token] is higher than that of every request Dart made before the stop, and lower than that of every
+     * request made after it.
+     */
+    suspend fun stop(token: Long): PreviewShownMessage? {
+        val drawing =
+            synchronized(state) {
+                refuseEnded()
+                stoppedBefore = maxOf(stoppedBefore, token)
+                // A play asked after the stop can reach the preview before it: that play is not the stop's to end.
+                val playing = play?.takeIf { it.token < token } ?: return shown
+                end(playing, "it was stopped")
+                inFlight?.takeIf { it.play === playing }?.left
+            }
+        drawing?.await()
+        return synchronized(state) { shown }
+    }
+
+    /** The last frame drawn, or null. */
+    fun shown(): PreviewShownMessage? =
+        synchronized(state) {
+            refuseEnded()
+            shown
+        }
+
+    /** Asks a texture of [size], and answers the size in use from now on. */
+    fun resize(size: PixelSize): PreviewSizeMessage {
+        val target =
+            feed.locked {
+                val target =
+                    synchronized(state) {
+                        refuseEnded()
+                        asked = size
+                        (content?.let { sizeInUse(size, it) } ?: size).also { inUse = it }
+                    }
+                // A surface nothing has drawn into yet is sized by its first draw, once the content's size is known.
+                if (surfaceSize != null) size(target)
+                target
+            }
+        redrawIfStale()
+        return target.message()
+    }
+
+    // ---- what the platform does to the surface (main thread)
+
+    override fun onSurfaceCleanup() {
+        val began = now()
+        generation.incrementAndGet()
+        synchronized(state) {
+            if (ended) return
+            surfaceGone = true
+            play?.let { end(it, "the platform took the surface") }
+            tell(PreviewStateMessage.LOST, null)
+        }
+        // A write under way finishes, and every later one finds the generation moved. A render is never waited for:
+        // it holds no lock.
+        val free = feed.settle(SETTLE_MILLIS)
+        val returning = now()
+        synchronized(state) { if (goneSinceMicros == null) goneSinceMicros = returning }
+        trace.note(id, "cleanup waited ${(returning - began) / MICROS_IN_A_MILLI} ms for a write${if (free) "" else ", and gave up"}")
+    }
+
+    override fun onSurfaceAvailable() {
+        synchronized(state) {
+            if (ended) return
+            surfaceGone = false
+            returned = true
+            trace.note(id, "the surface is back: $writesWhileGone writes began while it was gone")
+            goneSinceMicros = null
+            writesWhileGone = 0
+            // A preview that has drawn nothing has nothing to draw again: it is as it was made.
+            if (last == null && waiting == null && inFlight == null && !engineGone) tell(PreviewStateMessage.STARTING, null)
+        }
+        redrawIfStale()
+    }
+
+    // ---- the end
+
+    /** The engine this preview draws from has ended: nothing more can be drawn. */
+    fun engineEnded() {
+        synchronized(state) {
+            if (ended || engineGone) return
+            engineGone = true
+            play?.let { end(it, "the engine has ended") }
+            waiting?.let { leave(it, notStarted(engineHandle)) }
+            waiting = null
+            tell(PreviewStateMessage.UNAVAILABLE, null)
+        }
+    }
+
+    /**
+     * Ends the preview: nothing is drawn or told from here on. [release], on the main thread, lets the texture go.
+     */
+    fun close() {
+        synchronized(state) {
+            if (ended) return
+            ended = true
+            play?.let { end(it, "the preview has ended") }
+            waiting?.let { leave(it, null) }
+            waiting = null
+        }
+        generation.incrementAndGet()
+        feed.settle(SETTLE_MILLIS)
+        events.forget(id)
+    }
+
+    /** Lets the texture go. Called on the main thread, after [close]. */
+    fun release() {
+        surface.setCallback(null)
+        surface.release()
+    }
+
+    // ---- requests
+
+    private fun submit(ask: Ask) {
+        synchronized(state) {
+            if (ended) return leave(ask, null)
+            if (engineGone) return leave(ask, notStarted(engineHandle))
+            if (ask.play == null) {
+                // A request that arrives after a newer one was overtaken on the way: the newer one stands.
+                if (ask.token < newestToken) return replace(ask)
+                newestToken = ask.token
+            }
+            if (inFlight != null || surfaceGone) {
+                waiting?.let { replace(it) }
+                waiting = ask
+                return
+            }
+            inFlight = ask
+        }
+        scope.launch { drawFrom(ask) }
+    }
+
+    /** Draws what waits, or what the texture held if its surface has changed since, when nothing is being drawn. */
+    private fun redrawIfStale() {
+        val ask =
+            synchronized(state) {
+                if (inFlight != null) return
+                next().also { inFlight = it } ?: return
+            }
+        scope.launch { drawFrom(ask) }
+    }
+
+    /** What to draw next: the request that waits, or the texture's own picture when its surface is a newer one. */
+    private fun next(): Ask? {
+        if (ended || engineGone || surfaceGone) return null
+        return waiting?.also { waiting = null } ?: last?.takeIf { drawnGeneration != generation.get() }?.again()
+    }
+
+    private suspend fun drawFrom(first: Ask) {
+        var ask: Ask? = first
+        while (ask != null) {
+            val outcome =
+                try {
+                    draw(ask)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (
+                    @Suppress("TooGenericExceptionCaught") failure: Throwable,
+                ) {
+                    Outcome.Failed(failure)
+                }
+            ask = settle(ask, outcome)
+        }
+    }
+
+    private suspend fun draw(ask: Ask): Outcome {
+        val began = now()
+        val seen = generation.get()
+        val fitting = synchronized(state) { asked }
+        val request = requests.previewParams(ask.source, ask.seconds, fitting.width, fitting.height)
+        if (request.contentWidth <= 0 || request.contentHeight <= 0) {
+            val words = "the plugin answered a preview's content as ${request.contentWidth} x ${request.contentHeight} pixels"
+            throw FlutterError("internal", words, mapOf("detail" to words))
+        }
+        val content = PixelSize(request.contentWidth, request.contentHeight)
+        val target = sizeInUse(fitting, content)
+        // The content's size sets the size in use before the frame is drawn.
+        val holding =
+            feed.locked {
+                // A request built for a size that is no longer asked is drawn again for the one that is.
+                if (generation.get() != seen || synchronized(state) { asked } != fitting) return@locked null
+                if (surfaceSize != target) size(target) else seen
+            } ?: return skipped()
+        synchronized(state) {
+            this.content = content
+            if (inUse != target && asked == fitting) {
+                inUse = target
+                if (!ended) events.post(event(size = target.message()))
+            }
+        }
+        val wroteMicros = feed.draw(request.params, target) { generation.get() == holding } ?: return skipped()
+        val presented = now()
+        val first =
+            synchronized(state) {
+                // Held against the clock, not against the generation that guards the write: a check of the guard.
+                goneSinceMicros?.let { if (presented - wroteMicros > it) writesWhileGone++ }
+                returned.also { returned = false }
+            }
+        if (first) trace.note(id, "the first write after the surface came back took ${wroteMicros / MICROS_IN_A_MILLI} ms")
+        return Outcome.Drawn(presented, (presented - began) / MICROS_IN_A_MILLI, holding)
+    }
+
+    private fun skipped(): Outcome {
+        trace.note(id, "a frame was not written: its surface was taken, resized or let go while it was drawn")
+        return Outcome.Skipped
+    }
+
+    /** Sizes the surface to [target] and moves the generation on. Called under the feed's lock. */
+    private fun size(target: PixelSize): Int {
+        if (surfaceSize == target) return generation.get()
+        surface.setSize(target)
+        surfaceSize = target
+        return generation.incrementAndGet()
+    }
+
+    /** Takes [outcome] as what became of [ask], and answers what to draw next. */
+    private fun settle(
+        ask: Ask,
+        outcome: Outcome,
+    ): Ask? =
+        synchronized(state) {
+            when (outcome) {
+                is Outcome.Drawn -> drew(ask, outcome)
+                is Outcome.Skipped ->
+                    when {
+                        ended -> leave(ask, null)
+                        // Drawn again at the new size, or when the surface is back, unless a newer request waits.
+                        waiting == null -> waiting = ask
+                        else -> replace(ask)
+                    }
+                is Outcome.Failed -> failed(ask, outcome.failure)
+            }
+            next().also { inFlight = it }
+        }
+
+    private fun drew(
+        ask: Ask,
+        drawn: Outcome.Drawn,
+    ) {
+        val playing = ask.play
+        val late =
+            playing != null &&
+                drawn.presentedMicros - ask.chosenAtMicros > maxOf(playing.clock.periodMicros, playing.vsyncPeriodMicros.toDouble())
+        counts.drew(drawn.presentedMicros, drawn.renderMillis, late)
+        val report = PreviewShownMessage(ask.token, ask.seconds, drawn.presentedMicros, counts.drawn)
+        shown = report
+        last = ask
+        drawnGeneration = drawn.generation
+        if (!ended) {
+            // A frame that landed just before the platform took the surface does not make the preview ready.
+            if (!surfaceGone) tell(PreviewStateMessage.READY, null)
+            // The answer of `stop` is final: a frame of a play that has ended is told to nobody.
+            if (playing == null || (playing.reportShown && !playing.over)) events.post(event(shown = report))
+            statsChanged()
+        }
+        if (playing != null && !playing.started.isCompleted) playing.started.complete(playing.startMicros ?: ask.chosenAtMicros)
+        ask.answer?.complete(report)
+        ask.left.complete(Unit)
+    }
+
+    private fun failed(
+        ask: Ask,
+        failure: Throwable,
+    ) {
+        val error = failure.toFlutterError()
+        // A surface that cannot be written changes the state. A request the engine refuses fails by itself, which is
+        // all a `show` has to say; a play that was under way has no call left to fail, so the refusal that ended it
+        // is the status's error, and the next frame drawn clears it.
+        if (failure is SurfaceLost && !ended) tell(PreviewStateMessage.LOST, error)
+        ask.play?.let {
+            val ongoing = it.started.isCompleted && !it.over
+            end(it, "a frame of it could not be drawn: ${error.message}", error)
+            if (ongoing && failure !is SurfaceLost && !ended && status.state == PreviewStateMessage.READY) {
+                tell(PreviewStateMessage.READY, error)
+            }
+        }
+        if (ask.answer == null && ask.play == null) trace.note(id, "the texture's picture could not be drawn again: ${error.message}")
+        leave(ask, if (ended) null else error)
+    }
+
+    /** Completes [ask] as left undrawn: failed with [error], or replaced when there is none. */
+    private fun leave(
+        ask: Ask,
+        error: FlutterError?,
+    ) {
+        if (error == null) ask.answer?.complete(null) else ask.answer?.completeExceptionally(error)
+        ask.left.complete(Unit)
+    }
+
+    /** [ask] was overtaken before it was drawn. What nobody asked, a redraw, is not counted. */
+    private fun replace(ask: Ask) {
+        if (ask.answer != null || ask.play != null) {
+            counts.replaced()
+            statsChanged()
+        }
+        leave(ask, null)
+    }
+
+    // ---- a play
+
+    /** Tells [playing] of the vsync at [micros], on the pacer's thread, and answers whether it wants the next. */
+    private fun onVsync(
+        playing: Play,
+        micros: Long,
+    ): Boolean {
+        val (ask, more) =
+            synchronized(state) {
+                if (playing.over) return false
+                val start = playing.startMicros ?: micros.also { playing.startMicros = it }
+                playing.lastVsyncMicros?.let {
+                    playing.vsyncPeriodMicros = micros - it
+                    playing.longestGapMicros = maxOf(playing.longestGapMicros, micros - it)
+                }
+                playing.lastVsyncMicros = micros
+                val frame = playing.clock.frameAt(micros - start)
+                // A play that has reached an end it stays at has nothing more to choose.
+                val more = !playing.clock.staysAt(frame)
+                if (frame == playing.lastFrame) return more
+                playing.lastFrame = frame
+                Ask(playing.token, playing.source, playing.clock.secondsOf(frame), play = playing, chosenAtMicros = micros) to more
+            }
+        submit(ask)
+        return more
+    }
+
+    /** Ends [playing] for [why]: its pacer stops, and the frame of it that waits is dropped. Called under [state]. */
+    private fun end(
+        playing: Play,
+        why: String,
+        error: FlutterError? = null,
+    ) {
+        if (playing.over) return
+        playing.over = true
+        playing.pacer?.stop()
+        if (play === playing) play = null
+        waiting?.takeIf { it.play === playing }?.let {
+            waiting = null
+            leave(it, null)
+        }
+        if (!playing.started.isCompleted) {
+            playing.started.completeExceptionally(
+                error ?: FlutterError("preview-play-ended", "the play ended before its first frame was drawn: $why", null),
+            )
+        }
+        trace.note(
+            id,
+            "a play ended ($why): it put ${counts.drawn - playing.drawnBefore} frames into the texture, and the longest gap " +
+                "between its vsyncs was ${playing.longestGapMicros / MICROS_IN_A_MILLI} ms",
+        )
+    }
+
+    // ---- what Dart is told
+
+    private fun event(
+        status: PreviewStatusMessage? = null,
+        shown: PreviewShownMessage? = null,
+        stats: PreviewStatsMessage? = null,
+        size: PreviewSizeMessage? = null,
+    ) = PreviewEventMessage(id, status, shown, stats, size)
+
+    /** Sets the status and tells Dart, when it changed. Called under [state]. */
+    private fun tell(
+        to: PreviewStateMessage,
+        error: FlutterError?,
+    ) {
+        val next = PreviewStatusMessage(to, error?.toPreviewFailure())
+        if (next == status) return
+        status = next
+        events.post(event(status = next))
+    }
+
+    /**
+     * Tells Dart the statistics at most once a second: at once when a second has passed since the last time, and
+     * otherwise when it has, which is also what tells them once drawing has stopped. Called under [state].
+     */
+    private fun statsChanged() {
+        if (statsWaiting) return
+        val wait = statsSentAtMicros?.let { (it + STATS_INTERVAL_MICROS - now()).coerceAtLeast(0) } ?: 0
+        if (wait == 0L) return sendStats()
+        statsWaiting = true
+        main.post((wait + MICROS_IN_A_MILLI.toLong() - 1) / MICROS_IN_A_MILLI.toLong()) {
+            synchronized(state) {
+                statsWaiting = false
+                if (!ended) sendStats()
+            }
+        }
+    }
+
+    private fun sendStats() {
+        val at = now()
+        statsSentAtMicros = at
+        events.post(event(stats = counts.message(at)))
+    }
+
+    private fun refuseEnded() {
+        if (ended) throw unknownPreview(id)
+    }
+
+    private fun refuseGone() {
+        refuseEnded()
+        if (engineGone) throw notStarted(engineHandle)
+    }
+
+    private companion object {
+        /**
+         * The longest the main thread waits for a write under way when the surface is taken or the preview ends. A
+         * write is a clear and one bitmap, well under ten milliseconds; past this the surface is given up, and the
+         * write that still holds it fails or lands on a surface nobody shows.
+         */
+        const val SETTLE_MILLIS = 50L
+        const val STATS_INTERVAL_MICROS = 1_000_000L
+        const val MICROS_IN_A_MILLI = 1000.0
+    }
+}
+
+private fun PixelSize.message() = PreviewSizeMessage(width.toLong(), height.toLong())
+
+/** The failure as a status carries it: the parts of the report a refused call crosses with. */
+internal fun FlutterError.toPreviewFailure(): PreviewFailureMessage {
+    val parts = details as? Map<*, *>
+    return PreviewFailureMessage(
+        kind = code,
+        message = message ?: code,
+        detail = parts?.get("detail") as? String,
+        command = parts?.get("command") as? String,
+        step = (parts?.get("step") as? Number)?.toLong(),
+    )
+}
+
+/** The refusal of a call that names a preview this host does not hold: one that ended, or was never made. */
+internal fun unknownPreview(id: Long) = FlutterError("unknown-preview", "no preview is held under id $id", null)

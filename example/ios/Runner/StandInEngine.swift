@@ -18,6 +18,12 @@ let standInNoun = "stand-in"
 ///   before one. It is what a test on a device can read of the bridge's threads here.
 /// - `copyCost` (`width`, `height`, `reps`): copies its frame of that size into the bridge's own C memory `reps`
 ///   times and answers how many microseconds each allocation and each copy took.
+/// - `previewCost` (`reps`): builds a preview's request of 1080 by 1920 pixels `reps` times and reads each back as a
+///   frame's request is read, and answers how many microseconds each took: what the request costs a frame apart
+///   from the frame.
+/// - `previewRequest` (`source`, `seconds`, `width`, `height`): answers the request a preview's frame of `source` at
+///   `seconds`, fitted inside `width` by `height`, is drawn from: a test hands it to the frame call to see what the
+///   texture holds.
 /// - anything else: refuses with the `notFound` kind.
 ///
 /// As a job, `count` (`beats`, `ms`, `hold`, `fail`) reports `beats` times, pausing `ms` before each report and
@@ -30,13 +36,25 @@ let standInNoun = "stand-in"
 /// colour (200, 100, 50) at an alpha of 128, which is the bytes 25, 50, 100, 128. Asked for a PNG it answers
 /// `standInPNG`. `claimWidth`, `claimHeight`, `drop` (bytes left off the end) and `answerAs` (`png`,
 /// `rgba8Straight` or `bgra8Premultiplied`) make the answer wrong in that way, and `fail` refuses the frame.
-final class StandInEngine: BridgeEngine, @unchecked Sendable {
+///
+/// It can be previewed, and a request that carries a `preview` is a preview's frame, which answers `StandInPicture`
+/// and none of the above. A preview's source is its own JSON: `width` and `height`, the pixel size of what it draws
+/// (1080 by 1920 when left out); `background`, the colour behind it as `#rrggbb`; `opaque`, which asks for the frame
+/// over that background, as a request that left `transparent` out would; `cost`, the milliseconds a frame holds the
+/// engine's queue; `fail`, a `fail` request's parameters, which refuses the frame; and `failAfter`, how many frames of
+/// such sources the engine draws before it refuses every later one. The request it builds from
+/// one carries the source under `preview`, with the frame's `time`, its `width` and `height` fitted inside the size
+/// asked and never above the content's own, and `transparent`.
+final class StandInEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
     /// What the stand-in answers a frame asked for as a PNG with: a PNG file's first eight bytes, and its own name.
     static let standInPNG = Data([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]) + Data("stand-in".utf8)
 
     private let queue = DispatchQueue(label: "stand-in-engine")
     private var big: [Int: String] = [:]
     private var frames: [String: Data] = [:]
+    private var pictures: [String: [UInt8]] = [:]
+    /// How many frames of a source that says `failAfter` the engine has drawn. Touched on the engine's queue only.
+    private var failingFrames = 0
     private(set) var isShutDown = false
     /// Set when the engine is asked to end, so that a job under way stops at its next report, as the parent's does.
     private let ending = Flag()
@@ -84,6 +102,46 @@ final class StandInEngine: BridgeEngine, @unchecked Sendable {
         try await onEngineQueue { try self.render(params, format) }
     }
 
+    func previewParams(source: Data, seconds: Double, width: Int, height: Int) async throws -> PreviewParams {
+        try request(source, seconds, width, height)
+    }
+
+    private func previewCost(_ reps: Int) throws -> String {
+        let source = try JSONSerialization.data(withJSONObject: [
+            "width": StandInPicture.width, "height": StandInPicture.height,
+        ])
+        var builds: [UInt64] = []
+        var reads: [UInt64] = []
+        for rep in 0..<reps {
+            let began = DispatchTime.now().uptimeNanoseconds
+            let built = try request(source, Double(rep) / 30, StandInPicture.width, StandInPicture.height)
+            let made = DispatchTime.now().uptimeNanoseconds
+            _ = try object(built.params)["preview"]
+            builds.append((made - began) / 1000)
+            reads.append((DispatchTime.now().uptimeNanoseconds - made) / 1000)
+        }
+        return "{\"buildMicros\":\(builds),\"readMicros\":\(reads)}"
+    }
+
+    private func request(_ source: Data, _ seconds: Double, _ width: Int, _ height: Int) throws -> PreviewParams {
+        guard let preview = try JSONSerialization.jsonObject(with: source) as? [String: Any] else {
+            throw CraftError.InvalidParams(detail: "the source is no object")
+        }
+        let contentWidth = preview["width"] as? Int ?? StandInPicture.width
+        let contentHeight = preview["height"] as? Int ?? StandInPicture.height
+        // Fitted inside the size asked, and never above the content's own pixels.
+        let scale = min(Double(width) / Double(contentWidth), Double(height) / Double(contentHeight), 1)
+        let request: [String: Any] = [
+            "preview": preview, "time": seconds,
+            "width": max(1, Int((Double(contentWidth) * scale).rounded())),
+            "height": max(1, Int((Double(contentHeight) * scale).rounded())),
+            "transparent": !(preview["opaque"] as? Bool ?? false),
+        ]
+        return PreviewParams(
+            params: String(decoding: try JSONSerialization.data(withJSONObject: request), as: UTF8.self),
+            contentWidth: contentWidth, contentHeight: contentHeight)
+    }
+
     private func object(_ text: String) throws -> [String: Any] {
         guard let params = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
             throw CraftError.InvalidParams(detail: "the parameters are no object")
@@ -110,6 +168,7 @@ final class StandInEngine: BridgeEngine, @unchecked Sendable {
     private func render(_ text: String, _ asked: EngineFrameFormat) throws -> EngineFrame {
         if isShutDown { throw CraftError.Internal(detail: "the engine has been shut down") }
         let params = try object(text)
+        if let preview = params["preview"] as? [String: Any] { return try renderPreview(params, preview, asked) }
         if let fail = params["fail"] as? [String: Any] { throw refusal(fail) }
         guard let width = params["width"] as? Int, let height = params["height"] as? Int else {
             throw CraftError.InvalidParams(detail: "a frame needs a width and a height")
@@ -145,6 +204,33 @@ final class StandInEngine: BridgeEngine, @unchecked Sendable {
         return Data(bytes)
     }
 
+    /// A frame of a preview, which the request says by carrying the preview's source.
+    private func renderPreview(_ params: [String: Any], _ preview: [String: Any], _ format: EngineFrameFormat) throws
+        -> EngineFrame
+    {
+        guard let width = params["width"] as? Int, let height = params["height"] as? Int else {
+            throw CraftError.InvalidParams(detail: "a frame needs a width and a height")
+        }
+        if let fail = preview["fail"] as? [String: Any] {
+            guard let after = preview["failAfter"] as? Int else { throw refusal(fail) }
+            failingFrames += 1
+            if failingFrames > after { throw refusal(fail) }
+        }
+        if let cost = preview["cost"] as? Int, cost > 0 { Thread.sleep(forTimeInterval: Double(cost) / 1000) }
+        let background = params["transparent"] as? Bool ?? false ? nil : preview["background"] as? String ?? "#000000"
+        // The picture is kept, as a real engine keeps what it has laid out, and each frame is a copy of its own: two
+        // previews of one engine hold a frame each at the same moment.
+        let key = "\(width)x\(height) \(background ?? "")"
+        if pictures.count >= Self.picturesKept && pictures[key] == nil { pictures.removeAll() }
+        var bytes = pictures[key] ?? StandInPicture.picture(width, height, background: background)
+        pictures[key] = bytes
+        StandInPicture.stamp(&bytes, width, height, seconds: params["time"] as? Double ?? 0)
+        return EngineFrame(width: width, height: height, format: format, data: Data(bytes))
+    }
+
+    /// How many sizes of picture an engine keeps: a preview that is resized over and over holds no more.
+    private static let picturesKept = 4
+
     private func answer(_ method: String, _ text: String) throws -> String {
         if isShutDown { throw CraftError.Internal(detail: "the engine has been shut down") }
         let params = try object(text)
@@ -166,6 +252,15 @@ final class StandInEngine: BridgeEngine, @unchecked Sendable {
             return "{\"recoveryOnMain\":\(onMain)}"
         case "copyCost":
             return copyCost(params["width"] as? Int ?? 0, params["height"] as? Int ?? 0, params["reps"] as? Int ?? 0)
+        case "previewCost": return try previewCost(params["reps"] as? Int ?? 0)
+        case "previewRequest":
+            guard let source = params["source"] as? [String: Any], let seconds = params["seconds"] as? Double,
+                let width = params["width"] as? Int, let height = params["height"] as? Int
+            else {
+                throw CraftError.InvalidParams(
+                    detail: "a preview's request needs a source, seconds, a width and a height")
+            }
+            return try request(JSONSerialization.data(withJSONObject: source), seconds, width, height).params
         default: throw CraftError.NotFound(detail: "no method \(method)")
         }
     }

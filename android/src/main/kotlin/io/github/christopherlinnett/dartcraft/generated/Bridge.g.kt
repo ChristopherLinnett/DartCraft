@@ -231,6 +231,42 @@ enum class FrameFormatMessage(val raw: Int) {
   }
 }
 
+/** What fills a preview's texture, as [PreviewFeed](package:dart_craft) names it. */
+enum class PreviewFeedMessage(val raw: Int) {
+  /** The engine's frame, written into the texture. */
+  FRAME(0),
+  /** The engine's GPU preview, attached to the texture. */
+  GPU(1);
+
+  companion object {
+    private val pigeonValues = values()
+
+    fun ofRaw(raw: Int): PreviewFeedMessage? {
+      return pigeonValues.getOrNull(raw)
+    }
+  }
+}
+
+/** Where a preview stands, of the states the native side knows: a disposed preview is Dart's own to say. */
+enum class PreviewStateMessage(val raw: Int) {
+  /** Made; no frame is in the texture yet. */
+  STARTING(0),
+  /** Frames can be drawn. */
+  READY(1),
+  /** The platform took the surface, or the feed lost it without notice. */
+  LOST(2),
+  /** The engine the preview draws from has ended. */
+  UNAVAILABLE(3);
+
+  companion object {
+    private val pigeonValues = values()
+
+    fun ofRaw(raw: Int): PreviewStateMessage? {
+      return pigeonValues.getOrNull(raw)
+    }
+  }
+}
+
 /**
  * The folders an engine starts in, as [Folders](package:dart_craft) holds them.
  *
@@ -649,6 +685,434 @@ data class FrameMessage (
     return "FrameMessage(address=$address, byteLength=$byteLength, width=$width, height=$height)"
   }
 }
+
+/**
+ * A size in physical pixels.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PreviewSizeMessage (
+  val width: Long,
+  val height: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PreviewSizeMessage {
+      val width = pigeonVar_list[0] as Long
+      val height = pigeonVar_list[1] as Long
+      return PreviewSizeMessage(width, height)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      width,
+      height,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PreviewSizeMessage
+    return BridgePigeonUtils.deepEquals(this.width, other.width) && BridgePigeonUtils.deepEquals(this.height, other.height)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + BridgePigeonUtils.deepHash(this.width)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.height)
+    return result
+  }
+  override fun toString(): String {
+    return "PreviewSizeMessage(width=$width, height=$height)"
+  }
+}
+
+/**
+ * A preview the native side made: the id Dart addresses it by, its texture, what fills it, and the size it has in
+ * use.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PreviewMessage (
+  val preview: Long,
+  val textureId: Long,
+  val feed: PreviewFeedMessage,
+  val size: PreviewSizeMessage
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PreviewMessage {
+      val preview = pigeonVar_list[0] as Long
+      val textureId = pigeonVar_list[1] as Long
+      val feed = pigeonVar_list[2] as PreviewFeedMessage
+      val size = pigeonVar_list[3] as PreviewSizeMessage
+      return PreviewMessage(preview, textureId, feed, size)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      preview,
+      textureId,
+      feed,
+      size,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PreviewMessage
+    return BridgePigeonUtils.deepEquals(this.preview, other.preview) && BridgePigeonUtils.deepEquals(this.textureId, other.textureId) && BridgePigeonUtils.deepEquals(this.feed, other.feed) && BridgePigeonUtils.deepEquals(this.size, other.size)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + BridgePigeonUtils.deepHash(this.preview)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.textureId)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.feed)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.size)
+    return result
+  }
+  override fun toString(): String {
+    return "PreviewMessage(preview=$preview, textureId=$textureId, feed=$feed, size=$size)"
+  }
+}
+
+/**
+ * One frame put into a preview's texture: the token of the source Dart gave, the composition time in seconds, the
+ * moment in microseconds on the clock of Dart's `Timeline.now`, and how many frames the preview had drawn by
+ * then, which puts every report of one preview in order.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PreviewShownMessage (
+  val token: Long,
+  val seconds: Double,
+  val presentedMicros: Long,
+  val drawn: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PreviewShownMessage {
+      val token = pigeonVar_list[0] as Long
+      val seconds = pigeonVar_list[1] as Double
+      val presentedMicros = pigeonVar_list[2] as Long
+      val drawn = pigeonVar_list[3] as Long
+      return PreviewShownMessage(token, seconds, presentedMicros, drawn)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      token,
+      seconds,
+      presentedMicros,
+      drawn,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PreviewShownMessage
+    return BridgePigeonUtils.deepEquals(this.token, other.token) && BridgePigeonUtils.deepEquals(this.seconds, other.seconds) && BridgePigeonUtils.deepEquals(this.presentedMicros, other.presentedMicros) && BridgePigeonUtils.deepEquals(this.drawn, other.drawn)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + BridgePigeonUtils.deepHash(this.token)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.seconds)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.presentedMicros)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.drawn)
+    return result
+  }
+  override fun toString(): String {
+    return "PreviewShownMessage(token=$token, seconds=$seconds, presentedMicros=$presentedMicros, drawn=$drawn)"
+  }
+}
+
+/**
+ * How a preview plays: composition times in seconds, and whether each frame drawn is reported.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PreviewPlayMessage (
+  val from: Double,
+  val framesPerSecond: Double,
+  val rate: Double,
+  val until: Double? = null,
+  val loop: Boolean,
+  val reportShown: Boolean
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PreviewPlayMessage {
+      val from = pigeonVar_list[0] as Double
+      val framesPerSecond = pigeonVar_list[1] as Double
+      val rate = pigeonVar_list[2] as Double
+      val until = pigeonVar_list[3] as Double?
+      val loop = pigeonVar_list[4] as Boolean
+      val reportShown = pigeonVar_list[5] as Boolean
+      return PreviewPlayMessage(from, framesPerSecond, rate, until, loop, reportShown)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      from,
+      framesPerSecond,
+      rate,
+      until,
+      loop,
+      reportShown,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PreviewPlayMessage
+    return BridgePigeonUtils.deepEquals(this.from, other.from) && BridgePigeonUtils.deepEquals(this.framesPerSecond, other.framesPerSecond) && BridgePigeonUtils.deepEquals(this.rate, other.rate) && BridgePigeonUtils.deepEquals(this.until, other.until) && BridgePigeonUtils.deepEquals(this.loop, other.loop) && BridgePigeonUtils.deepEquals(this.reportShown, other.reportShown)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + BridgePigeonUtils.deepHash(this.from)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.framesPerSecond)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.rate)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.until)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.loop)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.reportShown)
+    return result
+  }
+  override fun toString(): String {
+    return "PreviewPlayMessage(from=$from, framesPerSecond=$framesPerSecond, rate=$rate, until=$until, loop=$loop, reportShown=$reportShown)"
+  }
+}
+
+/**
+ * A failure as a preview's status carries it: the parts of the report a refused call crosses with.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PreviewFailureMessage (
+  val kind: String,
+  val message: String,
+  val detail: String? = null,
+  val command: String? = null,
+  val step: Long? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PreviewFailureMessage {
+      val kind = pigeonVar_list[0] as String
+      val message = pigeonVar_list[1] as String
+      val detail = pigeonVar_list[2] as String?
+      val command = pigeonVar_list[3] as String?
+      val step = pigeonVar_list[4] as Long?
+      return PreviewFailureMessage(kind, message, detail, command, step)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      kind,
+      message,
+      detail,
+      command,
+      step,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PreviewFailureMessage
+    return BridgePigeonUtils.deepEquals(this.kind, other.kind) && BridgePigeonUtils.deepEquals(this.message, other.message) && BridgePigeonUtils.deepEquals(this.detail, other.detail) && BridgePigeonUtils.deepEquals(this.command, other.command) && BridgePigeonUtils.deepEquals(this.step, other.step)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + BridgePigeonUtils.deepHash(this.kind)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.message)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.detail)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.command)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.step)
+    return result
+  }
+  override fun toString(): String {
+    return "PreviewFailureMessage(kind=$kind, message=$message, detail=$detail, command=$command, step=$step)"
+  }
+}
+
+/**
+ * A preview's state, and the failure that caused it when one did.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PreviewStatusMessage (
+  val state: PreviewStateMessage,
+  val failure: PreviewFailureMessage? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PreviewStatusMessage {
+      val state = pigeonVar_list[0] as PreviewStateMessage
+      val failure = pigeonVar_list[1] as PreviewFailureMessage?
+      return PreviewStatusMessage(state, failure)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      state,
+      failure,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PreviewStatusMessage
+    return BridgePigeonUtils.deepEquals(this.state, other.state) && BridgePigeonUtils.deepEquals(this.failure, other.failure)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + BridgePigeonUtils.deepHash(this.state)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.failure)
+    return result
+  }
+  override fun toString(): String {
+    return "PreviewStatusMessage(state=$state, failure=$failure)"
+  }
+}
+
+/**
+ * What a preview's feed managed, counted since the preview was made.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PreviewStatsMessage (
+  val drawn: Long,
+  val replaced: Long,
+  val late: Long,
+  val renderMillis: Double
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PreviewStatsMessage {
+      val drawn = pigeonVar_list[0] as Long
+      val replaced = pigeonVar_list[1] as Long
+      val late = pigeonVar_list[2] as Long
+      val renderMillis = pigeonVar_list[3] as Double
+      return PreviewStatsMessage(drawn, replaced, late, renderMillis)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      drawn,
+      replaced,
+      late,
+      renderMillis,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PreviewStatsMessage
+    return BridgePigeonUtils.deepEquals(this.drawn, other.drawn) && BridgePigeonUtils.deepEquals(this.replaced, other.replaced) && BridgePigeonUtils.deepEquals(this.late, other.late) && BridgePigeonUtils.deepEquals(this.renderMillis, other.renderMillis)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + BridgePigeonUtils.deepHash(this.drawn)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.replaced)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.late)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.renderMillis)
+    return result
+  }
+  override fun toString(): String {
+    return "PreviewStatsMessage(drawn=$drawn, replaced=$replaced, late=$late, renderMillis=$renderMillis)"
+  }
+}
+
+/**
+ * The newest of what one preview has to tell: each part is there only when it changed, and a newer event
+ * replaces one not yet sent, part by part.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PreviewEventMessage (
+  val preview: Long,
+  val status: PreviewStatusMessage? = null,
+  val shown: PreviewShownMessage? = null,
+  val stats: PreviewStatsMessage? = null,
+  val size: PreviewSizeMessage? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PreviewEventMessage {
+      val preview = pigeonVar_list[0] as Long
+      val status = pigeonVar_list[1] as PreviewStatusMessage?
+      val shown = pigeonVar_list[2] as PreviewShownMessage?
+      val stats = pigeonVar_list[3] as PreviewStatsMessage?
+      val size = pigeonVar_list[4] as PreviewSizeMessage?
+      return PreviewEventMessage(preview, status, shown, stats, size)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      preview,
+      status,
+      shown,
+      stats,
+      size,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PreviewEventMessage
+    return BridgePigeonUtils.deepEquals(this.preview, other.preview) && BridgePigeonUtils.deepEquals(this.status, other.status) && BridgePigeonUtils.deepEquals(this.shown, other.shown) && BridgePigeonUtils.deepEquals(this.stats, other.stats) && BridgePigeonUtils.deepEquals(this.size, other.size)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + BridgePigeonUtils.deepHash(this.preview)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.status)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.shown)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.stats)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.size)
+    return result
+  }
+  override fun toString(): String {
+    return "PreviewEventMessage(preview=$preview, status=$status, shown=$shown, stats=$stats, size=$size)"
+  }
+}
 private open class BridgePigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -663,43 +1127,93 @@ private open class BridgePigeonCodec : StandardMessageCodec() {
         }
       }
       131.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          FoldersMessage.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          PreviewFeedMessage.ofRaw(it.toInt())
         }
       }
       132.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          StartMessage.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          PreviewStateMessage.ofRaw(it.toInt())
         }
       }
       133.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          RunningEngineMessage.fromList(it)
+          FoldersMessage.fromList(it)
         }
       }
       134.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          RecoveryNoteMessage.fromList(it)
+          StartMessage.fromList(it)
         }
       }
       135.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          RecoveryMessage.fromList(it)
+          RunningEngineMessage.fromList(it)
         }
       }
       136.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          JobEventMessage.fromList(it)
+          RecoveryNoteMessage.fromList(it)
         }
       }
       137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          HeldJobMessage.fromList(it)
+          RecoveryMessage.fromList(it)
         }
       }
       138.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
+          JobEventMessage.fromList(it)
+        }
+      }
+      139.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          HeldJobMessage.fromList(it)
+        }
+      }
+      140.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
           FrameMessage.fromList(it)
+        }
+      }
+      141.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PreviewSizeMessage.fromList(it)
+        }
+      }
+      142.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PreviewMessage.fromList(it)
+        }
+      }
+      143.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PreviewShownMessage.fromList(it)
+        }
+      }
+      144.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PreviewPlayMessage.fromList(it)
+        }
+      }
+      145.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PreviewFailureMessage.fromList(it)
+        }
+      }
+      146.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PreviewStatusMessage.fromList(it)
+        }
+      }
+      147.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PreviewStatsMessage.fromList(it)
+        }
+      }
+      148.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PreviewEventMessage.fromList(it)
         }
       }
       else -> super.readValueOfType(type, buffer)
@@ -715,36 +1229,76 @@ private open class BridgePigeonCodec : StandardMessageCodec() {
         stream.write(130)
         writeValue(stream, value.raw.toLong())
       }
-      is FoldersMessage -> {
+      is PreviewFeedMessage -> {
         stream.write(131)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is StartMessage -> {
+      is PreviewStateMessage -> {
         stream.write(132)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is RunningEngineMessage -> {
+      is FoldersMessage -> {
         stream.write(133)
         writeValue(stream, value.toList())
       }
-      is RecoveryNoteMessage -> {
+      is StartMessage -> {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is RecoveryMessage -> {
+      is RunningEngineMessage -> {
         stream.write(135)
         writeValue(stream, value.toList())
       }
-      is JobEventMessage -> {
+      is RecoveryNoteMessage -> {
         stream.write(136)
         writeValue(stream, value.toList())
       }
-      is HeldJobMessage -> {
+      is RecoveryMessage -> {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is FrameMessage -> {
+      is JobEventMessage -> {
         stream.write(138)
+        writeValue(stream, value.toList())
+      }
+      is HeldJobMessage -> {
+        stream.write(139)
+        writeValue(stream, value.toList())
+      }
+      is FrameMessage -> {
+        stream.write(140)
+        writeValue(stream, value.toList())
+      }
+      is PreviewSizeMessage -> {
+        stream.write(141)
+        writeValue(stream, value.toList())
+      }
+      is PreviewMessage -> {
+        stream.write(142)
+        writeValue(stream, value.toList())
+      }
+      is PreviewShownMessage -> {
+        stream.write(143)
+        writeValue(stream, value.toList())
+      }
+      is PreviewPlayMessage -> {
+        stream.write(144)
+        writeValue(stream, value.toList())
+      }
+      is PreviewFailureMessage -> {
+        stream.write(145)
+        writeValue(stream, value.toList())
+      }
+      is PreviewStatusMessage -> {
+        stream.write(146)
+        writeValue(stream, value.toList())
+      }
+      is PreviewStatsMessage -> {
+        stream.write(147)
+        writeValue(stream, value.toList())
+      }
+      is PreviewEventMessage -> {
+        stream.write(148)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -838,6 +1392,51 @@ abstract class JobEventsStreamHandler : BridgePigeonEventChannelWrapper<JobEvent
   override fun onCancel(p0: Any?) {}
 }
       
+/** A typed channel for communicating with the Flutter application using asynchronous event streams. */
+class PreviewEventsEventChannel(messenger: BinaryMessenger, instanceName: String = "") {
+  private val channel: EventChannel
+
+  init {
+    var channelName = "dev.flutter.pigeon.dart_craft.CraftBridgeEvents.previewEvents"
+    if (instanceName.isNotEmpty()) {
+      channelName += ".$instanceName"
+    }
+    channel = EventChannel(messenger, channelName, BridgePigeonMethodCodec)
+  }
+
+  /**
+   * Sets the stream handler for this channel, replacing any previous handler.
+   *
+   * Pass `null` to remove the event channel registration.
+   */
+  fun setStreamHandler(streamHandler: PreviewEventsStreamHandler?) {
+    val internalHandler = streamHandler?.let { BridgePigeonStreamHandler<PreviewEventMessage>(it) }
+    channel.setStreamHandler(internalHandler)
+  }
+}
+
+abstract class PreviewEventsStreamHandler : BridgePigeonEventChannelWrapper<PreviewEventMessage> {
+  companion object {
+    /**
+     * Creates and returns a new event channel that calls the provided stream handler.
+     *
+     * The returned channel can be stored to allow changing or removing the stream handler.
+     * If the handler will not be changed for the lifetime of the engine associated with the messenger,
+     * the return value can be ignored.
+     */
+    fun register(messenger: BinaryMessenger, streamHandler: PreviewEventsStreamHandler, instanceName: String = ""): PreviewEventsEventChannel {
+      val channel = PreviewEventsEventChannel(messenger, instanceName)
+      channel.setStreamHandler(streamHandler)
+      return channel
+    }
+  }
+
+  // Implement methods from BridgePigeonEventChannelWrapper
+  override fun onListen(p0: Any?, sink: PigeonEventSink<PreviewEventMessage>) {}
+
+  override fun onCancel(p0: Any?) {}
+}
+      
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface CraftBridgeApi {
   /** Starts the engine of the Craft app registered under [noun] and answers the handle it is held under. */
@@ -888,6 +1487,37 @@ interface CraftBridgeApi {
    * request as UTF-8 JSON, which only the engine reads.
    */
   suspend fun frame(handle: Long, params: ByteArray, format: FrameFormatMessage): FrameMessage
+  /**
+   * Makes a preview of the engine under [handle], asking a texture of [size], and answers it. [session] names
+   * the Dart isolate that asks: a session the native side has not seen ends every preview of the one before.
+   */
+  suspend fun createPreview(session: Long, handle: Long, size: PreviewSizeMessage): PreviewMessage
+  /**
+   * Draws [source] at [seconds] into the preview's texture and answers what was drawn, or `null` when a newer
+   * request replaced this one. [source] is the request of the engine's plugin as UTF-8 JSON, which only that
+   * plugin reads, and [token] is what the reports name it by. Dart gives every request of one preview a higher
+   * token than the one before, which is how the native side tells the newer of two that reached it out of
+   * order: the calls of one channel are answered on many threads.
+   */
+  suspend fun showPreview(preview: Long, token: Long, source: ByteArray, seconds: Double): PreviewShownMessage?
+  /**
+   * Plays [source] as [play] says on the native side's own clock, and answers, once the first frame is in the
+   * texture, the moment of the vsync the pacer chose it at, in microseconds on the clock of `Timeline.now`.
+   */
+  suspend fun playPreview(preview: Long, token: Long, source: ByteArray, play: PreviewPlayMessage): Long
+  /**
+   * Stops the preview's play and answers the last frame drawn, or `null` when none was. [token] is higher than
+   * that of every request made before the stop and lower than that of every request made after it, so a play
+   * that reaches the native side after the stop that followed it does not start, and one asked after the stop
+   * that reaches the native side before it is not stopped.
+   */
+  suspend fun stopPreview(preview: Long, token: Long): PreviewShownMessage?
+  /** The last frame the preview drew, or `null` when it has drawn none. */
+  suspend fun shownPreview(preview: Long): PreviewShownMessage?
+  /** Asks the preview a texture of [size] and answers the size it has in use from then on. */
+  suspend fun sizePreview(preview: Long, size: PreviewSizeMessage): PreviewSizeMessage
+  /** Ends the preview: its play stops and its texture is let go. */
+  suspend fun endPreview(preview: Long)
 
   companion object {
     /** The codec used by CraftBridgeApi. */
@@ -1142,6 +1772,150 @@ interface CraftBridgeApi {
             CoroutineScope(Dispatchers.Unconfined).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.frame(handleArg, paramsArg, formatArg))
+              } catch (exception: Throwable) {
+                BridgePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dart_craft.CraftBridgeApi.createPreview$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val sessionArg = args[0] as Long
+            val handleArg = args[1] as Long
+            val sizeArg = args[2] as PreviewSizeMessage
+            CoroutineScope(Dispatchers.Unconfined).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.createPreview(sessionArg, handleArg, sizeArg))
+              } catch (exception: Throwable) {
+                BridgePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dart_craft.CraftBridgeApi.showPreview$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val previewArg = args[0] as Long
+            val tokenArg = args[1] as Long
+            val sourceArg = args[2] as ByteArray
+            val secondsArg = args[3] as Double
+            CoroutineScope(Dispatchers.Unconfined).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.showPreview(previewArg, tokenArg, sourceArg, secondsArg))
+              } catch (exception: Throwable) {
+                BridgePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dart_craft.CraftBridgeApi.playPreview$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val previewArg = args[0] as Long
+            val tokenArg = args[1] as Long
+            val sourceArg = args[2] as ByteArray
+            val playArg = args[3] as PreviewPlayMessage
+            CoroutineScope(Dispatchers.Unconfined).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.playPreview(previewArg, tokenArg, sourceArg, playArg))
+              } catch (exception: Throwable) {
+                BridgePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dart_craft.CraftBridgeApi.stopPreview$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val previewArg = args[0] as Long
+            val tokenArg = args[1] as Long
+            CoroutineScope(Dispatchers.Unconfined).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.stopPreview(previewArg, tokenArg))
+              } catch (exception: Throwable) {
+                BridgePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dart_craft.CraftBridgeApi.shownPreview$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val previewArg = args[0] as Long
+            CoroutineScope(Dispatchers.Unconfined).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.shownPreview(previewArg))
+              } catch (exception: Throwable) {
+                BridgePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dart_craft.CraftBridgeApi.sizePreview$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val previewArg = args[0] as Long
+            val sizeArg = args[1] as PreviewSizeMessage
+            CoroutineScope(Dispatchers.Unconfined).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.sizePreview(previewArg, sizeArg))
+              } catch (exception: Throwable) {
+                BridgePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dart_craft.CraftBridgeApi.endPreview$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val previewArg = args[0] as Long
+            CoroutineScope(Dispatchers.Unconfined).launch {
+              val wrapped: List<Any?> = try {
+                api.endPreview(previewArg)
+                listOf(null)
               } catch (exception: Throwable) {
                 BridgePigeonUtils.wrapError(exception)
               }

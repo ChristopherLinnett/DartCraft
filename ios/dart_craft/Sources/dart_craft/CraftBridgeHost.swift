@@ -15,7 +15,8 @@ import os
 /// in the same process are theirs.
 ///
 /// A job's progress goes to Dart through the sender the host is given, and a frame's bytes into its memory; a test
-/// watches both.
+/// watches both. Its previews are a `PreviewHost`'s, which a host with no texture registry, as a unit test's is,
+/// registers none of.
 final class CraftBridgeHost: CraftBridgeApi, Sendable {
     private struct State {
         var engines: [Int64: (noun: String, engine: any BridgeEngine)] = [:]
@@ -30,19 +31,22 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
     private let encodeReply: @Sendable (String) -> Data
     private let memory: any FrameMemory
     private let jobs: HostJobs
+    private let previews: PreviewHost
 
     /// A host whose folders default to `defaultFolders`. `encodeReply` is how a reply's text becomes the bytes that
-    /// cross; a test watches which thread it runs on. Its jobs report through `events`, and its frames are copied
-    /// into `memory`.
+    /// cross; a test watches which thread it runs on. Its jobs report through `events`, its frames are copied into
+    /// `memory`, and its previews are made by `previews`.
     init(
         defaultFolders: @escaping @Sendable () -> Folders = { Folders.appDefault },
         encodeReply: @escaping @Sendable (String) -> Data = { Data($0.utf8) },
         events: JobEventSender = JobEventSender(),
-        memory: any FrameMemory = CLibraryMemory()
+        memory: any FrameMemory = CLibraryMemory(),
+        previews: PreviewHost = PreviewHost()
     ) {
         self.defaultFolders = defaultFolders
         self.encodeReply = encodeReply
         self.memory = memory
+        self.previews = previews
         let state = self.state
         jobs = HostJobs(events: events) { handle in try Self.engine(handle, in: state) }
     }
@@ -125,8 +129,9 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
             // Taken out first, so a call made while the engine ends is refused as not started rather than waiting on an
             // engine that is going.
             let held = self.state.withLock { $0.engines.removeValue(forKey: handle) }
-            guard let held else { throw Self.notStarted(handle) }
+            guard let held else { throw notStarted(handle) }
             self.jobs.engineEnded(handle)
+            self.previews.engineEnded(handle)
             try await held.engine.shutDown()
         }
     }
@@ -179,10 +184,53 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
         }
     }
 
-    /// Ends every engine this host started, and refuses new starts. Answers the task that does it, which a caller
-    /// that wants the engines gone awaits; the Flutter engine's own thread never waits.
+    func createPreview(session: Int64, handle: Int64, size: PreviewSizeMessage) async throws -> PreviewMessage {
+        try await bridged {
+            try await self.previews.create(
+                asking: session, handle: handle, engine: self.engine(handle), asked: PixelSize(size))
+        }
+    }
+
+    func showPreview(preview: Int64, token: Int64, source: FlutterStandardTypedData, seconds: Double) async throws
+        -> PreviewShownMessage?
+    {
+        let bytes = source.data
+        return try await bridged {
+            try await self.previews.preview(preview).show(token: token, source: bytes, seconds: seconds)
+        }
+    }
+
+    func playPreview(preview: Int64, token: Int64, source: FlutterStandardTypedData, play: PreviewPlayMessage)
+        async throws -> Int64
+    {
+        let bytes = source.data
+        return try await bridged {
+            try await self.previews.preview(preview).play(token: token, source: bytes, how: play)
+        }
+    }
+
+    func stopPreview(preview: Int64, token: Int64) async throws -> PreviewShownMessage? {
+        try await bridged { try await self.previews.preview(preview).stop(token: token) }
+    }
+
+    func shownPreview(preview: Int64) async throws -> PreviewShownMessage? {
+        try await bridged { try self.previews.preview(preview).newestShown() }
+    }
+
+    func sizePreview(preview: Int64, size: PreviewSizeMessage) async throws -> PreviewSizeMessage {
+        try await bridged { try self.previews.preview(preview).resize(PixelSize(size)) }
+    }
+
+    func endPreview(preview: Int64) async throws {
+        try await bridged { try await self.previews.end(preview) }
+    }
+
+    /// Ends every preview this host made, at once, and every engine it started, and refuses new starts. Answers the
+    /// task that ends the engines, which a caller that wants them gone awaits; the Flutter engine's own thread, the
+    /// main one, which this is called on, never waits for an engine.
     @discardableResult
     func detach() -> Task<Void, Never> {
+        previews.detach()
         let ending = state.withLock { held -> [any BridgeEngine] in
             held.detached = true
             defer { held.engines.removeAll() }
@@ -205,9 +253,13 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
         guard let held = state.withLock({ $0.engines[handle] }) else { throw notStarted(handle) }
         return held.engine
     }
+}
 
-    private static func notStarted(_ handle: Int64) -> PigeonError {
-        PigeonError(code: "not-started", message: "no engine is running under handle \(handle)", details: nil)
+extension PixelSize {
+    /// A size as it crossed, as whole pixels no smaller than one a side and no larger than a 32-bit count holds.
+    fileprivate init(_ message: PreviewSizeMessage) {
+        func pixels(_ length: Int64) -> Int { Int(min(max(length, 1), Int64(Int32.max))) }
+        self.init(width: pixels(message.width), height: pixels(message.height))
     }
 }
 

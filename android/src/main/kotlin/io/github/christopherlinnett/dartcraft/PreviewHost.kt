@@ -1,0 +1,162 @@
+package io.github.christopherlinnett.dartcraft
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.suspendCancellableCoroutine
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/**
+ * The previews of one Flutter engine, which the plugin makes over that engine's texture registry and a test over
+ * stand-ins of its own. Each preview has a texture of its own, made and let go on the main thread, where Flutter
+ * insists a texture is, and drawn from workers.
+ *
+ * **The feed is chosen when a preview is made, and never again.** It is the frame feed while there are no
+ * [gpu] feeds, which is until the pinned parent can attach its GPU preview with the composition's alpha, and for
+ * an engine started without a GPU. Otherwise the new texture is offered to the engine: if it attaches, the
+ * preview has the GPU feed, and if it refuses, that texture is let go and a fresh one made for the frame feed
+ * before the preview is answered, so Dart sees one texture id. Nothing here asks an engine to find a device.
+ *
+ * **A session** is one Dart isolate's previews. A preview asked under a session this host has not seen ends every
+ * preview of the one before: a Dart that restarted holds none of them any more, and their textures, plays and
+ * pacer threads would otherwise outlive it.
+ */
+@Suppress("LongParameterList")
+class PreviewHost(
+    private val surfaces: PreviewSurfaces? = null,
+    private val events: PreviewEventSender = PreviewEventSender(),
+    private val main: MainThread = MainLooper,
+    private val pacers: Pacers = ChoreographerPacers,
+    private val gpu: GpuFeeds? = null,
+    private val now: () -> Long = { System.nanoTime() / NANOS_IN_A_MICRO },
+    private val trace: PreviewTrace = LogTrace,
+) {
+    /** Where every draw runs: off the main thread, and off the engine's own once its frame has answered. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val previews = ConcurrentHashMap<Long, Preview>()
+
+    /** The session the previews held belong to. Guarded by itself. */
+    private val session = AtomicLong(NO_SESSION)
+
+    /**
+     * Makes a preview of [engine], held under [handle] and started without a GPU when [cpuOnly], asking a texture
+     * of [asked], for the Dart isolate [asking] names.
+     */
+    internal suspend fun create(
+        asking: Long,
+        handle: Long,
+        engine: BridgeEngine,
+        cpuOnly: Boolean,
+        asked: PixelSize,
+    ): PreviewMessage {
+        // A host with no texture registry, as a unit test's is, has nowhere to make a preview's texture.
+        val surfaces =
+            surfaces ?: run {
+                val words = "this host has no texture registry to make a preview's texture in"
+                throw FlutterError("unsupported", words, mapOf("detail" to words))
+            }
+        if (session.getAndSet(asking) != asking) endAll()
+        val requests =
+            engine as? PreviewRequests ?: run {
+                val words = "the engine under handle $handle offers no preview: its plugin answers no preview requests"
+                throw FlutterError("unsupported", words, mapOf("detail" to words))
+            }
+        val id = nextPreview.incrementAndGet()
+        var surface = main.run { surfaces.make() }
+        var feed: PreviewFeed? = null
+        if (gpu != null && !cpuOnly) {
+            feed = gpu.attach(engine, surface)
+            if (feed == null) {
+                // The engine refused: a surface that was offered to it is not written another way.
+                val refused = surface
+                surface = main.run {
+                    refused.release()
+                    surfaces.make()
+                }
+            }
+        }
+        val preview =
+            Preview(
+                id = id,
+                engineHandle = handle,
+                requests = requests,
+                surface = surface,
+                feed = feed ?: FrameFeed(id, engine, surface, now, trace),
+                asked = asked,
+                events = events,
+                main = main,
+                pacers = pacers,
+                scope = scope,
+                now = now,
+                trace = trace,
+            )
+        previews[id] = preview
+        main.run { surface.setCallback(preview) }
+        // The session moved on while this preview was being made: it belongs to an isolate that is gone.
+        if (session.get() != asking) {
+            end(id)
+            throw unknownPreview(id)
+        }
+        return preview.message
+    }
+
+    /** The preview held under [id], or the refusal that names it. */
+    internal fun preview(id: Long): Preview = previews[id] ?: throw unknownPreview(id)
+
+    /** Ends the preview under [id] and lets its texture go. */
+    internal suspend fun end(id: Long) {
+        val ending = previews.remove(id) ?: throw unknownPreview(id)
+        ending.close()
+        main.run { ending.release() }
+    }
+
+    /** The engine under [handle] has ended: its previews can draw nothing more. */
+    internal fun engineEnded(handle: Long) {
+        previews.values.filter { it.engineHandle == handle }.forEach(Preview::engineEnded)
+    }
+
+    /** Ends every preview, as a new session does. */
+    private suspend fun endAll() {
+        val ending = taken()
+        if (ending.isEmpty()) return
+        ending.forEach(Preview::close)
+        main.run { ending.forEach(Preview::release) }
+        trace.note(0, "a new session ended ${ending.size} previews of the one before")
+    }
+
+    /** Ends every preview at once. Called on the main thread, when the Flutter engine detaches. */
+    internal fun detach() {
+        val ending = taken()
+        ending.forEach(Preview::close)
+        ending.forEach(Preview::release)
+    }
+
+    private fun taken(): List<Preview> = previews.keys.toList().mapNotNull { previews.remove(it) }
+
+    private companion object {
+        const val NANOS_IN_A_MICRO = 1000L
+
+        /** No Dart isolate names itself this: a session is a moment in microseconds. */
+        const val NO_SESSION = Long.MIN_VALUE
+
+        /** One count for the process, so an id is never two previews' even across Flutter engines. */
+        val nextPreview = AtomicLong()
+    }
+}
+
+/** Runs [work] on the main thread and answers what it answers, or fails as it fails. */
+internal suspend fun <T> MainThread.run(work: () -> T): T =
+    suspendCancellableCoroutine { caller ->
+        post(0) {
+            try {
+                caller.resume(work())
+            } catch (
+                @Suppress("TooGenericExceptionCaught") failure: Throwable,
+            ) {
+                caller.resumeWithException(failure)
+            }
+        }
+    }

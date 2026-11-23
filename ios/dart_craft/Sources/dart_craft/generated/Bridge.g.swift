@@ -201,6 +201,26 @@ enum FrameFormatMessage: Int, CaseIterable {
   case png = 1
 }
 
+/// What fills a preview's texture, as [PreviewFeed](package:dart_craft) names it.
+enum PreviewFeedMessage: Int, CaseIterable {
+  /// The engine's frame, written into the texture.
+  case frame = 0
+  /// The engine's GPU preview, attached to the texture.
+  case gpu = 1
+}
+
+/// Where a preview stands, of the states the native side knows: a disposed preview is Dart's own to say.
+enum PreviewStateMessage: Int, CaseIterable {
+  /// Made; no frame is in the texture yet.
+  case starting = 0
+  /// Frames can be drawn.
+  case ready = 1
+  /// The platform took the surface, or the feed lost it without notice.
+  case lost = 2
+  /// The engine the preview draws from has ended.
+  case unavailable = 3
+}
+
 /// The folders an engine starts in, as [Folders](package:dart_craft) holds them.
 ///
 /// Generated class from Pigeon that represents data sent in messages.
@@ -610,6 +630,426 @@ struct FrameMessage: Hashable, CustomStringConvertible {
   }
 }
 
+/// A size in physical pixels.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PreviewSizeMessage: Hashable, CustomStringConvertible {
+  var width: Int64
+  var height: Int64
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PreviewSizeMessage? {
+    let width = pigeonVar_list[0] as! Int64
+    let height = pigeonVar_list[1] as! Int64
+
+    return PreviewSizeMessage(
+      width: width,
+      height: height
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      width,
+      height,
+    ]
+  }
+  static func == (lhs: PreviewSizeMessage, rhs: PreviewSizeMessage) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return BridgePigeonInternal.deepEquals(lhs.width, rhs.width) && BridgePigeonInternal.deepEquals(lhs.height, rhs.height)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PreviewSizeMessage")
+    BridgePigeonInternal.deepHash(value: width, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: height, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PreviewSizeMessage(width: \(String(describing: width)), height: \(String(describing: height)))"
+  }
+}
+
+/// A preview the native side made: the id Dart addresses it by, its texture, what fills it, and the size it has in
+/// use.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PreviewMessage: Hashable, CustomStringConvertible {
+  var preview: Int64
+  var textureId: Int64
+  var feed: PreviewFeedMessage
+  var size: PreviewSizeMessage
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PreviewMessage? {
+    let preview = pigeonVar_list[0] as! Int64
+    let textureId = pigeonVar_list[1] as! Int64
+    let feed = pigeonVar_list[2] as! PreviewFeedMessage
+    let size = pigeonVar_list[3] as! PreviewSizeMessage
+
+    return PreviewMessage(
+      preview: preview,
+      textureId: textureId,
+      feed: feed,
+      size: size
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      preview,
+      textureId,
+      feed,
+      size,
+    ]
+  }
+  static func == (lhs: PreviewMessage, rhs: PreviewMessage) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return BridgePigeonInternal.deepEquals(lhs.preview, rhs.preview) && BridgePigeonInternal.deepEquals(lhs.textureId, rhs.textureId) && BridgePigeonInternal.deepEquals(lhs.feed, rhs.feed) && BridgePigeonInternal.deepEquals(lhs.size, rhs.size)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PreviewMessage")
+    BridgePigeonInternal.deepHash(value: preview, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: textureId, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: feed, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: size, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PreviewMessage(preview: \(String(describing: preview)), textureId: \(String(describing: textureId)), feed: \(String(describing: feed)), size: \(String(describing: size)))"
+  }
+}
+
+/// One frame put into a preview's texture: the token of the source Dart gave, the composition time in seconds, the
+/// moment in microseconds on the clock of Dart's `Timeline.now`, and how many frames the preview had drawn by
+/// then, which puts every report of one preview in order.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PreviewShownMessage: Hashable, CustomStringConvertible {
+  var token: Int64
+  var seconds: Double
+  var presentedMicros: Int64
+  var drawn: Int64
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PreviewShownMessage? {
+    let token = pigeonVar_list[0] as! Int64
+    let seconds = pigeonVar_list[1] as! Double
+    let presentedMicros = pigeonVar_list[2] as! Int64
+    let drawn = pigeonVar_list[3] as! Int64
+
+    return PreviewShownMessage(
+      token: token,
+      seconds: seconds,
+      presentedMicros: presentedMicros,
+      drawn: drawn
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      token,
+      seconds,
+      presentedMicros,
+      drawn,
+    ]
+  }
+  static func == (lhs: PreviewShownMessage, rhs: PreviewShownMessage) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return BridgePigeonInternal.deepEquals(lhs.token, rhs.token) && BridgePigeonInternal.deepEquals(lhs.seconds, rhs.seconds) && BridgePigeonInternal.deepEquals(lhs.presentedMicros, rhs.presentedMicros) && BridgePigeonInternal.deepEquals(lhs.drawn, rhs.drawn)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PreviewShownMessage")
+    BridgePigeonInternal.deepHash(value: token, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: seconds, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: presentedMicros, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: drawn, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PreviewShownMessage(token: \(String(describing: token)), seconds: \(String(describing: seconds)), presentedMicros: \(String(describing: presentedMicros)), drawn: \(String(describing: drawn)))"
+  }
+}
+
+/// How a preview plays: composition times in seconds, and whether each frame drawn is reported.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PreviewPlayMessage: Hashable, CustomStringConvertible {
+  var from: Double
+  var framesPerSecond: Double
+  var rate: Double
+  var until: Double? = nil
+  var loop: Bool
+  var reportShown: Bool
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PreviewPlayMessage? {
+    let from = pigeonVar_list[0] as! Double
+    let framesPerSecond = pigeonVar_list[1] as! Double
+    let rate = pigeonVar_list[2] as! Double
+    let until: Double? = nilOrValue(pigeonVar_list[3])
+    let loop = pigeonVar_list[4] as! Bool
+    let reportShown = pigeonVar_list[5] as! Bool
+
+    return PreviewPlayMessage(
+      from: from,
+      framesPerSecond: framesPerSecond,
+      rate: rate,
+      until: until,
+      loop: loop,
+      reportShown: reportShown
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      from,
+      framesPerSecond,
+      rate,
+      until,
+      loop,
+      reportShown,
+    ]
+  }
+  static func == (lhs: PreviewPlayMessage, rhs: PreviewPlayMessage) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return BridgePigeonInternal.deepEquals(lhs.from, rhs.from) && BridgePigeonInternal.deepEquals(lhs.framesPerSecond, rhs.framesPerSecond) && BridgePigeonInternal.deepEquals(lhs.rate, rhs.rate) && BridgePigeonInternal.deepEquals(lhs.until, rhs.until) && BridgePigeonInternal.deepEquals(lhs.loop, rhs.loop) && BridgePigeonInternal.deepEquals(lhs.reportShown, rhs.reportShown)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PreviewPlayMessage")
+    BridgePigeonInternal.deepHash(value: from, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: framesPerSecond, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: rate, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: until, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: loop, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: reportShown, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PreviewPlayMessage(from: \(String(describing: from)), framesPerSecond: \(String(describing: framesPerSecond)), rate: \(String(describing: rate)), until: \(String(describing: until)), loop: \(String(describing: loop)), reportShown: \(String(describing: reportShown)))"
+  }
+}
+
+/// A failure as a preview's status carries it: the parts of the report a refused call crosses with.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PreviewFailureMessage: Hashable, CustomStringConvertible {
+  var kind: String
+  var message: String
+  var detail: String? = nil
+  var command: String? = nil
+  var step: Int64? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PreviewFailureMessage? {
+    let kind = pigeonVar_list[0] as! String
+    let message = pigeonVar_list[1] as! String
+    let detail: String? = nilOrValue(pigeonVar_list[2])
+    let command: String? = nilOrValue(pigeonVar_list[3])
+    let step: Int64? = nilOrValue(pigeonVar_list[4])
+
+    return PreviewFailureMessage(
+      kind: kind,
+      message: message,
+      detail: detail,
+      command: command,
+      step: step
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      kind,
+      message,
+      detail,
+      command,
+      step,
+    ]
+  }
+  static func == (lhs: PreviewFailureMessage, rhs: PreviewFailureMessage) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return BridgePigeonInternal.deepEquals(lhs.kind, rhs.kind) && BridgePigeonInternal.deepEquals(lhs.message, rhs.message) && BridgePigeonInternal.deepEquals(lhs.detail, rhs.detail) && BridgePigeonInternal.deepEquals(lhs.command, rhs.command) && BridgePigeonInternal.deepEquals(lhs.step, rhs.step)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PreviewFailureMessage")
+    BridgePigeonInternal.deepHash(value: kind, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: message, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: detail, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: command, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: step, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PreviewFailureMessage(kind: \(String(describing: kind)), message: \(String(describing: message)), detail: \(String(describing: detail)), command: \(String(describing: command)), step: \(String(describing: step)))"
+  }
+}
+
+/// A preview's state, and the failure that caused it when one did.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PreviewStatusMessage: Hashable, CustomStringConvertible {
+  var state: PreviewStateMessage
+  var failure: PreviewFailureMessage? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PreviewStatusMessage? {
+    let state = pigeonVar_list[0] as! PreviewStateMessage
+    let failure: PreviewFailureMessage? = nilOrValue(pigeonVar_list[1])
+
+    return PreviewStatusMessage(
+      state: state,
+      failure: failure
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      state,
+      failure,
+    ]
+  }
+  static func == (lhs: PreviewStatusMessage, rhs: PreviewStatusMessage) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return BridgePigeonInternal.deepEquals(lhs.state, rhs.state) && BridgePigeonInternal.deepEquals(lhs.failure, rhs.failure)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PreviewStatusMessage")
+    BridgePigeonInternal.deepHash(value: state, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: failure, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PreviewStatusMessage(state: \(String(describing: state)), failure: \(String(describing: failure)))"
+  }
+}
+
+/// What a preview's feed managed, counted since the preview was made.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PreviewStatsMessage: Hashable, CustomStringConvertible {
+  var drawn: Int64
+  var replaced: Int64
+  var late: Int64
+  var renderMillis: Double
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PreviewStatsMessage? {
+    let drawn = pigeonVar_list[0] as! Int64
+    let replaced = pigeonVar_list[1] as! Int64
+    let late = pigeonVar_list[2] as! Int64
+    let renderMillis = pigeonVar_list[3] as! Double
+
+    return PreviewStatsMessage(
+      drawn: drawn,
+      replaced: replaced,
+      late: late,
+      renderMillis: renderMillis
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      drawn,
+      replaced,
+      late,
+      renderMillis,
+    ]
+  }
+  static func == (lhs: PreviewStatsMessage, rhs: PreviewStatsMessage) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return BridgePigeonInternal.deepEquals(lhs.drawn, rhs.drawn) && BridgePigeonInternal.deepEquals(lhs.replaced, rhs.replaced) && BridgePigeonInternal.deepEquals(lhs.late, rhs.late) && BridgePigeonInternal.deepEquals(lhs.renderMillis, rhs.renderMillis)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PreviewStatsMessage")
+    BridgePigeonInternal.deepHash(value: drawn, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: replaced, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: late, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: renderMillis, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PreviewStatsMessage(drawn: \(String(describing: drawn)), replaced: \(String(describing: replaced)), late: \(String(describing: late)), renderMillis: \(String(describing: renderMillis)))"
+  }
+}
+
+/// The newest of what one preview has to tell: each part is there only when it changed, and a newer event
+/// replaces one not yet sent, part by part.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PreviewEventMessage: Hashable, CustomStringConvertible {
+  var preview: Int64
+  var status: PreviewStatusMessage? = nil
+  var shown: PreviewShownMessage? = nil
+  var stats: PreviewStatsMessage? = nil
+  var size: PreviewSizeMessage? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PreviewEventMessage? {
+    let preview = pigeonVar_list[0] as! Int64
+    let status: PreviewStatusMessage? = nilOrValue(pigeonVar_list[1])
+    let shown: PreviewShownMessage? = nilOrValue(pigeonVar_list[2])
+    let stats: PreviewStatsMessage? = nilOrValue(pigeonVar_list[3])
+    let size: PreviewSizeMessage? = nilOrValue(pigeonVar_list[4])
+
+    return PreviewEventMessage(
+      preview: preview,
+      status: status,
+      shown: shown,
+      stats: stats,
+      size: size
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      preview,
+      status,
+      shown,
+      stats,
+      size,
+    ]
+  }
+  static func == (lhs: PreviewEventMessage, rhs: PreviewEventMessage) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return BridgePigeonInternal.deepEquals(lhs.preview, rhs.preview) && BridgePigeonInternal.deepEquals(lhs.status, rhs.status) && BridgePigeonInternal.deepEquals(lhs.shown, rhs.shown) && BridgePigeonInternal.deepEquals(lhs.stats, rhs.stats) && BridgePigeonInternal.deepEquals(lhs.size, rhs.size)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PreviewEventMessage")
+    BridgePigeonInternal.deepHash(value: preview, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: status, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: shown, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: stats, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: size, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PreviewEventMessage(preview: \(String(describing: preview)), status: \(String(describing: status)), shown: \(String(describing: shown)), stats: \(String(describing: stats)), size: \(String(describing: size)))"
+  }
+}
+
 private class BridgePigeonCodecReader: FlutterStandardReader {
   override func readValue(ofType type: UInt8) -> Any? {
     switch type {
@@ -626,21 +1066,49 @@ private class BridgePigeonCodecReader: FlutterStandardReader {
       }
       return nil
     case 131:
-      return FoldersMessage.fromList(self.readValue() as! [Any?])
+      let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
+      if let enumResultAsInt = enumResultAsInt {
+        return PreviewFeedMessage(rawValue: enumResultAsInt)
+      }
+      return nil
     case 132:
-      return StartMessage.fromList(self.readValue() as! [Any?])
+      let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
+      if let enumResultAsInt = enumResultAsInt {
+        return PreviewStateMessage(rawValue: enumResultAsInt)
+      }
+      return nil
     case 133:
-      return RunningEngineMessage.fromList(self.readValue() as! [Any?])
+      return FoldersMessage.fromList(self.readValue() as! [Any?])
     case 134:
-      return RecoveryNoteMessage.fromList(self.readValue() as! [Any?])
+      return StartMessage.fromList(self.readValue() as! [Any?])
     case 135:
-      return RecoveryMessage.fromList(self.readValue() as! [Any?])
+      return RunningEngineMessage.fromList(self.readValue() as! [Any?])
     case 136:
-      return JobEventMessage.fromList(self.readValue() as! [Any?])
+      return RecoveryNoteMessage.fromList(self.readValue() as! [Any?])
     case 137:
-      return HeldJobMessage.fromList(self.readValue() as! [Any?])
+      return RecoveryMessage.fromList(self.readValue() as! [Any?])
     case 138:
+      return JobEventMessage.fromList(self.readValue() as! [Any?])
+    case 139:
+      return HeldJobMessage.fromList(self.readValue() as! [Any?])
+    case 140:
       return FrameMessage.fromList(self.readValue() as! [Any?])
+    case 141:
+      return PreviewSizeMessage.fromList(self.readValue() as! [Any?])
+    case 142:
+      return PreviewMessage.fromList(self.readValue() as! [Any?])
+    case 143:
+      return PreviewShownMessage.fromList(self.readValue() as! [Any?])
+    case 144:
+      return PreviewPlayMessage.fromList(self.readValue() as! [Any?])
+    case 145:
+      return PreviewFailureMessage.fromList(self.readValue() as! [Any?])
+    case 146:
+      return PreviewStatusMessage.fromList(self.readValue() as! [Any?])
+    case 147:
+      return PreviewStatsMessage.fromList(self.readValue() as! [Any?])
+    case 148:
+      return PreviewEventMessage.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
     }
@@ -655,29 +1123,59 @@ private class BridgePigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? FrameFormatMessage {
       super.writeByte(130)
       super.writeValue(value.rawValue)
-    } else if let value = value as? FoldersMessage {
+    } else if let value = value as? PreviewFeedMessage {
       super.writeByte(131)
-      super.writeValue(value.toList())
-    } else if let value = value as? StartMessage {
+      super.writeValue(value.rawValue)
+    } else if let value = value as? PreviewStateMessage {
       super.writeByte(132)
-      super.writeValue(value.toList())
-    } else if let value = value as? RunningEngineMessage {
+      super.writeValue(value.rawValue)
+    } else if let value = value as? FoldersMessage {
       super.writeByte(133)
       super.writeValue(value.toList())
-    } else if let value = value as? RecoveryNoteMessage {
+    } else if let value = value as? StartMessage {
       super.writeByte(134)
       super.writeValue(value.toList())
-    } else if let value = value as? RecoveryMessage {
+    } else if let value = value as? RunningEngineMessage {
       super.writeByte(135)
       super.writeValue(value.toList())
-    } else if let value = value as? JobEventMessage {
+    } else if let value = value as? RecoveryNoteMessage {
       super.writeByte(136)
       super.writeValue(value.toList())
-    } else if let value = value as? HeldJobMessage {
+    } else if let value = value as? RecoveryMessage {
       super.writeByte(137)
       super.writeValue(value.toList())
-    } else if let value = value as? FrameMessage {
+    } else if let value = value as? JobEventMessage {
       super.writeByte(138)
+      super.writeValue(value.toList())
+    } else if let value = value as? HeldJobMessage {
+      super.writeByte(139)
+      super.writeValue(value.toList())
+    } else if let value = value as? FrameMessage {
+      super.writeByte(140)
+      super.writeValue(value.toList())
+    } else if let value = value as? PreviewSizeMessage {
+      super.writeByte(141)
+      super.writeValue(value.toList())
+    } else if let value = value as? PreviewMessage {
+      super.writeByte(142)
+      super.writeValue(value.toList())
+    } else if let value = value as? PreviewShownMessage {
+      super.writeByte(143)
+      super.writeValue(value.toList())
+    } else if let value = value as? PreviewPlayMessage {
+      super.writeByte(144)
+      super.writeValue(value.toList())
+    } else if let value = value as? PreviewFailureMessage {
+      super.writeByte(145)
+      super.writeValue(value.toList())
+    } else if let value = value as? PreviewStatusMessage {
+      super.writeByte(146)
+      super.writeValue(value.toList())
+    } else if let value = value as? PreviewStatsMessage {
+      super.writeByte(147)
+      super.writeValue(value.toList())
+    } else if let value = value as? PreviewEventMessage {
+      super.writeByte(148)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -791,6 +1289,44 @@ class JobEventsStreamHandler: PigeonEventChannelWrapper<JobEventMessage> {
   }
 }
       
+/// A typed channel for communicating with the Flutter application using asynchronous event streams.
+class PreviewEventsEventChannel {
+  private let channel: FlutterEventChannel
+
+  init(messenger: FlutterBinaryMessenger, instanceName: String = "") {
+    var channelName = "dev.flutter.pigeon.dart_craft.CraftBridgeEvents.previewEvents"
+    if !instanceName.isEmpty {
+      channelName += ".\(instanceName)"
+    }
+    channel = FlutterEventChannel(name: channelName, binaryMessenger: messenger, codec: bridgePigeonMethodCodec)
+  }
+
+  /// Sets the stream handler for this channel, replacing any previous handler.
+  /// 
+  /// Pass `nil` to remove the event channel registration.
+  func setStreamHandler(_ streamHandler: PreviewEventsStreamHandler?) {
+    let internalHandler = streamHandler.map({ PigeonStreamHandler<PreviewEventMessage>(wrapper: $0) })
+    channel.setStreamHandler(internalHandler)
+  }
+}
+
+class PreviewEventsStreamHandler: PigeonEventChannelWrapper<PreviewEventMessage> {
+  /// Creates and returns a new event channel that calls the provided stream handler.
+  /// 
+  /// The returned channel can be stored to allow changing or removing the stream handler.
+  /// If the handler will not be changed for the lifetime of the engine associated with the messenger,
+  /// the return value can be ignored.
+  @discardableResult static func register(
+    with messenger: FlutterBinaryMessenger,
+    instanceName: String = "",
+    streamHandler: PreviewEventsStreamHandler
+  ) -> PreviewEventsEventChannel {
+    let channel = PreviewEventsEventChannel(messenger: messenger, instanceName: instanceName)
+    channel.setStreamHandler(streamHandler)
+    return channel
+  }
+}
+      
 /// Generated protocol from Pigeon that represents a handler of messages from Flutter.
 protocol CraftBridgeApi {
   /// Starts the engine of the Craft app registered under [noun] and answers the handle it is held under.
@@ -827,6 +1363,29 @@ protocol CraftBridgeApi {
   /// Renders one frame on the engine under [handle] as [format] and answers where it is; [params] is the frame's
   /// request as UTF-8 JSON, which only the engine reads.
   func frame(handle: Int64, params: FlutterStandardTypedData, format: FrameFormatMessage) async throws -> FrameMessage
+  /// Makes a preview of the engine under [handle], asking a texture of [size], and answers it. [session] names
+  /// the Dart isolate that asks: a session the native side has not seen ends every preview of the one before.
+  func createPreview(session: Int64, handle: Int64, size: PreviewSizeMessage) async throws -> PreviewMessage
+  /// Draws [source] at [seconds] into the preview's texture and answers what was drawn, or `null` when a newer
+  /// request replaced this one. [source] is the request of the engine's plugin as UTF-8 JSON, which only that
+  /// plugin reads, and [token] is what the reports name it by. Dart gives every request of one preview a higher
+  /// token than the one before, which is how the native side tells the newer of two that reached it out of
+  /// order: the calls of one channel are answered on many threads.
+  func showPreview(preview: Int64, token: Int64, source: FlutterStandardTypedData, seconds: Double) async throws -> PreviewShownMessage?
+  /// Plays [source] as [play] says on the native side's own clock, and answers, once the first frame is in the
+  /// texture, the moment of the vsync the pacer chose it at, in microseconds on the clock of `Timeline.now`.
+  func playPreview(preview: Int64, token: Int64, source: FlutterStandardTypedData, play: PreviewPlayMessage) async throws -> Int64
+  /// Stops the preview's play and answers the last frame drawn, or `null` when none was. [token] is higher than
+  /// that of every request made before the stop and lower than that of every request made after it, so a play
+  /// that reaches the native side after the stop that followed it does not start, and one asked after the stop
+  /// that reaches the native side before it is not stopped.
+  func stopPreview(preview: Int64, token: Int64) async throws -> PreviewShownMessage?
+  /// The last frame the preview drew, or `null` when it has drawn none.
+  func shownPreview(preview: Int64) async throws -> PreviewShownMessage?
+  /// Asks the preview a texture of [size] and answers the size it has in use from then on.
+  func sizePreview(preview: Int64, size: PreviewSizeMessage) async throws -> PreviewSizeMessage
+  /// Ends the preview: its play stops and its texture is let go.
+  func endPreview(preview: Int64) async throws
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -1110,6 +1669,165 @@ class CraftBridgeApiSetup {
       }
     } else {
       frameChannel.setMessageHandler(nil)
+    }
+    /// Makes a preview of the engine under [handle], asking a texture of [size], and answers it. [session] names
+    /// the Dart isolate that asks: a session the native side has not seen ends every preview of the one before.
+    let createPreviewChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.createPreview\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.createPreview\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      createPreviewChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let sessionArg = args[0] as! Int64
+        let handleArg = args[1] as! Int64
+        let sizeArg = args[2] as! PreviewSizeMessage
+        Task {
+          do {
+            let result = try await api.createPreview(session: sessionArg, handle: handleArg, size: sizeArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      createPreviewChannel.setMessageHandler(nil)
+    }
+    /// Draws [source] at [seconds] into the preview's texture and answers what was drawn, or `null` when a newer
+    /// request replaced this one. [source] is the request of the engine's plugin as UTF-8 JSON, which only that
+    /// plugin reads, and [token] is what the reports name it by. Dart gives every request of one preview a higher
+    /// token than the one before, which is how the native side tells the newer of two that reached it out of
+    /// order: the calls of one channel are answered on many threads.
+    let showPreviewChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.showPreview\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.showPreview\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      showPreviewChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let previewArg = args[0] as! Int64
+        let tokenArg = args[1] as! Int64
+        let sourceArg = args[2] as! FlutterStandardTypedData
+        let secondsArg = args[3] as! Double
+        Task {
+          do {
+            let result = try await api.showPreview(preview: previewArg, token: tokenArg, source: sourceArg, seconds: secondsArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      showPreviewChannel.setMessageHandler(nil)
+    }
+    /// Plays [source] as [play] says on the native side's own clock, and answers, once the first frame is in the
+    /// texture, the moment of the vsync the pacer chose it at, in microseconds on the clock of `Timeline.now`.
+    let playPreviewChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.playPreview\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.playPreview\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      playPreviewChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let previewArg = args[0] as! Int64
+        let tokenArg = args[1] as! Int64
+        let sourceArg = args[2] as! FlutterStandardTypedData
+        let playArg = args[3] as! PreviewPlayMessage
+        Task {
+          do {
+            let result = try await api.playPreview(preview: previewArg, token: tokenArg, source: sourceArg, play: playArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      playPreviewChannel.setMessageHandler(nil)
+    }
+    /// Stops the preview's play and answers the last frame drawn, or `null` when none was. [token] is higher than
+    /// that of every request made before the stop and lower than that of every request made after it, so a play
+    /// that reaches the native side after the stop that followed it does not start, and one asked after the stop
+    /// that reaches the native side before it is not stopped.
+    let stopPreviewChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.stopPreview\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.stopPreview\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      stopPreviewChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let previewArg = args[0] as! Int64
+        let tokenArg = args[1] as! Int64
+        Task {
+          do {
+            let result = try await api.stopPreview(preview: previewArg, token: tokenArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      stopPreviewChannel.setMessageHandler(nil)
+    }
+    /// The last frame the preview drew, or `null` when it has drawn none.
+    let shownPreviewChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.shownPreview\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.shownPreview\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      shownPreviewChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let previewArg = args[0] as! Int64
+        Task {
+          do {
+            let result = try await api.shownPreview(preview: previewArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      shownPreviewChannel.setMessageHandler(nil)
+    }
+    /// Asks the preview a texture of [size] and answers the size it has in use from then on.
+    let sizePreviewChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.sizePreview\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.sizePreview\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      sizePreviewChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let previewArg = args[0] as! Int64
+        let sizeArg = args[1] as! PreviewSizeMessage
+        Task {
+          do {
+            let result = try await api.sizePreview(preview: previewArg, size: sizeArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      sizePreviewChannel.setMessageHandler(nil)
+    }
+    /// Ends the preview: its play stops and its texture is let go.
+    let endPreviewChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.endPreview\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.endPreview\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      endPreviewChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let previewArg = args[0] as! Int64
+        Task {
+          do {
+            try await api.endPreview(preview: previewArg)
+            reply(wrapResult(nil))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      endPreviewChannel.setMessageHandler(nil)
     }
   }
 }

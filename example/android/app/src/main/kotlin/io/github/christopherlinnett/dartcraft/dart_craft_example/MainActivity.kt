@@ -13,6 +13,8 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         // What a Craft app's own plugin does when it attaches; here the engine is the stand-in.
         StandInEngine.register()
+        // What the example's measuring program asks the platform itself.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dart_craft_example/probe").setMethodCallHandler(SurfaceProbe(flutterEngine, this))
         // How the integration tests get a second Flutter engine in this process, as an app that shows two has,
         // and how they see what became of the stand-in engines each one started.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dart_craft_example/engines").setMethodCallHandler { call, result ->
