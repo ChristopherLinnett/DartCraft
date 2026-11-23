@@ -22,13 +22,22 @@ final class HeldLine {
 
 /// One request that waits for its answer.
 final class HeldRequest {
+  /// The request of [method] with [params], which waits to be answered.
+  HeldRequest(this.method, this.params);
+
+  /// The method that was sent.
+  final String method;
+
+  /// The parameters it was sent with.
+  final Map<String, Object?> params;
+
   final Completer<Object?> _answer = Completer<Object?>();
 }
 
 /// A stand-in transport that records every request and line it is given, and answers each with
-/// [reply] (or [mcpReply], or what [answerLine] makes of the line), or fails with [failure] when
-/// one is set. With [holdLines] or [holdRequests], a line or a request is answered only when a
-/// test says so.
+/// [reply] (or what [answerRequest] makes of the request, or [mcpReply], or what [answerLine]
+/// makes of the line), or fails with [failure] when one is set. With [holdLines] or
+/// [holdRequests], a line or a request is answered only when a test says so.
 final class RecordingTransport implements EngineTransport {
   /// A transport that answers every request with [reply] and every line with [mcpReply].
   RecordingTransport({
@@ -36,10 +45,15 @@ final class RecordingTransport implements EngineTransport {
     this.mcpReply,
     this.failure,
     this.answerLine,
+    this.answerRequest,
   });
 
-  /// What every request answers with.
+  /// What every request answers with, unless [answerRequest] is set.
   Object? reply;
+
+  /// What answers each request from the request itself, when set, as a stand-in engine does: what
+  /// it throws is what the request fails with.
+  Object? Function(String method, Map<String, Object?> params)? answerRequest;
 
   /// What every line answers with, unless [answerLine] is set.
   String? mcpReply;
@@ -88,27 +102,31 @@ final class RecordingTransport implements EngineTransport {
     requests.add((method: method, json: jsonEncode(params)));
     order.add(requestSent);
     if (holdRequests) {
-      final HeldRequest waiting = HeldRequest();
+      final HeldRequest waiting = HeldRequest(method, params);
       heldRequests.add(waiting);
       return waiting._answer.future;
     }
-    return _answerToRequest();
+    return _answerToRequest(method, params);
   }
 
-  Object? _answerToRequest() {
+  Object? _answerToRequest(String method, Map<String, Object?> params) {
     final CraftException? error = failure;
     if (error != null) {
       throw error;
     }
-    return reply;
+    final Object? Function(String method, Map<String, Object?> params)? answer =
+        answerRequest;
+    return answer == null ? reply : answer(method, params);
   }
 
   /// Answers the oldest request that waits, as the transport stands now: with [failure] when one
-  /// is set, and with [reply] otherwise.
+  /// is set, and with what [answerRequest] or [reply] gives otherwise.
   void answerHeldRequest() {
     final HeldRequest waiting = heldRequests.removeAt(0);
     try {
-      waiting._answer.complete(_answerToRequest());
+      waiting._answer.complete(
+        _answerToRequest(waiting.method, waiting.params),
+      );
     } on CraftException catch (error) {
       waiting._answer.completeError(error);
     }
@@ -153,6 +171,19 @@ final class RecordingTransport implements EngineTransport {
     }
   }
 }
+
+/// The parameters of each command [transport] was sent, in order: what an `exec` carries under
+/// `params`.
+List<Map<String, Object?>> commandParams(RecordingTransport transport) =>
+    <Map<String, Object?>>[
+      for (final Sent request in transport.requests)
+        if (jsonDecode(request.json) case {
+          'params': final Map<String, Object?> params,
+        })
+          params
+        else
+          throw TestFailure('this request runs no command: ${request.json}'),
+    ];
 
 /// Fails unless [transport] was sent exactly one request, of [expected]'s method and with the
 /// JSON data [expected] holds.

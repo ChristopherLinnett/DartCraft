@@ -34,7 +34,7 @@ final class Workbench {
       'facade-workbench-',
     );
     final Workbench bench = Workbench._(directory);
-    for (final String source in _closure(importedSources)) {
+    for (final String source in sourceClosure(importedSources)) {
       final File target = File(p.join(directory.path, source))
         ..parent.createSync(recursive: true);
       Link(target.path)
@@ -81,8 +81,9 @@ final class Workbench {
   }
 }
 
-/// The files the sources [from] import by a relative path, and those, from the repository's root.
-Set<String> _closure(List<String> from) {
+/// The files the sources [from] import, export or hold as a part by a relative path, and those,
+/// from the repository's root.
+Set<String> sourceClosure(List<String> from) {
   final Set<String> seen = <String>{};
   final List<String> pending = <String>[...from];
   while (pending.isNotEmpty) {

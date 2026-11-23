@@ -1,0 +1,91 @@
+// What every controller of a document is: the document it calls, the frames its gestures are
+// paced by, the gestures it has made that are not over, and how it names a composition.
+
+import 'package:flutter/foundation.dart';
+
+import '../effects_engine.dart';
+import '../state/effects_document.dart';
+import 'document_gesture.dart';
+import 'frame_pacer.dart';
+
+/// A controller of a document: the calls an editor's view makes, and the gestures it runs, over
+/// one [EffectsDocument].
+///
+/// A controller holds no UI and is no widget. It turns what a view is told (a drop, a drag, a
+/// value typed) into calls of the document's engine, and the document's slices then say what the
+/// engine holds. What a call answers is what the engine answered, and what it is refused with is
+/// the engine's typed error, thrown from the call's future.
+///
+/// `TimelineController` and `InspectorController` are the two this package gives. A controller of
+/// an app's own extends this class and makes its gestures with [beginGesture], so that they end
+/// with it.
+abstract base class DocumentController {
+  /// A controller of [document], whose gestures are paced by [frames]: Flutter's scheduler
+  /// unless a test, or an app that paces its own, gives another.
+  DocumentController(this.document, {this._frames = FramePacer.scheduler});
+
+  /// The document the controller calls.
+  final EffectsDocument document;
+
+  final FramePacer _frames;
+
+  /// The gestures made that have not ended.
+  final Set<DocumentGesture<Object>> _open = <DocumentGesture<Object>>{};
+
+  bool _disposed = false;
+
+  /// The engine every call of the controller goes through: the document's own, so the document
+  /// reads again after each.
+  @protected
+  EffectsEngine get engine => document.engine;
+
+  /// The key that names the composition a command acts in, and its value: what a call passes as
+  /// its `extra`, and a step of the engine's batch among its parameters.
+  ///
+  /// The engine takes the key with every command, and its description of a command, which the
+  /// typed parameters are generated from, names it only for some. What a command does with it is
+  /// the command's own: most act in that composition, and a few read the active composition's
+  /// playhead or its selected keyframes whatever the key says, which is why a controller opens
+  /// the composition first for those.
+  @protected
+  Map<String, Object?> inComposition(int composition) => <String, Object?>{
+    'comp': composition,
+  };
+
+  /// Begins a gesture of this controller over its document, paced by its frames: see
+  /// [DocumentGesture.new] for [send], [from] and [fit]. The gesture ends with the controller: a
+  /// controller that is disposed of disposes of it, and one begun after that is born ended.
+  @protected
+  DocumentGesture<T> beginGesture<T extends Object>({
+    required Future<void> Function(T value) send,
+    T? from,
+    T Function(T value)? fit,
+  }) {
+    _open.removeWhere((DocumentGesture<Object> gesture) => gesture.hasEnded);
+    final DocumentGesture<T> gesture = DocumentGesture<T>(
+      document,
+      send: send,
+      frames: _frames,
+      from: from,
+      fit: fit,
+    );
+    if (_disposed) {
+      gesture.dispose();
+    } else {
+      _open.add(gesture);
+    }
+    return gesture;
+  }
+
+  /// Ends the controller: every gesture of it that has not ended is disposed of, which ends its
+  /// burst, and a gesture begun afterwards is born ended. The calls that are no gesture still
+  /// reach the engine: a controller holds nothing else open.
+  @mustCallSuper
+  void dispose() {
+    _disposed = true;
+    for (final DocumentGesture<Object> gesture in _open.toList()) {
+      gesture.dispose();
+    }
+    _open.clear();
+  }
+}

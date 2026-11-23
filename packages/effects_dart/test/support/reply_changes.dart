@@ -191,3 +191,30 @@ String withEffect(
     'uid': uid,
   });
 });
+
+/// The reply line of a history, [line], as the engine answers it after a call that made a step:
+/// one more state, [id], labelled [label], made from the state the history stood at, and the one
+/// it stands at now, as the engine lists a new state on the line.
+String withStepOnTop(
+  String line, {
+  required String id,
+  String label = 'Step',
+}) => changed(line, (Map<String, Object?> json) {
+  final List<Object?> states = json['states']! as List<Object?>;
+  final Object? from = json['current'];
+  for (final Object? state in states) {
+    (state! as Map<String, Object?>)['current'] = false;
+  }
+  final int index = states.length;
+  states.add(<String, Object?>{
+    'current': true,
+    'depth': 0,
+    'future': false,
+    'id': id,
+    'index': index,
+    'label': label,
+    'line': true,
+    'parent': from,
+  });
+  json['current'] = index;
+});

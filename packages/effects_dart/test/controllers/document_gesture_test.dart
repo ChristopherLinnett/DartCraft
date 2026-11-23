@@ -1,0 +1,866 @@
+// A gesture over a document: at most one call a frame and one at a time, inside one burst; what
+// it shows meanwhile; and that it ends its burst and asks for no more frames however it ends.
+
+import 'dart:convert';
+
+import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart/src/state/document_door.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/document_harness.dart';
+import '../support/expectations.dart';
+import '../support/manual_frames.dart';
+import '../support/recorded_engine.dart';
+import '../support/recording_transport.dart';
+import '../support/reply_changes.dart';
+
+/// The command a test's gesture sends each value with.
+const String command = 'a.command';
+
+/// A gesture over a stand-in document, with frames a test begins by hand.
+final class Rig {
+  /// A rig whose gesture starts from [from] and makes its values with [fit].
+  Rig({
+    double? from,
+    double Function(double value)? fit,
+    int? heavyReadLength,
+    FramePacer? pacer,
+  }) : h = Harness(heavyReadLength: heavyReadLength) {
+    gesture = DocumentGesture<double>(
+      h.document,
+      frames: pacer ?? frames,
+      from: from,
+      fit: fit,
+      send: (double value) => h.document.engine.exec(
+        command,
+        params: <String, Object?>{'value': value},
+      ),
+    );
+  }
+
+  /// The document and its stand-in engine.
+  final Harness h;
+
+  /// The frames of the gesture.
+  final ManualFrames frames = ManualFrames();
+
+  /// The gesture under test.
+  late final DocumentGesture<double> gesture;
+
+  /// The door of the document, which says whether a burst is open.
+  DocumentDoor get door => DocumentDoor.of(h.document);
+
+  /// The values the engine was sent, in order.
+  List<Object?> get sent => <Object?>[
+    for (final Map<String, Object?> params in commandParams(h.transport))
+      params['value'],
+  ];
+
+  /// Begins one frame and lets what it started run.
+  Future<void> frame() async {
+    frames.frame();
+    await settle();
+  }
+
+  /// The commands the engine was sent, in order.
+  List<String> get commands => <String>[
+    for (final Sent request in h.transport.requests)
+      (jsonDecode(request.json) as Map<String, Object?>)['command']! as String,
+  ];
+
+  /// Makes the stand-in's history answer as the engine's does after a call that made a step, the
+  /// state [id].
+  void stepOnTop(String id) =>
+      h.engine.history(withStepOnTop(recorded(harnessHistory), id: id));
+}
+
+/// The history the harness's stand-in answers with.
+const String harnessHistory = 'facts.fields.3.history';
+
+/// The line a gesture reads the history with alone, outside any round.
+const List<String> historyAlone = <String>['history {}'];
+
+/// How many lines read the history alone.
+int historyReadsAlone(Rig rig) => rig.h.rounds
+    .where((List<String> line) => listEquals(line, historyAlone))
+    .length;
+
+/// A pacer that does not keep to what it is asked: it calls back whoever ever asked, whenever a
+/// test says, also those who took their ask back.
+final class LooseFrames implements FramePacer {
+  final List<void Function()> _everAsked = <void Function()>[];
+
+  @override
+  void Function() nextFrame(void Function() onFrame) {
+    _everAsked.add(onFrame);
+    return () {};
+  }
+
+  /// Calls back everyone who ever asked.
+  void callEveryone() {
+    for (final void Function() callback in _everAsked.toList()) {
+      callback();
+    }
+  }
+}
+
+void main() {
+  group('a gesture sends at most one call a frame', () {
+    test('many values given in one frame are one call, with the latest of '
+        'them', () async {
+      final Rig rig = Rig();
+      rig.gesture
+        ..update(1)
+        ..update(2)
+        ..update(3);
+      expect(rig.sent, isEmpty, reason: 'nothing is sent before a frame');
+      expect(rig.frames.asked, hasLength(1), reason: 'one ask for them all');
+      await rig.frame();
+      expect(rig.sent, <Object?>[3.0]);
+      expect(rig.gesture.answered, 1);
+    });
+
+    test('each frame sends the value given since the frame before, and a frame '
+        'with nothing new sends nothing', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      await rig.frame();
+      rig.gesture.update(2);
+      await rig.frame();
+      expect(rig.sent, <Object?>[1.0, 2.0]);
+      expect(rig.frames.isAsked, isFalse);
+      await rig.frame();
+      expect(rig.sent, <Object?>[1.0, 2.0]);
+    });
+
+    test('no frame is asked for while no value waits to be sent', () async {
+      final Rig rig = Rig();
+      expect(rig.frames.isAsked, isFalse, reason: 'a gesture just made');
+      rig.gesture.update(1);
+      expect(rig.frames.isAsked, isTrue);
+      await rig.frame();
+      expect(rig.frames.isAsked, isFalse, reason: 'its value was sent');
+      expect(rig.frames.asks, 1);
+    });
+
+    test('a value equal to the one last sent is not sent again, and takes '
+        'back the frame asked for the value it replaces', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      await rig.frame();
+      rig.gesture.update(2);
+      expect(rig.frames.isAsked, isTrue);
+      rig.gesture.update(1);
+      expect(rig.frames.isAsked, isFalse);
+      await rig.frame();
+      expect(rig.sent, <Object?>[1.0]);
+    });
+
+    test('the value a gesture starts from is not sent', () async {
+      final Rig rig = Rig(from: 4)..gesture.update(4);
+      expect(rig.frames.isAsked, isFalse);
+      expect(rig.gesture.pending.value, 4.0, reason: 'it is shown');
+      rig.gesture.update(5);
+      await rig.frame();
+      expect(rig.sent, <Object?>[5.0]);
+    });
+
+    test('a value is shown and sent as its fit makes it', () async {
+      final Rig rig = Rig(fit: (double value) => value.roundToDouble());
+      rig.gesture.update(1.4);
+      expect(rig.gesture.pending.value, 1.0);
+      await rig.frame();
+      rig.gesture.update(0.6);
+      expect(rig.frames.isAsked, isFalse, reason: 'it fits the value sent');
+      expect(rig.sent, <Object?>[1.0]);
+    });
+  });
+
+  group('a gesture sends one call at a time', () {
+    test('while a call is unanswered no frame is asked for and none sends, and '
+        'its answer asks for the frame that sends the latest value', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      rig.h.transport.holdRequests = true;
+      await rig.frame();
+      expect(rig.sent, <Object?>[1.0]);
+      rig.gesture
+        ..update(2)
+        ..update(3);
+      expect(rig.frames.isAsked, isFalse, reason: 'a call is unanswered');
+      await rig.frame();
+      expect(rig.sent, <Object?>[1.0], reason: 'a frame sends nothing more');
+      expect(rig.gesture.answered, 0);
+      rig.h.transport.answerHeldRequest();
+      await settle();
+      expect(rig.gesture.answered, 1);
+      expect(rig.sent, <Object?>[1.0], reason: 'the answer sends nothing');
+      expect(rig.frames.isAsked, isTrue);
+      await rig.frame();
+      expect(rig.sent, <Object?>[1.0, 3.0]);
+    });
+  });
+
+  group('a frame nobody asked for', () {
+    test('sends no second call while one is unanswered, no value that was '
+        'sent already, and nothing once the gesture has ended', () async {
+      final LooseFrames loose = LooseFrames();
+      final Rig rig = Rig(pacer: loose)..gesture.update(1);
+      rig.h.transport.holdRequests = true;
+      loose.callEveryone();
+      await settle();
+      expect(rig.sent, <Object?>[1.0]);
+      rig.gesture.update(2);
+      loose.callEveryone();
+      await settle();
+      expect(rig.sent, <Object?>[1.0], reason: 'a call is unanswered');
+      rig.h.transport.holdRequests = false;
+      rig.h.transport.answerHeldRequest();
+      await settle();
+      loose.callEveryone();
+      await settle();
+      expect(rig.sent, <Object?>[1.0, 2.0]);
+      loose.callEveryone();
+      await settle();
+      expect(rig.sent, <Object?>[1.0, 2.0], reason: 'nothing new to send');
+      rig.gesture.update(3);
+      await rig.gesture.cancel();
+      loose.callEveryone();
+      await settle();
+      expect(rig.sent, <Object?>[1.0, 2.0], reason: 'the gesture has ended');
+    });
+
+    test('sends nothing for a gesture a call was refused for while a value '
+        'waited', () async {
+      final LooseFrames loose = LooseFrames();
+      final Rig rig = Rig(pacer: loose)..gesture.update(1);
+      rig.h.transport.holdRequests = true;
+      loose.callEveryone();
+      await settle();
+      rig.gesture.update(2);
+      rig.h.transport
+        ..failure = const GpuException('d', message: 'm')
+        ..answerHeldRequest()
+        ..failure = null
+        ..holdRequests = false;
+      // The refusal is known, and the round that ends the gesture is not read yet.
+      await Future<void>.value();
+      await Future<void>.value();
+      loose.callEveryone();
+      await settle();
+      expect(rig.gesture.error.value, isA<GpuException>());
+      expect(rig.sent, <Object?>[1.0]);
+    });
+
+    test('sends nothing for a gesture that was disposed of with a value '
+        'waiting', () async {
+      final LooseFrames loose = LooseFrames();
+      final Rig rig = Rig(pacer: loose);
+      rig.gesture
+        ..update(1)
+        ..dispose();
+      loose.callEveryone();
+      await settle();
+      expect(rig.sent, isEmpty);
+    });
+  });
+
+  group('what a gesture shows', () {
+    test('is nothing before its first value, and each value at once', () {
+      final Rig rig = Rig();
+      final Calls shown = Calls(rig.gesture.pending);
+      expect(rig.gesture.pending.value, isNull);
+      rig.gesture.update(1);
+      expect(rig.gesture.pending.value, 1.0, reason: 'before any frame');
+      rig.gesture.update(2);
+      expect(rig.gesture.pending.value, 2.0);
+      expect(shown.count, 2);
+    });
+
+    test('stays until the gesture has ended and a round has read what it '
+        'changed, and is nothing from then on', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      await rig.frame();
+      rig.h.transport.holdLines = true;
+      bool ended = false;
+      final Future<void> end = rig.gesture.end().then((_) => ended = true);
+      await settle();
+      expect(rig.door.isBurstOpen, isFalse, reason: 'the burst has ended');
+      expect(rig.h.transport.held, hasLength(1), reason: 'the round after it');
+      expect(rig.gesture.pending.value, 1.0, reason: 'the round is not read');
+      expect(ended, isFalse);
+      expect(rig.gesture.isLive, isFalse);
+      expect(rig.gesture.hasEnded, isFalse);
+      rig.h.transport.answerHeld();
+      await end;
+      expect(rig.gesture.pending.value, isNull);
+      expect(rig.gesture.hasEnded, isTrue);
+    });
+
+    test('stays, once the gesture has ended, until a round has read the '
+        'slices another gesture\'s burst held back', () async {
+      final Rig rig = Rig(heavyReadLength: 0);
+      Calls(rig.h.document.composition(1).layers);
+      await settle();
+      final DocumentGesture<double> other = DocumentGesture<double>(
+        rig.h.document,
+        frames: rig.frames,
+        send: (double value) => rig.h.document.engine.exec(command),
+      );
+      rig.gesture.update(1);
+      await rig.frame();
+      final int lines = rig.h.rounds.length;
+      bool ended = false;
+      final Future<void> end = rig.gesture.end().then((_) => ended = true);
+      await settle();
+      expect(
+        rig.h.rounds.skip(lines).expand((List<String> line) => line),
+        isNot(contains(readComposition)),
+      );
+      expect(rig.gesture.pending.value, 1.0, reason: 'the slice is not read');
+      expect(
+        (ended, rig.gesture.isLive, rig.door.isBurstOpen),
+        (false, false, true),
+      );
+      await other.end();
+      await end;
+      expect(rig.h.rounds.last, <String>[readComposition]);
+      expect(rig.gesture.pending.value, isNull);
+      expect(rig.gesture.hasEnded, isTrue);
+    });
+
+    test('is nothing at once when the gesture is disposed of while it waits '
+        'for the slices another gesture\'s burst held back', () async {
+      final Rig rig = Rig(heavyReadLength: 0);
+      Calls(rig.h.document.composition(1).layers);
+      await settle();
+      final DocumentGesture<double> other = DocumentGesture<double>(
+        rig.h.document,
+        frames: rig.frames,
+        send: (double value) => rig.h.document.engine.exec(command),
+      );
+      rig.gesture.update(1);
+      await rig.frame();
+      final Future<void> end = rig.gesture.end();
+      await settle();
+      rig.gesture.dispose();
+      await end;
+      expect(rig.gesture.pending.value, isNull);
+      expect(rig.door.isBurstOpen, isTrue, reason: 'the other gesture is open');
+      other.dispose();
+    });
+
+    test('is what a listener that ends the gesture as it is shown a value was '
+        'shown, sent once, with no frame left asked for', () async {
+      final Rig rig = Rig();
+      Future<void>? end;
+      rig.gesture.pending.addListener(() => end ??= rig.gesture.end());
+      rig.gesture.update(1);
+      expect(rig.frames.isAsked, isFalse);
+      await end;
+      expect(rig.sent, <Object?>[1.0]);
+    });
+  });
+
+  group('a gesture is one burst of its document', () {
+    test('which is open from its making and ended by its end, and no round '
+        'reads a slice over the budget until then', () async {
+      final Rig rig = Rig(heavyReadLength: 0);
+      final Harness h = rig.h;
+      Calls(h.document.composition(1).layers);
+      await settle();
+      expect(rig.door.isBurstOpen, isTrue);
+      rig.gesture.update(1);
+      await rig.frame();
+      expect(await h.document.refresh(), RefreshOutcome.leftForBurst);
+      expect(
+        h.rounds.skip(1).expand((List<String> round) => round),
+        isNot(contains(readComposition)),
+        reason: 'no round of the burst reads the composition',
+      );
+      await rig.gesture.end();
+      expect(rig.door.isBurstOpen, isFalse);
+      expect(h.rounds.last, <String>[readComposition]);
+      expect(await h.document.refresh(), RefreshOutcome.readEverything);
+      h.expectAllAnswered();
+    });
+
+    for (final (String how, Future<void> Function(Rig rig) end)
+        in <(String, Future<void> Function(Rig rig))>[
+          ('its end', (Rig rig) => rig.gesture.end()),
+          ('its cancel', (Rig rig) => rig.gesture.cancel()),
+          ('its dispose', (Rig rig) async => rig.gesture.dispose()),
+          (
+            'the dispose of its document',
+            (Rig rig) async {
+              rig.h.document.dispose();
+            },
+          ),
+        ]) {
+      test('$how ends the burst and leaves no frame asked for, with a value '
+          'waiting or with none', () async {
+        for (final bool waiting in <bool>[true, false]) {
+          final Rig rig = Rig()..gesture.update(1);
+          if (!waiting) {
+            await rig.frame();
+          }
+          expect(rig.door.isBurstOpen, isTrue);
+          expect(rig.frames.isAsked, waiting);
+          await end(rig);
+          await settle();
+          expect(rig.door.isBurstOpen, isFalse, reason: 'waiting: $waiting');
+          expect(rig.frames.isAsked, isFalse, reason: 'waiting: $waiting');
+          expect(rig.gesture.hasEnded, isTrue);
+          expect(rig.gesture.pending.value, isNull);
+          rig.gesture.update(9);
+          expect(rig.frames.isAsked, isFalse, reason: 'a late value');
+          expect(rig.gesture.pending.value, isNull);
+        }
+      });
+    }
+
+    test('a gesture made over a document that was disposed of is born '
+        'ended', () async {
+      final Harness h = Harness()..document.dispose();
+      final ManualFrames frames = ManualFrames();
+      final DocumentGesture<double> gesture = DocumentGesture<double>(
+        h.document,
+        frames: frames,
+        send: (double value) => h.document.engine.exec(command),
+      )..update(1);
+      expect(gesture.hasEnded, isTrue);
+      expect(frames.isAsked, isFalse);
+      expect(DocumentDoor.of(h.document).isBurstOpen, isFalse);
+      await gesture.end();
+      expect(h.transport.requests, isEmpty);
+    });
+  });
+
+  group('how a gesture ends', () {
+    test('its end sends the value that waits without a frame, and completes '
+        'once', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      await rig.frame();
+      rig.gesture.update(2);
+      final Future<void> first = rig.gesture.end();
+      final Future<void> second = rig.gesture.end();
+      await first;
+      await second;
+      expect(rig.sent, <Object?>[1.0, 2.0], reason: 'no frame was begun');
+      expect(rig.gesture.answered, 2);
+    });
+
+    test('its end lets the call in flight be answered before it sends the '
+        'last value', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      rig.h.transport.holdRequests = true;
+      await rig.frame();
+      rig.gesture.update(2);
+      final Future<void> end = rig.gesture.end();
+      await settle();
+      expect(rig.sent, <Object?>[1.0], reason: 'one call at a time');
+      expect(rig.door.isBurstOpen, isTrue, reason: 'the gesture is not over');
+      rig.h.transport.holdRequests = false;
+      rig.h.transport.answerHeldRequest();
+      await end;
+      expect(rig.sent, <Object?>[1.0, 2.0]);
+    });
+
+    test('its cancel drops the value that waits, and shows the value last '
+        'sent while it ends', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      await rig.frame();
+      rig.gesture.update(2);
+      rig.h.transport.holdLines = true;
+      final Future<void> cancel = rig.gesture.cancel();
+      await settle();
+      expect(rig.gesture.pending.value, 1.0);
+      while (rig.h.transport.held.isNotEmpty) {
+        rig.h.transport.answerHeld();
+        await settle();
+      }
+      await cancel;
+      expect(rig.sent, <Object?>[1.0]);
+      expect(rig.gesture.answered, 1);
+      expect(rig.gesture.pending.value, isNull);
+    });
+
+    test('its dispose sends nothing more and waits for nothing', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      rig.h.transport.holdRequests = true;
+      await rig.frame();
+      rig.gesture
+        ..update(2)
+        ..dispose();
+      expect(rig.gesture.hasEnded, isTrue, reason: 'at once');
+      expect(rig.gesture.pending.value, isNull);
+      rig.h.transport.holdRequests = false;
+      rig.h.transport.answerHeldRequest();
+      await settle();
+      expect(rig.sent, <Object?>[1.0]);
+      await rig.gesture.end();
+      await rig.gesture.cancel();
+    });
+
+    test('a gesture that is disposed of while it ends does not wait for the '
+        'round', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      rig.h.transport.holdLines = true;
+      final Future<void> end = rig.gesture.end();
+      await settle();
+      expect(rig.gesture.hasEnded, isFalse);
+      rig.gesture.dispose();
+      await end;
+      expect(rig.gesture.hasEnded, isTrue);
+    });
+  });
+
+  group('a cancel takes the gesture back to where the document was when it '
+      'began', () {
+    test('of a gesture that sent nothing reads nothing and undoes '
+        'nothing', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      expect(await rig.gesture.cancel(), isTrue);
+      expect(rig.h.transport.requests, isEmpty);
+      expect(historyReadsAlone(rig), 0);
+      expect(rig.door.isBurstOpen, isFalse);
+    });
+
+    test('of a gesture whose calls left the history where it stood undoes '
+        'nothing', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      await rig.frame();
+      expect(historyReadsAlone(rig), 1, reason: 'before the first call');
+      expect(await rig.gesture.cancel(), isTrue);
+      expect(rig.commands, <String>[command]);
+      expect(historyReadsAlone(rig), 2);
+    });
+
+    test('of a gesture whose step stands on the state it began from undoes '
+        'that step, once', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      await rig.frame();
+      rig.gesture.update(2);
+      await rig.frame();
+      rig.stepOnTop('sGesture');
+      final Future<bool> first = rig.gesture.cancel();
+      final Future<bool> second = rig.gesture.cancel();
+      expect((await first, await second), (true, true));
+      expect(rig.commands, <String>[
+        command,
+        command,
+        EngineCommandIds.editUndo,
+      ]);
+      expect(rig.gesture.hasEnded, isTrue);
+      expect(rig.door.isBurstOpen, isFalse);
+      expect(rig.gesture.pending.value, isNull);
+    });
+
+    test('of a gesture whose call is unanswered lets the call be answered, '
+        'and then undoes its step', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      rig.h.transport.holdRequests = true;
+      await rig.frame();
+      rig.gesture.update(2);
+      bool? restored;
+      final Future<void> cancelled = rig.gesture.cancel().then(
+        (bool answer) => restored = answer,
+      );
+      await settle();
+      expect(restored, isNull);
+      expect(rig.commands, <String>[command], reason: 'one call at a time');
+      expect(historyReadsAlone(rig), 1);
+      rig.stepOnTop('sGesture');
+      rig.h.transport.holdRequests = false;
+      rig.h.transport.answerHeldRequest();
+      await cancelled;
+      expect(restored, isTrue);
+      expect(rig.commands, <String>[command, EngineCommandIds.editUndo]);
+      expect(rig.sent.first, 1.0, reason: 'the value waiting was dropped');
+    });
+
+    test('of a gesture another call was made beside keeps its step, though '
+        'the history alone cannot tell the two apart', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      await rig.frame();
+      await rig.h.document.engine.exec('another.command');
+      // One step on the state the gesture began from: the other call's, or the gesture's.
+      rig.stepOnTop('sOneOfThem');
+      expect(await rig.gesture.cancel(), isFalse);
+      expect(rig.commands, <String>[command, 'another.command']);
+      expect(rig.door.isBurstOpen, isFalse);
+    });
+
+    test('of a gesture whose step another stands on keeps it', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      await rig.frame();
+      rig.h.engine.history(
+        withStepOnTop(
+          withStepOnTop(recorded(harnessHistory), id: 'sGesture'),
+          id: 'sAnother',
+        ),
+      );
+      expect(await rig.gesture.cancel(), isFalse);
+      expect(rig.commands, <String>[command]);
+    });
+
+    test('shows the value last sent while it ends, and the value the gesture '
+        'started from once its step is undone', () async {
+      final Rig rig = Rig(from: 0)..gesture.update(1);
+      await rig.frame();
+      rig.gesture.update(2);
+      final List<double?> shown = <double?>[];
+      rig.gesture.pending.addListener(
+        () => shown.add(rig.gesture.pending.value),
+      );
+      rig.stepOnTop('sGesture');
+      expect(await rig.gesture.cancel(), isTrue);
+      expect(shown, <double?>[1.0, 0.0, null]);
+    });
+
+    for (final (String how, void Function(Rig rig) stop)
+        in <(String, void Function(Rig rig))>[
+          ('the gesture\'s dispose', (Rig rig) => rig.gesture.dispose()),
+          ('its document\'s dispose', (Rig rig) => rig.h.document.dispose()),
+        ]) {
+      test('that $how cuts short sends no undo', () async {
+        final Rig rig = Rig()..gesture.update(1);
+        await rig.frame();
+        rig.stepOnTop('sGesture');
+        rig.h.transport.holdLines = true;
+        final Future<bool> cancelled = rig.gesture.cancel();
+        await settle();
+        expect(historyReadsAlone(rig), 2, reason: 'the cancel reads');
+        stop(rig);
+        expect(await cancelled, isFalse);
+        while (rig.h.transport.held.isNotEmpty) {
+          rig.h.transport.answerHeld();
+          await settle();
+        }
+        expect(rig.commands, <String>[command]);
+        expect(rig.door.isBurstOpen, isFalse);
+      });
+    }
+
+    test(
+      'of a gesture that has ended another way takes nothing back',
+      () async {
+        final Rig rig = Rig()..gesture.update(1);
+        await rig.frame();
+        rig.stepOnTop('sGesture');
+        await rig.gesture.end();
+        expect(await rig.gesture.cancel(), isFalse);
+        final Rig disposed = Rig()..gesture.update(1);
+        await disposed.frame();
+        disposed.gesture.dispose();
+        expect(await disposed.gesture.cancel(), isFalse);
+        expect(
+          <String>[...rig.commands, ...disposed.commands],
+          <String>[command, command],
+        );
+      },
+    );
+
+    test('of a gesture cancelled while it reads the history before its first '
+        'call sends nothing, and undoes nothing', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      rig.h.transport.holdLines = true;
+      rig.frames.frame();
+      await settle();
+      expect(historyReadsAlone(rig), 1);
+      final Future<bool> cancelled = rig.gesture.cancel();
+      while (rig.h.transport.held.isNotEmpty) {
+        rig.h.transport.answerHeld();
+        await settle();
+      }
+      expect(await cancelled, isTrue);
+      expect(rig.h.transport.requests, isEmpty);
+      expect(historyReadsAlone(rig), 1);
+    });
+
+    test('of a gesture another call was made beside while the history was '
+        'read before its first call keeps the step of that call', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      rig.h.transport.holdLines = true;
+      rig.frames.frame();
+      await settle();
+      expect(historyReadsAlone(rig), 1);
+      // The other call is handed on after the read, so the engine makes its step on the state the
+      // gesture began from, and the gesture's own call changes nothing.
+      await rig.h.document.engine.exec('another.command');
+      while (rig.h.transport.held.isNotEmpty) {
+        rig.h.transport.answerHeld();
+        await settle();
+      }
+      rig.h.transport.holdLines = false;
+      rig.stepOnTop('sAnother');
+      expect(await rig.gesture.cancel(), isFalse);
+      expect(rig.commands, <String>['another.command', command]);
+    });
+
+    test('whose read of the history is refused throws what it was refused '
+        'with, undoes nothing, and has ended the gesture', () async {
+      const NotFoundException refusal = NotFoundException(
+        'no history',
+        message: 'no history',
+      );
+      final Rig rig = Rig()..gesture.update(1);
+      await rig.frame();
+      rig.stepOnTop('sGesture');
+      rig.h.transport.failure = refusal;
+      await expectLater(rig.gesture.cancel(), throwsA(same(refusal)));
+      rig.h.transport.failure = null;
+      expect(rig.gesture.error.value, same(refusal));
+      await expectLater(rig.gesture.cancel(), throwsA(same(refusal)));
+      expect(rig.commands, <String>[command], reason: 'no undo');
+      expect(rig.gesture.hasEnded, isTrue);
+      expect(rig.door.isBurstOpen, isFalse);
+      expect(rig.gesture.pending.value, isNull);
+    });
+
+    test('whose undo is refused throws what it was refused with, and has '
+        'ended the gesture', () async {
+      const NotFoundException refusal = NotFoundException(
+        'nothing to undo',
+        message: 'nothing to undo',
+      );
+      final Rig rig = Rig()..gesture.update(1);
+      await rig.frame();
+      rig.stepOnTop('sGesture');
+      rig.h.transport.answerRequest = (String method, Map<String, Object?> _) {
+        throw refusal;
+      };
+      await expectLater(rig.gesture.cancel(), throwsA(same(refusal)));
+      expect(rig.commands, <String>[command, EngineCommandIds.editUndo]);
+      expect(rig.gesture.hasEnded, isTrue);
+      expect(rig.door.isBurstOpen, isFalse);
+    });
+  });
+
+  group('a call the engine refuses', () {
+    const NotFoundException refusal = NotFoundException(
+      'no layer 9',
+      message: 'no layer 9',
+    );
+
+    test('ends the gesture, which holds the typed error and throws it from '
+        'its end and from its cancel', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      await rig.frame();
+      final Calls told = Calls(rig.gesture.error);
+      rig.gesture.update(2);
+      rig.h.transport.failure = refusal;
+      await rig.frame();
+      rig.h.transport.failure = null;
+      expect(rig.gesture.error.value, same(refusal));
+      expect(told.count, 1);
+      expect(rig.gesture.hasEnded, isTrue);
+      expect(rig.gesture.answered, 1);
+      expect(rig.door.isBurstOpen, isFalse);
+      expect(rig.gesture.pending.value, isNull);
+      rig.gesture.update(3);
+      expect(rig.frames.isAsked, isFalse);
+      await expectLater(rig.gesture.end(), throwsA(same(refusal)));
+      await expectLater(rig.gesture.cancel(), throwsA(same(refusal)));
+      expect(rig.sent, <Object?>[1.0, 2.0], reason: 'nothing after it');
+      expect(
+        historyReadsAlone(rig),
+        1,
+        reason: 'a gesture a call was refused for is not taken back',
+      );
+    });
+
+    test('for the last value, as the gesture ends, is thrown from its '
+        'end', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      await rig.frame();
+      rig.gesture.update(2);
+      rig.h.transport.failure = refusal;
+      await expectLater(rig.gesture.end(), throwsA(same(refusal)));
+      expect(rig.sent, <Object?>[1.0, 2.0]);
+      expect(rig.door.isBurstOpen, isFalse);
+      expect(rig.gesture.hasEnded, isTrue);
+    });
+
+    test('the read of the history before the first call ends the gesture '
+        'with what it is refused with, and nothing is sent', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      rig.h.transport.failure = refusal;
+      await rig.frame();
+      rig.h.transport.failure = null;
+      expect(rig.gesture.error.value, same(refusal));
+      expect(rig.gesture.hasEnded, isTrue);
+      expect(rig.h.transport.requests, isEmpty);
+      await expectLater(rig.gesture.cancel(), throwsA(same(refusal)));
+    });
+
+    test('with anything that is no CraftException is typed, in words that '
+        'name what it was', () async {
+      final Harness h = Harness();
+      final ManualFrames frames = ManualFrames();
+      final DocumentGesture<double> gesture = DocumentGesture<double>(
+        h.document,
+        frames: frames,
+        send: (double value) => throw StateError('no such thing'),
+      )..update(1);
+      frames.frame();
+      await settle();
+      expect(
+        gesture.error.value,
+        internalError(
+          'a gesture\'s call failed with StateError, which is no '
+          'CraftException: Bad state: no such thing',
+        ),
+      );
+      expect(gesture.hasEnded, isTrue);
+      expect(DocumentDoor.of(h.document).isBurstOpen, isFalse);
+      expect(frames.isAsked, isFalse);
+    });
+  });
+
+  group('the key of a gesture\'s undo step', () {
+    test('is text no other gesture of the run has', () {
+      final List<String> keys = <String>[
+        for (int made = 0; made < 50; made++) DocumentGesture.undoStepKey(),
+      ];
+      expect(keys.toSet(), hasLength(50));
+      final RegExp shape = RegExp(r'^effects_dart\.[0-9a-f]+\.\d+$');
+      expect(keys.every(shape.hasMatch), isTrue, reason: '$keys');
+      expect(
+        keys.map((String key) => key.split('.')[1]).toSet(),
+        hasLength(1),
+        reason: 'one number drawn for the run',
+      );
+    });
+  });
+
+  group('the scheduler\'s frames, which an app\'s gestures are paced by', () {
+    testWidgets('send one call for the values of one frame, and leave no '
+        'callback and no frame scheduled when the gesture is over', (
+      WidgetTester tester,
+    ) async {
+      final SchedulerBinding binding = tester.binding;
+      await tester.runAsync(() async {
+        final Rig rig = Rig(pacer: FramePacer.scheduler);
+        expect(binding.transientCallbackCount, 0);
+        rig.gesture
+          ..update(1)
+          ..update(2);
+        expect(binding.transientCallbackCount, 1);
+        expect(binding.hasScheduledFrame, isTrue);
+        await tester.pump();
+        await settle();
+        expect(rig.sent, <Object?>[2.0]);
+        expect(binding.transientCallbackCount, 0);
+        expect(binding.hasScheduledFrame, isFalse);
+        rig.gesture.update(3);
+        expect(binding.transientCallbackCount, 1);
+        await rig.gesture.cancel();
+        expect(binding.transientCallbackCount, 0, reason: 'taken back');
+        await tester.pump();
+        await settle();
+        expect(rig.sent, <Object?>[2.0]);
+        expect(binding.hasScheduledFrame, isFalse);
+      });
+    });
+  });
+}

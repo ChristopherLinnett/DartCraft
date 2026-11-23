@@ -48,11 +48,26 @@ final class StateAnswer {
 
 /// What a read of the history holds, as far as the document reads it.
 final class HistoryAnswer {
-  /// The history of [states] states.
-  const HistoryAnswer({required this.states});
+  /// The history of [states] states, which stands at the state [current], made from [previous].
+  const HistoryAnswer({
+    required this.states,
+    required this.current,
+    required this.previous,
+  });
 
   /// How many states the history lists.
   final int states;
+
+  /// The id of the state the document is in.
+  ///
+  /// The engine gives a state a new id when a call folds into it, and may give an id to another
+  /// state once the state that held it is gone, so an id names a state only while that state is in
+  /// the history.
+  final String current;
+
+  /// The id of the state [current] was made from, which one undo goes back to, or `null` when
+  /// [current] is the history's first.
+  final String? previous;
 }
 
 /// What a read of the project holds: one value for each slice it backs.
@@ -129,9 +144,36 @@ StateAnswer readState(ReplyValue reply) {
 }
 
 /// Reads the reply of the history.
-HistoryAnswer readHistory(ReplyValue reply) => HistoryAnswer(
-  states: reply['states'].each((ReplyValue state) => state).length,
-);
+///
+/// A state is named by its `index` among the states the reply lists, as `current` and each
+/// state's `parent` name one.
+HistoryAnswer readHistory(ReplyValue reply) {
+  final List<ReplyValue> states = reply['states'].each(
+    (ReplyValue state) => state,
+  );
+  ReplyValue stateAt(ReplyValue index) {
+    final int wanted = index.integer;
+    for (final ReplyValue state in states) {
+      if (state['index'].integer == wanted) {
+        return state;
+      }
+    }
+    throw answeredBadly(
+      index.read,
+      index.value,
+      'the index of a state the history lists',
+      field: index.path,
+    );
+  }
+
+  final ReplyValue current = stateAt(reply['current']);
+  final ReplyValue parent = current['parent'];
+  return HistoryAnswer(
+    states: states.length,
+    current: current['id'].text,
+    previous: parent.isNull ? null : stateAt(parent)['id'].text,
+  );
+}
 
 /// Reads the reply of the project.
 ProjectAnswer readProject(ReplyValue reply) {

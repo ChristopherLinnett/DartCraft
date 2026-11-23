@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import '../effects_engine.dart';
 import '../engine_methods.dart';
 import '../engine_transport.dart';
+import '../own_words.dart';
 import '../reply_shape.dart';
 import 'composition_values.dart';
 import 'document_door.dart';
@@ -370,7 +371,7 @@ final class DocumentCore {
     // that throws, which this one does not: what a read fails with is caught and kept as the
     // read's.
     _scheduler = RoundScheduler<RefreshOutcome>(
-      _round,
+      _roundThatTells,
       readEverything: RefreshOutcome.readEverything,
       leftForLater: RefreshOutcome.leftForBurst,
       stopped: RefreshOutcome.disposed,
@@ -427,7 +428,14 @@ final class DocumentCore {
     null,
   );
 
-  bool _disposed = false;
+  final ValueNotifier<bool> _ended = ValueNotifier<bool>(false);
+
+  /// Whether the document was disposed of. It turns `true` once, as the document ends, and
+  /// whoever holds something open for the document, as a gesture holds its burst, lets go of it
+  /// then.
+  ValueListenable<bool> get hasEnded => _ended;
+
+  bool get _disposed => _ended.value;
 
   /// What the last round failed with, or `null` when every read of it was answered.
   ValueListenable<CraftException?> get error => _error;
@@ -518,10 +526,56 @@ final class DocumentCore {
     }
   }
 
-  /// Ends the state layer: no round starts any more, and no listener is told anything more.
+  /// Reads the history alone, outside any round, and answers where it stands.
+  ///
+  /// The read asks for no round, and is no round's: the history a round compares its own read
+  /// with stays the one the last round read, so that a history found back at its first state is
+  /// still found so by the next round.
+  ///
+  /// Throws a [CraftException] when the read fails.
+  Future<HistoryAnswer> readHistoryAlone() async {
+    final _HistorySource alone = _HistorySource();
+    final ReadOutcome outcome = (await _send(<_Source<Object>>[alone])).single;
+    return switch (outcome) {
+      ReadAnswered(:final HistoryAnswer value) => value,
+      ReadFailed(:final CraftException failure) => throw failure,
+      ReadAnswered() || ReadUnchanged() => throw _misread(alone.read.tool),
+    };
+  }
+
+  /// Who waits for a round that reads every slice that is listened to.
+  List<Completer<void>> _waitingForEverything = <Completer<void>>[];
+
+  /// Completes when a round that ends from now on has read every slice that is listened to, the
+  /// slices over [heavyReadLength] among them, or when the document ends: at once once it has.
+  ///
+  /// While a burst is open no round does, so this waits for every burst to end. It is for whoever
+  /// must not take a slice for the truth before it is read, as a gesture whose round left the
+  /// heavy reads to another's burst.
+  Future<void> everythingRead() {
+    if (_disposed) {
+      return Future<void>.value();
+    }
+    final Completer<void> read = Completer<void>();
+    _waitingForEverything.add(read);
+    return read.future;
+  }
+
+  void _tellEverythingRead() {
+    final List<Completer<void>> waiting = _waitingForEverything;
+    _waitingForEverything = <Completer<void>>[];
+    for (final Completer<void> read in waiting) {
+      read.complete();
+    }
+  }
+
+  /// Ends the state layer: no round starts any more, and no listener of a slice is told anything
+  /// more. Whoever listens to [hasEnded] is told, the first time only, and finds the document
+  /// ended already, and whoever waits in [everythingRead] waits no more.
   void dispose() {
-    _disposed = true;
+    tellListeners(() => _ended.value = true);
     _scheduler.stop();
+    _tellEverythingRead();
   }
 
   /// Every source that holds an id.
@@ -589,6 +643,15 @@ final class DocumentCore {
       );
     }
     return (first: first, heavy: heavy);
+  }
+
+  /// [_round], which then tells whoever waits in [everythingRead] when it read everything.
+  Future<RoundEnd> _roundThatTells(bool Function() isAnotherQueued) async {
+    final RoundEnd end = await _round(isAnotherQueued);
+    if (end == RoundEnd.readEverything) {
+      _tellEverythingRead();
+    }
+    return end;
   }
 
   /// One round: the first line, and then the heavy reads when no round waits behind this one and
@@ -686,9 +749,7 @@ final class DocumentCore {
     } on CraftException {
       rethrow;
     } on Object catch (error) {
-      final String words =
-          '`${EngineMethods.mcp}`: a round failed with ${error.runtimeType}, which is no CraftException: $error';
-      throw InternalErrorException(words, message: words);
+      throw failedUntyped('`${EngineMethods.mcp}`: a round', error);
     }
   }
 

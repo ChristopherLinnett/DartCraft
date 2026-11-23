@@ -39,6 +39,14 @@ final class DocumentDoor implements EngineTransport {
   /// How many bursts made through [burst] have not ended yet.
   int _bursts = 0;
 
+  int _changesMade = 0;
+
+  /// How many calls that can change the document were handed on to the transport since the door
+  /// was made, counted as each is handed on, before the engine answers it. It only grows, so
+  /// whoever reads it twice knows how many such calls were made in between, and the engine takes
+  /// them in that order.
+  int get changesMade => _changesMade;
+
   /// Whether a call that can change the document was made and is not answered yet: a round will be
   /// asked for when it is, so a round that ends meanwhile is not the last one.
   bool get isChangeUnanswered => _unanswered > 0;
@@ -58,8 +66,10 @@ final class DocumentDoor implements EngineTransport {
   /// wait for it, and so does a refresh: a call that never ends keeps them unread, and that
   /// refresh waiting, for good. So [call] is the call alone, which the engine answers, and never
   /// code that waits for the document.
-  Future<T> changing<T>(Future<T> Function() call) =>
-      _until(call, () => _unanswered++, () => _unanswered--);
+  Future<T> changing<T>(Future<T> Function() call) => _until(call, () {
+    _unanswered++;
+    _changesMade++;
+  }, () => _unanswered--);
 
   /// Makes everything [calls] does one burst: until its future has completed, with a value or
   /// with an error, no round is the last for now, and when it has the document reads again.

@@ -4,6 +4,8 @@ EffectCraft's motion-graphics engine for Flutter. `effects_dart` is generated fr
 
 It is the EffectCraft plugin of [`dart_craft`](https://github.com/ChristopherLinnett/DartCraft), the universal core of the Craft apps' Flutter plugins. An app depends on `effects_dart` alone.
 
+An editor's timeline and inspector are built on two controllers over the document's state. `TimelineController` moves, trims, splits and reorders layers; `InspectorController` sets a layer's property values, adds, moves and removes keyframes, adds, reorders and removes effects, and writes expressions. Each call that changes the document is one undo step, a whole drag too: a drag is a `DocumentGesture`, which sends at most one call a frame and gives the value to show meanwhile as a listenable. A controller is data and calls, never a widget: the package ships none, and an app builds its own.
+
 EffectsDart is an independent library, based on EffectCraft by the ArtCraft team (https://github.com/storytold/effectcraft).
 
 **Status:** pre-release. Nothing is published yet.

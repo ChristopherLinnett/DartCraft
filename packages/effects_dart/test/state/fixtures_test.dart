@@ -1,5 +1,6 @@
 // The stand-in engine's replies are the recorded ones: each fixture is the file its index entry
-// describes, and what the stand-in and the named changes write is what the engine wrote.
+// describes, single replies and whole sessions alike, and what the stand-in and the named changes
+// write is what the engine wrote.
 
 import 'dart:convert';
 import 'dart:io';
@@ -26,11 +27,24 @@ void main() {
     if (index case {'replies': final List<Object?> replies})
       for (final Object? entry in replies) entry! as Map<String, Object?>,
   ];
+  // A session is two files: the lines one run of the engine's command line was sent, and the lines
+  // it answered.
+  final List<Map<String, Object?>> sessions = <Map<String, Object?>>[
+    if (index case {'sessions': final List<Object?> sessions})
+      for (final Object? session in sessions) session! as Map<String, Object?>,
+  ];
+  Map<String, Object?> fileOf(Map<String, Object?> session, String part) =>
+      session[part]! as Map<String, Object?>;
+  List<String> linesOf(Map<String, Object?> session, String part) =>
+      File('$fixtures/${fileOf(session, part)['file']}').readAsLinesSync();
 
   test('the index lists every fixture, and each only once', () {
     final List<String> listed = <String>[
       for (final Map<String, Object?> entry in entries)
         entry['file']! as String,
+      for (final Map<String, Object?> session in sessions)
+        for (final String part in <String>['steps', 'replies'])
+          fileOf(session, part)['file']! as String,
     ]..sort();
     final List<String> present = <String>[
       for (final FileSystemEntity file in Directory(fixtures).listSync())
@@ -55,12 +69,92 @@ void main() {
   });
 
   test('no fixture holds the path of a home folder', () {
-    for (final Map<String, Object?> entry in entries) {
-      final String name = entry['file']! as String;
+    for (final String name in <String>[
+      for (final Map<String, Object?> entry in entries)
+        entry['file']! as String,
+      for (final Map<String, Object?> session in sessions)
+        for (final String part in <String>['steps', 'replies'])
+          fileOf(session, part)['file']! as String,
+    ]) {
       final String text = File('$fixtures/$name').readAsStringSync();
       expect(text, isNot(contains('/Users/')), reason: name);
       expect(text, isNot(contains('/home/')), reason: name);
     }
+  });
+
+  group('a recorded session', () {
+    test('is listed: the controllers\' two', () {
+      expect(
+        sessions.map((Map<String, Object?> session) => session['name']),
+        <String>['ct.timeline', 'ct.inspector'],
+      );
+    });
+
+    test('is the two files its index entry describes: the same number of '
+        'bytes, the same checksum and the same number of lines', () {
+      for (final Map<String, Object?> session in sessions) {
+        for (final String part in <String>['steps', 'replies']) {
+          final Map<String, Object?> entry = fileOf(session, part);
+          final String name = entry['file']! as String;
+          expect(name, '${session['name']}.$part.jsonl');
+          final List<int> bytes = File('$fixtures/$name').readAsBytesSync();
+          expect(bytes, hasLength(entry['bytes']! as int), reason: name);
+          expect(crc32(bytes), entry['crc32'], reason: name);
+          expect(
+            linesOf(session, part),
+            hasLength(entry['lines']! as int),
+            reason: name,
+          );
+        }
+      }
+    });
+
+    test('holds a reply for each line it sent, with the line\'s own id: its '
+        'number for a call, and its name for a mark', () {
+      for (final Map<String, Object?> session in sessions) {
+        final String name = session['name']! as String;
+        final List<String> steps = linesOf(session, 'steps');
+        final List<String> replies = linesOf(session, 'replies');
+        expect(replies, hasLength(steps.length), reason: name);
+        final Set<String> marks = <String>{};
+        for (int index = 0; index < steps.length; index++) {
+          final String where = '$name, line ${index + 1}';
+          final Map<String, Object?> step =
+              jsonDecode(steps[index]) as Map<String, Object?>;
+          final Map<String, Object?> reply =
+              jsonDecode(replies[index]) as Map<String, Object?>;
+          expect(reply['id'], step['id'], reason: where);
+          expect(reply.containsKey('error'), isFalse, reason: where);
+          if (step['id'] case final String mark) {
+            expect(step['method'], 'ping', reason: where);
+            expect(
+              mark.startsWith('case: ') || mark.startsWith('setup: '),
+              isTrue,
+              reason: where,
+            );
+            expect(marks.add(mark), isTrue, reason: '$where: $mark twice');
+          } else {
+            expect(step['id'], index + 1, reason: where);
+            expect(step['method'], 'tools/call', reason: where);
+          }
+        }
+        expect(marks, isNotEmpty, reason: name);
+      }
+    });
+
+    test('holds replies that are the same line when read and written again, so '
+        'a named change writes a reply as the engine does', () {
+      for (final Map<String, Object?> session in sessions) {
+        final List<String> replies = linesOf(session, 'replies');
+        for (int index = 0; index < replies.length; index++) {
+          expect(
+            jsonEncode(jsonDecode(replies[index])),
+            replies[index],
+            reason: '${session['name']}, line ${index + 1}',
+          );
+        }
+      }
+    });
   });
 
   test('a recorded line that is read and written again is the same line, so a '

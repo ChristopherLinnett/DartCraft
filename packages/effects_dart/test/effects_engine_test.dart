@@ -195,6 +195,30 @@ void main() {
       ));
     });
 
+    test('a step writes itself as the envelope a command is read in, so a list '
+        'of steps is JSON a call carries as it is', () {
+      const RunStep step = RunStep(
+        'a.command',
+        params: <String, Object?>{'n': 1},
+      );
+      expect(step.toJson(), <String, Object?>{
+        'command': 'a.command',
+        'params': <String, Object?>{'n': 1},
+      });
+      const List<RunStep> steps = <RunStep>[step, RunStep('b.command')];
+      checkJson(<String, Object?>{'steps': steps});
+      expect(jsonDecode(jsonEncode(steps)), <Object?>[
+        <String, Object?>{
+          'command': 'a.command',
+          'params': <String, Object?>{'n': 1},
+        },
+        <String, Object?>{
+          'command': 'b.command',
+          'params': <String, Object?>{},
+        },
+      ]);
+    });
+
     test('refuses a value that is not JSON, naming its step', () async {
       await expectRefused(
         (EffectsEngine engine) => engine.run(<RunStep>[

@@ -1,5 +1,5 @@
 {
- "about": "Each file is one reply the EffectCraft engine at the pinned CraftBridge answered on the iOS simulator, exactly as spike S5 recorded it: the text of the `echo` of one row of a recording. `recording` is the file under the spike's results, `line` the line of that file, `case` and `i` the recipe's case and the call's place in it, and `call` what the recipe sent. No file is written or edited by hand; a test that needs a reply the recordings lack builds it from one of these by a named change.",
+ "about": "Each file listed under `replies` is one reply the EffectCraft engine at the pinned CraftBridge answered on the iOS simulator, exactly as spike S5 recorded it: the text of the `echo` of one row of a recording. `recording` is the file under the spike's results, `line` the line of that file, `case` and `i` the recipe's case and the call's place in it, and `call` what the recipe sent. No file is written or edited by hand; a test that needs a reply the recordings lack builds it from one of these by a named change.",
  "replies": [
   {
    "file": "facts.fields.0.get_state.json",
@@ -1276,6 +1276,45 @@
    "bytes": 8007,
    "crc32": 2118394130,
    "sha256": "c0e2206f532abaaa533068a8f44d8963ff64b31e946a0d8ee8b26f9be05e1ac5"
+  }
+ ],
+ "sessions_about": "Each session is one run of the EffectCraft engine's own command line at the pinned CraftBridge, `effectcraft-cli mcp --empty`, on the host: `steps` is the recipe, the lines it was sent, one JSON-RPC message a line, and `replies` what it answered, line for line. Run the recipe again with `effectcraft-cli mcp --empty < steps > replies`: the replies come out the same but for the ids of the history's states, which are addresses. A line whose id is text is a `ping`, which changes nothing: `case: <name>` starts the lines one test replays, and `setup: <name>` the commands no controller sends. A command is sent through the tool `command_run`, whose answer is the JSON the bridge's `exec` gives. No reply is written or edited by hand, and a test that needs one the sessions lack builds it from one of theirs by a named change.",
+ "sessions": [
+  {
+   "name": "ct.timeline",
+   "about": "The timeline controller's operations, each followed by what a round reads and by the undo that takes it back.",
+   "steps": {
+    "file": "ct.timeline.steps.jsonl",
+    "lines": 390,
+    "bytes": 41932,
+    "crc32": 2255317623,
+    "sha256": "810b1493c19a9995c4c8726eb662007d672aef4c521b7c787436608a8e472a43"
+   },
+   "replies": {
+    "file": "ct.timeline.replies.jsonl",
+    "lines": 390,
+    "bytes": 581981,
+    "crc32": 845052055,
+    "sha256": "742a3f8fc77ec3b672805e9b0778e30f31cd527adbbfa408aae612898c8dbc60"
+   }
+  },
+  {
+   "name": "ct.inspector",
+   "about": "The inspector controller's operations, each followed by what a round reads and by the undo that takes it back.",
+   "steps": {
+    "file": "ct.inspector.steps.jsonl",
+    "lines": 910,
+    "bytes": 109542,
+    "crc32": 704760608,
+    "sha256": "3cf978ca78f72dab137756b351c8bee0bd565de3229fedbdbc51f59412105f76"
+   },
+   "replies": {
+    "file": "ct.inspector.replies.jsonl",
+    "lines": 910,
+    "bytes": 1125207,
+    "crc32": 1063695127,
+    "sha256": "a2c330feb439a47ac0252e7221e38675515c71265316b22fc7d8a1167cf34633"
+   }
   }
  ]
 }

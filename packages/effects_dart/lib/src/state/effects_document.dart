@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../effects_engine.dart';
 import '../engine_transport.dart';
+import '../own_words.dart';
 import 'composition_values.dart';
 import 'document_core.dart';
 import 'document_slice.dart';
@@ -318,6 +319,5 @@ int _notBelowZero(String name, int value, String what) {
   if (value >= 0) {
     return value;
   }
-  final String words = '$name is $value: $what is 0 or more';
-  throw InvalidParamsException(words, message: words);
+  throw argumentRefusal('$name is $value: $what is 0 or more');
 }

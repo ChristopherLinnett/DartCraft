@@ -990,6 +990,41 @@ void main() {
       );
     });
 
+    test('the history holds the id of the state it stands at and of the one '
+        'that was made from, each found by its index, read by name', () {
+      const ReadHistory read = ReadHistory();
+      final String line = recorded('facts.fields.3.history');
+      final HistoryAnswer answer = parse(read, line);
+      expect((answer.current, answer.previous), ('s108433ad0', 's108433850'));
+      final HistoryAnswer first = parse(
+        read,
+        recorded('facts.reopen.4.history'),
+      );
+      expect((first.current, first.previous), ('s108432950', null));
+      expectReadByName(read, line, <List<Object>, String>{
+        <Object>['current']: 'a whole number',
+        <Object>['states', 32, 'id']: 'text',
+        <Object>['states', 32, 'parent']: 'a whole number',
+        <Object>['states', 31, 'id']: 'text',
+        <Object>['states', 0, 'index']: 'a whole number',
+      });
+      for (final List<Object> path in <List<Object>>[
+        <Object>['current'],
+        <Object>['states', 32, 'parent'],
+      ]) {
+        expect(
+          () => parse(read, withField(line, path, 99)),
+          throwsA(
+            internalError(
+              '`history`: the engine replied with a number for `${named(path)}` '
+              'where the index of a state the history lists was expected',
+            ),
+          ),
+          reason: named(path),
+        );
+      }
+    });
+
     test(
       'the jobs hold which tasks run and which have finished, read by name',
       () {

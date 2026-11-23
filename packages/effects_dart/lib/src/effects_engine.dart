@@ -52,7 +52,7 @@ final class EffectsEngine {
     checkJson(params, path: 'params');
     return _transport.request(
       EngineMethods.exec,
-      _execEnvelope(command, params),
+      RunStep(command, params: params).toJson(),
     );
   }
 
@@ -68,7 +68,7 @@ final class EffectsEngine {
     for (int index = 0; index < steps.length; index++) {
       final RunStep step = steps[index];
       checkJson(step.params, path: 'steps[$index].params');
-      envelopes.add(_execEnvelope(step.command, step.params));
+      envelopes.add(step.toJson());
     }
     final Object? reply = await _transport.request(
       EngineMethods.run,
@@ -199,13 +199,6 @@ final class EffectsEngine {
     return _object(method, await _transport.request(method, params));
   }
 }
-
-/// The engine's `exec` envelope, the command's id and its parameters, written the one way for
-/// `exec` and for each step of `run`.
-Map<String, Object?> _execEnvelope(
-  String command,
-  Map<String, Object?> params,
-) => <String, Object?>{'command': command, 'params': params};
 
 /// [reply] of [method] as a JSON object, or an [InternalErrorException] naming what came instead.
 Map<String, Object?> _object(String method, Object? reply) =>
