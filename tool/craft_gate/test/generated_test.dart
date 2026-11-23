@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import 'recording_shell.dart';
+import 'test_tree.dart';
 
 /// A generator made for these tests, written into their own scratch repository
 /// and run with `dart`. It writes what the generator's own name says it should,
@@ -82,52 +83,9 @@ const _manifest = 'ios/my_plugin/Package.swift';
 /// and whatever registry a test writes into it. Every rule is proven against a
 /// repository of this kind because the registry is read from the repository the
 /// gate runs in, which is what lets a plugin repository register its own.
-final class _Repository {
-  _Repository() {
-    root = Directory.systemTemp
-        .createTempSync('craft-gate-generated-test-')
-        .absolute;
-    root = Directory(root.resolveSymbolicLinksSync());
-    git(['init', '--quiet']);
+final class _Repository extends TestTree {
+  _Repository() : super.bare() {
     write('tool/fake.dart', _script);
-  }
-
-  late Directory root;
-
-  void write(String file, String text) {
-    File(p.join(root.path, file))
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync(text);
-  }
-
-  void remove(String file) => File(p.join(root.path, file)).deleteSync();
-
-  String textOf(String file) =>
-      File(p.join(root.path, file)).readAsStringSync();
-
-  bool holds(String file) => File(p.join(root.path, file)).existsSync();
-
-  void git(List<String> arguments) {
-    final result = Process.runSync(
-      'git',
-      arguments,
-      workingDirectory: root.path,
-    );
-    expect(result.exitCode, 0, reason: '${result.stderr}');
-  }
-
-  void commit() {
-    git(['add', '--all']);
-    git([
-      '-c',
-      'user.name=gate',
-      '-c',
-      'user.email=gate@example.com',
-      'commit',
-      '--quiet',
-      '--message',
-      'tree',
-    ]);
   }
 
   /// Registers one generator per `(name, folder)` pair of [folders], and per
@@ -949,18 +907,18 @@ void main() {
       },
     );
 
-    test(
-      'a full run takes the generated stage after analyze and before test',
-      () {
-        expect(allStages.map((stage) => stage.name), [
-          'format',
-          'analyze',
-          'generated',
-          'test',
-          'publish',
-        ]);
-      },
-    );
+    test('a full run takes the generated stage after analyze and before test, '
+        'and pana, the slowest, last', () {
+      expect(allStages.map((stage) => stage.name), [
+        'format',
+        'analyze',
+        'generated',
+        'test',
+        'docs',
+        'publish',
+        'pana',
+      ]);
+    });
   });
 
   group('a named file', () {

@@ -1,10 +1,10 @@
-import 'dart:io';
-
-import 'package:path/path.dart' as p;
-
+import 'allowances.dart';
+import 'copy.dart';
+import 'docs.dart';
 import 'gate.dart';
+import 'gate_file.dart';
 import 'generators.dart';
-import 'packages.dart';
+import 'pana.dart';
 
 /// One check of the gate.
 final class Stage {
@@ -24,6 +24,11 @@ final class Stage {
 /// Every stage, in the order a full run takes them. `generated` comes after
 /// `analyze`, which has resolved every package a generator may run on, and
 /// before `test`, which runs against the files the generators own.
+/// `docs` follows `test`: it judges comments of code that already analyses
+/// and passes. `publish` and `pana` judge the package as pub.dev would take it,
+/// and both ask pub.dev, the dry run for the versions it already holds, so
+/// they come after every stage that needs no network: `publish`, the cheaper,
+/// first, and `pana` last as the slowest stage.
 const allStages = [
   Stage(
     'format',
@@ -38,9 +43,22 @@ const allStages = [
   ),
   Stage('test', "every package's tests pass", _test),
   Stage(
+    'docs',
+    'every published package documents all its public names, and dart doc '
+        'finds no warning',
+    docsStage,
+  ),
+  Stage(
     'publish',
-    'pub.dev would take every published package as it stands',
+    'pub.dev would take every published package as it stands, giving no hint '
+        '$gateFile does not name',
     _publish,
+  ),
+  Stage(
+    'pana',
+    'pana, the tool pub.dev scores with, loses no point of a published '
+        'package that $gateFile does not name',
+    panaStage,
   ),
 ];
 
@@ -58,10 +76,7 @@ Future<bool> _analyze(Gate gate) async {
     if (!await gate.resolve(package)) return false;
   }
   // One run from the top reads every package below it, each by its own rules.
-  return await gate.shell.run('dart', [
-        'analyze',
-        '--fatal-infos',
-      ], directory: gate.root) ==
+  return await gate.shell.run('dart', analyzeArguments, directory: gate.root) ==
       0;
 }
 
@@ -98,43 +113,103 @@ Future<bool> _test(Gate gate) async {
 /// hold yet. A change under review is uncommitted, so the dry run is given a
 /// copy of the tree as a commit of it would be, outside any repository: what
 /// it then judges is the package, the same before the commit as after it.
+///
+/// A hint is not a warning: it never fails pub's own verdict. But a hint is
+/// something to have understood before publishing, so a hint passes only when
+/// the gate file names it, with its reason, and a name in the file that no
+/// live hint matches fails in turn, so the file cannot leave unread things
+/// lying in it.
 Future<bool> _publish(Gate gate) async {
-  final published = gate.packages.where((package) => package.published);
+  final published = gate.published;
   if (published.isEmpty) return true;
-  final copy = await Directory.systemTemp.createTemp('craft-gate-publish-');
+  final allowances = await allowancesFor(gate, 'publish');
+  if (allowances == null) return false;
+  final copy = await cleanCopy(gate);
   try {
-    for (final file in await filesOf(gate.root, gate.shell)) {
-      final target = File(p.join(copy.path, file));
-      await target.parent.create(recursive: true);
-      await File(p.join(gate.root.path, file)).copy(target.path);
-    }
     var passed = true;
     for (final package in published) {
-      final folder = Directory(
-        p.normalize(
-          p.join(
-            copy.path,
-            p.relative(package.directory.path, from: gate.root.path),
-          ),
-        ),
-      );
+      final folder = packageFolder(gate, copy, package);
       final resolved = await gate.shell.run(package.tool, [
         'pub',
         'get',
         '--enforce-lockfile',
       ], directory: folder);
-      if (resolved != 0 ||
-          await gate.shell.run(package.tool, [
-                'pub',
-                'publish',
-                '--dry-run',
-              ], directory: folder) !=
-              0) {
+      final dryRun = resolved == 0
+          ? await gate.shell.capture(package.tool, [
+              'pub',
+              'publish',
+              '--dry-run',
+            ], directory: folder)
+          : null;
+      if (dryRun == null) {
         gate.say(
           'gate: publish: pub.dev would not take ${package.name} as it stands',
         );
         passed = false;
+        continue;
       }
+      echoRun(gate, dryRun);
+      if (dryRun.exitCode != 0) {
+        gate.say(
+          'gate: publish: pub.dev would not take ${package.name} as it stands',
+        );
+        passed = false;
+        continue;
+      }
+      final hints = dryRunHints(dryRun.stdout);
+      final counted = dryRunHintCount(dryRun.stdout);
+      if (counted == null) {
+        gate.say(
+          'gate: publish: ${package.name}: the dry run prints no count of its '
+          'hints, so the gate cannot tell it read them all.',
+        );
+        passed = false;
+        continue;
+      }
+      if (counted != hints.length) {
+        gate.say(
+          'gate: publish: ${package.name}: the dry run counts $counted '
+          '${counted == 1 ? 'hint' : 'hints'} and the gate reads '
+          '${hints.length}: pub words its hints in a way the gate does not '
+          'read, and a hint it cannot read never passes.',
+        );
+        passed = false;
+        continue;
+      }
+      final judged = judge(
+        hints,
+        allowances.hintsOf(package.name),
+        (hint, allowance) => hintMatches(hintFirstLine(hint), allowance.hint),
+      );
+      for (final (hint, allowance) in judged.allowed) {
+        gate.say(
+          'gate: publish: ${package.name}: the hint named '
+          '${hintFirstLine(hint)} is allowed by name, with its reason, in '
+          '$gateFile: ${allowance.reason}',
+        );
+      }
+      for (final hint in judged.unallowed) {
+        gate.say(
+          'gate: publish: ${package.name}: the dry run gives a hint the '
+          'allowances do not name:',
+        );
+        for (final line in hint.split('\n')) {
+          gate.say('  $line');
+        }
+        gate.say(
+          'gate: publish: ${package.name}: understand the hint, then name '
+          'it under publish in $gateFile with its reason, or mend the '
+          'package.',
+        );
+      }
+      for (final stale in judged.stale) {
+        gate.say(
+          'gate: publish: ${package.name}: the allowance for the hint '
+          '"${stale.hint}" is stale: the dry run gives it no more; take the '
+          'line out of $gateFile.',
+        );
+      }
+      if (!judged.passes) passed = false;
     }
     return passed;
   } finally {

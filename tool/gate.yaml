@@ -1,0 +1,25 @@
+# How this repository configures its gate. The file is one mapping, and each
+# top-level key is the section of one part of the gate: `generators`, `pana`
+# and `publish`. A part reads only its own section and leaves the others to
+# their owners, and a key that is none of the three is refused by every stage
+# that reads the file, so a misspelt section fails the gate and is never
+# ignored.
+#
+# `pana` and `publish` name what those stages may let pass, and why. A point
+# pana loses, or a hint `pub publish --dry-run` gives, passes its stage only
+# when named here with its reason. An entry that nothing fails any more fails
+# its stage in turn, so this file cannot rot: take the line out when the point
+# is earned or the hint has gone.
+
+# Points pana loses, per package, named as pana's own report names them: its
+# section id, and the name of the point within the section, each with why the
+# package cannot earn the point yet. None today: dart_craft earns every point
+# pana scores without dartdoc.
+pana:
+  dart_craft: []
+
+# Hints the dry run may give, per package, named by the first line pub prints
+# for the hint; a `*` in a name matches any text within that line. None
+# today: the dry run gives the packages here no hints.
+publish:
+  dart_craft: []
