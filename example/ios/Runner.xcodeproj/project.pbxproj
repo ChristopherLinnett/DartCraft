@@ -12,6 +12,7 @@
 		9A1C0DE0000000000000C5C3 /* ExampleProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1C0DE0000000000000C5C4 /* ExampleProbe.swift */; };
 		9A1C0DE0000000000000C5C5 /* PreviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1C0DE0000000000000C5C6 /* PreviewTests.swift */; };
 		9A1C0DE0000000000000C5C7 /* PreviewDoubles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1C0DE0000000000000C5C8 /* PreviewDoubles.swift */; };
+		9A1C0DE0000000000000C7C1 /* ParentEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1C0DE0000000000000C7C2 /* ParentEngineTests.swift */; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
 		9A1C0DE0000000000000C3C1 /* HostTesting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1C0DE0000000000000C3C2 /* HostTesting.swift */; };
@@ -55,6 +56,7 @@
 		9A1C0DE0000000000000C5C4 /* ExampleProbe.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ExampleProbe.swift; sourceTree = "<group>"; };
 		9A1C0DE0000000000000C5C6 /* PreviewTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = PreviewTests.swift; sourceTree = "<group>"; };
 		9A1C0DE0000000000000C5C8 /* PreviewDoubles.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = PreviewDoubles.swift; sourceTree = "<group>"; };
+		9A1C0DE0000000000000C7C2 /* ParentEngineTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ParentEngineTests.swift; sourceTree = "<group>"; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
 		331C807B294A618700263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
@@ -100,6 +102,7 @@
 				9A1C0DE0000000000000C3C6 /* FramesTests.swift */,
 				9A1C0DE0000000000000C5C6 /* PreviewTests.swift */,
 				9A1C0DE0000000000000C5C8 /* PreviewDoubles.swift */,
+				9A1C0DE0000000000000C7C2 /* ParentEngineTests.swift */,
 			);
 			path = RunnerTests;
 			sourceTree = "<group>";
@@ -307,6 +310,7 @@
 				9A1C0DE0000000000000C3C5 /* FramesTests.swift in Sources */,
 				9A1C0DE0000000000000C5C5 /* PreviewTests.swift in Sources */,
 				9A1C0DE0000000000000C5C7 /* PreviewDoubles.swift in Sources */,
+				9A1C0DE0000000000000C7C1 /* ParentEngineTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -413,7 +417,6 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
-				DEVELOPMENT_TEAM = UCR6Y5R8AH;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -595,7 +598,6 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
-				DEVELOPMENT_TEAM = UCR6Y5R8AH;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -618,7 +620,6 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
-				DEVELOPMENT_TEAM = UCR6Y5R8AH;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (

@@ -3,6 +3,7 @@
 ## 0.2.0
 
 - Built against CraftBridge `1e718c5a566d`, moved from `add9ae4f3aa6`. The API surface is unchanged.
+- The Swift adapter of the parent's engine, as Kotlin has `Engine.asBridgeEngine()`: a Craft plugin hands the parent's six generic calls (`request`, `mcp`, `frame`, a job, `recovery`, `shutDown`) to a `ParentEngineDoor`, and `asBridgeEngine()` answers the engine the bridge calls. It holds, once, what the two sides differ in: JSON text against `JSONValue`, the frame's formats and bytes, the recovery report, and a job that is cancelled with the task that awaits it. `EngineGpu.parentChoice` is the parent's own name for the GPU choice. A Craft plugin's Swift now says which engine starts and nothing else. Until the parent's Swift door carries JSON as text (craftbridge#450) and the adapter passes it through (DartCraft#46), the reply of a call on iOS (not a line of the MCP transport, which is handed on as the engine wrote it) is the engine's values written again and differs from Android's in four ways: a whole number written with a point (`2.0`) reaches Dart as an `int` where Android gives a `double`, an object's keys come in an order that changes with every process where Android gives the engine's sorted order, a whole number beyond 2 to the power 53 loses digits, and a trailing comma in parameters is read.
 
 ## 0.1.0
 
