@@ -17,11 +17,17 @@ const _plainTextParameters = {'noun', 'method'};
 /// The types no method carries, because each is a standard-codec value that costs several times what bytes do.
 const _valueTypes = {'Map', 'Object', 'dynamic'};
 
+/// The words a method that gave native memory back would be named with. Frame memory is Dart's once a frame is
+/// answered, and Dart frees it itself, so the bridge has no such method.
+const _releaseWords = ['release', 'free', 'dispose'];
+
 /// What is wrong with the bridge defined in the file at [path], one line for each problem, or nothing.
 ///
 /// - Every method is `@async` on the serial background task queue.
 /// - No method takes or answers a `Map`, an `Object` or a `dynamic`, and none answers a `String`.
 /// - A `String` parameter is one of the bridge's own words, never engine JSON, which crosses as `Uint8List`.
+/// - A method that answers a frame answers where it is, never its bytes as a `Uint8List`.
+/// - No method gives memory back: none is named for it, and none takes an address.
 List<String> bridgeProblems(String path) {
   // Under `flutter test` Pigeon's parser looks for the Dart SDK beside the test runner, where Flutter has none; the one
   // Flutter ships is in its own folder.
@@ -52,6 +58,21 @@ List<String> bridgeProblems(String path) {
         problems.add(
           '$name: answers a ${method.returnType.baseName}, where engine JSON '
           'crosses as Uint8List',
+        );
+      }
+      final lowered = method.name.toLowerCase();
+      if (lowered.contains('frame') &&
+          method.returnType.baseName == 'Uint8List') {
+        problems.add(
+          '$name: answers a frame as a Uint8List, where a frame crosses as the '
+          'address of its memory',
+        );
+      }
+      if (_releaseWords.any(lowered.contains) ||
+          method.parameters.any((parameter) => parameter.name == 'address')) {
+        problems.add(
+          '$name: gives memory back, which only Dart does once a frame is '
+          'answered',
         );
       }
       for (final parameter in method.parameters) {

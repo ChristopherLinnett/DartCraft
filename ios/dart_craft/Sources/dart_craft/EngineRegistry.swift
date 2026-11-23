@@ -7,6 +7,10 @@ import os
 ///
 /// Every call throws the parent's `CraftError`, or nothing: the bridge hands any other failure to Dart as an
 /// internal one.
+///
+/// A member this protocol gains after its first four has an implementation of its own, in the extension below,
+/// which refuses the call as the `unsupported` kind. So a plugin written before the member existed still builds
+/// against a newer core, and Dart is told, by a typed error, what that plugin's engine does not do.
 public protocol BridgeEngine: Sendable {
   /// Runs `method` with `params`, both the engine's JSON text, and answers its JSON text.
   func request(_ method: String, params: String) async throws -> String
@@ -19,6 +23,59 @@ public protocol BridgeEngine: Sendable {
 
   /// Ends the engine: every later call of it fails.
   func shutDown() async throws
+
+  /// Runs `method` with `params` as a call that reports how far it has got, as an export does, and answers the
+  /// engine's JSON text when it ends. `progress` is told on the engine's own thread, so it returns at once.
+  ///
+  /// Cancelling the task that awaits this stops the work in the engine, as cancelling the task that awaits the
+  /// parent's `ExportJob.result` does, and the call then throws `CraftError.Cancelled`.
+  func job(_ method: String, params: String, progress: @escaping ProgressHandler) async throws -> String
+
+  /// Renders one frame as `format`; `params` is the frame's request as the engine's JSON text. The bridge asks for
+  /// premultiplied BGRA or for a PNG, and refuses an answer that is anything else.
+  func frame(params: String, format: EngineFrameFormat) async throws -> EngineFrame
+}
+
+extension BridgeEngine {
+  /// What an engine whose plugin gave it no jobs answers: the `unsupported` kind.
+  public func job(_ method: String, params: String, progress: @escaping ProgressHandler) async throws -> String {
+    throw notOffered("jobs")
+  }
+
+  /// What an engine whose plugin gave it no frames answers: the `unsupported` kind.
+  public func frame(params: String, format: EngineFrameFormat) async throws -> EngineFrame {
+    throw notOffered("frames")
+  }
+}
+
+/// What a frame is rendered as: the parent's own formats, which the core's module cannot name.
+public enum EngineFrameFormat: Sendable, Equatable {
+  /// One PNG file.
+  case png
+  /// Rows of pixels, four bytes each in the order red, green, blue, alpha, the colours not multiplied.
+  case rgba8Straight
+  /// Rows of pixels, four bytes each in the order blue, green, red, alpha, the colours multiplied by the alpha.
+  case bgra8Premultiplied
+}
+
+/// One frame an engine rendered: its size in pixels, what its bytes are, and the bytes.
+public struct EngineFrame: Sendable, Equatable {
+  /// How many pixels wide the frame is.
+  public var width: Int
+  /// How many pixels high the frame is.
+  public var height: Int
+  /// What `data` holds.
+  public var format: EngineFrameFormat
+  /// The frame's bytes.
+  public var data: Data
+
+  /// A frame of `width` by `height` pixels whose bytes, `data`, are `format`.
+  public init(width: Int, height: Int, format: EngineFrameFormat, data: Data) {
+    self.width = width
+    self.height = height
+    self.format = format
+    self.data = data
+  }
 }
 
 /// One path an engine's start did not delete, and why.

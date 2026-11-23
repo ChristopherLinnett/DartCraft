@@ -2,7 +2,10 @@ package io.github.christopherlinnett.dartcraft
 
 import android.content.Context
 import io.github.christopherlinnett.craftbridge.core.Folders
+import io.github.christopherlinnett.craftbridge.core.ProgressHandler
+import io.github.christopherlinnett.craftbridge.ffi.core.FrameBytes
 import io.github.christopherlinnett.craftbridge.ffi.core.GpuChoice
+import io.github.christopherlinnett.craftbridge.ffi.core.PixelFormat
 import io.github.christopherlinnett.craftbridge.ffi.core.Recovery
 import java.util.concurrent.ConcurrentHashMap
 
@@ -12,6 +15,10 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * Every call fails with a `CraftException` of the parent's core, or with nothing: the bridge hands any other
  * failure to Dart as an internal one.
+ *
+ * A member this interface gains after its first four has a body of its own, which refuses the call as the
+ * `unsupported` kind. So a plugin written before the member existed still builds against a newer core, and Dart is
+ * told, by a typed error, what that plugin's engine does not do.
  */
 interface BridgeEngine {
     /** Runs [method] with [params], both the engine's JSON text, and answers its JSON text. */
@@ -28,6 +35,29 @@ interface BridgeEngine {
 
     /** Ends the engine: every later call of it fails. */
     suspend fun shutDown()
+
+    /**
+     * Runs [method] with [params] as a call that reports how far it has got, as an export does, and answers the
+     * engine's JSON text when it ends. [onProgress] is told on the engine's own thread, so it returns at once.
+     *
+     * Cancelling the coroutine this runs in stops the work in the engine. The call still waits for the engine to
+     * wind the work down, and then ends as a cancelled coroutine does, with a `CancellationException` whose cause
+     * is what the engine answered: the parent's `requestWithProgress` is this call.
+     */
+    suspend fun job(
+        method: String,
+        params: String,
+        onProgress: ProgressHandler,
+    ): String = throw notOffered("jobs")
+
+    /**
+     * Renders one frame as [format]; [params] is the frame's request as the engine's JSON text. The bridge asks for
+     * premultiplied BGRA or for a PNG, and refuses an answer that is anything else.
+     */
+    suspend fun frame(
+        params: String,
+        format: PixelFormat,
+    ): FrameBytes = throw notOffered("frames")
 }
 
 /** How a Craft app's engine starts: the one thing a Craft plugin tells the core about its engine. */

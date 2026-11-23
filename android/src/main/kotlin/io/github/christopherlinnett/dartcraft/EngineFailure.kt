@@ -9,6 +9,7 @@ import io.github.christopherlinnett.craftbridge.core.InvalidParamsException
 import io.github.christopherlinnett.craftbridge.core.IoException
 import io.github.christopherlinnett.craftbridge.core.NotFoundException
 import io.github.christopherlinnett.craftbridge.core.UnsupportedException
+import kotlinx.coroutines.CancellationException
 
 /**
  * What crosses to Dart for [this] failure: a report in the three parts of a platform channel's error, which Dart's
@@ -18,16 +19,33 @@ import io.github.christopherlinnett.craftbridge.core.UnsupportedException
  * The `when` has no `else`, so a kind the parent adds is a compile error here until Dart has a type for it too.
  * A failure that is no refusal of the parent's is the internal kind, in its own words, so nothing a body throws
  * reaches Dart as anything else.
+ *
+ * A cancelled coroutine is the `cancelled` kind: in the engine's words when the engine answered the cancel, which
+ * the parent hands over as the cancellation's cause, and in the bridge's own when the cancel came before the
+ * engine could say anything.
  */
 internal fun Throwable.toFlutterError(): FlutterError =
     when (this) {
         is FlutterError -> this
         is CraftException -> report()
+        is CancellationException -> (cause as? CraftException)?.report() ?: cancelledByTheBridge()
         else -> {
             val words = "the native side failed: $this"
             FlutterError("internal", words, mapOf("detail" to words))
         }
     }
+
+/** The report of a call that was cancelled with no engine to answer for it. */
+internal fun cancelledByTheBridge() = FlutterError("cancelled", "the call was cancelled", emptyMap<String, Any>())
+
+/**
+ * The report of a call for [what] on an engine whose plugin gave it none: the `unsupported` kind, in the bridge's
+ * own words, which are both its sentence and its detail.
+ */
+internal fun notOffered(what: String): FlutterError {
+    val words = "this engine's plugin offers no $what"
+    return FlutterError("unsupported", words, mapOf("detail" to words))
+}
 
 private fun CraftException.report(): FlutterError =
     when (this) {

@@ -193,6 +193,14 @@ enum GpuChoiceMessage: Int, CaseIterable {
   case cpuOnly = 1
 }
 
+/// What a frame is asked for as.
+enum FrameFormatMessage: Int, CaseIterable {
+  /// Rows of pixels, four bytes each in the order blue, green, red, alpha, the colours multiplied by the alpha.
+  case bgra8Premultiplied = 0
+  /// One PNG file.
+  case png = 1
+}
+
 /// The folders an engine starts in, as [Folders](package:dart_craft) holds them.
 ///
 /// Generated class from Pigeon that represents data sent in messages.
@@ -448,6 +456,160 @@ struct RecoveryMessage: Hashable, CustomStringConvertible {
   }
 }
 
+/// One report of how far a job has got: the job, `done` of `total` in the units the job counts in, and the seconds
+/// left when the engine can say.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct JobEventMessage: Hashable, CustomStringConvertible {
+  var job: Int64
+  var done: Int64
+  var total: Int64
+  var secondsLeft: Double? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> JobEventMessage? {
+    let job = pigeonVar_list[0] as! Int64
+    let done = pigeonVar_list[1] as! Int64
+    let total = pigeonVar_list[2] as! Int64
+    let secondsLeft: Double? = nilOrValue(pigeonVar_list[3])
+
+    return JobEventMessage(
+      job: job,
+      done: done,
+      total: total,
+      secondsLeft: secondsLeft
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      job,
+      done,
+      total,
+      secondsLeft,
+    ]
+  }
+  static func == (lhs: JobEventMessage, rhs: JobEventMessage) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return BridgePigeonInternal.deepEquals(lhs.job, rhs.job) && BridgePigeonInternal.deepEquals(lhs.done, rhs.done) && BridgePigeonInternal.deepEquals(lhs.total, rhs.total) && BridgePigeonInternal.deepEquals(lhs.secondsLeft, rhs.secondsLeft)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("JobEventMessage")
+    BridgePigeonInternal.deepHash(value: job, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: done, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: total, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: secondsLeft, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "JobEventMessage(job: \(String(describing: job)), done: \(String(describing: done)), total: \(String(describing: total)), secondsLeft: \(String(describing: secondsLeft)))"
+  }
+}
+
+/// A job the native side holds: one still running, or one that ended and whose answer Dart has not said it heard.
+/// Its id, the handle of the engine that runs it, and the method it is.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct HeldJobMessage: Hashable, CustomStringConvertible {
+  var job: Int64
+  var handle: Int64
+  var method: String
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> HeldJobMessage? {
+    let job = pigeonVar_list[0] as! Int64
+    let handle = pigeonVar_list[1] as! Int64
+    let method = pigeonVar_list[2] as! String
+
+    return HeldJobMessage(
+      job: job,
+      handle: handle,
+      method: method
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      job,
+      handle,
+      method,
+    ]
+  }
+  static func == (lhs: HeldJobMessage, rhs: HeldJobMessage) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return BridgePigeonInternal.deepEquals(lhs.job, rhs.job) && BridgePigeonInternal.deepEquals(lhs.handle, rhs.handle) && BridgePigeonInternal.deepEquals(lhs.method, rhs.method)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("HeldJobMessage")
+    BridgePigeonInternal.deepHash(value: job, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: handle, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: method, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "HeldJobMessage(job: \(String(describing: job)), handle: \(String(describing: handle)), method: \(String(describing: method)))"
+  }
+}
+
+/// A frame in native memory: where its bytes are, how many there are, and its size in pixels. The memory came
+/// from the C library's `malloc` and belongs to Dart once this is sent.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct FrameMessage: Hashable, CustomStringConvertible {
+  var address: Int64
+  var byteLength: Int64
+  var width: Int64
+  var height: Int64
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> FrameMessage? {
+    let address = pigeonVar_list[0] as! Int64
+    let byteLength = pigeonVar_list[1] as! Int64
+    let width = pigeonVar_list[2] as! Int64
+    let height = pigeonVar_list[3] as! Int64
+
+    return FrameMessage(
+      address: address,
+      byteLength: byteLength,
+      width: width,
+      height: height
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      address,
+      byteLength,
+      width,
+      height,
+    ]
+  }
+  static func == (lhs: FrameMessage, rhs: FrameMessage) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return BridgePigeonInternal.deepEquals(lhs.address, rhs.address) && BridgePigeonInternal.deepEquals(lhs.byteLength, rhs.byteLength) && BridgePigeonInternal.deepEquals(lhs.width, rhs.width) && BridgePigeonInternal.deepEquals(lhs.height, rhs.height)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("FrameMessage")
+    BridgePigeonInternal.deepHash(value: address, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: byteLength, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: width, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: height, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "FrameMessage(address: \(String(describing: address)), byteLength: \(String(describing: byteLength)), width: \(String(describing: width)), height: \(String(describing: height)))"
+  }
+}
+
 private class BridgePigeonCodecReader: FlutterStandardReader {
   override func readValue(ofType type: UInt8) -> Any? {
     switch type {
@@ -458,15 +620,27 @@ private class BridgePigeonCodecReader: FlutterStandardReader {
       }
       return nil
     case 130:
-      return FoldersMessage.fromList(self.readValue() as! [Any?])
+      let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
+      if let enumResultAsInt = enumResultAsInt {
+        return FrameFormatMessage(rawValue: enumResultAsInt)
+      }
+      return nil
     case 131:
-      return StartMessage.fromList(self.readValue() as! [Any?])
+      return FoldersMessage.fromList(self.readValue() as! [Any?])
     case 132:
-      return RunningEngineMessage.fromList(self.readValue() as! [Any?])
+      return StartMessage.fromList(self.readValue() as! [Any?])
     case 133:
-      return RecoveryNoteMessage.fromList(self.readValue() as! [Any?])
+      return RunningEngineMessage.fromList(self.readValue() as! [Any?])
     case 134:
+      return RecoveryNoteMessage.fromList(self.readValue() as! [Any?])
+    case 135:
       return RecoveryMessage.fromList(self.readValue() as! [Any?])
+    case 136:
+      return JobEventMessage.fromList(self.readValue() as! [Any?])
+    case 137:
+      return HeldJobMessage.fromList(self.readValue() as! [Any?])
+    case 138:
+      return FrameMessage.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
     }
@@ -478,20 +652,32 @@ private class BridgePigeonCodecWriter: FlutterStandardWriter {
     if let value = value as? GpuChoiceMessage {
       super.writeByte(129)
       super.writeValue(value.rawValue)
-    } else if let value = value as? FoldersMessage {
+    } else if let value = value as? FrameFormatMessage {
       super.writeByte(130)
-      super.writeValue(value.toList())
-    } else if let value = value as? StartMessage {
+      super.writeValue(value.rawValue)
+    } else if let value = value as? FoldersMessage {
       super.writeByte(131)
       super.writeValue(value.toList())
-    } else if let value = value as? RunningEngineMessage {
+    } else if let value = value as? StartMessage {
       super.writeByte(132)
       super.writeValue(value.toList())
-    } else if let value = value as? RecoveryNoteMessage {
+    } else if let value = value as? RunningEngineMessage {
       super.writeByte(133)
       super.writeValue(value.toList())
-    } else if let value = value as? RecoveryMessage {
+    } else if let value = value as? RecoveryNoteMessage {
       super.writeByte(134)
+      super.writeValue(value.toList())
+    } else if let value = value as? RecoveryMessage {
+      super.writeByte(135)
+      super.writeValue(value.toList())
+    } else if let value = value as? JobEventMessage {
+      super.writeByte(136)
+      super.writeValue(value.toList())
+    } else if let value = value as? HeldJobMessage {
+      super.writeByte(137)
+      super.writeValue(value.toList())
+    } else if let value = value as? FrameMessage {
+      super.writeByte(138)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -513,7 +699,98 @@ class BridgePigeonCodec: FlutterStandardMessageCodec, @unchecked Sendable {
   static let shared = BridgePigeonCodec(readerWriter: BridgePigeonCodecReaderWriter())
 }
 
+var bridgePigeonMethodCodec = FlutterStandardMethodCodec(readerWriter: BridgePigeonCodecReaderWriter());
 
+
+
+private class PigeonStreamHandler<ReturnType>: NSObject, FlutterStreamHandler {
+  private let wrapper: PigeonEventChannelWrapper<ReturnType>
+  private var pigeonSink: PigeonEventSink<ReturnType>? = nil
+
+  init(wrapper: PigeonEventChannelWrapper<ReturnType>) {
+    self.wrapper = wrapper
+  }
+
+  func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink)
+    -> FlutterError?
+  {
+    pigeonSink = PigeonEventSink<ReturnType>(events)
+    wrapper.onListen(withArguments: arguments, sink: pigeonSink!)
+    return nil
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    pigeonSink = nil
+    wrapper.onCancel(withArguments: arguments)
+    return nil
+  }
+}
+
+class PigeonEventChannelWrapper<ReturnType> {
+  func onListen(withArguments arguments: Any?, sink: PigeonEventSink<ReturnType>) {}
+  func onCancel(withArguments arguments: Any?) {}
+}
+
+class PigeonEventSink<ReturnType> {
+  private let sink: FlutterEventSink
+
+  init(_ sink: @escaping FlutterEventSink) {
+    self.sink = sink
+  }
+
+  func success(_ value: ReturnType) {
+    sink(value)
+  }
+
+  func error(code: String, message: String?, details: Any?) {
+    sink(FlutterError(code: code, message: message, details: details))
+  }
+
+  func endOfStream() {
+    sink(FlutterEndOfEventStream)
+  }
+
+}
+
+/// What the native side tells Dart unasked. It is sent on the platform thread only.
+/// A typed channel for communicating with the Flutter application using asynchronous event streams.
+class JobEventsEventChannel {
+  private let channel: FlutterEventChannel
+
+  init(messenger: FlutterBinaryMessenger, instanceName: String = "") {
+    var channelName = "dev.flutter.pigeon.dart_craft.CraftBridgeEvents.jobEvents"
+    if !instanceName.isEmpty {
+      channelName += ".\(instanceName)"
+    }
+    channel = FlutterEventChannel(name: channelName, binaryMessenger: messenger, codec: bridgePigeonMethodCodec)
+  }
+
+  /// Sets the stream handler for this channel, replacing any previous handler.
+  /// 
+  /// Pass `nil` to remove the event channel registration.
+  func setStreamHandler(_ streamHandler: JobEventsStreamHandler?) {
+    let internalHandler = streamHandler.map({ PigeonStreamHandler<JobEventMessage>(wrapper: $0) })
+    channel.setStreamHandler(internalHandler)
+  }
+}
+
+class JobEventsStreamHandler: PigeonEventChannelWrapper<JobEventMessage> {
+  /// Creates and returns a new event channel that calls the provided stream handler.
+  /// 
+  /// The returned channel can be stored to allow changing or removing the stream handler.
+  /// If the handler will not be changed for the lifetime of the engine associated with the messenger,
+  /// the return value can be ignored.
+  @discardableResult static func register(
+    with messenger: FlutterBinaryMessenger,
+    instanceName: String = "",
+    streamHandler: JobEventsStreamHandler
+  ) -> JobEventsEventChannel {
+    let channel = JobEventsEventChannel(messenger: messenger, instanceName: instanceName)
+    channel.setStreamHandler(streamHandler)
+    return channel
+  }
+}
+      
 /// Generated protocol from Pigeon that represents a handler of messages from Flutter.
 protocol CraftBridgeApi {
   /// Starts the engine of the Craft app registered under [noun] and answers the handle it is held under.
@@ -529,6 +806,27 @@ protocol CraftBridgeApi {
   func recovery(handle: Int64) async throws -> RecoveryMessage
   /// Ends the engine under [handle]; the handle is not running afterwards.
   func shutDown(handle: Int64) async throws
+  /// Answers an id no other job has, for a job Dart is about to run with [runJob].
+  func reserveJob() async throws -> Int64
+  /// Runs [method] on the engine under [handle] as the job [job], an id [reserveJob] answered, and answers what
+  /// the engine answers it with when it ends; [params] and the answer are UTF-8 JSON. Its progress is told through
+  /// the job events meanwhile.
+  func runJob(handle: Int64, job: Int64, method: String, params: FlutterStandardTypedData) async throws -> FlutterStandardTypedData
+  /// Asks the engine to stop the job [job]. A job the cancel reaches while it runs ends without an answer: as
+  /// cancelled, or with what its engine failed it with. A job that has ended is left alone.
+  func cancelJob(job: Int64) async throws
+  /// The jobs this Flutter engine started that are held: those still running, and those that ended and whose
+  /// answer Dart has not said it heard with [forgetJob]. So a Dart that restarted finds them again.
+  func listJobs() async throws -> [HeldJobMessage]
+  /// Answers what the held job [job] ends with, as [runJob] does for the Dart that started it: when it ends, or at
+  /// once when it has ended.
+  func awaitJob(job: Int64) async throws -> FlutterStandardTypedData
+  /// Tells the native side that Dart has heard the answer of the job [job], which it keeps until then, so that a
+  /// Dart that restarts as a job ends does not lose the answer. A job still running is left alone.
+  func forgetJob(job: Int64) async throws
+  /// Renders one frame on the engine under [handle] as [format] and answers where it is; [params] is the frame's
+  /// request as UTF-8 JSON, which only the engine reads.
+  func frame(handle: Int64, params: FlutterStandardTypedData, format: FrameFormatMessage) async throws -> FrameMessage
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -664,6 +962,154 @@ class CraftBridgeApiSetup {
       }
     } else {
       shutDownChannel.setMessageHandler(nil)
+    }
+    /// Answers an id no other job has, for a job Dart is about to run with [runJob].
+    let reserveJobChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.reserveJob\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.reserveJob\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      reserveJobChannel.setMessageHandler { _, reply in
+        Task {
+          do {
+            let result = try await api.reserveJob()
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      reserveJobChannel.setMessageHandler(nil)
+    }
+    /// Runs [method] on the engine under [handle] as the job [job], an id [reserveJob] answered, and answers what
+    /// the engine answers it with when it ends; [params] and the answer are UTF-8 JSON. Its progress is told through
+    /// the job events meanwhile.
+    let runJobChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.runJob\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.runJob\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      runJobChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let handleArg = args[0] as! Int64
+        let jobArg = args[1] as! Int64
+        let methodArg = args[2] as! String
+        let paramsArg = args[3] as! FlutterStandardTypedData
+        Task {
+          do {
+            let result = try await api.runJob(handle: handleArg, job: jobArg, method: methodArg, params: paramsArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      runJobChannel.setMessageHandler(nil)
+    }
+    /// Asks the engine to stop the job [job]. A job the cancel reaches while it runs ends without an answer: as
+    /// cancelled, or with what its engine failed it with. A job that has ended is left alone.
+    let cancelJobChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.cancelJob\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.cancelJob\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      cancelJobChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let jobArg = args[0] as! Int64
+        Task {
+          do {
+            try await api.cancelJob(job: jobArg)
+            reply(wrapResult(nil))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      cancelJobChannel.setMessageHandler(nil)
+    }
+    /// The jobs this Flutter engine started that are held: those still running, and those that ended and whose
+    /// answer Dart has not said it heard with [forgetJob]. So a Dart that restarted finds them again.
+    let listJobsChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.listJobs\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.listJobs\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      listJobsChannel.setMessageHandler { _, reply in
+        Task {
+          do {
+            let result = try await api.listJobs()
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      listJobsChannel.setMessageHandler(nil)
+    }
+    /// Answers what the held job [job] ends with, as [runJob] does for the Dart that started it: when it ends, or at
+    /// once when it has ended.
+    let awaitJobChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.awaitJob\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.awaitJob\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      awaitJobChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let jobArg = args[0] as! Int64
+        Task {
+          do {
+            let result = try await api.awaitJob(job: jobArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      awaitJobChannel.setMessageHandler(nil)
+    }
+    /// Tells the native side that Dart has heard the answer of the job [job], which it keeps until then, so that a
+    /// Dart that restarts as a job ends does not lose the answer. A job still running is left alone.
+    let forgetJobChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.forgetJob\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.forgetJob\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      forgetJobChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let jobArg = args[0] as! Int64
+        Task {
+          do {
+            try await api.forgetJob(job: jobArg)
+            reply(wrapResult(nil))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      forgetJobChannel.setMessageHandler(nil)
+    }
+    /// Renders one frame on the engine under [handle] as [format] and answers where it is; [params] is the frame's
+    /// request as UTF-8 JSON, which only the engine reads.
+    let frameChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.frame\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.frame\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      frameChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let handleArg = args[0] as! Int64
+        let paramsArg = args[1] as! FlutterStandardTypedData
+        let formatArg = args[2] as! FrameFormatMessage
+        Task {
+          do {
+            let result = try await api.frame(handle: handleArg, params: paramsArg, format: formatArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      frameChannel.setMessageHandler(nil)
     }
   }
 }

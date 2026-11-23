@@ -7,44 +7,13 @@ import 'package:dart_craft/src/generated/bridge.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/fake_host.dart';
 import 'support/line_parses.dart';
 
-const _codec = CraftBridgeApi.pigeonChannelCodec;
-const _prefix = 'dev.flutter.pigeon.dart_craft.CraftBridgeApi.';
-
-/// A native side made of closures: one for each host method, handed the arguments the call carried, answering what
-/// Pigeon's reply carries: `[value]` for a result and `[code, message, details]` for a failure.
-final class _Host {
-  final Map<String, Object? Function(List<Object?> arguments)> handlers = {};
-  final List<(String, List<Object?>)> calls = [];
-
-  void install(TestDefaultBinaryMessenger messenger) {
-    for (final method in [
-      'startEngine',
-      'runningEngines',
-      'request',
-      'mcp',
-      'recovery',
-      'shutDown',
-    ]) {
-      messenger.setMockMessageHandler('$_prefix$method', (message) async {
-        final arguments =
-            (_codec.decodeMessage(message) as List<Object?>?) ?? const [];
-        calls.add((method, arguments));
-        final handler = handlers[method];
-        return handler == null
-            ? null
-            : _codec.encodeMessage(handler(arguments));
-      });
-    }
-  }
-}
-
-List<Object?> _failure(String code, String message, [Object? details]) => [
-  code,
-  message,
-  details,
-];
+// The names this file's tests call the shared stand-in host by.
+typedef _Host = FakeHost;
+const _prefix = channelPrefix;
+const _failure = failure;
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();

@@ -1,6 +1,18 @@
 import CraftBridge
 import Foundation
 
+/// The report of a call that was cancelled with no engine to answer for it.
+func cancelledByTheBridge() -> PigeonError {
+  PigeonError(code: "cancelled", message: "the call was cancelled", details: [String: String]())
+}
+
+/// The report of a call for `what` on an engine whose plugin gave it none: the `unsupported` kind, in the bridge's
+/// own words, which are both its sentence and its detail.
+func notOffered(_ what: String) -> PigeonError {
+  let words = "this engine's plugin offers no \(what)"
+  return PigeonError(code: "unsupported", message: words, details: ["detail": words])
+}
+
 /// What crosses to Dart for `error`: a report in the three parts of a platform channel's error, which Dart's
 /// `CraftException.fromReport` reads. The code is the kind's word, the message the parent's own sentence, and the
 /// details the failure's own parts, each as the parent holds it.
@@ -8,9 +20,14 @@ import Foundation
 /// The `switch` has no `default`, so a kind the parent adds is a compile error here until Dart has a type for it
 /// too. A failure that is no refusal of the parent's is the internal kind, in its own words, so nothing a body
 /// throws reaches Dart as anything else.
+///
+/// A cancelled task that the engine did not answer for is the `cancelled` kind in the bridge's own words.
 func crossing(_ error: any Error) -> PigeonError {
   if let crossed = error as? PigeonError {
     return crossed
+  }
+  if error is CancellationError {
+    return cancelledByTheBridge()
   }
   guard let refusal = error as? CraftError else {
     let words = "the native side failed: \(error)"

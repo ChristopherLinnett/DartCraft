@@ -3,6 +3,7 @@ package io.github.christopherlinnett.dartcraft
 import android.content.Context
 import io.github.christopherlinnett.craftbridge.core.Folders
 import io.github.christopherlinnett.craftbridge.ffi.core.GpuChoice
+import io.github.christopherlinnett.craftbridge.ffi.core.PixelFormat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,13 +22,18 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * A host ends the engines it started when it is [detach]ed, and no others: the engines of another Flutter engine
  * in the same process are theirs.
+ *
+ * A job's progress goes to Dart through [events], and a frame's bytes into [memory]; a test watches both.
  */
 class CraftBridgeHost(
     private val context: Context,
     private val defaultFolders: (Context) -> Folders = Folders::appDefault,
     private val encodeReply: (String) -> ByteArray = { it.toByteArray(Charsets.UTF_8) },
+    events: JobEventSender = JobEventSender(),
+    private val memory: FrameMemory = CLibraryMemory,
 ) : CraftBridgeApi {
     private val engines = ConcurrentHashMap<Long, Held>()
+    private val jobs = HostJobs(events, ::engineFor)
 
     @Volatile private var detached = false
 
@@ -103,7 +109,59 @@ class CraftBridgeHost(
             // Taken out first, so a call made while the engine ends is refused as not started rather than waiting
             // on an engine that is going.
             val held = engines.remove(handle) ?: throw notStarted(handle)
+            jobs.engineEnded(handle)
             held.engine.shutDown()
+        }
+    }
+
+    override suspend fun reserveJob(): Long = onIo { jobs.reserve() }
+
+    override suspend fun runJob(
+        handle: Long,
+        job: Long,
+        method: String,
+        params: ByteArray,
+    ): ByteArray = onIo { encodeReply(jobs.run(handle, job, method, String(params, Charsets.UTF_8))) }
+
+    override suspend fun cancelJob(job: Long) {
+        onIo { jobs.cancel(job) }
+    }
+
+    override suspend fun listJobs(): List<HeldJobMessage> = onIo { jobs.held() }
+
+    override suspend fun awaitJob(job: Long): ByteArray = onIo { encodeReply(jobs.join(job)) }
+
+    override suspend fun forgetJob(job: Long) {
+        onIo { jobs.forget(job) }
+    }
+
+    override suspend fun frame(
+        handle: Long,
+        params: ByteArray,
+        format: FrameFormatMessage,
+    ): FrameMessage {
+        // The block is this call's until its answer is returned, and Dart's from then on. So whatever ends the call
+        // without an answer gives the block back here, once: a copy that fails, a cancel that lands after the
+        // copy, when the hop throws its result away, and a Flutter engine that went while the frame was rendered,
+        // which leaves no Dart to take the block over.
+        val block = AtomicLong()
+        return try {
+            val answer =
+                onIo {
+                    val asked =
+                        when (format) {
+                            FrameFormatMessage.BGRA8PREMULTIPLIED -> PixelFormat.BGRA8_PREMULTIPLIED
+                            FrameFormatMessage.PNG -> PixelFormat.PNG
+                        }
+                    engineFor(handle).frame(String(params, Charsets.UTF_8), asked).copiedTo(memory, asked, block)
+                }
+            if (detached) throw FlutterError("not-started", "the Flutter engine this frame was rendered for has detached", null)
+            answer
+        } catch (
+            @Suppress("TooGenericExceptionCaught") failure: Throwable,
+        ) {
+            block.get().takeIf { it != 0L }?.let(memory::free)
+            throw failure
         }
     }
 

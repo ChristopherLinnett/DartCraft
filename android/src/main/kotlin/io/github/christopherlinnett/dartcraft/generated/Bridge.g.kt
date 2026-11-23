@@ -215,6 +215,22 @@ enum class GpuChoiceMessage(val raw: Int) {
   }
 }
 
+/** What a frame is asked for as. */
+enum class FrameFormatMessage(val raw: Int) {
+  /** Rows of pixels, four bytes each in the order blue, green, red, alpha, the colours multiplied by the alpha. */
+  BGRA8PREMULTIPLIED(0),
+  /** One PNG file. */
+  PNG(1);
+
+  companion object {
+    private val pigeonValues = values()
+
+    fun ofRaw(raw: Int): FrameFormatMessage? {
+      return pigeonValues.getOrNull(raw)
+    }
+  }
+}
+
 /**
  * The folders an engine starts in, as [Folders](package:dart_craft) holds them.
  *
@@ -475,6 +491,164 @@ data class RecoveryMessage (
     return "RecoveryMessage(removed=$removed, untouched=$untouched, refused=$refused, failed=$failed, journal=$journal)"
   }
 }
+
+/**
+ * One report of how far a job has got: the job, `done` of `total` in the units the job counts in, and the seconds
+ * left when the engine can say.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class JobEventMessage (
+  val job: Long,
+  val done: Long,
+  val total: Long,
+  val secondsLeft: Double? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): JobEventMessage {
+      val job = pigeonVar_list[0] as Long
+      val done = pigeonVar_list[1] as Long
+      val total = pigeonVar_list[2] as Long
+      val secondsLeft = pigeonVar_list[3] as Double?
+      return JobEventMessage(job, done, total, secondsLeft)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      job,
+      done,
+      total,
+      secondsLeft,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as JobEventMessage
+    return BridgePigeonUtils.deepEquals(this.job, other.job) && BridgePigeonUtils.deepEquals(this.done, other.done) && BridgePigeonUtils.deepEquals(this.total, other.total) && BridgePigeonUtils.deepEquals(this.secondsLeft, other.secondsLeft)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + BridgePigeonUtils.deepHash(this.job)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.done)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.total)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.secondsLeft)
+    return result
+  }
+  override fun toString(): String {
+    return "JobEventMessage(job=$job, done=$done, total=$total, secondsLeft=$secondsLeft)"
+  }
+}
+
+/**
+ * A job the native side holds: one still running, or one that ended and whose answer Dart has not said it heard.
+ * Its id, the handle of the engine that runs it, and the method it is.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class HeldJobMessage (
+  val job: Long,
+  val handle: Long,
+  val method: String
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): HeldJobMessage {
+      val job = pigeonVar_list[0] as Long
+      val handle = pigeonVar_list[1] as Long
+      val method = pigeonVar_list[2] as String
+      return HeldJobMessage(job, handle, method)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      job,
+      handle,
+      method,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as HeldJobMessage
+    return BridgePigeonUtils.deepEquals(this.job, other.job) && BridgePigeonUtils.deepEquals(this.handle, other.handle) && BridgePigeonUtils.deepEquals(this.method, other.method)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + BridgePigeonUtils.deepHash(this.job)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.handle)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.method)
+    return result
+  }
+  override fun toString(): String {
+    return "HeldJobMessage(job=$job, handle=$handle, method=$method)"
+  }
+}
+
+/**
+ * A frame in native memory: where its bytes are, how many there are, and its size in pixels. The memory came
+ * from the C library's `malloc` and belongs to Dart once this is sent.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class FrameMessage (
+  val address: Long,
+  val byteLength: Long,
+  val width: Long,
+  val height: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): FrameMessage {
+      val address = pigeonVar_list[0] as Long
+      val byteLength = pigeonVar_list[1] as Long
+      val width = pigeonVar_list[2] as Long
+      val height = pigeonVar_list[3] as Long
+      return FrameMessage(address, byteLength, width, height)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      address,
+      byteLength,
+      width,
+      height,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as FrameMessage
+    return BridgePigeonUtils.deepEquals(this.address, other.address) && BridgePigeonUtils.deepEquals(this.byteLength, other.byteLength) && BridgePigeonUtils.deepEquals(this.width, other.width) && BridgePigeonUtils.deepEquals(this.height, other.height)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + BridgePigeonUtils.deepHash(this.address)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.byteLength)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.width)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.height)
+    return result
+  }
+  override fun toString(): String {
+    return "FrameMessage(address=$address, byteLength=$byteLength, width=$width, height=$height)"
+  }
+}
 private open class BridgePigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -484,28 +658,48 @@ private open class BridgePigeonCodec : StandardMessageCodec() {
         }
       }
       130.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          FoldersMessage.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          FrameFormatMessage.ofRaw(it.toInt())
         }
       }
       131.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          StartMessage.fromList(it)
+          FoldersMessage.fromList(it)
         }
       }
       132.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          RunningEngineMessage.fromList(it)
+          StartMessage.fromList(it)
         }
       }
       133.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          RecoveryNoteMessage.fromList(it)
+          RunningEngineMessage.fromList(it)
         }
       }
       134.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
+          RecoveryNoteMessage.fromList(it)
+        }
+      }
+      135.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
           RecoveryMessage.fromList(it)
+        }
+      }
+      136.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          JobEventMessage.fromList(it)
+        }
+      }
+      137.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          HeldJobMessage.fromList(it)
+        }
+      }
+      138.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          FrameMessage.fromList(it)
         }
       }
       else -> super.readValueOfType(type, buffer)
@@ -517,24 +711,40 @@ private open class BridgePigeonCodec : StandardMessageCodec() {
         stream.write(129)
         writeValue(stream, value.raw.toLong())
       }
-      is FoldersMessage -> {
+      is FrameFormatMessage -> {
         stream.write(130)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is StartMessage -> {
+      is FoldersMessage -> {
         stream.write(131)
         writeValue(stream, value.toList())
       }
-      is RunningEngineMessage -> {
+      is StartMessage -> {
         stream.write(132)
         writeValue(stream, value.toList())
       }
-      is RecoveryNoteMessage -> {
+      is RunningEngineMessage -> {
         stream.write(133)
         writeValue(stream, value.toList())
       }
-      is RecoveryMessage -> {
+      is RecoveryNoteMessage -> {
         stream.write(134)
+        writeValue(stream, value.toList())
+      }
+      is RecoveryMessage -> {
+        stream.write(135)
+        writeValue(stream, value.toList())
+      }
+      is JobEventMessage -> {
+        stream.write(136)
+        writeValue(stream, value.toList())
+      }
+      is HeldJobMessage -> {
+        stream.write(137)
+        writeValue(stream, value.toList())
+      }
+      is FrameMessage -> {
+        stream.write(138)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -542,7 +752,92 @@ private open class BridgePigeonCodec : StandardMessageCodec() {
   }
 }
 
+val BridgePigeonMethodCodec = StandardMethodCodec(BridgePigeonCodec())
 
+
+
+private class BridgePigeonStreamHandler<T>(
+    val wrapper: BridgePigeonEventChannelWrapper<T>
+) : EventChannel.StreamHandler {
+  var pigeonSink: PigeonEventSink<T>? = null
+
+  override fun onListen(p0: Any?, sink: EventChannel.EventSink) {
+    pigeonSink = PigeonEventSink<T>(sink)
+    wrapper.onListen(p0, pigeonSink!!)
+  }
+
+  override fun onCancel(p0: Any?) {
+    pigeonSink = null
+    wrapper.onCancel(p0)
+  }
+}
+
+interface BridgePigeonEventChannelWrapper<T> {
+  fun onListen(p0: Any?, sink: PigeonEventSink<T>) {}
+
+  fun onCancel(p0: Any?) {}
+}
+
+class PigeonEventSink<T>(private val sink: EventChannel.EventSink) {
+  fun success(value: T) {
+    sink.success(value)
+  }
+
+  fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) {
+    sink.error(errorCode, errorMessage, errorDetails)
+  }
+
+  fun endOfStream() {
+    sink.endOfStream()
+  }
+}
+      
+/** What the native side tells Dart unasked. It is sent on the platform thread only. */
+/** A typed channel for communicating with the Flutter application using asynchronous event streams. */
+class JobEventsEventChannel(messenger: BinaryMessenger, instanceName: String = "") {
+  private val channel: EventChannel
+
+  init {
+    var channelName = "dev.flutter.pigeon.dart_craft.CraftBridgeEvents.jobEvents"
+    if (instanceName.isNotEmpty()) {
+      channelName += ".$instanceName"
+    }
+    channel = EventChannel(messenger, channelName, BridgePigeonMethodCodec)
+  }
+
+  /**
+   * Sets the stream handler for this channel, replacing any previous handler.
+   *
+   * Pass `null` to remove the event channel registration.
+   */
+  fun setStreamHandler(streamHandler: JobEventsStreamHandler?) {
+    val internalHandler = streamHandler?.let { BridgePigeonStreamHandler<JobEventMessage>(it) }
+    channel.setStreamHandler(internalHandler)
+  }
+}
+
+abstract class JobEventsStreamHandler : BridgePigeonEventChannelWrapper<JobEventMessage> {
+  companion object {
+    /**
+     * Creates and returns a new event channel that calls the provided stream handler.
+     *
+     * The returned channel can be stored to allow changing or removing the stream handler.
+     * If the handler will not be changed for the lifetime of the engine associated with the messenger,
+     * the return value can be ignored.
+     */
+    fun register(messenger: BinaryMessenger, streamHandler: JobEventsStreamHandler, instanceName: String = ""): JobEventsEventChannel {
+      val channel = JobEventsEventChannel(messenger, instanceName)
+      channel.setStreamHandler(streamHandler)
+      return channel
+    }
+  }
+
+  // Implement methods from BridgePigeonEventChannelWrapper
+  override fun onListen(p0: Any?, sink: PigeonEventSink<JobEventMessage>) {}
+
+  override fun onCancel(p0: Any?) {}
+}
+      
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface CraftBridgeApi {
   /** Starts the engine of the Craft app registered under [noun] and answers the handle it is held under. */
@@ -560,6 +855,39 @@ interface CraftBridgeApi {
   suspend fun recovery(handle: Long): RecoveryMessage
   /** Ends the engine under [handle]; the handle is not running afterwards. */
   suspend fun shutDown(handle: Long)
+  /** Answers an id no other job has, for a job Dart is about to run with [runJob]. */
+  suspend fun reserveJob(): Long
+  /**
+   * Runs [method] on the engine under [handle] as the job [job], an id [reserveJob] answered, and answers what
+   * the engine answers it with when it ends; [params] and the answer are UTF-8 JSON. Its progress is told through
+   * the job events meanwhile.
+   */
+  suspend fun runJob(handle: Long, job: Long, method: String, params: ByteArray): ByteArray
+  /**
+   * Asks the engine to stop the job [job]. A job the cancel reaches while it runs ends without an answer: as
+   * cancelled, or with what its engine failed it with. A job that has ended is left alone.
+   */
+  suspend fun cancelJob(job: Long)
+  /**
+   * The jobs this Flutter engine started that are held: those still running, and those that ended and whose
+   * answer Dart has not said it heard with [forgetJob]. So a Dart that restarted finds them again.
+   */
+  suspend fun listJobs(): List<HeldJobMessage>
+  /**
+   * Answers what the held job [job] ends with, as [runJob] does for the Dart that started it: when it ends, or at
+   * once when it has ended.
+   */
+  suspend fun awaitJob(job: Long): ByteArray
+  /**
+   * Tells the native side that Dart has heard the answer of the job [job], which it keeps until then, so that a
+   * Dart that restarts as a job ends does not lose the answer. A job still running is left alone.
+   */
+  suspend fun forgetJob(job: Long)
+  /**
+   * Renders one frame on the engine under [handle] as [format] and answers where it is; [params] is the frame's
+   * request as UTF-8 JSON, which only the engine reads.
+   */
+  suspend fun frame(handle: Long, params: ByteArray, format: FrameFormatMessage): FrameMessage
 
   companion object {
     /** The codec used by CraftBridgeApi. */
@@ -678,6 +1006,142 @@ interface CraftBridgeApi {
               val wrapped: List<Any?> = try {
                 api.shutDown(handleArg)
                 listOf(null)
+              } catch (exception: Throwable) {
+                BridgePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dart_craft.CraftBridgeApi.reserveJob$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Unconfined).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.reserveJob())
+              } catch (exception: Throwable) {
+                BridgePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dart_craft.CraftBridgeApi.runJob$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val handleArg = args[0] as Long
+            val jobArg = args[1] as Long
+            val methodArg = args[2] as String
+            val paramsArg = args[3] as ByteArray
+            CoroutineScope(Dispatchers.Unconfined).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.runJob(handleArg, jobArg, methodArg, paramsArg))
+              } catch (exception: Throwable) {
+                BridgePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dart_craft.CraftBridgeApi.cancelJob$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val jobArg = args[0] as Long
+            CoroutineScope(Dispatchers.Unconfined).launch {
+              val wrapped: List<Any?> = try {
+                api.cancelJob(jobArg)
+                listOf(null)
+              } catch (exception: Throwable) {
+                BridgePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dart_craft.CraftBridgeApi.listJobs$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Unconfined).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.listJobs())
+              } catch (exception: Throwable) {
+                BridgePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dart_craft.CraftBridgeApi.awaitJob$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val jobArg = args[0] as Long
+            CoroutineScope(Dispatchers.Unconfined).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.awaitJob(jobArg))
+              } catch (exception: Throwable) {
+                BridgePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dart_craft.CraftBridgeApi.forgetJob$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val jobArg = args[0] as Long
+            CoroutineScope(Dispatchers.Unconfined).launch {
+              val wrapped: List<Any?> = try {
+                api.forgetJob(jobArg)
+                listOf(null)
+              } catch (exception: Throwable) {
+                BridgePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dart_craft.CraftBridgeApi.frame$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val handleArg = args[0] as Long
+            val paramsArg = args[1] as ByteArray
+            val formatArg = args[2] as FrameFormatMessage
+            CoroutineScope(Dispatchers.Unconfined).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.frame(handleArg, paramsArg, formatArg))
               } catch (exception: Throwable) {
                 BridgePigeonUtils.wrapError(exception)
               }

@@ -1,14 +1,8 @@
 package io.github.christopherlinnett.dartcraft.dart_craft_example
 
-import android.content.Context
-import android.content.ContextWrapper
-import io.github.christopherlinnett.craftbridge.core.Folders
 import io.github.christopherlinnett.dartcraft.CraftBridgeApi
-import io.github.christopherlinnett.dartcraft.CraftBridgeHost
 import io.github.christopherlinnett.dartcraft.EngineRegistry
-import io.github.christopherlinnett.dartcraft.FlutterError
-import io.github.christopherlinnett.dartcraft.GpuChoiceMessage
-import io.github.christopherlinnett.dartcraft.StartMessage
+import io.github.christopherlinnett.dartcraft.FrameFormatMessage
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -20,41 +14,12 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
-import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.system.measureTimeMillis
 
-/**
- * The bridge's native side with the stand-in engine, called as Pigeon calls it: its handler runs on
- * `Dispatchers.Unconfined`, which is what lets the code after an engine call run on the engine's own thread unless
- * the body hops off it first.
- */
-class BridgeHostTest {
-    private val context: Context = ContextWrapper(null)
-    private val folders = Folders("/c", null, "/c/config", "/c/cache", "/c/models", "/c/staged", null, emptyList())
-    private val options = StartMessage(folders = null, gpu = GpuChoiceMessage.PREFERRED)
-
-    @Before fun register() = StandInEngine.register()
-
-    private fun host(encode: (String) -> ByteArray = { it.toByteArray(Charsets.UTF_8) }) =
-        CraftBridgeHost(context, defaultFolders = { folders }, encodeReply = encode)
-
-    private fun <T> pigeon(body: suspend () -> T): T = runBlocking(Dispatchers.Unconfined) { body() }
-
-    private fun json(text: String) = text.toByteArray(Charsets.UTF_8)
-
-    private fun failure(body: suspend () -> Unit): FlutterError {
-        try {
-            pigeon(body)
-        } catch (error: FlutterError) {
-            return error
-        }
-        fail("the call did not fail")
-        throw AssertionError()
-    }
-
+/** What crosses the bridge's native side, its engines and its threads, with the stand-in engine. */
+class BridgeHostTest : HostTesting() {
     // ---- what crosses
 
     @Test fun `any method crosses as UTF-8 JSON both ways`() {
@@ -211,7 +176,8 @@ class BridgeHostTest {
             startedOn.add(Thread.currentThread().name)
             StandInEngine().also { made = it }
         }
-        val host = host()
+        // A frame is copied into memory of the test's own: a JVM has no C memory to copy into.
+        val host = host(memory = CountingMemory())
         // Each method, called as Pigeon calls it, and the thread its answer came back on: under Pigeon's
         // unconfined dispatcher that is the thread the body ended on, which sends the reply.
         val answeredOn = LinkedHashMap<String, String>()
@@ -230,18 +196,26 @@ class BridgeHostTest {
         watched("request") { host.request(handle, "echo", json("{}")) }
         watched("mcp") { host.mcp(handle, json("line")) }
         watched("recovery") { host.recovery(handle) }
+        // A job that reports nothing, so that nothing is posted to a main thread a JVM has none of.
+        val job = watched("reserveJob") { host.reserveJob() }
+        watched("runJob") { host.runJob(handle, job, "echo", json("{}")) }
+        watched("listJobs") { host.listJobs() }
+        watched("awaitJob") { host.awaitJob(job) }
+        watched("cancelJob") { host.cancelJob(job) }
+        watched("forgetJob") { host.forgetJob(job) }
+        watched("frame") { host.frame(handle, json("""{"width":2,"height":2}"""), FrameFormatMessage.BGRA8PREMULTIPLIED) }
         watched("shutDown") { host.shutDown(handle) }
         // A method the bridge gains is held to the rule here before this test can pass again.
         assertEquals(
             CraftBridgeApi::class.java.declaredMethods.filterNot { it.isSynthetic }.map { it.name }.toSet(),
             answeredOn.keys,
         )
-        // The start, then the engine's four calls: where each was entered is where its body ran.
+        // The start, then the engine's six calls: where each was entered is where its body ran.
         assertEquals(1, startedOn.size)
-        assertEquals(4, made!!.enteredOn.size)
-        // The three calls that can suspend say what dispatched them, and it is the IO dispatcher itself: a thread's
+        assertEquals(6, made!!.enteredOn.size)
+        // The five calls that can suspend say what dispatched them, and it is the IO dispatcher itself: a thread's
         // name does not tell it from the default dispatcher, whose threads are the same ones.
-        assertEquals(listOf<Any?>(Dispatchers.IO, Dispatchers.IO, Dispatchers.IO), made.dispatchedBy.toList())
+        assertEquals(List<Any?>(5) { Dispatchers.IO }, made.dispatchedBy.toList())
         // An IO worker is neither the caller's thread nor the engine's, and how its name begins is the one thing
         // that tells it: a thread running a coroutine carries the coroutine's number after its own name in a test
         // run, so no name read here equals the caller's or the engine's, whichever of them it is.

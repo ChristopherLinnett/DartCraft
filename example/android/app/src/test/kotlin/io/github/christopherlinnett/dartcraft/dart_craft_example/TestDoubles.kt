@@ -1,0 +1,158 @@
+package io.github.christopherlinnett.dartcraft.dart_craft_example
+
+import io.flutter.plugin.common.EventChannel
+import io.github.christopherlinnett.dartcraft.BridgeEngine
+import io.github.christopherlinnett.dartcraft.FrameMemory
+import io.github.christopherlinnett.dartcraft.JobEventMessage
+import io.github.christopherlinnett.dartcraft.MainThread
+import io.github.christopherlinnett.dartcraft.PigeonEventSink
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/**
+ * An engine as a plugin wrote it before the bridge had jobs or frames: the interface's first four members, and
+ * nothing since.
+ */
+class FirstFourOnly : BridgeEngine {
+    private val inner = StandInEngine()
+
+    override suspend fun request(
+        method: String,
+        params: String,
+    ): String = inner.request(method, params)
+
+    override suspend fun mcp(line: String): String? = inner.mcp(line)
+
+    override fun recovery() = inner.recovery()
+
+    override suspend fun shutDown() = inner.shutDown()
+}
+
+/** The name of the thread that stands in for the main thread. */
+const val MAIN_STAND_IN = "main-stand-in"
+
+/** A main thread of the test's own: one real thread, so a send from any other shows by its name. */
+class ThreadMain : MainThread {
+    private val thread = Executors.newSingleThreadScheduledExecutor { work -> Thread(work, MAIN_STAND_IN).apply { isDaemon = true } }
+
+    override fun post(
+        delayMillis: Long,
+        work: Runnable,
+    ) {
+        thread.schedule(work, delayMillis, TimeUnit.MILLISECONDS)
+    }
+
+    /** Waits until everything posted with no delay so far has run. */
+    fun settle() {
+        thread.submit {}.get()
+    }
+}
+
+/** A main thread and a clock the test moves by hand: what is posted runs when the test's time reaches it. */
+class ManualMain : MainThread {
+    private class Posted(
+        val due: Long,
+        val work: Runnable,
+    )
+
+    private val posted = ArrayList<Posted>()
+
+    /** The time, in milliseconds. */
+    var now = 0L
+        private set
+
+    /** The delay each post asked for, in the order they were posted. */
+    val delays = ArrayList<Long>()
+
+    @Synchronized override fun post(
+        delayMillis: Long,
+        work: Runnable,
+    ) {
+        delays.add(delayMillis)
+        posted.add(Posted(now + delayMillis, work))
+    }
+
+    /** Moves the time on by [millis] and runs what has come due, in the order it was posted. */
+    fun advance(millis: Long = 0) {
+        val due =
+            synchronized(this) {
+                now += millis
+                posted.filter { it.due <= now }.also(posted::removeAll)
+            }
+        due.forEach { it.work.run() }
+    }
+}
+
+/** A sink that keeps what it is sent, and the name of the thread each send came on. */
+class RecordingSink {
+    val events = CopyOnWriteArrayList<JobEventMessage>()
+    val threads = CopyOnWriteArrayList<String>()
+
+    val sink =
+        PigeonEventSink<JobEventMessage>(
+            object : EventChannel.EventSink {
+                override fun success(event: Any?) {
+                    threads.add(Thread.currentThread().name)
+                    events.add(event as JobEventMessage)
+                }
+
+                override fun error(
+                    code: String?,
+                    message: String?,
+                    details: Any?,
+                ) = throw AssertionError("the sender reported an error: $code")
+
+                override fun endOfStream() = throw AssertionError("the sender ended the stream")
+            },
+        )
+}
+
+/** Native memory that is the test's own: it keeps what is written to each block, and counts every free by address. */
+class CountingMemory : FrameMemory {
+    private var next = 0x1000L
+
+    /** What each block holds, by its address. */
+    val blocks = HashMap<Long, ByteArray>()
+
+    /** How many times each block was freed. */
+    val frees = HashMap<Long, Int>()
+
+    /** The name of the thread each copy ran on. */
+    val copiedOn = CopyOnWriteArrayList<String>()
+
+    /** Makes the next allocation answer that there is no memory. */
+    var full = false
+
+    /** Makes the copy fail, after the block is allocated. */
+    var copyFails = false
+
+    /** When set, a copy says it has begun and then waits to be let go. */
+    var copyBegan: CountDownLatch? = null
+    val copyMayEnd = CountDownLatch(1)
+
+    @Synchronized override fun allocate(size: Long): Long {
+        if (full) return 0
+        next += 0x1000
+        blocks[next] = ByteArray(size.toInt())
+        return next
+    }
+
+    override fun copy(
+        bytes: ByteArray,
+        address: Long,
+    ) {
+        copiedOn.add(Thread.currentThread().name)
+        copyBegan?.let {
+            it.countDown()
+            copyMayEnd.await()
+        }
+        if (copyFails) throw IllegalStateException("the copy failed")
+        synchronized(this) { bytes.copyInto(blocks.getValue(address)) }
+    }
+
+    @Synchronized override fun free(address: Long) {
+        frees[address] = (frees[address] ?: 0) + 1
+    }
+}
