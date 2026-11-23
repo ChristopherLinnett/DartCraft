@@ -260,21 +260,30 @@ final class PropertyNode {
 /// A layer's property tree, as deep as it was asked for.
 @immutable
 final class LayerPropertiesState {
-  /// The tree under [root].
-  const LayerPropertiesState(this.root);
+  /// The tree under [root], whose values are those at [time].
+  const LayerPropertiesState(this.root, {required this.time});
 
   /// The layer's own group, which holds every other one: the masks, the effects, the transform.
   final PropertyNode root;
 
+  /// The composition time, in seconds, the tree's values were read at: the playhead of the layer's
+  /// own composition as the round that read the tree found it, whichever composition is active.
+  ///
+  /// A round asks for the tree at the playhead the round before it found, and one whose answer is
+  /// at another time than the playhead the same round found is shown to nobody and read again in
+  /// that round, at the new one: so this is always the composition's playhead as a round found it,
+  /// and at rest what a property slice of the same layer answers under [PropertyState.time].
+  final double time;
+
   @override
   bool operator ==(Object other) =>
-      other is LayerPropertiesState && other.root == root;
+      other is LayerPropertiesState && other.root == root && other.time == time;
 
   @override
-  int get hashCode => root.hashCode;
+  int get hashCode => Object.hash(root, time);
 
   @override
-  String toString() => 'LayerPropertiesState($root)';
+  String toString() => 'LayerPropertiesState($root, time: $time)';
 }
 
 /// One property, with its value and its keyframes.
@@ -287,6 +296,7 @@ final class PropertyState {
     required this.value,
     required this.animated,
     required this.keys,
+    required this.time,
     this.expression,
     this.evaluated,
     this.expressionError,
@@ -309,6 +319,10 @@ final class PropertyState {
 
   /// The property's keyframes, in the engine's order.
   final List<PropertyKeyframe> keys;
+
+  /// The composition time, in seconds, [value] and [evaluated] were read at: the playhead of the
+  /// property's own composition, whichever composition is active.
+  final double time;
 
   /// The text of the property's expression, or `null` when it has none. An expression that is
   /// switched off keeps its text.
@@ -341,6 +355,7 @@ final class PropertyState {
       jsonEquals(other.value, value) &&
       other.animated == animated &&
       listEquals(other.keys, keys) &&
+      other.time == time &&
       other.expression == expression &&
       jsonEquals(other.evaluated, evaluated) &&
       other.expressionError == expressionError;
@@ -352,6 +367,7 @@ final class PropertyState {
     jsonHash(value),
     animated,
     Object.hashAll(keys),
+    time,
     expression,
     jsonHash(evaluated),
     expressionError,

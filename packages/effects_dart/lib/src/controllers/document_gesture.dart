@@ -250,15 +250,19 @@ final class DocumentGesture<T extends Object> {
   /// The engine says which step is the gesture's by its history, read before the gesture's first
   /// call and again now:
   ///
-  /// - a gesture that sent nothing, or whose calls all left the document as it was, made no step,
-  ///   and nothing is undone: `true`;
+  /// - a gesture that sent nothing made no step, and nothing is read or undone: `true`;
+  /// - a gesture whose calls all left the document as it was, with no call but its own made
+  ///   through the document since its first, made no step, and nothing is undone: `true`;
   /// - a gesture whose step stands on the state it began from, with no call but its own made
   ///   through the document since its first, has that step undone: `true`;
-  /// - a gesture beside which another call was made through the document's engine keeps its step,
-  ///   since an undo could take back that call's step instead or with it: `false`, and the slices
-  ///   then hold what the engine holds. A change made some other way, through another holder of
-  ///   the engine or by a background task that lands, is seen only when its step stands on the
-  ///   gesture's own.
+  /// - a gesture beside which another call was made through the document's engine undoes nothing:
+  ///   `false`, and the slices then hold what the engine holds. An undo could take back that
+  ///   call's step instead of the gesture's or with it, and the engine gives a state's id again
+  ///   once the state that held it is gone, so after such a call, one that opened a project among
+  ///   them, the history may show the state the gesture began at with nothing of the gesture's
+  ///   left. A change made some other way, through another holder of the engine or by a background
+  ///   task that lands, is seen only when its step stands on the gesture's own; one that replaces
+  ///   the history is not seen, and the gesture may take its step for its own.
   ///
   /// The step taken back stays in the engine's history as the one a redo brings back, and becomes
   /// a branch of it with the next change: the engine has no call that drops a step. A gesture that
@@ -360,14 +364,19 @@ final class DocumentGesture<T extends Object> {
       if (_phase != _Phase.closing) {
         return false;
       }
+      // Counted before either id is compared, and as the undo is handed on, with nothing in
+      // between: a call made after the reading reaches the engine after the undo. The engine gives
+      // a state's id again once the state that held it is gone, so after another call, one that
+      // opened a project among them, the state on top may hold the id the gesture began at with
+      // nothing of the gesture's left. Only the gesture's own calls keep every state the ids name.
+      if (DocumentLife.changesMade(_document) != _changesAtStart + _sends) {
+        return false;
+      }
       if (now.current == startedAt) {
         // Every call left the document as it was, so the engine made no step to take back.
         return true;
       }
-      // Counted as the undo is handed on, with nothing in between: a call made after the reading
-      // reaches the engine after the undo.
-      if (now.previous != startedAt ||
-          DocumentLife.changesMade(_document) != _changesAtStart + _sends) {
+      if (now.previous != startedAt) {
         return false;
       }
       await _document.engine.edit.undo();

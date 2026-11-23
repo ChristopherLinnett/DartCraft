@@ -30,6 +30,10 @@ final class MissingLayer implements EngineTransport {
   }) => answerMcpJson(mcp, message, thenParse: thenParse);
 
   @override
+  Future<EngineJob> startJob(String method, Map<String, Object?> params) =>
+      answerStartJob(_life, method, params);
+
+  @override
   Future<Recovery> recovery() => answerRecovery(_life);
 
   @override

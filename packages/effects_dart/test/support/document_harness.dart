@@ -8,11 +8,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'mcp_json.dart';
 import 'recorded_engine.dart';
 import 'recording_transport.dart';
+import 'reply_changes.dart';
 
 /// The reply of the jobs with nothing running and nothing finished: the engine's recorded answer
 /// to `jobs.list`, as the reply line of the tool that runs it in a round.
 String get idleJobs =>
     asToolResult(recorded('facts.job_list.0.exec-jobs.list'));
+
+/// The recorded property tree of layer 91 of composition 1, with its `time` made 0 by a named
+/// change. The harness's first state has composition 1 active and no time of its own yet, which is
+/// a playhead at 0, and the tree was recorded at 9.97 s: a round takes in no tree answered at
+/// another time than the playhead it found, and reads it again.
+String get treeAtThePlayhead =>
+    withField(recorded('facts.same.0.get_layer'), <Object>['time'], 0.0);
 
 /// A document over a stand-in engine that answers with recorded replies: at first those of the
 /// document the recordings start from, with two compositions, `C0` of id 1 and `C1` of id 177.
@@ -80,6 +88,11 @@ final class Harness {
     expect(transport.life.shutDowns, 0, reason: 'asked to shut down');
   }
 }
+
+/// The line a read of the jobs alone is, as the document sends it: a batch of the one call.
+const String jobsAloneLine =
+    '[{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"command_run",'
+    '"arguments":{"id":"jobs.list","params":{}}}}]';
 
 /// The calls [line] makes, each as the tool's name and its arguments.
 List<String> callsOf(String line) {

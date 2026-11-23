@@ -97,6 +97,34 @@ String recordedAnswer(String session, String name) {
       .reply;
 }
 
+/// The reply line of the [nth] call of [tool] in the case [name] of the session [session], counted
+/// from 0, or of the first read that ends the case's first block when none is named.
+String recordedAnswerOfCase(
+  String session,
+  String name, {
+  String tool = 'history',
+  int nth = 0,
+}) {
+  final RecordedSession recording = RecordedSession(session)..open(name);
+  return recording.lines
+      .where((SessionLine line) => line.tool == tool)
+      .elementAt(nth)
+      .reply;
+}
+
+/// The reply line of the [index]th read of the jobs in the case [name] of the session [session]:
+/// the line a round reads with, counted from 0 in the order the case holds them.
+String recordedJobs(String session, String name, [int index = 0]) {
+  final RecordedSession recording = RecordedSession(session)..open(name);
+  return recording.lines
+      .where(
+        (SessionLine line) =>
+            line.isRead && line.arguments['id'] == _jobsCommand,
+      )
+      .elementAt(index)
+      .reply;
+}
+
 /// What the bridge's `exec` answers for [line], the reply line of the tool that ran a command:
 /// the JSON its text holds.
 Object? asExecReply(String line) => jsonDecode(textOf(line));

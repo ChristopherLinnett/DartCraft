@@ -177,6 +177,10 @@ final class RecordingTransport implements EngineTransport {
   }
 
   @override
+  Future<EngineJob> startJob(String method, Map<String, Object?> params) =>
+      answerStartJob(life, method, params, failure: failure);
+
+  @override
   Future<Recovery> recovery() => answerRecovery(life, failure: failure);
 
   @override

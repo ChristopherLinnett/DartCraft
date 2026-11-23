@@ -34,6 +34,10 @@ final class BrokenTransport implements EngineTransport {
   }) => answerMcpJson(mcp, message, thenParse: thenParse);
 
   @override
+  Future<EngineJob> startJob(String method, Map<String, Object?> params) =>
+      answerStartJob(_life, method, params);
+
+  @override
   Future<Recovery> recovery() => answerRecovery(_life);
 
   @override
@@ -533,7 +537,7 @@ void main() {
         },
       );
       off.engine
-        ..layer(recorded('facts.same.0.get_layer'), comp: 1, depth: 16)
+        ..layer(treeAtThePlayhead, comp: 1, depth: 16)
         ..property(
           recorded('facts.same.2.get_property'),
           comp: 1,
@@ -541,7 +545,7 @@ void main() {
         );
       final LayerSlices offLayer = off.document.composition(1).layer(91);
       h.engine
-        ..layer(recorded('facts.same.0.get_layer'), comp: 1, depth: 16)
+        ..layer(treeAtThePlayhead, comp: 1, depth: 16)
         ..property(
           recorded('facts.same.2.get_property'),
           comp: 1,

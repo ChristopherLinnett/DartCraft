@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/expectations.dart';
 import '../support/reads.dart';
 import '../support/recorded_engine.dart';
+import '../support/recorded_session.dart';
 import '../support/reply_changes.dart';
 
 /// [path] as a refusal names it: `items[0].id`.
@@ -467,6 +468,11 @@ void main() {
       0,
     ];
 
+    test('holds the time the engine read the values at', () {
+      expect(parse(read, line).time, 9.966666666666667);
+      expect(parse(read, withField(line, <Object>['time'], 3.5)).time, 3.5);
+    });
+
     test('holds what the engine answered', () {
       final PropertyNode root = parse(read, line).root;
       expect(root.path, '');
@@ -541,6 +547,7 @@ void main() {
     test('reads every field by its name', () {
       expectReadByName(read, line, <List<Object>, String>{
         <Object>['properties']: 'an object',
+        <Object>['time']: 'a number',
         <Object>['properties', 'path']: 'text',
         <Object>['properties', 'name']: 'text',
         <Object>['properties', 'match']: 'text',
@@ -763,6 +770,7 @@ void main() {
           type: 'vec3',
           value: <double>[10, 5, 0],
           animated: true,
+          time: 9.966666666666667,
           keys: <PropertyKeyframe>[
             PropertyKeyframe(
               time: 0,
@@ -788,6 +796,7 @@ void main() {
     test('reads every field by its name', () {
       expectReadByName(read, line, <List<Object>, String>{
         <Object>['uid']: 'a whole number',
+        <Object>['time']: 'a number',
         <Object>['type']: 'text',
         <Object>['value']: 'a value',
         <Object>['animated']: 'a bool',
@@ -1025,6 +1034,147 @@ void main() {
       }
     });
 
+    test('the history holds each state\'s label, depth, place and what lies '
+        'ahead, with the state it stands at and the branches it keeps, read '
+        'by name', () {
+      const ReadHistory read = ReadHistory();
+      final String line = recorded('facts.fields.3.history');
+      final HistoryState state = parse(read, line).state;
+      expect(state.steps, hasLength(33));
+      expect(state.current, 32);
+      expect(state.branches, 0);
+      expect(state.steps.first.label, 'Original');
+      expect(state.steps[1].label, 'Add Keyframe');
+      expect(state.steps.last.isCurrent, isTrue);
+      expect(state.canUndo, isTrue);
+      expect(state.canRedo, isFalse);
+      final HistoryState first = parse(
+        read,
+        recorded('facts.reopen.4.history'),
+      ).state;
+      expect(first.steps, hasLength(1));
+      expect((first.canUndo, first.canRedo), (false, false));
+
+      // What a branch and a state ahead look like, as the engine wrote them.
+      final String undone = recordedAnswerOfCase(
+        'st35.history',
+        'an edit, an undo, and an edit that starts a branch',
+        nth: 3,
+      );
+      final HistoryState branched = parse(read, undone).state;
+      expect(branched.branches, 1);
+      expect(branched.steps.map((HistoryStep step) => step.depth), <int>[
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+      ]);
+      final HistoryState ahead = parse(
+        read,
+        recordedAnswerOfCase(
+          'st35.history',
+          'an edit, its undo and its redo',
+          nth: 2,
+        ),
+      ).state;
+      expect(ahead.canRedo, isTrue);
+      expect(ahead.steps.last.isFuture, isTrue);
+
+      expectReadByName(read, line, <List<Object>, String>{
+        <Object>['branches']: 'a whole number',
+        <Object>['states', 0, 'label']: 'text',
+        <Object>['states', 0, 'depth']: 'a whole number',
+        <Object>['states', 0, 'current']: 'a bool',
+        <Object>['states', 0, 'future']: 'a bool',
+      });
+    });
+
+    test('the jobs hold each field of a task that runs and of one that ended, '
+        'as the engine answered them', () {
+      const ReadJobs read = ReadJobs();
+      final String running = recordedJobs(
+        'st35.jobs',
+        'a background import starts',
+        1,
+      );
+      final String landed = recordedJobs('st35.jobs', 'the import has landed');
+      expect(parse(read, running).running, const <EngineTask>[
+        EngineTask(
+          id: 'task:1',
+          kind: 'import',
+          label: 'Importing tiny.png',
+          done: 0,
+          total: 1,
+          fraction: 0,
+          cancellable: true,
+          message: 'tiny.png (1 of 1)',
+        ),
+      ]);
+      final FinishedTask finished = parse(read, landed).finished.single;
+      expect(
+        (
+          finished.id,
+          finished.kind,
+          finished.label,
+          finished.status,
+          finished.message,
+        ),
+        ('task:1', 'import', 'Importing tiny.png', 'done', 'Imported 1 item'),
+      );
+      expect(finished.seconds, greaterThan(0));
+      expect((finished.result! as Map<Object?, Object?>)['items'], <Object?>[
+        2,
+      ], reason: 'the items the import made');
+      expect(parse(read, landed).running, isEmpty);
+      expectReadByName(read, running, <List<Object>, String>{
+        <Object>['running', 0, 'id']: 'text',
+        <Object>['running', 0, 'kind']: 'text',
+        <Object>['running', 0, 'label']: 'text',
+        <Object>['running', 0, 'done']: 'a whole number',
+        <Object>['running', 0, 'total']: 'a whole number',
+        <Object>['running', 0, 'fraction']: 'a number',
+        <Object>['running', 0, 'cancellable']: 'a bool',
+        <Object>['running', 0, 'message']: 'text',
+      });
+      expectReadByName(read, landed, <List<Object>, String>{
+        <Object>['finished', 0, 'id']: 'text',
+        <Object>['finished', 0, 'kind']: 'text',
+        <Object>['finished', 0, 'label']: 'text',
+        <Object>['finished', 0, 'status']: 'text',
+        <Object>['finished', 0, 'message']: 'text',
+        <Object>['finished', 0, 'seconds']: 'a number',
+        <Object>['finished', 0, 'result']: 'a value',
+      });
+      // A task that has no total yet answers no fraction, and that is no failure.
+      expect(
+        parse(
+          read,
+          withField(running, <Object>['running', 0, 'fraction'], null),
+        ).running.single.fraction,
+        isNull,
+      );
+    });
+
+    test('an import of a file that is not there ends as the engine says: done, '
+        'and the failure in its words', () {
+      final FinishedTask failed = parse(
+        const ReadJobs(),
+        recordedJobs('st35.jobs', 'the failed import has landed'),
+      ).finished.last;
+      expect(failed.id, 'task:2');
+      expect(failed.status, 'done');
+      expect(
+        failed.message,
+        'Imported 0 items. missing.png: I/O error: missing.png: No such file '
+        'or directory (os error 2)',
+      );
+      expect((failed.result! as Map<Object?, Object?>)['items'], isEmpty);
+    });
+
     test(
       'the jobs hold which tasks run and which have finished, read by name',
       () {
@@ -1041,8 +1191,8 @@ void main() {
         );
         expect(parse(read, idle).running, isEmpty);
         expect(parse(read, idle).finished, isEmpty);
-        expect(parse(read, running).running, <String>['task:1']);
-        expect(parse(read, finished).finished, <String>['task:1']);
+        expect(parse(read, running).runningIds, <String>['task:1']);
+        expect(parse(read, finished).finishedIds, <String>['task:1']);
         expectReadByName(read, running, <List<Object>, String>{
           <Object>['running']: 'a list',
           <Object>['running', 0, 'id']: 'text',

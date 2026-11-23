@@ -530,6 +530,17 @@ final class DocumentWalk {
           1,
       'two rounds were in flight at once',
     );
+    must(
+      !transport.held.any(
+            (HeldLine held) => kindOf(held.line) == Sent.jobsAlone,
+          ) ||
+          !transport.held.any(
+            (HeldLine held) =>
+                kindOf(held.line) == Sent.round ||
+                kindOf(held.line) == Sent.heavy,
+          ),
+      'a read of the jobs alone and a line of a round were in flight at once',
+    );
     for (final Listening listener in everyListener) {
       must(listener.wrongly.isEmpty, listener.wrongly.join('; '));
     }
@@ -643,7 +654,8 @@ void main() {
       expect(sent[Sent.round], greaterThan(5000));
       expect(sent[Sent.heavy], greaterThan(500));
       expect(sent[Sent.edit], greaterThan(1500));
-      expect(sent[Sent.jobsAlone], greaterThan(1500));
+      // A read alone asked for while a round runs or is about to is that round's, and is not sent.
+      expect(sent[Sent.jobsAlone], greaterThan(500));
       expect(refreshed[RefreshOutcome.readEverything], greaterThan(1500));
       expect(refreshed[RefreshOutcome.leftForBurst], insideABurst);
       expect(insideABurst, greaterThan(200));
@@ -877,35 +889,36 @@ void main() {
 
     setUp(() => h = Harness());
 
-    test('made while a round is in flight, and answered after it, is followed '
-        'by a round when it shows a task that round did not', () async {
-      final Calls project = Calls(h.document.project);
-      await settle();
-      h.transport.holdLines = true;
-      unawaited(h.document.refresh());
-      await settle();
-      unawaited(DocumentJobs.readAlone(h.document));
-      await settle();
-      expect(h.transport.held, hasLength(2));
-      // The engine answers the round, and then the read of the jobs, which applies the task: the
-      // project the round read is older than it.
-      h.transport.answerHeld();
-      await settle();
-      h.engine
-        ..jobs(oneFinished)
-        ..project(recorded('facts2.ids_reuse.2.get_project'));
-      h.transport.answerHeld();
-      await settle();
-      expect(h.rounds.last, <String>[...eagerReads, readProject]);
-      h.transport.answerHeld();
-      await settle();
-      expect(h.document.project.value!.items.first.layerCount, 8);
-      expect(project.count, 2);
-      expect(h.transport.held, isEmpty);
-    });
+    test(
+      'asked for while a round is in flight is that round\'s: it is not '
+      'sent, and the round\'s own read of the jobs applies the task',
+      () async {
+        final Calls project = Calls(h.document.project);
+        await settle();
+        h.transport.holdLines = true;
+        unawaited(h.document.refresh());
+        await settle();
+        unawaited(DocumentJobs.readAlone(h.document));
+        await settle();
+        expect(h.transport.held, hasLength(1), reason: 'the round alone');
+        // The engine finished the task before it answered the round, whose jobs read applies it for
+        // every read after it in the line.
+        h.engine
+          ..jobs(oneFinished)
+          ..project(recorded('facts2.ids_reuse.2.get_project'));
+        h.transport.answerHeld();
+        await settle();
+        expect(h.transport.held, isEmpty);
+        expect(h.rounds, hasLength(2));
+        expect(DocumentJobs.last(h.document)!.finishedIds, <String>['task:1']);
+        expect(h.document.project.value!.items.first.layerCount, 8);
+        expect(project.count, 2);
+      },
+    );
 
-    test('answered before a round that was sent after it is followed by one '
-        'round more, which is queued behind that one', () async {
+    test('in flight as a round is asked for keeps the round\'s line back until '
+        'it was answered, and one that shows a finished task is followed by '
+        'one round more, queued behind that one', () async {
       Calls(h.document.project);
       await settle();
       h.transport.holdLines = true;
@@ -913,18 +926,21 @@ void main() {
       await settle();
       unawaited(h.document.refresh());
       await settle();
-      expect(h.transport.held, hasLength(2));
+      expect(h.transport.held.map((HeldLine held) => held.line), <String>[
+        jobsAloneLine,
+      ], reason: 'the round waits for the read alone');
       h.engine.jobs(oneFinished);
       h.transport.answerHeld();
       await settle();
       expect(h.transport.held, hasLength(1), reason: 'the round is in flight');
+      expect(h.rounds.last, <String>[...eagerReads, readProject]);
       h.transport.answerHeld();
       await settle();
       expect(h.transport.held, hasLength(1), reason: 'the one it asked for');
       h.transport.answerHeld();
       await settle();
       expect(h.transport.held, isEmpty);
-      expect(DocumentJobs.last(h.document)!.finished, <String>['task:1']);
+      expect(DocumentJobs.last(h.document)!.finishedIds, <String>['task:1']);
     });
   });
 }

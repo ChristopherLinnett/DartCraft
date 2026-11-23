@@ -739,6 +739,23 @@ void main() {
       expect(rig.door.isBurstOpen, isFalse);
     });
 
+    test(
+      'of a gesture another call was made beside undoes nothing and says '
+      'so, even where the history is back at the id the gesture began at: '
+      'the engine gives a state\'s id again once the state is gone',
+      () async {
+        final Rig rig = Rig()..gesture.update(1);
+        await rig.frame();
+        // The other call may have opened a project whose state on top took the id the gesture began
+        // at, which the history answers as it did before the gesture's first call.
+        await rig.h.document.engine.exec('another.command');
+        expect(await rig.gesture.cancel(), isFalse);
+        expect(historyReadsAlone(rig), 2);
+        expect(rig.commands, <String>[command, 'another.command']);
+        expect(rig.door.isBurstOpen, isFalse);
+      },
+    );
+
     test('of a gesture whose step another stands on keeps it', () async {
       final Rig rig = Rig()..gesture.update(1);
       await rig.frame();

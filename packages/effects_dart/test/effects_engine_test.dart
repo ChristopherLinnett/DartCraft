@@ -94,6 +94,10 @@ final class ThrowingTransport implements EngineTransport {
   }) => answerMcpJson(mcp, message, thenParse: thenParse);
 
   @override
+  Future<EngineJob> startJob(String method, Map<String, Object?> params) =>
+      throw failure;
+
+  @override
   Future<Recovery> recovery() => throw failure;
 
   @override

@@ -62,6 +62,8 @@ ValueListenableBuilder<CompositionsState?>(
 ),
 ```
 
+The history and the jobs are slices too. `document.history` lists the engine's undo states with their labels, which one the document is in, and `canUndo` and `canRedo`, which a toolbar's buttons enable by; `document.undo()` and `document.redo()` take a step and answer its label, and `document.goTo(step)` takes the document to a state the slice lists, as a history panel's click does. `document.jobs` holds the engine's background tasks, such as an import that lands with no call from the app, and the exports started with `document.engine.export(request)`, each from its start through its progress to its end, a cancelled one too; the export's own undo step shows in the history once it ends. A layer's property tree says which time its values are at: `time` of the value, the playhead of the layer's own composition.
+
 An engine has its own thread and its own document: an app may start one for each document, in the folders the platform gives the app or in folders it names, and a start after a shut down is a new engine. `dispose` ends the document and its engine, and so does `document.engine.shutDown()`; whichever comes first ends the document's state at once, and a `dispose` after either asks the engine for nothing more. A widget that holds a document disposes of it in its own `dispose`, as the example's screen does. An app that keeps no state starts an engine alone, with `EffectsEngine.start()`, and ends it with `shutDown`: no document sees that engine.
 
 Every engine command is a method of its namespace, with a named parameter for each key, as the example's tour of them shows (`example/lib/tour.dart`):

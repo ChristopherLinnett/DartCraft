@@ -170,7 +170,7 @@ void main() {
     test('each listened slice after the jobs, the state and the history: the '
         'project, then each composition, layer and property', () async {
       h.engine
-        ..layer(recorded('facts.same.0.get_layer'), comp: 1, depth: 1)
+        ..layer(treeAtThePlayhead, comp: 1, depth: 1)
         ..property(
           recorded('facts.same.2.get_property'),
           comp: 1,
@@ -325,9 +325,6 @@ void main() {
   });
 
   group('a read of the jobs alone', () {
-    const String jobsLine =
-        '[{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"command_run",'
-        '"arguments":{"id":"jobs.list","params":{}}}}]';
     final String oneFinished = entryOf(
       recorded('jobline.line_first.2.batch'),
       0,
@@ -342,8 +339,8 @@ void main() {
       h.engine.jobs(asToolResult(recorded('facts.job_list.6.exec-jobs.list')));
       await DocumentJobs.readAlone(h.document);
       await settle();
-      expect(h.transport.lines, <String>[jobsLine]);
-      expect(DocumentJobs.last(h.document)!.running, <String>['task:1']);
+      expect(h.transport.lines, <String>[jobsAloneLine]);
+      expect(DocumentJobs.last(h.document)!.runningIds, <String>['task:1']);
     });
 
     test('is followed by one round when it shows a task finished, which the '
@@ -351,8 +348,8 @@ void main() {
       h.engine.jobs(oneFinished);
       await DocumentJobs.readAlone(h.document);
       await settle();
-      expect(h.transport.lines, <String>[jobsLine, eagerLine]);
-      expect(DocumentJobs.last(h.document)!.finished, <String>['task:1']);
+      expect(h.transport.lines, <String>[jobsAloneLine, eagerLine]);
+      expect(DocumentJobs.last(h.document)!.finishedIds, <String>['task:1']);
 
       // The same task again is no news, from a read alone or from a round.
       await DocumentJobs.readAlone(h.document);
@@ -380,7 +377,7 @@ void main() {
       );
       await DocumentJobs.readAlone(h.document);
       await settle();
-      expect(h.transport.lines, <String>[eagerLine, jobsLine]);
+      expect(h.transport.lines, <String>[eagerLine, jobsAloneLine]);
     });
 
     test('fails with the typed error of a read that fails', () async {

@@ -1278,7 +1278,7 @@
    "sha256": "c0e2206f532abaaa533068a8f44d8963ff64b31e946a0d8ee8b26f9be05e1ac5"
   }
  ],
- "sessions_about": "Each session is one run of the EffectCraft engine's own command line at the pinned CraftBridge, `effectcraft-cli mcp --empty`, on the host: `steps` is the recipe, the lines it was sent, one JSON-RPC message a line, and `replies` what it answered, line for line. Run the recipe again with `effectcraft-cli mcp --empty < steps > replies`: the replies come out the same but for the ids of the history's states, which are addresses. A line whose id is text is a `ping`, which changes nothing: `case: <name>` starts the lines one test replays, and `setup: <name>` the commands no controller sends. A command is sent through the tool `command_run`, whose answer is the JSON the bridge's `exec` gives. No reply is written or edited by hand, and a test that needs one the sessions lack builds it from one of theirs by a named change.",
+ "sessions_about": "Each session is one run of the EffectCraft engine's own command line at the pinned CraftBridge, `effectcraft-cli mcp --empty`, on the host: `steps` is the recipe, the lines it was sent, one JSON-RPC message a line, and `replies` what it answered, line for line. Run the recipe again with `effectcraft-cli mcp --empty < steps > replies`: the replies come out the same but for the ids of the history's states, which are addresses. A line whose id is text is a `ping`, which changes nothing: `case: <name>` starts the lines one test replays, and `setup: <name>` the commands no controller sends. A command is sent through the tool `command_run`, whose answer is the JSON the bridge's `exec` gives. No reply is written or edited by hand, and a test that needs one the sessions lack builds it from one of theirs by a named change. The three `st35.*` sessions are run again with the engine's tasks in mind, which advance with time: the sender writes each line once the one before was answered, and waits 0.4 s after answering a line whose id is text before it sends the next, so a task started in one case has ended when the next case begins. A read sent right after a start finds the task running or already ended, as the engine's own thread has got on: the recorded `st35.jobs` found the import of `missing.png` running at its line 24, where a run on a quieter machine finds it ended, the one reply that differs beyond the ids of the history's states and the tasks' `seconds`. Their working folder holds `tiny.png`, a 64 by 48 PNG of one colour, which `st35.jobs` imports by that name beside `missing.png`, which is not there.",
  "sessions": [
   {
    "name": "ct.timeline",
@@ -1332,6 +1332,60 @@
     "bytes": 80331,
     "crc32": 469808361,
     "sha256": "a42491a564c42b84d02f8e898d5d493e8b53a167b1ff495d47a56fc0a94ea414"
+   }
+  },
+  {
+   "name": "st35.history",
+   "about": "The undo history: the first state, where an undo and a redo are refused, an edit with its undo and its redo, an edit after an undo that starts a branch, and a jump to a state.",
+   "steps": {
+    "file": "st35.history.steps.jsonl",
+    "lines": 117,
+    "bytes": 13093,
+    "crc32": 2640519314,
+    "sha256": "1c23fedc182c3dfc7aac54f6ecc8d47026d373520a3122e5b2d5578ab3928bd5"
+   },
+   "replies": {
+    "file": "st35.history.replies.jsonl",
+    "lines": 117,
+    "bytes": 148881,
+    "crc32": 1593107692,
+    "sha256": "ad521f52e317522c9a97aadf79c3091679d1bd4fb4f37f769432ca1932a70b27"
+   }
+  },
+  {
+   "name": "st35.time",
+   "about": "Two compositions with playheads of their own, the second one active: what a layer's property tree and its property answer at, with the other composition active, and after the playhead and the active composition move.",
+   "steps": {
+    "file": "st35.time.steps.jsonl",
+    "lines": 43,
+    "bytes": 5198,
+    "crc32": 2844599336,
+    "sha256": "f5c6419677b428ed415582cd8eef18b0f032a7e0294109c9bb3b6459b336e4b2"
+   },
+   "replies": {
+    "file": "st35.time.replies.jsonl",
+    "lines": 43,
+    "bytes": 55942,
+    "crc32": 856332286,
+    "sha256": "38901d78e05cedeca83ccf54a9a713dc327b5d7ab8823b9202e54090b1fe8da9"
+   }
+  },
+  {
+   "name": "st35.jobs",
+   "about": "A background import that starts and lands with no call after it, and one of a file that is not there: what the jobs read lists while it runs and once it ended, and the history's Import step it applied.",
+   "steps": {
+    "file": "st35.jobs.steps.jsonl",
+    "lines": 32,
+    "bytes": 3295,
+    "crc32": 3073762347,
+    "sha256": "7c5c35f23981e5e6654706e67f37263dbf40a608d42d3797885e609cf42731ff"
+   },
+   "replies": {
+    "file": "st35.jobs.replies.jsonl",
+    "lines": 32,
+    "bytes": 31235,
+    "crc32": 2586816478,
+    "sha256": "7895ff6012c6ee1db21928209879bd65de9dc1fe09726e4fa0feef2d5b21fd73"
    }
   }
  ]

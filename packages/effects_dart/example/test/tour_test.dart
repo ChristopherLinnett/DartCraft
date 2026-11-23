@@ -60,6 +60,10 @@ final class TourEngine implements EngineTransport {
   }) async => null;
 
   @override
+  Future<EngineJob> startJob(String method, Map<String, Object?> params) =>
+      throw UnimplementedError();
+
+  @override
   Future<Recovery> recovery() => throw UnimplementedError();
 
   @override

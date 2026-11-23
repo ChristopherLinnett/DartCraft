@@ -4,6 +4,7 @@
 
 import 'package:dart_craft/dart_craft.dart';
 
+import '../engine_job.dart';
 import '../engine_methods.dart';
 import '../engine_transport.dart';
 import 'document_core.dart';
@@ -26,8 +27,9 @@ import 'effects_document.dart';
 /// ```
 final class DocumentDoor implements EngineTransport {
   /// The door in front of the transport, which calls [_onChange] after every call that can change
-  /// the document, and [_onEnding] as the engine is asked to shut down.
-  DocumentDoor(this._transport, this._onChange, this._onEnding);
+  /// the document, [_onEnding] as the engine is asked to shut down, and [_onJob] with each job
+  /// that was started through it.
+  DocumentDoor(this._transport, this._onChange, this._onEnding, this._onJob);
 
   /// The door of [document].
   static DocumentDoor of(EffectsDocument document) =>
@@ -36,6 +38,7 @@ final class DocumentDoor implements EngineTransport {
   final EngineTransport _transport;
   final void Function() _onChange;
   final void Function() _onEnding;
+  final void Function(EngineJob job) _onJob;
 
   /// The shut down asked through this door that ended the engine or is ending it: `null` before
   /// one is asked, and again once the one it held has failed.
@@ -134,6 +137,17 @@ final class DocumentDoor implements EngineTransport {
     Object? message, {
     Object? Function(Object? reply)? thenParse,
   }) => changing(() => _transport.mcpJson(message, thenParse: thenParse));
+
+  // A job is a call that can change the document, and the document follows it from the moment it is
+  // under way: its progress is the one thing the engine pushes. The document is told of the job
+  // before the call is answered, so no round of that call is read without it.
+  @override
+  Future<EngineJob> startJob(String method, Map<String, Object?> params) =>
+      changing(() async {
+        final EngineJob job = await _transport.startJob(method, params);
+        _onJob(job);
+        return job;
+      });
 
   // What the engine's start did is told back, and changes nothing.
   @override

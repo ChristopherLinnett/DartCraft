@@ -29,11 +29,7 @@ void main() {
   })
   heldOf(int comp, int layer) {
     h.engine
-      ..layer(
-        asLayer(recorded('facts.same.0.get_layer'), layer),
-        comp: comp,
-        depth: 1,
-      )
+      ..layer(asLayer(treeAtThePlayhead, layer), comp: comp, depth: 1)
       ..property(
         onLayer(recorded('facts.same.2.get_property'), layer),
         comp: comp,
@@ -146,11 +142,7 @@ void main() {
       // A layer is made and takes the id 370, which an app has from the call's reply. The round
       // after it cannot read the composition.
       h.engine
-        ..layer(
-          asLayer(recorded('facts.same.0.get_layer'), 370),
-          comp: 1,
-          depth: 1,
-        )
+        ..layer(asLayer(treeAtThePlayhead, 370), comp: 1, depth: 1)
         ..composition(asToolResult('{"layers":'), id: 1)
         ..project(recorded('facts2.ids_reuse.2.get_project'));
       final DocumentSlice<LayerState> row = composition.layer(370).row;
@@ -590,7 +582,7 @@ void main() {
       // No layer has the id 4. The fourth layer from the top is L0_3, whose id is 91, and the
       // engine answers a read of the layer 4 with its recorded reply for that one.
       h.engine
-        ..layer(recorded('facts.same.0.get_layer'), comp: 1, depth: 1, id: 4)
+        ..layer(treeAtThePlayhead, comp: 1, depth: 1, id: 4)
         ..property(
           recorded('facts.same.2.get_property'),
           comp: 1,
@@ -661,10 +653,7 @@ void main() {
           path: 'transform/position',
         )
         ..layer(
-          withField(recorded('facts.same.0.get_layer'), <Object>[
-            'properties',
-            'uid',
-          ], 600),
+          withField(treeAtThePlayhead, <Object>['properties', 'uid'], 600),
           comp: 1,
           depth: 1,
           id: 91,

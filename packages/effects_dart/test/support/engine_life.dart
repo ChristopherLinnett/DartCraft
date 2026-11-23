@@ -1,6 +1,8 @@
-// How every stand-in transport of the tests answers the two calls of an engine's start and of its
-// end: written once, so that no stand-in has a reading of `EngineTransport.recovery` or of
-// `EngineTransport.shutDown` of its own.
+// How every stand-in transport of the tests answers the calls of an engine's start and of its
+// end, and the start of a job: written once, so that no stand-in has a reading of
+// `EngineTransport.recovery`, `EngineTransport.shutDown` or `EngineTransport.startJob` of its own.
+
+import 'dart:async';
 
 import 'package:effects_dart/effects_dart.dart';
 
@@ -34,6 +36,9 @@ final class EngineLife {
 
   /// Whether the engine was shut down. A shut down that failed did not end it.
   bool hasEnded = false;
+
+  /// The jobs the engine was asked to start, in order: a test moves each by hand.
+  final List<StandInJob> jobs = <StandInJob>[];
 
   /// What a shut down waits for before it ends the engine or fails, when set: how a test holds one
   /// in flight, as a real engine's is while its thread winds down.
@@ -74,4 +79,94 @@ Future<void> answerShutDown(EngineLife life, {CraftException? failure}) async {
     throw error;
   }
   life.hasEnded = true;
+}
+
+/// A job a stand-in engine runs, which a test moves by hand: it reports progress, ends with an
+/// answer or a failure, and is stopped by [cancel] as the engine stops one.
+final class StandInJob implements EngineJob {
+  /// The job [id] of [method] with [params].
+  StandInJob(this.id, this.method, this.params) {
+    // As the core's job does: a failure nobody listens for is not reported anywhere else.
+    _result.future.ignore();
+  }
+
+  @override
+  final int id;
+
+  @override
+  final String method;
+
+  /// What the job was started with.
+  final Map<String, Object?> params;
+
+  final StreamController<Progress> _progress =
+      StreamController<Progress>.broadcast(sync: true);
+  final Completer<Object?> _result = Completer<Object?>();
+
+  /// How many times the job was asked to stop.
+  int cancels = 0;
+
+  @override
+  Stream<Progress> get progress => _progress.stream;
+
+  @override
+  Future<Object?> get result => _result.future;
+
+  /// Whether the job has ended.
+  bool get hasEnded => _result.isCompleted;
+
+  /// Whether anything listens to the job's progress.
+  bool get isListened => _progress.hasListener;
+
+  /// The engine reports that [done] of [total] are done, if the job has not ended.
+  void report(int done, int total, {double? secondsLeft}) {
+    if (!hasEnded) {
+      _progress.add(
+        Progress(done: done, total: total, secondsLeft: secondsLeft),
+      );
+    }
+  }
+
+  /// The job ends with [answer]. Its progress closes first, as the core's does.
+  void finish(Object? answer) {
+    if (!hasEnded) {
+      unawaited(_progress.close());
+      _result.complete(answer);
+    }
+  }
+
+  /// The job ends with [failure], a [CraftException] as the core's job fails with, or anything else
+  /// to try what a document makes of a failure that is none.
+  void fail(Object failure) {
+    if (!hasEnded) {
+      unawaited(_progress.close());
+      _result.completeError(failure);
+    }
+  }
+
+  /// Stops the job: its result fails with a [CancelledException], unless it has ended.
+  @override
+  Future<void> cancel() async {
+    cancels++;
+    fail(const CancelledException(message: 'the stand-in stopped the job'));
+  }
+}
+
+/// Answers `EngineTransport.startJob` for a stand-in whose engine is [life]: the job is under way
+/// at once and kept in [EngineLife.jobs]. A stand-in made to fail with [failure], and one whose
+/// engine was shut down, answer a job whose result fails with it, as the engine's transport
+/// answers a job it cannot run.
+Future<EngineJob> answerStartJob(
+  EngineLife life,
+  String method,
+  Map<String, Object?> params, {
+  CraftException? failure,
+}) async {
+  final StandInJob job = StandInJob(life.jobs.length + 1, method, params);
+  life.jobs.add(job);
+  final CraftException? error = failure ?? life.refusal;
+  if (error != null) {
+    job.fail(error);
+  }
+  return job;
 }

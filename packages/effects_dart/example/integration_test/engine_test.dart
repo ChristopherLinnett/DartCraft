@@ -1,9 +1,9 @@
 // The package on a device, against a running EffectCraft engine: every call
 // here crosses the real bridge to the engine the plugin registered natively.
-// Nothing in this file asks which platform it runs on, so the one file is the
-// test of every platform the package starts an engine on.
+// Nothing in this file asks which platform it runs on, so it is, with the
+// exports of `state_jobs_test.dart`, the test of every platform the package
+// starts an engine on.
 
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -14,6 +14,8 @@ import 'package:effects_dart_example/tour.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+
+import 'support.dart';
 
 /// The names of the compositions [engine]'s document holds, as the engine
 /// lists its project's items.
@@ -56,34 +58,6 @@ Object? toolAnswer(Object? reply) => jsonDecode(
 /// the second parse of a reply runs where the first does, so this says where
 /// the reply was decoded.
 Object? isolateOfParse(Object? reply) => Isolate.current.debugName;
-
-/// How long a test waits for what an engine is sure to answer before it fails
-/// instead: nothing here is allowed to wait for good.
-const Duration patience = Duration(seconds: 30);
-
-/// Completes when [listenable] next tells its listeners, and fails rather than
-/// waits for good when it does not.
-Future<void> nextChangeOf(Listenable listenable) {
-  final Completer<void> told = Completer<void>();
-  void listener() {
-    if (!told.isCompleted) told.complete();
-  }
-
-  listenable.addListener(listener);
-  return told.future
-      .timeout(patience)
-      .whenComplete(() => listenable.removeListener(listener));
-}
-
-/// Folders inside [container], laid out as an app that names its own does.
-Folders foldersIn(String container, {String? config}) => Folders(
-  container: container,
-  config: config ?? '$container/config',
-  cache: '$container/cache',
-  models: '$container/models',
-  staged: '$container/staged',
-  fonts: const <String>[],
-);
 
 /// Matches the failure of a call made of an engine that was shut down: the
 /// kind the parent answers such a call with, in the words of the core, which

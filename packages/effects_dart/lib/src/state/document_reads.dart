@@ -1,6 +1,26 @@
 // The one place that knows each read of a round: the tool it calls, the arguments it calls it
 // with, and how its reply is read. It is the state layer's only library that names a tool or a
 // command, each by the constant the generator writes for it.
+//
+// What each read depends on of which composition is active, as the engine's own command line
+// answered it (`test/fixtures/st35.time.*`):
+//
+// - `jobs.list`: nothing. It is the engine's one list of background tasks.
+// - `history`: nothing. The list is the document's; opening a composition makes no step.
+// - `get_state`: the active composition is what it answers under `active_comp`, and the selection
+//   of that composition is what it answers under `selected_layers`, `selected_props`,
+//   `selected_keys` and `selected_vertices`: each other composition's is under `comp_selections`.
+//   `times` answers every composition's own playhead and `project_selection` is the project's.
+// - `get_project`: nothing that is read. Its `activeComp`, `selectedLayers` and `time` are the
+//   active composition's, and no slice reads them.
+// - `get_comp`: nothing: it is always asked for a composition by its id, and its reply is the same
+//   whichever composition is active.
+// - `get_layer`: the values, and the `time` the reply says they are at, which are those at the
+//   playhead of the composition that is active, whichever composition the layer is in, unless the
+//   read gives `time`: a round gives it when the layer's composition is not the active one. The
+//   layer's groups, ids and paths depend on nothing.
+// - `get_property`: nothing: its value is at the playhead of the property's own composition, and
+//   its reply says which time under `time`.
 
 import 'dart:convert';
 
@@ -132,8 +152,9 @@ final class ReadComposition extends DocumentRead<CompositionAnswer> {
 
 /// The read of one layer's property tree, [depth] groups deep.
 final class ReadLayerProperties extends DocumentRead<LayerPropertiesState> {
-  /// The read of the properties of [layer] in [comp], [depth] groups deep.
-  const ReadLayerProperties(this.comp, this.layer, this.depth);
+  /// The read of the properties of [layer] in [comp], [depth] groups deep, at [time] when one is
+  /// given.
+  const ReadLayerProperties(this.comp, this.layer, this.depth, {this.time});
 
   /// The composition's id.
   final int comp;
@@ -144,6 +165,12 @@ final class ReadLayerProperties extends DocumentRead<LayerPropertiesState> {
   /// How many groups deep the tree is read.
   final int depth;
 
+  /// The composition time in seconds the values are read at, or `null` for the engine's own
+  /// choice, which is the playhead of the composition that is active, whichever composition the
+  /// layer is in. A round asks for a time exactly when the layer's composition is not the active
+  /// one.
+  final double? time;
+
   @override
   String get tool => EngineTools.getLayer;
 
@@ -152,6 +179,7 @@ final class ReadLayerProperties extends DocumentRead<LayerPropertiesState> {
     'comp': comp,
     'layer': layer,
     'depth': depth,
+    'time': ?time,
   };
 
   @override

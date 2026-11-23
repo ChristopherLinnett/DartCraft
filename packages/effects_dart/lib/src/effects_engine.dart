@@ -4,6 +4,7 @@
 import 'package:dart_craft/dart_craft.dart';
 
 import 'core_transport.dart';
+import 'engine_job.dart';
 import 'engine_methods.dart';
 import 'engine_transport.dart';
 import 'item_reference.dart';
@@ -207,6 +208,29 @@ final class EffectsEngine {
         'script': script,
         'keepGoing': keepGoing,
       });
+
+  /// Starts an export of the render request [request] as a job, and answers the job once it is
+  /// under way: [EngineJob.progress] reports how far it has got, [EngineJob.result] is the engine's
+  /// answer or the failure it ended with, and [EngineJob.cancel] stops it, which fails the result
+  /// with a [CancelledException].
+  ///
+  /// [request] is the engine's render request: which composition, which format, where the files go.
+  /// The engine writes only inside the folders it was started in, so an output elsewhere fails the
+  /// job's result, in the engine's words. It renders one export at a time: one started while
+  /// another runs waits for it, and reports nothing until it begins. The job's answer overtakes the
+  /// reports sent just before it, so the last report heard need not count every frame done. The
+  /// export makes an undo step, a cancelled one too.
+  ///
+  /// An engine of a document's holds the export in the document's `jobs` slice from now to its
+  /// end, and the document reads again when it ends.
+  ///
+  /// Throws an [InvalidParamsException] that names where [request] holds something that is not
+  /// JSON, before anything is started. What the engine refuses the export with is the failure of
+  /// the job's result.
+  Future<EngineJob> export(Map<String, Object?> request) async {
+    checkJson(request, path: 'request');
+    return _transport.startJob(EngineMethods.export, request);
+  }
 
   /// Passes one [line] of the MCP transport to the engine, and returns the line it answers with,
   /// or `null` for a line that needs no reply.

@@ -4,6 +4,7 @@
 
 import 'package:dart_craft/dart_craft.dart';
 
+import 'engine_job.dart';
 import 'engine_platforms.dart';
 import 'engine_transport.dart';
 
@@ -49,8 +50,36 @@ final class CoreTransport implements EngineTransport {
   }) => _engine.mcpJson(message, thenParse: thenParse);
 
   @override
+  Future<EngineJob> startJob(
+    String method,
+    Map<String, Object?> params,
+  ) async => _CoreJob(await _engine.startJob(method, params));
+
+  @override
   Future<Recovery> recovery() => _engine.recovery();
 
   @override
   Future<void> shutDown() => _engine.shutDown();
+}
+
+/// The core's job as this package's own seam: every member is the job's.
+final class _CoreJob implements EngineJob {
+  const _CoreJob(this._job);
+
+  final CraftJob _job;
+
+  @override
+  int get id => _job.id;
+
+  @override
+  String get method => _job.method;
+
+  @override
+  Stream<Progress> get progress => _job.progress;
+
+  @override
+  Future<Object?> get result => _job.result;
+
+  @override
+  Future<void> cancel() => _job.cancel();
 }

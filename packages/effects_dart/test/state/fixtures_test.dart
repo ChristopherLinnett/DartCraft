@@ -83,10 +83,18 @@ void main() {
   });
 
   group('a recorded session', () {
-    test('is listed: the controllers\' two, and the one of none', () {
+    test('is listed: the controllers\' two, the one of none, and the three of '
+        'the history, of a layer\'s time and of the jobs', () {
       expect(
         sessions.map((Map<String, Object?> session) => session['name']),
-        <String>['ct.timeline', 'ct.inspector', 'gen3.inspector'],
+        <String>[
+          'ct.timeline',
+          'ct.inspector',
+          'gen3.inspector',
+          'st35.history',
+          'st35.time',
+          'st35.jobs',
+        ],
       );
     });
 

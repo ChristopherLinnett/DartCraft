@@ -7,6 +7,8 @@ import 'package:dart_craft/dart_craft.dart';
 import '../reply_shape.dart';
 import 'composition_values.dart';
 import 'editor_values.dart';
+import 'history_values.dart';
+import 'jobs_values.dart';
 import 'project_values.dart';
 import 'property_values.dart';
 import 'reply_value.dart';
@@ -19,12 +21,21 @@ final class JobsAnswer {
   /// The jobs with [running] under way and [finished] done.
   const JobsAnswer({required this.running, required this.finished});
 
-  /// The ids of the tasks that run.
-  final List<String> running;
+  /// The tasks that run.
+  final List<EngineTask> running;
 
-  /// The ids of the tasks that have finished, which the read that lists one has applied to the
-  /// document.
-  final List<String> finished;
+  /// The tasks that have finished, which the read that lists one has applied to the document.
+  final List<FinishedTask> finished;
+
+  /// The ids of the tasks that run.
+  List<String> get runningIds => <String>[
+    for (final EngineTask task in running) task.id,
+  ];
+
+  /// The ids of the tasks that have finished.
+  List<String> get finishedIds => <String>[
+    for (final FinishedTask task in finished) task.id,
+  ];
 }
 
 /// What a read of the editor's state holds: one value for each slice it backs.
@@ -48,12 +59,24 @@ final class StateAnswer {
 
 /// What a read of the history holds, as far as the document reads it.
 final class HistoryAnswer {
-  /// The history of [states] states, which stands at the state [current], made from [previous].
+  /// The history of [states] states, which stands at the state [current], made from [previous],
+  /// and which the document's `history` slice holds as [state].
   const HistoryAnswer({
     required this.states,
     required this.current,
     required this.previous,
+    required this.state,
+    required this.indexes,
   });
+
+  /// The history as the document's `history` slice holds it: one parse of the engine's reply
+  /// serves the slice and whoever reads where the history stands.
+  final HistoryState state;
+
+  /// The engine's index of each state, in the order of [state]'s steps: what the engine's jump to
+  /// a state names it by. An index names a state only as the read that answered it found the
+  /// history, so it is used for the call made right after that read, and never kept.
+  final List<int> indexes;
 
   /// How many states the history lists.
   final int states;
@@ -103,8 +126,29 @@ final class CompositionAnswer {
 
 /// Reads the reply of the jobs listing.
 JobsAnswer readJobs(ReplyValue reply) => JobsAnswer(
-  running: reply['running'].each((ReplyValue job) => job['id'].text),
-  finished: reply['finished'].each((ReplyValue job) => job['id'].text),
+  running: reply['running'].each(
+    (ReplyValue task) => EngineTask(
+      id: task['id'].text,
+      kind: task['kind'].text,
+      label: task['label'].text,
+      done: task['done'].integer,
+      total: task['total'].integer,
+      fraction: task['fraction'].isNull ? null : task['fraction'].number,
+      cancellable: task['cancellable'].flag,
+      message: task['message'].text,
+    ),
+  ),
+  finished: reply['finished'].each(
+    (ReplyValue task) => FinishedTask(
+      id: task['id'].text,
+      kind: task['kind'].text,
+      label: task['label'].text,
+      status: task['status'].text,
+      message: task['message'].text,
+      seconds: task['seconds'].number,
+      result: task['result'].json,
+    ),
+  ),
 );
 
 /// Reads the reply of the editor's state.
@@ -172,6 +216,22 @@ HistoryAnswer readHistory(ReplyValue reply) {
     states: states.length,
     current: current['id'].text,
     previous: parent.isNull ? null : stateAt(parent)['id'].text,
+    state: HistoryState(
+      steps: List<HistoryStep>.unmodifiable(<HistoryStep>[
+        for (final ReplyValue state in states)
+          HistoryStep(
+            label: state['label'].text,
+            depth: state['depth'].integer,
+            isCurrent: state['current'].flag,
+            isFuture: state['future'].flag,
+          ),
+      ]),
+      current: states.indexOf(current),
+      branches: reply['branches'].integer,
+    ),
+    indexes: List<int>.unmodifiable(<int>[
+      for (final ReplyValue state in states) state['index'].integer,
+    ]),
   );
 }
 
@@ -212,7 +272,10 @@ CompositionAnswer readComposition(ReplyValue reply) => CompositionAnswer(
 
 /// Reads the reply of a layer's property tree.
 LayerPropertiesState readLayerProperties(ReplyValue reply) =>
-    LayerPropertiesState(_node(reply['properties']));
+    LayerPropertiesState(
+      _node(reply['properties']),
+      time: reply['time'].number,
+    );
 
 /// Reads the reply of a property.
 PropertyState readProperty(ReplyValue reply) => PropertyState(
@@ -231,6 +294,7 @@ PropertyState readProperty(ReplyValue reply) => PropertyState(
     ),
   ),
   expression: reply['expression'].textOrNull,
+  time: reply['time'].number,
   // The engine answers what an expression gives only for a property that has one, and why it
   // failed only when it did.
   evaluated: reply.optional('evaluated')?.json,

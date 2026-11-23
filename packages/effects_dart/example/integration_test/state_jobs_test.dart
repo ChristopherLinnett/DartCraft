@@ -1,0 +1,325 @@
+// An export on a device, through the document: a real engine, a real export of a short
+// composition, the jobs slice from the start of the export through its progress to its end, the
+// history's own step for it afterwards, an export that is cancelled, two started together, and one
+// whose document ends while it runs. Nothing in this file asks which platform it runs on.
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:effects_dart/effects_dart.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+
+import 'support.dart';
+
+/// The frames a composition of [seconds] seconds has at the 30 frames a second it is made with.
+int framesOf(int seconds) => seconds * 30;
+
+/// Makes a composition of [seconds] seconds with a solid layer in it, in [document]'s engine.
+Future<void> makeComposition(EffectsDocument document, int seconds) async {
+  await document.engine.comp.new_(
+    name: 'Export',
+    width: 640,
+    height: 360,
+    frameRate: 30,
+    duration: seconds,
+  );
+  await document.engine.layer.newSolid(
+    name: 'Fill',
+    color: const RgbColor(0.2, 0.4, 0.6),
+  );
+}
+
+/// The names of the files [folder] holds that start with [prefix].
+List<String> filesStarting(Directory folder, String prefix) => <String>[
+  for (final FileSystemEntity entity in folder.listSync())
+    if (entity is File && entity.uri.pathSegments.last.startsWith(prefix))
+      entity.uri.pathSegments.last,
+]..sort();
+
+/// What a test watches of [document]'s jobs: every state of the one export the document runs.
+final class WatchedExport {
+  /// Watches [jobs] from now on.
+  WatchedExport(this.jobs) {
+    jobs.addListener(_seen);
+  }
+
+  /// The slice of the jobs.
+  final DocumentSlice<JobsState> jobs;
+
+  /// Every state the export was told in, in order, from its first.
+  final List<ExportState> states = <ExportState>[];
+
+  void _seen() {
+    final List<ExportState> exports =
+        jobs.value?.exports ?? const <ExportState>[];
+    if (exports.isNotEmpty && (states.isEmpty || states.last != exports.last)) {
+      states.add(exports.last);
+    }
+  }
+
+  /// Completes when [reached] holds of the export's last state, and fails rather than waits for
+  /// good when it does not.
+  Future<ExportState> until(bool Function(ExportState state) reached) async {
+    final Stopwatch waited = Stopwatch()..start();
+    while (states.isEmpty || !reached(states.last)) {
+      if (waited.elapsed > patience) {
+        throw TimeoutException('the export never reached it: $states');
+      }
+      await nextChangeOf(jobs);
+    }
+    return states.last;
+  }
+}
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  test('an export started through the document is shown from its start, '
+      'through its progress, to its end, and the history then shows the '
+      'step the export made', () async {
+    final Directory scratch = Directory.systemTemp.createTempSync('export-');
+    addTearDown(() => scratch.deleteSync(recursive: true));
+    final String container = '${scratch.path}/container';
+    final EffectsDocument document = await EffectsDocument.start(
+      folders: foldersIn(container),
+    );
+    addTearDown(document.dispose);
+    // The engine writes only inside the container it was started in.
+    final Directory out = Directory('$container/out')
+      ..createSync(recursive: true);
+    const int seconds = 10;
+    await makeComposition(document, seconds);
+    await document.refresh();
+    expect(document.jobs.value!.exports, isEmpty);
+    final List<String> labelsBefore = <String>[
+      for (final HistoryStep step in document.history.value!.steps) step.label,
+    ];
+    expect(labelsBefore, isNot(contains('Add to Render Queue')));
+    final int stepsBefore = labelsBefore.length;
+
+    final WatchedExport watched = WatchedExport(document.jobs);
+    final EngineJob job = await document.engine.export(<String, Object?>{
+      'output': '${out.path}/shot.png',
+      'format': 'png',
+    });
+    expect(job.method, 'export');
+    final ExportState ended = await watched.until(
+      (ExportState state) => !state.isRunning,
+    );
+    // The job's own answer agrees with what the slice says of it.
+    await job.result;
+
+    expect(ended.phase, ExportPhase.succeeded);
+    expect(ended.id, job.id);
+    expect(watched.states.first.phase, ExportPhase.running);
+    final List<Progress> reports = <Progress>[
+      for (final ExportState state in watched.states)
+        if (state.progress != null) state.progress!,
+    ];
+    expect(reports, isNotEmpty, reason: 'the engine pushed progress');
+    // The job's answer overtakes the reports sent just before it, so the last report heard need
+    // not say every frame is done: it says how far the export had got, of all of them.
+    expect(
+      reports.map((Progress report) => report.total),
+      contains(framesOf(seconds)),
+      reason: 'a report counted the frames of the composition',
+    );
+    expect(reports.last.done, lessThanOrEqualTo(framesOf(seconds)));
+    for (int index = 1; index < reports.length; index++) {
+      expect(
+        reports[index].done,
+        greaterThanOrEqualTo(reports[index - 1].done),
+        reason: 'progress never goes back',
+      );
+    }
+    expect(
+      filesStarting(out, 'shot_'),
+      hasLength(framesOf(seconds)),
+      reason: 'the export wrote a file for each frame',
+    );
+
+    // A round follows the end, and the history then holds the step the export made.
+    await document.refresh();
+    final HistoryState after = document.history.value!;
+    expect(after.steps.length, stepsBefore + 1);
+    expect(after.currentStep.label, 'Add to Render Queue');
+    expect(after.canUndo, isTrue);
+    expect(document.jobs.value!.exports.single.phase, ExportPhase.succeeded);
+    expect(document.jobs.value!.isBusy, isFalse);
+  });
+
+  test('an export that is cancelled is shown as cancelled, and leaves nothing '
+      'behind', () async {
+    final Directory scratch = Directory.systemTemp.createTempSync('cancel-');
+    addTearDown(() => scratch.deleteSync(recursive: true));
+    final String container = '${scratch.path}/container';
+    final EffectsDocument document = await EffectsDocument.start(
+      folders: foldersIn(container),
+    );
+    addTearDown(document.dispose);
+    // The engine writes only inside the container it was started in.
+    final Directory out = Directory('$container/out')
+      ..createSync(recursive: true);
+    await makeComposition(document, 40);
+    await document.refresh();
+
+    final WatchedExport watched = WatchedExport(document.jobs);
+    final EngineJob job = await document.engine.export(<String, Object?>{
+      'output': '${out.path}/stopped.png',
+      'format': 'png',
+    });
+    // Only a report that counts frames already written says the render is under way.
+    await watched.until(
+      (ExportState state) =>
+          state.progress != null &&
+          state.progress!.total > 0 &&
+          state.progress!.done > 0,
+    );
+    await job.cancel();
+    await expectLater(job.result, throwsA(isA<CancelledException>()));
+    final ExportState ended = await watched.until(
+      (ExportState state) => !state.isRunning,
+    );
+
+    expect(ended.phase, ExportPhase.cancelled);
+    expect(ended.failure, isNull);
+    expect(ended.progress!.done, lessThan(ended.progress!.total));
+    expect(
+      filesStarting(out, 'stopped_'),
+      isEmpty,
+      reason: 'the engine deletes what a stopped export had written',
+    );
+    await document.refresh();
+    expect(document.jobs.value!.exports.single.phase, ExportPhase.cancelled);
+    // The engine makes the export's own undo step for a stopped export too: the round that follows
+    // its end is the one that shows it.
+    expect(<String>[
+      for (final HistoryStep step in document.history.value!.steps) step.label,
+    ], contains('Add to Render Queue'));
+  });
+
+  test('an export started while another runs waits for it: each is shown by '
+      'its own job, the second with no progress until the engine begins it, '
+      'and both end', () async {
+    final Directory scratch = Directory.systemTemp.createTempSync('two-');
+    addTearDown(() => scratch.deleteSync(recursive: true));
+    final String container = '${scratch.path}/container';
+    final EffectsDocument document = await EffectsDocument.start(
+      folders: foldersIn(container),
+    );
+    addTearDown(document.dispose);
+    final Directory out = Directory('$container/out')
+      ..createSync(recursive: true);
+    const int seconds = 10;
+    await makeComposition(document, seconds);
+    await document.refresh();
+
+    final List<List<ExportState>> seen = <List<ExportState>>[];
+    document.jobs.addListener(() => seen.add(document.jobs.value!.exports));
+    final EngineJob first = await document.engine.export(<String, Object?>{
+      'output': '${out.path}/first.png',
+      'format': 'png',
+    });
+    final EngineJob second = await document.engine.export(<String, Object?>{
+      'output': '${out.path}/second.png',
+      'format': 'png',
+    });
+    expect(second.id, isNot(first.id));
+    await first.result;
+    await second.result;
+    await document.refresh();
+
+    // The engine renders one export at a time, so the second reports nothing while the first has
+    // half its frames to go. Nothing nearer its end is held: an answer crosses on a call of its
+    // own and can reach Dart after the report that follows it, and the last report need not count
+    // every frame — so the first can be told ended with a progress still under half, and no single
+    // telling may be read as the order the engine answered in. What no crossing can show: the
+    // second ending before the first, or a telling out of the list's order.
+    bool underHalfway(Progress? progress) =>
+        progress != null &&
+        progress.total > 0 &&
+        progress.done * 2 < progress.total;
+    final List<List<ExportState>> both = <List<ExportState>>[
+      for (final List<ExportState> exports in seen)
+        if (exports.length == 2) exports,
+    ];
+    for (final List<ExportState> exports in both) {
+      expect(exports.last.id, second.id);
+      if (!exports.last.isRunning) {
+        expect(
+          exports.first.isRunning,
+          isFalse,
+          reason: 'the second never ends before the first',
+        );
+      }
+    }
+    // Told at least once, as the engine runs it: the first with half its frames to go,
+    // the second begun and waiting, with nothing to report.
+    expect(
+      <List<ExportState>>[
+        for (final List<ExportState> exports in both)
+          if (exports.first.isRunning &&
+              underHalfway(exports.first.progress) &&
+              exports.last.isRunning &&
+              exports.last.progress == null)
+            exports,
+      ],
+      isNotEmpty,
+      reason: 'the second is shown waiting while the first has half its frames to go',
+    );
+    expect(
+      document.jobs.value!.exports.map((ExportState export) => export.phase),
+      <ExportPhase>[ExportPhase.succeeded, ExportPhase.succeeded],
+    );
+    expect(filesStarting(out, 'first_'), hasLength(framesOf(seconds)));
+    expect(filesStarting(out, 'second_'), hasLength(framesOf(seconds)));
+  });
+
+  for (final (String how, Future<void> Function(EffectsDocument) end)
+      in <(String, Future<void> Function(EffectsDocument))>[
+        ('its dispose', (EffectsDocument document) => document.dispose()),
+        (
+          'a shut down of its engine',
+          (EffectsDocument document) => document.engine.shutDown(),
+        ),
+      ]) {
+    test('a document that started its engine and ends by $how while its '
+        'export runs ends the export with the engine: the job is cancelled, '
+        'nothing it wrote is left, and nothing more is told', () async {
+      final Directory scratch = Directory.systemTemp.createTempSync('end-');
+      addTearDown(() => scratch.deleteSync(recursive: true));
+      final String container = '${scratch.path}/container';
+      final EffectsDocument document = await EffectsDocument.start(
+        folders: foldersIn(container),
+      );
+      addTearDown(document.dispose);
+      final Directory out = Directory('$container/out')
+        ..createSync(recursive: true);
+      await makeComposition(document, 40);
+      await document.refresh();
+
+      final WatchedExport watched = WatchedExport(document.jobs);
+      final EngineJob job = await document.engine.export(<String, Object?>{
+        'output': '${out.path}/ended.png',
+        'format': 'png',
+      });
+      await watched.until(
+        (ExportState state) =>
+            state.progress != null && state.progress!.done > 0,
+      );
+      final int told = watched.states.length;
+      await end(document).timeout(patience);
+      await expectLater(
+        job.result.timeout(patience),
+        throwsA(isA<CancelledException>()),
+      );
+      expect(
+        filesStarting(out, 'ended_'),
+        isEmpty,
+        reason: 'the engine deletes what a stopped export had written',
+      );
+      expect(watched.states, hasLength(told), reason: 'told nothing more');
+    });
+  }
+}

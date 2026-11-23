@@ -117,6 +117,7 @@ import 'dart:convert';
 import 'package:dart_craft/dart_craft.dart';
 
 import '../lib/src/effects_engine.dart';
+import '../lib/src/engine_job.dart';
 import '../lib/src/engine_transport.dart';
 import '../lib/src/generated/facade.dart';
 import '../lib/src/item_reference.dart';
@@ -141,7 +142,11 @@ final class Recording implements EngineTransport {
     Object? Function(Object? reply)? thenParse,
   }) async => null;
 
-  // A command of the facade is a request: nothing here asks for these two.
+  // A command of the facade is a request: nothing here asks for these three.
+  @override
+  Future<EngineJob> startJob(String method, Map<String, Object?> params) =>
+      throw UnimplementedError();
+
   @override
   Future<Recovery> recovery() => throw UnimplementedError();
 

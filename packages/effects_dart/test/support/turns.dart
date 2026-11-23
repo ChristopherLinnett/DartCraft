@@ -3,8 +3,10 @@ import 'dart:collection';
 
 /// Code run with its microtasks held back, each batch of them let through by hand.
 ///
-/// The state layer holds no timer and no clock, so everything it does after a call returns is a
-/// microtask: a test that holds those back decides, event by event, what happens between an ask and
+/// The state layer holds no timer and no clock between a call and its round, so everything it does
+/// after a call returns is a microtask, but for the wait between two reads of the jobs while a task
+/// runs, which a test holds through `DocumentJobs.pauseBetweenReads`: a test that holds the
+/// microtasks back decides, event by event, what happens between an ask and
 /// the round it starts, and can walk through a great many orders of events in no time at all.
 final class Turns {
   final Queue<void Function()> _held = Queue<void Function()>();

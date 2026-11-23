@@ -6,13 +6,18 @@ import 'package:flutter/foundation.dart';
 import '../core_transport.dart';
 import '../effects_engine.dart';
 import '../engine_transport.dart';
+import '../generated/facade.dart';
 import '../own_words.dart';
 import 'composition_values.dart';
 import 'document_core.dart';
 import 'document_slice.dart';
 import 'editor_values.dart';
+import 'history_values.dart';
+import 'jobs_values.dart';
 import 'project_values.dart';
 import 'property_values.dart';
+import 'reply_parsers.dart' show HistoryAnswer;
+import 'reply_value.dart';
 
 /// What a [EffectsDocument.refresh] answers: how the round it asked for ended, which says what the
 /// slices hold now.
@@ -60,21 +65,22 @@ enum RefreshOutcome {
 /// [refresh] is asked for.
 ///
 /// **Every call goes through [engine].** The engine pushes nothing, so the document reads again
-/// after every call an app makes that can change it: `exec`, `run`, `set`, `replay` and any `mcp`
-/// line, whether the call succeeded or failed. The bridge's own reads, `props`, `get` and
-/// `timings`, change nothing and are followed by no read, and neither is `recovery`, which only
-/// tells back what the engine's start did. An app that changes the document some other way calls
-/// [refresh].
+/// after every call an app makes that can change it: `exec`, `run`, `set`, `replay`, any `mcp`
+/// line and the start of an export, whether the call succeeded or failed. An export is followed
+/// by one more read when it ends. The bridge's own reads, `props`, `get` and `timings`, change
+/// nothing and are followed by no read, and neither is `recovery`, which only tells back what the
+/// engine's start did. An app that changes the document some other way calls [refresh].
 ///
 /// **A read is one round, and rounds never pile up.** A round is one line to the engine that reads
 /// the jobs, the editor's state and the history, and then each slice that has a listener. One round
 /// runs at a time and exactly one more waits behind it, however many calls are answered meanwhile,
-/// so a burst of calls ends with one round that reads once for all of them. There is no timer.
+/// so a burst of calls ends with one round that reads once for all of them. There is no timer
+/// between a call and its round; the one wait is between two reads of the jobs while a task runs.
 ///
 /// **State is slices.** Each is a [DocumentSlice]: a `ValueListenable` of an immutable value,
 /// read only while it is listened to, whose listeners are called only when its value changed.
-/// [project], [compositions], [activeComposition], [selection] and [playhead] are the document's
-/// own. [composition] answers the slices of one composition, by its id, and through it those of a
+/// [project], [compositions], [activeComposition], [selection], [playhead], [history] and [jobs]
+/// are the document's own. [composition] answers the slices of one composition, by its id, and through it those of a
 /// layer and of a property. A slice that holds an id closes when a round does not find what it
 /// holds, and is never revived: see [DocumentSlice] for how its listeners are told and how they
 /// take what replaces it.
@@ -255,8 +261,9 @@ final class EffectsDocument {
   /// round it asks for, and answers [RefreshOutcome.leftForBurst] when a slice over
   /// [heavyReadLength] was left for the burst's end. So [calls] may await one.
   ///
-  /// A burst that is never ended costs one thing, and nothing bounds it, since the document keeps
-  /// no clock: a slice over [heavyReadLength] stays as it was last read until the burst ends or
+  /// A burst that is never ended costs one thing, and nothing bounds it, since the document times
+  /// nothing but the gap between two reads of the jobs: a slice over [heavyReadLength] stays as it
+  /// was last read until the burst ends or
   /// the document ends. Every other slice is read after every call all the same, and no
   /// call waits. It shows: a [refresh] that answers [RefreshOutcome.leftForBurst] while the app
   /// means no burst to be open says that one was never ended.
@@ -284,6 +291,108 @@ final class EffectsDocument {
   /// Where the playhead is: the active composition's current time, and each other composition's.
   DocumentSlice<PlayheadState> get playhead => _core.playhead;
 
+  /// The undo history: the states the engine lists with their labels, which one the document is in,
+  /// and whether an undo and a redo can take a step. Each round makes it new and whole; nothing here
+  /// holds an index or an id of a state from one round to another.
+  DocumentSlice<HistoryState> get history => _core.history;
+
+  /// The engine's background work: its own tasks, such as an import that runs with no call from the
+  /// app, and the exports started through [engine].
+  ///
+  /// A task that ends changes nothing until a read of the jobs applies it, and no call of the app
+  /// has to. So while a task runs the document reads the jobs alone, one read at a time and the next
+  /// one 100 milliseconds after the last read of the jobs was answered, and a read that shows a task
+  /// finished is followed by a round that reads every slice. A round reads the jobs first, so the
+  /// read alone is never sent beside a round, and the 100 milliseconds count from the round's read
+  /// when one ran meanwhile. It never waits for the tasks, which would block the engine. The read
+  /// stops when nothing runs and when the document ends, and leaves no timer behind.
+  ///
+  /// An export is a job of the bridge, not a task of the engine, and its progress is pushed by the
+  /// engine: the slice shows it from the moment `engine.export` answers its job, through every
+  /// report, to its end, and a cancelled one as such. The engine renders one export at a time, so
+  /// one started while another runs is shown running with no progress until the engine begins it.
+  /// A round follows each end, and the history then shows the export's own step, which the engine
+  /// makes for a cancelled export too.
+  ///
+  /// When the document ends, what it shows of an export is told to nobody any more. A document that
+  /// started its engine ends the engine, which ends a running export with it as a cancel does: the
+  /// job's result fails with a [CancelledException], and the engine deletes what the export had
+  /// written. A document made over a transport leaves its exports running, each to its job.
+  DocumentSlice<JobsState> get jobs => _core.jobs;
+
+  /// Takes the last step of the history back, as the engine's `edit.undo` does, and answers the
+  /// label of the step it took back. Every slice is read again after it, as after every call.
+  ///
+  /// Whether an undo can be made is [history]'s `canUndo`, which a button shows: the engine decides
+  /// when this is asked, and an undo in the first state is refused with the engine's own failure,
+  /// which says that there is nothing to undo.
+  ///
+  /// Throws a [CraftException] with whatever the engine refuses the call with.
+  Future<String> undo() async => _stepTaken(
+    EngineCommandIds.editUndo,
+    'undone',
+    await _core.engine.edit.undo(),
+  );
+
+  /// Takes the step an undo took back, as the engine's `edit.redo` does, and answers its label.
+  /// Every slice is read again after it, as after every call.
+  ///
+  /// [history]'s `canRedo` says whether one lies ahead. A redo with none, such as one after an edit
+  /// that began a branch, is refused with the engine's own failure.
+  ///
+  /// Throws a [CraftException] with whatever the engine refuses the call with.
+  Future<String> redo() async => _stepTaken(
+    EngineCommandIds.editRedo,
+    'redone',
+    await _core.engine.edit.redo(),
+  );
+
+  /// Takes the document to [step], one of the states [history] lists, as the engine's
+  /// `edit.history.goto` does, and answers the label of the state the engine reached: what a
+  /// history panel's click on a state does. Every slice is read again after it, as after every
+  /// call.
+  ///
+  /// [step] is a step of [history]'s value as it stands, which names its state only in that value.
+  /// The document reads the engine's history first, and takes [step]'s place in it only while it is
+  /// still the history that value shows, with no other call made through [engine] since, so a click
+  /// on a list the history has moved on from takes the document to no other state. A jump to a
+  /// state on a branch makes that branch the working line, as the engine has it.
+  ///
+  /// Throws an [InvalidParamsException] that says so, and sends nothing, for a step that is not of
+  /// [history]'s value as it stands, one of a value an earlier round made among them, and for a
+  /// history the engine no longer lists as that value shows it; and a [CraftException] with
+  /// whatever the engine refuses the read or the call with.
+  Future<String> goTo(HistoryStep step) async {
+    final HistoryState? shown = history.value;
+    final int place =
+        shown?.steps.indexWhere((HistoryStep each) => identical(each, step)) ??
+        -1;
+    if (shown == null || place < 0) {
+      throw argumentRefusal(
+        '$step is no step of the history as the document holds it now',
+      );
+    }
+    final int changes = _core.door.changesMade;
+    final HistoryAnswer now = await _core.readHistoryAlone();
+    // Compared as the jump is handed on, with nothing in between: the index is the read's, and
+    // names the state only as that read found the history.
+    if (now.state != shown || _core.door.changesMade != changes) {
+      throw argumentRefusal(
+        'the engine\'s history is no longer the one $step was shown in, so '
+        'the document was taken to no state',
+      );
+    }
+    return _stepTaken(
+      EngineCommandIds.editHistoryGoto,
+      'label',
+      await _core.engine.edit.history.goto(index: now.indexes[place]),
+    );
+  }
+
+  /// The label of the step [reply], the answer of the command [command], names under [field].
+  static String _stepTaken(String command, String field, Object? reply) =>
+      ReplyValue(command, reply)[field].text;
+
   /// The slices of the composition whose id is [id], as [compositions] lists it.
   CompositionSlices composition(int id) => CompositionSlices._(_core, id);
 
@@ -296,8 +405,9 @@ final class EffectsDocument {
   /// does, and the future completes once the engine has ended, or fails with the engine's typed
   /// failure when it could not be ended. The engine is asked to end once: a dispose after
   /// `shutDown` of [engine], or after another dispose, asks nothing more and answers as that end
-  /// does, unless that end failed, when it asks again. A document made over a transport leaves the
-  /// engine behind it running, and completes at once.
+  /// does, unless that end failed, when it asks again. An export that runs then ends with the
+  /// engine, as [jobs] says. A document made over a transport leaves the engine behind it running,
+  /// its exports among what runs, and completes at once.
   Future<void> dispose() => _core.end();
 }
 
@@ -351,7 +461,10 @@ final class LayerSlices {
 
   /// The layer's property tree, [depth] groups deep: 1 lists the layer's groups without what is in
   /// them, each that holds something marked as truncated, and a greater depth opens them. 0 is the
-  /// layer's own group alone, marked as truncated. The values are those at the playhead.
+  /// layer's own group alone, marked as truncated.
+  ///
+  /// The values are those at the playhead of the layer's own composition, whichever composition is
+  /// active, and the value's `time` says which time that was.
   ///
   /// The slice closes too when the engine answers that there is no such layer, when it answers
   /// for another layer, and when the tree comes to be another layer's than the one first read. The
@@ -364,8 +477,8 @@ final class LayerSlices {
   DocumentSlice<LayerPropertiesState> properties({int depth = 1}) =>
       _core.treeOf(composition, id, _notBelowZero('depth', depth, 'a depth'));
 
-  /// The property at [path], as a node of [properties] gives it, with its value at the playhead
-  /// and its keyframes.
+  /// The property at [path], as a node of [properties] gives it, with its value at the playhead of
+  /// the layer's own composition and its keyframes.
   ///
   /// The slice closes too when the engine answers that there is no such property or no such
   /// layer, when it answers for another layer, as it does for a number that is no layer's id, and

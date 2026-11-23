@@ -587,14 +587,16 @@ void main() {
       );
       expect(node().isGroup, isFalse);
       expect(node(children: const <PropertyNode>[]).isGroup, isTrue);
-      expectValue(() => LayerPropertiesState(node()), <Object>[
-        LayerPropertiesState(node(uid: 2)),
+      expectValue(() => LayerPropertiesState(node(), time: 1), <Object>[
+        LayerPropertiesState(node(uid: 2), time: 1),
+        LayerPropertiesState(node(), time: 2),
       ]);
       PropertyState property({
         int uid = 1,
         String type = 'scalar',
         Object? value = 5.0,
         bool animated = true,
+        double time = 0,
         List<PropertyKeyframe>? keys,
         String? expression,
         Object? evaluated,
@@ -604,6 +606,7 @@ void main() {
         type: type,
         value: value,
         animated: animated,
+        time: time,
         keys: keys ?? <PropertyKeyframe>[keyframe()],
         expression: expression,
         evaluated: evaluated,
@@ -614,6 +617,7 @@ void main() {
         property(type: 'vec3'),
         property(value: 6.0),
         property(animated: false),
+        property(time: 1),
         property(keys: const <PropertyKeyframe>[]),
         property(expression: 'time'),
         property(evaluated: 6.0),

@@ -2,6 +2,8 @@
 
 import 'package:dart_craft/dart_craft.dart';
 
+import 'engine_job.dart';
+
 /// How an `EffectsEngine` reaches the engine: it sends a method of the engine's method table with
 /// its JSON parameters and gets the JSON reply, it sends one line of the MCP transport and gets
 /// the line the engine answers with, as text or as JSON, and it asks what the engine's start did
@@ -52,6 +54,16 @@ abstract interface class EngineTransport {
     Object? message, {
     Object? Function(Object? reply)? thenParse,
   });
+
+  /// Starts [method], such as `export`, with [params] as a job: a call that runs for a while and
+  /// reports how far it has got. It answers the job once it is under way.
+  ///
+  /// [params] holds JSON and values that are [JsonRepresentable], as the `params` of [request] do.
+  ///
+  /// Throws an [InvalidParamsException] that names where [params] holds something that is not JSON,
+  /// before anything is started. Whatever the engine refuses the job with, a transport whose engine
+  /// has ended included, is the failure of the job's [EngineJob.result], and not of this call.
+  Future<EngineJob> startJob(String method, Map<String, Object?> params);
 
   /// Answers what the engine's start did about the files an export left behind when the system
   /// killed the app. The start has done all of it by the time an engine is in hand: this only tells

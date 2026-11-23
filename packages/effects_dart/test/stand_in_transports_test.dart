@@ -35,6 +35,7 @@ const Map<String, String> helpers = <String, String>{
   'mcpJson': 'answerMcpJson',
   'recovery': 'answerRecovery',
   'shutDown': 'answerShutDown',
+  'startJob': 'answerStartJob',
 };
 
 /// The stand-in transports [source] declares, each by its name with how it answers [member],
@@ -166,10 +167,10 @@ void main() {
       });
     });
 
-    for (final String member in <String>['recovery', 'shutDown']) {
+    for (final String member in <String>['recovery', 'shutDown', 'startJob']) {
       test('answers $member through the one helper, or by throwing where it '
           'is asked for none or breaks the contract: none has an engine\'s '
-          'start or end of its own', () {
+          'start, end or job of its own', () {
         final Map<String, Answers> answers = everyStandIn(member);
         expect(answers.keys, standIns.keys);
         expect(answers.keys, containsAll(known));
@@ -339,6 +340,81 @@ final class E implements EngineTransport {}
       expect(life.hasEnded, isFalse);
       expect(life.refusal, isNull);
       expect(await answerRecovery(life), same(nothingRecovered));
+    });
+  });
+
+  group('the helper answers the start of a job as the engine\'s transport '
+      'does:', () {
+    test('a job is under way at once, is kept, and is numbered', () async {
+      final EngineLife life = EngineLife();
+      final EngineJob first = await answerStartJob(
+        life,
+        'export',
+        <String, Object?>{'a': 1},
+      );
+      final EngineJob second = await answerStartJob(
+        life,
+        'export',
+        <String, Object?>{},
+      );
+      expect(life.jobs, <EngineJob>[first, second]);
+      expect(<int>[first.id, second.id], <int>[1, 2]);
+      expect(first.method, 'export');
+      expect(life.jobs.first.params, <String, Object?>{'a': 1});
+      expect(life.jobs.first.hasEnded, isFalse);
+    });
+
+    test('its progress is heard until its answer, which closes the stream '
+        'first', () async {
+      final StandInJob job = StandInJob(1, 'export', <String, Object?>{});
+      final List<Progress> heard = <Progress>[];
+      bool closed = false;
+      job.progress.listen(heard.add, onDone: () => closed = true);
+      job.report(1, 2);
+      job.report(2, 2, secondsLeft: 0);
+      job.finish('answer');
+      job.report(3, 2);
+      await pumpEventQueue();
+      expect(heard, const <Progress>[
+        Progress(done: 1, total: 2),
+        Progress(done: 2, total: 2, secondsLeft: 0),
+      ]);
+      expect(closed, isTrue);
+      expect(await job.result, 'answer');
+      expect(job.hasEnded, isTrue);
+    });
+
+    test('a cancel ends it with a CancelledException, any number of times, '
+        'and changes nothing once it has ended', () async {
+      final StandInJob job = StandInJob(1, 'export', <String, Object?>{});
+      await job.cancel();
+      await job.cancel();
+      await expectLater(job.result, throwsA(isA<CancelledException>()));
+      expect(job.cancels, 2);
+      final StandInJob ended = StandInJob(2, 'export', <String, Object?>{})
+        ..finish(7);
+      await ended.cancel();
+      expect(await ended.result, 7);
+    });
+
+    test('a stand-in made to fail, and one whose engine ended, answer a job '
+        'whose result fails, and the call does not', () async {
+      const NotFoundException failure = NotFoundException('d', message: 'm');
+      final EngineLife life = EngineLife();
+      final EngineJob failed = await answerStartJob(
+        life,
+        'export',
+        <String, Object?>{},
+        failure: failure,
+      );
+      await expectLater(failed.result, throwsA(same(failure)));
+      await answerShutDown(life);
+      final EngineJob refused = await answerStartJob(
+        life,
+        'export',
+        <String, Object?>{},
+      );
+      await expectLater(refused.result, throwsA(same(shutDownAlready)));
     });
   });
 

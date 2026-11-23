@@ -60,6 +60,10 @@ final class RoundScheduler<A extends Object> {
   /// Whether no round is to start any more.
   bool _isStopped = false;
 
+  /// Whether a round is in flight, or starts as soon as the code that asked for it has finished:
+  /// what a read made outside the rounds waits on, since that round makes it too.
+  bool get isBusy => _running || _starting;
+
   /// Who waits for the round in flight to end.
   List<Completer<A>> _waitingOnThis = <Completer<A>>[];
 

@@ -7,6 +7,7 @@ import 'package:dart_craft/dart_craft.dart';
 import 'package:flutter/foundation.dart';
 
 import '../effects_engine.dart';
+import '../engine_job.dart';
 import '../engine_methods.dart';
 import '../engine_transport.dart';
 import '../own_words.dart';
@@ -17,6 +18,8 @@ import 'document_reads.dart';
 import 'document_slice.dart';
 import 'editor_values.dart';
 import 'effects_document.dart' show RefreshOutcome;
+import 'history_values.dart';
+import 'jobs_values.dart';
 import 'project_values.dart';
 import 'property_values.dart';
 import 'reply_parsers.dart';
@@ -96,8 +99,9 @@ final class _Changes {
 sealed class _Source<R extends Object> {
   _Source(this.read);
 
-  /// The read.
-  final DocumentRead<R> read;
+  /// The read. A source whose read depends on what an earlier read of the round found says so by
+  /// setting it again before the round's line is made.
+  DocumentRead<R> read;
 
   /// The text of the read's last good reply, which a reply is compared with before it is parsed.
   String? lastText;
@@ -127,13 +131,44 @@ sealed class _Source<R extends Object> {
 }
 
 final class _JobsSource extends _Source<JobsAnswer> {
-  _JobsSource() : super(const ReadJobs());
+  _JobsSource(void Function() ask)
+    : jobs = StateSlice<JobsState>(ask),
+      super(const ReadJobs());
+
+  /// The slice of the jobs: what [exports] gives, and what the last read listed.
+  final StateSlice<JobsState> jobs;
+
+  /// The exports started through the document, the oldest first.
+  final List<_Export> exports = <_Export>[];
 
   @override
-  Iterable<StateSlice<Object>> get slices => const <StateSlice<Object>>[];
+  Iterable<StateSlice<Object>> get slices => <StateSlice<Object>>[jobs];
+
+  /// The state of the jobs with [answer] as the engine's tasks, and the exports as they stand.
+  JobsState stateOf(JobsAnswer answer) => JobsState(
+    tasks: answer.running,
+    finished: answer.finished,
+    exports: List<ExportState>.unmodifiable(
+      exports.map((_Export export) => export.state),
+    ),
+  );
 
   @override
-  void answered(JobsAnswer value, _Changes changes) {}
+  void answered(JobsAnswer value, _Changes changes) =>
+      changes.give(jobs, stateOf(value));
+}
+
+/// One export started through the document, and how it stands.
+final class _Export {
+  _Export(this.job)
+    : state = ExportState(id: job.id, phase: ExportPhase.running);
+
+  final EngineJob job;
+
+  /// How the export stands now.
+  ExportState state;
+
+  StreamSubscription<Progress>? progress;
 }
 
 final class _StateSource extends _Source<StateAnswer> {
@@ -164,17 +199,24 @@ final class _StateSource extends _Source<StateAnswer> {
 }
 
 final class _HistorySource extends _Source<HistoryAnswer> {
-  _HistorySource() : super(const ReadHistory());
+  _HistorySource(void Function() ask)
+    : history = StateSlice<HistoryState>(ask),
+      super(const ReadHistory());
+
+  /// The slice of the history.
+  final StateSlice<HistoryState> history;
 
   @override
-  Iterable<StateSlice<Object>> get slices => const <StateSlice<Object>>[];
+  Iterable<StateSlice<Object>> get slices => <StateSlice<Object>>[history];
 
   @override
   void answered(HistoryAnswer value, _Changes changes) {
     // A history that held more than its root and now holds the root alone was reset, which is
     // what opening a project does. One that has only ever held its root says nothing.
     final int before = last?.states ?? 0;
-    changes.historyReset = before > 1 && value.states == 1;
+    changes
+      ..historyReset = before > 1 && value.states == 1
+      ..give(history, value.state);
   }
 }
 
@@ -341,6 +383,37 @@ final class _TreeSource extends _LayerHeldSource<LayerPropertiesState> {
 
   final int depth;
 
+  /// Sets what the next read asks for, for the playhead [playhead] says the layer's composition
+  /// has: the engine reads a tree at the playhead of the composition that is active, so a layer of
+  /// another composition is asked for that composition's own time. Before any playhead is known the
+  /// engine's own choice stands, and the tree's own `time` says what it was.
+  void aim(PlayheadState? playhead) {
+    read = ReadLayerProperties(
+      comp,
+      layer,
+      depth,
+      time: playhead == null || playhead.composition == comp
+          ? null
+          : playhead.secondsOf(comp),
+    );
+  }
+
+  /// Whether [outcome], what a line answered this read with, holds the tree at another time than
+  /// the one [playhead], read in the same line, gives the layer's composition: the line was made
+  /// before its own read of the playhead was answered, so the round reads the tree again rather
+  /// than show it at a time that is not its composition's.
+  bool isAtAnotherTime(ReadOutcome outcome, PlayheadState? playhead) {
+    final LayerPropertiesState? tree = switch (outcome) {
+      ReadAnswered(:final Object value) =>
+        value is LayerPropertiesState ? value : null,
+      ReadUnchanged() => last,
+      ReadFailed() => null,
+    };
+    return playhead != null &&
+        tree != null &&
+        (tree.time * EngineTicks.perSecond).round() != playhead.ticksOf(comp);
+  }
+
   @override
   int uidOf(LayerPropertiesState value) => value.root.uid;
 }
@@ -378,9 +451,11 @@ final class DocumentCore {
       leftForLater: RefreshOutcome.leftForBurst,
       stopped: RefreshOutcome.disposed,
     );
-    door = DocumentDoor(transport, _askForRound, dispose);
+    door = DocumentDoor(transport, _askForRound, dispose, _followExport);
     engine = EffectsEngine(door);
+    _jobs = _JobsSource(_askForRound);
     _state = _StateSource(_askForRound);
+    _history = _HistorySource(_askForRound);
     _project = _ProjectSource(_askForRound);
   }
 
@@ -419,9 +494,9 @@ final class DocumentCore {
   /// The engine whose calls the document sees.
   late final EffectsEngine engine;
 
-  final _JobsSource _jobs = _JobsSource();
+  late final _JobsSource _jobs;
   late final _StateSource _state;
-  final _HistorySource _history = _HistorySource();
+  late final _HistorySource _history;
   late final _ProjectSource _project;
   final Map<int, _CompositionSource> _compositions =
       <int, _CompositionSource>{};
@@ -460,6 +535,12 @@ final class DocumentCore {
 
   /// The slice of the playhead.
   StateSlice<PlayheadState> get playhead => _state.playhead;
+
+  /// The slice of the undo history.
+  StateSlice<HistoryState> get history => _history.history;
+
+  /// The slice of the engine's background work.
+  StateSlice<JobsState> get jobs => _jobs.jobs;
 
   _CompositionSource _composition(int comp) =>
       _compositions[comp] ??= _CompositionSource(comp, _askForRound);
@@ -506,29 +587,228 @@ final class DocumentCore {
   /// What the last read of the jobs answered, or `null` before the first.
   JobsAnswer? get lastJobs => _jobs.last;
 
+  /// How long after a read of the jobs was answered the next one is sent, while a task runs.
+  static const Duration jobsPollGap = Duration(milliseconds: 100);
+
+  /// Whether the jobs are being followed: one read of them alone is in flight, or waits out
+  /// [jobsPollGap].
+  bool _following = false;
+
+  /// How many reads of the jobs were answered, a round's and one made alone: the gap before the
+  /// next read alone is counted from the last of them.
+  int _jobsReads = 0;
+
+  /// The read of the jobs alone that is in flight, which completes once its answer was taken in,
+  /// or `null` when none is.
+  Future<void>? _jobsAlone;
+
+  /// How the document waits out [jobsPollGap]: a timer that fires once, started only when the read
+  /// before was answered, and cancelled when the document ends, so that nothing is left scheduled
+  /// by a document that has ended. A library the package does not export can set another, which is
+  /// how a test holds the time.
+  late Future<void> Function(Duration gap) _pause = _waitOut;
+
+  /// The timer of the gap being waited out, and what it completes when it fires.
+  Timer? _gap;
+  Completer<void>? _gapPassed;
+
+  Future<void> _waitOut(Duration gap) {
+    final Completer<void> passed = _gapPassed = Completer<void>();
+    _gap = Timer(gap, _endGap);
+    return passed.future;
+  }
+
+  /// Ends the gap being waited out, by its timer or by the document's end.
+  void _endGap() {
+    _gap?.cancel();
+    _gap = null;
+    final Completer<void>? passed = _gapPassed;
+    _gapPassed = null;
+    passed?.complete();
+  }
+
+  /// Waits out [jobsPollGap] with [pause] from now on.
+  void pauseJobsPollWith(Future<void> Function(Duration gap) pause) =>
+      _pause = pause;
+
   /// Reads the jobs alone, outside any round, and asks for a round when the read lists a finished
   /// task the read before it did not: the engine applies a finished task to the document as it
   /// answers the read that first lists it, so that read changed the document.
   ///
-  /// Throws a [CraftException] when the read fails.
+  /// A read alone and a round's line are never in flight together, nor two reads alone. One asked
+  /// for while a round runs or is about to start is that round's, which reads the jobs before
+  /// anything else, and is not sent; one asked for while another is in flight waits for that one,
+  /// and is not sent either; and a round that starts while one is in flight sends its line once it
+  /// was answered. A long line is decoded off the UI isolate and a short one on it, so two lines in
+  /// flight together could be taken in in the other order than the engine answered them, the older
+  /// jobs last.
+  ///
+  /// Throws a [CraftException] when the read fails, to the one that sent it.
   Future<void> readJobsAlone() async {
-    final Set<String> before = <String>{...?_jobs.last?.finished};
-    final ReadOutcome outcome = (await _send(<_Source<Object>>[_jobs])).single;
-    switch (outcome) {
-      case ReadUnchanged():
-        return;
-      case ReadFailed(:final CraftException failure):
-        throw failure;
-      case ReadAnswered(:final String text, :final Object value):
-        if (value is! JobsAnswer) {
-          throw _misread(_jobs.read.tool);
+    final Future<void>? inFlight = _jobsAlone;
+    if (inFlight != null) {
+      return inFlight;
+    }
+    if (_scheduler.isBusy) {
+      return;
+    }
+    final Completer<void> takenIn = Completer<void>();
+    _jobsAlone = takenIn.future;
+    try {
+      final Set<String> before = <String>{...?_jobs.last?.finishedIds};
+      final ReadOutcome outcome = (await _send(<_Source<Object>>[_jobs]))
+          .single;
+      _jobsReads++;
+      switch (outcome) {
+        case ReadUnchanged():
+          return;
+        case ReadFailed(:final CraftException failure):
+          throw failure;
+        case ReadAnswered(:final String text, :final Object value):
+          if (value is! JobsAnswer) {
+            throw _misread(_jobs.read.tool);
+          }
+          _jobs
+            ..lastText = text
+            ..last = value;
+          _publishJobs();
+          if (!_disposed && !before.containsAll(value.finishedIds)) {
+            _askForRound();
+          }
+      }
+    } finally {
+      _jobsAlone = null;
+      takenIn.complete();
+    }
+  }
+
+  /// Tells whoever listens to the jobs what they are now: the engine's last listing and the
+  /// exports as they stand. Nothing is told before the first listing, which is the first round's.
+  void _publishJobs() {
+    final JobsAnswer? answer = _jobs.last;
+    if (answer == null || _disposed) {
+      return;
+    }
+    (_Changes(
+      () => _disposed,
+    )..give(_jobs.jobs, _jobs.stateOf(answer))).announce();
+  }
+
+  /// Follows the jobs while a task runs: reads them alone, one read at a time, each sent
+  /// [jobsPollGap] after the last read of the jobs was answered, and stops when no task runs, when
+  /// a read fails, or when the document ends. Nothing sends a read while the one before is
+  /// unanswered, a round's among them, and nothing here waits for the tasks: the engine's own
+  /// `jobs.wait` blocks it. A round reads the jobs first, so one that runs while a task does is
+  /// the read the gap after it is counted from.
+  ///
+  /// A read that fails is the round's failure as [error] says, and the next round that lists a
+  /// running task follows them again.
+  void _followJobs() {
+    final JobsAnswer? answer = _jobs.last;
+    if (_following || _disposed || answer == null || answer.running.isEmpty) {
+      return;
+    }
+    _following = true;
+    unawaited(_pollJobs());
+  }
+
+  Future<void> _pollJobs() async {
+    try {
+      while (!_disposed && (_jobs.last?.running.isNotEmpty ?? false)) {
+        final int readsBefore = _jobsReads;
+        await _pause(jobsPollGap);
+        if (_disposed) {
+          return;
         }
-        _jobs
-          ..lastText = text
-          ..last = value;
-        if (!_disposed && !before.containsAll(value.finished)) {
-          _askForRound();
+        if (_jobsReads == readsBefore) {
+          await readJobsAlone();
         }
+      }
+    } on CraftException catch (failure) {
+      _report(failure);
+    } finally {
+      _following = false;
+    }
+  }
+
+  /// Takes in an export that was started through the door: the slice of the jobs shows it from
+  /// now on, through every report of its progress, to its end, and the document reads again when
+  /// it ends, since the engine applied what the export changed only then.
+  void _followExport(EngineJob job) {
+    if (_disposed) {
+      return;
+    }
+    final _Export export = _Export(job);
+    _jobs.exports.add(export);
+    export.progress = job.progress.listen((Progress progress) {
+      if (export.state.isRunning) {
+        _setExport(export, progress: progress);
+      }
+    });
+    unawaited(
+      job.result.then<void>(
+        (Object? _) => _endExport(export, ExportPhase.succeeded),
+        onError: (Object failure) => failure is CancelledException
+            ? _endExport(export, ExportPhase.cancelled)
+            : _endExport(
+                export,
+                ExportPhase.failed,
+                failure: failure is CraftException
+                    ? failure
+                    : failedUntyped('an export', failure),
+              ),
+      ),
+    );
+    _publishJobs();
+  }
+
+  void _setExport(
+    _Export export, {
+    ExportPhase? phase,
+    Progress? progress,
+    CraftException? failure,
+  }) {
+    final ExportState was = export.state;
+    export.state = ExportState(
+      id: was.id,
+      phase: phase ?? was.phase,
+      progress: progress ?? was.progress,
+      failure: failure == null ? was.failure : failure.message,
+    );
+    // Before anyone is told, so that nobody is shown more ended exports than are kept.
+    if (!export.state.isRunning) {
+      _dropEndedExports();
+    }
+    _publishJobs();
+  }
+
+  void _endExport(
+    _Export export,
+    ExportPhase phase, {
+    CraftException? failure,
+  }) {
+    // The job closed its progress as its answer arrived, which ended the subscription.
+    if (_disposed) {
+      return;
+    }
+    _setExport(export, phase: phase, failure: failure);
+    // The history shows the export's own step only once the export has ended, and a read made
+    // while it ran waited behind it: one more round reads what it left.
+    door.changeAnswered();
+  }
+
+  /// Lets go of the oldest exports that ended, beyond [JobsState.keptExports].
+  void _dropEndedExports() {
+    final List<_Export> ended = <_Export>[
+      for (final _Export export in _jobs.exports)
+        if (!export.state.isRunning) export,
+    ];
+    for (final _Export export in ended.take(
+      ended.length - JobsState.keptExports > 0
+          ? ended.length - JobsState.keptExports
+          : 0,
+    )) {
+      _jobs.exports.remove(export);
     }
   }
 
@@ -540,7 +820,7 @@ final class DocumentCore {
   ///
   /// Throws a [CraftException] when the read fails.
   Future<HistoryAnswer> readHistoryAlone() async {
-    final _HistorySource alone = _HistorySource();
+    final _HistorySource alone = _HistorySource(() {});
     final ReadOutcome outcome = (await _send(<_Source<Object>>[alone])).single;
     return switch (outcome) {
       ReadAnswered(:final HistoryAnswer value) => value,
@@ -580,6 +860,11 @@ final class DocumentCore {
   /// ended already, and whoever waits in [everythingRead] waits no more.
   void dispose() {
     tellListeners(() => _ended.value = true);
+    _endGap();
+    for (final _Export export in _jobs.exports) {
+      unawaited(export.progress?.cancel());
+      export.progress = null;
+    }
     _scheduler.stop();
     _tellEverythingRead();
   }
@@ -657,7 +942,18 @@ final class DocumentCore {
         source,
       );
     }
+    _aimTrees(first);
     return (first: first, heavy: heavy);
+  }
+
+  /// Points the reads of the property trees among [sources] at the playheads the last round found.
+  void _aimTrees(Iterable<_Source<Object>> sources) {
+    final PlayheadState? playhead = _state.last?.playhead;
+    for (final _Source<Object> source in sources) {
+      if (source is _TreeSource) {
+        source.aim(playhead);
+      }
+    }
   }
 
   /// [_round], which then tells whoever waits in [everythingRead] when it read everything.
@@ -676,18 +972,39 @@ final class DocumentCore {
     if (_disposed) {
       return RoundEnd.leftForLater;
     }
+    // A read of the jobs alone in flight is answered and taken in before the round's line is sent,
+    // as [readJobsAlone] says why.
+    final Future<void>? jobsAlone = _jobsAlone;
+    if (jobsAlone != null) {
+      await jobsAlone;
+      if (_disposed) {
+        return RoundEnd.leftForLater;
+      }
+    }
     final ({List<_Source<Object>> first, List<_IdSource<Object>> heavy}) plan =
         _plan();
     if (_disposed) {
       // A listener the plan told of a slice it let go of disposed of the document.
       return RoundEnd.leftForLater;
     }
-    final CraftException? firstFailure = await _exchange(
+    final List<_TreeSource> restale = <_TreeSource>[];
+    CraftException? firstFailure = await _exchange(
       plan.first,
       closesByListing: true,
+      atAnotherTime: restale,
     );
     if (_disposed) {
       return RoundEnd.leftForLater;
+    }
+    restale.retainWhere(_isOpen);
+    if (restale.isNotEmpty) {
+      // The playhead moved since the round before: a second line reads those trees at the new one,
+      // so that every slice of the round ends at the same time, and none is shown at another.
+      _aimTrees(restale);
+      firstFailure ??= await _exchange(restale, closesByListing: false);
+      if (_disposed) {
+        return RoundEnd.leftForLater;
+      }
     }
     final List<_IdSource<Object>> heavy = plan.heavy.where(_isOpen).toList();
     if (heavy.isEmpty) {
@@ -710,6 +1027,7 @@ final class DocumentCore {
     }
     // Read whatever the first line met: the heavy slices are owed this read by every round that
     // left them out.
+    _aimTrees(heavy);
     final CraftException? heavyFailure = await _exchange(
       heavy,
       closesByListing: false,
@@ -772,10 +1090,13 @@ final class DocumentCore {
   /// and closed slices, and then tells the listeners. Answers the first failure, or `null`.
   ///
   /// [closesByListing] is whether the line holds the reads that list ids, so that a slice whose id
-  /// they do not list is closed.
+  /// they do not list is closed. A line that reads the playhead and a tree takes in no tree it
+  /// answered at another time than the playhead it answered gives the tree's composition: each such
+  /// tree is added to [atAnotherTime], for the round to read again, and its slice is told nothing.
   Future<CraftException?> _exchange(
     List<_Source<Object>> sources, {
     required bool closesByListing,
+    List<_TreeSource>? atAnotherTime,
   }) async {
     final _Changes changes = _Changes(() => _disposed);
     List<ReadOutcome>? outcomes;
@@ -816,10 +1137,23 @@ final class DocumentCore {
           _closeLayersUnlistedBy(source, changes);
         }
       }
+      final PlayheadState? playhead = sources.contains(_state)
+          ? _state.last?.playhead
+          : null;
       for (final _Source<Object> source in sources) {
         if (source is _LayerHeldSource<Object> && _isOpen(source)) {
+          if (atAnotherTime != null &&
+              source is _TreeSource &&
+              source.isAtAnotherTime(answers[source]!, playhead)) {
+            atAnotherTime.add(source);
+            continue;
+          }
           _settle(source, answers[source]!, changes);
         }
+      }
+      if (sources.contains(_jobs)) {
+        _jobsReads++;
+        _followJobs();
       }
     }
     changes.announce();

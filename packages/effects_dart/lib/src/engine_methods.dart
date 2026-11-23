@@ -19,6 +19,10 @@ abstract final class EngineMethods {
   /// Sets one property.
   static const String set = 'set';
 
+  /// Exports a composition, as a job: the one method of the table this package sends that reports
+  /// progress.
+  static const String export = 'export';
+
   /// Times a render.
   static const String timings = 'timings';
 

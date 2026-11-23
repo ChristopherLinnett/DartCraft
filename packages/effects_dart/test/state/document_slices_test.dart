@@ -370,6 +370,7 @@ void main() {
             type: 'scalar',
             value: 100.0,
             animated: false,
+            time: 0,
             keys: <PropertyKeyframe>[],
           ),
         );
@@ -406,6 +407,7 @@ void main() {
             type: 'scalar',
             value: 10.0,
             animated: true,
+            time: 9.966666666666667,
             keys: <PropertyKeyframe>[
               PropertyKeyframe(
                 time: 1,
@@ -425,7 +427,7 @@ void main() {
     test('a layer\'s property tree is the groups at depth 1 and what is in '
         'them deeper', () async {
       final LayerSlices layer = h.document.composition(1).layer(91);
-      final String whole = recorded('facts.same.0.get_layer');
+      final String whole = treeAtThePlayhead;
       h.engine
         ..layer(truncatedAt(whole, 1), comp: 1, depth: 1)
         ..layer(whole, comp: 1, depth: 16);
@@ -479,7 +481,7 @@ void main() {
 
     test('a layer\'s property tree shows a mask\'s mode, an effect and a '
         'property\'s expression, and tells of a change of each', () async {
-      final String whole = recorded('facts.same.0.get_layer');
+      final String whole = treeAtThePlayhead;
       // The layer with a mask and an effect, each as a group not opened yet, as the engine
       // answers a tree two groups deep.
       String tree({
