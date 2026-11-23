@@ -1,0 +1,25 @@
+name: effects_dart
+description: >-
+  EffectCraft's motion-graphics engine for Flutter: every engine command as a
+  typed Dart call, live preview, export, and document state for building a
+  video editor. Pre-release.
+version: 0.1.0
+repository: https://github.com/ChristopherLinnett/EffectsDart
+
+environment:
+  sdk: ^3.14.0
+  flutter: ">=3.50.0"
+
+dependencies:
+  dart_craft: ^0.1.0
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  craft_gate:
+    git:
+      url: https://github.com/ChristopherLinnett/DartCraft.git
+      ref: 06067018ab8320c4d495d9e4cfbcc0993df9d86e
+      path: tool/craft_gate
+  flutter_test:
+    sdk: flutter

@@ -1,0 +1,6 @@
+# Until dart_craft is on pub.dev, it is taken from its repository at one commit.
+dependency_overrides:
+  dart_craft:
+    git:
+      url: https://github.com/ChristopherLinnett/DartCraft.git
+      ref: 06067018ab8320c4d495d9e4cfbcc0993df9d86e
