@@ -6,6 +6,42 @@ An app depends on a plugin, such as `effects_dart`, and gets this package with i
 
 **Status:** pre-release. Nothing is published yet.
 
+## What an app must set
+
+`dart_craft` is a Flutter plugin for Android and iOS. An app that depends on a plugin built on it (`effects_dart`) sets
+only this, and nothing else: no repository, Podfile, SwiftPM switch or variable.
+
+- In `android/app/build.gradle.kts`: `compileSdk = 37`, `minSdk = 29`, and in `defaultConfig`
+  `ndk { abiFilters.clear(); abiFilters += listOf("arm64-v8a", "x86_64") }`, the ABIs the parent's native library is
+  built for.
+- The iOS deployment target 17.0 for the Runner target.
+- Only an app that builds for a generic simulator (`flutter build ios --simulator`, or Xcode's "Any iOS Simulator
+  Device"): `EXCLUDED_ARCHS[sdk=iphonesimulator*]=x86_64` in `ios/Flutter/Debug.xcconfig` and `Release.xcconfig`.
+  `flutter run` and `flutter test` on an Apple-silicon simulator need nothing.
+- The simulator does not run on an Intel Mac. Swift Package Manager is Flutter 3.50's default, and the iOS side has no
+  podspec: an app that turns it off is refused.
+
+Before the parent has a release, the plugin finds the Kotlin and Swift libraries of the pinned CraftBridge commit in a
+folder named by the environment variable `CRAFTBRIDGE_PARENTS`, which must be set in the shell that starts Gradle and
+Xcode (an IDE sees it only when started from such a shell); a build without it is refused with these words.
+
+## Using it
+
+```dart
+final engine = await CraftEngine.start('effects'); // the noun of the Craft app, which its plugin registers
+final reply = await engine.request('exec', {'command': 'comp.new'}); // any method of the engine
+```
+
+Every call is a future of JSON values, and every failure is a `CraftException`. Parameters are written by
+`encodeJson`, the one writer of what crosses: a whole number is written whole (`3.0` as `3`) whether an `int` or a
+`double` holds it, because an engine reads an id, a count or an index as an integer. A reply larger than
+`replyInlineLimit` bytes is decoded on another isolate (`decodeJson` is the one helper, and an `mcp` line has its own,
+lower limit, which `mcpJson` holds a line's reply to). No size of reply is refused: the largest known to come back
+is 30 MB (an Android phone in release and the iOS simulator; 10 MB on an iPhone), and one of 60 MB once never came back
+in a debug build, so an app keeps a reply to a few megabytes and asks an engine for anything larger in parts. After a
+hot restart, `CraftEngine.running()` finds the engines the native side still holds. The package ships no widget and no
+platform view.
+
 ## Working on it
 
 ```bash
@@ -14,6 +50,9 @@ dart run craft_gate:gate            # the gate: every stage
 dart run craft_gate:gate format     # or the stages for what a change touches
 dart run craft_gate:generate        # rewrite every generated file; nothing else writes one
 ```
+
+The native tests run against the example app, whose native side registers the stand-in engine (commands in
+[`AGENTS.md`](AGENTS.md), "The native side").
 
 A generated file is committed, never edited by hand: `dart run craft_gate:generate` writes whatever the `generators` section of the repository's `tool/gate.yaml` registers, and the gate's `generated` stage regenerates every one of them and compares it with the tree byte for byte, so an edit by hand fails it. The gate is the package in [`tool/craft_gate`](tool/craft_gate), which every Craft Dart repository runs. The rules every change follows, and how a generator is registered, are in [`AGENTS.md`](AGENTS.md).
 

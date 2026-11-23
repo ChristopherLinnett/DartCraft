@@ -4,8 +4,11 @@
 /// everything that is the same whichever app's engine it drives.
 library;
 
+export 'src/craft_engine.dart' show CraftEngine;
 export 'src/craft_exception.dart';
 export 'src/folders.dart';
 export 'src/gpu_choice.dart';
+export 'src/json_decoding.dart';
 export 'src/json_values.dart';
 export 'src/progress.dart';
+export 'src/recovery.dart';

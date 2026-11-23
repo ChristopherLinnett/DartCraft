@@ -1,33 +1,35 @@
 // What an app does with this package's values: it builds the parameters of a
-// call from typed values, which are checked as JSON before any of them is
-// sent, and it tells each kind of refusal apart. A plugin built on this
-// package makes the call and the check itself; the parameters and the
-// refusals are the same whichever engine answers.
+// call from typed values, which are checked as JSON and written by the one
+// writer before any of them is sent, and it tells each kind of refusal apart.
+// A plugin built on this package makes the call and the check itself; the
+// parameters and the refusals are the same whichever engine answers.
 
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:dart_craft/dart_craft.dart';
 
-void main() {
+/// Checks two calls' parameters, one that is JSON and one that no JSON can
+/// write, and says through [say] what each would carry or what to do about
+/// its refusal.
+void showValues(void Function(String line) say) {
   _check(<String, Object?>{
     'position': const Vec2(960, 540),
     'tint': const HexColor('#ff8800'),
     'size': const Vec3(1, 1, 1),
-  });
+  }, say);
 
   // A value no JSON can write is refused before it reaches an engine.
-  _check(<String, Object?>{'position': const Vec2(double.nan, 0)});
+  _check(<String, Object?>{'position': const Vec2(double.nan, 0)}, say);
 }
 
-/// Checks [params] as a call does before it sends them, then says what the
-/// call would carry, or what to do about the refusal.
-void _check(Map<String, Object?> params) {
+/// Writes [params] as a call does before it sends them, then says what the
+/// call would carry, a whole number written whole, or what to do about the
+/// refusal.
+void _check(Map<String, Object?> params, void Function(String line) say) {
   try {
-    checkJson(params);
-    stdout.writeln('a call would carry ${jsonEncode(params)}');
+    say('a call would carry ${utf8.decode(encodeJson(params))}');
   } on CraftException catch (refusal) {
-    stdout.writeln(_whatToDo(refusal));
+    say(_whatToDo(refusal));
   }
 }
 
