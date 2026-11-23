@@ -1278,6 +1278,8 @@
    "sha256": "c0e2206f532abaaa533068a8f44d8963ff64b31e946a0d8ee8b26f9be05e1ac5"
   }
  ],
+ "engine": "665bfac0b33904b1dcda6de889f43f43a94ad3f8",
+ "engine_about": "The commit of the EffectCraft engine every reply here was recorded from: the `pin` of the parent's API surface (`model/api-surface.json`). A test holds it to the surface of the parent at the pin, so a move of the pin that brings another engine, whose replies may be named otherwise, fails the gate until every recipe has been run again with that engine's command line and this is written with its commit.",
  "sessions_about": "Each session is one run of the EffectCraft engine's own command line at the pinned CraftBridge, `effectcraft-cli mcp --empty`, on the host: `steps` is the recipe, the lines it was sent, one JSON-RPC message a line, and `replies` what it answered, line for line. Run the recipe again with `effectcraft-cli mcp --empty < steps > replies`: the replies come out the same but for the ids of the history's states, which are addresses. A line whose id is text is a `ping`, which changes nothing: `case: <name>` starts the lines one test replays, and `setup: <name>` the commands no controller sends. A command is sent through the tool `command_run`, whose answer is the JSON the bridge's `exec` gives. No reply is written or edited by hand, and a test that needs one the sessions lack builds it from one of theirs by a named change. The three `st35.*` sessions are run again with the engine's tasks in mind, which advance with time: the sender writes each line once the one before was answered, and waits 0.4 s after answering a line whose id is text before it sends the next, so a task started in one case has ended when the next case begins. A read sent right after a start finds the task running or already ended, as the engine's own thread has got on: the recorded `st35.jobs` found the import of `missing.png` running at its line 24, where a run on a quieter machine finds it ended, the one reply that differs beyond the ids of the history's states and the tasks' `seconds`. Their working folder holds `tiny.png`, a 64 by 48 PNG of one colour, which `st35.jobs` imports by that name beside `missing.png`, which is not there.",
  "sessions": [
   {
@@ -1386,6 +1388,24 @@
     "bytes": 31235,
     "crc32": 2586816478,
     "sha256": "7895ff6012c6ee1db21928209879bd65de9dc1fe09726e4fa0feef2d5b21fd73"
+   }
+  },
+  {
+   "name": "st4.scene",
+   "about": "A scene made to reach every field a read of the state layer reads, so that each is pinned: two compositions, one nested in the other at another time, so each has a playhead of its own; a layer with a parent, a track matte, a mask, an effect, keyframes, a working expression and a broken one; a folder, a label, a work area; and a selection of layers, properties, keyframes and mask vertices in each composition and of an item in the Project panel. The integration test sends the same lines to a real engine, so what it finds there is this session's. A mask is named by its uid, which the engine gives in the order the recipe makes things, the same in every run from an empty project. Its last case saves the project as `scene.ecproj` in the working folder, so the recipe is run from an empty scratch folder.",
+   "steps": {
+    "file": "st4.scene.steps.jsonl",
+    "lines": 57,
+    "bytes": 8721,
+    "crc32": 1084071750,
+    "sha256": "77adca76b1b909e34a94d135693b781597b9e7f78198997071543aad3c342f5a"
+   },
+   "replies": {
+    "file": "st4.scene.replies.jsonl",
+    "lines": 57,
+    "bytes": 30869,
+    "crc32": 1347053307,
+    "sha256": "3ab97b463fd1d8051da25bbfc0dac9312cf1de6c21eea67faf2dfff01b72f44f"
    }
   }
  ]

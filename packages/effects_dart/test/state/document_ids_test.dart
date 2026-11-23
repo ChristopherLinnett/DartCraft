@@ -402,6 +402,56 @@ void main() {
       expect(again.value!.layers, hasLength(7));
     });
 
+    test('and one asked for after the call that saved has answered and before '
+        'the round that finds the new path has ended, since it holds an id '
+        'of the document as it was', () async {
+      await listen();
+      h.engine.project(
+        savedAt(recorded('facts.fields.1.get_project'), 'folder/a.ecproj'),
+      );
+      // A tree no round has read yet, at a depth nothing listened to.
+      h.engine.layer(asLayer(treeAtThePlayhead, 91), comp: 1, depth: 2);
+      await h.document.engine.exec('a.command');
+      final DocumentSlice<LayerPropertiesState> early = h.document
+          .composition(1)
+          .layer(91)
+          .properties(depth: 2);
+      final Calls told = Calls(early);
+      await settle();
+      expectClosed(early);
+      expect(told.count, greaterThan(0));
+
+      // Asked for once that round has ended, it is read at the new path and stays.
+      await h.document.refresh();
+      final DocumentSlice<LayerPropertiesState> again = h.document
+          .composition(1)
+          .layer(91)
+          .properties(depth: 2);
+      expect(again, isNot(same(early)));
+      Calls(again);
+      await settle();
+      await h.edit();
+      expect(again.isClosed, isFalse);
+      expect(again.value, isNotNull);
+
+      // An app that awaits the refresh straight after the call asks for the slice of the document
+      // as it is, whatever it saved under, and never meets the closing.
+      h.engine.project(
+        savedAt(recorded('facts.fields.1.get_project'), 'folder/b.ecproj'),
+      );
+      await h.document.engine.exec('a.command');
+      await h.document.refresh();
+      final DocumentSlice<LayerPropertiesState> late = h.document
+          .composition(1)
+          .layer(91)
+          .properties(depth: 2);
+      Calls(late);
+      await settle();
+      await h.edit();
+      expect(late.isClosed, isFalse);
+      expect(late.value, isNotNull);
+    });
+
     test('when the history is found back at its single first state, which is '
         'how a project that was opened shows', () async {
       await listen();

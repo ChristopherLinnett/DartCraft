@@ -419,6 +419,11 @@ final class EffectsDocument {
 /// saved for the first time, or under another name, is found at another path too, and nothing
 /// tells that from another project opened: every slice that holds an id closes then, and what is
 /// asked of the document after it is read at the new path.
+///
+/// That is the round that follows the save or the open, which has not ended when the call that
+/// made it answers. A slice asked for in between holds an id of the document as it was, so that
+/// round closes it too: an app that opens or saves and then asks for slices awaits
+/// [EffectsDocument.refresh] first, or takes a closed slice's replacement as any other.
 final class CompositionSlices {
   const CompositionSlices._(this._core, this.id);
 

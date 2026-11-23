@@ -118,12 +118,16 @@ void main() {
         if (state.progress != null) state.progress!,
     ];
     expect(reports, isNotEmpty, reason: 'the engine pushed progress');
-    // The job's answer overtakes the reports sent just before it, so the last report heard need
-    // not say every frame is done: it says how far the export had got, of all of them.
+    // The job's answer overtakes the reports sent just before it, so a quick export may be heard
+    // only at its start, before the engine has counted its frames: a report says none of them, or
+    // all of them, and never another count.
     expect(
-      reports.map((Progress report) => report.total),
-      contains(framesOf(seconds)),
-      reason: 'a report counted the frames of the composition',
+      reports.map((Progress report) => report.total).toSet().difference(<int>{
+        0,
+        framesOf(seconds),
+      }),
+      isEmpty,
+      reason: 'a report counted other frames than the composition has',
     );
     expect(reports.last.done, lessThanOrEqualTo(framesOf(seconds)));
     for (int index = 1; index < reports.length; index++) {

@@ -25,6 +25,13 @@ generators:
   - name: swift-package
     file: ios/effects_dart/Package.swift
     command: [dart, run, craft_gate:swift_package, --name, swift-package, --package, effects_dart, --modules, "core,effects", --core-plugin, dart_craft]
+  # What the integration test is given of the recordings under test/fixtures, since a device holds
+  # no fixture: the fields the state layer's parsers read of them, and the lines that make the
+  # recorded scene. Written from the recordings alone, so it needs no built parent, and the hosted
+  # run compares it too.
+  - name: recorded-reads
+    folder: example/integration_test/generated
+    command: [dart, run, tool/recorded_reads.dart]
 
 # Points pana loses, named as pana's own report names them: its section id and
 # the name of the point, each with why the package cannot earn it yet. All four
