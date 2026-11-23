@@ -1,0 +1,541 @@
+import 'dart:convert';
+
+import 'package:effects_dart/effects_dart.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'support/recording_transport.dart';
+
+/// An engine over a transport that answers every request with [reply].
+(EffectsEngine, RecordingTransport) engineAnswering([Object? reply]) {
+  final RecordingTransport transport = RecordingTransport(reply: reply);
+  return (EffectsEngine(transport), transport);
+}
+
+/// Fails unless [call] is refused as no JSON with exactly [words], before any request is sent.
+Future<void> expectRefused(
+  Future<Object?> Function(EffectsEngine engine) call,
+  String words,
+) async {
+  final (EffectsEngine engine, RecordingTransport transport) = engineAnswering(
+    <String, Object?>{},
+  );
+  await expectLater(
+    call(engine),
+    throwsA(
+      isA<InvalidParamsException>()
+          .having((InvalidParamsException e) => e.detail, 'detail', words)
+          .having((InvalidParamsException e) => e.message, 'message', words),
+    ),
+  );
+  expect(transport.requests, isEmpty, reason: 'nothing reached the transport');
+}
+
+/// Fails unless [call] answers a reply of the wrong shape, with exactly [words].
+Future<void> expectBadReply(
+  Future<Object?> Function(EffectsEngine engine) call,
+  Object? reply,
+  String words,
+) async {
+  final (EffectsEngine engine, _) = engineAnswering(reply);
+  await expectLater(
+    call(engine),
+    throwsA(
+      isA<InternalErrorException>()
+          .having((InternalErrorException e) => e.detail, 'detail', words)
+          .having((InternalErrorException e) => e.message, 'message', words),
+    ),
+  );
+}
+
+/// One of each kind of failure the bridge can report.
+final List<CraftException> everyKind = <CraftException>[
+  const InvalidParamsException('d', message: 'invalid'),
+  const CommandFailedException('a.command', 'd', step: 1, message: 'failed'),
+  const NotFoundException('d', message: 'not found'),
+  const UnsupportedException('d', message: 'unsupported'),
+  const CancelledException(message: 'cancelled'),
+  const IoException('d', message: 'io'),
+  const GpuException('d', message: 'gpu'),
+  const InternalErrorException('d', message: 'internal'),
+];
+
+/// Each of the engine's eight calls, made with what it needs and nothing else.
+final Map<String, Future<Object?> Function(EffectsEngine)> everyCall =
+    <String, Future<Object?> Function(EffectsEngine)>{
+      'exec': (EffectsEngine e) => e.exec('a.command'),
+      'run': (EffectsEngine e) => e.run(const <RunStep>[RunStep('a')]),
+      'props': (EffectsEngine e) => e.props(layer: const ItemReference.id(1)),
+      'get': (EffectsEngine e) =>
+          e.get(path: 'p', layer: const ItemReference.id(1)),
+      'set': (EffectsEngine e) =>
+          e.set(path: 'p', layer: const ItemReference.id(1)),
+      'timings': (EffectsEngine e) => e.timings(),
+      'replay': (EffectsEngine e) => e.replay('s'),
+      'mcp': (EffectsEngine e) => e.mcp('l'),
+    };
+
+/// A transport that breaks its contract by throwing [failure] at once, before any future.
+final class ThrowingTransport implements EngineTransport {
+  /// A transport whose every request and line throws [failure] at once.
+  ThrowingTransport(this.failure);
+
+  /// What every request and line throws.
+  final CraftException failure;
+
+  @override
+  Future<Object?> request(String method, Map<String, Object?> params) =>
+      throw failure;
+
+  @override
+  Future<String?> mcp(String line) => throw failure;
+}
+
+void main() {
+  group('exec', () {
+    test('sends the command and its parameters', () async {
+      final (EffectsEngine engine, RecordingTransport transport) =
+          engineAnswering(<String, Object?>{'ok': true});
+      final Object? reply = await engine.exec(
+        'a.command',
+        params: <String, Object?>{'name': 'Title', 'size': 3},
+      );
+      expect(reply, <String, Object?>{'ok': true});
+      expectSent(transport, (
+        'exec',
+        <String, Object?>{
+          'command': 'a.command',
+          'params': <String, Object?>{'name': 'Title', 'size': 3},
+        },
+      ));
+    });
+
+    test('sends empty parameters when there are none', () async {
+      final (EffectsEngine engine, RecordingTransport transport) =
+          engineAnswering();
+      await engine.exec('a.command');
+      expectSent(transport, (
+        'exec',
+        <String, Object?>{
+          'command': 'a.command',
+          'params': <String, Object?>{},
+        },
+      ));
+    });
+
+    test('writes typed values as their JSON', () async {
+      final (EffectsEngine engine, RecordingTransport transport) =
+          engineAnswering();
+      await engine.exec(
+        'a.command',
+        params: <String, Object?>{
+          'pos': const Vec2(1.5, 2),
+          'layer': const ItemReference.id(3),
+        },
+      );
+      expect(
+        transport.requests.single.json,
+        '{"command":"a.command","params":{"pos":[1.5,2.0],"layer":3}}',
+      );
+    });
+
+    test('answers any JSON the command replies with', () async {
+      for (final Object? reply in <Object?>[
+        null,
+        4,
+        'x',
+        <Object?>[1],
+        true,
+      ]) {
+        final (EffectsEngine engine, _) = engineAnswering(reply);
+        expect(await engine.exec('a.command'), reply);
+      }
+    });
+
+    test('refuses a value that is not JSON, naming its path', () async {
+      await expectRefused(
+        (EffectsEngine engine) => engine.exec(
+          'a.command',
+          params: <String, Object?>{
+            'points': <Object?>[1, DateTime(2026)],
+          },
+        ),
+        'params.points[1] is not JSON: DateTime',
+      );
+    });
+  });
+
+  group('run', () {
+    test('sends every step as a command and its parameters', () async {
+      final (
+        EffectsEngine engine,
+        RecordingTransport transport,
+      ) = engineAnswering(<Object?>[
+        <String, Object?>{'command': 'a.command', 'result': 1},
+      ]);
+      final List<Object?> reply = await engine.run(const <RunStep>[
+        RunStep('a.command', params: <String, Object?>{'n': 1}),
+        RunStep('b.command'),
+      ]);
+      expect(reply, hasLength(1));
+      expectSent(transport, (
+        'run',
+        <String, Object?>{
+          'steps': <Object?>[
+            <String, Object?>{
+              'command': 'a.command',
+              'params': <String, Object?>{'n': 1},
+            },
+            <String, Object?>{
+              'command': 'b.command',
+              'params': <String, Object?>{},
+            },
+          ],
+        },
+      ));
+    });
+
+    test('refuses a value that is not JSON, naming its step', () async {
+      await expectRefused(
+        (EffectsEngine engine) => engine.run(<RunStep>[
+          const RunStep('a.command'),
+          RunStep('b.command', params: <String, Object?>{'x': Object()}),
+        ]),
+        'steps[1].params.x is not JSON: Object',
+      );
+    });
+
+    test('a reply that is not a list is an internal failure', () async {
+      await expectBadReply(
+        (EffectsEngine engine) => engine.run(const <RunStep>[RunStep('a')]),
+        <String, Object?>{},
+        '`run`: the engine replied with an object where a list was expected',
+      );
+    });
+
+    test('an object with a key that is not text is not an object', () async {
+      await expectBadReply(
+        (EffectsEngine engine) =>
+            engine.props(layer: const ItemReference.id(1)),
+        <Object?, Object?>{1: 2},
+        '`props`: the engine replied with an object whose keys are not all '
+        'text where an object was expected',
+      );
+    });
+
+    test(
+      'a map whose keys are text is an object, whatever its type arguments',
+      () async {
+        for (final Object reply in <Object>[
+          // The reply as `dart:convert` reads it, which is what the engine's transport answers.
+          jsonDecode('{"value": 1}') as Object,
+          <dynamic, dynamic>{},
+          <Object?, Object?>{'value': 1},
+        ]) {
+          final (EffectsEngine engine, _) = engineAnswering(reply);
+          expect(
+            await engine.get(path: 'p', layer: const ItemReference.id(1)),
+            reply,
+          );
+        }
+        await expectBadReply(
+          (EffectsEngine engine) => engine.run(const <RunStep>[RunStep('a')]),
+          <Object?, Object?>{'value': 1},
+          '`run`: the engine replied with an object where a list was expected',
+        );
+      },
+    );
+  });
+
+  group('props', () {
+    test('sends every key it is given', () async {
+      final (EffectsEngine engine, RecordingTransport transport) =
+          engineAnswering(<String, Object?>{'properties': <Object?>[]});
+      await engine.props(
+        layer: const ItemReference.name('Title'),
+        comp: const ItemReference.id(2),
+        flat: true,
+        time: 1.5,
+        depth: 2,
+      );
+      expectSent(transport, (
+        'props',
+        <String, Object?>{
+          'comp': 2,
+          'layer': 'Title',
+          'flat': true,
+          'time': 1.5,
+          'depth': 2,
+        },
+      ));
+    });
+
+    test('leaves out every key it is not given', () async {
+      final (EffectsEngine engine, RecordingTransport transport) =
+          engineAnswering(<String, Object?>{});
+      await engine.props(layer: ItemReference.index(1));
+      expectSent(transport, ('props', <String, Object?>{'layer': '#1'}));
+    });
+
+    test('sends a flat of false, which the caller named', () async {
+      final (EffectsEngine engine, RecordingTransport transport) =
+          engineAnswering(<String, Object?>{});
+      await engine.props(layer: const ItemReference.id(1), flat: false);
+      expectSent(transport, (
+        'props',
+        <String, Object?>{'layer': 1, 'flat': false},
+      ));
+    });
+
+    test('refuses a time that is not a number, naming it', () async {
+      await expectRefused(
+        (EffectsEngine engine) =>
+            engine.props(layer: const ItemReference.id(1), time: double.nan),
+        'time is not JSON: NaN',
+      );
+    });
+
+    test('refuses an id no double holds, naming the layer', () async {
+      await expectRefused(
+        (EffectsEngine engine) =>
+            engine.props(layer: const ItemReference.id(9007199254740993)),
+        'layer is not JSON: no double holds 9007199254740993 exactly',
+      );
+    });
+
+    test('a reply that is not an object is an internal failure', () async {
+      await expectBadReply(
+        (EffectsEngine engine) =>
+            engine.props(layer: const ItemReference.id(1)),
+        <Object?>[],
+        '`props`: the engine replied with a list where an object was expected',
+      );
+    });
+  });
+
+  group('get', () {
+    test('sends every key it is given', () async {
+      final (EffectsEngine engine, RecordingTransport transport) =
+          engineAnswering(<String, Object?>{'value': 1});
+      final Map<String, Object?> reply = await engine.get(
+        path: 'transform/opacity',
+        layer: const ItemReference.name('Title'),
+        comp: const ItemReference.id(4),
+        time: 0.25,
+      );
+      expect(reply, <String, Object?>{'value': 1});
+      expectSent(transport, (
+        'get',
+        <String, Object?>{
+          'comp': 4,
+          'layer': 'Title',
+          'path': 'transform/opacity',
+          'time': 0.25,
+        },
+      ));
+    });
+
+    test('leaves out the comp and the time it is not given', () async {
+      final (EffectsEngine engine, RecordingTransport transport) =
+          engineAnswering(<String, Object?>{});
+      await engine.get(path: 'p', layer: const ItemReference.id(1));
+      expectSent(transport, (
+        'get',
+        <String, Object?>{'layer': 1, 'path': 'p'},
+      ));
+    });
+
+    test('a reply that is not an object is an internal failure', () async {
+      await expectBadReply(
+        (EffectsEngine engine) =>
+            engine.get(path: 'p', layer: const ItemReference.id(1)),
+        'text',
+        '`get`: the engine replied with text where an object was expected',
+      );
+    });
+  });
+
+  group('set', () {
+    test('sends every key it is given', () async {
+      final (EffectsEngine engine, RecordingTransport transport) =
+          engineAnswering(<String, Object?>{'value': 5});
+      await engine.set(
+        path: 'transform/position',
+        layer: const ItemReference.name('Title'),
+        comp: const ItemReference.id(4),
+        value: const Vec2(1, 2),
+        expression: 'time*90',
+        time: 2,
+      );
+      expectSent(transport, (
+        'set',
+        <String, Object?>{
+          'comp': 4,
+          'layer': 'Title',
+          'path': 'transform/position',
+          'value': <Object?>[1.0, 2.0],
+          'expression': 'time*90',
+          'time': 2.0,
+        },
+      ));
+    });
+
+    test(
+      'leaves out the value, the expression, the comp and the time',
+      () async {
+        final (EffectsEngine engine, RecordingTransport transport) =
+            engineAnswering(<String, Object?>{});
+        await engine.set(path: 'p', layer: const ItemReference.id(1), value: 0);
+        expectSent(transport, (
+          'set',
+          <String, Object?>{'layer': 1, 'path': 'p', 'value': 0},
+        ));
+        transport.requests.clear();
+        await engine.set(
+          path: 'p',
+          layer: const ItemReference.id(1),
+          expression: 'e',
+        );
+        expectSent(transport, (
+          'set',
+          <String, Object?>{'layer': 1, 'path': 'p', 'expression': 'e'},
+        ));
+      },
+    );
+
+    test('refuses a value that is not JSON, naming its path', () async {
+      await expectRefused(
+        (EffectsEngine engine) => engine.set(
+          path: 'p',
+          layer: const ItemReference.id(1),
+          value: <String, Object?>{'a': Object()},
+        ),
+        'value.a is not JSON: Object',
+      );
+    });
+
+    test('a reply that is not an object is an internal failure', () async {
+      await expectBadReply(
+        (EffectsEngine engine) =>
+            engine.set(path: 'p', layer: const ItemReference.id(1)),
+        null,
+        '`set`: the engine replied with null where an object was expected',
+      );
+    });
+  });
+
+  group('timings', () {
+    test('sends every key it is given', () async {
+      final (EffectsEngine engine, RecordingTransport transport) =
+          engineAnswering(<String, Object?>{'runs': 3});
+      await engine.timings(
+        comp: const ItemReference.name('Main'),
+        time: 1.5,
+        scale: 0.5,
+        runs: 3,
+        play: 10,
+        gpu: true,
+      );
+      expectSent(transport, (
+        'timings',
+        <String, Object?>{
+          'comp': 'Main',
+          'time': 1.5,
+          'scale': 0.5,
+          'runs': 3,
+          'play': 10,
+          'gpu': true,
+        },
+      ));
+    });
+
+    test('sends nothing for a call with no arguments', () async {
+      final (EffectsEngine engine, RecordingTransport transport) =
+          engineAnswering(<String, Object?>{});
+      await engine.timings();
+      expectSent(transport, ('timings', <String, Object?>{}));
+    });
+
+    test('a reply that is not an object is an internal failure', () async {
+      await expectBadReply(
+        (EffectsEngine engine) => engine.timings(),
+        3,
+        '`timings`: the engine replied with a number where an object was expected',
+      );
+    });
+  });
+
+  group('replay', () {
+    test('sends the script and the keepGoing it is given', () async {
+      final (EffectsEngine engine, RecordingTransport transport) =
+          engineAnswering(<String, Object?>{'ok': true});
+      await engine.replay('{"command":"a.command"}', keepGoing: true);
+      expectSent(transport, (
+        'replay',
+        <String, Object?>{
+          'script': '{"command":"a.command"}',
+          'keepGoing': true,
+        },
+      ));
+    });
+
+    test('leaves out a keepGoing it is not given', () async {
+      final (EffectsEngine engine, RecordingTransport transport) =
+          engineAnswering(<String, Object?>{});
+      await engine.replay('s');
+      expectSent(transport, ('replay', <String, Object?>{'script': 's'}));
+    });
+
+    test('a reply that is not an object is an internal failure', () async {
+      await expectBadReply(
+        (EffectsEngine engine) => engine.replay('s'),
+        true,
+        '`replay`: the engine replied with a bool where an object was expected',
+      );
+    });
+  });
+
+  group('mcp', () {
+    test('passes the line as it is and answers the engine\'s line', () async {
+      // Spaces around the message, so a line trimmed or rewritten on its way is told apart.
+      const String line = ' {"jsonrpc":"2.0","id":1,"method":"ping"} ';
+      final RecordingTransport transport = RecordingTransport(mcpReply: 'out');
+      expect(await EffectsEngine(transport).mcp(line), 'out');
+      expect(transport.lines, <String>[line]);
+      expect(transport.requests, isEmpty);
+    });
+
+    test('answers null for a line that needs no reply', () async {
+      expect(await EffectsEngine(RecordingTransport()).mcp('in'), isNull);
+    });
+  });
+
+  group('a failure of the transport reaches the caller unchanged', () {
+    for (final MapEntry<String, Future<Object?> Function(EffectsEngine)> call
+        in everyCall.entries) {
+      for (final CraftException failure in everyKind) {
+        test('${call.key}: ${failure.runtimeType}', () async {
+          final EffectsEngine engine = EffectsEngine(
+            RecordingTransport(failure: failure),
+          );
+          await expectLater(call.value(engine), throwsA(same(failure)));
+        });
+      }
+    }
+  });
+
+  group('a transport that throws at once fails the future, not the call', () {
+    for (final MapEntry<String, Future<Object?> Function(EffectsEngine)> call
+        in everyCall.entries) {
+      test(call.key, () async {
+        const CraftException failure = NotFoundException(
+          'd',
+          message: 'not found',
+        );
+        final Future<Object?> answer = call.value(
+          EffectsEngine(ThrowingTransport(failure)),
+        );
+        await expectLater(answer, throwsA(same(failure)));
+      });
+    }
+  });
+}
