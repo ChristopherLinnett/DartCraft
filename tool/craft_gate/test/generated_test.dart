@@ -912,6 +912,7 @@ void main() {
       expect(allStages.map((stage) => stage.name), [
         'format',
         'analyze',
+        'pins',
         'generated',
         'test',
         'docs',

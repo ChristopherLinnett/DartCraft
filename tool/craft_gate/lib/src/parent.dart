@@ -1,0 +1,331 @@
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+import 'package:yaml/yaml.dart';
+
+/// The file at a Craft Dart repository's root that pins its CraftBridge
+/// parent.
+const parentFile = 'parent.yaml';
+
+/// The one section [parentFile] holds.
+const _craftbridge = 'craftbridge';
+
+/// How a commit is written, in the words every refusal of one uses. Git
+/// writes one spelling, so two pins of one commit always compare equal and
+/// its first characters always name the same built parent.
+const commitForm = '40 lower-case hexadecimal characters, as git writes it';
+
+final RegExp _commitPattern = RegExp(r'^[0-9a-f]{40}$');
+
+/// Whether [text] names a git commit: [commitForm].
+bool isCommitText(String text) => _commitPattern.hasMatch(text);
+
+/// The first twelve characters of [commit], a text [isCommitText] holds: the
+/// name of the folder its built parent is in, under the folder of built
+/// parents, and what the version of that build ends in.
+String shortCommitOf(String commit) => commit.substring(0, 12);
+
+/// The variable that names the folder of built parents: it holds one folder
+/// for each commit, which the parent's own build fills and nothing changes
+/// afterwards. There is no default, so a parent nobody chose is never read.
+const parentsVariable = 'CRAFTBRIDGE_PARENTS';
+
+/// The command that builds the parent of a commit into the folder of built
+/// parents, as every refusal that sends someone to it names it.
+const _buildCommand = 'dart run craft_gate:parent build';
+
+/// What to do about a [parentsVariable] that names no folder: the half of
+/// [parentsNotSet] that says the fix, for a line that has already named the
+/// variable as what is missing.
+const parentsNotSetFix =
+    'set it to the folder of built CraftBridge parents ($_buildCommand makes '
+    'one there); an IDE sees it only when started from a shell that has it';
+
+/// Why a run cannot find any built parent: [parentsVariable] names no folder.
+/// The one wording of that refusal, for the gate and for every generated
+/// build file that makes it.
+const parentsNotSet = '$parentsVariable is not set: $parentsNotSetFix';
+
+/// The folder of built parents [environment] names, or null when it names
+/// none: [parentsVariable] unset, or set to nothing.
+String? parentsFolder(Map<String, String> environment) {
+  final folder = environment[parentsVariable]?.trim();
+  return folder == null || folder.isEmpty ? null : folder;
+}
+
+/// The folder the built parent of [commit] is in, under the folder of built
+/// parents [parents]: the one definition of where a built parent is. The
+/// commit is the folder's name, so a parent of another commit is never found
+/// there.
+Directory builtParentIn(String parents, String commit) =>
+    Directory(p.join(parents, shortCommitOf(commit)));
+
+/// The version the libraries of the build of [commit] are published under
+/// until the parent has a release, where [version] is the parent's own at
+/// that commit. It names the commit, so the build of one commit is never
+/// taken for another's of the same version.
+String pinnedVersion(String version, String commit) =>
+    '$version-pin.${shortCommitOf(commit)}';
+
+/// The setting by which a run says it cannot reach the parent. The hosted
+/// workflow sets it to `true`, because the hosted run has no built parent
+/// until the parent is released; nothing else sets it. The gate reads it
+/// from the environment alone, never from a file of the repository it runs
+/// over, and honours it only on a run that names no folder of built parents
+/// ([runWithoutParent]).
+const noParentSetting = 'CRAFT_GATE_NO_PARENT';
+
+/// Why this run goes without the built parent, or null on a run that has one
+/// to read, as every run has but one whose [environment], the process's own
+/// when none is given, holds [noParentSetting] and names no folder of built
+/// parents.
+///
+/// A run that names that folder ([parentsFolder]) reads its parent there, or
+/// is told which commit to build there, so the setting leaves nothing out on
+/// it: a shell that holds the setting cannot make a run that names the folder
+/// pass what it should fail.
+///
+/// The gate's `generated` stage and every test that reads the parent ask
+/// this one function, so a run skips what needs the parent for one reason
+/// alone. A test passes the answer to its `skip`: on any other run it runs,
+/// and fails naming the fix where the parent is not built.
+String? runWithoutParent([Map<String, String>? environment]) {
+  final surroundings = environment ?? Platform.environment;
+  return surroundings[noParentSetting] == 'true' &&
+          parentsFolder(surroundings) == null
+      ? '$noParentSetting says this run cannot reach the built parent, as the '
+            'hosted run cannot until the parent is released'
+      : null;
+}
+
+/// A refusal to give a repository its parent: of a pin, naming the file and
+/// the key that is wrong, or of a built parent that cannot be found, naming
+/// what to set or the commit to build and the command that builds it.
+///
+/// Every malformed shape of `parent.yaml` and every missing parent reaches
+/// this one type, so every reader refuses in the same words.
+final class PinRefusal implements Exception {
+  /// A refusal that says [message].
+  const PinRefusal(this.message);
+
+  /// What to tell whoever reads the pin.
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// The CraftBridge a repository is built against, as its `parent.yaml` gives
+/// it: the one reader of the pin, which every command that needs the parent
+/// shares.
+final class Parent {
+  /// The pin in [file] whose [repository], [commit] and [version] are given,
+  /// and whose [release] is where the parent is released once it is.
+  const Parent({
+    required this.file,
+    required this.repository,
+    required this.commit,
+    required this.version,
+    this.release,
+  });
+
+  /// Reads the pin of the repository at [repository], from its [parentFile].
+  ///
+  /// Every malformed shape is refused by name, naming the file and the key: a
+  /// reader never guesses at what a malformed pin meant. Every value is read
+  /// as the text the file writes, so none is changed by being read.
+  factory Parent.read(Directory repository) {
+    final file = File(p.join(repository.path, parentFile));
+    final YamlNode pin;
+    try {
+      pin = loadYamlNode(file.readAsStringSync(), sourceUrl: file.uri);
+    } on PathNotFoundException {
+      throw PinRefusal(
+        '${file.path} is missing: a Craft Dart repository names the '
+        'CraftBridge it is built against there',
+      );
+    } on FileSystemException catch (error) {
+      throw PinRefusal('${file.path} cannot be read: ${error.message}');
+    } on YamlException catch (error) {
+      throw PinRefusal('${file.path} does not parse: ${error.message}');
+    }
+    if (pin is! YamlMap) {
+      throw PinRefusal('${file.path} is no parent pin: expected a mapping');
+    }
+    for (final Object? key in pin.keys) {
+      if (key != _craftbridge) {
+        throw PinRefusal(
+          '${file.path}: $key is no key of a parent pin: expected $_craftbridge',
+        );
+      }
+    }
+    final Object? craftbridge = pin[_craftbridge];
+    if (craftbridge == null) {
+      throw PinRefusal(
+        '${file.path}: $_craftbridge is missing: a pin names its repository, '
+        'commit and version',
+      );
+    }
+    if (craftbridge is! YamlMap) {
+      throw PinRefusal('${file.path}: $_craftbridge is no mapping');
+    }
+    for (final Object? key in craftbridge.keys) {
+      if (key != 'repository' &&
+          key != 'commit' &&
+          key != 'version' &&
+          key != 'release') {
+        throw PinRefusal(
+          '${file.path}: $_craftbridge/$key is no key of a parent pin: '
+          'expected repository, commit, version or release',
+        );
+      }
+    }
+    return Parent(
+      file: file,
+      repository: _text(file, craftbridge, 'repository', _craftbridge),
+      commit: _commit(file, craftbridge),
+      version: _text(file, craftbridge, 'version', _craftbridge),
+      release: craftbridge.containsKey('release')
+          ? _release(file, craftbridge['release'])
+          : null,
+    );
+  }
+
+  /// The file the pin was read from, which every line about it names.
+  final File file;
+
+  /// Where the parent's source is.
+  final String repository;
+
+  /// The parent's commit, [commitForm].
+  final String commit;
+
+  /// The parent's own version at [commit].
+  final String version;
+
+  /// Where the parent is released, once there is a release: null until
+  /// `parent.yaml` gains the block.
+  final ParentRelease? release;
+
+  /// The first twelve characters of [commit]: the name of the folder its
+  /// built parent is found in, under the folder of built parents.
+  String get shortCommit => shortCommitOf(commit);
+
+  /// The version both languages' libraries of the parent are asked for: the
+  /// parent's own once it has a [release], and until then the one the build
+  /// of the pinned commit is published under.
+  String get libraryVersion =>
+      release == null ? pinnedVersion(version, commit) : version;
+
+  /// Why a build cannot find the parent of this pin in [folder], the place
+  /// it looked in. The one wording of that refusal: [folder] is the place as
+  /// whoever refuses writes it, a path for the gate, and for a generated
+  /// build file the words it fills the path into when it runs.
+  String notBuiltIn(String folder) =>
+      'no built CraftBridge parent for the pinned commit $commit in $folder; '
+      'build that commit with $_buildCommand';
+
+  /// The folder of the built parent of this pin, on the machine whose
+  /// environment is [environment]: where every file of the parent at the
+  /// pinned commit is read from.
+  ///
+  /// Throws a [PinRefusal] in [parentsNotSet]'s words when the environment
+  /// names no folder of built parents, and in [notBuiltIn]'s when that folder
+  /// holds none for this pin.
+  Directory built(Map<String, String> environment) {
+    final parents = parentsFolder(environment);
+    if (parents == null) throw const PinRefusal(parentsNotSet);
+    final folder = builtParentIn(parents, commit).absolute;
+    if (!folder.existsSync()) throw PinRefusal(notBuiltIn(folder.path));
+    return folder;
+  }
+}
+
+/// The `release` block of a pin: where a released CraftBridge is taken from.
+final class ParentRelease {
+  /// A release whose Android artifacts come from [maven] and whose iOS
+  /// artifacts come from [swift].
+  const ParentRelease({required this.maven, required this.swift});
+
+  /// The Maven repository the Android artifacts come from: `central`, or the
+  /// URL the owner chooses.
+  final String maven;
+
+  /// The Swift package URL iOS takes the parent from.
+  final String swift;
+}
+
+ParentRelease _release(File file, Object? value) {
+  if (value is! YamlMap) {
+    throw PinRefusal(
+      '${file.path}: $_craftbridge/release is no mapping: it gives maven '
+      'and swift',
+    );
+  }
+  for (final Object? key in value.keys) {
+    if (key != 'maven' && key != 'swift') {
+      throw PinRefusal(
+        '${file.path}: $_craftbridge/release/$key is no key of the release: '
+        'expected maven or swift',
+      );
+    }
+  }
+  for (final String key in ['maven', 'swift']) {
+    if (value[key] == null) {
+      throw PinRefusal(
+        '${file.path}: $_craftbridge/release/$key is missing: a release '
+        'names both maven and swift',
+      );
+    }
+  }
+  return ParentRelease(
+    maven: _text(file, value, 'maven', '$_craftbridge/release'),
+    swift: _text(file, value, 'swift', '$_craftbridge/release'),
+  );
+}
+
+/// The commit of the pin in [craftbridge], as the file writes it.
+///
+/// Git can write a commit of only digits, or of digits about one `e`, and YAML
+/// types such a plain scalar as a number, which would change it: forty digits
+/// lose their last ones, and digits about an `e` become Infinity.
+/// `package:yaml` keeps every scalar's place in the file, so a scalar whose
+/// whole text there is a commit is that commit, whatever type YAML gives it.
+/// Only a plain scalar's text can be one: an anchor, a tag, a quote and a
+/// block scalar's sign are each part of that text, and none is hexadecimal.
+String _commit(File file, YamlMap craftbridge) {
+  final YamlNode? node = craftbridge.nodes['commit'];
+  if (node is YamlScalar && isCommitText(node.span.text)) {
+    return node.span.text;
+  }
+  final commit = _text(file, craftbridge, 'commit', _craftbridge);
+  if (!isCommitText(commit)) {
+    throw PinRefusal(
+      '${file.path}: $_craftbridge/commit must be $commitForm: $commit',
+    );
+  }
+  return commit;
+}
+
+/// The text of [key] in [map], living under [under], or a refusal naming
+/// where it should be, what went wrong and, where it can, what to write.
+String _text(File file, YamlMap map, String key, String under) {
+  final where = '$under/$key';
+  final YamlNode? node = map.nodes[key];
+  final Object? value = node?.value;
+  if (node == null || value == null) {
+    throw PinRefusal('${file.path}: $where is missing');
+  }
+  if (value is String) {
+    if (value.isEmpty) throw PinRefusal('${file.path}: $where is empty');
+    return value;
+  }
+  throw PinRefusal(switch (value) {
+    YamlList() => '${file.path}: $where must be text: YAML reads it as a list',
+    YamlMap() =>
+      '${file.path}: $where must be text: YAML reads it as a mapping',
+    _ =>
+      '${file.path}: $where must be text: YAML reads ${node.span.text} as '
+          '${value is bool ? 'a bool' : 'a number'}: write it quoted',
+  });
+}

@@ -13,6 +13,8 @@ final class Package {
     required this.name,
     required this.usesFlutter,
     required this.published,
+    required this.directDependencies,
+    required this.overrides,
   });
 
   /// Reads the package in [directory] from its manifest.
@@ -32,8 +34,20 @@ final class Package {
       usesFlutter:
           dependencies is YamlMap && dependencies.containsKey('flutter'),
       published: pubspec['publish_to'] != 'none',
+      directDependencies: {
+        for (final section in ['dependencies', 'dev_dependencies'])
+          ..._named(pubspec[section]),
+      },
+      overrides: _named(pubspec['dependency_overrides']),
     );
   }
+
+  /// What one section of a manifest names: each package, with its
+  /// specification as `package:yaml` reads it.
+  static Map<String, Object?> _named(Object? section) => {
+    if (section case final YamlMap map)
+      for (final MapEntry(:key, :value) in map.entries) '$key': value,
+  };
 
   /// The file that makes a folder a package.
   static const manifest = 'pubspec.yaml';
@@ -50,6 +64,18 @@ final class Package {
   /// Whether pub.dev may hold it: a package that says `publish_to: none` is
   /// never published.
   final bool published;
+
+  /// What its manifest depends on directly, in its dependencies and its dev
+  /// dependencies alike: each name, with its specification as `package:yaml`
+  /// reads it (a version constraint, or the mapping of its source).
+  final Map<String, Object?> directDependencies;
+
+  /// What its manifest overrides, in its own `dependency_overrides`: each
+  /// name, with its specification as `package:yaml` reads it. An override
+  /// makes no dependency, so these are apart from [directDependencies]; the
+  /// overrides of a `pubspec_overrides.yaml` beside the manifest are that
+  /// file's, and are not among them.
+  final Map<String, Object?> overrides;
 
   /// The tool that resolves, tests and publishes this package.
   String get tool => usesFlutter ? 'flutter' : 'dart';

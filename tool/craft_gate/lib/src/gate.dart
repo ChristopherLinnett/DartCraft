@@ -6,13 +6,15 @@ import 'stages.dart';
 
 /// What a stage is given to do its work with.
 final class Gate {
-  /// The gate over the repository at [root].
+  /// The gate over the repository at [root], run in [environment], the
+  /// process's own when none is given.
   Gate({
     required this.root,
     required this.packages,
     required this.shell,
     required this.say,
-  });
+    Map<String, String>? environment,
+  }) : environment = environment ?? Platform.environment;
 
   /// The repository's top folder.
   final Directory root;
@@ -25,6 +27,11 @@ final class Gate {
 
   /// Where the gate's own lines go.
   final void Function(String line) say;
+
+  /// The variables the run was started with: where a stage finds what a
+  /// machine has and a repository does not hold, the folder of built parents
+  /// among them. No file of the repository is read for any of it.
+  final Map<String, String> environment;
 
   /// The packages the repository publishes: the ones pub.dev would hold, and
   /// so the ones the stages that speak for pub.dev judge.
@@ -83,13 +90,15 @@ void echoRun(Gate gate, RunResult result) {
 /// passed, 1 when one failed, [usageError] when the command line is wrong.
 ///
 /// Every named stage runs even after one fails, so one run names every stage
-/// that fails.
+/// that fails. The stages read [environment], the process's own when none is
+/// given.
 Future<int> runGate(
   List<String> arguments, {
   required Directory root,
   required Shell shell,
   required void Function(String line) say,
   List<Stage> stages = allStages,
+  Map<String, String>? environment,
 }) async {
   final unknown = arguments.where(
     (argument) => stages.every((stage) => stage.name != argument),
@@ -107,6 +116,7 @@ Future<int> runGate(
     packages: await packagesOf(root, shell),
     shell: shell,
     say: say,
+    environment: environment,
   );
   final failed = <String>[];
   for (final stage in stages) {

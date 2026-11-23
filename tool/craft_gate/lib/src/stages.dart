@@ -5,6 +5,7 @@ import 'gate.dart';
 import 'gate_file.dart';
 import 'generators.dart';
 import 'pana.dart';
+import 'pins.dart';
 
 /// One check of the gate.
 final class Stage {
@@ -21,9 +22,13 @@ final class Stage {
   final Future<bool> Function(Gate gate) run;
 }
 
-/// Every stage, in the order a full run takes them. `generated` comes after
-/// `analyze`, which has resolved every package a generator may run on, and
-/// before `test`, which runs against the files the generators own.
+/// Every stage, in the order a full run takes them. `pins` comes after
+/// `analyze`, which has resolved the package whose resolution it reads, and
+/// before every stage that builds on the pin: a generator writes its files
+/// from the pin, so a pin that is malformed or disagrees is named by the stage
+/// that owns the rule before `generated` runs a generator on it. `generated`
+/// comes after `analyze`, which has resolved every package a generator may
+/// run on, and before `test`, which runs against the files the generators own.
 /// `docs` follows `test`: it judges comments of code that already analyses
 /// and passes. `publish` and `pana` judge the package as pub.dev would take it,
 /// and both ask pub.dev, the dry run for the versions it already holds, so
@@ -36,6 +41,12 @@ const allStages = [
     _format,
   ),
   Stage('analyze', 'the analyzer finds nothing, an info included', _analyze),
+  Stage(
+    'pins',
+    'parent.yaml is well formed, agrees with the dart_craft pub resolved, '
+        "and DartCraft's commit is written once",
+    pinsStage,
+  ),
   Stage(
     'generated',
     'every generated file is byte for byte what its generator writes',
@@ -82,9 +93,16 @@ Future<bool> _analyze(Gate gate) async {
 
 /// The rules of AGENTS.md §3, over the whole tree: every generated file is what
 /// its generator writes, in a place a generator owns, held by a commit, and
-/// named on its first line by the generator that wrote it.
+/// named on its first line by the generator that wrote it. A generator the
+/// run could not hand the parent it needs is named in a line of its own, and
+/// fails the stage on every run but the one that says it has no parent.
 Future<bool> _generated(Gate gate) async {
-  final problems = await checkGenerators(root: gate.root, shell: gate.shell);
+  final problems = await checkGenerators(
+    root: gate.root,
+    shell: gate.shell,
+    environment: gate.environment,
+    skipped: (line) => gate.say('gate: generated: $line'),
+  );
   for (final problem in problems) {
     gate.say('gate: generated: $problem');
   }
