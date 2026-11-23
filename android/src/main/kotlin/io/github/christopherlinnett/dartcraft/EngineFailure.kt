@@ -23,6 +23,9 @@ import kotlinx.coroutines.CancellationException
  * A cancelled coroutine is the `cancelled` kind: in the engine's words when the engine answered the cancel, which
  * the parent hands over as the cancellation's cause, and in the bridge's own when the cancel came before the
  * engine could say anything.
+ *
+ * Every failure passes here on its way to Dart, a preview's status among them, so this is where its texts are held
+ * to [MAX_FAILURE_TEXT_BYTES].
  */
 internal fun Throwable.toFlutterError(): FlutterError =
     when (this) {
@@ -33,7 +36,7 @@ internal fun Throwable.toFlutterError(): FlutterError =
             val words = "the native side failed: $this"
             FlutterError("internal", words, mapOf("detail" to words))
         }
-    }
+    }.heldToFailureLimit()
 
 /** The report of a call that was cancelled with no engine to answer for it. */
 internal fun cancelledByTheBridge() = FlutterError("cancelled", "the call was cancelled", emptyMap<String, Any>())

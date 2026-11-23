@@ -22,7 +22,15 @@ func notOffered(_ what: String) -> PigeonError {
 /// throws reaches Dart as anything else.
 ///
 /// A cancelled task that the engine did not answer for is the `cancelled` kind in the bridge's own words.
+///
+/// Every failure passes here on its way to Dart, a preview's status among them, so this is where its texts are held to
+/// `maxFailureTextBytes`.
 func crossing(_ error: any Error) -> PigeonError {
+    report(of: error).heldToFailureLimit()
+}
+
+/// The report of `error`, in the parts `crossing` documents.
+private func report(of error: any Error) -> PigeonError {
     if let crossed = error as? PigeonError {
         return crossed
     }

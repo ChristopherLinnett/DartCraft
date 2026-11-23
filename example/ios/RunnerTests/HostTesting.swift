@@ -12,10 +12,12 @@ protocol HostTesting {}
 extension HostTesting {
     var options: StartMessage { StartMessage(folders: nil, gpu: .preferred) }
 
-    func host(events: JobEventSender = JobEventSender(), memory: any FrameMemory = CLibraryMemory()) -> CraftBridgeHost
-    {
+    func host(
+        events: JobEventSender = JobEventSender(), memory: any FrameMemory = CLibraryMemory(),
+        encode: @escaping @Sendable (String) -> Data = { Data($0.utf8) }
+    ) -> CraftBridgeHost {
         StandInEngine.register()
-        return CraftBridgeHost(defaultFolders: { .appDefault }, events: events, memory: memory)
+        return CraftBridgeHost(defaultFolders: { .appDefault }, encodeReply: encode, events: events, memory: memory)
     }
 
     func json(_ text: String) -> FlutterStandardTypedData {

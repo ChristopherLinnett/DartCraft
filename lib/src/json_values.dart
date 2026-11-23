@@ -24,8 +24,9 @@ abstract interface class JsonRepresentable {
 /// an infinity is refused, as JSON has no number for one, and so is an [int] no double holds
 /// exactly — a whole number past 2^53 such as 2^53 + 1 — which would reach the engine as a
 /// different number than the one the app wrote. Any other value is refused too, and so is a list,
-/// a map or a typed value that holds itself, which no JSON can write: what is sent must be exactly
-/// what an engine reads.
+/// a map or a typed value that holds itself, which no JSON can write, and a value nested more than
+/// 512 levels deep, among them a typed value that answers a new typed value each time it is asked,
+/// which no walk would reach the end of: what is sent must be exactly what an engine reads.
 ///
 /// A [JsonRepresentable] is accepted by asking it to write itself, and the JSON it writes is
 /// checked in its place.
@@ -127,8 +128,16 @@ Object? _asWritten(Object? value, String path, Set<Object> enclosing) {
   }
 }
 
+/// The most levels the walk goes down. Identity finds a value that holds itself but not one that
+/// answers a new value each time, so depth is what ends that walk, with a refusal that names its
+/// place before the stack ends it with an error no app can read: the walk overflowed Dart's stack
+/// between 1,000 and 5,000 levels. An engine's own JSON reader stops at 128, so nothing it would
+/// read is refused here.
+const int _deepestWritten = 512;
+
 /// What [write] makes of the contents of [holder], which sits at [path]: a holder the walk is
-/// already inside of holds itself, and is refused rather than walked again.
+/// already inside of holds itself, and is refused rather than walked again, and one deeper than
+/// [_deepestWritten] is refused too.
 Object? _inside(
   Object holder,
   String path,
@@ -137,6 +146,9 @@ Object? _inside(
 ) {
   if (!enclosing.add(holder)) {
     throw _notJson(path, 'it holds itself');
+  }
+  if (enclosing.length > _deepestWritten) {
+    throw _notJson(path, 'it is nested more than $_deepestWritten levels deep');
   }
   final Object? written = write();
   enclosing.remove(holder);

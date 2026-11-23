@@ -82,7 +82,9 @@ final class CraftEngine {
   ///
   /// Throws an [InvalidParamsException] naming where [params] holds something that is not JSON, and a
   /// [CraftException] for whatever the engine answers the call with. An engine that has been shut down answers an
-  /// [InternalErrorException] whose message begins `not-started`.
+  /// [InternalErrorException] whose message begins `not-started`. A reply longer than [maxReplyBytes] is a
+  /// [ReplyTooLargeException]: the engine has done the work, a change to the document included, and only the answer
+  /// did not cross.
   Future<Object?> request(String method, Map<String, Object?> params) async {
     // Checked and written before anything is sent: a refusal of the parameters never reaches the engine.
     final written = encodeJson(params);
@@ -97,7 +99,8 @@ final class CraftEngine {
   /// isolate whatever its length: a caller that holds JSON asks [mcpJson], which writes the line as [encodeJson]
   /// does and holds a long reply to the decode rule.
   ///
-  /// Throws a [CraftException] when the engine refuses the line.
+  /// Throws a [CraftException] when the engine refuses the line, and a [ReplyTooLargeException] for a reply longer
+  /// than [maxReplyBytes], as [request] does.
   Future<String?> mcp(String line) async {
     final reply = await _bridge._crossing(
       () => _bridge._api.mcp(handle, Uint8List.fromList(utf8.encode(line))),
@@ -127,9 +130,10 @@ final class CraftEngine {
   /// this answers.
   ///
   /// Throws an [InvalidParamsException] naming where [message] holds something that is not JSON, and a
-  /// [CraftException] when the engine refuses the line or answers text that is not JSON: an
-  /// [InternalErrorException] whose words say which parse it was, the line itself or, when [thenParse] throws a
-  /// `FormatException`, the text inside it. Anything else [thenParse] throws is its own and is thrown as it is,
+  /// [CraftException] when the engine refuses the line, answers a reply longer than [maxReplyBytes] (a
+  /// [ReplyTooLargeException], as [request]'s) or answers text that is not JSON: an [InternalErrorException] whose
+  /// words say which parse it was, the line itself or, when [thenParse] throws a `FormatException`, the text inside
+  /// it. Anything else [thenParse] throws is its own and is thrown as it is,
   /// so it answers an envelope of a shape it cannot read with a [CraftException] of its own.
   Future<Object?> mcpJson(
     Object? message, {
@@ -150,7 +154,10 @@ final class CraftEngine {
     );
   }
 
-  /// What the engine's start did about the files an export left behind when the system killed the app.
+  /// What the engine's start did about the files an export left behind when the system killed the app. A report
+  /// longer than [maxReplyBytes] is refused as any reply is, with a [ReplyTooLargeException], each time it is asked
+  /// for: no start fails by it, since the limit is held where the report is asked for and not where the engine is
+  /// started.
   ///
   /// Throws a [CraftException] when the engine cannot answer.
   Future<Recovery> recovery() async {
@@ -182,7 +189,8 @@ final class CraftEngine {
   ///
   /// Throws an [InvalidParamsException] naming where [params] holds something that is not JSON, before anything
   /// is started. Whatever the engine refuses the job with, a handle that is not running included, is the failure
-  /// of the job's result, not of this call.
+  /// of the job's result, not of this call, and so is a result longer than [maxReplyBytes], which is a reply like
+  /// any other: a [ReplyTooLargeException], for a job that has run to its end.
   Future<CraftJob> startJob(String method, Map<String, Object?> params) async =>
       _bridge._jobs.start(handle, method, encodeJson(params));
 

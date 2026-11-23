@@ -98,7 +98,7 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
     {
         let bytes = params.data
         let reply = try await bridged {
-            try self.encodeReply(
+            try self.replyBytes(
                 await self.engine(handle).request(method, params: String(decoding: bytes, as: UTF8.self)))
         }
         return FlutterStandardTypedData(bytes: reply)
@@ -107,7 +107,7 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
     func mcp(handle: Int64, line: FlutterStandardTypedData) async throws -> FlutterStandardTypedData? {
         let bytes = line.data
         let reply = try await bridged {
-            try await self.engine(handle).mcp(String(decoding: bytes, as: UTF8.self)).map(self.encodeReply)
+            try await self.engine(handle).mcp(String(decoding: bytes, as: UTF8.self)).map(self.replyBytes)
         }
         return reply.map { FlutterStandardTypedData(bytes: $0) }
     }
@@ -118,9 +118,10 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
             func notes(_ notes: [EngineRecoveryNote]) -> [RecoveryNoteMessage] {
                 notes.map { RecoveryNoteMessage(path: $0.path, reason: $0.reason) }
             }
-            return RecoveryMessage(
+            return try RecoveryMessage(
                 removed: report.removed, untouched: report.untouched, refused: notes(report.refused),
-                failed: notes(report.failed), journal: report.journal)
+                failed: notes(report.failed), journal: report.journal
+            ).refusedIfOver()
         }
     }
 
@@ -145,7 +146,7 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
     {
         let bytes = params.data
         let reply = try await bridged {
-            try self.encodeReply(
+            try self.replyBytes(
                 await self.jobs.run(
                     handle: handle, job: job, method: method, params: String(decoding: bytes, as: UTF8.self)))
         }
@@ -165,7 +166,7 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
     }
 
     func awaitJob(job: Int64) async throws -> FlutterStandardTypedData {
-        let reply = try await bridged { try self.encodeReply(await self.jobs.join(job)) }
+        let reply = try await bridged { try self.replyBytes(await self.jobs.join(job)) }
         return FlutterStandardTypedData(bytes: reply)
     }
 
@@ -243,6 +244,13 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
                 try? await engine.shutDown()
             }
         }
+    }
+
+    /// `text`, an engine's reply or a job's result, as the bytes that cross. A reply over `maxReplyBytes` is refused
+    /// before any of it is copied.
+    private func replyBytes(_ text: String) throws -> Data {
+        try text.refuseIfOver()
+        return encodeReply(text)
     }
 
     private func engine(_ handle: Int64) throws -> any BridgeEngine {

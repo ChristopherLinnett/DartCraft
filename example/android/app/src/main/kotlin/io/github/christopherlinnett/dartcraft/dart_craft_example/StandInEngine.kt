@@ -19,6 +19,7 @@ import io.github.christopherlinnett.dartcraft.CLibraryMemory
 import io.github.christopherlinnett.dartcraft.EngineRegistry
 import io.github.christopherlinnett.dartcraft.PreviewParams
 import io.github.christopherlinnett.dartcraft.PreviewRequests
+import io.github.christopherlinnett.dartcraft.utf8Length
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +38,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.random.Random
 
 /** The noun the stand-in engine registers under. */
 const val STAND_IN_NOUN = "stand-in"
@@ -66,8 +68,18 @@ val ioWorkerName: String by lazy {
  * - `echo`: answers the parameters as they came.
  * - `fail` (`kind`, `detail`, `command`, `step`): refuses with the parent's exception of that kind.
  * - `work` (`ms`): holds the engine's thread for that long.
- * - `big` (`bytes`): answers a JSON string of about that size, which it keeps, so asking again costs the engine
- *   nothing.
+ * - `big` (`bytes`): answers a JSON string of about that size, which it keeps until another size is asked, so asking
+ *   again costs the engine nothing, and a program that walks the sizes up never has the smaller ones in memory beside
+ *   the one it measures.
+ * - `edit` (`bytes`): changes the engine's document, which is a count of the edits made, and answers as `big` does. A
+ *   reply the bridge refuses shows the change was made all the same.
+ * - `edits`: answers the count of the document's edits, under `edits`.
+ * - `memory`: answers what the runtime holds, in bytes: the most its heap may grow to under `heapMax`, and what it
+ *   holds now under `heapUsed`. It is how a program that measures large replies says what sets its limit.
+ * - `utf8Check`: compares the bridge's count of a text's UTF-8 with what this runtime's own encoder makes (see
+ *   [StandInEngine.utf8Check]): `samples` is how many, `below` those the count puts under the encoder's and `inexact`
+ *   the well-formed ones it does not count to the byte. The encoder is Android's on a device and the JVM's in a unit
+ *   test, and only a device can say the first.
  * - `threads`: answers the threads the bridge used this engine from, under `seen`, and under `offIo` those of
  *   them that are no IO worker, with every call that something other than the IO dispatcher dispatched. It is how
  *   a test on a device, which cannot watch the bridge's threads, reads them.
@@ -109,7 +121,13 @@ class StandInEngine :
         Executors.newSingleThreadExecutor { work ->
             Thread(work, STAND_IN_THREAD).apply { isDaemon = true }
         }
-    private val big = HashMap<Int, String>()
+    private var big: Pair<Int, String>? = null
+
+    /** How many `edit` calls the engine has run: the stand-in's document, which a refused reply leaves changed. */
+    private var edits = 0
+
+    private fun bigReply(bytes: Int): String =
+        big?.takeIf { it.first == bytes }?.second ?: bigString(bytes).also { big = bytes to it }
     private val frames = HashMap<Pair<Int, Int>, ByteArray>()
     private val pictures = HashMap<Triple<Int, Int, String?>, ByteArray>()
 
@@ -365,7 +383,17 @@ class StandInEngine :
                 Thread.sleep(params.getLong("ms"))
                 """{"worked":${params.getLong("ms")}}"""
             }
-            "big" -> big.getOrPut(params.getInt("bytes")) { "\"" + "x".repeat(params.getInt("bytes")) + "\"" }
+            "big" -> bigReply(params.getInt("bytes"))
+            "edit" -> {
+                edits++
+                bigReply(params.getInt("bytes"))
+            }
+            "edits" -> """{"edits":$edits}"""
+            "memory" -> {
+                val runtime = Runtime.getRuntime()
+                """{"heapMax":${runtime.maxMemory()},"heapUsed":${runtime.totalMemory() - runtime.freeMemory()}}"""
+            }
+            "utf8Check" -> utf8Check()
             "threads" -> {
                 val seen = listOf(madeOn) + enteredOn
                 val offIo =
@@ -440,6 +468,40 @@ class StandInEngine :
     }
 
     companion object {
+        /**
+         * A JSON string of [length] letters. It is made from bytes, as a reply read from the engine's native memory
+         * is, so that a reply of a size is held in memory once: the text of `repeat` is built in two copies of two
+         * bytes a letter, which would measure the stand-in's own memory and not the bridge's.
+         */
+        private fun bigString(length: Int): String {
+            val letters = ByteArray(length + 2) { 'x'.code.toByte() }
+            letters[0] = '"'.code.toByte()
+            letters[length + 1] = '"'.code.toByte()
+            return String(letters, Charsets.ISO_8859_1)
+        }
+
+        /**
+         * Compares the bridge's count of a text's UTF-8 with what this runtime's own encoder makes, for texts of every
+         * shape: `below` are the samples the count puts under the encoder's, which the limit cannot allow, and
+         * `inexact` the well-formed ones it does not count to the byte. Both come out empty when the count is right.
+         */
+        fun utf8Check(): String {
+            val fixed = listOf("", "plain", "é ü", "日本語", "🎞", "a\uD83C", "\uDF9E b", "\uD83C🎞", "\uDF9E\uD83C", "߿ࠀ￿")
+            val random = Random(7)
+            val samples = fixed + List(UTF8_CHECK_SAMPLES) { String(CharArray(random.nextInt(0, 40)) { random.nextInt(0, 0x10000).toChar() }) }
+            val below = mutableListOf<Int>()
+            val inexact = mutableListOf<Int>()
+            samples.forEachIndexed { index, text ->
+                val bytes = text.toByteArray(Charsets.UTF_8)
+                val counted = text.utf8Length()
+                if (counted < bytes.size) below += index
+                // Text that reads back as itself has no surrogate without its partner.
+                if (counted != bytes.size.toLong() && String(bytes, Charsets.UTF_8) == text) inexact += index
+            }
+            return """{"samples":${samples.size},"below":$below,"inexact":$inexact}"""
+        }
+
+        private const val UTF8_CHECK_SAMPLES = 5000
         private const val BYTES_PER_PIXEL = 4
         private const val MILLIS_IN_A_SECOND = 1000.0
         private const val OPAQUE = 0xff.toByte()

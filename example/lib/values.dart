@@ -43,5 +43,6 @@ String _whatToDo(CraftException refusal) => switch (refusal) {
   CancelledException() => 'the call was stopped: ${refusal.message}',
   IoException() => 'mend the file, the folder or the disk: ${refusal.message}',
   GpuException() => 'choose another GPU: ${refusal.message}',
+  ReplyTooLargeException() => 'ask for it in parts: ${refusal.message}',
   InternalErrorException() => 'report this: ${refusal.message}',
 };
