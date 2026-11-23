@@ -49,7 +49,7 @@ final class Gate {
   }
 }
 
-/// The exit code of a command line that names no stage of the gate.
+/// The exit code of a command line one of the gate's own programs cannot take.
 const usageError = 64;
 
 /// Runs the stages [arguments] name, or every stage when they name none, over

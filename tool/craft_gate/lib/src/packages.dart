@@ -79,6 +79,20 @@ Future<List<String>> filesOf(Directory root, Shell shell) async {
   ]..sort();
 }
 
+/// Whether git ignores [path] in the repository at [root]: `git check-ignore`
+/// answers, so the ignore rules are read by the tool that owns them. A git that
+/// cannot answer answers "not ignored", which no caller may read as a pass: a
+/// file not in [filesOf] fails on its own anyway, so the question only decides
+/// which line names the file, never whether the file is named.
+Future<bool> isIgnored(Directory root, Shell shell, String path) async =>
+    await shell.read('git', [
+      'check-ignore',
+      '--quiet',
+      '--',
+      path,
+    ], directory: root) !=
+    null;
+
 /// Every package of the repository at [root], the root's own first.
 Future<List<Package>> packagesOf(Directory root, Shell shell) async {
   final folders = [

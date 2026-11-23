@@ -4,39 +4,7 @@ import 'package:craft_gate/craft_gate.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-/// Records what the gate runs and answers what a test scripts; git itself is
-/// the machine's, since the gate asks it which files a tree holds.
-final class _RecordingShell implements Shell {
-  _RecordingShell({this.exitCodeOf});
-
-  final int Function(
-    String executable,
-    List<String> arguments,
-    Directory directory,
-  )?
-  exitCodeOf;
-  final List<({String command, Directory directory})> ran = [];
-
-  @override
-  Future<int> run(
-    String executable,
-    List<String> arguments, {
-    required Directory directory,
-  }) async {
-    ran.add((
-      command: '$executable ${arguments.join(' ')}',
-      directory: directory,
-    ));
-    return exitCodeOf?.call(executable, arguments, directory) ?? 0;
-  }
-
-  @override
-  Future<String?> read(
-    String executable,
-    List<String> arguments, {
-    required Directory directory,
-  }) => const SystemShell().read(executable, arguments, directory: directory);
-}
+import 'recording_shell.dart';
 
 Stage _stage(String name, List<String> order, {bool passes = true}) =>
     Stage(name, 'the stage $name', (gate) async {
@@ -141,7 +109,7 @@ void main() {
       return runGate(
         arguments,
         root: root,
-        shell: _RecordingShell(),
+        shell: RecordingShell(),
         say: said.add,
         stages: [
           for (final name in ['one', 'two', 'three'])
@@ -179,11 +147,11 @@ void main() {
   });
 
   group('the stage', () {
-    Future<(int, _RecordingShell)> run(
+    Future<(int, RecordingShell)> run(
       String stage, {
       int Function(String, List<String>, Directory)? exitCodeOf,
     }) async {
-      final shell = _RecordingShell(exitCodeOf: exitCodeOf);
+      final shell = RecordingShell(exitCodeOf: exitCodeOf);
       return (
         await runGate([stage], root: root, shell: shell, say: (_) {}),
         shell,
