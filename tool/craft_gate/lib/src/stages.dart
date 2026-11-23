@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import 'gate.dart';
+import 'generators.dart';
 import 'packages.dart';
 
 /// One check of the gate.
@@ -20,7 +21,9 @@ final class Stage {
   final Future<bool> Function(Gate gate) run;
 }
 
-/// Every stage, in the order a full run takes them.
+/// Every stage, in the order a full run takes them. `generated` comes after
+/// `analyze`, which has resolved every package a generator may run on, and
+/// before `test`, which runs against the files the generators own.
 const allStages = [
   Stage(
     'format',
@@ -28,6 +31,11 @@ const allStages = [
     _format,
   ),
   Stage('analyze', 'the analyzer finds nothing, an info included', _analyze),
+  Stage(
+    'generated',
+    'every generated file is byte for byte what its generator writes',
+    _generated,
+  ),
   Stage('test', "every package's tests pass", _test),
   Stage(
     'publish',
@@ -55,6 +63,17 @@ Future<bool> _analyze(Gate gate) async {
         '--fatal-infos',
       ], directory: gate.root) ==
       0;
+}
+
+/// The rules of AGENTS.md §3, over the whole tree: every generated file is what
+/// its generator writes, in a place a generator owns, held by a commit, and
+/// named on its first line by the generator that wrote it.
+Future<bool> _generated(Gate gate) async {
+  final problems = await checkGenerators(root: gate.root, shell: gate.shell);
+  for (final problem in problems) {
+    gate.say('gate: generated: $problem');
+  }
+  return problems.isEmpty;
 }
 
 Future<bool> _test(Gate gate) async {
