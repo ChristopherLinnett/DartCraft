@@ -1,0 +1,5 @@
+# The CraftBridge commit this package is built against: its Kotlin and Swift
+# SDKs are the native side of every call.
+craftbridge:
+  repository: https://github.com/ChristopherLinnett/craftbridge
+  commit: 0fa303b371ca72c93bace4e538c1b432bcdd54a4

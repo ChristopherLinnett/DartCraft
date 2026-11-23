@@ -1,0 +1,33 @@
+# The gate's Dart stages, on a hosted Linux runner, for every push to main. A change is merged once its review
+# clears and the stages for what it touches pass on the machine that built it, so nothing waits for this run:
+# it is the full Dart gate on what main now holds, and a failure here is fixed on a branch of its own.
+#
+# The stages that need a phone's toolchain or a device stay with the machine that has them: a private
+# repository's macOS minutes run out fast.
+name: gate
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  dart:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Flutter's own repository at the release tool/flutter-version names, the one place that names it.
+      - name: Flutter
+        run: |
+          git clone --quiet --depth 1 --branch "$(cat tool/flutter-version)" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get --enforce-lockfile
+      - run: dart run craft_gate:gate

@@ -1,0 +1,13 @@
+name: craft_gate
+description: The gate and the lint rules every Craft Dart repository runs.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+dependencies:
+  flutter_lints: ^6.0.0
+  path: ^1.9.1
+  yaml: ^3.1.4
+dev_dependencies:
+  test: ^1.33.0

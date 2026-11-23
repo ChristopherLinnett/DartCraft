@@ -1,0 +1,4 @@
+analyzer:
+  exclude:
+    - build/**
+include: package:craft_gate/analysis_options.yaml

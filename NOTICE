@@ -1,0 +1,10 @@
+DartCraft
+Copyright (c) 2026 the DartCraft contributors.
+Licensed under the MIT License or the Apache License, Version 2.0, at your option
+(LICENSE).
+
+DartCraft is built on CraftBridge (https://github.com/ChristopherLinnett/craftbridge),
+licensed under the MIT License or the Apache License, Version 2.0. CraftBridge is based on
+EffectCraft by the ArtCraft team (https://github.com/storytold/effectcraft), under the same
+licences. DartCraft contains no ArtCraft name, wordmark or logo; the ArtCraft marks are
+trademarks of the ArtCraft Team and are not covered by this licence.
