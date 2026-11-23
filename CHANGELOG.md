@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0
+
+- Built against CraftBridge `1e718c5a566d`, moved from `add9ae4f3aa6`. The API surface is unchanged.
+
 ## 0.1.0
 
 Pre-release. Nothing is published yet.
