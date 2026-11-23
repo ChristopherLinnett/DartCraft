@@ -1,0 +1,36 @@
+// The methods of the engine's method table this package sends, named once for the engine that sends
+// them and for the document that watches them go by. The generator writes the engine's tools and
+// its command ids, and not its method table, so no generated constant holds these.
+
+/// The methods of the engine's method table an `EffectsEngine` sends.
+abstract final class EngineMethods {
+  /// Runs one command.
+  static const String exec = 'exec';
+
+  /// Runs steps in order.
+  static const String run = 'run';
+
+  /// Lists a layer's properties.
+  static const String props = 'props';
+
+  /// Reads one property.
+  static const String get = 'get';
+
+  /// Sets one property.
+  static const String set = 'set';
+
+  /// Times a render.
+  static const String timings = 'timings';
+
+  /// Replays a repro script.
+  static const String replay = 'replay';
+
+  /// The call that passes one line of the MCP transport, as a failure names it.
+  static const String mcp = 'mcp';
+
+  /// The methods that change nothing in the document: the bridge's own reads.
+  ///
+  /// Every other method may change it, one this package does not know yet included, so a document
+  /// reads again after it.
+  static const Set<String> reads = <String>{props, get, timings};
+}

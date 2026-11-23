@@ -37,6 +37,13 @@ final class PrintingTransport implements EngineTransport {
 
   @override
   Future<String?> mcp(String line) async => null;
+
+  // This engine answers no line, as text or as JSON.
+  @override
+  Future<Object?> mcpJson(
+    Object? message, {
+    Object? Function(Object? reply)? thenParse,
+  }) async => null;
 }
 
 /// The id a command that made something answers under [key]. What a command

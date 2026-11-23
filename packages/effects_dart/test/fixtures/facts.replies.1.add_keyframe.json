@@ -1,0 +1,1 @@
+{"id":126,"jsonrpc":"2.0","result":{"content":[{"text":"{\"animated\":true,\"expression\":null,\"keys\":[{\"compTime\":1.0,\"in\":\"Linear\",\"layerTime\":1.0,\"out\":\"Linear\",\"time\":1.0,\"value\":10.0}],\"layer\":43,\"match\":\"opacity\",\"name\":\"Opacity\",\"time\":9.966666666666667,\"type\":\"scalar\",\"uid\":54,\"value\":10.0}","type":"text"}],"isError":false}}

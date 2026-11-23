@@ -129,6 +129,14 @@ final class Recording implements EngineTransport {
 
   @override
   Future<String?> mcp(String line) async => null;
+
+  // This stand-in answers no line, so it has none to decode. It is compiled in a package of its
+  // own, which the helper the other stand-ins answer through is no part of.
+  @override
+  Future<Object?> mcpJson(
+    Object? message, {
+    Object? Function(Object? reply)? thenParse,
+  }) async => null;
 }
 
 Future<void> main() async {

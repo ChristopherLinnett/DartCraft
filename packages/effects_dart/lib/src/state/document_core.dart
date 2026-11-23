@@ -1,0 +1,814 @@
+// The state layer's own machinery: what a round reads, what its replies change, which slices
+// close, and who is told. `EffectsDocument` is its public face.
+
+import 'dart:async';
+
+import 'package:dart_craft/dart_craft.dart';
+import 'package:flutter/foundation.dart';
+
+import '../effects_engine.dart';
+import '../engine_methods.dart';
+import '../engine_transport.dart';
+import '../reply_shape.dart';
+import 'composition_values.dart';
+import 'document_door.dart';
+import 'document_reads.dart';
+import 'document_slice.dart';
+import 'editor_values.dart';
+import 'effects_document.dart' show RefreshOutcome;
+import 'project_values.dart';
+import 'property_values.dart';
+import 'reply_parsers.dart';
+import 'round_line.dart';
+import 'round_scheduler.dart';
+
+/// What one round's replies changed, gathered while they are taken in and acted on once every
+/// value is in place, so that a listener never sees half a round.
+final class _Changes {
+  /// What a round changed in a document that has ended when [_hasEnded] says so.
+  _Changes(this._hasEnded);
+
+  /// Whether the document was disposed of, which a listener may do as it is told.
+  final bool Function() _hasEnded;
+
+  /// The slices whose value changed, or that closed, in the order they did.
+  final Set<StateSlice<Object>> toAnnounce = <StateSlice<Object>>{};
+
+  /// What each slice's read failed with, `null` for a read that was answered.
+  final Map<StateSlice<Object>, CraftException?> failures =
+      <StateSlice<Object>, CraftException?>{};
+
+  /// The first failure among the reads.
+  CraftException? firstFailure;
+
+  /// Whether the history was found back at its single root state.
+  bool historyReset = false;
+
+  /// Whether the project was found at another path.
+  bool pathChanged = false;
+
+  /// Notes that [slices] were read with [failure], `null` when they were answered.
+  void read(Iterable<StateSlice<Object>> slices, CraftException? failure) {
+    firstFailure ??= failure;
+    for (final StateSlice<Object> slice in slices) {
+      failures[slice] = failure;
+    }
+  }
+
+  /// Closes [slices], for their listeners to be told.
+  void close(Iterable<StateSlice<Object>> slices) {
+    for (final StateSlice<Object> slice in slices) {
+      if (slice.close()) {
+        toAnnounce.add(slice);
+      }
+      failures[slice] = null;
+    }
+  }
+
+  /// Gives [value] to [slice], for its listeners to be told when that changed it.
+  void give<T extends Object>(StateSlice<T>? slice, T value) {
+    if (slice != null && slice.take(value)) {
+      toAnnounce.add(slice);
+    }
+  }
+
+  /// Tells everyone: the failures first, then each changed slice once. A listener that disposes
+  /// of the document ends the telling: no other slice tells anyone after it.
+  void announce() {
+    for (final MapEntry<StateSlice<Object>, CraftException?> read
+        in failures.entries) {
+      if (_hasEnded()) {
+        return;
+      }
+      read.key.fail(read.value);
+    }
+    for (final StateSlice<Object> slice in toAnnounce) {
+      if (_hasEnded()) {
+        return;
+      }
+      slice.announce();
+    }
+  }
+}
+
+/// What one read feeds: the slices it backs, and what it was last answered with.
+sealed class _Source<R extends Object> {
+  _Source(this.read);
+
+  /// The read.
+  final DocumentRead<R> read;
+
+  /// The text of the read's last good reply, which a reply is compared with before it is parsed.
+  String? lastText;
+
+  /// What the read last answered. It is held only while every round makes the read.
+  R? last;
+
+  /// The slices the read backs.
+  Iterable<StateSlice<Object>> get slices;
+
+  /// Whether anyone listens to a slice the read backs.
+  bool get isListened =>
+      slices.any((StateSlice<Object> slice) => slice.isListened);
+
+  /// Whether [value] is what the read answers: a round's replies come back through a transport,
+  /// which an app may have written, so nothing says they are before this does.
+  bool accepts(Object value) => value is R;
+
+  /// Takes in [value], which the read was just answered with.
+  void answered(R value, _Changes changes);
+
+  /// Lets go of what the read last answered, when a round does not make it any more.
+  void forget() {
+    lastText = null;
+    last = null;
+  }
+}
+
+final class _JobsSource extends _Source<JobsAnswer> {
+  _JobsSource() : super(const ReadJobs());
+
+  @override
+  Iterable<StateSlice<Object>> get slices => const <StateSlice<Object>>[];
+
+  @override
+  void answered(JobsAnswer value, _Changes changes) {}
+}
+
+final class _StateSource extends _Source<StateAnswer> {
+  _StateSource(void Function() ask)
+    : active = StateSlice<ActiveCompositionState>(ask),
+      selection = StateSlice<SelectionState>(ask),
+      playhead = StateSlice<PlayheadState>(ask),
+      super(const ReadState());
+
+  final StateSlice<ActiveCompositionState> active;
+  final StateSlice<SelectionState> selection;
+  final StateSlice<PlayheadState> playhead;
+
+  @override
+  Iterable<StateSlice<Object>> get slices => <StateSlice<Object>>[
+    active,
+    selection,
+    playhead,
+  ];
+
+  @override
+  void answered(StateAnswer value, _Changes changes) {
+    changes
+      ..give(active, value.active)
+      ..give(selection, value.selection)
+      ..give(playhead, value.playhead);
+  }
+}
+
+final class _HistorySource extends _Source<HistoryAnswer> {
+  _HistorySource() : super(const ReadHistory());
+
+  @override
+  Iterable<StateSlice<Object>> get slices => const <StateSlice<Object>>[];
+
+  @override
+  void answered(HistoryAnswer value, _Changes changes) {
+    // A history that held more than its root and now holds the root alone was reset, which is
+    // what opening a project does. One that has only ever held its root says nothing.
+    final int before = last?.states ?? 0;
+    changes.historyReset = before > 1 && value.states == 1;
+  }
+}
+
+final class _ProjectSource extends _Source<ProjectAnswer> {
+  _ProjectSource(void Function() ask)
+    : project = StateSlice<ProjectState>(ask),
+      compositions = StateSlice<CompositionsState>(ask),
+      super(const ReadProject());
+
+  final StateSlice<ProjectState> project;
+  final StateSlice<CompositionsState> compositions;
+
+  @override
+  Iterable<StateSlice<Object>> get slices => <StateSlice<Object>>[
+    project,
+    compositions,
+  ];
+
+  /// The ids of the compositions the project last listed, or `null` when it is not being read.
+  Set<int>? get listed => last == null
+      ? null
+      : <int>{
+          for (final CompositionSummary composition
+              in last!.compositions.compositions)
+            composition.id,
+        };
+
+  @override
+  void answered(ProjectAnswer value, _Changes changes) {
+    // Only the path the round before read is compared: a path read long ago vouches for no slice
+    // that is open now.
+    final ProjectAnswer? before = last;
+    changes
+      ..pathChanged =
+          before != null && before.project.path != value.project.path
+      ..give(project, value.project)
+      ..give(compositions, value.compositions);
+  }
+
+  @override
+  void forget() {
+    super.forget();
+    project.take(null);
+    compositions.take(null);
+  }
+}
+
+/// A source that holds an id: what it backs is of one composition, and closes when a round does
+/// not find it any more.
+sealed class _IdSource<R extends Object> extends _Source<R> {
+  _IdSource(super.read);
+
+  /// The id of the composition.
+  int get comp;
+}
+
+final class _CompositionSource extends _IdSource<CompositionAnswer> {
+  _CompositionSource(this.comp, this._ask) : super(ReadComposition(comp));
+
+  @override
+  final int comp;
+  final void Function() _ask;
+
+  StateSlice<CompositionState>? _settings;
+  StateSlice<CompositionLayers>? _layers;
+  StateSlice<WorkArea>? _workArea;
+  final Map<int, StateSlice<LayerState>> _rows =
+      <int, StateSlice<LayerState>>{};
+
+  /// The layers the composition last listed, by id.
+  Map<int, LayerState> _byId = const <int, LayerState>{};
+
+  /// A slice that starts with [value], which is what the last round read when there is one.
+  StateSlice<T> _seeded<T extends Object>(T? value) =>
+      StateSlice<T>(_ask)..take(value);
+
+  StateSlice<CompositionState> get settings =>
+      _settings ??= _seeded(last?.settings);
+
+  StateSlice<CompositionLayers> get layers => _layers ??= _seeded(last?.layers);
+
+  StateSlice<WorkArea> get workArea => _workArea ??= _seeded(last?.workArea);
+
+  StateSlice<LayerState> row(int layer) =>
+      _rows[layer] ??= _seeded(_byId[layer]);
+
+  /// Whether the composition was read and does not list [layer].
+  bool lacks(int layer) => last != null && !_byId.containsKey(layer);
+
+  @override
+  Iterable<StateSlice<Object>> get slices => <StateSlice<Object>>[
+    ?_settings,
+    ?_layers,
+    ?_workArea,
+    ..._rows.values,
+  ];
+
+  @override
+  void answered(CompositionAnswer value, _Changes changes) {
+    _byId = <int, LayerState>{
+      for (final LayerState layer in value.layers.layers) layer.id: layer,
+    };
+    changes
+      ..give(_settings, value.settings)
+      ..give(_layers, value.layers)
+      ..give(_workArea, value.workArea);
+    for (final MapEntry<int, StateSlice<LayerState>> row in _rows.entries) {
+      final LayerState? layer = _byId[row.key];
+      if (layer != null) {
+        changes.give(row.value, layer);
+      }
+    }
+  }
+
+  /// Closes the rows of the layers the composition does not list.
+  void closeUnlistedRows(_Changes changes) {
+    _rows.removeWhere((int layer, StateSlice<LayerState> row) {
+      if (!lacks(layer)) {
+        return false;
+      }
+      changes.close(<StateSlice<Object>>[row]);
+      return true;
+    });
+  }
+
+  @override
+  void forget() {
+    super.forget();
+    _byId = const <int, LayerState>{};
+  }
+}
+
+/// A source that holds one layer of one composition, which has one slice and one uid to know what
+/// it reads by.
+sealed class _LayerHeldSource<R extends Object> extends _IdSource<R> {
+  _LayerHeldSource(super.read, this.comp, this.layer, void Function() ask)
+    : slice = StateSlice<R>(ask);
+
+  @override
+  final int comp;
+  final int layer;
+  final StateSlice<R> slice;
+
+  /// The uid the first reply answered, which every later one must answer too: a path or an id
+  /// that comes to name something else is not what the slice was asked for.
+  int? uid;
+
+  /// The uid [value] answers.
+  int uidOf(R value);
+
+  @override
+  Iterable<StateSlice<Object>> get slices => <StateSlice<Object>>[slice];
+
+  /// Whether [value] is of something else than the first reply was.
+  bool isOfAnother(R value) => (uid ??= uidOf(value)) != uidOf(value);
+
+  @override
+  void answered(R value, _Changes changes) => changes.give(slice, value);
+}
+
+final class _TreeSource extends _LayerHeldSource<LayerPropertiesState> {
+  _TreeSource(int comp, int layer, this.depth, void Function() ask)
+    : super(ReadLayerProperties(comp, layer, depth), comp, layer, ask);
+
+  final int depth;
+
+  @override
+  int uidOf(LayerPropertiesState value) => value.root.uid;
+}
+
+final class _PropertySource extends _LayerHeldSource<PropertyState> {
+  _PropertySource(int comp, int layer, this.path, void Function() ask)
+    : super(ReadProperty(comp, layer, path), comp, layer, ask);
+
+  final String path;
+
+  @override
+  int uidOf(PropertyState value) => value.uid;
+}
+
+/// The state layer of one document: it runs the rounds, keeps what they read and tells the slices'
+/// listeners what changed.
+final class DocumentCore {
+  /// The state layer of the engine behind [transport], which reads a slice whose last reply was
+  /// longer than [heavyReadLength] only in a round that is the last for now.
+  DocumentCore(
+    EngineTransport transport, {
+    this.heavyReadLength = defaultHeavyReadLength,
+  }) : _transport = transport {
+    // What a refresh is told is said here, once. A round that answers its waiters leaves reads
+    // for later only when a burst is open, and the scheduler is stopped only when the document is
+    // disposed of. A round of a disposed document says that it left reads too, to nobody: the
+    // scheduler has told every waiter of the dispose by then. And the scheduler says it of a round
+    // that throws, which this one does not: what a read fails with is caught and kept as the
+    // read's.
+    _scheduler = RoundScheduler<RefreshOutcome>(
+      _round,
+      readEverything: RefreshOutcome.readEverything,
+      leftForLater: RefreshOutcome.leftForBurst,
+      stopped: RefreshOutcome.disposed,
+    );
+    door = DocumentDoor(transport, _askForRound);
+    engine = EffectsEngine(door);
+    _state = _StateSource(_askForRound);
+    _project = _ProjectSource(_askForRound);
+  }
+
+  /// The length of a reply's text above which the slices it backs are read only by a round that is
+  /// the last for now, unless a document is given another: the reply of a composition of 250
+  /// layers, at the 477 bytes a layer the engine answers.
+  static const int defaultHeavyReadLength = 250 * 477;
+
+  /// The length of a reply's text above which this document reads the slices it backs only in a
+  /// round that is the last for now: what it was made with, and never another.
+  final int heavyReadLength;
+
+  static final Expando<DocumentCore> _cores = Expando<DocumentCore>(
+    'the state layer of a document',
+  );
+
+  /// Makes [core] the state layer of [document], which [of] then answers.
+  static void bind(Object document, DocumentCore core) =>
+      _cores[document] = core;
+
+  /// The state layer of [document], for the libraries of this package an app does not see.
+  static DocumentCore of(Object document) =>
+      _cores[document] ??
+      (throw StateError('$document is no document of this package'));
+
+  final EngineTransport _transport;
+  late final RoundScheduler<RefreshOutcome> _scheduler;
+
+  /// The door every call of the document's engine goes through.
+  late final DocumentDoor door;
+
+  /// The engine whose calls the document sees.
+  late final EffectsEngine engine;
+
+  final _JobsSource _jobs = _JobsSource();
+  late final _StateSource _state;
+  final _HistorySource _history = _HistorySource();
+  late final _ProjectSource _project;
+  final Map<int, _CompositionSource> _compositions =
+      <int, _CompositionSource>{};
+  final Map<(int, int, int), _TreeSource> _trees =
+      <(int, int, int), _TreeSource>{};
+  final Map<(int, int, String), _PropertySource> _properties =
+      <(int, int, String), _PropertySource>{};
+
+  final ValueNotifier<CraftException?> _error = ValueNotifier<CraftException?>(
+    null,
+  );
+
+  bool _disposed = false;
+
+  /// What the last round failed with, or `null` when every read of it was answered.
+  ValueListenable<CraftException?> get error => _error;
+
+  /// The slice of the project.
+  StateSlice<ProjectState> get project => _project.project;
+
+  /// The slice of the project's compositions.
+  StateSlice<CompositionsState> get compositions => _project.compositions;
+
+  /// The slice of the active composition.
+  StateSlice<ActiveCompositionState> get activeComposition => _state.active;
+
+  /// The slice of the selection.
+  StateSlice<SelectionState> get selection => _state.selection;
+
+  /// The slice of the playhead.
+  StateSlice<PlayheadState> get playhead => _state.playhead;
+
+  _CompositionSource _composition(int comp) =>
+      _compositions[comp] ??= _CompositionSource(comp, _askForRound);
+
+  /// The slice of the own figures of the composition [comp].
+  StateSlice<CompositionState> settingsOf(int comp) =>
+      _composition(comp).settings;
+
+  /// The slice of the layers of the composition [comp].
+  StateSlice<CompositionLayers> layersOf(int comp) => _composition(comp).layers;
+
+  /// The slice of the work area of the composition [comp].
+  StateSlice<WorkArea> workAreaOf(int comp) => _composition(comp).workArea;
+
+  /// The slice of the layer [layer] of the composition [comp], as its composition lists it.
+  StateSlice<LayerState> rowOf(int comp, int layer) =>
+      _composition(comp).row(layer);
+
+  /// The slice of the property tree of [layer] in [comp], [depth] groups deep.
+  StateSlice<LayerPropertiesState> treeOf(int comp, int layer, int depth) =>
+      (_trees[(comp, layer, depth)] ??= _TreeSource(
+        comp,
+        layer,
+        depth,
+        _askForRound,
+      )).slice;
+
+  /// The slice of the property at [path] of [layer] in [comp].
+  StateSlice<PropertyState> propertyOf(int comp, int layer, String path) =>
+      (_properties[(comp, layer, path)] ??= _PropertySource(
+        comp,
+        layer,
+        path,
+        _askForRound,
+      )).slice;
+
+  /// Asks for a round, and answers when a round that started after the ask has ended, with how
+  /// it ended: it read every slice that is listened to, or a burst that is open kept the slices
+  /// over [heavyReadLength] for its end. Once the document was disposed of, the answer is that.
+  Future<RefreshOutcome> refresh() => _scheduler.request();
+
+  void _askForRound() => unawaited(_scheduler.request());
+
+  /// What the last read of the jobs answered, or `null` before the first.
+  JobsAnswer? get lastJobs => _jobs.last;
+
+  /// Reads the jobs alone, outside any round, and asks for a round when the read lists a finished
+  /// task the read before it did not: the engine applies a finished task to the document as it
+  /// answers the read that first lists it, so that read changed the document.
+  ///
+  /// Throws a [CraftException] when the read fails.
+  Future<void> readJobsAlone() async {
+    final Set<String> before = <String>{...?_jobs.last?.finished};
+    final ReadOutcome outcome = (await _send(<_Source<Object>>[_jobs])).single;
+    switch (outcome) {
+      case ReadUnchanged():
+        return;
+      case ReadFailed(:final CraftException failure):
+        throw failure;
+      case ReadAnswered(:final String text, :final Object value):
+        if (value is! JobsAnswer) {
+          throw _misread(_jobs.read.tool);
+        }
+        _jobs
+          ..lastText = text
+          ..last = value;
+        if (!_disposed && !before.containsAll(value.finished)) {
+          _askForRound();
+        }
+    }
+  }
+
+  /// Ends the state layer: no round starts any more, and no listener is told anything more.
+  void dispose() {
+    _disposed = true;
+    _scheduler.stop();
+  }
+
+  /// Every source that holds an id.
+  List<_IdSource<Object>> get _idSources => <_IdSource<Object>>[
+    ..._compositions.values,
+    ..._trees.values,
+    ..._properties.values,
+  ];
+
+  /// The source that stands in the tables where [source] would: [source] itself, unless it was
+  /// closed.
+  _IdSource<Object>? _held(_IdSource<Object> source) => switch (source) {
+    _CompositionSource() => _compositions[source.comp],
+    _TreeSource() => _trees[(source.comp, source.layer, source.depth)],
+    _PropertySource() => _properties[(source.comp, source.layer, source.path)],
+  };
+
+  /// Whether [source] is still in its table: whether nothing closed it.
+  bool _isOpen(_IdSource<Object> source) => identical(_held(source), source);
+
+  /// Closes [source] and everything it backs, and takes it out of its table, so that the next
+  /// ask for what it backed makes a new one.
+  void _close(_IdSource<Object> source, _Changes changes) {
+    changes.close(source.slices);
+    switch (source) {
+      case _CompositionSource():
+        _compositions.remove(source.comp);
+      case _TreeSource():
+        _trees.remove((source.comp, source.layer, source.depth));
+      case _PropertySource():
+        _properties.remove((source.comp, source.layer, source.path));
+    }
+  }
+
+  /// What a round that starts now reads: in its first line everything but the heavy reads, and
+  /// those in a second line.
+  ({List<_Source<Object>> first, List<_IdSource<Object>> heavy}) _plan() {
+    final _Changes dropped = _Changes(() => _disposed);
+    final List<_IdSource<Object>> listened = <_IdSource<Object>>[];
+    for (final _IdSource<Object> source in _idSources) {
+      if (source.isListened) {
+        listened.add(source);
+      } else if (source.last != null) {
+        // The rounds stop reading it here, so no round vouches for its id any more: it must not
+        // come back to life when someone listens again.
+        _close(source, dropped);
+      }
+    }
+    // Nobody listens to their values, but someone may to their errors, which closing clears.
+    dropped.announce();
+    final bool readProject = _project.isListened || listened.isNotEmpty;
+    if (!readProject) {
+      _project.forget();
+    }
+    final List<_Source<Object>> first = <_Source<Object>>[
+      _jobs,
+      _state,
+      _history,
+      if (readProject) _project,
+    ];
+    final List<_IdSource<Object>> heavy = <_IdSource<Object>>[];
+    for (final _IdSource<Object> source in listened) {
+      ((source.lastText?.length ?? 0) > heavyReadLength ? heavy : first).add(
+        source,
+      );
+    }
+    return (first: first, heavy: heavy);
+  }
+
+  /// One round: the first line, and then the heavy reads when no round waits behind this one and
+  /// none is to come. Answers how it ended: whether it read everything that is listened to, and
+  /// when it did not, whether whoever waits for it waits on for the round that will.
+  Future<RoundEnd> _round(bool Function() isAnotherQueued) async {
+    if (_disposed) {
+      return RoundEnd.leftForLater;
+    }
+    final ({List<_Source<Object>> first, List<_IdSource<Object>> heavy}) plan =
+        _plan();
+    if (_disposed) {
+      // A listener the plan told of a slice it let go of disposed of the document.
+      return RoundEnd.leftForLater;
+    }
+    final CraftException? firstFailure = await _exchange(
+      plan.first,
+      closesByListing: true,
+    );
+    if (_disposed) {
+      return RoundEnd.leftForLater;
+    }
+    final List<_IdSource<Object>> heavy = plan.heavy.where(_isOpen).toList();
+    if (heavy.isEmpty) {
+      _report(firstFailure);
+      return RoundEnd.readEverything;
+    }
+    // A burst is open, and asks for a round when it ends, which is its app's to bring about and
+    // may be far off: whoever waits for this round, the burst's own code among them, is answered
+    // now rather than made to wait for that. No round before that end reads more than this one
+    // did, so waiting for one that is queued would gain nothing.
+    if (door.isBurstOpen) {
+      _report(firstFailure);
+      return RoundEnd.leftForLater;
+    }
+    // A round waits behind this one, or will at once: a call that can change the document is
+    // unanswered, and asks for one when the engine answers it.
+    if (isAnotherQueued() || door.isChangeUnanswered) {
+      _report(firstFailure);
+      return RoundEnd.leftToTheNextRound;
+    }
+    // Read whatever the first line met: the heavy slices are owed this read by every round that
+    // left them out.
+    final CraftException? heavyFailure = await _exchange(
+      heavy,
+      closesByListing: false,
+    );
+    _report(firstFailure ?? heavyFailure);
+    return RoundEnd.readEverything;
+  }
+
+  void _report(CraftException? failure) {
+    if (!_disposed) {
+      tellListeners(() => _error.value = failure);
+    }
+  }
+
+  /// The failure of a transport that answered something else than what the second parse of a
+  /// round's line made of [read].
+  InternalErrorException _misread(String read) {
+    final String words =
+        '`$read`: the transport did not answer what the second parse of a round\'s line made';
+    return InternalErrorException(words, message: words);
+  }
+
+  /// Sends one line that makes the reads of [sources] and answers what each was answered with.
+  ///
+  /// The line is handed to the transport as JSON, with the round's own parser as its second parse:
+  /// the transport decodes the reply and runs the parser where it decodes, which for a long reply
+  /// is another isolate.
+  ///
+  /// Throws a [CraftException] when the line as a whole was not answered or cannot be read:
+  /// whatever the transport throws that is none becomes an [InternalErrorException], so that no
+  /// failure of a round ever reaches an app untyped.
+  Future<List<ReadOutcome>> _send(List<_Source<Object>> sources) async {
+    final List<RoundRead> reads = <RoundRead>[
+      for (final _Source<Object> source in sources)
+        RoundRead(source.read, lastText: source.lastText),
+    ];
+    try {
+      final Object? outcomes = await _transport.mcpJson(
+        roundMessage(<ToolCall>[
+          for (final RoundRead read in reads) read.read.call,
+        ]),
+        thenParse: roundParser(reads),
+      );
+      if (outcomes == null) {
+        // The transport answers `null` for a message that needs no reply, and a round's needs one.
+        throw answeredBadly(EngineMethods.mcp, outcomes, 'a line');
+      }
+      if (outcomes is List<ReadOutcome> && outcomes.length == reads.length) {
+        return outcomes;
+      }
+      throw _misread(EngineMethods.mcp);
+    } on CraftException {
+      rethrow;
+    } on Object catch (error) {
+      final String words =
+          '`${EngineMethods.mcp}`: a round failed with ${error.runtimeType}, which is no CraftException: $error';
+      throw InternalErrorException(words, message: words);
+    }
+  }
+
+  /// Makes the reads of [sources] in one line and takes in what they answered: values, failures
+  /// and closed slices, and then tells the listeners. Answers the first failure, or `null`.
+  ///
+  /// [closesByListing] is whether the line holds the reads that list ids, so that a slice whose id
+  /// they do not list is closed.
+  Future<CraftException?> _exchange(
+    List<_Source<Object>> sources, {
+    required bool closesByListing,
+  }) async {
+    final _Changes changes = _Changes(() => _disposed);
+    List<ReadOutcome>? outcomes;
+    try {
+      outcomes = await _send(sources);
+    } on CraftException catch (failure) {
+      for (final _Source<Object> source in sources) {
+        changes.read(source.slices, failure);
+      }
+    }
+    if (_disposed) {
+      return null;
+    }
+    if (outcomes != null) {
+      final Map<_Source<Object>, ReadOutcome> answers =
+          <_Source<Object>, ReadOutcome>{
+            for (int index = 0; index < sources.length; index++)
+              sources[index]: outcomes[index],
+          };
+      // The reads that hold no id first: among them are the ones that say which ids still name
+      // what they named. A listing closes by what this round read: one whose read was left out or
+      // failed is the listing of an earlier round, which never held what was made since.
+      bool projectAnswered = false;
+      for (final _Source<Object> source in sources) {
+        if (source is! _IdSource<Object>) {
+          final bool answered = _settle(source, answers[source]!, changes);
+          projectAnswered |= answered && identical(source, _project);
+        }
+      }
+      if (closesByListing) {
+        _closeUnlisted(projectAnswered ? _project.listed : null, changes);
+      }
+      // A composition before what is held of its layers, which it lists.
+      for (final _Source<Object> source in sources) {
+        if (source is _CompositionSource &&
+            _isOpen(source) &&
+            _settle(source, answers[source]!, changes)) {
+          _closeLayersUnlistedBy(source, changes);
+        }
+      }
+      for (final _Source<Object> source in sources) {
+        if (source is _LayerHeldSource<Object> && _isOpen(source)) {
+          _settle(source, answers[source]!, changes);
+        }
+      }
+    }
+    changes.announce();
+    return changes.firstFailure;
+  }
+
+  /// Takes in what [source] was answered with, and answers whether the read was answered: whether
+  /// what the source holds now is what this round read.
+  bool _settle(_Source<Object> source, ReadOutcome outcome, _Changes changes) {
+    switch (outcome) {
+      case ReadUnchanged():
+        changes.read(source.slices, null);
+        return true;
+      case ReadFailed(:final CraftException failure, :final bool gone):
+        if (gone && source is _LayerHeldSource<Object>) {
+          // The engine itself says there is no such layer or property, in words or by answering
+          // for another layer: the round no longer lists what the slice holds.
+          _close(source, changes);
+        } else {
+          changes.read(source.slices, failure);
+        }
+        return false;
+      case ReadAnswered(:final String text, :final Object value):
+        if (!source.accepts(value)) {
+          changes.read(source.slices, _misread(source.read.tool));
+          return false;
+        }
+        if (source is _LayerHeldSource<Object> && source.isOfAnother(value)) {
+          _close(source, changes);
+          return false;
+        }
+        source.answered(value, changes);
+        source
+          ..lastText = text
+          ..last = value;
+        changes.read(source.slices, null);
+        return true;
+    }
+  }
+
+  /// Closes the slices whose id the round just read no longer lists: all of them when the document
+  /// may be another one, and otherwise those of a composition that is not among [listed], the
+  /// compositions the project lists, when the round read them.
+  void _closeUnlisted(Set<int>? listed, _Changes changes) {
+    final bool another = changes.historyReset || changes.pathChanged;
+    for (final _IdSource<Object> source in _idSources) {
+      if (another || (listed != null && !listed.contains(source.comp))) {
+        _close(source, changes);
+      }
+    }
+  }
+
+  /// Closes what is held of the layers [composition] was read not to list: their rows, their
+  /// property trees and their properties.
+  void _closeLayersUnlistedBy(
+    _CompositionSource composition,
+    _Changes changes,
+  ) {
+    composition.closeUnlistedRows(changes);
+    for (final _IdSource<Object> source in _idSources) {
+      if (source is _LayerHeldSource<Object> &&
+          source.comp == composition.comp &&
+          composition.lacks(source.layer)) {
+        _close(source, changes);
+      }
+    }
+  }
+}

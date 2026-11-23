@@ -1,0 +1,323 @@
+// The document's state, as an app holds it.
+
+import 'package:dart_craft/dart_craft.dart';
+import 'package:flutter/foundation.dart';
+
+import '../effects_engine.dart';
+import '../engine_transport.dart';
+import 'composition_values.dart';
+import 'document_core.dart';
+import 'document_slice.dart';
+import 'editor_values.dart';
+import 'project_values.dart';
+import 'property_values.dart';
+
+/// What a [EffectsDocument.refresh] answers: how the round it asked for ended, which says what the
+/// slices hold now.
+enum RefreshOutcome {
+  /// The round made the read of every slice that is listened to. Each that was answered is at
+  /// least as new as the ask, and [EffectsDocument.error] says whether one was not.
+  readEverything,
+
+  /// A [EffectsDocument.burst] is open, and the round left the slices over
+  /// [EffectsDocument.heavyReadLength] for its end: they are as they were last read, and their
+  /// listeners are told when the burst has ended. Every other slice is at least as new as the ask.
+  ///
+  /// An app that means no burst to be open and is answered this has one it never ended.
+  leftForBurst,
+
+  /// The document was disposed of before a round answered the ask: nothing was read for it, and
+  /// nothing is read any more.
+  disposed,
+}
+
+/// The state of the document an engine holds, kept as the engine last answered it, and the one
+/// door for every call that can change it.
+///
+/// ```dart
+/// final EffectsDocument document = EffectsDocument(transport);
+/// final DocumentSlice<CompositionsState> compositions = document.compositions;
+/// compositions.addListener(() => print(compositions.value?.compositions));
+/// await document.engine.exec('a.command');
+/// ```
+///
+/// **Every call goes through [engine].** The engine pushes nothing, so the document reads again
+/// after every call an app makes that can change it: `exec`, `run`, `set`, `replay` and any `mcp`
+/// line, whether the call succeeded or failed. The bridge's own reads, `props`, `get` and
+/// `timings`, change nothing and are followed by no read. An app that changes the document some
+/// other way calls [refresh].
+///
+/// **A read is one round, and rounds never pile up.** A round is one line to the engine that reads
+/// the jobs, the editor's state and the history, and then each slice that has a listener. One round
+/// runs at a time and exactly one more waits behind it, however many calls are answered meanwhile,
+/// so a burst of calls ends with one round that reads once for all of them. There is no timer.
+///
+/// **State is slices.** Each is a [DocumentSlice]: a `ValueListenable` of an immutable value,
+/// read only while it is listened to, whose listeners are called only when its value changed.
+/// [project], [compositions], [activeComposition], [selection] and [playhead] are the document's
+/// own. [composition] answers the slices of one composition, by its id, and through it those of a
+/// layer and of a property. A slice that holds an id closes when a round does not find what it
+/// holds, and is never revived: see [DocumentSlice] for how its listeners are told and how they
+/// take what replaces it.
+///
+/// **A slice that holds an id is kept only while it is read.** When a round starts and nobody
+/// listens to anything of a composition, a layer's property tree or a property that was read
+/// before, the document lets go of it and closes it, because no round vouches for its id any more.
+/// The next ask for it answers a new slice. So a slice is asked of the document where it is
+/// listened to, as a widget's `build` does, and is not kept across a time with no listener: one
+/// kept so may be closed when its listener comes back, with nobody told. A listener that leaves
+/// and one that comes with no round started in between, as when a widget is rebuilt, keep it.
+///
+/// **A big composition during a burst.** A round holds back every other call to the engine while
+/// it is answered, a frame of the preview included, and what a composition's read costs grows with
+/// its layers. So a slice of a composition, a layer or a property whose last reply was longer than
+/// [heavyReadLength] is read only by a round that is the last for now: one with no round waiting
+/// behind it, and with no call made through [engine], and no [burst], that has not ended yet,
+/// which would ask for another. Such a round reads the slice in a second line, after everything
+/// else, so the other slices are told first and the engine is free between the two. During a
+/// burst of calls the other slices stay current, round by round, and the burst still ends with
+/// every slice read. The project's read is never left out, however long its reply: it lists the
+/// ids the others hold. A burst is calls that overlap: calls made one frame apart, each answered
+/// and read before the next is made, are not one, and each is followed by the big read, unless
+/// they are made inside [burst], which makes one of them.
+///
+/// **Nothing here waits for what may never come.** A [refresh] waits for a round, which the engine
+/// answers, and for a call that is unanswered, which it answers too. It does not wait for a burst
+/// to end: that is the app's own to bring about.
+///
+/// **A round's line is decoded by the transport.** The document hands it over as JSON, with its
+/// own reader of the replies as the second parse ([EngineTransport.mcpJson]), so a line's two
+/// parses run wherever the transport decodes it, which for a long line and `dart_craft`'s engine
+/// is another isolate.
+final class EffectsDocument {
+  /// The document of the engine behind [transport].
+  ///
+  /// [heavyReadLength] is the length of a reply's text above which the slices it backs are read
+  /// only by a round that is the last for now; left out, it is [defaultHeavyReadLength]. A length
+  /// no reply reaches has every round read every slice, and 0 leaves every slice of a composition,
+  /// a layer or a property that was read before to the last round. The length is the document's
+  /// for good: one that is to read by another is made again.
+  ///
+  /// Throws an [InvalidParamsException] that names [heavyReadLength] when it is below 0, which is
+  /// no length.
+  EffectsDocument(
+    EngineTransport transport, {
+    int heavyReadLength = defaultHeavyReadLength,
+  }) : _core = DocumentCore(
+         transport,
+         heavyReadLength: _notBelowZero(
+           'heavyReadLength',
+           heavyReadLength,
+           'a length',
+         ),
+       ) {
+    DocumentCore.bind(this, _core);
+  }
+
+  /// The length of a reply's text above which the slices it backs are read only by a round that is
+  /// the last for now, with none waiting behind it and no call unanswered, unless a document is
+  /// given another: 119,250, the reply of a composition of 250 layers.
+  ///
+  /// The figures it rests on were measured on the acceptance phones, an iPhone 12 Pro and a
+  /// Xiaomi 17 Pro Max, the slower of the two setting it:
+  ///
+  /// - A composition's reply grows by 477 bytes a layer, and its read by about 11 microseconds a
+  ///   layer on the Xiaomi and 6 on the iPhone.
+  /// - An edit and the round after it took 2.56 to 2.60 ms at 250 layers on the Xiaomi, under the
+  ///   quarter of a 60 Hz frame (4.2 ms) a round may hold the engine for. At 500 layers they took
+  ///   4.92 to 5.99 ms, over it, and at 1,000 layers 13.58 to 20.69 ms, most of a frame to more
+  ///   than one. So 250 layers is the largest size measured that keeps to the quarter.
+  /// - The line a round is answered with is parsed twice, and `dart_craft`'s engine decodes it on
+  ///   the UI isolate only up to 22,000 bytes, so every round that reads a composition of more
+  ///   than about 15 layers is decoded off it, where it stalled no frame at any size measured.
+  ///   What a long line costs instead is time before the state arrives: 6.7 ms for a line of
+  ///   79,644 bytes, the longest measured.
+  ///
+  /// The length is counted in the characters of the reply's text, which for the engine's replies
+  /// is its bytes but for the characters outside ASCII a name may hold.
+  static const int defaultHeavyReadLength = DocumentCore.defaultHeavyReadLength;
+
+  final DocumentCore _core;
+
+  /// The length of a reply's text above which this document reads the slices it backs only in a
+  /// round that is the last for now: what it was made with, [defaultHeavyReadLength] unless it was
+  /// given another. It never changes.
+  int get heavyReadLength => _core.heavyReadLength;
+
+  /// The engine an app calls: an [EffectsEngine] whose every call the document sees, and reads
+  /// again after when it can have changed the document.
+  EffectsEngine get engine => _core.engine;
+
+  /// Asks for a round, and completes when a round that started after the ask has ended, with how
+  /// it ended.
+  ///
+  /// It is for an app that changed the document some other way than through [engine], or that
+  /// waits for fresh state. It completes whether or not the round's reads were answered: [error]
+  /// says.
+  ///
+  /// - [RefreshOutcome.readEverything]: every slice that is listened to was read. While calls
+  ///   made through [engine] are unanswered in a document with a slice over [heavyReadLength],
+  ///   that is when the last of them has been answered and read: the engine answers each, so the
+  ///   wait ends.
+  /// - [RefreshOutcome.leftForBurst]: a [burst] is open, and the slices over [heavyReadLength] are
+  ///   left for its end. A refresh does not wait for a burst, since its end is the app's own to
+  ///   bring about: code inside a burst may await one.
+  /// - [RefreshOutcome.disposed]: the document was disposed of, before the ask or while it
+  ///   waited, and nothing was read for it.
+  Future<RefreshOutcome> refresh() => _core.refresh();
+
+  /// Makes everything [calls] does one burst, and answers what it answers.
+  ///
+  /// Until the future [calls] returns has completed, with a value or with an error, no round is
+  /// the last for now: every round still reads the other slices, and none reads a slice over
+  /// [heavyReadLength]. When it has completed the document reads again, and that round, or the last
+  /// of those that follow it, reads every slice.
+  ///
+  /// It is for calls that are paced rather than overlapping, which the document cannot tell from
+  /// calls that have nothing to do with each other: a drag that makes one call a frame in a big
+  /// composition holds the engine for the big read after every one of them, and inside a burst for
+  /// one read when the drag ends.
+  ///
+  /// ```dart
+  /// final Completer<void> dragEnded = Completer<void>();
+  /// unawaited(document.burst(() => dragEnded.future));
+  /// // On every frame of the drag:
+  /// await document.engine.set(path: path, layer: layer, value: value);
+  /// // When the drag ends or is cancelled, and when whatever runs it is disposed of:
+  /// dragEnded.complete();
+  /// ```
+  ///
+  /// A burst ends when the future of [calls] completes, with an error too: code that throws
+  /// inside [calls] ends its burst, and the document reads again. A burst held open from outside,
+  /// as the drag above holds its own, ends only when it is completed, so it is completed however
+  /// the gesture ends. Bursts may overlap and be made inside one another: no round is the last for
+  /// now until every one of them has ended.
+  ///
+  /// Nothing waits for a burst to end. A [refresh] asked for while one is open completes with the
+  /// round it asks for, and answers [RefreshOutcome.leftForBurst] when a slice over
+  /// [heavyReadLength] was left for the burst's end. So [calls] may await one.
+  ///
+  /// A burst that is never ended costs one thing, and nothing bounds it, since the document keeps
+  /// no clock: a slice over [heavyReadLength] stays as it was last read until the burst ends or
+  /// the document is disposed of. Every other slice is read after every call all the same, and no
+  /// call waits. It shows: a [refresh] that answers [RefreshOutcome.leftForBurst] while the app
+  /// means no burst to be open says that one was never ended.
+  Future<T> burst<T>(Future<T> Function() calls) => _core.door.burst(calls);
+
+  /// What the last round failed with, or `null` when every read of it was answered: the failure
+  /// of the round as a whole, when its line was not answered or cannot be read, or else that of
+  /// its first read that failed. Each slice has its own [DocumentSlice.error] too.
+  ValueListenable<CraftException?> get error => _core.error;
+
+  /// The project: where it is saved, whether it has unsaved changes, and its items.
+  DocumentSlice<ProjectState> get project => _core.project;
+
+  /// The project's compositions, each with the id that asks [composition] for its slices.
+  DocumentSlice<CompositionsState> get compositions => _core.compositions;
+
+  /// Which composition is active, and which are open.
+  DocumentSlice<ActiveCompositionState> get activeComposition =>
+      _core.activeComposition;
+
+  /// What is selected: layers, properties, keyframes and mask vertices in the active composition
+  /// and in each other one that keeps a selection, and the items of the Project panel.
+  DocumentSlice<SelectionState> get selection => _core.selection;
+
+  /// Where the playhead is: the active composition's current time, and each other composition's.
+  DocumentSlice<PlayheadState> get playhead => _core.playhead;
+
+  /// The slices of the composition whose id is [id], as [compositions] lists it.
+  CompositionSlices composition(int id) => CompositionSlices._(_core, id);
+
+  /// Ends the document: no round starts any more, no slice tells its listeners anything more, and
+  /// a [refresh] that waits completes, answering [RefreshOutcome.disposed]. Called by a listener
+  /// as it is told, it lets the slice that is telling reach the rest of its own listeners, and no
+  /// other slice tells anyone.
+  void dispose() => _core.dispose();
+}
+
+/// The slices of one composition, held by its id.
+///
+/// Each closes when a round does not find the composition among the project's any more, when the
+/// project is found at another path, or when the history is found back at its single first state,
+/// which is how a project that was opened shows: the document may then be another one. A project
+/// saved for the first time, or under another name, is found at another path too, and nothing
+/// tells that from another project opened: every slice that holds an id closes then, and what is
+/// asked of the document after it is read at the new path.
+final class CompositionSlices {
+  const CompositionSlices._(this._core, this.id);
+
+  final DocumentCore _core;
+
+  /// The composition's id.
+  final int id;
+
+  /// The composition's own figures: its size, frame rate, duration, background and resolution.
+  DocumentSlice<CompositionState> get settings => _core.settingsOf(id);
+
+  /// The composition's layers, from the top one down: the rows of a timeline. Its listeners are
+  /// called when any layer changed; [layer] answers one row alone.
+  DocumentSlice<CompositionLayers> get layers => _core.layersOf(id);
+
+  /// The composition's work area.
+  DocumentSlice<WorkArea> get workArea => _core.workAreaOf(id);
+
+  /// The slices of the layer whose id is [id], as [layers] lists it.
+  LayerSlices layer(int id) => LayerSlices._(_core, this.id, id);
+}
+
+/// The slices of one layer, held by its composition's id and its own.
+///
+/// Each closes when its composition's do, and when a round does not find the layer any more.
+final class LayerSlices {
+  const LayerSlices._(this._core, this.composition, this.id);
+
+  final DocumentCore _core;
+
+  /// The id of the layer's composition.
+  final int composition;
+
+  /// The layer's id.
+  final int id;
+
+  /// The layer as its composition lists it: one row of a timeline, whose listeners are called
+  /// when this layer changed and not when another did.
+  DocumentSlice<LayerState> get row => _core.rowOf(composition, id);
+
+  /// The layer's property tree, [depth] groups deep: 1 lists the layer's groups without what is in
+  /// them, each that holds something marked as truncated, and a greater depth opens them. 0 is the
+  /// layer's own group alone, marked as truncated. The values are those at the playhead.
+  ///
+  /// The slice closes too when the engine answers that there is no such layer, when it answers
+  /// for another layer, and when the tree comes to be another layer's than the one first read. The
+  /// engine takes a number that is no layer's id for a layer's place in its composition, so a
+  /// slice asked for with an id no layer has is answered with another layer's tree: it closes at
+  /// that read, and never shows it.
+  ///
+  /// Throws an [InvalidParamsException] that names [depth] when it is below 0, which is no depth:
+  /// the engine would take it for the whole tree.
+  DocumentSlice<LayerPropertiesState> properties({int depth = 1}) =>
+      _core.treeOf(composition, id, _notBelowZero('depth', depth, 'a depth'));
+
+  /// The property at [path], as a node of [properties] gives it, with its value at the playhead
+  /// and its keyframes.
+  ///
+  /// The slice closes too when the engine answers that there is no such property or no such
+  /// layer, when it answers for another layer, as it does for a number that is no layer's id, and
+  /// when the path comes to name another property than the one first read.
+  DocumentSlice<PropertyState> property(String path) =>
+      _core.propertyOf(composition, id, path);
+}
+
+/// [value], the argument [name], which counts something and so is 0 or more.
+///
+/// Throws an [InvalidParamsException] that names the argument and says [what] it is when it is
+/// below 0: a wrong argument is refused by its name, as a call's parameter that is not JSON is,
+/// and never taken for another.
+int _notBelowZero(String name, int value, String what) {
+  if (value >= 0) {
+    return value;
+  }
+  final String words = '$name is $value: $what is 0 or more';
+  throw InvalidParamsException(words, message: words);
+}

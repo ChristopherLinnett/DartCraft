@@ -4,13 +4,15 @@ import 'package:dart_craft/dart_craft.dart';
 
 /// How an `EffectsEngine` reaches the engine: it sends a method of the engine's method table with
 /// its JSON parameters and gets the JSON reply, and it sends one line of the MCP transport and gets
-/// the line the engine answers with.
+/// the line the engine answers with, as text or as JSON.
 ///
 /// `dart_craft`'s engine is adapted to this interface; an app's own tests, and a UI library built
 /// on `effects_dart`, stand in a transport of their own to run an `EffectsEngine` with no engine.
 ///
 /// Every failure is a [CraftException], thrown from the returned future and never any other
-/// exception: the call that made the request hands it to its caller unchanged.
+/// exception: the call that made the request hands it to its caller unchanged. A caller's own
+/// second parse of an [mcpJson] reply is the one way another comes: what it throws is thrown as
+/// it is, and one that holds what an isolate may not be sent is refused where it is sent.
 abstract interface class EngineTransport {
   /// Sends [method], such as `exec`, with [params], and answers the engine's JSON reply.
   ///
@@ -22,4 +24,28 @@ abstract interface class EngineTransport {
   /// Sends one [line] of the MCP transport, and answers the one line the engine replies with, or
   /// `null` when the line needs no reply.
   Future<String?> mcp(String line);
+
+  /// Sends one message of the MCP transport as JSON, and answers the engine's reply decoded, or
+  /// `null` when the message needs no reply. It is [mcp] for a caller that holds JSON rather than
+  /// text: [message] is the line as JSON, and the reply is the line the engine answers, read as
+  /// JSON the way `dart:convert` reads it.
+  ///
+  /// [message] holds JSON and values that are [JsonRepresentable], as the `params` of [request]
+  /// do.
+  ///
+  /// [thenParse], when given, is the second parse of the reply: an MCP reply carries a tool's JSON
+  /// as text inside its envelope, and whoever knows the envelope parses that text here, on the
+  /// tree the first parse answered and in the same place as it. `dart_craft`'s engine runs both
+  /// parses of a long reply on another isolate, so [thenParse] captures only what an isolate may
+  /// be sent, and answers only that. What it answers is what this answers. It is not called for a
+  /// message that needs no reply.
+  ///
+  /// A reply that is not JSON is an [InternalErrorException], and so is a `FormatException` that
+  /// [thenParse] throws, each in words that say which parse it was: the line, or the text inside
+  /// it. Anything else [thenParse] throws is its own and is thrown as it is, so it answers an
+  /// envelope of a shape it cannot read with a [CraftException] of its own.
+  Future<Object?> mcpJson(
+    Object? message, {
+    Object? Function(Object? reply)? thenParse,
+  });
 }

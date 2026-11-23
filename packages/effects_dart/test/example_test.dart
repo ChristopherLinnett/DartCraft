@@ -3,20 +3,35 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import '../example/example.dart' show idIn;
-import 'support/workbench.dart';
+import '../example/example.dart' as example;
+
+/// A standard output that keeps what is written to it, for a test to read.
+final class Kept implements Stdout {
+  /// What was written, in order.
+  final StringBuffer written = StringBuffer();
+
+  @override
+  void write(Object? object) => written.write(object);
+
+  @override
+  void writeln([Object? object = '']) => written.writeln(object);
+
+  // The example writes lines and nothing else: any other use of its output is a failure that names
+  // the member, since nothing here answers it.
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
-  // pub.dev shows the example as the package's first use, so it is run as a reader runs it, and what it
-  // prints is held to what its comments say each call sends.
-  test('the example runs and prints what it says it does', () {
-    final ProcessResult run = Process.runSync('dart', <String>[
-      'run',
-      'example/example.dart',
-    ], workingDirectory: repositoryRoot.path);
-    expect(run.exitCode, 0, reason: '${run.stderr}');
+  // pub.dev shows the example as the package's first use, so it is run, and what it prints is held to what
+  // its comments say each call sends. It runs here, in the test's own process, with its output kept: the
+  // package is a Flutter one, whose library the Dart VM does not load on its own, so `dart run` cannot run
+  // it.
+  test('the example runs and prints what it says it does', () async {
+    final Kept output = Kept();
+    await IOOverrides.runZoned(example.main, stdout: () => output);
     expect(
-      run.stdout,
+      output.written.toString(),
       'exec {"command":"comp.new","params":{"name":"Title card","width":1920,"height":1080,"duration":10}}\n'
       'exec {"command":"layer.newSolid","params":{"name":"Backdrop","color":"#102030"}}\n'
       'exec {"command":"layer.addMask","params":{"layer":4,"shape":"ellipse"}}\n'
@@ -33,7 +48,7 @@ void main() {
   // well: the run above only ever hands it the two replies it expects.
   test('the example reads an id only from a reply that holds a whole number '
       'under the key, and refuses any other naming the reply and the key', () {
-    expect(idIn(jsonDecode('{"layer":4}'), 'layer'), 4);
+    expect(example.idIn(jsonDecode('{"layer":4}'), 'layer'), 4);
     for (final String other in <String>[
       '{"comp":1}',
       '{"layer":"4"}',
@@ -45,7 +60,7 @@ void main() {
     ]) {
       final Object? reply = jsonDecode(other);
       expect(
-        () => idIn(reply, 'layer'),
+        () => example.idIn(reply, 'layer'),
         throwsA(
           isA<StateError>().having(
             (StateError refusal) => refusal.message,

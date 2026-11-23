@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/expectations.dart';
+import 'support/mcp_json.dart';
 import 'support/recording_transport.dart';
 
 /// An engine over a transport that answers every request with [reply].
@@ -19,14 +21,7 @@ Future<void> expectRefused(
   final (EffectsEngine engine, RecordingTransport transport) = engineAnswering(
     <String, Object?>{},
   );
-  await expectLater(
-    call(engine),
-    throwsA(
-      isA<InvalidParamsException>()
-          .having((InvalidParamsException e) => e.detail, 'detail', words)
-          .having((InvalidParamsException e) => e.message, 'message', words),
-    ),
-  );
+  await expectLater(call(engine), throwsA(refusedArgument(words)));
   expect(transport.requests, isEmpty, reason: 'nothing reached the transport');
 }
 
@@ -88,6 +83,12 @@ final class ThrowingTransport implements EngineTransport {
 
   @override
   Future<String?> mcp(String line) => throw failure;
+
+  @override
+  Future<Object?> mcpJson(
+    Object? message, {
+    Object? Function(Object? reply)? thenParse,
+  }) => answerMcpJson(mcp, message, thenParse: thenParse);
 }
 
 void main() {

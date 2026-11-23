@@ -1,25 +1,72 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'mcp_json.dart';
+
 /// What one request sent: the method, and the parameters as the JSON text an encoder writes.
 typedef Sent = ({String method, String json});
 
+/// One line that waits for its answer.
+final class HeldLine {
+  /// The [line], which waits to be answered.
+  HeldLine(this.line);
+
+  /// The line that was sent.
+  final String line;
+
+  final Completer<String?> _answer = Completer<String?>();
+}
+
+/// One request that waits for its answer.
+final class HeldRequest {
+  final Completer<Object?> _answer = Completer<Object?>();
+}
+
 /// A stand-in transport that records every request and line it is given, and answers each with
-/// [reply] (or [mcpReply]), or fails with [failure] when one is set.
+/// [reply] (or [mcpReply], or what [answerLine] makes of the line), or fails with [failure] when
+/// one is set. With [holdLines] or [holdRequests], a line or a request is answered only when a
+/// test says so.
 final class RecordingTransport implements EngineTransport {
   /// A transport that answers every request with [reply] and every line with [mcpReply].
-  RecordingTransport({this.reply, this.mcpReply, this.failure});
+  RecordingTransport({
+    this.reply,
+    this.mcpReply,
+    this.failure,
+    this.answerLine,
+  });
 
   /// What every request answers with.
   Object? reply;
 
-  /// What every line answers with.
+  /// What every line answers with, unless [answerLine] is set.
   String? mcpReply;
 
   /// What every request and line fails with, when set.
   CraftException? failure;
+
+  /// What answers each line from the line itself, when set, as a stand-in engine does.
+  String? Function(String line)? answerLine;
+
+  /// How the line that answers a message handed over as JSON is decoded: in place, unless a test
+  /// stands another decoder in, as `dart_craft`'s engine decodes a long reply on another isolate
+  /// and a transport of an app's own may decode it wrongly.
+  LineDecoder decode = decodeLineInPlace;
+
+  /// Whether a line waits in [held] for [answerHeld] rather than being answered at once.
+  bool holdLines = false;
+
+  /// The lines that wait for their answer, the oldest first.
+  final List<HeldLine> held = <HeldLine>[];
+
+  /// Whether a request waits in [heldRequests] for [answerHeldRequest] rather than being answered
+  /// at once.
+  bool holdRequests = false;
+
+  /// The requests that wait for their answer, the oldest first.
+  final List<HeldRequest> heldRequests = <HeldRequest>[];
 
   /// Every request sent, in order.
   final List<Sent> requests = <Sent>[];
@@ -27,9 +74,28 @@ final class RecordingTransport implements EngineTransport {
   /// Every line sent, in order.
   final List<String> lines = <String>[];
 
+  /// What was sent, in order: [requestSent] for each request and [lineSent] for each line.
+  final List<String> order = <String>[];
+
+  /// What [order] holds for a request.
+  static const String requestSent = 'request';
+
+  /// What [order] holds for a line.
+  static const String lineSent = 'line';
+
   @override
   Future<Object?> request(String method, Map<String, Object?> params) async {
     requests.add((method: method, json: jsonEncode(params)));
+    order.add(requestSent);
+    if (holdRequests) {
+      final HeldRequest waiting = HeldRequest();
+      heldRequests.add(waiting);
+      return waiting._answer.future;
+    }
+    return _answerToRequest();
+  }
+
+  Object? _answerToRequest() {
     final CraftException? error = failure;
     if (error != null) {
       throw error;
@@ -37,14 +103,54 @@ final class RecordingTransport implements EngineTransport {
     return reply;
   }
 
+  /// Answers the oldest request that waits, as the transport stands now: with [failure] when one
+  /// is set, and with [reply] otherwise.
+  void answerHeldRequest() {
+    final HeldRequest waiting = heldRequests.removeAt(0);
+    try {
+      waiting._answer.complete(_answerToRequest());
+    } on CraftException catch (error) {
+      waiting._answer.completeError(error);
+    }
+  }
+
   @override
   Future<String?> mcp(String line) async {
     lines.add(line);
+    order.add(lineSent);
+    if (holdLines) {
+      final HeldLine waiting = HeldLine(line);
+      held.add(waiting);
+      return waiting._answer.future;
+    }
+    return _answerTo(line);
+  }
+
+  String? _answerTo(String line) {
     final CraftException? error = failure;
     if (error != null) {
       throw error;
     }
-    return mcpReply;
+    final String? Function(String line)? answer = answerLine;
+    return answer == null ? mcpReply : answer(line);
+  }
+
+  // A message handed over as JSON is recorded and answered as the line it is, held when lines are.
+  @override
+  Future<Object?> mcpJson(
+    Object? message, {
+    Object? Function(Object? reply)? thenParse,
+  }) => answerMcpJson(mcp, message, thenParse: thenParse, decode: decode);
+
+  /// Answers the oldest line that waits, as the transport stands now: with [failure] when one is
+  /// set, and with what [answerLine] or [mcpReply] gives otherwise.
+  void answerHeld() {
+    final HeldLine waiting = held.removeAt(0);
+    try {
+      waiting._answer.complete(_answerTo(waiting.line));
+    } on CraftException catch (error) {
+      waiting._answer.completeError(error);
+    }
   }
 }
 

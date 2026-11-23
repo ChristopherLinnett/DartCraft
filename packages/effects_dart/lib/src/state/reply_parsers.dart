@@ -1,0 +1,396 @@
+// What each read's reply holds, field by field. The parent's surface carries no reply shapes, so
+// the fields are named here by hand, each once, and a test reads every one of them from a reply
+// the engine really gave.
+
+import 'package:dart_craft/dart_craft.dart';
+
+import '../reply_shape.dart';
+import 'composition_values.dart';
+import 'editor_values.dart';
+import 'project_values.dart';
+import 'property_values.dart';
+import 'reply_value.dart';
+
+/// The engine's word for the type of an item that is a composition.
+const String _compositionType = 'Composition';
+
+/// What a read of the jobs holds: which tasks run, and which have finished and been applied.
+final class JobsAnswer {
+  /// The jobs with [running] under way and [finished] done.
+  const JobsAnswer({required this.running, required this.finished});
+
+  /// The ids of the tasks that run.
+  final List<String> running;
+
+  /// The ids of the tasks that have finished, which the read that lists one has applied to the
+  /// document.
+  final List<String> finished;
+}
+
+/// What a read of the editor's state holds: one value for each slice it backs.
+final class StateAnswer {
+  /// The state of [active], [selection] and [playhead].
+  const StateAnswer({
+    required this.active,
+    required this.selection,
+    required this.playhead,
+  });
+
+  /// The active composition and the open ones.
+  final ActiveCompositionState active;
+
+  /// What is selected.
+  final SelectionState selection;
+
+  /// Where the playhead is.
+  final PlayheadState playhead;
+}
+
+/// What a read of the history holds, as far as the document reads it.
+final class HistoryAnswer {
+  /// The history of [states] states.
+  const HistoryAnswer({required this.states});
+
+  /// How many states the history lists.
+  final int states;
+}
+
+/// What a read of the project holds: one value for each slice it backs.
+final class ProjectAnswer {
+  /// The project with its [compositions].
+  const ProjectAnswer({required this.project, required this.compositions});
+
+  /// The project and its items.
+  final ProjectState project;
+
+  /// The project's compositions.
+  final CompositionsState compositions;
+}
+
+/// What a read of a composition holds: one value for each slice it backs.
+final class CompositionAnswer {
+  /// The composition of [settings], [layers] and [workArea].
+  const CompositionAnswer({
+    required this.settings,
+    required this.layers,
+    required this.workArea,
+  });
+
+  /// The composition's own figures.
+  final CompositionState settings;
+
+  /// The composition's layers.
+  final CompositionLayers layers;
+
+  /// The composition's work area.
+  final WorkArea workArea;
+}
+
+/// Reads the reply of the jobs listing.
+JobsAnswer readJobs(ReplyValue reply) => JobsAnswer(
+  running: reply['running'].each((ReplyValue job) => job['id'].text),
+  finished: reply['finished'].each((ReplyValue job) => job['id'].text),
+);
+
+/// Reads the reply of the editor's state.
+StateAnswer readState(ReplyValue reply) {
+  final ReplyValue state = reply['state'];
+  final int? active = state['active_comp'].integerOrNull;
+  return StateAnswer(
+    active: ActiveCompositionState(
+      active: active,
+      open: state['open_comps'].each(_integer),
+      recent: state['recent_comps'].each(_integer),
+    ),
+    selection: SelectionState(
+      active: _selection(
+        state,
+        layers: 'selected_layers',
+        properties: 'selected_props',
+        keys: 'selected_keys',
+        vertices: 'selected_vertices',
+      ),
+      others: state['comp_selections'].byId(
+        (ReplyValue selection) => _selection(
+          selection,
+          layers: 'layers',
+          properties: 'props',
+          keys: 'keys',
+          vertices: 'vertices',
+        ),
+      ),
+      projectItems: state['project_selection'].each(_integer),
+    ),
+    playhead: PlayheadState(
+      composition: active,
+      times: state['times'].byId(_integer),
+    ),
+  );
+}
+
+/// Reads the reply of the history.
+HistoryAnswer readHistory(ReplyValue reply) => HistoryAnswer(
+  states: reply['states'].each((ReplyValue state) => state).length,
+);
+
+/// Reads the reply of the project.
+ProjectAnswer readProject(ReplyValue reply) {
+  final List<_Item> items = reply['items'].each(_item);
+  return ProjectAnswer(
+    project: ProjectState(
+      path: reply['path'].textOrNull,
+      dirty: reply['dirty'].flag,
+      bitDepth: reply['bitDepth'].text,
+      items: List<ProjectItem>.unmodifiable(
+        items.map((_Item item) => item.item),
+      ),
+    ),
+    compositions: CompositionsState(
+      List<CompositionSummary>.unmodifiable(<CompositionSummary>[
+        for (final _Item item in items)
+          if (item.item.type == _compositionType) _composition(item.reply),
+      ]),
+    ),
+  );
+}
+
+/// Reads the reply of a composition.
+CompositionAnswer readComposition(ReplyValue reply) => CompositionAnswer(
+  settings: CompositionState(
+    width: reply['width'].integer,
+    height: reply['height'].integer,
+    frameRate: reply['frameRate'].number,
+    duration: reply['duration'].number,
+    background: _colour(reply['background']),
+    resolution: reply['resolution'].text,
+  ),
+  layers: CompositionLayers(reply['layers'].each(_layer)),
+  workArea: _workArea(reply['workArea']),
+);
+
+/// Reads the reply of a layer's property tree.
+LayerPropertiesState readLayerProperties(ReplyValue reply) =>
+    LayerPropertiesState(_node(reply['properties']));
+
+/// Reads the reply of a property.
+PropertyState readProperty(ReplyValue reply) => PropertyState(
+  uid: reply['uid'].integer,
+  type: reply['type'].text,
+  value: reply['value'].json,
+  animated: reply['animated'].flag,
+  keys: reply['keys'].each(
+    (ReplyValue key) => PropertyKeyframe(
+      time: key['time'].number,
+      value: key['value'].json,
+      inInterpolation: key['in'].text,
+      outInterpolation: key['out'].text,
+      compTime: key['compTime'].number,
+      layerTime: key['layerTime'].number,
+    ),
+  ),
+  expression: reply['expression'].textOrNull,
+  // The engine answers what an expression gives only for a property that has one, and why it
+  // failed only when it did.
+  evaluated: reply.optional('evaluated')?.json,
+  expressionError: reply.optional('expressionError')?.text,
+);
+
+int _integer(ReplyValue value) => value.integer;
+
+double _number(ReplyValue value) => value.number;
+
+/// The [count] numbers [value] must list, or the refusal of a list of any other length.
+List<T> _exactly<T>(
+  ReplyValue value,
+  int count,
+  T Function(ReplyValue item) item,
+  String expected,
+) {
+  final List<T> items = value.each(item);
+  return items.length == count
+      ? items
+      : throw answeredBadly(
+          value.read,
+          value.value,
+          expected,
+          field: value.path,
+        );
+}
+
+/// One composition's selection, read from the fields of [holder] that have the given names: the
+/// active composition's lie in the state itself, and each other composition's in an object of its
+/// own.
+CompositionSelection _selection(
+  ReplyValue holder, {
+  required String layers,
+  required String properties,
+  required String keys,
+  required String vertices,
+}) => CompositionSelection(
+  layers: holder[layers].each(_integer),
+  properties: holder[properties].each((ReplyValue pair) {
+    final List<int> ids = _exactly(
+      pair,
+      2,
+      _integer,
+      'a layer id and a property uid',
+    );
+    return PropertyReference(layer: ids[0], uid: ids[1]);
+  }),
+  keys: holder[keys].each(
+    (ReplyValue key) => KeyReference(
+      layer: key['layer'].integer,
+      property: key['prop'].integer,
+      ticks: key['time'].integer,
+    ),
+  ),
+  vertices: holder[vertices].each(
+    (ReplyValue vertex) => VertexReference(
+      layer: vertex['layer'].integer,
+      mask: vertex['mask'].integer,
+      index: vertex['index'].integer,
+    ),
+  ),
+);
+
+/// An item of the project, with the reply it was read from.
+typedef _Item = ({ProjectItem item, ReplyValue reply});
+
+_Item _item(ReplyValue item) => (
+  item: ProjectItem(
+    id: item['id'].integer,
+    name: item['name'].text,
+    type: item['type'].text,
+    label: item['label'].text,
+    missing: item['missing'].flag,
+    parent: item['parent'].integerOrNull,
+    size: switch (item.optional('size')) {
+      null => null,
+      final ReplyValue size => _size(size),
+    },
+    duration: item.optional('duration')?.number,
+    frameRate: item.optional('frameRate')?.number,
+    layerCount: item.optional('layers')?.integer,
+  ),
+  reply: item,
+);
+
+/// A composition as the project lists it, which holds every figure an item may leave out.
+CompositionSummary _composition(ReplyValue item) => CompositionSummary(
+  id: item['id'].integer,
+  name: item['name'].text,
+  size: _size(item['size']),
+  duration: item['duration'].number,
+  frameRate: item['frameRate'].number,
+  layerCount: item['layers'].integer,
+);
+
+ItemSize _size(ReplyValue size) {
+  final List<int> sides = _exactly(size, 2, _integer, 'a width and a height');
+  return ItemSize(sides[0], sides[1]);
+}
+
+RgbColor _colour(ReplyValue colour) {
+  final List<double> channels = _exactly(
+    colour,
+    3,
+    _number,
+    'a red, a green and a blue',
+  );
+  return RgbColor(channels[0], channels[1], channels[2]);
+}
+
+WorkArea _workArea(ReplyValue workArea) {
+  final List<double> ends = _exactly(
+    workArea,
+    2,
+    _number,
+    'a start and an end',
+  );
+  return WorkArea(start: ends[0], end: ends[1]);
+}
+
+LayerState _layer(ReplyValue layer) {
+  final ReplyValue switches = layer['switches'];
+  final ReplyValue matte = layer['trackMatte'];
+  return LayerState(
+    id: layer['id'].integer,
+    index: layer['index'].integer,
+    name: layer['name'].text,
+    type: layer['type'].text,
+    label: layer['label'].text,
+    inPoint: layer['in'].number,
+    outPoint: layer['out'].number,
+    start: layer['start'].number,
+    stretch: layer['stretch'].number,
+    blendMode: layer['blendMode'].text,
+    parent: layer['parent'].integerOrNull,
+    trackMatte: matte.isNull
+        ? null
+        : TrackMatte(layer: matte['layer'].integer, kind: matte['kind'].text),
+    switches: LayerSwitches(
+      video: switches['video'].flag,
+      audio: switches['audio'].flag,
+      solo: switches['solo'].flag,
+      locked: switches['locked'].flag,
+      shy: switches['shy'].flag,
+      collapse: switches['collapse'].flag,
+      quality: switches['quality'].text,
+      sampling: switches['sampling'].text,
+      effects: switches['effects'].flag,
+      frameBlend: switches['frame_blend'].text,
+      motionBlur: switches['motion_blur'].flag,
+      adjustment: switches['adjustment'].flag,
+      threeD: switches['three_d'].flag,
+      guide: switches['guide'].flag,
+    ),
+  );
+}
+
+/// One node of a property tree: a group when it lists children, a property otherwise.
+PropertyNode _node(ReplyValue node) {
+  final ReplyValue? children = node.optional('children');
+  final bool group = children != null;
+  return PropertyNode(
+    path: node['path'].text,
+    name: node['name'].text,
+    match: node['match'].text,
+    uid: node['uid'].integer,
+    type: group ? null : node['type'].text,
+    value: group ? null : node['value'].json,
+    keys:
+        node
+            .optional('keys')
+            ?.each(
+              (ReplyValue key) => PropertyKey(
+                time: key['time'].number,
+                value: key['value'].json,
+                inInterpolation: key['in'].text,
+                outInterpolation: key['out'].text,
+              ),
+            ) ??
+        const <PropertyKey>[],
+    options:
+        node
+            .optional('options')
+            ?.each(
+              (ReplyValue option) => PropertyOption(
+                value: option['value'].json,
+                label: option['label'].text,
+              ),
+            ) ??
+        const <PropertyOption>[],
+    expression: node.optional('expression')?.text,
+    children: children?.each(_node),
+    enabled: group ? node['enabled'].flag : null,
+    mask: switch (node.optional('mask')) {
+      null => null,
+      final ReplyValue mask => PropertyMask(
+        mode: mask['mode'].text,
+        inverted: mask['inverted'].flag,
+      ),
+    },
+    effect: node.optional('effect')?.text,
+    truncated: node.optional('truncated')?.flag ?? false,
+  );
+}

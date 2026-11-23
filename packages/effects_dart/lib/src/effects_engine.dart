@@ -3,8 +3,10 @@
 
 import 'package:dart_craft/dart_craft.dart';
 
+import 'engine_methods.dart';
 import 'engine_transport.dart';
 import 'item_reference.dart';
+import 'reply_shape.dart';
 import 'run_step.dart';
 
 /// An EffectCraft engine, as an app holds it: the calls that send one request of the engine's
@@ -48,7 +50,10 @@ final class EffectsEngine {
     Map<String, Object?> params = const <String, Object?>{},
   }) async {
     checkJson(params, path: 'params');
-    return _transport.request('exec', _execEnvelope(command, params));
+    return _transport.request(
+      EngineMethods.exec,
+      _execEnvelope(command, params),
+    );
   }
 
   /// Runs [steps] in order through the engine's `run`, and returns the list of what each step
@@ -65,10 +70,11 @@ final class EffectsEngine {
       checkJson(step.params, path: 'steps[$index].params');
       envelopes.add(_execEnvelope(step.command, step.params));
     }
-    final Object? reply = await _transport.request('run', <String, Object?>{
-      'steps': envelopes,
-    });
-    return _list('run', reply);
+    final Object? reply = await _transport.request(
+      EngineMethods.run,
+      <String, Object?>{'steps': envelopes},
+    );
+    return _list(EngineMethods.run, reply);
   }
 
   /// Lists the properties of [layer] in [comp], the active composition when left out, as the
@@ -84,16 +90,13 @@ final class EffectsEngine {
     bool? flat,
     double? time,
     int? depth,
-  }) async => _object(
-    'props',
-    await _ask('props', <String, Object?>{
-      'comp': comp,
-      'layer': layer,
-      'flat': flat,
-      'time': time,
-      'depth': depth,
-    }),
-  );
+  }) => _askForObject(EngineMethods.props, <String, Object?>{
+    'comp': comp,
+    'layer': layer,
+    'flat': flat,
+    'time': time,
+    'depth': depth,
+  });
 
   /// Reads the property [path] of [layer] in [comp], the active composition when left out, at
   /// [time] in seconds when one is given, as the engine's `get` answers: the property as a whole,
@@ -105,15 +108,12 @@ final class EffectsEngine {
     required ItemReference layer,
     ItemReference? comp,
     double? time,
-  }) async => _object(
-    'get',
-    await _ask('get', <String, Object?>{
-      'comp': comp,
-      'layer': layer,
-      'path': path,
-      'time': time,
-    }),
-  );
+  }) => _askForObject(EngineMethods.get, <String, Object?>{
+    'comp': comp,
+    'layer': layer,
+    'path': path,
+    'time': time,
+  });
 
   /// Sets the property [path] of [layer] in [comp], the active composition when left out, to
   /// [value], to the [expression] that drives it, or to both, as the engine's `set` answers: the
@@ -130,17 +130,14 @@ final class EffectsEngine {
     Object? value,
     String? expression,
     double? time,
-  }) async => _object(
-    'set',
-    await _ask('set', <String, Object?>{
-      'comp': comp,
-      'layer': layer,
-      'path': path,
-      'value': value,
-      'expression': expression,
-      'time': time,
-    }),
-  );
+  }) => _askForObject(EngineMethods.set, <String, Object?>{
+    'comp': comp,
+    'layer': layer,
+    'path': path,
+    'value': value,
+    'expression': expression,
+    'time': time,
+  });
 
   /// Times the render of [comp], the active composition when left out, as the engine's `timings`
   /// answers.
@@ -157,17 +154,14 @@ final class EffectsEngine {
     int? runs,
     int? play,
     bool? gpu,
-  }) async => _object(
-    'timings',
-    await _ask('timings', <String, Object?>{
-      'comp': comp,
-      'time': time,
-      'scale': scale,
-      'runs': runs,
-      'play': play,
-      'gpu': gpu,
-    }),
-  );
+  }) => _askForObject(EngineMethods.timings, <String, Object?>{
+    'comp': comp,
+    'time': time,
+    'scale': scale,
+    'runs': runs,
+    'play': play,
+    'gpu': gpu,
+  });
 
   /// Replays the repro [script], the text of one step per line, through the engine's `replay` and
   /// returns its report.
@@ -176,14 +170,11 @@ final class EffectsEngine {
   /// failure named. [keepGoing] runs the whole script even when a step fails.
   ///
   /// Throws a [CraftException] when the engine refuses the script before running any of it.
-  Future<Map<String, Object?>> replay(String script, {bool? keepGoing}) async =>
-      _object(
-        'replay',
-        await _ask('replay', <String, Object?>{
-          'script': script,
-          'keepGoing': keepGoing,
-        }),
-      );
+  Future<Map<String, Object?>> replay(String script, {bool? keepGoing}) =>
+      _askForObject(EngineMethods.replay, <String, Object?>{
+        'script': script,
+        'keepGoing': keepGoing,
+      });
 
   /// Passes one [line] of the MCP transport to the engine, and returns the line it answers with,
   /// or `null` for a line that needs no reply.
@@ -192,8 +183,12 @@ final class EffectsEngine {
   Future<String?> mcp(String line) async => _transport.mcp(line);
 
   /// Sends [method] with the entries of [fields] that hold a value, each checked to be JSON
-  /// under its own key, so a refusal names the argument to fix.
-  Future<Object?> _ask(String method, Map<String, Object?> fields) {
+  /// under its own key, so a refusal names the argument to fix, and answers its reply as the JSON
+  /// object every such method replies with.
+  Future<Map<String, Object?>> _askForObject(
+    String method,
+    Map<String, Object?> fields,
+  ) async {
     final Map<String, Object?> params = <String, Object?>{
       for (final MapEntry<String, Object?> field in fields.entries)
         if (field.value != null) field.key: field.value,
@@ -201,7 +196,7 @@ final class EffectsEngine {
     for (final MapEntry<String, Object?> field in params.entries) {
       checkJson(field.value, path: field.key);
     }
-    return _transport.request(method, params);
+    return _object(method, await _transport.request(method, params));
   }
 }
 
@@ -213,45 +208,10 @@ Map<String, Object?> _execEnvelope(
 ) => <String, Object?>{'command': command, 'params': params};
 
 /// [reply] of [method] as a JSON object, or an [InternalErrorException] naming what came instead.
-///
-/// A JSON object is a map whose keys are all text, whatever its type arguments, as `checkJson`
-/// reads one.
-Map<String, Object?> _object(String method, Object? reply) => switch (reply) {
-  final Map<String, Object?> object => object,
-  final Map<Object?, Object?> map when _keyedByText(map) =>
-    Map<String, Object?>.from(map),
-  _ => throw _answeredBadly(method, reply, 'an object'),
-};
-
-/// Whether every key of [map] is text, which makes it a JSON object.
-bool _keyedByText(Map<Object?, Object?> map) =>
-    map.keys.every((Object? key) => key is String);
+Map<String, Object?> _object(String method, Object? reply) =>
+    asJsonObject(reply) ?? (throw answeredBadly(method, reply, 'an object'));
 
 /// [reply] of [method] as a JSON list, or an [InternalErrorException] naming what came instead.
 List<Object?> _list(String method, Object? reply) => reply is List<Object?>
     ? reply
-    : throw _answeredBadly(method, reply, 'a list');
-
-/// The failure of a [method] whose [reply] is not [expected]: found by this package rather than
-/// answered by the engine, so its words are its own, as the core's own internal failure reads.
-InternalErrorException _answeredBadly(
-  String method,
-  Object? reply,
-  String expected,
-) {
-  final String words =
-      '`$method`: the engine replied with ${_describe(reply)} where $expected was expected';
-  return InternalErrorException(words, message: words);
-}
-
-/// What kind of JSON [value] is, as a phrase for a sentence.
-String _describe(Object? value) => switch (value) {
-  null => 'null',
-  bool() => 'a bool',
-  num() => 'a number',
-  String() => 'text',
-  List<Object?>() => 'a list',
-  final Map<Object?, Object?> map when _keyedByText(map) => 'an object',
-  Map<Object?, Object?>() => 'an object whose keys are not all text',
-  _ => 'a value of type ${value.runtimeType}',
-};
+    : throw answeredBadly(method, reply, 'a list');

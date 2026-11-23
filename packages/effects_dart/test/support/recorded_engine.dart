@@ -1,0 +1,147 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+/// The folder the recorded replies are in.
+const String fixtures = 'test/fixtures';
+
+/// The recorded reply in the file [name] of the fixtures, without its `.json`, exactly as the
+/// engine sent it.
+String recorded(String name) => File('$fixtures/$name.json').readAsStringSync();
+
+/// The text a tool answered in [line], the reply line of one tool call.
+String textOf(String line) {
+  final Object? reply = jsonDecode(line);
+  if (reply case {'result': {'content': [{'text': final String text}, ...]}}) {
+    return text;
+  }
+  throw TestFailure('this is no reply line of a tool call: $line');
+}
+
+/// The JSON a tool answered in [line], the reply line of one tool call.
+Map<String, Object?> jsonOf(String line) =>
+    jsonDecode(textOf(line)) as Map<String, Object?>;
+
+final RegExp _id = RegExp(r'^\{"id":\d+,');
+
+/// [line], the reply line of one call, as the reply to the call a line gave the id [id]: the
+/// same bytes after the id.
+String reIdentified(String line, int id) => _id.hasMatch(line)
+    ? line.replaceFirst(_id, '{"id":$id,')
+    : throw TestFailure('this is no reply line of one call: $line');
+
+/// [text] as the reply line of a tool call that answered it, written as the engine writes one.
+String asToolResult(String text, {bool isError = false}) =>
+    '{"id":0,"jsonrpc":"2.0","result":{"content":[{"text":${jsonEncode(text)},'
+    '"type":"text"}],"isError":$isError}}';
+
+/// [json] with the keys of every object in it in order, which is how the engine writes one.
+Object? _inKeyOrder(Object? json) => switch (json) {
+  final Map<String, Object?> object => <String, Object?>{
+    for (final String key in object.keys.toList()..sort())
+      key: _inKeyOrder(object[key]),
+  },
+  final List<Object?> list => list.map(_inKeyOrder).toList(),
+  _ => json,
+};
+
+/// The reply line [line] with the JSON its tool answered changed by [change], and written again
+/// as the engine writes it.
+String changed(String line, void Function(Map<String, Object?> json) change) {
+  final Map<String, Object?> json = jsonOf(line);
+  change(json);
+  return asToolResult(jsonEncode(_inKeyOrder(json)));
+}
+
+/// A stand-in engine fed recorded replies: it answers each tool call of a line with the reply line
+/// a test gave it for that call, as one batch when the line is one.
+final class RecordedEngine {
+  final Map<String, String> _replies = <String, String>{};
+
+  /// The calls the stand-in was sent and has no reply for, which a test must leave empty.
+  final List<String> unanswered = <String>[];
+
+  static String _key(String tool, Map<String, Object?> arguments) =>
+      '$tool ${jsonEncode(<String, Object?>{for (final String key in arguments.keys.toList()..sort()) key: arguments[key]})}';
+
+  /// Answers every later call of [tool] with [arguments] with [line], a reply line of one call.
+  void answers(String tool, Map<String, Object?> arguments, String line) =>
+      _replies[_key(tool, arguments)] = line;
+
+  /// Answers the read of the jobs with [line].
+  void jobs(String line) => answers('command_run', <String, Object?>{
+    'id': 'jobs.list',
+    'params': <String, Object?>{},
+  }, line);
+
+  /// Answers the read of the editor's state with [line].
+  void state(String line) => answers('get_state', <String, Object?>{}, line);
+
+  /// Answers the read of the history with [line].
+  void history(String line) => answers('history', <String, Object?>{}, line);
+
+  /// Answers the read of the project with [line].
+  void project(String line) =>
+      answers('get_project', <String, Object?>{}, line);
+
+  /// Answers the read of the composition [line] is the reply of, by the id it holds, or of [id]
+  /// when [line] is no composition's reply.
+  void composition(String line, {int? id}) => answers(
+    'get_comp',
+    <String, Object?>{'comp': id ?? jsonOf(line)['id']},
+    line,
+  );
+
+  /// Answers the read, [depth] groups deep, of the property tree of the layer [line] is the reply
+  /// of, by the id it holds, in the composition [comp].
+  void layer(String line, {required int comp, required int depth, int? id}) =>
+      answers('get_layer', <String, Object?>{
+        'comp': comp,
+        'layer': id ?? jsonOf(line)['id'],
+        'depth': depth,
+      }, line);
+
+  /// Answers the read of the property at [path] of the layer [line] names, in the composition
+  /// [comp].
+  void property(
+    String line, {
+    required int comp,
+    required String path,
+    int? layer,
+  }) => answers('get_property', <String, Object?>{
+    'comp': comp,
+    'layer': layer ?? jsonOf(line)['layer'],
+    'path': path,
+  }, line);
+
+  /// What the stand-in answers [line] with: the reply to its one call, or to each call of its
+  /// batch in order, each with the id the line gave it.
+  String answer(String line) {
+    final Object? message = jsonDecode(line);
+    return message is List<Object?>
+        ? '[${message.map(_answerTo).join(',')}]'
+        : _answerTo(message);
+  }
+
+  String _answerTo(Object? call) {
+    if (call case {
+      'id': final int id,
+      'method': 'tools/call',
+      'params': {
+        'name': final String tool,
+        'arguments': final Map<String, Object?> arguments,
+      },
+    }) {
+      final String key = _key(tool, arguments);
+      final String? reply = _replies[key];
+      if (reply != null) {
+        return reIdentified(reply, id);
+      }
+      unanswered.add(key);
+      return '{"id":$id,"jsonrpc":"2.0","error":{"code":-32602,'
+          '"message":"the stand-in has no reply for $tool"}}';
+    }
+    throw TestFailure('the stand-in was sent what is no tool call: $call');
+  }
+}
