@@ -26,6 +26,13 @@ final class Gate {
   /// Where the gate's own lines go.
   final void Function(String line) say;
 
+  /// The packages the repository publishes: the ones pub.dev would hold, and
+  /// so the ones the stages that speak for pub.dev judge.
+  List<Package> get published => [
+    for (final package in packages)
+      if (package.published) package,
+  ];
+
   final Set<String> _resolved = {};
 
   /// Resolves [package]'s dependencies exactly as its lock file names them,
@@ -51,6 +58,25 @@ final class Gate {
 
 /// The exit code of a command line one of the gate's own programs cannot take.
 const usageError = 64;
+
+/// How the gate runs the analyzer: every info fatal, each package read by its
+/// own options. The analyze stage runs it over the whole tree once; the docs
+/// stage runs this same command over each published package's library, so
+/// the two can never drift into holding the rules, the documentation rule
+/// among them, to different bars.
+const analyzeArguments = ['analyze', '--fatal-infos'];
+
+/// Shows what a tool printed among the gate's own lines, so a finding reads
+/// as it does when the tool is run by hand.
+void echoRun(Gate gate, RunResult result) {
+  for (final printed in [result.stdout, result.stderr]) {
+    final words = printed.trim();
+    if (words.isEmpty) continue;
+    for (final line in words.split('\n')) {
+      gate.say(line);
+    }
+  }
+}
 
 /// Runs the stages [arguments] name, or every stage when they name none, over
 /// the repository at [root], and answers the exit code: 0 when every stage

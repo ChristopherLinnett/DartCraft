@@ -66,7 +66,11 @@ A call into native code never crashes the app. Everything a parent SDK can refus
 | `analyze` | The analyzer finds nothing, an info included, under `tool/craft_gate/lib/analysis_options.yaml` |
 | `generated` | Every generated file is byte for byte what the generator that owns it writes, and nothing else lies in a folder named `generated` |
 | `test` | Every package's tests pass |
-| `publish` | `pub publish --dry-run` has no warning for a published package, asked of a clean copy of the tree |
+| `docs` | Each published package holds the analyzer's rule that every public name is documented, and `dart doc` finds no warning or unresolved reference in it |
+| `publish` | `pub publish --dry-run` has no warning, and gives no hint `tool/gate.yaml` does not name, asked of a clean copy of the tree |
+| `pana` | pana, at the version the lock file pins, loses no point of a published package that `tool/gate.yaml` does not name with its reason |
+
+- A point pana loses or a hint the dry run gives passes only when `tool/gate.yaml` names it, with the reason it cannot be earned or mended yet. An allowance that matches nothing fails its stage in turn, so the file cannot leave something undone lying in it. The gate file holds three sections, `generators`, `pana` and `publish`, and a key that is none of them fails every stage that reads the file.
 
 - `dart run craft_gate:generate` is the one writer of generated files. It runs every generator the repository registers and takes no argument: there is nothing to name, and a generated file is never written one generator at a time.
 - A change runs the stages for what it touches while it is built and reviewed, and all of them before it merges.

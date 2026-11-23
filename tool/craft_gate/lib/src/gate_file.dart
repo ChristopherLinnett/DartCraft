@@ -3,17 +3,27 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
+import 'allowances.dart';
+import 'generators.dart';
+
 /// The one file a repository configures its gate in, by its path from the
 /// root.
 ///
 /// It is one mapping, and each of its top-level keys is the section of one
 /// part of the gate, which reads its own section and leaves every other to the
-/// part that owns it: `generators` is the registry of the repository's
-/// generators. A repository without the file configures nothing, so its gate
-/// holds every stage to its strictest. It lives under `tool/` because a
-/// published package needs none of it: it speaks only to the people working on
-/// a repository.
+/// part that owns it: [generatorsSection], [panaSection] and
+/// [publishSection] are the sections there are, and a key that is none of
+/// them is refused, so a misspelt section fails the gate and is never ignored
+/// as a section of some part not yet written. A repository without the file
+/// configures nothing, so its gate holds every stage to its strictest. It
+/// lives under `tool/` because a published package needs none of it: it
+/// speaks only to the people working on a repository.
 const gateFile = 'tool/gate.yaml';
+
+/// Every section the [gateFile] may hold, each named by the constant of the
+/// part of the gate that reads it: the one list, so a part that adds a section
+/// adds it here, and a key outside it is a mistake.
+const gateSections = [generatorsSection, panaSection, publishSection];
 
 /// What a repository's [gateFile] holds, read the one way every part of the
 /// gate reads it.
@@ -22,7 +32,8 @@ final class GateFile {
 
   /// Reads the [gateFile] of the repository at [root]. A repository with no
   /// such file, or one that holds nothing, has every section empty; one that
-  /// cannot be read, or holds no mapping, answers its [problem].
+  /// cannot be read, holds no mapping, or holds a key that is no section,
+  /// answers its [problem].
   factory GateFile.read(Directory root) {
     final file = File(p.join(root.path, gateFile));
     if (!file.existsSync()) return const GateFile._(null, null);
@@ -40,6 +51,15 @@ final class GateFile {
         null,
         "$gateFile holds no mapping of the gate's sections",
       );
+    }
+    for (final key in tree.keys) {
+      if (!gateSections.contains(key)) {
+        return GateFile._(
+          null,
+          '$gateFile holds no section called $key: its sections are '
+          '${gateSections.join(', ')}',
+        );
+      }
     }
     return GateFile._(tree, null);
   }

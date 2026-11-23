@@ -2,6 +2,7 @@
 /// cannot hold each other to different bars.
 library;
 
+export 'src/allowances.dart';
 export 'src/gate.dart';
 export 'src/gate_file.dart';
 export 'src/generators.dart';

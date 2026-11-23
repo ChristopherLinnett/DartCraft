@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import 'recording_shell.dart';
+import 'test_tree.dart';
 
 Stage _stage(String name, List<String> order, {bool passes = true}) =>
     Stage(name, 'the stage $name', (gate) async {
@@ -13,46 +14,14 @@ Stage _stage(String name, List<String> order, {bool passes = true}) =>
     });
 
 void main() {
+  late TestTree tree;
   late Directory root;
 
-  void write(String file, String text) {
-    File(p.join(root.path, file))
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync(text);
-  }
-
-  void git(List<String> arguments) {
-    final result = Process.runSync(
-      'git',
-      arguments,
-      workingDirectory: root.path,
-    );
-    expect(result.exitCode, 0, reason: '${result.stderr}');
-  }
+  void write(String file, String text) => tree.write(file, text);
 
   setUp(() {
-    root = Directory.systemTemp.createTempSync('craft-gate-test-').absolute;
-    root = Directory(root.resolveSymbolicLinksSync());
-    git(['init', '--quiet']);
-    write('.gitignore', 'ignored/\n');
-    write(
-      'pubspec.yaml',
-      'name: top\ndependencies:\n  flutter:\n    sdk: flutter\n',
-    );
-    write('tool/helper/pubspec.yaml', 'name: helper\npublish_to: none\n');
-    write('tool/helper/test/helper_test.dart', '');
-    write('ignored/pubspec.yaml', 'name: never\n');
-    git(['add', '--all']);
-    git([
-      '-c',
-      'user.name=gate',
-      '-c',
-      'user.email=gate@example.com',
-      'commit',
-      '--quiet',
-      '--message',
-      'tree',
-    ]);
+    tree = TestTree();
+    root = tree.root;
   });
 
   tearDown(() => root.deleteSync(recursive: true));
@@ -150,8 +119,12 @@ void main() {
     Future<(int, RecordingShell)> run(
       String stage, {
       int Function(String, List<String>, Directory)? exitCodeOf,
+      RunResult Function(String, List<String>, Directory)? captureOf,
     }) async {
-      final shell = RecordingShell(exitCodeOf: exitCodeOf);
+      final shell = RecordingShell(
+        exitCodeOf: exitCodeOf,
+        captureOf: captureOf,
+      );
       return (
         await runGate([stage], root: root, shell: shell, say: (_) {}),
         shell,
@@ -228,7 +201,7 @@ void main() {
         late Set<String> held;
         final (code, shell) = await run(
           'publish',
-          exitCodeOf: (executable, arguments, directory) {
+          captureOf: (executable, arguments, directory) {
             if (arguments.contains('--dry-run')) {
               held = {
                 for (final file
@@ -236,13 +209,15 @@ void main() {
                   p.relative(file.path, from: directory.path),
               };
             }
-            return 0;
+            return const RunResult(0, 'Package has 0 warnings.\n', '');
           },
         );
         expect(code, 0);
         // The one published package is asked about, in a folder that is not the repository.
         expect(shell.ran.map((each) => each.command), [
           'flutter pub get --enforce-lockfile',
+        ]);
+        expect(shell.captured.map((each) => each.command), [
           'flutter pub publish --dry-run',
         ]);
         expect(
@@ -263,18 +238,38 @@ void main() {
         );
         expect(held.where((file) => p.split(file).first == 'ignored'), isEmpty);
         expect(
-          shell.ran.last.directory.existsSync(),
+          shell.captured.last.directory.existsSync(),
           isFalse,
           reason: 'the copy is removed',
         );
       },
     );
 
+    test(
+      'publish leaves no copy behind when the tree cannot be copied',
+      () async {
+        write('unreadable.txt', 'kept from the copy');
+        final unreadable = p.join(root.path, 'unreadable.txt');
+        expect(Process.runSync('chmod', ['000', unreadable]).exitCode, 0);
+        final scratch = Directory.systemTemp.createTempSync('craft-gate-temp-');
+        addTearDown(() => scratch.deleteSync(recursive: true));
+        await expectLater(
+          IOOverrides.runZoned(
+            () => run('publish'),
+            getSystemTempDirectory: () => scratch,
+          ),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(scratch.listSync(), isEmpty, reason: 'the half copy is removed');
+      },
+    );
+
     test('publish fails when the dry run has a warning', () async {
       final (code, _) = await run(
         'publish',
-        exitCodeOf: (executable, arguments, _) =>
-            arguments.contains('--dry-run') ? 65 : 0,
+        captureOf: (executable, arguments, _) => arguments.contains('--dry-run')
+            ? const RunResult(65, '', '')
+            : const RunResult(0, '', ''),
       );
       expect(code, 1);
     });
