@@ -14,16 +14,10 @@ import 'support/workbench.dart';
 
 /// The sentence a start is refused with on each platform the plugin registers no engine on.
 const Map<TargetPlatform, String> refusals = <TargetPlatform, String>{
-  TargetPlatform.fuchsia:
-      'effects_dart registers no engine on Fuchsia: it starts one on Android',
-  TargetPlatform.iOS:
-      'effects_dart registers no engine on iOS: it starts one on Android',
-  TargetPlatform.linux:
-      'effects_dart registers no engine on Linux: it starts one on Android',
-  TargetPlatform.macOS:
-      'effects_dart registers no engine on macOS: it starts one on Android',
-  TargetPlatform.windows:
-      'effects_dart registers no engine on Windows: it starts one on Android',
+  TargetPlatform.fuchsia: 'effects_dart registers no engine on Fuchsia: it starts one on Android and iOS',
+  TargetPlatform.linux: 'effects_dart registers no engine on Linux: it starts one on Android and iOS',
+  TargetPlatform.macOS: 'effects_dart registers no engine on macOS: it starts one on Android and iOS',
+  TargetPlatform.windows: 'effects_dart registers no engine on Windows: it starts one on Android and iOS',
 };
 
 /// Runs [body] as an app on [platform] would, and puts the platform back.
@@ -103,7 +97,7 @@ void main() {
         expect(
           enginePlatformRefusal(web: true, platform: platform),
           'effects_dart registers no engine on the web: it starts one on '
-          'Android',
+          'Android and iOS',
           reason: platform.name,
         );
       }

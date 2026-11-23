@@ -19,6 +19,12 @@ generators:
   - name: craftbridge-properties
     folder: android/generated
     command: [dart, run, craft_gate:craftbridge_properties, --name, craftbridge-properties, --modules, "core,effects"]
+  # The plugin's Swift package manifest, the one file Flutter reads a plugin's Swift package from. It names the
+  # core plugin by path, which is how Flutter finds a plugin's dependency on another plugin, and carries the same
+  # pin as the Kotlin side. Written from `parent.yaml` alone, so it needs no built parent.
+  - name: swift-package
+    file: ios/effects_dart/Package.swift
+    command: [dart, run, craft_gate:swift_package, --name, swift-package, --package, effects_dart, --modules, "core,effects", --core-plugin, dart_craft]
 
 # Points pana loses, named as pana's own report names them: its section id and
 # the name of the point, each with why the package cannot earn it yet. All four

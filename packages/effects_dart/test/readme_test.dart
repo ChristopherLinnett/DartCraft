@@ -79,6 +79,12 @@ void expectBlockIn(
 void main() {
   const String androidSetup = 'What an Android app must set';
   const String appBuildFile = 'example/android/app/build.gradle.kts';
+  const String iosSetup = 'What an iOS app must set';
+  const String iosProject = 'example/ios/Runner.xcodeproj/project.pbxproj';
+  const List<String> iosConfigs = <String>[
+    'example/ios/Flutter/Debug.xcconfig',
+    'example/ios/Flutter/Release.xcconfig',
+  ];
 
   test('what the README tells an Android app to set is what the example\'s '
       'build file sets, line for line', () {
@@ -108,6 +114,47 @@ void main() {
       'abiFilters.clear()',
       asMarkdownGives('abiFilters += listOf("arm64-v8a", "x86_64")'),
     ]);
+  });
+
+  test('what the README tells an iOS app to set is what the example\'s '
+      'project and build configurations set, line for line', () {
+    // The deployment target is the project's, and the excluded architecture
+    // is each configuration's.
+    expectBlockIn(
+      iosProject,
+      (block) =>
+          block.heading == iosSetup &&
+          block.lines.first.startsWith('IPHONEOS_DEPLOYMENT_TARGET'),
+    );
+    for (final String config in iosConfigs) {
+      expectBlockIn(
+        config,
+        (block) =>
+            block.heading == iosSetup &&
+            block.lines.first.startsWith('EXCLUDED_ARCHS'),
+      );
+    }
+  });
+
+  test('the README tells an iOS app to set the level the plugin is built '
+      'for, and to use the Swift Package Manager alone', () {
+    final List<String> level = readmeBlocks()
+        .firstWhere((block) => block.heading == iosSetup)
+        .lines;
+    expect(level, hasLength(1));
+    final String target = level.single.split(' = ').last.replaceAll(';', '');
+    expect(
+      linesOfFile('ios/effects_dart/Package.swift'),
+      contains(asMarkdownGives('platforms: [.iOS("$target")],')),
+    );
+    // The Swift Package Manager is the plugin's only way in: it has no
+    // podspec, and the example holds no Podfile.
+    for (final String absent in <String>[
+      'ios/effects_dart/effects_dart.podspec',
+      'example/ios/Podfile',
+    ]) {
+      expect(File(p.join(repositoryRoot.path, absent)).existsSync(), isFalse);
+    }
   });
 
   test('the calls the README shows are the example\'s own lines', () {
@@ -160,6 +207,8 @@ void main() {
       ],
       <(String, String)>[
         (androidSetup, 'kotlin'),
+        (iosSetup, 'text'),
+        (iosSetup, 'text'),
         ('Using it', 'dart'),
         ('Using it', 'dart'),
         ('Using it', 'dart'),

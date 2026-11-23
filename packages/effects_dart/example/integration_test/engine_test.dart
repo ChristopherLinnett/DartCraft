@@ -4,6 +4,7 @@
 // exports of `state_jobs_test.dart`, the test of every platform the package
 // starts an engine on.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -245,8 +246,10 @@ void main() {
               valueIn<int>(own, 'width'),
               valueIn<int>(own, 'height'),
             ),
-            duration: valueIn<double>(own, 'duration'),
-            frameRate: valueIn<double>(own, 'frameRate'),
+            // A number of a reply is a `num`: iOS hands a whole one to Dart as
+            // an `int`, where Android hands it as the engine wrote it.
+            duration: valueIn<num>(own, 'duration').toDouble(),
+            frameRate: valueIn<num>(own, 'frameRate').toDouble(),
             layerCount: valueIn<List<Object?>>(own, 'layers').length,
           ),
         ]),
@@ -311,7 +314,7 @@ void main() {
       expect(composition.settings.value!.height, valueIn<int>(own, 'height'));
       expect(
         composition.settings.value!.duration,
-        valueIn<double>(own, 'duration'),
+        valueIn<num>(own, 'duration').toDouble(),
       );
       expect(composition.layers.value!.layers.single.id, layer);
       expect(composition.layers.value!.layers.single.name, 'Backdrop');
@@ -710,6 +713,91 @@ void main() {
     expect(recovery.failed, isEmpty);
     expect(recovery.journal, isEmpty);
     await engine.shutDown();
+  });
+
+  group('the parent\'s door for a frame and a job, on a real engine', () {
+    late Directory scratch;
+    late EffectsEngine engine;
+    late CraftEngine core;
+    late int comp;
+
+    setUp(() async {
+      scratch = Directory.systemTemp.createTempSync('calls-');
+      engine = await EffectsEngine.start(gpu: GpuChoice.cpuOnly);
+      // The newest engine the core holds is the one just started.
+      core = (await CraftEngine.running()).last;
+      comp = valueIn<int>(
+        await engine.comp.new_(
+          name: 'Calls',
+          width: 320,
+          height: 180,
+          frameRate: 30,
+          duration: 3,
+        ),
+        'comp',
+      );
+      await engine.layer.newSolid(
+        name: 'Fill',
+        color: const HexColor('#102030'),
+      );
+    });
+    tearDown(() async {
+      await engine.shutDown();
+      scratch.deleteSync(recursive: true);
+    });
+
+    test(
+      'a frame answers its size and its pixels, and a PNG its file',
+      () async {
+        final Map<String, Object?> request = <String, Object?>{'comp': comp};
+        final FrameData frame = await core.frameBytes(request);
+        expect((frame.width, frame.height), (320, 180));
+        expect(frame.bytes.length, 320 * 180 * FrameData.bytesPerPixel);
+        // The solid fills the frame: blue, green, red and alpha, in that order.
+        final int middle = (90 * 320 + 160) * FrameData.bytesPerPixel;
+        expect(frame.bytes[middle + 3], 255);
+        expect(frame.bytes[middle], greaterThan(frame.bytes[middle + 2]));
+        final List<int> png = await core.framePng(request);
+        expect(png.take(4), <int>[0x89, 0x50, 0x4e, 0x47]);
+      },
+    );
+
+    test('a job reports its progress and answers, and one that is cancelled '
+        'fails as cancelled, however often, leaving no job held and the engine '
+        'answering', () async {
+      final String written = '${scratch.path}/whole.mp4';
+      final CraftJob whole = await core.startJob('export', <String, Object?>{
+        'comp': comp,
+        'output': written,
+      });
+      final List<Progress> heard = <Progress>[];
+      final StreamSubscription<Progress> listening = whole.progress.listen(
+        heard.add,
+      );
+      expect(
+        await whole.result.timeout(patience),
+        isA<Map<Object?, Object?>>(),
+      );
+      await listening.cancel();
+      expect(heard, isNotEmpty);
+      expect(File(written).existsSync(), isTrue);
+
+      final CraftJob cancelled = await core.startJob(
+        'export',
+        <String, Object?>{
+          'comp': comp,
+          'output': '${scratch.path}/cancelled.mp4',
+        },
+      );
+      await Future.wait(<Future<void>>[cancelled.cancel(), cancelled.cancel()]);
+      await expectLater(
+        cancelled.result.timeout(patience),
+        throwsA(isA<CancelledException>()),
+      );
+      await cancelled.cancel();
+      expect(await core.jobs(), isEmpty);
+      expect(await compositionsOf(engine), <String>['Calls']);
+    });
   });
 
   // The app itself comes last: it is the whole path at once, so when a part

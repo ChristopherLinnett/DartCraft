@@ -211,7 +211,10 @@ void main() {
     addTearDown(document.dispose);
     final Directory out = Directory('$container/out')
       ..createSync(recursive: true);
-    const int seconds = 10;
+    // Long enough that the engine, which reports its progress about every 100 ms whatever its
+    // speed, is still under way at its first report: a fast engine, as iOS's, renders 300 frames
+    // in less than two of those.
+    const int seconds = 60;
     await makeComposition(document, seconds);
     await document.refresh();
 

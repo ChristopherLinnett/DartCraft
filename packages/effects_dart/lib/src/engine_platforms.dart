@@ -11,6 +11,7 @@ const String effectsNoun = 'effects';
 /// under `flutter: plugin: platforms`, which a test holds this set to.
 const Set<TargetPlatform> enginePlatforms = <TargetPlatform>{
   TargetPlatform.android,
+  TargetPlatform.iOS,
 };
 
 /// Fails with an [UnsupportedException] that names the platform the app runs on, when the plugin

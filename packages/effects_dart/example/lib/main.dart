@@ -47,6 +47,11 @@ class _TourScreenState extends State<TourScreen> {
       final EffectsDocument document = await EffectsDocument.start();
       _document = document;
       if (mounted) setState(() {});
+      // The slice below is read only while it is listened to, and its builder
+      // listens when the next frame draws. A tour that ended before that
+      // frame, as one does on an engine that starts and answers quickly, would
+      // end the document with nothing ever read.
+      await WidgetsBinding.instance.endOfFrame;
       try {
         await tour(document.engine, _say);
         // The state is read again after every call. An app that wants to

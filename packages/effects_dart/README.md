@@ -10,7 +10,7 @@ A typed call leaves out a parameter that is `null`. To send JSON `null`, where t
 
 EffectsDart is an independent library, based on EffectCraft by the ArtCraft team (https://github.com/storytold/effectcraft).
 
-**Status:** pre-release. Nothing is published yet. An engine starts on Android; iOS follows.
+**Status:** pre-release. Nothing is published yet. An engine starts on Android and on iOS.
 
 ## What an Android app must set
 
@@ -37,6 +37,27 @@ android {
 The example app in [`example/`](example) is a new Flutter app set up exactly so, and a test holds each line above to its build file.
 
 Before CraftBridge has a release, the plugin finds the Kotlin libraries of the pinned CraftBridge commit in a folder named by the environment variable `CRAFTBRIDGE_PARENTS`, which must be set in the shell that starts Gradle (an IDE sees it only when started from such a shell); a build without it is refused in words that say so.
+
+## What an iOS app must set
+
+`effects_dart` is a Flutter plugin for iOS too, built with the Swift Package Manager alone: it has no podspec, so an app that turns the Swift Package Manager off is refused, and an app has no `Podfile`. An app adds the plugin to its `pubspec.yaml` and sets this in `ios/Runner.xcodeproj/project.pbxproj`, and nothing else but what is said below: no repository, no package and no Podfile.
+
+```text
+IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+```
+
+- `17.0` is the iOS level CraftBridge's Swift SDK is built for, and the plugin's own deployment target.
+- An app that builds for a generic simulator (`flutter build ios --simulator`, or Xcode's "Any iOS Simulator Device") also sets this in `ios/Flutter/Debug.xcconfig` and `ios/Flutter/Release.xcconfig`, because CraftBridge's native library has no Intel simulator slice; `flutter run` and `flutter test` on an Apple-silicon simulator need nothing:
+
+```text
+EXCLUDED_ARCHS[sdk=iphonesimulator*]=x86_64
+```
+
+The example app in [`example/`](example) is a new Flutter app set up exactly so, and a test holds each line above to its files. The simulator does not run on an Intel Mac.
+
+The reply of a call (a line of the MCP transport, which the document's own reads use, passes as the engine wrote it) differs on iOS until the parent's Swift engine carries JSON as text (craftbridge#450) and `dart_craft` passes it through (DartCraft#46). A whole number the engine wrote as `2.0` reaches Dart as the `int` `2` where Android gives a `double`, so read a number of a reply as a `num`. An object's keys come in an order that changes with every process where Android gives the engine's sorted order, so read a reply by its keys. `dart_craft`'s README lists all four differences.
+
+Before CraftBridge has a release, the plugin finds the Swift package of the pinned CraftBridge commit in the folder named by the environment variable `CRAFTBRIDGE_PARENTS`, which must be set in the shell that starts `flutter` and Xcode (an IDE sees it only when started from such a shell); a build without it is refused in words that say so.
 
 ## Using it
 
@@ -82,7 +103,7 @@ try {
 }
 ```
 
-A start where the package registers no engine, on iOS today, is such a failure too: an `UnsupportedException` that names the platform. So is a call through a document that has ended, which never waits. An app's own tests run the same calls with no engine, over a transport of their own: `EffectsDocument(transport)` and `EffectsEngine(transport)`; such a document's `dispose` leaves the transport's engine to the test. The package ships no widget and no platform view.
+A start where the package registers no engine, on macOS say, is such a failure too: an `UnsupportedException` that names the platform. So is a call through a document that has ended, which never waits. An app's own tests run the same calls with no engine, over a transport of their own: `EffectsDocument(transport)` and `EffectsEngine(transport)`; such a document's `dispose` leaves the transport's engine to the test. The package ships no widget and no platform view.
 
 ## Working on it
 

@@ -15,7 +15,7 @@ void main() {
     expect(
       find.text(
         'refused: effects_dart registers no engine on macOS: it starts one '
-        'on Android',
+        'on Android and iOS',
       ),
       findsOneWidget,
     );
