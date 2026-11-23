@@ -42,7 +42,7 @@ A call into native code never crashes the app. Everything a parent SDK can refus
 
 - Every public name is documented; the analyzer enforces it.
 - The package depends on no state-management library. State is exposed through Flutter's own listenables, so an app can wrap it in whatever it uses.
-- The library ships widgets only where a platform view or a binding needs one. It ships no fixed editor UI.
+- **A translation layer, never a UI library.** The packages translate between the parent's native SDKs and Dart, and return data that Flutter builds its own widgets from: a texture id and a size for the preview, values, listenables. They ship no platform view (`UiKitView`, `AndroidView`) and no widget of their own, and neither is weighed as an option, even where it would measure faster. Widgets live in an app, and a repository's example shows them.
 
 ## 8. Words
 
