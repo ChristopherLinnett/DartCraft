@@ -18,8 +18,10 @@ abstract final class GeneratedCommandEntry {
   /// Runs the command [id] on [engine] with [params], the keys its typed parameters name, over
   /// [extra], the keys they do not cover, as an `exec`.
   ///
-  /// A typed parameter that is `null` is one the caller left out, and is not sent. A typed key
-  /// replaces an [extra] one, so a typed value is never lost to a stray key.
+  /// A typed parameter that is `null` is one the caller left out, and is not sent. One that is
+  /// `jsonNull` is kept, and is written as JSON `null` where the request is written, whether its
+  /// key is required or optional: no method of the facade repeats that. A typed key replaces an
+  /// [extra] one, so a typed value is never lost to a stray key.
   static Future<Object?> command(
     EffectsEngine engine,
     String id,

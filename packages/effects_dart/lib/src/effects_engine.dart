@@ -25,7 +25,8 @@ import 'run_step.dart';
 ///
 /// Every value a call carries is checked to be JSON before anything is sent: a value that is not
 /// is refused with an `InvalidParamsException` that names where it sits, and never reaches the
-/// transport. An optional argument that is left out, or is `null`, is not sent. What the engine
+/// transport. An optional argument that is left out, or is `null`, is not sent; `jsonNull` is
+/// sent as JSON `null`, wherever a call carries it. What the engine
 /// refuses a call with, and what the transport fails with, reaches the caller as the
 /// [CraftException] it is, always through the returned future. A reply of the wrong shape for its
 /// call is an [InternalErrorException].
@@ -151,7 +152,7 @@ final class EffectsEngine {
   /// property as the engine reads it now, its new value under `value`.
   ///
   /// [time] in seconds writes a keyframe there. A [value] of `null` is a value left out, which the
-  /// engine reads the same.
+  /// engine reads the same; `jsonNull` sends `null`.
   ///
   /// Throws a [CraftException] when the engine cannot make the change.
   Future<Map<String, Object?>> set({

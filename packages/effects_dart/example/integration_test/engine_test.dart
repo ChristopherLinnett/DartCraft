@@ -146,6 +146,68 @@ void main() {
     await engine.shutDown();
   });
 
+  test('jsonNull crosses as JSON null: a property that names a layer is set '
+      'to none, one undo gives the layer back, and a property that cannot '
+      'hold none is the engine\'s typed refusal', () async {
+    final EffectsDocument document = await EffectsDocument.start();
+    final EffectsEngine engine = document.engine;
+    final int comp = valueIn<int>(
+      await engine.comp.new_(name: 'Matte', width: 640, height: 360),
+      'comp',
+    );
+    final int source = valueIn<int>(
+      await engine.layer.newSolid(name: 'Source'),
+      'layer',
+    );
+    final int matted = valueIn<int>(
+      await engine.layer.newSolid(name: 'Matted'),
+      'layer',
+    );
+    final ItemReference compReference = ItemReference.id(comp);
+    final ItemReference mattedReference = ItemReference.id(matted);
+    // The effect holds a layer reference, which names no layer until it is
+    // pointed at one.
+    await engine.effect.apply(
+      effect: ItemReference.name('Set Matte'),
+      layers: <int>[matted],
+    );
+    const String matteLayer = 'effects/#1/takeMatteFromLayer';
+    Future<Object?> matteValue() async => (await engine.get(
+      path: matteLayer,
+      layer: mattedReference,
+      comp: compReference,
+    ))['value'];
+    expect(await matteValue(), isNull);
+
+    await engine.prop.set_(layer: matted, path: matteLayer, value: source);
+    expect(await matteValue(), source);
+
+    await engine.prop.set_(layer: matted, path: matteLayer, value: jsonNull);
+    expect(await matteValue(), isNull);
+
+    await engine.edit.undo();
+    expect(await matteValue(), source);
+
+    // A property that cannot hold none refuses it in the engine's words for
+    // null. A call with no value is refused as a failed command too, as
+    // missing `value`, so these words are what tell that the null arrived.
+    await expectLater(
+      engine.prop.set_(
+        layer: matted,
+        path: 'transform/opacity',
+        value: jsonNull,
+      ),
+      throwsA(
+        isA<CommandFailedException>().having(
+          (CommandFailedException e) => e.message,
+          'message',
+          contains("can't use null for a scalar property"),
+        ),
+      ),
+    );
+    await document.dispose();
+  });
+
   test('the tour says what it says it does: a command as a method, an enum '
       'key, extra, ids read from replies, and a refusal caught by its '
       'type', () async {

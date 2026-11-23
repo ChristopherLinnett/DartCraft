@@ -1315,6 +1315,24 @@
     "crc32": 1063695127,
     "sha256": "a2c330feb439a47ac0252e7221e38675515c71265316b22fc7d8a1167cf34633"
    }
+  },
+  {
+   "name": "gen3.inspector",
+   "about": "The inspector controller's setting of a property that names a layer to none, with the undo that takes it back, its keyframing to none, and the engine's refusal of none for a property that cannot hold it.",
+   "steps": {
+    "file": "gen3.inspector.steps.jsonl",
+    "lines": 82,
+    "bytes": 9652,
+    "crc32": 1312375388,
+    "sha256": "abebae42175f7f15647804c15a9a1b8b84785f249413e525d5e96a60e61c248d"
+   },
+   "replies": {
+    "file": "gen3.inspector.replies.jsonl",
+    "lines": 82,
+    "bytes": 80331,
+    "crc32": 469808361,
+    "sha256": "a42491a564c42b84d02f8e898d5d493e8b53a167b1ff495d47a56fc0a94ea414"
+   }
   }
  ]
 }

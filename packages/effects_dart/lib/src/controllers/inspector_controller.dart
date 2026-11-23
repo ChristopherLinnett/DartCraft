@@ -9,6 +9,7 @@ import '../generated/engine_commands.dart';
 import '../generated/keys_commands.dart';
 import '../generated/prop_commands.dart';
 import '../item_reference.dart';
+import '../json_null.dart';
 import '../reply_shape.dart';
 import '../run_step.dart';
 import '../state/document_slice.dart';
@@ -75,42 +76,48 @@ final class InspectorController extends DocumentController {
 
   /// Sets the property at [path] of [layer] in [composition] to [value], and answers the value as
   /// the engine holds it now: a number it kept within the property's range, a vector it filled
-  /// up, as the property's type has it.
+  /// up, as the property's type has it. A [value] of `null` or `jsonNull` sets none, as a
+  /// property's slice reads none back as `null`.
   ///
   /// The value is set at the composition's own playhead. A property with no keyframes takes it as
   /// its value. A property that is animated takes it into the keyframe at the playhead, and is
   /// given a keyframe there when it has none: setting a value never changes another keyframe.
   ///
-  /// [value] is JSON as the property's type takes it, and never `null`: the typed call this is
-  /// made through takes no `null`, which is how a property that names a layer is told to name
-  /// none.
+  /// [value] is JSON as the property's type takes it. None is what a property that names a layer
+  /// takes as no layer (a Set Matte's `takeMatteFromLayer`), and one undo gives the layer back;
+  /// the answer is `null` then. It is sent as JSON `null`, because a call with no value at all is
+  /// one the engine refuses.
   ///
   /// Throws whatever the engine refuses the call with: a path that names no property or names a
-  /// group, a layer the composition does not hold, a value the property cannot take.
+  /// group, a layer the composition does not hold, a value the property cannot take, and none for
+  /// a property that cannot hold none, such as a scalar, which is a `CommandFailedException`.
   Future<Object?> setValue({
     required int composition,
     required int layer,
     required String path,
-    required Object value,
+    required Object? value,
   }) async => _valueSet(
     await engine.prop.set_(
       layer: layer,
       path: path,
-      value: value,
+      value: value ?? jsonNull,
       extra: inComposition(composition),
     ),
   );
 
   /// Begins a drag of the value of the property at [path] of [layer] in [composition], such as a
-  /// scrub of its number.
+  /// scrub of its number. In a drag none is `jsonNull` alone, because a gesture's `null` means no
+  /// value: `update(jsonNull)` sets the property to none, and `pending` shows `jsonNull`.
   ///
   /// The gesture's value is the value to set, as [setValue] takes one, and each is set as
   /// [setValue] sets it, at the composition's playhead. `pending` holds the value asked for, which
   /// the engine may keep within a range: the property's slice says what it took, once `pending` is
   /// `null` again. The whole drag is one undo step.
   ///
-  /// [from], when given, is the value the property holds as the drag begins: a first value equal
-  /// to it is not sent.
+  /// The engine refuses none, with the typed error, for a property that cannot hold none.
+  ///
+  /// [from], when given, is the value the property holds as the drag begins, `jsonNull` for a
+  /// property that holds none; a first value equal to it is not sent. `null` is no value given.
   DocumentGesture<Object> beginValue({
     required int composition,
     required int layer,
@@ -133,8 +140,9 @@ final class InspectorController extends DocumentController {
   /// Adds a keyframe to the property at [path] of [layer] in [composition], at [time] seconds on
   /// [clock], and answers where the engine put it.
   ///
-  /// The keyframe holds [value], or the value the property has at that time when none is given.
-  /// A property with no keyframes becomes animated. The engine keeps a keyframe to the
+  /// The keyframe holds [value], or the value the property has at that time when [value] is
+  /// `null`. A keyframe of none is `jsonNull`, which a property that names a layer holds as no
+  /// layer. A property with no keyframes becomes animated. The engine keeps a keyframe to the
   /// composition's frames, so a time between two lands on the nearer, and a keyframe added where
   /// one is replaces its value.
   ///

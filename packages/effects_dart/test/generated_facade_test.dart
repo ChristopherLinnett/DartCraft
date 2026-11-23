@@ -108,6 +108,45 @@ void main() {
       expect(EngineCommandIds.all, hasLength(FacadeCounts.methods));
     });
 
+    // The generator writes a method's keys in the order of its parameters, and its extra keys
+    // last, so a parameter left out, given twice, handed to another key's place or turned into
+    // something else is told apart from the one it should be by its place alone.
+    test('no method turns a value of its own: each parameter is handed on as '
+        'it is, once and in its own place, and the extra keys last, so '
+        'jsonNull is written once, by the entry', () {
+      for (final MethodDeclaration method in methods) {
+        final String name = method.name.lexeme;
+        final List<Argument> arguments =
+            ((method.body as ExpressionFunctionBody).expression
+                    as MethodInvocation)
+                .argumentList
+                .arguments;
+        expect(arguments, hasLength(4), reason: name);
+        final List<String> parameters = <String>[
+          for (final FormalParameter parameter in method.parameters!.parameters)
+            parameter.name!.lexeme,
+        ];
+        final Argument keys = arguments[2];
+        expect(keys, isA<SetOrMapLiteral>(), reason: name);
+        expect(
+          <String>[
+            for (final CollectionElement element
+                in (keys as SetOrMapLiteral).elements)
+              switch (element) {
+                MapLiteralEntry(
+                  value: SimpleIdentifier(name: final String parameter),
+                ) =>
+                  parameter,
+                _ => '$element',
+              },
+          ],
+          parameters.sublist(0, parameters.length - 1),
+          reason: name,
+        );
+        expect('${arguments[3]}', 'extra: ${parameters.last}', reason: name);
+      }
+    });
+
     test('the engine version and pin are the engine\'s own spelling of '
         'them, and the schema the one this generator reads', () {
       expect(FacadeCounts.engineVersion, matches(RegExp(r'^\d+\.\d+\.\d+')));

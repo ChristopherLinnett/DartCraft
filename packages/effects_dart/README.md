@@ -6,6 +6,8 @@ It is the EffectCraft plugin of [`dart_craft`](https://github.com/ChristopherLin
 
 An editor's timeline and inspector are built on two controllers over the document's state. `TimelineController` moves, trims, splits and reorders layers; `InspectorController` sets a layer's property values, adds, moves and removes keyframes, adds, reorders and removes effects, and writes expressions. Each call that changes the document is one undo step, a whole drag too: a drag is a `DocumentGesture`, which sends at most one call a frame and gives the value to show meanwhile as a listenable. A controller is data and calls, never a widget: the package ships none, and an app builds its own.
 
+A typed call leaves out a parameter that is `null`. To send JSON `null`, where the engine takes one (a property that names a layer set to no layer), pass `jsonNull`: `engine.prop.set_(layer: 28, path: 'effects/#1/takeMatteFromLayer', value: jsonNull)`. `InspectorController.setValue` takes `null` for it.
+
 EffectsDart is an independent library, based on EffectCraft by the ArtCraft team (https://github.com/storytold/effectcraft).
 
 **Status:** pre-release. Nothing is published yet. An engine starts on Android; iOS follows.

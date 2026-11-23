@@ -24,6 +24,12 @@ const int main_ = 1;
 const int a = 4;
 const int other = 27;
 
+/// The session that holds a Set Matte effect on the layer [b], and the property of it that names
+/// a layer.
+const String noneSession = 'gen3.inspector';
+const int b = 28;
+const String matteLayerPath = 'effects/#1/takeMatteFromLayer';
+
 const String opacityPath = 'transform/opacity';
 const String rotationPath = 'transform/rotation';
 const String scalePath = 'transform/scale';
@@ -44,21 +50,33 @@ List<(String, String?, int)> effects(LayerPropertiesState? tree) =>
 
 /// An inspector's controller over one case of the recorded session, which listens to one slice.
 final class Rig<V extends Object> {
-  Rig._(String name, this._slice, this._read)
-    : session = RecordedSession('ct.inspector')..open(name) {
-    document = EffectsDocument(session.transport);
+  Rig._(
+    String name,
+    this._slice,
+    this._read, {
+    String session = 'ct.inspector',
+    int layer = a,
+  }) : session = RecordedSession(session)..open(name) {
+    document = EffectsDocument(this.session.transport);
     inspector = InspectorController(document, frames: frames);
-    slice = _slice(document.composition(main_).layer(a));
+    slice = _slice(document.composition(main_).layer(layer));
     told = Calls(slice);
   }
 
-  /// A rig at the start of the case [name] that listens to the property at [path].
-  static Rig<PropertyState> property(String name, String path) =>
-      Rig<PropertyState>._(
-        name,
-        (LayerSlices layer) => layer.property(path),
-        ReadProperty(main_, a, path),
-      );
+  /// A rig at the start of the case [name] that listens to the property at [path], of the layer
+  /// [layer] in the session [session].
+  static Rig<PropertyState> property(
+    String name,
+    String path, {
+    String session = 'ct.inspector',
+    int layer = a,
+  }) => Rig<PropertyState>._(
+    name,
+    (LayerSlices layer) => layer.property(path),
+    ReadProperty(main_, layer, path),
+    session: session,
+    layer: layer,
+  );
 
   /// A rig at the start of the case [name] that listens to the layer's property tree.
   static Rig<LayerPropertiesState> tree(String name) =>
@@ -958,6 +976,117 @@ void main() {
     );
   });
 
+  group('none for a property that names a layer', () {
+    Rig<PropertyState> rig(String name, {String path = matteLayerPath}) =>
+        Rig.property(name, path, session: noneSession, layer: b);
+
+    // Both spellings of none set it: `null`, as a slice reads none back, and `jsonNull`, as a
+    // drag and every typed call spell it.
+    for (final (String spelling, Object? none) in <(String, Object?)>[
+      ('null', null),
+      ('jsonNull', jsonNull),
+    ]) {
+      test('is set as JSON null from $spelling, which takes the layer away, '
+          'and one undo gives it back', () async {
+        final Rig<PropertyState> held = rig('set a layer property to none');
+        final PropertyState before = await held.before();
+        expect(before.value, a);
+        final Object? answer = await held.inspector.setValue(
+          composition: main_,
+          layer: b,
+          path: matteLayerPath,
+          value: none,
+        );
+        await held.read();
+        expect(answer, isNull);
+        expect(held.slice.value!.value, isNull);
+        expect(held.sent.single, <String, Object?>{
+          'layer': b,
+          'path': matteLayerPath,
+          'value': null,
+          'comp': main_,
+        });
+        await held.undoRestores(before);
+        expect(held.slice.value!.value, a);
+      });
+    }
+
+    test('is keyframed with jsonNull, and one undo takes the keyframe '
+        'back', () async {
+      final Rig<PropertyState> held = rig('keyframe a layer property to none');
+      final PropertyState before = await held.before();
+      expect(before.value, a);
+      expect(before.animated, isFalse);
+      final AddedKeyframe added = await held.inspector.addKeyframe(
+        composition: main_,
+        layer: b,
+        path: matteLayerPath,
+        time: 0,
+        value: jsonNull,
+      );
+      await held.read();
+      expect(
+        added,
+        const AddedKeyframe(
+          time: KeyframeTime(layer: 0, composition: 0),
+          count: 1,
+        ),
+      );
+      expect(held.slice.value!.animated, isTrue);
+      expect(keys(held.slice.value), <(double, Object?)>[(0.0, null)]);
+      expect(held.slice.value!.value, isNull);
+      expect(held.sent.single, <String, Object?>{
+        'layer': b,
+        'path': matteLayerPath,
+        'time': 0,
+        'timeBase': 'layer',
+        'value': null,
+        'comp': main_,
+      });
+      await held.undoRestores(before);
+    });
+
+    test('is a drag too: jsonNull is its value, sent as JSON null in one undo '
+        'step', () async {
+      final Rig<PropertyState> held = rig('drag a layer property to none');
+      final PropertyState before = await held.before();
+      final DocumentGesture<Object> drag = held.inspector.beginValue(
+        composition: main_,
+        layer: b,
+        path: matteLayerPath,
+        from: a,
+      );
+      drag.update(jsonNull);
+      expect(drag.pending.value, same(jsonNull));
+      await held.frame();
+      await drag.end();
+      await held.read();
+      expect(held.slice.value!.value, isNull);
+      expect(held.sent.single['value'], isNull);
+      expect(held.sent.single, contains('value'));
+      expect(held.sent.single['merge'], startsWith('effects_dart.'));
+      await held.undoRestores(before);
+    });
+
+    test(
+      'is not sent by a drag whose first value is the one it starts from',
+      () async {
+        final Rig<PropertyState> held = rig('drag a layer property to none');
+        await held.before();
+        final DocumentGesture<Object> drag = held.inspector.beginValue(
+          composition: main_,
+          layer: b,
+          path: matteLayerPath,
+          from: jsonNull,
+        );
+        drag.update(jsonNull);
+        await held.frame();
+        await drag.end();
+        expect(held.sent, isEmpty);
+      },
+    );
+  });
+
   group('an operation the engine refuses surfaces its typed error and leaves '
       'the slice true', () {
     Future<void> refused<V extends Object>(
@@ -986,6 +1115,27 @@ void main() {
         ),
         EngineCommandIds.propSet,
         'invalid parameters for `prop.set`: no property `transform/nope`',
+      );
+    });
+
+    test('none for a property that cannot hold none', () async {
+      final Rig<PropertyState> rig = Rig.property(
+        'refused: none for a property that cannot hold none',
+        opacityPath,
+        session: noneSession,
+        layer: b,
+      );
+      await refused(
+        rig,
+        () => rig.inspector.setValue(
+          composition: main_,
+          layer: b,
+          path: opacityPath,
+          value: null,
+        ),
+        EngineCommandIds.propSet,
+        'invalid parameters for `prop.set`: can\'t use null for a scalar '
+        'property',
       );
     });
 
