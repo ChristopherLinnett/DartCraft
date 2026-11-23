@@ -5,7 +5,7 @@ dependency_overrides:
   dart_craft:
     git:
       url: &dartcraft_url https://github.com/ChristopherLinnett/DartCraft.git
-      ref: &dartcraft_commit 'f8ca118baaa5fa2db1983cb843916e4aa81f55b2'
+      ref: &dartcraft_commit 'bbcef63a4ddaccace3f0c0f01eb6b6ec1a7fcfe1'
   craft_gate:
     git:
       url: *dartcraft_url
