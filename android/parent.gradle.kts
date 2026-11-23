@@ -3,8 +3,16 @@
 // logic.
 import java.util.Properties
 
-val config = Properties().apply { file("generated/craftbridge.properties").reader().use { load(it) } }
+val pinFile = file("generated/craftbridge.properties")
+val config = Properties().apply { pinFile.reader().use { load(it) } }
 val repository = config.getProperty("repository", "")
+
+// What the file must give. One written before this script came to read a key does not give it, and a key read as
+// nothing is a place nobody chose: the build is refused by name, with the command that writes the file again.
+fun need(key: String): String = config.getProperty(key) ?: throw GradleException(
+    "$pinFile gives no $key: an earlier generator wrote this file; write it again with " +
+        "dart run craft_gate:generate, in the repository the file is in"
+)
 
 if (repository.isEmpty()) {
     // Before a release: the artifacts the parent's own publishing made, in the built folder of the pinned commit.
@@ -14,11 +22,12 @@ if (repository.isEmpty()) {
     // paths. There is no default: a build that cannot see the variable is refused with the fix, never pointed at a
     // folder nobody chose.
     val parents = System.getenv("CRAFTBRIDGE_PARENTS")?.takeIf { it.isNotEmpty() }
-        ?: throw GradleException(config.getProperty("unset"))
-    val built = File(parents, config.getProperty("folder")).canonicalFile
-    val maven = File(built, "maven")
+        ?: throw GradleException(need("unset"))
+    val built = File(parents, need("folder")).canonicalFile
+    // Where the parent's builder puts the Maven repository in that folder is its to say, and the file carries it.
+    val maven = File(built, need("maven"))
     if (!maven.isDirectory) {
-        throw GradleException(config.getProperty("missing").replace("{folder}", built.path))
+        throw GradleException(need("missing").replace("{folder}", built.path))
     }
     // The app resolves a plugin's transitive dependencies with its own repositories, not the plugin's.
     rootProject.allprojects { repositories { maven { url = uri(maven) } } }
@@ -29,10 +38,10 @@ if (repository.isEmpty()) {
 // Every CraftBridge module at the one version, strictly: two plugins of one app that pin different versions fail
 // the build by name, as SwiftPM fails two exact versions, rather than Gradle quietly taking the higher one, whose
 // Kotlin would not match the other's native library. A build file names the modules without a version.
-val craftbridgeVersion = config.getProperty("version")
+val craftbridgeVersion = need("version")
 dependencies {
     constraints {
-        for (module in config.getProperty("modules").split(",")) {
+        for (module in need("modules").split(",")) {
             add("api", "io.github.christopherlinnett.craftbridge:$module") { version { strictly(craftbridgeVersion) } }
         }
     }

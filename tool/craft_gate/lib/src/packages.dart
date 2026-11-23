@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:package_config/package_config.dart'
+    show PackageConfig, PackageConfigError, findPackageConfigAndFile;
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
@@ -129,4 +131,59 @@ Future<List<Package>> packagesOf(Directory root, Shell shell) async {
     for (final folder in folders)
       Package.read(Directory(p.normalize(p.join(root.path, folder)))),
   ];
+}
+
+/// The gate's own package, as pub names it. It lives in DartCraft's repository,
+/// two folders below its root, beside what every Craft Dart repository shares
+/// with it: the core package and the workflow of the hosted run.
+const gatePackage = 'craft_gate';
+
+/// The folder pub resolved the package called [name] to for the package at
+/// [directory], or the words that say why there is none to read: the one way
+/// a resolved package's own files are found.
+///
+/// `package:package_config`, the Dart tools' own reader of pub's package
+/// configuration, reads it: that file is at the package's own root, a pub
+/// workspace's root included, and names every resolved package's root folder
+/// for a path, a git and a hosted dependency alike.
+Future<({Directory? folder, String? problem})> resolvedFolderOf(
+  Directory directory,
+  String name,
+) async {
+  ({PackageConfig config, File file})? found;
+  String? unreadable;
+  try {
+    found = await findPackageConfigAndFile(directory, recurse: false);
+  } on FormatException catch (error) {
+    unreadable = error.message;
+  } on PackageConfigError catch (error) {
+    unreadable = '$error';
+  }
+  if (unreadable != null) {
+    return (
+      folder: null,
+      problem:
+          '${directory.path}: pub wrote no package configuration the Dart '
+          'tools can read: $unreadable',
+    );
+  }
+  if (found == null) {
+    return (
+      folder: null,
+      problem:
+          '${directory.path}: pub has made no package configuration here: '
+          'run pub get',
+    );
+  }
+  final root = found.config[name]?.root;
+  if (root == null) {
+    return (folder: null, problem: '${found.file.path}: pub resolved no $name');
+  }
+  if (!root.isScheme('file')) {
+    return (
+      folder: null,
+      problem: '${found.file.path}: the resolved $name names no folder: $root',
+    );
+  }
+  return (folder: Directory.fromUri(root), problem: null);
 }

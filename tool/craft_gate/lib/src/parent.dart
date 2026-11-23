@@ -31,15 +31,16 @@ String shortCommitOf(String commit) => commit.substring(0, 12);
 const parentsVariable = 'CRAFTBRIDGE_PARENTS';
 
 /// The command that builds the parent of a commit into the folder of built
-/// parents, as every refusal that sends someone to it names it.
-const _buildCommand = 'dart run craft_gate:parent build';
+/// parents, as its own usage line and every refusal that sends someone to it
+/// name it. Given nothing more, it builds the commit `parent.yaml` pins.
+const parentBuildCommand = 'dart run craft_gate:parent build';
 
 /// What to do about a [parentsVariable] that names no folder: the half of
 /// [parentsNotSet] that says the fix, for a line that has already named the
 /// variable as what is missing.
 const parentsNotSetFix =
-    'set it to the folder of built CraftBridge parents ($_buildCommand makes '
-    'one there); an IDE sees it only when started from a shell that has it';
+    'set it to the folder of built CraftBridge parents ($parentBuildCommand '
+    'makes one there); an IDE sees it only when started from a shell that has it';
 
 /// Why a run cannot find any built parent: [parentsVariable] names no folder.
 /// The one wording of that refusal, for the gate and for every generated
@@ -59,6 +60,25 @@ String? parentsFolder(Map<String, String> environment) {
 /// there.
 Directory builtParentIn(String parents, String commit) =>
     Directory(p.join(parents, shortCommitOf(commit)));
+
+/// The Maven repository in a built parent, by its path from the folder
+/// [builtParentIn] names: the parent's Kotlin libraries, as its own publish
+/// task writes them.
+///
+/// With [builtParentSwiftPackage] and [builtParentModels] it is the one
+/// definition of what a built parent holds and where. The command that builds
+/// a parent writes each there, and whatever reads one is written from these
+/// names, the two build files a plugin finds its parent through among them.
+/// Each is a path with `/` between its parts.
+const builtParentMaven = 'maven';
+
+/// The parent's Swift package in a built parent, with the XCFramework its own
+/// script builds: see [builtParentMaven].
+const builtParentSwiftPackage = 'ios/sdk';
+
+/// The folder of the parent's generated models in a built parent, each under
+/// its own file name: see [builtParentMaven].
+const builtParentModels = 'model';
 
 /// The version the libraries of the build of [commit] are published under
 /// until the parent has a release, where [version] is the parent's own at
@@ -223,7 +243,7 @@ final class Parent {
   /// build file the words it fills the path into when it runs.
   String notBuiltIn(String folder) =>
       'no built CraftBridge parent for the pinned commit $commit in $folder; '
-      'build that commit with $_buildCommand';
+      'build that commit with $parentBuildCommand';
 
   /// The folder of the built parent of this pin, on the machine whose
   /// environment is [environment]: where every file of the parent at the

@@ -79,6 +79,8 @@ flutter pub get --enforce-lockfile
 dart run craft_gate:gate            # the gate: every stage
 dart run craft_gate:gate format     # or the stages for what a change touches
 dart run craft_gate:generate        # rewrite every generated file; nothing else writes one
+dart run craft_gate:doctor          # what the machine is missing, each with its fix
+dart run craft_gate:parent build    # the parent of the pin, into $CRAFTBRIDGE_PARENTS
 ```
 
 The native tests run against the example app, whose native side registers the stand-in engine (commands in
@@ -87,6 +89,8 @@ a frame costs a phone in memory and time, and `example/tool/hot_restart.dart` th
 real while jobs run.
 
 A generated file is committed, never edited by hand: `dart run craft_gate:generate` writes whatever the `generators` section of the repository's `tool/gate.yaml` registers, and the gate's `generated` stage regenerates every one of them and compares it with the tree byte for byte, so an edit by hand fails it. The gate is the package in [`tool/craft_gate`](tool/craft_gate), which every Craft Dart repository runs. The rules every change follows, and how a generator is registered, are in [`AGENTS.md`](AGENTS.md).
+
+The built CraftBridge parents live in the folder `$CRAFTBRIDGE_PARENTS` names, one for each commit, named by the first twelve characters of the commit. `dart run craft_gate:parent build` makes the one `parent.yaml` pins: it clones CraftBridge into `.checkouts/` under that folder, a clone of its own and the only checkout it ever checks a commit out in, builds there with the parent's own scripts, one build at a time, and renames the finished folder into place, read-only; a parent that is built already is left as it is. A build that is killed leaves its lock behind, and the next run says how to see whether it is still at work and what to remove. `dart run craft_gate:parent build <commit> --checkout <folder>` builds in a checkout of your own instead, as it stands: it is refused unless it stands at the commit with no change to a tracked file. `dart run craft_gate:doctor` names whatever the machine lacks for working here, each with its exact fix, and changes nothing. The commands these two print for you to run hold your folders' paths in double quotes, where a shell reads a `$`, a backquote, a double quote and a backslash as something else: keep those four out of the names of the folders you give them.
 
 ## Licence
 

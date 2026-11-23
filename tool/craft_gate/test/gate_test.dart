@@ -52,6 +52,27 @@ void main() {
     });
   });
 
+  group('the machine\'s own tools', () {
+    const shell = SystemShell();
+
+    test('are handed the variables a run names, beside its own', () async {
+      Future<int> probe({Map<String, String>? environment}) => shell.run(
+        'sh',
+        ['-c', 'test "\$CRAFT_GATE_PROBE" = yes && test -n "\$PATH"'],
+        directory: root,
+        environment: environment,
+      );
+      expect(await probe(environment: {'CRAFT_GATE_PROBE': 'yes'}), 0);
+      expect(await probe(), 1);
+    });
+
+    test('read as failed when a tool is not on the machine', () async {
+      expect(await shell.read('no-such-craft-tool', [], directory: root), null);
+      expect(await shell.read('false', [], directory: root), isNull);
+      expect(await shell.read('echo', ['words'], directory: root), 'words\n');
+    });
+  });
+
   test(
     'the packages are read from their manifests, the top one first',
     () async {

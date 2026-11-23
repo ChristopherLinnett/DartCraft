@@ -1,7 +1,22 @@
 import 'dart:io';
 
+import 'package:craft_gate/craft_gate.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+
+/// The repository these tests are in, which is the core's: the folder above
+/// them whose manifest names dart_craft.
+Directory coreRepository() {
+  var repo = Directory.current.absolute;
+  while (!File(p.join(repo.path, Package.manifest)).existsSync() ||
+      Package.read(repo).name != 'dart_craft') {
+    if (repo.parent.path == repo.path) {
+      throw StateError('no dart_craft repository holds these tests');
+    }
+    repo = repo.parent;
+  }
+  return repo;
+}
 
 Directory _newRoot() => Directory(
   Directory.systemTemp

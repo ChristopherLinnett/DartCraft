@@ -48,6 +48,7 @@ void main() {
         'modules=core,effects\n'
         'repository=\n'
         'folder=1234567890ab\n'
+        'maven=maven\n'
         'unset=CRAFTBRIDGE_PARENTS is not set: set it to the folder of built '
         'CraftBridge parents (dart run craft_gate:parent build makes one '
         'there); an IDE sees it only when started from a shell that has it\n'
@@ -114,7 +115,20 @@ void main() {
           'craft_gate:parent build")',
         ),
       );
-      expect(text, contains('.package(name: "SwiftEffects", path: '));
+      expect(
+        text,
+        contains(
+          'fileExists(atPath: parent.appendingPathComponent('
+          '"ios/sdk/Package.swift").path)',
+        ),
+      );
+      expect(
+        text,
+        contains(
+          '.package(name: "SwiftEffects", path: '
+          'parent.appendingPathComponent("ios/sdk").path)',
+        ),
+      );
     });
 
     test('names the release by url and exact version after one', () {
