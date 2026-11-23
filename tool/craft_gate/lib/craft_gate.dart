@@ -16,3 +16,4 @@ export 'src/pin_files.dart';
 export 'src/shell.dart';
 export 'src/stages.dart';
 export 'src/toolchain.dart';
+export 'src/update.dart';

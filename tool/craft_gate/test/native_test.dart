@@ -1061,6 +1061,58 @@ void main() {
       expect(questions(), isEmpty);
     });
 
+    group('is asked what it needs of the machine before it builds, by '
+        'gateReady, in the words the stage fails with, and', () {
+      const unnamed =
+          'gate: ios: CRAFT_GATE_SIMULATOR is not set, and no simulator is '
+          'taken that nobody chose: set it to the name or the UDID of one of '
+          "this machine's iOS simulators, each listed here with the words "
+          'that name it';
+
+      test('says that no simulator is named, listing the machine\'s, and '
+          'starts nothing', () async {
+        repo.build();
+        final gate = await asked(repo.withParents);
+        expect(await gateReady(gate, allStages), isFalse);
+        expect(said, [unnamed, ..._listed]);
+        expect(shell.ran, isEmpty);
+        expect(shell.captured, isEmpty);
+      });
+
+      test('holds where a simulator is named, and says nothing', () async {
+        repo.build();
+        final gate = await asked(repo.withSimulator('iPhone Air'));
+        expect(await gateReady(gate, allStages), isTrue);
+        expect(said, isEmpty);
+        expect(shell.ran, isEmpty);
+      });
+
+      test('names Xcode first where it does not answer, as the stage does '
+          'before it names a simulator', () async {
+        repo.build();
+        machine.xcode = false;
+        final gate = await asked(repo.withParents);
+        expect(await gateReady(gate, allStages), isFalse);
+        expect(said, [_noXcode]);
+        expect(questions(), ['xcodebuild -version']);
+      });
+
+      test('is not asked of a run the stage is skipped for, which needs no '
+          'simulator', () async {
+        repo.build();
+        for (final (system, environment) in [
+          ('linux', repo.withParents),
+          ('macos', {noParentSetting: 'true'}),
+        ]) {
+          machine.system = system;
+          final gate = await asked(environment);
+          expect(await gateReady(gate, allStages), isTrue, reason: system);
+          expect(said, isEmpty, reason: system);
+          expect(questions(), isEmpty, reason: system);
+        }
+      });
+    });
+
     test('fails, and is never skipped, on a Mac where Xcode does not '
         'answer: the Mac can have it, and nothing runs without it', () async {
       repo.build();

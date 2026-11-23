@@ -13,7 +13,7 @@ import 'pins.dart';
 final class Stage {
   /// The stage called [name], which [run] carries out on every run that can
   /// make the check, as [missing] answers.
-  const Stage(this.name, this.what, this.run, {this.missing});
+  const Stage(this.name, this.what, this.run, {this.missing, this.beforehand});
 
   /// What the command line calls it.
   final String name;
@@ -35,6 +35,12 @@ final class Stage {
   /// none, and fails [run] with the fix: a machine that could make the check
   /// never passes without making it. A stage every run can make has none.
   final Future<String?> Function(Gate gate)? missing;
+
+  /// What the stage asks of the machine before it builds anything, which
+  /// [gateReady] asks without running the stage: whether it holds, having
+  /// said, in the words [run] fails with, what does not. A stage with none is
+  /// asked nothing beforehand, and what it lacks is named only when it runs.
+  final Future<bool> Function(Gate gate)? beforehand;
 }
 
 /// Every stage, in the order a full run takes them. `pins` comes after
@@ -105,6 +111,7 @@ const allStages = [
         'against the parent at the pin, and its tests pass',
     iosStage,
     missing: iosMissing,
+    beforehand: iosBeforehand,
   ),
 ];
 
