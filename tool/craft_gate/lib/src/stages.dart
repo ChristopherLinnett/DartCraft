@@ -4,13 +4,16 @@ import 'docs.dart';
 import 'gate.dart';
 import 'gate_file.dart';
 import 'generators.dart';
+import 'native.dart';
+import 'packages.dart';
 import 'pana.dart';
 import 'pins.dart';
 
 /// One check of the gate.
 final class Stage {
-  /// The stage called [name], which [run] carries out.
-  const Stage(this.name, this.what, this.run);
+  /// The stage called [name], which [run] carries out on every run that can
+  /// make the check, as [missing] answers.
+  const Stage(this.name, this.what, this.run, {this.missing});
 
   /// What the command line calls it.
   final String name;
@@ -20,6 +23,18 @@ final class Stage {
 
   /// Does the check, and answers whether it passed.
   final Future<bool> Function(Gate gate) run;
+
+  /// Why this run cannot make the check at all, in words that say which case
+  /// it is, or null where it can. The gate asks before [run]: on an answer it
+  /// says the stage is skipped and why, and does not run it, so a stage is
+  /// never skipped silently and never fails for what a run cannot have.
+  ///
+  /// Only what nothing done to the machine would supply is such a reason: a
+  /// run that says it cannot reach the built parent, or a system the
+  /// toolchain does not run on. A tool the machine can have and lacks is
+  /// none, and fails [run] with the fix: a machine that could make the check
+  /// never passes without making it. A stage every run can make has none.
+  final Future<String?> Function(Gate gate)? missing;
 }
 
 /// Every stage, in the order a full run takes them. `pins` comes after
@@ -33,7 +48,13 @@ final class Stage {
 /// and passes. `publish` and `pana` judge the package as pub.dev would take it,
 /// and both ask pub.dev, the dry run for the versions it already holds, so
 /// they come after every stage that needs no network: `publish`, the cheaper,
-/// first, and `pana` last as the slowest stage.
+/// before `pana`. The native stages, `android` and `ios`, come last. They
+/// alone need more of a machine than Flutter, so a run on a machine without
+/// it has held everything else before it says what it skipped, or what the
+/// machine lacks; and they are the stages that build in the tree, into
+/// folders git ignores, so every stage that reads the tree, or copies it,
+/// has done so before they write there. `android` is first of the two as
+/// the cheaper.
 const allStages = [
   Stage(
     'format',
@@ -71,16 +92,46 @@ const allStages = [
         'package that $gateFile does not name',
     panaStage,
   ),
+  Stage(
+    'android',
+    "the plugin's Kotlin compiles against the parent at the pin, and its JVM "
+        'unit tests pass',
+    androidStage,
+    missing: androidMissing,
+  ),
+  Stage(
+    'ios',
+    "the plugin's Swift is formatted and linted as the parent's, builds "
+        'against the parent at the pin, and its tests pass',
+    iosStage,
+    missing: iosMissing,
+  ),
 ];
 
-Future<bool> _format(Gate gate) async =>
-    await gate.shell.run('dart', [
+/// Formats, without writing, the Dart files the tree lists. `dart format`
+/// handed a folder walks everything in it, git's ignored folders among them,
+/// where Flutter leaves a copy of the plugin as it stood when Flutter last
+/// resolved: a file mended since would fail there, on a copy no commit holds.
+/// A tree with more files than one command line holds is formatted in
+/// several commands, each run, so one run names every file that fails.
+Future<bool> _format(Gate gate) async {
+  final dart = filesOfKind(
+    gate.root,
+    await filesOf(gate.root, gate.shell),
+    '.dart',
+  );
+  var passed = true;
+  for (final batch in inBatches(dart)) {
+    final code = await gate.shell.run('dart', [
       'format',
       '--output=none',
       '--set-exit-if-changed',
-      '.',
-    ], directory: gate.root) ==
-    0;
+      ...batch,
+    ], directory: gate.root);
+    if (code != 0) passed = false;
+  }
+  return passed;
+}
 
 Future<bool> _analyze(Gate gate) async {
   for (final package in gate.packages) {
@@ -142,7 +193,8 @@ Future<bool> _publish(Gate gate) async {
   if (published.isEmpty) return true;
   final allowances = await allowancesFor(gate, 'publish');
   if (allowances == null) return false;
-  final copy = await cleanCopy(gate);
+  final copy = await cleanCopy(gate, 'publish');
+  if (copy == null) return false;
   try {
     var passed = true;
     for (final package in published) {

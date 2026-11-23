@@ -3,14 +3,14 @@ import Foundation
 
 /// The report of a call that was cancelled with no engine to answer for it.
 func cancelledByTheBridge() -> PigeonError {
-  PigeonError(code: "cancelled", message: "the call was cancelled", details: [String: String]())
+    PigeonError(code: "cancelled", message: "the call was cancelled", details: [String: String]())
 }
 
 /// The report of a call for `what` on an engine whose plugin gave it none: the `unsupported` kind, in the bridge's
 /// own words, which are both its sentence and its detail.
 func notOffered(_ what: String) -> PigeonError {
-  let words = "this engine's plugin offers no \(what)"
-  return PigeonError(code: "unsupported", message: words, details: ["detail": words])
+    let words = "this engine's plugin offers no \(what)"
+    return PigeonError(code: "unsupported", message: words, details: ["detail": words])
 }
 
 /// What crosses to Dart for `error`: a report in the three parts of a platform channel's error, which Dart's
@@ -23,36 +23,36 @@ func notOffered(_ what: String) -> PigeonError {
 ///
 /// A cancelled task that the engine did not answer for is the `cancelled` kind in the bridge's own words.
 func crossing(_ error: any Error) -> PigeonError {
-  if let crossed = error as? PigeonError {
-    return crossed
-  }
-  if error is CancellationError {
-    return cancelledByTheBridge()
-  }
-  guard let refusal = error as? CraftError else {
-    let words = "the native side failed: \(error)"
-    return PigeonError(code: "internal", message: words, details: ["detail": words])
-  }
-  let words = refusal.errorDescription ?? String(describing: refusal)
-  switch refusal {
-  case .InvalidParams(let detail):
-    return PigeonError(code: "invalidParams", message: words, details: ["detail": detail])
-  case .CommandFailed(let command, let detail, let step):
-    // A step is absent, not null, when the failed call was no `run`.
-    var parts: [String: any Sendable] = ["detail": detail, "command": command]
-    if let step { parts["step"] = Int64(step) }
-    return PigeonError(code: "commandFailed", message: words, details: parts)
-  case .NotFound(let detail):
-    return PigeonError(code: "notFound", message: words, details: ["detail": detail])
-  case .Unsupported(let detail):
-    return PigeonError(code: "unsupported", message: words, details: ["detail": detail])
-  case .Cancelled:
-    return PigeonError(code: "cancelled", message: words, details: [String: String]())
-  case .Io(let detail):
-    return PigeonError(code: "io", message: words, details: ["detail": detail])
-  case .Gpu(let detail):
-    return PigeonError(code: "gpu", message: words, details: ["detail": detail])
-  case .Internal(let detail):
-    return PigeonError(code: "internal", message: words, details: ["detail": detail])
-  }
+    if let crossed = error as? PigeonError {
+        return crossed
+    }
+    if error is CancellationError {
+        return cancelledByTheBridge()
+    }
+    guard let refusal = error as? CraftError else {
+        let words = "the native side failed: \(error)"
+        return PigeonError(code: "internal", message: words, details: ["detail": words])
+    }
+    let words = refusal.errorDescription ?? String(describing: refusal)
+    switch refusal {
+    case .InvalidParams(let detail):
+        return PigeonError(code: "invalidParams", message: words, details: ["detail": detail])
+    case .CommandFailed(let command, let detail, let step):
+        // A step is absent, not null, when the failed call was no `run`.
+        var parts: [String: any Sendable] = ["detail": detail, "command": command]
+        if let step { parts["step"] = Int64(step) }
+        return PigeonError(code: "commandFailed", message: words, details: parts)
+    case .NotFound(let detail):
+        return PigeonError(code: "notFound", message: words, details: ["detail": detail])
+    case .Unsupported(let detail):
+        return PigeonError(code: "unsupported", message: words, details: ["detail": detail])
+    case .Cancelled:
+        return PigeonError(code: "cancelled", message: words, details: [String: String]())
+    case .Io(let detail):
+        return PigeonError(code: "io", message: words, details: ["detail": detail])
+    case .Gpu(let detail):
+        return PigeonError(code: "gpu", message: words, details: ["detail": detail])
+    case .Internal(let detail):
+        return PigeonError(code: "internal", message: words, details: ["detail": detail])
+    }
 }

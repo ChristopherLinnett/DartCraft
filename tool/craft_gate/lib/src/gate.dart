@@ -1,20 +1,25 @@
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
 import 'packages.dart';
 import 'shell.dart';
 import 'stages.dart';
+import 'toolchain.dart';
 
 /// What a stage is given to do its work with.
 final class Gate {
-  /// The gate over the repository at [root], run in [environment], the
-  /// process's own when none is given.
+  /// The gate over the repository at [root], run in [environment] on
+  /// [operatingSystem], each the process's own when none is given.
   Gate({
     required this.root,
     required this.packages,
     required this.shell,
     required this.say,
     Map<String, String>? environment,
-  }) : environment = environment ?? Platform.environment;
+    String? operatingSystem,
+  }) : environment = environment ?? Platform.environment,
+       operatingSystem = operatingSystem ?? Platform.operatingSystem;
 
   /// The repository's top folder.
   final Directory root;
@@ -33,6 +38,11 @@ final class Gate {
   /// among them. No file of the repository is read for any of it.
   final Map<String, String> environment;
 
+  /// The system the run is on, as Dart names it (`macos`, `linux`,
+  /// `windows`): what decides which toolchain the machine can have at all,
+  /// as only a Mac can have Xcode.
+  final String operatingSystem;
+
   /// The packages the repository publishes: the ones pub.dev would hold, and
   /// so the ones the stages that speak for pub.dev judge.
   List<Package> get published => [
@@ -44,8 +54,13 @@ final class Gate {
 
   /// Resolves [package]'s dependencies exactly as its lock file names them,
   /// once in a run however many stages need them.
+  ///
+  /// Flutter's resolving copies a plugin into the tree, so before Flutter
+  /// resolves, the copies it made before are taken out
+  /// ([_takeOutPluginCopies]).
   Future<bool> resolve(Package package) async {
     if (_resolved.contains(package.directory.path)) return true;
+    if (package.usesFlutter) await _takeOutPluginCopies();
     final code = await shell.run(package.tool, [
       'pub',
       'get',
@@ -61,6 +76,121 @@ final class Gate {
     _resolved.add(package.directory.path);
     return true;
   }
+
+  /// The folders, below Flutter's build folder, where Flutter keeps the
+  /// Swift packages of an iOS build.
+  static const _iosSwiftPackages = ['ios', 'SourcePackages'];
+
+  /// Takes out every copy Flutter made of one of the repository's plugins in
+  /// one of the repository's Flutter packages, so that the copy the next
+  /// `flutter pub get` makes holds none made before, and the tree does not
+  /// grow from run to run.
+  ///
+  /// Flutter has an app take a plugin's Swift package where it lies only when
+  /// the plugin's folder bears the plugin's name, as a folder in pub's cache
+  /// does. A plugin in a folder of any other name, as a checkout or a
+  /// worktree is, it copies whole but for its `example` folder, under the
+  /// folder's own name, into the Swift packages of the build folder of the
+  /// folder it runs in, and links the app to the copy. Every `flutter pub get`
+  /// of the repository's workspace makes one, as does every Flutter command
+  /// that resolves on its own, `flutter test` in the app among them. One made
+  /// in the plugin's own folder lies inside what it copies, as does any made
+  /// in a folder of the plugin's but its example: each holds the copy before
+  /// it, with every file as it then stood, a whole tree more on every run,
+  /// and every copy made later holds them all. Only a setting of the
+  /// machine's, a build folder still inside wherever Flutter runs, moves the
+  /// copy, so nothing a run is handed keeps it out of the tree: the gate
+  /// takes the copies out itself, every one in every Flutter package, right
+  /// before each `flutter pub get` it runs, which makes the one the app is
+  /// then linked to. A run so leaves the copy Flutter made last, with no
+  /// copy inside it.
+  ///
+  /// Nothing is followed on the way ([_takeOutCopy]): only a copy that git
+  /// ignores, which it does not where a link is in the way, and that holds no
+  /// file a commit holds, is taken out; a link in a copy goes as the link it
+  /// is; and git is never run in a copy, though one of a checkout holds the
+  /// checkout's own `.git`. A build folder that is absolute or climbs out of
+  /// the folder Flutter runs in is left alone, and said so. Flutter's build
+  /// folder is asked of Flutter, once in a run, and only of a repository that
+  /// has a plugin.
+  Future<void> _takeOutPluginCopies() async {
+    final plugins = [
+      for (final package in packages)
+        if (package.pluginPlatforms.isNotEmpty)
+          p.basename(package.directory.resolveSymbolicLinksSync()),
+    ];
+    if (plugins.isEmpty) return;
+    final build = await (_buildFolder ??= flutterBuildFolder(
+      shell,
+      directory: root,
+    ));
+    if (p.isAbsolute(build) || climbsOut(build)) {
+      say(
+        'gate: Flutter builds into $build, which lies outside the '
+        "repository's own folders: its copies of the plugin are not taken "
+        'out',
+      );
+      return;
+    }
+    for (final holder in packages) {
+      if (!holder.usesFlutter) continue;
+      for (final plugin in plugins) {
+        await _takeOutCopy(
+          p.relative(
+            p.joinAll([
+              holder.directory.path,
+              build,
+              ..._iosSwiftPackages,
+              plugin,
+            ]),
+            from: root.path,
+          ),
+        );
+      }
+    }
+  }
+
+  /// Takes out the copy at [copy], a path from the root, when git ignores it
+  /// and no commit holds a file in it. `git check-ignore` answers no for a
+  /// path beyond a symbolic link, which is how a deletion would reach
+  /// wherever the link leads, for a path git holds a file of, and for a git
+  /// that cannot answer. It matches what git holds by the exact spelling of
+  /// the path, though, and a file system that folds case, as a Mac's does,
+  /// finds the copy's folder under every spelling of its letters' case: a
+  /// file a commit holds under `Build/` lies in the folder the gate names
+  /// `build/`. So git is asked as well for what it holds there under any
+  /// case, on a file system that folds case or not, since keeping a copy is
+  /// the side that loses nothing ([_heldByACommit]). A link at the copy's own
+  /// place is taken out as the link it is, never what it leads to.
+  Future<void> _takeOutCopy(String copy) async {
+    final path = p.join(root.path, copy);
+    if (!await isIgnored(root, shell, copy)) return;
+    if (await _heldByACommit(copy)) return;
+    switch (FileSystemEntity.typeSync(path, followLinks: false)) {
+      case FileSystemEntityType.link:
+        await Link(path).delete();
+      case FileSystemEntityType.directory:
+        await Directory(path).delete(recursive: true);
+      default:
+    }
+  }
+
+  /// Whether git's index holds a file at or below [path], a path from the
+  /// root, under any spelling of its letters' case, as git's own `icase`
+  /// match of a path takes it. A git that cannot answer holds one, so its
+  /// silence never takes a copy out.
+  Future<bool> _heldByACommit(String path) async {
+    final held = await shell.read('git', [
+      'ls-files',
+      '--cached',
+      '-z',
+      '--',
+      ':(icase)$path',
+    ], directory: root);
+    return held == null || held.isNotEmpty;
+  }
+
+  Future<String>? _buildFolder;
 }
 
 /// The exit code of a command line one of the gate's own programs cannot take.
@@ -90,8 +220,11 @@ void echoRun(Gate gate, RunResult result) {
 /// passed, 1 when one failed, [usageError] when the command line is wrong.
 ///
 /// Every named stage runs even after one fails, so one run names every stage
-/// that fails. The stages read [environment], the process's own when none is
-/// given.
+/// that fails. A stage this run cannot make ([Stage.missing]) is not run: the
+/// gate says in one line that it is skipped and why, and names every stage it
+/// skipped once more before its verdict. A skipped stage neither passes nor
+/// fails. The stages read [environment] and [operatingSystem], each the
+/// process's own when none is given.
 Future<int> runGate(
   List<String> arguments, {
   required Directory root,
@@ -99,6 +232,7 @@ Future<int> runGate(
   required void Function(String line) say,
   List<Stage> stages = allStages,
   Map<String, String>? environment,
+  String? operatingSystem,
 }) async {
   final unknown = arguments.where(
     (argument) => stages.every((stage) => stage.name != argument),
@@ -117,10 +251,18 @@ Future<int> runGate(
     shell: shell,
     say: say,
     environment: environment,
+    operatingSystem: operatingSystem,
   );
   final failed = <String>[];
+  final skipped = <String>[];
   for (final stage in stages) {
     if (arguments.isNotEmpty && !arguments.contains(stage.name)) continue;
+    final missing = await stage.missing?.call(gate);
+    if (missing != null) {
+      say('gate: ${stage.name}: skipped: $missing');
+      skipped.add(stage.name);
+      continue;
+    }
     say('gate: ${stage.name}: ${stage.what}');
     if (await stage.run(gate)) {
       say('gate: ${stage.name}: passed');
@@ -129,6 +271,7 @@ Future<int> runGate(
       failed.add(stage.name);
     }
   }
+  if (skipped.isNotEmpty) say('gate: skipped: ${skipped.join(' ')}');
   if (failed.isEmpty) {
     say('gate: passed');
     return 0;

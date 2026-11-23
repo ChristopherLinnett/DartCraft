@@ -65,6 +65,14 @@ void main(List<String> args) {
         ..parent.createSync(recursive: true)
         ..writeAsStringSync('$header\nBODY\n');
       File('README.md').writeAsStringSync('written by a generator\n');
+    case 'retargeter':
+      write('one.dart', '$header\nbody\n');
+      write('nested/two.dart', '$header\nbody\n');
+      Link('docs/alias').updateSync('some/other/place');
+    case 'beyond':
+      write('one.dart', '$header\nbody\n');
+      write('nested/two.dart', '$header\nbody\n');
+      File('linked/added.txt').writeAsStringSync('beyond the link\n');
     default:
       write('one.dart', '$header\nbody\n');
       write('nested/two.dart', '$header\nbody\n');
@@ -908,7 +916,7 @@ void main() {
     );
 
     test('a full run takes the generated stage after analyze and before test, '
-        'and pana, the slowest, last', () {
+        'and the native stages last, android first', () {
       expect(allStages.map((stage) => stage.name), [
         'format',
         'analyze',
@@ -918,7 +926,212 @@ void main() {
         'docs',
         'publish',
         'pana',
+        'android',
+        'ios',
       ]);
+    });
+  });
+
+  group('a symbolic link', () {
+    /// The line the stage says of [link], a link in the folder `plain` owns.
+    String linked(String link) =>
+        'plain: lib/src/generated/$link: a symbolic link, and a generated '
+        'file is written by its generator, never linked';
+
+    /// A folder and a file outside every generated folder, for a link to
+    /// lead to.
+    void somewhereReal() => repo.write('docs/real/notes.md', 'notes\n');
+
+    test('in a generated folder fails the stage, naming the link and the '
+        'generator that owns the place, whether it leads to a folder, to '
+        'nothing or to a file', () async {
+      await written();
+      somewhereReal();
+      repo
+        ..link('lib/src/generated/folder', '../../../docs/real')
+        ..link('lib/src/generated/nothing', 'no/such/place')
+        ..link('lib/src/generated/file.md', '../../../docs/real/notes.md')
+        ..commit();
+      expect(await repo.problems(), [
+        linked('file.md'),
+        linked('folder'),
+        linked('nothing'),
+      ]);
+    });
+
+    test('to a file that holds the very bytes its generator writes fails all '
+        'the same, and is named once', () async {
+      await written();
+      // The generator's own file, moved out and linked back: every byte the
+      // stage would read through the link is the byte the generator writes.
+      repo
+        ..write('kept/one.dart', repo.textOf('lib/src/generated/one.dart'))
+        ..remove('lib/src/generated/one.dart')
+        ..link('lib/src/generated/one.dart', '../../../kept/one.dart')
+        ..commit();
+      expect(await repo.problems(), [linked('one.dart')]);
+    });
+
+    test('in a generated folder no generator owns fails as a file there '
+        'does, whatever it leads to', () async {
+      await written();
+      somewhereReal();
+      repo
+        ..link('docs/generated/folder', '../real')
+        ..link('docs/generated/nothing', 'no/such/place')
+        ..commit();
+      expect(await repo.problems(), [
+        for (final link in ['folder', 'nothing'])
+          'docs/generated/$link: no generator in tool/gate.yaml writes here, '
+              'so nothing regenerates it',
+      ]);
+    });
+
+    test('to another link, and one of a loop, in a generated folder each '
+        'fail as the link it is: none is followed to find out', () async {
+      await written();
+      somewhereReal();
+      repo
+        ..link('lib/src/generated/first', 'second')
+        ..link('lib/src/generated/second', '../../../docs/real/notes.md')
+        ..link('lib/src/generated/itself', 'itself')
+        ..link('lib/src/generated/round', 'back')
+        ..link('lib/src/generated/back', 'round')
+        ..link('lib/src/generated/up', '..')
+        ..commit();
+      expect(await repo.problems(), [
+        for (final link in ['back', 'first', 'itself', 'round', 'second', 'up'])
+          linked(link),
+      ]);
+    });
+
+    test('in a path of spaces and of letters beyond ASCII is named as the '
+        'tree writes it', () async {
+      await written();
+      repo
+        ..link('lib/src/generated/a folder é/lïnk to ü.dart', '../one.dart')
+        ..link('lib/src/generated/nowhere ñ', 'nö such plàce')
+        ..commit();
+      expect(await repo.problems(), [
+        linked('a folder é/lïnk to ü.dart'),
+        linked('nowhere ñ'),
+      ]);
+    });
+
+    test('outside every generated folder is no problem of the stage', () async {
+      await written();
+      somewhereReal();
+      repo
+        ..link('docs/folder', 'real')
+        ..link('docs/nothing', 'no/such/place')
+        ..commit();
+      expect(await repo.problems(), isEmpty);
+    });
+
+    test('that leads into a generated folder from elsewhere is no generated '
+        'file: the stage holds what it leads to, and the command that '
+        'writes generated files leaves the link as it was', () async {
+      await written();
+      repo
+        ..link('docs/the-file', '../lib/src/generated/one.dart')
+        ..link('docs/the-folder', '../lib/src/generated')
+        ..commit();
+      expect(await repo.problems(), isEmpty);
+      // A hand edit read through the link is an edit of the generated file.
+      File(p.join(repo.root.path, 'docs', 'the-file'))
+          .writeAsStringSync('edited through the link\n');
+      expect(await repo.problems(), [
+        'plain: lib/src/generated/one.dart: changed',
+      ]);
+      expect(await repo.generate(), 0);
+      expect(await repo.problems(), isEmpty);
+      expect(
+        Link(p.join(repo.root.path, 'docs', 'the-file')).targetSync(),
+        '../lib/src/generated/one.dart',
+      );
+      expect(
+        Link(p.join(repo.root.path, 'docs', 'the-folder')).targetSync(),
+        '../lib/src/generated',
+      );
+      expect(
+        repo.textOf('docs/the-file'),
+        repo.textOf('lib/src/generated/one.dart'),
+      );
+    });
+
+    test('the stage names it among the gate\'s own lines', () async {
+      await written();
+      repo.link('lib/src/generated/nothing', 'no/such/place');
+      final said = <String>[];
+      expect(
+        await runGate(
+          ['generated'],
+          root: repo.root,
+          shell: const SystemShell(),
+          say: said.add,
+        ),
+        1,
+      );
+      expect(
+        said,
+        containsAllInOrder([
+          'gate: generated: ${linked('nothing')}',
+          'gate: generated: FAILED',
+        ]),
+      );
+    });
+
+    test('the command that writes generated files puts what its generator '
+        'writes where a link was, and leaves what the link led to', () async {
+      await written();
+      somewhereReal();
+      repo
+        ..remove('lib/src/generated/one.dart')
+        ..link('lib/src/generated/one.dart', '../../../docs/real/notes.md')
+        ..link('lib/src/generated/folder', '../../../docs/real');
+      expect(await repo.generate(), 0);
+      expect(await repo.problems(), isEmpty);
+      expect(isLink(repo.root, 'lib/src/generated/one.dart'), isFalse);
+      expect(isLink(repo.root, 'lib/src/generated/folder'), isFalse);
+      expect(repo.textOf('docs/real/notes.md'), 'notes\n');
+    });
+
+    test('a generator that points a link of the tree elsewhere while it is '
+        'compared fails, naming the link', () async {
+      repo.registry([('retargeter', 'lib/src/generated')]);
+      // Each target leads to nothing, so the disk answers the same for the
+      // link before and after: only the target it names tells the change.
+      repo.link('docs/alias', 'no/such/place');
+      for (final (file, name) in [
+        ('lib/src/generated/one.dart', 'one.dart'),
+        ('lib/src/generated/nested/two.dart', 'two.dart'),
+      ]) {
+        repo.write(file, '${generatedHeader('retargeter', name)}\nbody\n');
+      }
+      expect(await repo.problems(), [
+        'retargeter: docs/alias: the generator changed it in the working '
+            'tree, outside the place the gate handed it',
+      ]);
+    });
+
+    test('what a generator does beyond a link of the tree is no change to '
+        'the link', () async {
+      final outside = Directory.systemTemp.createTempSync('craft-gate-far-');
+      addTearDown(() => outside.deleteSync(recursive: true));
+      repo.registry([('beyond', 'lib/src/generated')]);
+      repo.link('linked', outside.path);
+      for (final (file, name) in [
+        ('lib/src/generated/one.dart', 'one.dart'),
+        ('lib/src/generated/nested/two.dart', 'two.dart'),
+      ]) {
+        repo.write(file, '${generatedHeader('beyond', name)}\nbody\n');
+      }
+      expect(await repo.problems(), isEmpty);
+      expect(
+        File(p.join(outside.path, 'added.txt')).existsSync(),
+        isTrue,
+        reason: 'the generator did write beyond the link',
+      );
     });
   });
 

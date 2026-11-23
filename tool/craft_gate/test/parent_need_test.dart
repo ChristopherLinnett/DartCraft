@@ -7,9 +7,6 @@ import 'package:test/test.dart';
 import 'recording_shell.dart';
 import 'test_tree.dart';
 
-const _commit = 'add9ae4f3aa6f569c0fa9a7ecc12803db16a850f';
-const _short = 'add9ae4f3aa6';
-
 /// How every line about the registry's entries begins.
 const _where = 'tool/gate.yaml generators:';
 
@@ -19,11 +16,6 @@ const _leftOut =
     'facade: not run or compared: it needs the built parent, and '
     'CRAFT_GATE_NO_PARENT says this run cannot reach the built parent, as the '
     'hosted run cannot until the parent is released';
-
-const _notSet =
-    'CRAFTBRIDGE_PARENTS is not set: set it to the folder of built CraftBridge '
-    'parents (dart run craft_gate:parent build makes one there); an IDE sees '
-    'it only when started from a shell that has it';
 
 /// A generator that reads the parent's two models from the folder it is
 /// handed before the place to write, which stays its last argument, and
@@ -77,33 +69,13 @@ generators:
 
 /// A repository that pins a parent and registers a generator that reads it,
 /// beside a folder of built parents that is no part of its tree.
-final class _Repository extends TestTree {
+final class _Repository extends TestTree with PinnedParent {
   _Repository() : super.bare() {
-    write(
-      parentFile,
-      'craftbridge:\n'
-      '  repository: https://github.com/ChristopherLinnett/craftbridge\n'
-      '  commit: $_commit\n'
-      '  version: 0.1.0\n',
-    );
+    pin();
     write('tool/facade.dart', _facade);
     write('tool/plain.dart', _plain);
     write(gateFile, _registry);
   }
-
-  /// The folder of built parents, which holds none until [build] makes one.
-  final Directory parents = Directory(
-    Directory.systemTemp
-        .createTempSync('craft-gate-parents-')
-        .resolveSymbolicLinksSync(),
-  );
-
-  /// The folder the built parent of the pin is in, there or not.
-  String get built => p.join(parents.path, _short);
-
-  /// The environment of a run on a machine that names the folder of built
-  /// parents.
-  Map<String, String> get withParents => {parentsVariable: parents.path};
 
   /// Builds the parent of the pin: its two models, as the parent builder
   /// leaves them.
@@ -116,12 +88,6 @@ final class _Repository extends TestTree {
         ..parent.createSync(recursive: true)
         ..writeAsStringSync('$text\n');
     }
-  }
-
-  /// Removes the tree and the folder of built parents.
-  void delete() {
-    root.deleteSync(recursive: true);
-    parents.deleteSync(recursive: true);
   }
 }
 
@@ -235,7 +201,7 @@ void main() {
       repo.build();
       expect(
         repo.textOf(gateFile),
-        isNot(anyOf(contains(repo.parents.path), contains(_short))),
+        isNot(anyOf(contains(repo.parents.path), contains(pinnedShort))),
         reason: 'no command holds a path of the parent',
       );
       final (exit, _) = await generate(repo.withParents, shell_: system);
@@ -266,7 +232,7 @@ void main() {
         'that builds it, and still compares every other generator', () async {
       Directory(p.join(repo.parents.path, 'deadbeefdead')).createSync();
       expect(await problems(repo.withParents), [
-        'facade: no built CraftBridge parent for the pinned commit $_commit '
+        'facade: no built CraftBridge parent for the pinned commit $pinnedCommit '
             'in ${repo.built}; build that commit with dart run '
             'craft_gate:parent build',
       ]);
@@ -281,7 +247,7 @@ void main() {
       expect(exit, 1);
       expect(said, [
         'generate: facade: no built CraftBridge parent for the pinned commit '
-            '$_commit in ${repo.built}; build that commit with dart run '
+            '$pinnedCommit in ${repo.built}; build that commit with dart run '
             'craft_gate:parent build',
         'generate: plain wrote lib/plain/generated',
       ]);
@@ -292,10 +258,10 @@ void main() {
     test('an unset folder of built parents is refused by name, in the stage '
         'and in generate', () async {
       repo.build();
-      expect(await problems({}), ['facade: $_notSet']);
+      expect(await problems({}), ['facade: $parentsNotSetWords']);
       final (exit, said) = await generate({});
       expect(exit, 1);
-      expect(said.first, 'generate: facade: $_notSet');
+      expect(said.first, 'generate: facade: $parentsNotSetWords');
       expect(ran().where((command) => command.contains('facade')), isEmpty);
     });
 
@@ -321,7 +287,10 @@ void main() {
         '    command: [dart, tool/surface.dart]\n'
         '    needs: parent\n',
       );
-      expect(await problems({}), ['facade: $_notSet', 'surface: $_notSet']);
+      expect(await problems({}), [
+        'facade: $parentsNotSetWords',
+        'surface: $parentsNotSetWords',
+      ]);
     });
   });
 
@@ -441,11 +410,22 @@ void main() {
       expect(skipped, [_leftOut]);
     });
 
+    test('a link in what a generator it leaves out owns is named all the '
+        'same: a link is no generated file, whichever run reads the '
+        'tree', () async {
+      repo.link('lib/src/generated/facade.dart', 'no/such/file');
+      expect(await problems(hosted), [
+        'facade: lib/src/generated/facade.dart: a symbolic link, and a '
+            'generated file is written by its generator, never linked',
+      ]);
+      expect(skipped, [_leftOut]);
+    });
+
     test('generate leaves nothing out: a writer that skipped a generator '
         'would leave a tree part regenerated', () async {
       final (exit, said) = await generate(hosted);
       expect(exit, 1);
-      expect(said.first, 'generate: facade: $_notSet');
+      expect(said.first, 'generate: facade: $parentsNotSetWords');
       repo.build();
       final (written, _) = await generate({...hosted, ...repo.withParents});
       expect(written, 0);
@@ -459,7 +439,7 @@ void main() {
     test('any other word in it leaves every generator in', () async {
       for (final word in ['', 'false', 'TRUE', '1', 'yes']) {
         expect(await problems({noParentSetting: word}), [
-          'facade: $_notSet',
+          'facade: $parentsNotSetWords',
         ], reason: '$noParentSetting=$word');
       }
       expect(skipped, isEmpty);
@@ -467,7 +447,7 @@ void main() {
 
     test('a hosted run\'s own variables do not stand for it', () async {
       expect(await problems({'GITHUB_ACTIONS': 'true', 'CI': 'true'}), [
-        'facade: $_notSet',
+        'facade: $parentsNotSetWords',
       ]);
       expect(skipped, isEmpty);
     });
@@ -477,7 +457,7 @@ void main() {
         'and the one that is built is handed over and compared', () async {
       final named = {noParentSetting: 'true', ...repo.withParents};
       expect(await problems(named), [
-        'facade: no built CraftBridge parent for the pinned commit $_commit '
+        'facade: no built CraftBridge parent for the pinned commit $pinnedCommit '
             'in ${repo.built}; build that commit with dart run '
             'craft_gate:parent build',
       ]);
@@ -540,7 +520,7 @@ void main() {
       repo.write(gateFile, _registry);
       repo.write('.env', '$noParentSetting=true\n');
       expect(await stage(), 1);
-      expect(said, contains('gate: generated: facade: $_notSet'));
+      expect(said, contains('gate: generated: facade: $parentsNotSetWords'));
       expect(ran(), everyElement(isNot(contains('facade'))));
       expect(said.join('\n'), isNot(contains('not run or compared')));
     });
