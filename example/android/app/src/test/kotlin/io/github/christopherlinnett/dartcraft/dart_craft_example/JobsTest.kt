@@ -36,7 +36,15 @@ class JobsTest : HostTesting() {
 
     private fun text(reply: ByteArray) = String(reply, Charsets.UTF_8)
 
-    /** Starts [method] as a job the way Dart does, and answers its id and the call that will answer it. */
+    /**
+     * Starts [method] as a job the way Dart does, and answers its id and the call that will answer it. The host
+     * holds the job when this returns, running unless its engine answered without suspending: whatever the test
+     * does next meets a job that has begun.
+     *
+     * The bridge takes a call up after its hop onto the IO dispatcher, so a call started from any other
+     * dispatcher begins whenever a worker gets to it, which a test cannot see. Started on that dispatcher the call
+     * takes no hop, and it has begun, up to its engine's first suspension, when this returns.
+     */
     private fun start(
         host: io.github.christopherlinnett.dartcraft.CraftBridgeHost,
         handle: Long,
@@ -44,18 +52,19 @@ class JobsTest : HostTesting() {
         params: String,
     ): Pair<Long, Deferred<ByteArray>> {
         val job = pigeon { host.reserveJob() }
-        // Pigeon starts the call and goes on: its answer comes when the job ends.
-        @Suppress("OPT_IN_USAGE")
-        val call = GlobalScope.async(Dispatchers.Unconfined, CoroutineStart.UNDISPATCHED) { host.runJob(handle, job, method, json(params)) }
-        return job to call
+        return job to onTheHostsDispatcher { host.runJob(handle, job, method, json(params)) }
     }
 
-    private fun waitFor(what: () -> Boolean) {
-        val deadline = System.nanoTime() + 5_000_000_000
-        while (!what()) {
-            check(System.nanoTime() < deadline) { "what the test waited for did not come" }
-            Thread.sleep(2)
-        }
+    /** Starts a call that joins the held [job] the way Dart does; the host holds that call when this returns. */
+    private fun join(
+        host: io.github.christopherlinnett.dartcraft.CraftBridgeHost,
+        job: Long,
+    ): Deferred<ByteArray> = onTheHostsDispatcher { host.awaitJob(job) }
+
+    private fun onTheHostsDispatcher(call: suspend () -> ByteArray): Deferred<ByteArray> {
+        // Pigeon starts a call and goes on: its answer comes when the call ends.
+        @Suppress("OPT_IN_USAGE")
+        return GlobalScope.async(Dispatchers.IO, CoroutineStart.UNDISPATCHED) { call() }
     }
 
     // ---- progress, completion, failure
@@ -104,8 +113,10 @@ class JobsTest : HostTesting() {
                 it.toByteArray(Charsets.UTF_8)
             }
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val (_, call) = start(host, handle, "count", """{"beats":1}""")
-        runBlocking { call.await() }
+        // Called as Pigeon calls it, not through `start`: a call begun on the IO dispatcher is resumed there after
+        // the engine's thread, so its reply would be encoded on an IO worker even with the bridge's hop gone.
+        val job = pigeon { host.reserveJob() }
+        pigeon { host.runJob(handle, job, "count", json("""{"beats":1}""")) }
         assertEquals(1, encodedOn.size)
         assertTrue("the reply was encoded on ${encodedOn[0]}, which is no IO worker", encodedOn[0].startsWith(ioWorkerName))
     }
@@ -141,7 +152,7 @@ class JobsTest : HostTesting() {
         val host = host(sender)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
         val (job, call) = start(host, handle, "count", """{"beats":1000,"ms":10}""")
-        waitFor { heard.events.isNotEmpty() }
+        heard.awaitEvents { it.isNotEmpty() }
         pigeon { host.cancelJob(job) }
         val error = failure { call.await() }
         assertEquals("cancelled", error.code)
@@ -186,7 +197,7 @@ class JobsTest : HostTesting() {
         val host = host(sender)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
         val (job, call) = start(host, handle, "count", """{"beats":2,"ms":5,"hold":200}""")
-        waitFor { heard.events.any { it.done == 2L } }
+        heard.awaitEvents { events -> events.any { it.done == 2L } }
         pigeon { host.cancelJob(job) }
         val error = failure { call.await() }
         // The engine reads its cancel at a report, so this job ran to its end; the cancelled coroutine has no
@@ -318,7 +329,6 @@ class JobsTest : HostTesting() {
         runBlocking { keptCall.join() }
         // A job the shutdown itself ends is not held either: its engine is gone when it ends.
         val (running, stopped) = start(host, handle, "count", """{"beats":1000,"ms":10}""")
-        waitFor { pigeon { host.listJobs() }.any { it.job == running } }
         pigeon { host.shutDown(handle) }
         assertEquals("cancelled", failure { stopped.await() }.code)
         assertEquals(listOf(kept), pigeon { host.listJobs() }.map { it.job })
@@ -344,7 +354,7 @@ class JobsTest : HostTesting() {
         val host = host(sender)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
         val (_, call) = start(host, handle, "count", """{"beats":6,"ms":30}""")
-        waitFor { heard.events.isNotEmpty() }
+        heard.awaitEvents { it.isNotEmpty() }
         // Nobody listens while Dart restarts; then the new Dart does.
         sender.onCancel(null)
         val again = RecordingSink()
@@ -504,8 +514,7 @@ class JobsTest : HostTesting() {
             finish = CompletableDeferred()
             val (job, call) = start(host, handle, "export", "{}")
             runBlocking { began.await() }
-            @Suppress("OPT_IN_USAGE")
-            val joined = GlobalScope.async(Dispatchers.Unconfined, CoroutineStart.UNDISPATCHED) { host.awaitJob(job) }
+            val joined = join(host, job)
             when (round % 3) {
                 // The cancel first, wholly; then the engine's end.
                 0 -> {
@@ -599,8 +608,7 @@ class JobsTest : HostTesting() {
             }
         // While it runs it is held, whatever ended after it began: the bound is on answers nobody has heard.
         assertEquals(listOf(long) + short.drop(1), pigeon { host.listJobs() }.map { it.job })
-        @Suppress("OPT_IN_USAGE")
-        val joined = GlobalScope.async(Dispatchers.Unconfined, CoroutineStart.UNDISPATCHED) { host.awaitJob(long) }
+        val joined = join(host, long)
         finish.complete(Unit)
         // The call that ran it and the call that had joined it are answered.
         assertEquals("""{"long":true}""", text(runBlocking { longCall.await() }))
@@ -672,7 +680,7 @@ class JobsTest : HostTesting() {
         assertEquals(emptyList<JobEventMessage>(), heard.events)
         // Nothing of it is left behind either: the next job's first report waits for nothing.
         val (next, nextCall) = start(host, handle, "count", """{"beats":1,"hold":200}""")
-        waitFor { time.delays.isNotEmpty() }
+        time.awaitPosts(1)
         time.advance()
         assertEquals(listOf(JobEventMessage(next, 1, 1, null)), heard.events)
         assertEquals(listOf(0L), time.delays)

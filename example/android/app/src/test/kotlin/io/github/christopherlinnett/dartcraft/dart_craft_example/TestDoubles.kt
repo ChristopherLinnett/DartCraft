@@ -9,7 +9,10 @@ import io.github.christopherlinnett.dartcraft.PigeonEventSink
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /**
  * An engine as a plugin wrote it before the bridge had jobs or frames: the interface's first four members, and
@@ -72,7 +75,16 @@ class ManualMain : MainThread {
     ) {
         delays.add(delayMillis)
         posted.add(Posted(now + delayMillis, work))
+        madePosts.release()
     }
+
+    private val madePosts = Semaphore(0)
+
+    /**
+     * Waits until [count] posts have been made that no earlier wait took, from whatever thread posts them: one made
+     * before the call counts.
+     */
+    fun awaitPosts(count: Int) = madePosts.acquire(count)
 
     /** Moves the time on by [millis] and runs what has come due, in the order it was posted. */
     fun advance(millis: Long = 0) {
@@ -89,6 +101,13 @@ class ManualMain : MainThread {
 class RecordingSink {
     val events = CopyOnWriteArrayList<JobEventMessage>()
     val threads = CopyOnWriteArrayList<String>()
+    private val arrival = ReentrantLock()
+    private val arrived = arrival.newCondition()
+
+    /** Waits until what the sink has heard so far satisfies [what]: it is sent from the main thread as it comes. */
+    fun awaitEvents(what: (List<JobEventMessage>) -> Boolean) {
+        arrival.withLock { while (!what(events)) arrived.await() }
+    }
 
     val sink =
         PigeonEventSink<JobEventMessage>(
@@ -96,6 +115,7 @@ class RecordingSink {
                 override fun success(event: Any?) {
                     threads.add(Thread.currentThread().name)
                     events.add(event as JobEventMessage)
+                    arrival.withLock { arrived.signalAll() }
                 }
 
                 override fun error(
