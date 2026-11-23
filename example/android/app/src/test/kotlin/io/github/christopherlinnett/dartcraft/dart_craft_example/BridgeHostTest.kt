@@ -3,10 +3,16 @@ package io.github.christopherlinnett.dartcraft.dart_craft_example
 import io.github.christopherlinnett.dartcraft.CraftBridgeApi
 import io.github.christopherlinnett.dartcraft.EngineRegistry
 import io.github.christopherlinnett.dartcraft.FrameFormatMessage
+import io.github.christopherlinnett.dartcraft.PreviewEventSender
+import io.github.christopherlinnett.dartcraft.PreviewHost
+import io.github.christopherlinnett.dartcraft.PreviewPlayMessage
+import io.github.christopherlinnett.dartcraft.PreviewSizeMessage
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,6 +22,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.system.measureTimeMillis
 
 /** What crosses the bridge's native side, its engines and its threads, with the stand-in engine. */
@@ -171,57 +181,114 @@ class BridgeHostTest : HostTesting() {
 
     @Test fun `every body runs off the thread that called it, and answers from an IO worker`() {
         val startedOn = CopyOnWriteArrayList<String>()
-        var made: StandInEngine? = null
+        val made = CopyOnWriteArrayList<StandInEngine>()
         EngineRegistry.register("threads") { _, _, _ ->
             startedOn.add(Thread.currentThread().name)
-            StandInEngine().also { made = it }
+            StandInEngine().also(made::add)
         }
-        // A frame is copied into memory of the test's own: a JVM has no C memory to copy into.
-        val host = host(memory = CountingMemory())
-        // Each method, called as Pigeon calls it, and the thread its answer came back on: under Pigeon's
-        // unconfined dispatcher that is the thread the body ended on, which sends the reply.
-        val answeredOn = LinkedHashMap<String, String>()
-
-        fun <T> watched(
-            method: String,
-            call: suspend () -> T,
-        ): T =
-            pigeon {
-                val answer = call()
-                answeredOn[method] = Thread.currentThread().name
-                answer
+        // A frame is copied into memory of the test's own: a JVM has no C memory to copy into. A preview has a texture,
+        // a main thread and a pacer of the test's own.
+        val pacers = ManualPacers()
+        val main = StandInMain()
+        val host =
+            host(
+                memory = CountingMemory(),
+                previews = PreviewHost(FakeSurfaces(), PreviewEventSender(main), main, pacers, null, { System.nanoTime() }, RecordingTrace()),
+            )
+        // Every worker of the default dispatcher is held, so that a body it dispatched would not run: a thread's name
+        // does not tell its workers from the IO dispatcher's, and a body that calls the engine from no coroutine of
+        // its own, as a preview's do, leaves the engine no dispatcher to read. A held worker waits and does no work.
+        val free = CountDownLatch(1)
+        val holding = Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
+        val held = CountDownLatch(holding)
+        repeat(holding) {
+            CoroutineScope(Dispatchers.Default).launch {
+                held.countDown()
+                free.await()
             }
-        val handle = watched("startEngine") { host.startEngine("threads", options) }
-        watched("runningEngines") { host.runningEngines() }
-        watched("request") { host.request(handle, "echo", json("{}")) }
-        watched("mcp") { host.mcp(handle, json("line")) }
-        watched("recovery") { host.recovery(handle) }
-        // A job that reports nothing, so that nothing is posted to a main thread a JVM has none of.
-        val job = watched("reserveJob") { host.reserveJob() }
-        watched("runJob") { host.runJob(handle, job, "echo", json("{}")) }
-        watched("listJobs") { host.listJobs() }
-        watched("awaitJob") { host.awaitJob(job) }
-        watched("cancelJob") { host.cancelJob(job) }
-        watched("forgetJob") { host.forgetJob(job) }
-        watched("frame") { host.frame(handle, json("""{"width":2,"height":2}"""), FrameFormatMessage.BGRA8PREMULTIPLIED) }
-        watched("shutDown") { host.shutDown(handle) }
-        // A method the bridge gains is held to the rule here before this test can pass again.
-        assertEquals(
-            CraftBridgeApi::class.java.declaredMethods.filterNot { it.isSynthetic }.map { it.name }.toSet(),
-            answeredOn.keys,
-        )
-        // The start, then the engine's six calls: where each was entered is where its body ran.
-        assertEquals(1, startedOn.size)
-        assertEquals(6, made!!.enteredOn.size)
-        // The five calls that can suspend say what dispatched them, and it is the IO dispatcher itself: a thread's
-        // name does not tell it from the default dispatcher, whose threads are the same ones.
-        assertEquals(List<Any?>(5) { Dispatchers.IO }, made.dispatchedBy.toList())
-        // An IO worker is neither the caller's thread nor the engine's, and how its name begins is the one thing
-        // that tells it: a thread running a coroutine carries the coroutine's number after its own name in a test
-        // run, so no name read here equals the caller's or the engine's, whichever of them it is.
-        for ((what, thread) in answeredOn.entries.map { "the answer of ${it.key}" to it.value } +
-            startedOn.map { "the start" to it } + made.enteredOn.map { "a call of the engine" to it }) {
-            assertTrue("$what was on $thread, which is no IO worker", thread.startsWith(ioWorkerName))
+        }
+        val late = CopyOnWriteArrayList<String>()
+        val watchdog = Executors.newSingleThreadScheduledExecutor()
+        try {
+            assertTrue("the default dispatcher's workers are not all held", held.await(WAIT_SECONDS, TimeUnit.SECONDS))
+            val starved = CoroutineScope(Dispatchers.Default).async {}
+            Thread.sleep(STARVED_MILLIS)
+            assertFalse("the default dispatcher has a worker free", starved.isCompleted)
+            // Each method, called as Pigeon calls it, and the thread its answer came back on: under Pigeon's
+            // unconfined dispatcher that is the thread the body ended on, which sends the reply.
+            val answeredOn = LinkedHashMap<String, String>()
+
+            fun <T> watched(
+                method: String,
+                call: suspend () -> T,
+            ): T {
+                // A body the default dispatcher holds is let go after a while, so that the test ends and says which.
+                val giveUp =
+                    watchdog.schedule({
+                        late.add(method)
+                        free.countDown()
+                    }, WAIT_SECONDS, TimeUnit.SECONDS)
+                return pigeon {
+                    val answer = call()
+                    answeredOn[method] = Thread.currentThread().name
+                    answer
+                }.also { giveUp.cancel(false) }
+            }
+            val handle = watched("startEngine") { host.startEngine("threads", options) }
+            watched("runningEngines") { host.runningEngines() }
+            watched("request") { host.request(handle, "echo", json("{}")) }
+            watched("mcp") { host.mcp(handle, json("line")) }
+            watched("recovery") { host.recovery(handle) }
+            // A job that reports nothing, so that nothing is posted to a main thread a JVM has none of.
+            val job = watched("reserveJob") { host.reserveJob() }
+            watched("runJob") { host.runJob(handle, job, "echo", json("{}")) }
+            watched("listJobs") { host.listJobs() }
+            watched("awaitJob") { host.awaitJob(job) }
+            watched("cancelJob") { host.cancelJob(job) }
+            watched("forgetJob") { host.forgetJob(job) }
+            watched("frame") { host.frame(handle, json("""{"width":2,"height":2}"""), FrameFormatMessage.BGRA8PREMULTIPLIED) }
+            // A preview draws from an engine of its own, so that the calls above are counted exactly.
+            val previewed = pigeon { host.startEngine("threads", options) }
+            val preview = watched("createPreview") { host.createPreview(1, previewed, PreviewSizeMessage(2, 2)) }.preview
+            watched("showPreview") { host.showPreview(preview, 1, json("{}"), 0.0) }
+            // A play answers once its first frame is drawn, which the pacer's first vsync chooses.
+            val vsync = thread(start = false) {
+                while (pacers.started.isEmpty()) Thread.sleep(1)
+                pacers.vsync(1)
+            }
+            vsync.start()
+            watched("playPreview") { host.playPreview(preview, 2, json("{}"), PreviewPlayMessage(0.0, 30.0, 1.0, null, false, true)) }
+            watched("stopPreview") { host.stopPreview(preview, 3) }
+            watched("shownPreview") { host.shownPreview(preview) }
+            watched("sizePreview") { host.sizePreview(preview, PreviewSizeMessage(4, 4)) }
+            watched("endPreview") { host.endPreview(preview) }
+            watched("shutDown") { host.shutDown(handle) }
+            assertEquals("bodies that waited for the default dispatcher", emptyList<String>(), late.toList())
+            // A method the bridge gains is held to the rule here before this test can pass again.
+            assertEquals(
+                CraftBridgeApi::class.java.declaredMethods.filterNot { it.isSynthetic }.map { it.name }.toSet(),
+                answeredOn.keys,
+            )
+            // The two starts, then the engine's six calls: where each was entered is where its body ran.
+            assertEquals(2, startedOn.size)
+            val (engine, drawn) = made
+            assertEquals(ENGINE_CALLS, engine.enteredOn.size)
+            // The five calls that can suspend say what dispatched them, and it is the IO dispatcher itself: a thread's
+            // name does not tell it from the default dispatcher, whose threads are the same ones.
+            assertEquals(List<Any?>(ENGINE_CALLS - 1) { Dispatchers.IO }, engine.dispatchedBy.toList())
+            // The two calls each frame of a preview makes of its engine, from the preview's own workers.
+            assertTrue(drawn.enteredOn.size >= 2 * FRAME_CALLS)
+            assertTrue(drawn.dispatchedBy.all { it === Dispatchers.IO })
+            // An IO worker is neither the caller's thread nor the engine's, and how its name begins is the one thing
+            // that tells it: a thread running a coroutine carries the coroutine's number after its own name in a test
+            // run, so no name read here equals the caller's or the engine's, whichever of them it is.
+            for ((what, thread) in answeredOn.entries.map { "the answer of ${it.key}" to it.value } +
+                startedOn.map { "the start" to it } + (engine.enteredOn + drawn.enteredOn).map { "a call of the engine" to it }) {
+                assertTrue("$what was on $thread, which is no IO worker", thread.startsWith(ioWorkerName))
+            }
+        } finally {
+            free.countDown()
+            watchdog.shutdownNow()
         }
     }
 
@@ -281,5 +348,19 @@ class BridgeHostTest : HostTesting() {
                 }
             }
         assertTrue("two 200 ms calls took $took ms", took < 300)
+    }
+
+    private companion object {
+        /** `request`, `mcp`, `recovery`, `runJob`, `frame` and `shutDown`. */
+        const val ENGINE_CALLS = 6
+
+        /** What one frame of a preview asks of the engine: its request, and the frame. */
+        const val FRAME_CALLS = 2
+
+        /** How long a call may take before its body is taken to wait for the default dispatcher. */
+        const val WAIT_SECONDS = 20L
+
+        /** How long a task the default dispatcher was handed is given to start, when none of its workers is free. */
+        const val STARVED_MILLIS = 200L
     }
 }

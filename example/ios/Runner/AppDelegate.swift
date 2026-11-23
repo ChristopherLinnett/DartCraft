@@ -14,5 +14,9 @@ import UIKit
         // What a Craft app's own plugin does when it registers; here the engine is the stand-in.
         StandInEngine.register()
         GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+        // What the example's measuring program asks the platform itself.
+        if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "ExampleProbe") {
+            ExampleProbe.register(on: registrar.messenger())
+        }
     }
 }

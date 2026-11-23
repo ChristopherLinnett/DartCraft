@@ -116,6 +116,30 @@ enum FrameFormatMessage {
   png,
 }
 
+/// What fills a preview's texture, as [PreviewFeed](package:dart_craft) names it.
+enum PreviewFeedMessage {
+  /// The engine's frame, written into the texture.
+  frame,
+
+  /// The engine's GPU preview, attached to the texture.
+  gpu,
+}
+
+/// Where a preview stands, of the states the native side knows: a disposed preview is Dart's own to say.
+enum PreviewStateMessage {
+  /// Made; no frame is in the texture yet.
+  starting,
+
+  /// Frames can be drawn.
+  ready,
+
+  /// The platform took the surface, or the feed lost it without notice.
+  lost,
+
+  /// The engine the preview draws from has ended.
+  unavailable,
+}
+
 /// The folders an engine starts in, as [Folders](package:dart_craft) holds them.
 class FoldersMessage {
   FoldersMessage({
@@ -586,6 +610,483 @@ class FrameMessage {
   }
 }
 
+/// A size in physical pixels.
+class PreviewSizeMessage {
+  PreviewSizeMessage({required this.width, required this.height});
+
+  int width;
+
+  int height;
+
+  List<Object?> _toList() {
+    return <Object?>[width, height];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PreviewSizeMessage decode(Object result) {
+    result as List<Object?>;
+    return PreviewSizeMessage(
+      width: result[0]! as int,
+      height: result[1]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PreviewSizeMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(width, other.width) && _deepEquals(height, other.height);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PreviewSizeMessage(width: $width, height: $height)';
+  }
+}
+
+/// A preview the native side made: the id Dart addresses it by, its texture, what fills it, and the size it has in
+/// use.
+class PreviewMessage {
+  PreviewMessage({
+    required this.preview,
+    required this.textureId,
+    required this.feed,
+    required this.size,
+  });
+
+  int preview;
+
+  int textureId;
+
+  PreviewFeedMessage feed;
+
+  PreviewSizeMessage size;
+
+  List<Object?> _toList() {
+    return <Object?>[preview, textureId, feed, size];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PreviewMessage decode(Object result) {
+    result as List<Object?>;
+    return PreviewMessage(
+      preview: result[0]! as int,
+      textureId: result[1]! as int,
+      feed: result[2]! as PreviewFeedMessage,
+      size: result[3]! as PreviewSizeMessage,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PreviewMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(preview, other.preview) &&
+        _deepEquals(textureId, other.textureId) &&
+        _deepEquals(feed, other.feed) &&
+        _deepEquals(size, other.size);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PreviewMessage(preview: $preview, textureId: $textureId, feed: $feed, size: $size)';
+  }
+}
+
+/// One frame put into a preview's texture: the token of the source Dart gave, the composition time in seconds, the
+/// moment in microseconds on the clock of Dart's `Timeline.now`, and how many frames the preview had drawn by
+/// then, which puts every report of one preview in order.
+class PreviewShownMessage {
+  PreviewShownMessage({
+    required this.token,
+    required this.seconds,
+    required this.presentedMicros,
+    required this.drawn,
+  });
+
+  int token;
+
+  double seconds;
+
+  int presentedMicros;
+
+  int drawn;
+
+  List<Object?> _toList() {
+    return <Object?>[token, seconds, presentedMicros, drawn];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PreviewShownMessage decode(Object result) {
+    result as List<Object?>;
+    return PreviewShownMessage(
+      token: result[0]! as int,
+      seconds: result[1]! as double,
+      presentedMicros: result[2]! as int,
+      drawn: result[3]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PreviewShownMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(token, other.token) &&
+        _deepEquals(seconds, other.seconds) &&
+        _deepEquals(presentedMicros, other.presentedMicros) &&
+        _deepEquals(drawn, other.drawn);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PreviewShownMessage(token: $token, seconds: $seconds, presentedMicros: $presentedMicros, drawn: $drawn)';
+  }
+}
+
+/// How a preview plays: composition times in seconds, and whether each frame drawn is reported.
+class PreviewPlayMessage {
+  PreviewPlayMessage({
+    required this.from,
+    required this.framesPerSecond,
+    required this.rate,
+    this.until,
+    required this.loop,
+    required this.reportShown,
+  });
+
+  double from;
+
+  double framesPerSecond;
+
+  double rate;
+
+  double? until;
+
+  bool loop;
+
+  bool reportShown;
+
+  List<Object?> _toList() {
+    return <Object?>[from, framesPerSecond, rate, until, loop, reportShown];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PreviewPlayMessage decode(Object result) {
+    result as List<Object?>;
+    return PreviewPlayMessage(
+      from: result[0]! as double,
+      framesPerSecond: result[1]! as double,
+      rate: result[2]! as double,
+      until: result[3] as double?,
+      loop: result[4]! as bool,
+      reportShown: result[5]! as bool,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PreviewPlayMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(from, other.from) &&
+        _deepEquals(framesPerSecond, other.framesPerSecond) &&
+        _deepEquals(rate, other.rate) &&
+        _deepEquals(until, other.until) &&
+        _deepEquals(loop, other.loop) &&
+        _deepEquals(reportShown, other.reportShown);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PreviewPlayMessage(from: $from, framesPerSecond: $framesPerSecond, rate: $rate, until: $until, loop: $loop, reportShown: $reportShown)';
+  }
+}
+
+/// A failure as a preview's status carries it: the parts of the report a refused call crosses with.
+class PreviewFailureMessage {
+  PreviewFailureMessage({
+    required this.kind,
+    required this.message,
+    this.detail,
+    this.command,
+    this.step,
+  });
+
+  String kind;
+
+  String message;
+
+  String? detail;
+
+  String? command;
+
+  int? step;
+
+  List<Object?> _toList() {
+    return <Object?>[kind, message, detail, command, step];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PreviewFailureMessage decode(Object result) {
+    result as List<Object?>;
+    return PreviewFailureMessage(
+      kind: result[0]! as String,
+      message: result[1]! as String,
+      detail: result[2] as String?,
+      command: result[3] as String?,
+      step: result[4] as int?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PreviewFailureMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(kind, other.kind) &&
+        _deepEquals(message, other.message) &&
+        _deepEquals(detail, other.detail) &&
+        _deepEquals(command, other.command) &&
+        _deepEquals(step, other.step);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PreviewFailureMessage(kind: $kind, message: $message, detail: $detail, command: $command, step: $step)';
+  }
+}
+
+/// A preview's state, and the failure that caused it when one did.
+class PreviewStatusMessage {
+  PreviewStatusMessage({required this.state, this.failure});
+
+  PreviewStateMessage state;
+
+  PreviewFailureMessage? failure;
+
+  List<Object?> _toList() {
+    return <Object?>[state, failure];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PreviewStatusMessage decode(Object result) {
+    result as List<Object?>;
+    return PreviewStatusMessage(
+      state: result[0]! as PreviewStateMessage,
+      failure: result[1] as PreviewFailureMessage?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PreviewStatusMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(state, other.state) &&
+        _deepEquals(failure, other.failure);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PreviewStatusMessage(state: $state, failure: $failure)';
+  }
+}
+
+/// What a preview's feed managed, counted since the preview was made.
+class PreviewStatsMessage {
+  PreviewStatsMessage({
+    required this.drawn,
+    required this.replaced,
+    required this.late,
+    required this.renderMillis,
+  });
+
+  int drawn;
+
+  int replaced;
+
+  int late;
+
+  double renderMillis;
+
+  List<Object?> _toList() {
+    return <Object?>[drawn, replaced, late, renderMillis];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PreviewStatsMessage decode(Object result) {
+    result as List<Object?>;
+    return PreviewStatsMessage(
+      drawn: result[0]! as int,
+      replaced: result[1]! as int,
+      late: result[2]! as int,
+      renderMillis: result[3]! as double,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PreviewStatsMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(drawn, other.drawn) &&
+        _deepEquals(replaced, other.replaced) &&
+        _deepEquals(late, other.late) &&
+        _deepEquals(renderMillis, other.renderMillis);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PreviewStatsMessage(drawn: $drawn, replaced: $replaced, late: $late, renderMillis: $renderMillis)';
+  }
+}
+
+/// The newest of what one preview has to tell: each part is there only when it changed, and a newer event
+/// replaces one not yet sent, part by part.
+class PreviewEventMessage {
+  PreviewEventMessage({
+    required this.preview,
+    this.status,
+    this.shown,
+    this.stats,
+    this.size,
+  });
+
+  int preview;
+
+  PreviewStatusMessage? status;
+
+  PreviewShownMessage? shown;
+
+  PreviewStatsMessage? stats;
+
+  PreviewSizeMessage? size;
+
+  List<Object?> _toList() {
+    return <Object?>[preview, status, shown, stats, size];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PreviewEventMessage decode(Object result) {
+    result as List<Object?>;
+    return PreviewEventMessage(
+      preview: result[0]! as int,
+      status: result[1] as PreviewStatusMessage?,
+      shown: result[2] as PreviewShownMessage?,
+      stats: result[3] as PreviewStatsMessage?,
+      size: result[4] as PreviewSizeMessage?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PreviewEventMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(preview, other.preview) &&
+        _deepEquals(status, other.status) &&
+        _deepEquals(shown, other.shown) &&
+        _deepEquals(stats, other.stats) &&
+        _deepEquals(size, other.size);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PreviewEventMessage(preview: $preview, status: $status, shown: $shown, stats: $stats, size: $size)';
+  }
+}
+
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
   @override
@@ -599,29 +1100,59 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is FrameFormatMessage) {
       buffer.putUint8(130);
       writeValue(buffer, value.index);
-    } else if (value is FoldersMessage) {
+    } else if (value is PreviewFeedMessage) {
       buffer.putUint8(131);
-      writeValue(buffer, value.encode());
-    } else if (value is StartMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is PreviewStateMessage) {
       buffer.putUint8(132);
-      writeValue(buffer, value.encode());
-    } else if (value is RunningEngineMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is FoldersMessage) {
       buffer.putUint8(133);
       writeValue(buffer, value.encode());
-    } else if (value is RecoveryNoteMessage) {
+    } else if (value is StartMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    } else if (value is RecoveryMessage) {
+    } else if (value is RunningEngineMessage) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    } else if (value is JobEventMessage) {
+    } else if (value is RecoveryNoteMessage) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    } else if (value is HeldJobMessage) {
+    } else if (value is RecoveryMessage) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    } else if (value is FrameMessage) {
+    } else if (value is JobEventMessage) {
       buffer.putUint8(138);
+      writeValue(buffer, value.encode());
+    } else if (value is HeldJobMessage) {
+      buffer.putUint8(139);
+      writeValue(buffer, value.encode());
+    } else if (value is FrameMessage) {
+      buffer.putUint8(140);
+      writeValue(buffer, value.encode());
+    } else if (value is PreviewSizeMessage) {
+      buffer.putUint8(141);
+      writeValue(buffer, value.encode());
+    } else if (value is PreviewMessage) {
+      buffer.putUint8(142);
+      writeValue(buffer, value.encode());
+    } else if (value is PreviewShownMessage) {
+      buffer.putUint8(143);
+      writeValue(buffer, value.encode());
+    } else if (value is PreviewPlayMessage) {
+      buffer.putUint8(144);
+      writeValue(buffer, value.encode());
+    } else if (value is PreviewFailureMessage) {
+      buffer.putUint8(145);
+      writeValue(buffer, value.encode());
+    } else if (value is PreviewStatusMessage) {
+      buffer.putUint8(146);
+      writeValue(buffer, value.encode());
+    } else if (value is PreviewStatsMessage) {
+      buffer.putUint8(147);
+      writeValue(buffer, value.encode());
+    } else if (value is PreviewEventMessage) {
+      buffer.putUint8(148);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -638,21 +1169,43 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : FrameFormatMessage.values[value];
       case 131:
-        return FoldersMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : PreviewFeedMessage.values[value];
       case 132:
-        return StartMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : PreviewStateMessage.values[value];
       case 133:
-        return RunningEngineMessage.decode(readValue(buffer)!);
+        return FoldersMessage.decode(readValue(buffer)!);
       case 134:
-        return RecoveryNoteMessage.decode(readValue(buffer)!);
+        return StartMessage.decode(readValue(buffer)!);
       case 135:
-        return RecoveryMessage.decode(readValue(buffer)!);
+        return RunningEngineMessage.decode(readValue(buffer)!);
       case 136:
-        return JobEventMessage.decode(readValue(buffer)!);
+        return RecoveryNoteMessage.decode(readValue(buffer)!);
       case 137:
-        return HeldJobMessage.decode(readValue(buffer)!);
+        return RecoveryMessage.decode(readValue(buffer)!);
       case 138:
+        return JobEventMessage.decode(readValue(buffer)!);
+      case 139:
+        return HeldJobMessage.decode(readValue(buffer)!);
+      case 140:
         return FrameMessage.decode(readValue(buffer)!);
+      case 141:
+        return PreviewSizeMessage.decode(readValue(buffer)!);
+      case 142:
+        return PreviewMessage.decode(readValue(buffer)!);
+      case 143:
+        return PreviewShownMessage.decode(readValue(buffer)!);
+      case 144:
+        return PreviewPlayMessage.decode(readValue(buffer)!);
+      case 145:
+        return PreviewFailureMessage.decode(readValue(buffer)!);
+      case 146:
+        return PreviewStatusMessage.decode(readValue(buffer)!);
+      case 147:
+        return PreviewStatsMessage.decode(readValue(buffer)!);
+      case 148:
+        return PreviewEventMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -682,6 +1235,27 @@ Stream<JobEventMessage> jobEvents({String instanceName = ''}) {
   );
   return jobEventsChannel.receiveBroadcastStream().map((dynamic event) {
     return event as JobEventMessage;
+  });
+}
+
+/// The newest state, frame, statistics and size of every preview, each event naming its preview.
+///
+/// Returns a broadcast [Stream] of events from the `previewEvents` event channel.
+///
+/// Each call to this method creates a new [EventChannel], so it should
+/// not be called multiple times for the same `instanceName`. To deliver
+/// events to multiple listeners, call this method once and listen to the
+/// returned broadcast stream multiple times instead.
+Stream<PreviewEventMessage> previewEvents({String instanceName = ''}) {
+  if (instanceName.isNotEmpty) {
+    instanceName = '.$instanceName';
+  }
+  final EventChannel previewEventsChannel = EventChannel(
+    'dev.flutter.pigeon.dart_craft.CraftBridgeEvents.previewEvents$instanceName',
+    pigeonMethodCodec,
+  );
+  return previewEventsChannel.receiveBroadcastStream().map((dynamic event) {
+    return event as PreviewEventMessage;
   });
 }
 
@@ -982,5 +1556,177 @@ class CraftBridgeApi {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as FrameMessage;
+  }
+
+  /// Makes a preview of the engine under [handle], asking a texture of [size], and answers it. [session] names
+  /// the Dart isolate that asks: a session the native side has not seen ends every preview of the one before.
+  Future<PreviewMessage> createPreview(
+    int session,
+    int handle,
+    PreviewSizeMessage size,
+  ) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.dart_craft.CraftBridgeApi.createPreview$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[session, handle, size],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as PreviewMessage;
+  }
+
+  /// Draws [source] at [seconds] into the preview's texture and answers what was drawn, or `null` when a newer
+  /// request replaced this one. [source] is the request of the engine's plugin as UTF-8 JSON, which only that
+  /// plugin reads, and [token] is what the reports name it by. Dart gives every request of one preview a higher
+  /// token than the one before, which is how the native side tells the newer of two that reached it out of
+  /// order: the calls of one channel are answered on many threads.
+  Future<PreviewShownMessage?> showPreview(
+    int preview,
+    int token,
+    Uint8List source,
+    double seconds,
+  ) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.dart_craft.CraftBridgeApi.showPreview$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[preview, token, source, seconds],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+    return pigeonVar_replyValue as PreviewShownMessage?;
+  }
+
+  /// Plays [source] as [play] says on the native side's own clock, and answers, once the first frame is in the
+  /// texture, the moment of the vsync the pacer chose it at, in microseconds on the clock of `Timeline.now`.
+  Future<int> playPreview(
+    int preview,
+    int token,
+    Uint8List source,
+    PreviewPlayMessage play,
+  ) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.dart_craft.CraftBridgeApi.playPreview$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[preview, token, source, play],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as int;
+  }
+
+  /// Stops the preview's play and answers the last frame drawn, or `null` when none was. [token] is higher than
+  /// that of every request made before the stop and lower than that of every request made after it, so a play
+  /// that reaches the native side after the stop that followed it does not start, and one asked after the stop
+  /// that reaches the native side before it is not stopped.
+  Future<PreviewShownMessage?> stopPreview(int preview, int token) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.dart_craft.CraftBridgeApi.stopPreview$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[preview, token],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+    return pigeonVar_replyValue as PreviewShownMessage?;
+  }
+
+  /// The last frame the preview drew, or `null` when it has drawn none.
+  Future<PreviewShownMessage?> shownPreview(int preview) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.dart_craft.CraftBridgeApi.shownPreview$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[preview],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+    return pigeonVar_replyValue as PreviewShownMessage?;
+  }
+
+  /// Asks the preview a texture of [size] and answers the size it has in use from then on.
+  Future<PreviewSizeMessage> sizePreview(
+    int preview,
+    PreviewSizeMessage size,
+  ) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.dart_craft.CraftBridgeApi.sizePreview$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[preview, size],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as PreviewSizeMessage;
+  }
+
+  /// Ends the preview: its play stops and its texture is let go.
+  Future<void> endPreview(int preview) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.dart_craft.CraftBridgeApi.endPreview$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[preview],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
   }
 }

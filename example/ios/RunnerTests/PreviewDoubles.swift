@@ -1,0 +1,230 @@
+import CoreVideo
+import Flutter
+import Foundation
+
+@testable import Runner
+@testable import dart_craft
+
+/// A value several threads share.
+final class Shared<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var held: Value
+
+    init(_ value: Value) { held = value }
+
+    var value: Value {
+        get { lock.withLock { held } }
+        set { lock.withLock { held = newValue } }
+    }
+
+    @discardableResult func change<T>(_ work: (inout Value) -> T) -> T { lock.withLock { work(&held) } }
+}
+
+/// Flutter's texture registry, as a test watches it: what was registered, announced and let go, and whether each
+/// call came on the main thread.
+final class FakeTextures: PreviewTextures, @unchecked Sendable {
+    let calls = Shared<[String]>([])
+    let offMain = Shared(0)
+    let registered = Shared<[Int64: any FlutterTexture]>([:])
+    private let next = Shared<Int64>(40)
+
+    private func called(_ what: String) {
+        calls.change { $0.append(what) }
+        if !Thread.isMainThread { offMain.change { $0 += 1 } }
+    }
+
+    func register(_ texture: any FlutterTexture) -> Int64 {
+        let id = next.change { id -> Int64 in
+            id += 1
+            return id
+        }
+        called("register \(id)")
+        registered.change { $0[id] = texture }
+        return id
+    }
+
+    func frameAvailable(_ id: Int64) { called("available \(id)") }
+
+    func unregister(_ id: Int64) {
+        called("unregister \(id)")
+        registered.change { $0[id] = nil }
+    }
+
+    /// The buffer Flutter would draw for `id` now, taken as Flutter takes it.
+    func buffer(_ id: Int64) -> CVPixelBuffer? {
+        registered.value[id]?.copyPixelBuffer()?.takeRetainedValue()
+    }
+}
+
+/// Pacers the test ticks by hand.
+final class ManualPacers: PreviewPacers, @unchecked Sendable {
+    final class Started: PreviewPacer, @unchecked Sendable {
+        let onVsync: @Sendable (Int64) -> Bool
+        let stopped = Shared(false)
+        init(_ onVsync: @escaping @Sendable (Int64) -> Bool) { self.onVsync = onVsync }
+        func stop() { stopped.value = true }
+    }
+
+    let started = Shared<[Started]>([])
+
+    func start(_ onVsync: @escaping @Sendable (Int64) -> Bool) -> any PreviewPacer {
+        let pacer = Started(onVsync)
+        started.change { $0.append(pacer) }
+        return pacer
+    }
+
+    /// Tells the newest pacer of a vsync at `micros`, and answers whether it wants the next.
+    @discardableResult func vsync(_ micros: Int64) -> Bool {
+        guard let newest = started.value.last else { preconditionFailure("no pacer was started") }
+        return newest.onVsync(micros)
+    }
+}
+
+/// The display link's own pacers, each kept by a weak reference, so that a test sees whether one outlives its play.
+final class WatchedPacers: PreviewPacers, @unchecked Sendable {
+    let made = Shared<[Weak]>([])
+
+    func start(_ onVsync: @escaping @Sendable (Int64) -> Bool) -> any PreviewPacer {
+        let pacer = DisplayLinkPacers().start(onVsync)
+        made.change { $0.append(Weak(pacer as AnyObject)) }
+        return pacer
+    }
+}
+
+/// A reference that does not keep its object.
+final class Weak: @unchecked Sendable {
+    weak var object: AnyObject?
+    init(_ object: AnyObject) { self.object = object }
+}
+
+/// The main thread as the previews use it: work with no delay runs on the app's own main queue, and work for
+/// later waits until the test moves the time on.
+final class HeldMain: @unchecked Sendable {
+    private let later = Shared<[(due: Int64, work: @Sendable () -> Void)]>([])
+    private let now = Shared<Int64>(0)
+    let delays = Shared<[Int64]>([])
+
+    var post: MainThread {
+        { [self] delay, work in
+            if delay == 0 {
+                DispatchQueue.main.async(execute: work)
+            } else {
+                delays.change { $0.append(delay) }
+                later.change { $0.append((now.value + delay, work)) }
+            }
+        }
+    }
+
+    /// Moves the time on by `millis` and runs what has come due on the main queue.
+    func advance(_ millis: Int64) async {
+        let time = now.change { now -> Int64 in
+            now += millis
+            return now
+        }
+        let due = later.change { later -> [@Sendable () -> Void] in
+            let due = later.filter { $0.due <= time }.map(\.work)
+            later.removeAll { $0.due <= time }
+            return due
+        }
+        await MainActor.run {
+            for work in due { work() }
+        }
+    }
+
+    /// Waits until everything posted with no delay so far has run.
+    func settle() async {
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            DispatchQueue.main.async { done.resume() }
+        }
+    }
+}
+
+/// A place a test holds a task at: the task says it has arrived, and waits to be let through.
+final class Gate: @unchecked Sendable {
+    private let arrived = Answer<Void>()
+    private let opened = Answer<Void>()
+
+    func pass() async {
+        arrived.give(.success(()))
+        try? await opened.value()
+    }
+
+    func arrival() async { try? await arrived.value() }
+    func open() { opened.give(.success(())) }
+}
+
+/// The stand-in engine, which a test can hold while it renders a frame, and whose every frame it counts.
+final class WatchedEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
+    let inner = StandInEngine()
+    let gate = Shared<Gate?>(nil)
+    let frames = Shared(0)
+    let requests = Shared(0)
+
+    func request(_ method: String, params: String) async throws -> String {
+        try await inner.request(method, params: params)
+    }
+    func mcp(_ line: String) async throws -> String? { try await inner.mcp(line) }
+    func recovery() throws -> EngineRecovery { try inner.recovery() }
+    func shutDown() async throws { try await inner.shutDown() }
+
+    func frame(params: String, format: EngineFrameFormat) async throws -> EngineFrame {
+        frames.change { $0 += 1 }
+        let made = try await inner.frame(params: params, format: format)
+        await gate.value?.pass()
+        return made
+    }
+
+    func previewParams(source: Data, seconds: Double, width: Int, height: Int) async throws -> PreviewParams {
+        requests.change { $0 += 1 }
+        return try await inner.previewParams(source: source, seconds: seconds, width: width, height: height)
+    }
+}
+
+/// An engine whose preview answers are the test's own.
+struct ScriptedEngine: BridgeEngine, PreviewRequests {
+    var params = PreviewParams(params: "{}", contentWidth: 2, contentHeight: 2)
+    var picture = EngineFrame(width: 2, height: 2, format: .bgra8Premultiplied, data: Data(count: 16))
+
+    func request(_ method: String, params: String) async throws -> String { "{}" }
+    func mcp(_ line: String) async throws -> String? { nil }
+    func recovery() throws -> EngineRecovery { EngineRecovery() }
+    func shutDown() async throws {}
+    func frame(params: String, format: EngineFrameFormat) async throws -> EngineFrame { picture }
+    func previewParams(source: Data, seconds: Double, width: Int, height: Int) async throws -> PreviewParams { params }
+}
+
+/// An engine as a plugin with no preview wrote it.
+struct NoPreviewEngine: BridgeEngine {
+    func request(_ method: String, params: String) async throws -> String { "{}" }
+    func mcp(_ line: String) async throws -> String? { nil }
+    func recovery() throws -> EngineRecovery { EngineRecovery() }
+    func shutDown() async throws {}
+    func frame(params: String, format: EngineFrameFormat) async throws -> EngineFrame {
+        EngineFrame(width: 1, height: 1, format: format, data: Data(count: 4))
+    }
+}
+
+/// What a pixel buffer holds: its size, and its pixels as blue, green, red and alpha.
+struct Pixels {
+    let width: Int
+    let height: Int
+    private let bytes: [UInt8]
+    private let stride: Int
+
+    init(_ buffer: CVPixelBuffer) {
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        width = CVPixelBufferGetWidth(buffer)
+        height = CVPixelBufferGetHeight(buffer)
+        stride = CVPixelBufferGetBytesPerRow(buffer)
+        bytes = [UInt8](UnsafeRawBufferPointer(start: CVPixelBufferGetBaseAddress(buffer), count: stride * height))
+    }
+
+    subscript(x: Int, y: Int) -> [UInt8] { Array(bytes[(y * stride + x * 4)..<(y * stride + x * 4 + 4)]) }
+
+    /// The time the stand-in's top rows say at `x`, `y`, in seconds.
+    func seconds(x: Int, y: Int) -> Double {
+        let pixel = self[x, y]
+        return Double((Int(pixel[1]) << 8) | Int(pixel[2])) / 1000
+    }
+}

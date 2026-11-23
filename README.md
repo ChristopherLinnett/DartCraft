@@ -71,6 +71,48 @@ view of native memory, freed when the collector takes them: there is no call tha
 would be safe. `FrameData` says what that costs, in figures measured on two phones (33 MB for a frame of 2160 by 3840
 for as long as it is held, and after that until the collector next runs, which an idle app waits for), and how an app
 bounds it. An image is read back (`toByteData`) only after it has been drawn once.
+### The preview
+
+A preview is data: a texture id, sizes and listenables. The app builds its own widget from them, with Flutter's own
+`Texture`, and paints whatever it wants behind it.
+
+```dart
+final preview = await PreviewController.create(engine, pixelSize: boxSize * devicePixelRatio);
+final handle = preview.handle; // textureId, feed, pixelSize, status, shown, stats
+
+// The app's own widget: the texture, at the handle's size in use, over the app's own background.
+Texture(textureId: handle.textureId);
+
+await preview.show(source, seconds: 1.5);                       // one frame, when the app says
+final playback = await preview.play(source, from: 0, framesPerSecond: 30); // paced natively
+final playhead = playback.timeAt(Timeline.now);                  // no message per frame
+await preview.stop();
+await preview.dispose();
+```
+
+- **What the texture holds:** the composition with its own alpha, premultiplied, without its background colour,
+  fitted inside the texture and centred, the rest transparent, on both platforms.
+- **A source** (`PreviewSource`) is the engine plugin's own request as UTF-8 JSON, without any time. This package
+  carries it to the native side and never reads it; the plugin (`effects_dart`) builds it.
+- **Times** are composition seconds in a `double`, and every moment is microseconds on the clock of Dart's
+  `Timeline.now`. `shown` is a report of what was put into the texture, never a clock: an app draws its playhead
+  from `PreviewPlayback.timeAt`.
+- **The size in use** (`handle.pixelSize`) is the size asked, scaled down to where the fitted composition is at its
+  own pixels when the asked size is larger. Any size may be asked.
+- **The feed** (`handle.feed`) is `frame` on iOS, and on Android until the pinned CraftBridge can attach its GPU
+  preview with the composition's alpha: the engine renders each frame at the size in use, so a smaller texture is a
+  cheaper frame. An app watches `handle.stats` and lowers its asked size when `replaced` or `late` rise.
+- **Lost and back:** when the platform takes the app off the screen the status is `lost` and a play ends. The last
+  request is drawn again by itself when the app returns, and a play is the app's to start again.
+- **A refused frame ends a play:** when the engine refuses a frame of a play that was under way, the play ends and
+  `handle.status` stays `ready` with the typed error the engine refused with; the next frame drawn clears it, and a
+  listener of the status hears both however close together they come. `PreviewPlayback` is the play's clock and says
+  nothing of its end: the status does. A `show` the engine refuses fails by itself and leaves the status as it was.
+- **After a hot restart** the first preview the new Dart isolate makes ends every preview of the isolate before.
+
+A Craft plugin makes its engine previewable natively: the object its starter answers also implements
+`PreviewRequests` (`previewParams`, which builds one frame's request from a source and a time and answers the
+content's pixel size), and `frame`, which every bridge engine has. Nothing else is registered.
 
 ## Working on it
 

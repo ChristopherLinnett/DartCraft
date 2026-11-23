@@ -1,6 +1,15 @@
 import Flutter
 import Foundation
 
+/// Where a sender does its sending: the main thread, the only one Flutter takes a message for Dart from. Runs work
+/// on it, no sooner than so many milliseconds from now.
+typealias MainThread = @Sendable (_ delayMillis: Int64, _ work: @escaping @Sendable () -> Void) -> Void
+
+/// The app's main queue.
+let mainQueue: MainThread = { delay, work in
+    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(Int(delay)), execute: work)
+}
+
 /// The one place a job event is sent to Dart.
 ///
 /// An engine reports progress on its own thread, as often as it likes. Flutter takes a message for Dart on the main
@@ -13,9 +22,6 @@ import Foundation
 ///
 /// A job's answer is never sent here: it is the reply of the call that runs the job.
 final class JobEventSender: JobEventsStreamHandler, @unchecked Sendable {
-    /// Runs work on the main thread, no sooner than so many milliseconds from now.
-    typealias Main = @Sendable (_ delayMillis: Int64, _ work: @escaping @Sendable () -> Void) -> Void
-
     /// One frame of a 60 Hz screen: no screen shows a job's progress more often.
     static let intervalMillis: Int64 = 16
 
@@ -25,7 +31,7 @@ final class JobEventSender: JobEventsStreamHandler, @unchecked Sendable {
         var waiting = false
     }
 
-    private let main: Main
+    private let main: MainThread
     private let now: @Sendable () -> Int64
     private let lock = NSLock()
     /// Set by Flutter on the main thread, and read there by every send. Guarded by `lock`, as `beats` is.
@@ -36,9 +42,7 @@ final class JobEventSender: JobEventsStreamHandler, @unchecked Sendable {
     /// A sender that sends on `main`, the app's main queue unless a test names another, and reads the time, in
     /// milliseconds, from `now`.
     init(
-        main: @escaping Main = { delay, work in
-            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(Int(delay)), execute: work)
-        },
+        main: @escaping MainThread = mainQueue,
         now: @escaping @Sendable () -> Int64 = { Int64(DispatchTime.now().uptimeNanoseconds / 1_000_000) }
     ) {
         self.main = main

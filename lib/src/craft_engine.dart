@@ -16,6 +16,7 @@ import 'gpu_choice.dart';
 import 'jobs.dart';
 import 'json_decoding.dart';
 import 'json_values.dart';
+import 'preview.dart';
 import 'recovery.dart';
 
 /// One engine of a Craft app, running natively, and the calls an app makes on it.
@@ -261,6 +262,10 @@ final class CraftEngine {
   String toString() => 'CraftEngine($noun, handle: $handle)';
 }
 
+/// The previews of the bridge [engine] was started through: how a preview controller, which is no member of
+/// the engine, reaches the bridge its engine's calls cross.
+Previews previewsOf(CraftEngine engine) => engine._bridge._previews;
+
 /// The host side of the bridge: the one place the generated API is reached, and the one place a failure that
 /// crossed it becomes a [CraftException].
 ///
@@ -269,13 +274,18 @@ final class CraftEngine {
 @visibleForTesting
 final class CraftBridge {
   /// A bridge over [binaryMessenger], or the app's own when there is none, whose large replies go to
-  /// [runOffIsolate], whose jobs hear the native side's reports from [events], and whose frames take their forms
-  /// from [frames].
+  /// [runOffIsolate], whose jobs hear the native side's reports from [events], whose frames take their forms from
+  /// [frames], and whose previews hear the native side's reports from [previewEvents] as the Dart isolate
+  /// [session] names: a number no earlier isolate of the app gave, which is how the native side tells a Dart that
+  /// restarted from the one before.
   CraftBridge({
     BinaryMessenger? binaryMessenger,
     this.runOffIsolate = _defaultRunner,
     Stream<JobEventMessage> Function() events = _platformEvents,
     FrameForms? frames,
+    Stream<PreviewEventMessage> Function() previewEvents =
+        _platformPreviewEvents,
+    int? session,
   }) : _api = CraftBridgeApi(binaryMessenger: binaryMessenger),
        frames = frames ?? FrameForms() {
     _jobs = Jobs(
@@ -284,6 +294,12 @@ final class CraftBridge {
       events: events,
       runOffIsolate: runOffIsolate,
     );
+    _previews = Previews(
+      _api,
+      _crossing,
+      previewEvents,
+      session ?? _isolateSession,
+    );
   }
 
   static Future<R> _defaultRunner<R>(R Function() computation) =>
@@ -291,8 +307,15 @@ final class CraftBridge {
 
   static Stream<JobEventMessage> _platformEvents() => jobEvents();
 
+  static Stream<PreviewEventMessage> _platformPreviewEvents() =>
+      previewEvents();
+
+  /// Read once for each isolate: no two isolates of an app start in the same microsecond.
+  static final int _isolateSession = DateTime.now().microsecondsSinceEpoch;
+
   final CraftBridgeApi _api;
   late final Jobs _jobs;
+  late final Previews _previews;
 
   /// Where a reply too large to decode in place goes.
   final OffIsolateRunner runOffIsolate;

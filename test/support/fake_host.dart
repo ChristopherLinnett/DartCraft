@@ -44,6 +44,13 @@ final class FakeHost {
       'awaitJob',
       'forgetJob',
       'frame',
+      'createPreview',
+      'showPreview',
+      'playPreview',
+      'stopPreview',
+      'shownPreview',
+      'sizePreview',
+      'endPreview',
     ]) {
       messenger.setMockMessageHandler('$channelPrefix$method', (message) async {
         final arguments =

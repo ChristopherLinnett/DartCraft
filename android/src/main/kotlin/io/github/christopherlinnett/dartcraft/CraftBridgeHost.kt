@@ -23,7 +23,8 @@ import java.util.concurrent.atomic.AtomicLong
  * A host ends the engines it started when it is [detach]ed, and no others: the engines of another Flutter engine
  * in the same process are theirs.
  *
- * A job's progress goes to Dart through [events], and a frame's bytes into [memory]; a test watches both.
+ * A job's progress goes to Dart through [events], and a frame's bytes into [memory]; a test watches both. Its
+ * previews are a [PreviewHost]'s, which a host with no texture registry, as a unit test's is, can make none of.
  */
 class CraftBridgeHost(
     private val context: Context,
@@ -31,6 +32,7 @@ class CraftBridgeHost(
     private val encodeReply: (String) -> ByteArray = { it.toByteArray(Charsets.UTF_8) },
     events: JobEventSender = JobEventSender(),
     private val memory: FrameMemory = CLibraryMemory,
+    private val previews: PreviewHost = PreviewHost(),
 ) : CraftBridgeApi {
     private val engines = ConcurrentHashMap<Long, Held>()
     private val jobs = HostJobs(events, ::engineFor)
@@ -40,6 +42,7 @@ class CraftBridgeHost(
     private class Held(
         val noun: String,
         val engine: BridgeEngine,
+        val gpu: GpuChoice,
     )
 
     override suspend fun startEngine(
@@ -56,7 +59,7 @@ class CraftBridgeHost(
                 }
             val engine = starter.start(context, folders, gpu)
             val handle = nextHandle.incrementAndGet()
-            engines[handle] = Held(noun, engine)
+            engines[handle] = Held(noun, engine, gpu)
             if (detached) {
                 // The Flutter engine went while this start ran: nothing is left to call the engine, and nothing
                 // would end it.
@@ -110,6 +113,7 @@ class CraftBridgeHost(
             // on an engine that is going.
             val held = engines.remove(handle) ?: throw notStarted(handle)
             jobs.engineEnded(handle)
+            previews.engineEnded(handle)
             held.engine.shutDown()
         }
     }
@@ -165,12 +169,54 @@ class CraftBridgeHost(
         }
     }
 
+    override suspend fun createPreview(
+        session: Long,
+        handle: Long,
+        size: PreviewSizeMessage,
+    ): PreviewMessage =
+        onIo {
+            val held = engines[handle] ?: throw notStarted(handle)
+            previews.create(session, handle, held.engine, held.gpu == GpuChoice.CPU_ONLY, size.pixels())
+        }
+
+    override suspend fun showPreview(
+        preview: Long,
+        token: Long,
+        source: ByteArray,
+        seconds: Double,
+    ): PreviewShownMessage? = onIo { previews.preview(preview).show(token, source, seconds) }
+
+    override suspend fun playPreview(
+        preview: Long,
+        token: Long,
+        source: ByteArray,
+        play: PreviewPlayMessage,
+    ): Long = onIo { previews.preview(preview).play(token, source, play) }
+
+    override suspend fun stopPreview(
+        preview: Long,
+        token: Long,
+    ): PreviewShownMessage? = onIo { previews.preview(preview).stop(token) }
+
+    override suspend fun shownPreview(preview: Long): PreviewShownMessage? = onIo { previews.preview(preview).shown() }
+
+    override suspend fun sizePreview(
+        preview: Long,
+        size: PreviewSizeMessage,
+    ): PreviewSizeMessage = onIo { previews.preview(preview).resize(size.pixels()) }
+
+    override suspend fun endPreview(preview: Long) {
+        onIo { previews.end(preview) }
+    }
+
     /**
-     * Ends every engine this host started, and refuses new starts. Answers the job that does it, which a caller
-     * that wants the engines gone joins; the Flutter engine's own thread never waits.
+     * Ends every preview this host made, at once, and every engine it started, and refuses new starts. Answers the
+     * job that ends the engines, which a caller that wants them gone joins; the Flutter engine's own thread, the
+     * main one, which this is called on, never waits for an engine.
      */
     fun detach(): Job {
         detached = true
+        previews.detach()
         val ending = engines.keys.toList().mapNotNull { engines.remove(it) }
         return CoroutineScope(Dispatchers.IO).launch {
             for (held in ending) {
@@ -188,13 +234,18 @@ class CraftBridgeHost(
 
     private fun engineFor(handle: Long): BridgeEngine = (engines[handle] ?: throw notStarted(handle)).engine
 
-    private fun notStarted(handle: Long) = FlutterError("not-started", "no engine is running under handle $handle", null)
-
     private companion object {
         /** One count for the process, so a handle is never two engines' even across Flutter engines. */
         val nextHandle = AtomicLong()
     }
 }
+
+/** The refusal of a call that names an engine this host does not hold: one that has ended, or never started. */
+internal fun notStarted(handle: Long) = FlutterError("not-started", "no engine is running under handle $handle", null)
+
+/** A size as it crossed, as whole pixels no smaller than one a side and no larger than an `Int` holds. */
+private fun PreviewSizeMessage.pixels() =
+    PixelSize(width.coerceIn(1, Int.MAX_VALUE.toLong()).toInt(), height.coerceIn(1, Int.MAX_VALUE.toLong()).toInt())
 
 /**
  * Runs [body] on the IO dispatcher, whatever thread called, and answers what it answers, with any failure as the
