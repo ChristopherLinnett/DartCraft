@@ -8,7 +8,7 @@ import 'package:path/path.dart' as p;
 /// Where the parent's generated Swift boundary is in the built parent of the pin: the one place the boundary's
 /// error kinds are written as text, and the one the plugin's own Swift package already builds against.
 const _boundary =
-    'ios/sdk/Sources/CraftBridgeFFI/Platform/Generated/craftbridge_core_ffi.swift';
+    '$builtParentSwiftPackage/Sources/CraftBridgeFFI/Platform/Generated/craftbridge_core_ffi.swift';
 
 /// The kinds the parent's `CraftError` has, as the words `CraftException.fromReport` takes: each case's name with
 /// its first letter lowered.

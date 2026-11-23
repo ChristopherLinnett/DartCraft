@@ -40,9 +40,15 @@ final class _MachineShell implements Shell {
     String executable,
     List<String> arguments, {
     required Directory directory,
+    Map<String, String>? environment,
   }) {
     final (program, words) = _line(executable, arguments);
-    return _system.run(program, words, directory: directory);
+    return _system.run(
+      program,
+      words,
+      directory: directory,
+      environment: environment,
+    );
   }
 
   @override
@@ -101,20 +107,6 @@ late RecordingShell shell;
 
 Directory get root => tree.root;
 Directory get core => coreTree.root;
-
-/// The repository these tests are in, which is the core's: the folder above
-/// them whose manifest names dart_craft.
-Directory _coreRepository() {
-  var repo = Directory.current.absolute;
-  while (!File(p.join(repo.path, Package.manifest)).existsSync() ||
-      Package.read(repo).name != 'dart_craft') {
-    if (repo.parent.path == repo.path) {
-      throw StateError('no dart_craft repository holds these tests');
-    }
-    repo = repo.parent;
-  }
-  return repo;
-}
 
 void main() {
   // The one stage of the name: a second would make every test here fail.
@@ -681,7 +673,7 @@ void main() {
           'by sets the setting, once, for the whole job', () {
         final workflow = loadYaml(
           File(
-            p.join(_coreRepository().path, '.github', 'workflows', 'gate.yml'),
+            p.join(coreRepository().path, '.github', 'workflows', 'gate.yml'),
           ).readAsStringSync(),
         );
         expect(
@@ -1234,7 +1226,7 @@ dependency_overrides:
   }, timeout: Timeout(Duration(minutes: 3)));
 
   test('what pub would publish of the core carries the pin', () async {
-    final repo = _coreRepository();
+    final repo = coreRepository();
     // The publish stage asks pub's dry run about each published package, in
     // its clean copy of the tree; the test reads what that run printed, so
     // the copy and the question stay the stage's own. The root's package is

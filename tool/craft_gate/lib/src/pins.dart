@@ -1,7 +1,5 @@
 import 'dart:io';
 
-import 'package:package_config/package_config.dart'
-    show PackageConfig, PackageConfigError, findPackageConfigAndFile;
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
@@ -9,14 +7,14 @@ import 'gate.dart';
 import 'packages.dart';
 import 'parent.dart';
 
-/// The core every plugin is built on, and the gate package that lives beside
-/// it in the same repository: the two whose commit must be written once.
+/// The core every plugin is built on: with [gatePackage], which lives beside
+/// it in the same repository, one of the two whose commit must be written
+/// once.
 const _corePackage = 'dart_craft';
-const _gatePackage = 'craft_gate';
 
 /// The two packages of DartCraft a repository can take from git, so the two
 /// whose source may name DartCraft's commit.
-const _dartCraftPackages = [_corePackage, _gatePackage];
+const _dartCraftPackages = [_corePackage, gatePackage];
 
 /// The file a plugin repository names DartCraft's commit in: the one place
 /// it is written, as one anchor both DartCraft overrides use.
@@ -96,48 +94,16 @@ Future<bool> _agreesWithTheResolvedCore(
 ///
 /// The package is resolved first, exactly as its lock file names it, so the
 /// package configuration read is pub's answer for the tree as it stands, never
-/// one an earlier resolution left behind. `package:package_config`, the Dart
-/// tools' own reader of that file, reads it: it is at the package's own root,
-/// a pub workspace's root included, and names every resolved package's root
-/// folder for a path, a git and a hosted dependency alike.
+/// one an earlier resolution left behind. [resolvedFolderOf] reads it, for a
+/// path, a git and a hosted dependency alike.
 Future<Parent?> _readResolvedCore(Gate gate, Package package) async {
   if (!await gate.resolve(package)) return null;
-  ({PackageConfig config, File file})? found;
-  String? unreadable;
-  try {
-    found = await findPackageConfigAndFile(package.directory, recurse: false);
-  } on FormatException catch (error) {
-    unreadable = error.message;
-  } on PackageConfigError catch (error) {
-    unreadable = '$error';
-  }
-  if (unreadable != null) {
-    gate.say(
-      'gate: pins: ${package.directory.path}: pub wrote no package '
-      'configuration the Dart tools can read: $unreadable',
-    );
+  final resolved = await resolvedFolderOf(package.directory, _corePackage);
+  final core = resolved.folder;
+  if (core == null) {
+    gate.say('gate: pins: ${resolved.problem}');
     return null;
   }
-  if (found == null) {
-    gate.say(
-      'gate: pins: ${package.directory.path}: pub has made no package '
-      'configuration here: run pub get',
-    );
-    return null;
-  }
-  final root = found.config[_corePackage]?.root;
-  if (root == null) {
-    gate.say('gate: pins: ${found.file.path}: pub resolved no $_corePackage');
-    return null;
-  }
-  if (!root.isScheme('file')) {
-    gate.say(
-      'gate: pins: ${found.file.path}: the resolved $_corePackage names no '
-      'folder: $root',
-    );
-    return null;
-  }
-  final core = Directory.fromUri(root);
   final pin = File(p.join(core.path, parentFile));
   if (!pin.existsSync()) {
     gate.say(

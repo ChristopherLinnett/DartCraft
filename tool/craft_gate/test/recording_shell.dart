@@ -2,18 +2,32 @@ import 'dart:io';
 
 import 'package:craft_gate/craft_gate.dart';
 
-/// A [Shell] that records every command it is asked to run or capture and
-/// answers what a test scripts, so a test can see that a rule stopped the
-/// tools from running. Git is left to the machine's own: the gate asks git
-/// which files a tree holds, and a stand-in for that would be the test
-/// agreeing with itself.
+/// What `java -version` answers for a JDK of [major], where the real one
+/// prints it: on standard error.
+RunResult javaVersion(String major) =>
+    RunResult(0, '', 'openjdk version "$major.0.1" 2026-01-20\n');
+
+/// A [Shell] that records every command it is asked to run, read or capture
+/// and answers what a test scripts, so a test can see that a rule stopped the
+/// tools from running. Git is left to the machine's own unless a test scripts
+/// its reads: the gate asks git which files a tree holds, and a stand-in for
+/// that would be the test agreeing with itself.
 final class RecordingShell implements Shell {
   /// A shell whose runs answer as [exitCodeOf] scripts them and whose
   /// captures answer as [captureOf] scripts them, each defaulting to a clean
-  /// zero, and which records both.
-  RecordingShell({this.exitCodeOf, this.captureOf});
+  /// zero, and which records both. Its reads are the machine's own, or
+  /// answer as [readOf] scripts them when it is given. A tool named in
+  /// [real] is the machine's own for a run and a read alike, whatever is
+  /// scripted.
+  RecordingShell({
+    this.exitCodeOf,
+    this.captureOf,
+    this.readOf,
+    this.real = const {},
+  });
 
-  /// The exit code to answer a command with, by what it was.
+  /// The exit code to answer a command with, by what it was. A test stands
+  /// in for what a tool would have written by writing it here.
   final int Function(
     String executable,
     List<String> arguments,
@@ -29,23 +43,51 @@ final class RecordingShell implements Shell {
   )?
   captureOf;
 
+  /// What a [Shell.read] of this command line answers: null for a tool that
+  /// failed or is not on the machine.
+  final String? Function(
+    String executable,
+    List<String> arguments,
+    Directory directory,
+  )?
+  readOf;
+
+  /// The executables that run as the machine's own.
+  final Set<String> real;
+
   /// Every command asked to run, in order, with the folder it was asked to
-  /// run in.
-  final List<({String command, Directory directory})> ran = [];
+  /// run in and the variables it was handed.
+  final List<
+    ({String command, Directory directory, Map<String, String>? environment})
+  >
+  ran = [];
 
   /// Every command asked to be captured, in the same shape.
   final List<({String command, Directory directory})> captured = [];
+
+  /// Every command asked to be read, in the same shape.
+  final List<({String command, Directory directory})> asked = [];
 
   @override
   Future<int> run(
     String executable,
     List<String> arguments, {
     required Directory directory,
+    Map<String, String>? environment,
   }) async {
     ran.add((
       command: '$executable ${arguments.join(' ')}',
       directory: directory,
+      environment: environment,
     ));
+    if (real.contains(executable)) {
+      return const SystemShell().run(
+        executable,
+        arguments,
+        directory: directory,
+        environment: environment,
+      );
+    }
     return exitCodeOf?.call(executable, arguments, directory) ?? 0;
   }
 
@@ -54,7 +96,21 @@ final class RecordingShell implements Shell {
     String executable,
     List<String> arguments, {
     required Directory directory,
-  }) => const SystemShell().read(executable, arguments, directory: directory);
+  }) async {
+    asked.add((
+      command: '$executable ${arguments.join(' ')}',
+      directory: directory,
+    ));
+    final scripted = readOf;
+    if (scripted == null || real.contains(executable)) {
+      return const SystemShell().read(
+        executable,
+        arguments,
+        directory: directory,
+      );
+    }
+    return scripted(executable, arguments, directory);
+  }
 
   @override
   Future<RunResult> capture(

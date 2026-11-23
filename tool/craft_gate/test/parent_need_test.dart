@@ -112,7 +112,7 @@ final class _Repository extends TestTree {
       ('facade-model.json', model),
       ('api-surface.json', surface),
     ]) {
-      File(p.join(built, 'model', name))
+      File(p.join(built, builtParentModels, name))
         ..parent.createSync(recursive: true)
         ..writeAsStringSync('$text\n');
     }

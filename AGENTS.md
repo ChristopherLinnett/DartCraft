@@ -12,7 +12,7 @@ These rules bind every change to this repository, whoever or whatever writes it.
 | `android/`, `ios/dart_craft/` | The plugin's native side, Kotlin and Swift (Swift Package Manager only, no podspec) |
 | `pigeons/` | The one Pigeon definition of the bridge |
 | `example/` | A Flutter app, the one example pub.dev shows (`lib/main.dart`: start an engine and call it), that builds in release for both platforms and where the integration and native unit tests run. `lib/values.dart` is the small program of the package's values and typed errors, run by `example/test/values_test.dart`, and `lib/second_engine.dart` is what the integration tests run in a second Flutter engine of the process; `lib/stand_in.dart` is the frame the stand-in engine renders, `tool/measure_frames.dart` the example built to measure what a frame costs a phone, and `tool/hot_restart.dart` the example run to restart its Dart for real while jobs run |
-| `tool/craft_gate/` | The gate and the lint rules, a package of its own that is never published. Every Craft Dart repository runs it |
+| `tool/craft_gate/` | The gate, the lint rules, and the commands that build the parent and check the machine: a package of its own that is never published. Every Craft Dart repository runs it |
 | `tool/gate.yaml` | This repository's generators |
 | `parent.yaml` | The CraftBridge commit and version the package is built against |
 | `.github/` | The hosted run of the gate's Dart stages on `main` |
@@ -85,6 +85,13 @@ A call into native code never crashes the app. Everything a parent SDK can refus
 - A stage is added in the change that adds what it checks, and is proven by a plant: break what it guards, see the stage fail naming the file, put it back exactly.
 - A rule that no test or stage fails without is no rule yet. Write the check with the rule.
 - Dependencies resolve as `pubspec.lock` names them. A lock file changes only in a change that means to move a version.
+
+Beside the gate stand two commands for the machine.
+
+- `dart run craft_gate:parent build [<commit>] [--checkout <folder>]` makes the built parent of a commit, the one `parent.yaml` pins when none is named, in the folder `$CRAFTBRIDGE_PARENTS` names: by the parent's own build scripts and its own publish task, one build at a time in that folder, under a temporary name that becomes the final one only when the parent is complete, and read-only from then on. A built parent is never changed, and a second run leaves it as it is. What a built parent holds, and where, is defined once in `craft_gate`: its Maven repository, its Swift package and its generated models, by the names the command writes them under and the two generated pin files carry to Gradle and to the Swift tools. A properties file written before the Gradle script came to read one of its keys is refused by name, with the command that writes it again. A pin and its version move together: the command refuses a `parent.yaml` whose version the pinned commit does not give.
+- It builds in a clone of the parent that it makes for itself under that folder, and checks a commit out nowhere else: a folder at the clone's place that is not that clone is refused, never switched, and the clone itself is neither fetched into nor switched while it holds a change to a tracked file. A checkout named with `--checkout` is the caller's, and is used as it stands: git only reads it, and it is refused unless it stands at the commit with no change to a tracked file.
+- A build that is killed cannot give its lock back, and a tool it had started can outlive it. So no run takes a held lock over: the lock says which build holds it and where that build works, and the run it refuses is told how to see whether that build or a tool of it is still at work, and what to remove when none is.
+- `dart run craft_gate:doctor` checks the machine against every prerequisite of working on a Craft Dart repository, prints the exact fix for each one missing, and changes nothing. The Flutter release it asks for is the one the hosted workflow names, the one place it is written. What the parent's own build needs of a machine beyond that is the parent's to name, in its own doctor: no list of it is kept here.
 
 ## 10. Nothing is published
 

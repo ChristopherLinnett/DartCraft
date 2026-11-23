@@ -9,7 +9,9 @@ import 'parent.dart';
 /// It is written from [pin] alone, the repository's `parent.yaml` as its one
 /// reader gives it, and from no file of the built parent: Gradle refuses in
 /// the reader's own two sentences, which the file carries to it, with
-/// `{folder}` where Gradle fills in the place it looked.
+/// `{folder}` where Gradle fills in the place it looked. It carries the place
+/// of the Maven repository in the built parent too ([builtParentMaven]), so
+/// the build logic holds no copy of what the parent's builder writes.
 String craftbridgeProperties(
   Parent pin, {
   required String generator,
@@ -20,6 +22,7 @@ String craftbridgeProperties(
     'modules=${modules.join(',')}\n'
     'repository=${pin.release?.maven ?? ''}\n'
     'folder=${pin.shortCommit}\n'
+    'maven=$builtParentMaven\n'
     'unset=$parentsNotSet\n'
     'missing=${pin.notBuiltIn('{folder}')}\n';
 
@@ -57,10 +60,10 @@ guard let parents = ProcessInfo.processInfo.environment["$parentsVariable"], !pa
   fatalError("$parentsNotSet")
 }
 let parent = URL(fileURLWithPath: parents).appendingPathComponent("${pin.shortCommit}").resolvingSymlinksInPath()
-if !FileManager.default.fileExists(atPath: parent.appendingPathComponent("ios/sdk/Package.swift").path) {
+if !FileManager.default.fileExists(atPath: parent.appendingPathComponent("$builtParentSwiftPackage/Package.swift").path) {
   fatalError("${pin.notBuiltIn(r'\(parent.path)')}")
 }
-let craftbridge: Package.Dependency = .package(name: "SwiftEffects", path: parent.appendingPathComponent("ios/sdk").path)
+let craftbridge: Package.Dependency = .package(name: "SwiftEffects", path: parent.appendingPathComponent("$builtParentSwiftPackage").path)
 ''';
   // The core plugin is named exactly so: Flutter finds a plugin's dependencies on other plugins with the regular
   // expression `"\.\./([^"]+)"` over the manifest.
