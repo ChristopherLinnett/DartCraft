@@ -5,10 +5,13 @@ import 'package:path/path.dart' as p;
 
 import 'support/bridge_rules.dart';
 
-/// A bridge defined for these tests: [api] holds the methods, written as the definition writes them.
-String _definition(String api) =>
+/// A bridge defined for these tests: [api] holds the methods, written as the definition writes them, and [types]
+/// the classes they name.
+String _definition(String api, String types) =>
     '''
 import 'package:pigeon/pigeon.dart';
+
+$types
 
 @HostApi()
 abstract class CraftBridgeApi {
@@ -21,9 +24,9 @@ const _queue = '@async @TaskQueue(type: TaskQueueType.serialBackgroundThread)';
 void main() {
   late Directory scratch;
 
-  List<String> problemsOf(String api) {
+  List<String> problemsOf(String api, {String types = ''}) {
     final file = File(p.join(scratch.path, 'definition.dart'))
-      ..writeAsStringSync(_definition(api));
+      ..writeAsStringSync(_definition(api, types));
     return bridgeProblems(file.path);
   }
 
@@ -107,6 +110,43 @@ void main() {
         ],
         reason: type,
       );
+    }
+  });
+
+  test('a frame method that answers where the frame is passes', () {
+    expect(
+      problemsOf(
+        '$_queue\nFrameMessage frame(int handle, Uint8List params);',
+        types: 'class FrameMessage { int? address; }',
+      ),
+      isEmpty,
+    );
+  });
+
+  test('a frame method that answers its pixels as a Uint8List fails', () {
+    for (final name in ['frame', 'frameBytes', 'previewFrame']) {
+      expect(
+        problemsOf('$_queue\nUint8List $name(int handle, Uint8List params);'),
+        [
+          'CraftBridgeApi.$name: answers a frame as a Uint8List, where a frame crosses as the address of its memory',
+        ],
+        reason: name,
+      );
+    }
+  });
+
+  test('a method that gives memory back fails, by its name or by taking an '
+      'address', () {
+    for (final method in [
+      'void releaseFrame(int frame);',
+      'void freeFrame(int frame);',
+      'void disposeFrame(int frame);',
+      'void forget(int address);',
+    ]) {
+      final name = method.split(' ')[1].split('(').first;
+      expect(problemsOf('$_queue\n$method'), [
+        'CraftBridgeApi.$name: gives memory back, which only Dart does once a frame is answered',
+      ], reason: method);
     }
   });
 

@@ -32,6 +32,8 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Runs the tests under src/androidTest, which need a device's own main looper.
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
@@ -54,6 +56,8 @@ dependencies {
     // The real org.json: the platform's own is a stub on the unit tests' classpath.
     testImplementation("org.json:json:20240303")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+    // The version Flutter's own integration_test brings, so the two never disagree.
+    androidTestImplementation("androidx.test:runner:1.3.0")
 }
 
 flutter {

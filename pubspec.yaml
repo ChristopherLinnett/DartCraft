@@ -18,6 +18,7 @@ dependencies:
   meta: ^1.17.0
 
 dev_dependencies:
+  analyzer: ^14.7.0
   craft_gate:
     path: tool/craft_gate
   flutter_test:

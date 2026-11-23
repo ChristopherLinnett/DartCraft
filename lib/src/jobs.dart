@@ -1,0 +1,235 @@
+// A long call of an engine as a job: its progress as a stream, its answer as a future, and a way to stop it.
+//
+// The answer of a job is the answer of the one call that runs it, never an event, because a reply overtakes the
+// events sent just before it: of a hundred, forty to ninety-five arrived after the reply on the phones. So a
+// job's stream is closed the moment its answer arrives, and a report that turns up for it afterwards is dropped.
+
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:meta/meta.dart';
+
+import 'craft_exception.dart';
+import 'generated/bridge.g.dart';
+import 'json_decoding.dart';
+import 'own_words.dart';
+import 'progress.dart';
+
+/// A call of an engine that runs for a while and tells how far it has got, such as an export. It is under way
+/// from the moment an app holds it.
+///
+/// - [progress] reports how far it has got, while it runs.
+/// - [result] is its answer: what the engine replied, or the [CraftException] it failed with.
+/// - [cancel] asks the engine to stop it, from anywhere; a job it stops has no answer, and its [result] fails
+///   with a [CancelledException].
+///
+/// The native side runs the job, not this object, so a job outlives the Dart code that started it: after a hot
+/// restart `CraftEngine.jobs` finds the jobs still running, each with its [progress], its [result] and its
+/// [cancel] as before, and the jobs that ended while the code restarted, each with its [result].
+final class CraftJob {
+  CraftJob._(this.id, this.method, this._stop);
+
+  /// The number the native side holds this job under. It names the job for as long as it runs, even across a
+  /// restart of the Dart code, and is not used again afterwards.
+  final int id;
+
+  /// The method of the engine this job is, as it was asked for.
+  final String method;
+
+  final Future<void> Function(int id) _stop;
+
+  /// Synchronous, so a report has reached every listener by the time the native side's message that carried it
+  /// has been handled: nothing of it is left on its way when the job's answer closes the stream.
+  final StreamController<Progress> _progress =
+      StreamController<Progress>.broadcast(sync: true);
+  final Completer<Object?> _result = Completer<Object?>();
+
+  /// How far the job has got, as the engine reports it: at most one report every 16 ms, the newest one, however
+  /// often the engine reports.
+  ///
+  /// The stream is closed when the job's answer arrives, and never reports afterwards: the answer overtakes the
+  /// reports sent just before it, so the last of them may never be heard, and the answer is how an app knows the
+  /// job is done. Any number of listeners may listen, at any time: one that starts late hears the reports from
+  /// then on, and one that starts after the job has ended hears only that it is done. It never carries an error;
+  /// how the job ended is [result].
+  Stream<Progress> get progress => _progress.stream;
+
+  /// The job's answer as a JSON value, when the engine has answered it.
+  ///
+  /// Fails with the [CraftException] the engine refused the job with, among them a [CancelledException] for a job
+  /// that was stopped, and an [InternalErrorException] whose message begins `not-started` for an engine that has
+  /// been shut down. A failure nobody listens for is not reported anywhere else.
+  Future<Object?> get result => _result.future;
+
+  /// Asks the engine to stop the job. The engine stops at its next report of progress, or before its first, and
+  /// winds the job down, deleting what an export had half written.
+  ///
+  /// A cancel that reaches the native side before the job has ended there always ends it without an answer, on
+  /// every platform: [result] fails with a [CancelledException], or with what the engine had already failed the
+  /// job with. That holds even where the engine had finished the job's work when it read the cancel: nothing is
+  /// left to stop or to delete then, so what the job wrote stays written, and an app that does not want it removes
+  /// it. A cancel that arrives after the job has ended changes nothing: the job keeps its answer. So an app
+  /// awaits [result] to learn which it was.
+  ///
+  /// Cancelling is safe at any time and any number of times. The future completes when the native side has been
+  /// told, which is before the job has stopped.
+  ///
+  /// Throws a [CraftException] when the native side could not be told.
+  Future<void> cancel() => _stop(id);
+
+  @override
+  String toString() => 'CraftJob($method, id: $id)';
+}
+
+/// How a call across the bridge is made so that whatever it fails with is a [CraftException].
+typedef Crossing = Future<T> Function<T>(Future<T> Function() call);
+
+/// The jobs of one bridge: the one place that listens to the native side's job events, hands each to its job by
+/// id, and ends a job when the call that runs it answers.
+///
+/// An app never makes one: the engine's own calls go through the shared bridge's.
+@internal
+final class Jobs {
+  /// The jobs that cross through [api] by [crossing], hear the native side's reports from [events], which is
+  /// listened to once, and decode a large answer through [runOffIsolate].
+  Jobs({
+    required this._api,
+    required this._crossing,
+    required this._events,
+    required this._runOffIsolate,
+  });
+
+  final CraftBridgeApi _api;
+  final Crossing _crossing;
+  final Stream<JobEventMessage> Function() _events;
+  final OffIsolateRunner _runOffIsolate;
+
+  /// The jobs whose answer has not arrived, by id. A report for an id that is not here is dropped.
+  final Map<int, CraftJob> _running = {};
+  StreamSubscription<JobEventMessage>? _listening;
+
+  /// The jobs whose answer has arrived and which the native side is being told so, by id: it holds a job until it
+  /// has been told, and may list one of these meanwhile.
+  final Set<int> _telling = {};
+
+  /// One set for each listing under way, gathering the jobs whose answer arrives while it is.
+  final Set<Set<int>> _listings = Set.identity();
+
+  /// Starts [method] on the engine under [handle] with [params], which are UTF-8 JSON, and answers its job.
+  Future<CraftJob> start(int handle, String method, Uint8List params) async {
+    // The id comes first, so the job is known here before the native side can report anything about it.
+    final id = await _crossing(_api.reserveJob);
+    final job = _open(id, method);
+    _follow(job, () => _api.runJob(handle, id, method, params));
+    return job;
+  }
+
+  /// The jobs the native side holds for the engine under [handle], in the order they started: those still
+  /// running, and those that ended with no Dart to hear their answer. A job this isolate already holds is answered
+  /// as the object it holds; one it does not know, which a Dart before a restart started, is joined.
+  ///
+  /// A job whose answer this isolate has is none of them, though the native side lists it until it has been told
+  /// so: neither one answered before the listing was asked for and still being told of, nor one answered while the
+  /// listing was on its way.
+  Future<List<CraftJob>> running(int handle) async {
+    final answered = {..._telling};
+    _listings.add(answered);
+    final List<HeldJobMessage> listed;
+    try {
+      listed = await _crossing(_api.listJobs);
+    } finally {
+      _listings.remove(answered);
+    }
+    return [
+      for (final held in listed)
+        if (held.handle == handle)
+          if (_running[held.job] case final CraftJob job)
+            job
+          else if (!answered.contains(held.job))
+            _join(held.job, held.method),
+    ];
+  }
+
+  CraftJob _join(int id, String method) {
+    final job = _open(id, method);
+    _follow(job, () => _api.awaitJob(id));
+    return job;
+  }
+
+  CraftJob _open(int id, String method) {
+    _listening ??= _events().listen(
+      _report,
+      // A report that cannot be read names no job, so there is nobody to hand it to, and a job's answer never
+      // depends on a report.
+      onError: (Object error) {},
+    );
+    return _running[id] = CraftJob._(id, method, _cancel);
+  }
+
+  Future<void> _cancel(int id) => _crossing(() => _api.cancelJob(id));
+
+  /// Tells the native side that the answer of the job [id] has arrived here, so that it keeps it no longer.
+  void _heard(int id) {
+    for (final listing in _listings) {
+      listing.add(id);
+    }
+    _telling.add(id);
+    unawaited(
+      _crossing(() => _api.forgetJob(id))
+          .then<void>(
+            (_) {},
+            // A native side that could not be told keeps the answer until others push it out: nothing here
+            // waits on it.
+            onError: (Object _) {},
+          )
+          .whenComplete(() => _telling.remove(id)),
+    );
+  }
+
+  void _report(JobEventMessage event) {
+    _running[event.job]?._progress.add(
+      Progress(
+        done: event.done,
+        total: event.total,
+        secondsLeft: event.secondsLeft,
+      ),
+    );
+  }
+
+  /// Ends [job] with what [call], the one call whose answer is the job's, answers.
+  void _follow(CraftJob job, Future<Uint8List> Function() call) {
+    Future<Object?> answer() async {
+      final Uint8List reply;
+      try {
+        reply = await _crossing(call);
+      } finally {
+        // The answer has arrived: the stream closes now, before the answer is decoded, and a report still on its
+        // way finds no job to go to.
+        _running.remove(job.id);
+        unawaited(job._progress.close());
+        _heard(job.id);
+      }
+      return decodeJson(reply, runOffIsolate: _runOffIsolate);
+    }
+
+    unawaited(
+      answer().then(
+        job._result.complete,
+        onError: (Object error, StackTrace stack) {
+          job._result.completeError(
+            error is CraftException
+                ? error
+                : ownWords(
+                    'the bridge answered a job in a way this version cannot '
+                    'read: $error',
+                  ),
+            stack,
+          );
+        },
+      ),
+    );
+    // An app that never asks for the answer must not be failed by it: a failure reaches whoever awaits the
+    // result, and nobody else.
+    job._result.future.ignore();
+  }
+}

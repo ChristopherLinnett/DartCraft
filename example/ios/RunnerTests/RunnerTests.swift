@@ -5,28 +5,8 @@ import UIKit
 @testable import Runner
 @testable import dart_craft
 
-/// The bridge's native side with the stand-in engine, called as Pigeon's generated code calls it.
-@Suite struct RunnerTests {
-  private var options: StartMessage { StartMessage(folders: nil, gpu: .preferred) }
-
-  private func host() -> CraftBridgeHost {
-    StandInEngine.register()
-    return CraftBridgeHost(defaultFolders: { .appDefault })
-  }
-
-  private func json(_ text: String) -> FlutterStandardTypedData {
-    FlutterStandardTypedData(bytes: Data(text.utf8))
-  }
-
-  private func text(_ data: FlutterStandardTypedData) -> String {
-    String(decoding: data.data, as: UTF8.self)
-  }
-
-  private func failure(_ body: () async throws -> Void) async -> PigeonError? {
-    do { try await body() } catch { return error as? PigeonError }
-    return nil
-  }
-
+/// What crosses the bridge's native side, its engines and its threads, with the stand-in engine.
+@Suite struct RunnerTests: HostTesting {
   // MARK: what crosses
 
   @Test func anyMethodCrossesAsUTF8JSONBothWays() async throws {
@@ -261,11 +241,4 @@ private final class WatchedEngines: @unchecked Sendable {
     return engine
   }
   var engine: StandInEngine? { lock.withLock { made } }
-}
-
-private final class Recorded: @unchecked Sendable {
-  private let lock = NSLock()
-  private var seen: [Bool] = []
-  func add(_ value: Bool) { lock.withLock { seen.append(value) } }
-  var values: [Bool] { lock.withLock { seen } }
 }

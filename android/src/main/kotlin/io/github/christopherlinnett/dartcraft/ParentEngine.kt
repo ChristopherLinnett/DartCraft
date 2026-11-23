@@ -1,6 +1,9 @@
 package io.github.christopherlinnett.dartcraft
 
 import io.github.christopherlinnett.craftbridge.core.Engine
+import io.github.christopherlinnett.craftbridge.core.ProgressHandler
+import io.github.christopherlinnett.craftbridge.ffi.core.FrameBytes
+import io.github.christopherlinnett.craftbridge.ffi.core.PixelFormat
 import io.github.christopherlinnett.craftbridge.ffi.core.Recovery
 
 /** The parent's engine, as the bridge calls an engine: a Craft plugin's starter answers this. */
@@ -19,4 +22,15 @@ private class ParentEngine(
     override fun recovery(): Recovery = engine.recovery()
 
     override suspend fun shutDown() = engine.shutDown()
+
+    override suspend fun job(
+        method: String,
+        params: String,
+        onProgress: ProgressHandler,
+    ): String = engine.requestWithProgress(method, params, onProgress)
+
+    override suspend fun frame(
+        params: String,
+        format: PixelFormat,
+    ): FrameBytes = engine.frame(params, format)
 }

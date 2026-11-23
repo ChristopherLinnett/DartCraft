@@ -1,6 +1,8 @@
 // Why a call was refused: one exception type for each kind of refusal the parent SDK can answer
 // with, and the one function that makes the right one from what the bridge reports.
 
+import 'own_words.dart';
+
 /// Why a call across the bridge was refused: one type for each kind of refusal, and nothing else
 /// ever reaches an app. Each says what an app can act on — a parameter to fix, something to make
 /// before calling again, a call to stop making, a disk to free — and a [CancelledException] is
@@ -90,7 +92,7 @@ sealed class CraftException implements Exception {
       ),
       // A kind this version does not know: keep the kind word and the message, and fail as the
       // one internal kind does, so a newer parent cannot stop an app built on an older core.
-      _ => _ownWords('$kind: $message'),
+      _ => ownWords('$kind: $message'),
     };
   }
 
@@ -126,14 +128,9 @@ CraftException _commandFailed(
 }
 
 /// The failure of a report of [kind] this version cannot read, for [reason].
-InternalErrorException _unreadable(String kind, String reason) => _ownWords(
+InternalErrorException _unreadable(String kind, String reason) => ownWords(
   'the bridge reported a failure this version cannot read: a report of kind $kind $reason',
 );
-
-/// The internal failure this version makes of a report it cannot take as it came, in [words] of
-/// its own, which are both its detail and its sentence, as the core's own internal failure reads.
-InternalErrorException _ownWords(String words) =>
-    InternalErrorException(words, message: words);
 
 /// Unknown parameter, bad JSON, or parameters a check refused.
 final class InvalidParamsException extends CraftException {

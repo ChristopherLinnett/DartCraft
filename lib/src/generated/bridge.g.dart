@@ -107,6 +107,15 @@ enum GpuChoiceMessage {
   cpuOnly,
 }
 
+/// What a frame is asked for as.
+enum FrameFormatMessage {
+  /// Rows of pixels, four bytes each in the order blue, green, red, alpha, the colours multiplied by the alpha.
+  bgra8Premultiplied,
+
+  /// One PNG file.
+  png,
+}
+
 /// The folders an engine starts in, as [Folders](package:dart_craft) holds them.
 class FoldersMessage {
   FoldersMessage({
@@ -399,6 +408,184 @@ class RecoveryMessage {
   }
 }
 
+/// One report of how far a job has got: the job, `done` of `total` in the units the job counts in, and the seconds
+/// left when the engine can say.
+class JobEventMessage {
+  JobEventMessage({
+    required this.job,
+    required this.done,
+    required this.total,
+    this.secondsLeft,
+  });
+
+  int job;
+
+  int done;
+
+  int total;
+
+  double? secondsLeft;
+
+  List<Object?> _toList() {
+    return <Object?>[job, done, total, secondsLeft];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static JobEventMessage decode(Object result) {
+    result as List<Object?>;
+    return JobEventMessage(
+      job: result[0]! as int,
+      done: result[1]! as int,
+      total: result[2]! as int,
+      secondsLeft: result[3] as double?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! JobEventMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(job, other.job) &&
+        _deepEquals(done, other.done) &&
+        _deepEquals(total, other.total) &&
+        _deepEquals(secondsLeft, other.secondsLeft);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'JobEventMessage(job: $job, done: $done, total: $total, secondsLeft: $secondsLeft)';
+  }
+}
+
+/// A job the native side holds: one still running, or one that ended and whose answer Dart has not said it heard.
+/// Its id, the handle of the engine that runs it, and the method it is.
+class HeldJobMessage {
+  HeldJobMessage({
+    required this.job,
+    required this.handle,
+    required this.method,
+  });
+
+  int job;
+
+  int handle;
+
+  String method;
+
+  List<Object?> _toList() {
+    return <Object?>[job, handle, method];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static HeldJobMessage decode(Object result) {
+    result as List<Object?>;
+    return HeldJobMessage(
+      job: result[0]! as int,
+      handle: result[1]! as int,
+      method: result[2]! as String,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! HeldJobMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(job, other.job) &&
+        _deepEquals(handle, other.handle) &&
+        _deepEquals(method, other.method);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'HeldJobMessage(job: $job, handle: $handle, method: $method)';
+  }
+}
+
+/// A frame in native memory: where its bytes are, how many there are, and its size in pixels. The memory came
+/// from the C library's `malloc` and belongs to Dart once this is sent.
+class FrameMessage {
+  FrameMessage({
+    required this.address,
+    required this.byteLength,
+    required this.width,
+    required this.height,
+  });
+
+  int address;
+
+  int byteLength;
+
+  int width;
+
+  int height;
+
+  List<Object?> _toList() {
+    return <Object?>[address, byteLength, width, height];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static FrameMessage decode(Object result) {
+    result as List<Object?>;
+    return FrameMessage(
+      address: result[0]! as int,
+      byteLength: result[1]! as int,
+      width: result[2]! as int,
+      height: result[3]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! FrameMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(address, other.address) &&
+        _deepEquals(byteLength, other.byteLength) &&
+        _deepEquals(width, other.width) &&
+        _deepEquals(height, other.height);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'FrameMessage(address: $address, byteLength: $byteLength, width: $width, height: $height)';
+  }
+}
+
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
   @override
@@ -409,20 +596,32 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is GpuChoiceMessage) {
       buffer.putUint8(129);
       writeValue(buffer, value.index);
-    } else if (value is FoldersMessage) {
+    } else if (value is FrameFormatMessage) {
       buffer.putUint8(130);
-      writeValue(buffer, value.encode());
-    } else if (value is StartMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is FoldersMessage) {
       buffer.putUint8(131);
       writeValue(buffer, value.encode());
-    } else if (value is RunningEngineMessage) {
+    } else if (value is StartMessage) {
       buffer.putUint8(132);
       writeValue(buffer, value.encode());
-    } else if (value is RecoveryNoteMessage) {
+    } else if (value is RunningEngineMessage) {
       buffer.putUint8(133);
       writeValue(buffer, value.encode());
-    } else if (value is RecoveryMessage) {
+    } else if (value is RecoveryNoteMessage) {
       buffer.putUint8(134);
+      writeValue(buffer, value.encode());
+    } else if (value is RecoveryMessage) {
+      buffer.putUint8(135);
+      writeValue(buffer, value.encode());
+    } else if (value is JobEventMessage) {
+      buffer.putUint8(136);
+      writeValue(buffer, value.encode());
+    } else if (value is HeldJobMessage) {
+      buffer.putUint8(137);
+      writeValue(buffer, value.encode());
+    } else if (value is FrameMessage) {
+      buffer.putUint8(138);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -436,19 +635,54 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : GpuChoiceMessage.values[value];
       case 130:
-        return FoldersMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : FrameFormatMessage.values[value];
       case 131:
-        return StartMessage.decode(readValue(buffer)!);
+        return FoldersMessage.decode(readValue(buffer)!);
       case 132:
-        return RunningEngineMessage.decode(readValue(buffer)!);
+        return StartMessage.decode(readValue(buffer)!);
       case 133:
-        return RecoveryNoteMessage.decode(readValue(buffer)!);
+        return RunningEngineMessage.decode(readValue(buffer)!);
       case 134:
+        return RecoveryNoteMessage.decode(readValue(buffer)!);
+      case 135:
         return RecoveryMessage.decode(readValue(buffer)!);
+      case 136:
+        return JobEventMessage.decode(readValue(buffer)!);
+      case 137:
+        return HeldJobMessage.decode(readValue(buffer)!);
+      case 138:
+        return FrameMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
   }
+}
+
+const StandardMethodCodec pigeonMethodCodec = StandardMethodCodec(
+  _PigeonCodec(),
+);
+
+/// What the native side tells Dart unasked. It is sent on the platform thread only.
+/// The progress of every running job, each report naming its job.
+///
+/// Returns a broadcast [Stream] of events from the `jobEvents` event channel.
+///
+/// Each call to this method creates a new [EventChannel], so it should
+/// not be called multiple times for the same `instanceName`. To deliver
+/// events to multiple listeners, call this method once and listen to the
+/// returned broadcast stream multiple times instead.
+Stream<JobEventMessage> jobEvents({String instanceName = ''}) {
+  if (instanceName.isNotEmpty) {
+    instanceName = '.$instanceName';
+  }
+  final EventChannel jobEventsChannel = EventChannel(
+    'dev.flutter.pigeon.dart_craft.CraftBridgeEvents.jobEvents$instanceName',
+    pigeonMethodCodec,
+  );
+  return jobEventsChannel.receiveBroadcastStream().map((dynamic event) {
+    return event as JobEventMessage;
+  });
 }
 
 class CraftBridgeApi {
@@ -591,5 +825,162 @@ class CraftBridgeApi {
       pigeonVar_channelName,
       isNullValid: true,
     );
+  }
+
+  /// Answers an id no other job has, for a job Dart is about to run with [runJob].
+  Future<int> reserveJob() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.dart_craft.CraftBridgeApi.reserveJob$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as int;
+  }
+
+  /// Runs [method] on the engine under [handle] as the job [job], an id [reserveJob] answered, and answers what
+  /// the engine answers it with when it ends; [params] and the answer are UTF-8 JSON. Its progress is told through
+  /// the job events meanwhile.
+  Future<Uint8List> runJob(
+    int handle,
+    int job,
+    String method,
+    Uint8List params,
+  ) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.dart_craft.CraftBridgeApi.runJob$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[handle, job, method, params],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as Uint8List;
+  }
+
+  /// Asks the engine to stop the job [job]. A job the cancel reaches while it runs ends without an answer: as
+  /// cancelled, or with what its engine failed it with. A job that has ended is left alone.
+  Future<void> cancelJob(int job) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.dart_craft.CraftBridgeApi.cancelJob$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[job],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+  }
+
+  /// The jobs this Flutter engine started that are held: those still running, and those that ended and whose
+  /// answer Dart has not said it heard with [forgetJob]. So a Dart that restarted finds them again.
+  Future<List<HeldJobMessage>> listJobs() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.dart_craft.CraftBridgeApi.listJobs$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<HeldJobMessage>();
+  }
+
+  /// Answers what the held job [job] ends with, as [runJob] does for the Dart that started it: when it ends, or at
+  /// once when it has ended.
+  Future<Uint8List> awaitJob(int job) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.dart_craft.CraftBridgeApi.awaitJob$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[job],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as Uint8List;
+  }
+
+  /// Tells the native side that Dart has heard the answer of the job [job], which it keeps until then, so that a
+  /// Dart that restarts as a job ends does not lose the answer. A job still running is left alone.
+  Future<void> forgetJob(int job) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.dart_craft.CraftBridgeApi.forgetJob$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[job],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+  }
+
+  /// Renders one frame on the engine under [handle] as [format] and answers where it is; [params] is the frame's
+  /// request as UTF-8 JSON, which only the engine reads.
+  Future<FrameMessage> frame(
+    int handle,
+    Uint8List params,
+    FrameFormatMessage format,
+  ) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.dart_craft.CraftBridgeApi.frame$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[handle, params, format],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as FrameMessage;
   }
 }

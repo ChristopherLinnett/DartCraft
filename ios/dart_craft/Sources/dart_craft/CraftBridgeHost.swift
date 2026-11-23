@@ -13,6 +13,9 @@ import os
 ///
 /// A host ends the engines it started when it is `detach`ed, and no others: the engines of another Flutter engine
 /// in the same process are theirs.
+///
+/// A job's progress goes to Dart through the sender the host is given, and a frame's bytes into its memory; a test
+/// watches both.
 final class CraftBridgeHost: CraftBridgeApi, Sendable {
   private struct State {
     var engines: [Int64: (noun: String, engine: any BridgeEngine)] = [:]
@@ -25,15 +28,23 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
   private let state = OSAllocatedUnfairLock(initialState: State())
   private let defaultFolders: @Sendable () -> Folders
   private let encodeReply: @Sendable (String) -> Data
+  private let memory: any FrameMemory
+  private let jobs: HostJobs
 
   /// A host whose folders default to `defaultFolders`. `encodeReply` is how a reply's text becomes the bytes that
-  /// cross; a test watches which thread it runs on.
+  /// cross; a test watches which thread it runs on. Its jobs report through `events`, and its frames are copied
+  /// into `memory`.
   init(
     defaultFolders: @escaping @Sendable () -> Folders = { Folders.appDefault },
-    encodeReply: @escaping @Sendable (String) -> Data = { Data($0.utf8) }
+    encodeReply: @escaping @Sendable (String) -> Data = { Data($0.utf8) },
+    events: JobEventSender = JobEventSender(),
+    memory: any FrameMemory = CLibraryMemory()
   ) {
     self.defaultFolders = defaultFolders
     self.encodeReply = encodeReply
+    self.memory = memory
+    let state = self.state
+    jobs = HostJobs(events: events) { handle in try Self.engine(handle, in: state) }
   }
 
   func startEngine(noun: String, options: StartMessage) async throws -> Int64 {
@@ -112,7 +123,56 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
       // engine that is going.
       let held = self.state.withLock { $0.engines.removeValue(forKey: handle) }
       guard let held else { throw Self.notStarted(handle) }
+      self.jobs.engineEnded(handle)
       try await held.engine.shutDown()
+    }
+  }
+
+  func reserveJob() async throws -> Int64 {
+    try await bridged { self.jobs.reserve() }
+  }
+
+  func runJob(handle: Int64, job: Int64, method: String, params: FlutterStandardTypedData) async throws
+    -> FlutterStandardTypedData
+  {
+    let bytes = params.data
+    let reply = try await bridged {
+      try self.encodeReply(
+        await self.jobs.run(
+          handle: handle, job: job, method: method, params: String(decoding: bytes, as: UTF8.self)))
+    }
+    return FlutterStandardTypedData(bytes: reply)
+  }
+
+  func cancelJob(job: Int64) async throws {
+    try await bridged { self.jobs.cancel(job) }
+  }
+
+  func listJobs() async throws -> [HeldJobMessage] {
+    try await bridged { self.jobs.held() }
+  }
+
+  func forgetJob(job: Int64) async throws {
+    try await bridged { self.jobs.forget(job) }
+  }
+
+  func awaitJob(job: Int64) async throws -> FlutterStandardTypedData {
+    let reply = try await bridged { try self.encodeReply(await self.jobs.join(job)) }
+    return FlutterStandardTypedData(bytes: reply)
+  }
+
+  func frame(handle: Int64, params: FlutterStandardTypedData, format: FrameFormatMessage) async throws
+    -> FrameMessage
+  {
+    let bytes = params.data
+    return try await bridged {
+      let asked: EngineFrameFormat
+      switch format {
+      case .bgra8Premultiplied: asked = .bgra8Premultiplied
+      case .png: asked = .png
+      }
+      return try await self.engine(handle).frame(params: String(decoding: bytes, as: UTF8.self), format: asked)
+        .copied(to: self.memory, asked: asked) { !self.state.withLock { $0.detached } }
     }
   }
 
@@ -135,7 +195,11 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
   }
 
   private func engine(_ handle: Int64) throws -> any BridgeEngine {
-    guard let held = state.withLock({ $0.engines[handle] }) else { throw Self.notStarted(handle) }
+    try Self.engine(handle, in: state)
+  }
+
+  private static func engine(_ handle: Int64, in state: OSAllocatedUnfairLock<State>) throws -> any BridgeEngine {
+    guard let held = state.withLock({ $0.engines[handle] }) else { throw notStarted(handle) }
     return held.engine
   }
 

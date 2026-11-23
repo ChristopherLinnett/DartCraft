@@ -3,14 +3,17 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
 import 'craft_exception.dart';
 import 'folders.dart';
+import 'frames.dart';
 import 'generated/bridge.g.dart';
 import 'gpu_choice.dart';
+import 'jobs.dart';
 import 'json_decoding.dart';
 import 'json_values.dart';
 import 'recovery.dart';
@@ -29,6 +32,11 @@ import 'recovery.dart';
 /// The calls are made on the engine's own thread and encoded off the platform thread, so a slow call never holds
 /// the UI up or another engine's call back. A reply larger than [replyInlineLimit] bytes is decoded on another
 /// isolate.
+///
+/// A call that runs for a while, such as an export, is started as a job with [startJob], which reports its
+/// progress and can be stopped. One rendered frame is asked for in the form the app will use it in: [frameBytes]
+/// for its pixels as data, [frameImage] for an image Flutter draws, [framePng] for a PNG file's bytes. The pixels
+/// never cross the channel in any of them.
 final class CraftEngine {
   CraftEngine._(this._bridge, this.noun, this.handle);
 
@@ -164,6 +172,91 @@ final class CraftEngine {
   Future<void> shutDown() =>
       _bridge._crossing(() => _bridge._api.shutDown(handle));
 
+  /// Starts [method] with [params], which must be JSON, as a job, and answers it once it is under way: a call
+  /// that runs for a while and reports how far it has got, as an export does.
+  ///
+  /// The job's [CraftJob.progress] reports while it runs, its [CraftJob.result] is the engine's reply, and its
+  /// [CraftJob.cancel] stops it. Any method the engine reports progress for can be asked for: nothing here lists
+  /// them.
+  ///
+  /// Throws an [InvalidParamsException] naming where [params] holds something that is not JSON, before anything
+  /// is started. Whatever the engine refuses the job with, a handle that is not running included, is the failure
+  /// of the job's result, not of this call.
+  Future<CraftJob> startJob(String method, Map<String, Object?> params) async =>
+      _bridge._jobs.start(handle, method, encodeJson(params));
+
+  /// The jobs of this engine whose result this code has not been given, in the order they started: those still
+  /// running, and those that ended while no Dart code was there to hear them.
+  ///
+  /// This is how Dart code that restarted gets its jobs back. A job still running goes on reporting its progress
+  /// from where it is, and its result arrives as it would have. A job that ended while the code restarted has its
+  /// result ready: the native side keeps a job's answer until the Dart code has it, so the outcome of an export is
+  /// not lost with the code that started it. A job this code started itself is answered as the object it already
+  /// holds, and one whose result it has is not listed again.
+  ///
+  /// The native side keeps the answers of the sixteen newest jobs that ended unheard, and none for an engine that
+  /// has been shut down. A job listed here whose answer was pushed out before it could be asked for has a result
+  /// that is an [InternalErrorException] whose message begins `unknown-job`.
+  ///
+  /// Throws a [CraftException] when the native side cannot answer.
+  Future<List<CraftJob>> jobs() => _bridge._jobs.running(handle);
+
+  /// Renders one frame and answers its pixels as data: rows of four-byte pixels, blue, green, red and alpha,
+  /// premultiplied, with their size.
+  ///
+  /// [params] is the frame's request as the engine's plugin words it, and must be JSON: which composition, which
+  /// moment, how large. Nothing here names a field of it.
+  ///
+  /// The bytes are a view of the memory the native side rendered into, not a copy, and are freed when the
+  /// collector takes them: there is nothing to release, and no way to. [FrameData] says what that costs and how an
+  /// app bounds it. This is the form for a frame an app needs as data; for one it only draws, [frameImage] holds
+  /// less and lets go at once.
+  ///
+  /// Throws an [InvalidParamsException] naming where [params] holds something that is not JSON, and a
+  /// [CraftException] for whatever the engine refuses the frame with.
+  Future<FrameData> frameBytes(Map<String, Object?> params) async => _bridge
+      .frames
+      .data(await _frame(params, FrameFormatMessage.bgra8Premultiplied));
+
+  /// Renders one frame and answers it as an image Flutter draws: on a canvas, in a `RawImage`, or wherever an
+  /// app's own widgets want one. [params] is the frame's request, as in [frameBytes].
+  ///
+  /// The pixels are decoded once into memory the image owns, which took 0.5 ms for 1080 by 1920 pixels and 1.5 to
+  /// 2.2 ms for 2160 by 3840 on the phones it was measured on, and the memory the native side rendered into is
+  /// freed before this answers. The app disposes the image when it is done with it, which gives its memory back
+  /// at once; an image never disposed keeps its pixels until the collector takes it.
+  ///
+  /// An image is read back (`toByteData`) only after it has been drawn once: its pixels reach the GPU when it is
+  /// first drawn, and a read before that fails. An app that wants the pixels asks for [frameBytes].
+  ///
+  /// Throws an [InvalidParamsException] naming where [params] holds something that is not JSON, and a
+  /// [CraftException] for whatever the engine refuses the frame with, or for a frame that cannot be decoded.
+  Future<ui.Image> frameImage(Map<String, Object?> params) async => _bridge
+      .frames
+      .image(await _frame(params, FrameFormatMessage.bgra8Premultiplied));
+
+  /// Renders one frame and answers it as the bytes of a PNG file, to write to a file or send somewhere. [params]
+  /// is the frame's request, as in [frameBytes].
+  ///
+  /// The bytes are a view of native memory that is freed when the collector takes them, as [frameBytes]' are.
+  ///
+  /// Throws an [InvalidParamsException] naming where [params] holds something that is not JSON, and a
+  /// [CraftException] for whatever the engine refuses the frame with.
+  Future<Uint8List> framePng(Map<String, Object?> params) async =>
+      _bridge.frames.encoded(await _frame(params, FrameFormatMessage.png));
+
+  /// Asks the engine for the frame [params] names, as [format], and answers where the native side put it. The
+  /// memory it names is this isolate's from here on, so whoever calls this hands it to one of the frame's forms at
+  /// once, with nothing awaited in between.
+  Future<FrameMessage> _frame(
+    Map<String, Object?> params,
+    FrameFormatMessage format,
+  ) {
+    final written = encodeJson(params);
+    _bridge.frames.ready();
+    return _bridge._crossing(() => _bridge._api.frame(handle, written, format));
+  }
+
   @override
   String toString() => 'CraftEngine($noun, handle: $handle)';
 }
@@ -176,19 +269,36 @@ final class CraftEngine {
 @visibleForTesting
 final class CraftBridge {
   /// A bridge over [binaryMessenger], or the app's own when there is none, whose large replies go to
-  /// [runOffIsolate].
+  /// [runOffIsolate], whose jobs hear the native side's reports from [events], and whose frames take their forms
+  /// from [frames].
   CraftBridge({
     BinaryMessenger? binaryMessenger,
     this.runOffIsolate = _defaultRunner,
-  }) : _api = CraftBridgeApi(binaryMessenger: binaryMessenger);
+    Stream<JobEventMessage> Function() events = _platformEvents,
+    FrameForms? frames,
+  }) : _api = CraftBridgeApi(binaryMessenger: binaryMessenger),
+       frames = frames ?? FrameForms() {
+    _jobs = Jobs(
+      api: _api,
+      crossing: _crossing,
+      events: events,
+      runOffIsolate: runOffIsolate,
+    );
+  }
 
   static Future<R> _defaultRunner<R>(R Function() computation) =>
       Isolate.run(computation);
 
+  static Stream<JobEventMessage> _platformEvents() => jobEvents();
+
   final CraftBridgeApi _api;
+  late final Jobs _jobs;
 
   /// Where a reply too large to decode in place goes.
   final OffIsolateRunner runOffIsolate;
+
+  /// How a frame's native memory becomes bytes or an image, and is given back.
+  final FrameForms frames;
 
   /// Starts an engine of [noun]; see [CraftEngine.start].
   Future<CraftEngine> startEngine(

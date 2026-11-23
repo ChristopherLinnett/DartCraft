@@ -42,6 +42,36 @@ in a debug build, so an app keeps a reply to a few megabytes and asks an engine 
 hot restart, `CraftEngine.running()` finds the engines the native side still holds. The package ships no widget and no
 platform view.
 
+A call that runs for a while, such as an export, is a job:
+
+```dart
+final job = await engine.startJob('export', {'output': path});
+job.progress.listen((progress) => print('${progress.done} of ${progress.total}')); // at most one report every 16 ms
+final reply = await job.result; // the engine's reply, or the CraftException the job failed with
+await job.cancel();             // from anywhere: a job it stops ends with a CancelledException
+```
+
+The native side runs the job, so it outlives the Dart code that started it: after a hot restart `engine.jobs()` finds
+the jobs still running, each with its progress, its result and its cancel, and the jobs that ended while the code
+restarted, each with its result. A job's progress stream closes when its result arrives. A cancel that reaches a job
+before it has ended always ends it without an answer, on both platforms: as cancelled, or with what its engine had
+already failed it with.
+
+One rendered frame is asked for in the form the app uses it in. Its pixels never cross the channel: the native side
+answers where they are, and Dart takes that memory over.
+
+```dart
+final image = await engine.frameImage(request); // a ui.Image, to draw; dispose it when done
+final frame = await engine.frameBytes(request); // FrameData: width, height, rowBytes and the premultiplied BGRA bytes
+final png = await engine.framePng(request);     // a PNG file's bytes
+```
+
+`request` is the frame's request as the Craft app's plugin words it; nothing here names a field of it. The bytes are a
+view of native memory, freed when the collector takes them: there is no call that frees them sooner, because none
+would be safe. `FrameData` says what that costs, in figures measured on two phones (33 MB for a frame of 2160 by 3840
+for as long as it is held, and after that until the collector next runs, which an idle app waits for), and how an app
+bounds it. An image is read back (`toByteData`) only after it has been drawn once.
+
 ## Working on it
 
 ```bash
@@ -52,7 +82,9 @@ dart run craft_gate:generate        # rewrite every generated file; nothing else
 ```
 
 The native tests run against the example app, whose native side registers the stand-in engine (commands in
-[`AGENTS.md`](AGENTS.md), "The native side").
+[`AGENTS.md`](AGENTS.md), "The native side"). `example/tool/measure_frames.dart` is the example built to measure what
+a frame costs a phone in memory and time, and `example/tool/hot_restart.dart` the example run to restart its Dart for
+real while jobs run.
 
 A generated file is committed, never edited by hand: `dart run craft_gate:generate` writes whatever the `generators` section of the repository's `tool/gate.yaml` registers, and the gate's `generated` stage regenerates every one of them and compares it with the tree byte for byte, so an edit by hand fails it. The gate is the package in [`tool/craft_gate`](tool/craft_gate), which every Craft Dart repository runs. The rules every change follows, and how a generator is registered, are in [`AGENTS.md`](AGENTS.md).
 
