@@ -71,6 +71,35 @@ final class Word: @unchecked Sendable {
     }
 }
 
+/// A task executor that runs its jobs one at a time, in the order they come. Swift's own pool starts a task whenever
+/// a thread is free, which a test cannot see. A task started here runs on this one queue, and so does every
+/// nonisolated function it calls, so it has run up to its first suspension once a job queued after it has run.
+@available(iOS 18.0, *)
+final class InTurn: TaskExecutor {
+    private let queue = DispatchQueue(label: "in-turn")
+
+    func enqueue(_ job: consuming ExecutorJob) {
+        let job = UnownedJob(job)
+        queue.async { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
+    }
+
+    /// Starts `operation` here, and answers its task once the task has run up to its first suspension.
+    func started<Success: Sendable>(
+        _ operation: @escaping @Sendable () async throws -> Success
+    ) async -> Task<Success, any Error> {
+        let task = Task(executorPreference: self) {
+            // The task holds its executor until it has its answer, whatever holds this one meanwhile.
+            let answer = try await operation()
+            withExtendedLifetime(self) {}
+            return answer
+        }
+        let turn = Word()
+        queue.async { turn.say() }
+        await turn.heard()
+        return task
+    }
+}
+
 /// An engine whose job, and whose frame, wait for a word of the test's before they go on, whatever was cancelled
 /// meanwhile, and say when they have been reached. Every other call is the stand-in's, but for the shutdown, which
 /// it does not obey: it stands for an engine that lives on, long enough to answer, after its Flutter engine went.
@@ -143,20 +172,36 @@ final class RecordingSink: @unchecked Sendable {
     private let lock = NSLock()
     private var heard: [JobEventMessage] = []
     private var mainThread: [Bool] = []
+    private var waiting: [(what: @Sendable ([JobEventMessage]) -> Bool, met: Word)] = []
 
     /// The sink the sender is handed.
     var sink: PigeonEventSink<JobEventMessage> {
         PigeonEventSink { event in
             guard let event = event as? JobEventMessage else { return }
-            self.lock.withLock {
+            let met = self.lock.withLock { () -> [Word] in
                 self.heard.append(event)
                 self.mainThread.append(Thread.isMainThread)
+                let met = self.waiting.filter { $0.what(self.heard) }.map(\.met)
+                self.waiting.removeAll { $0.what(self.heard) }
+                return met
             }
+            for word in met { word.say() }
         }
     }
 
     var events: [JobEventMessage] { lock.withLock { heard } }
     var onMain: [Bool] { lock.withLock { mainThread } }
+
+    /// Waits until what the sink has heard so far satisfies `what`: it is asked as the events come.
+    func awaitEvents(_ what: @escaping @Sendable ([JobEventMessage]) -> Bool) async {
+        let met = Word()
+        let already = lock.withLock { () -> Bool in
+            if what(heard) { return true }
+            waiting.append((what, met))
+            return false
+        }
+        if !already { await met.heard() }
+    }
 }
 
 /// A main thread and a clock the test moves by hand: what is posted runs when the test's time reaches it.
@@ -165,6 +210,7 @@ final class ManualMain: @unchecked Sendable {
     private var posted: [(due: Int64, work: @Sendable () -> Void)] = []
     private var time: Int64 = 0
     private var asked: [Int64] = []
+    private let firstPost = Word()
 
     /// The time, in milliseconds.
     var now: Int64 { lock.withLock { time } }
@@ -173,11 +219,16 @@ final class ManualMain: @unchecked Sendable {
     var delays: [Int64] { lock.withLock { asked } }
 
     func post(_ delay: Int64, _ work: @escaping @Sendable () -> Void) {
-        lock.withLock {
+        let first = lock.withLock { () -> Bool in
             asked.append(delay)
             posted.append((time + delay, work))
+            return asked.count == 1
         }
+        if first { firstPost.say() }
     }
+
+    /// Waits until something has been posted, from whatever thread posts it.
+    func awaitFirstPost() async { await firstPost.heard() }
 
     /// Moves the time on by `millis` and runs what has come due, in the order it was posted.
     func advance(_ millis: Int64 = 0) {

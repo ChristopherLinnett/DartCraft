@@ -31,7 +31,18 @@ import Testing
         return (job, call)
     }
 
-    /// Waits until the host runs `job`: its call has arrived, and a cancel now reaches the engine.
+    /// Starts a call that joins the held `job` the way Dart does, and answers it once the call has looked the job up:
+    /// the call runs on an executor that takes its jobs in turn, and its lookup comes before its first suspension.
+    @available(iOS 18.0, *)
+    private func join(_ job: Int64, on host: CraftBridgeHost) async -> Task<String, any Error> {
+        await InTurn().started { self.text(try await host.awaitJob(job: job)) }
+    }
+
+    /// Waits until the host runs `job`: its call has arrived, and a cancel now reaches the engine. This is polled
+    /// because nothing signals a job's begin: the call is a `Task` that hops off the caller's executor, and the host's
+    /// table is the only place that says it has begun. Started on `InTurn` it would have begun by the time `start`
+    /// returned, but every job test starts its jobs here, and iOS 17, the oldest system they are built for, has no
+    /// task executors.
     private func running(_ job: Int64, on host: CraftBridgeHost) async throws {
         try await waitFor { try await host.listJobs().contains { $0.job == job } }
     }
@@ -151,7 +162,7 @@ import Testing
         let host = host(events: sender)
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let (job, call) = try await start(host, handle, "count", #"{"beats":1000,"ms":10}"#)
-        try await waitFor { !heard.events.isEmpty }
+        await heard.awaitEvents { !$0.isEmpty }
         try await host.cancelJob(job: job)
         let error = await failure(of: call)
         #expect(error?.code == "cancelled")
@@ -193,7 +204,7 @@ import Testing
         let host = host(events: sender)
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let (job, call) = try await start(host, handle, "count", #"{"beats":2,"ms":5,"hold":200}"#)
-        try await waitFor { heard.events.contains { $0.done == 2 } }
+        await heard.awaitEvents { events in events.contains { $0.done == 2 } }
         try await host.cancelJob(job: job)
         // The engine reads its cancel at a report, so this job ran to its end and its engine answered it. The cancel
         // reached the job while it ran, so the job ends as cancelled all the same, as it does on Android.
@@ -336,7 +347,7 @@ import Testing
         let host = host(events: sender)
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let (_, call) = try await start(host, handle, "count", #"{"beats":6,"ms":30}"#)
-        try await waitFor { !heard.events.isEmpty }
+        await heard.awaitEvents { !$0.isEmpty }
         // Nobody listens while Dart restarts; then the new Dart does.
         sender.onCancel(withArguments: nil)
         let again = RecordingSink()
@@ -519,7 +530,8 @@ import Testing
 
     // MARK: answers nobody has heard
 
-    @Test func aJobOlderThanSixteenAnswersThatEndedUnheardIsNotHeldAfterItsEndAndItsCallerIsStillAnswered()
+    @available(iOS 18.0, *)
+    @Test func aJobOlderThanSixteenAnswersThatEndedUnheardIsNotHeldAfterItsEndAndItsCallersAreStillAnswered()
         async throws
     {
         let engine = OnAWord()
@@ -537,9 +549,11 @@ import Testing
         }
         // While it runs it is held, whatever ended after it began: the bound is on answers nobody has heard.
         #expect(try await host.listJobs().map(\.job) == [long] + short.dropFirst())
+        let joined = await join(long, on: host)
         word.say()
-        // The call that ran it is answered.
+        // The call that ran it and the call that had joined it are answered.
         #expect(try await longCall.value == #"{"finished":true}"#)
+        #expect(try await joined.value == #"{"finished":true}"#)
         // It is the oldest of seventeen unheard answers now, so it is the one let go.
         #expect(try await host.listJobs().map(\.job) == Array(short.dropFirst()))
         let gone = await failure { _ = try await host.awaitJob(job: long) }
@@ -604,7 +618,7 @@ import Testing
         #expect(heard.events.isEmpty)
         // Nothing of it is left behind either: the next job's first report waits for nothing.
         let (next, nextCall) = try await start(host, handle, "count", #"{"beats":1,"hold":200}"#)
-        try await waitFor { !time.delays.isEmpty }
+        await time.awaitFirstPost()
         time.advance()
         #expect(heard.events == [JobEventMessage(job: next, done: 1, total: 1, secondsLeft: nil)])
         #expect(time.delays == [0])
