@@ -1,2 +1,2 @@
-# The gate and its pins are for working on the repository; an app that depends on the package needs none of it.
+# The gate is for working on the repository; an app that depends on the package needs none of it.
 *

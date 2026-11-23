@@ -4,15 +4,28 @@
 #
 # The stages that need a phone's toolchain or a device stay with the machine that has them: a private
 # repository's macOS minutes run out fast.
+#
+# A Craft plugin repository calls this workflow for its own gate, so every repository's hosted run is this one
+# definition. Until the repositories are public, the caller hands over a read-only deploy key for the private
+# repositories its packages depend on.
 name: gate
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
+    secrets:
+      parents_key:
+        description: A read-only deploy key for the private repositories the caller's packages depend on.
+        required: false
 
 permissions:
   contents: read
+
+env:
+  # The Flutter release the hosted gate runs on: the one place that names it.
+  FLUTTER_VERSION: "3.50.0"
 
 defaults:
   run:
@@ -24,10 +37,22 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Flutter's own repository at the release tool/flutter-version names, the one place that names it.
+      # pub fetches a git dependency with git, which asks for a private repository over SSH with the key.
+      - name: Parents
+        env:
+          PARENTS_KEY: ${{ secrets.parents_key }}
+        run: |
+          if [ -n "$PARENTS_KEY" ]; then
+            mkdir -p "$HOME/.ssh"
+            printf '%s\n' "$PARENTS_KEY" > "$HOME/.ssh/parents"
+            chmod 600 "$HOME/.ssh/parents"
+            git config --global core.sshCommand "ssh -i $HOME/.ssh/parents -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+            git config --global url."git@github.com:${GITHUB_REPOSITORY_OWNER}/".insteadOf "https://github.com/${GITHUB_REPOSITORY_OWNER}/"
+          fi
+      # Flutter's own repository at the release above.
       - name: Flutter
         run: |
-          git clone --quiet --depth 1 --branch "$(cat tool/flutter-version)" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - run: flutter pub get --enforce-lockfile
       - run: dart run craft_gate:gate
