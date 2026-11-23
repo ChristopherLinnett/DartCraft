@@ -1,0 +1,4 @@
+# No test is part of the published package: the tests run in the repository,
+# the generator's among them, which stand on tool/ and could not run without
+# it. One rule for the folder, so no list of which tests those are is kept.
+*

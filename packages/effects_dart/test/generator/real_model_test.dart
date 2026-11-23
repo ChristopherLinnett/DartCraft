@@ -1,0 +1,306 @@
+// The generator run on the command line the gate hands it, the folder of a built parent before the place
+// to write: on folders that hold no model it can read, and on the model of the pinned parent.
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:craft_gate/craft_gate.dart';
+import 'package:effects_dart/src/generated/facade_counts.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+
+import '../../tool/generate.dart' show facadeModelFile, surfaceFile;
+import '../../tool/generator/docs.dart';
+import '../../tool/generator/model.dart';
+import '../support/doc_checks.dart';
+import '../support/model_builder.dart';
+import '../support/workbench.dart';
+
+/// The folder of the built parent of the pinned commit, found as the gate finds it for the generator.
+///
+/// A test asks inside its body: where no folder of built parents is named the one reader of the pin refuses
+/// by name, which is how a test that needs the parent fails on a machine that has not built it, and what
+/// the hosted run, which has none, must never reach.
+Directory builtParent() =>
+    Parent.read(repositoryRoot).built(Platform.environment);
+
+/// How long the one compiling of the generator may take before it is taken for hung.
+const Duration compileBound = Duration(minutes: 3);
+
+/// The generator compiled once, for every test of this file to start.
+///
+/// Every test starts the generator as a program of its own, some more than once. Started with
+/// `dart run`, each start compiles it first, which is most of what a start costs and what a machine under
+/// load stretches past the half minute a test is given. Compiled once, a start costs a fraction of a
+/// second, so each test keeps that half minute, and a generator that hangs is named within it.
+late File compiledGenerator;
+
+/// Compiles the generator into [folder], or fails naming what the compiler said or that it hung.
+Future<File> compileGenerator(Directory folder) async {
+  final File kernel = File(p.join(folder.path, 'generate.dill'));
+  final Process compile = await Process.start('dart', <String>[
+    'compile',
+    'kernel',
+    'tool/generate.dart',
+    '-o',
+    kernel.path,
+  ], workingDirectory: repositoryRoot.path);
+  final Future<String> said = compile.stderr.transform(utf8.decoder).join();
+  // What the compiler prints as it goes is read and dropped, so a full pipe never holds it up.
+  unawaited(compile.stdout.drain<void>());
+  const int hung = -1;
+  final int code = await compile.exitCode.timeout(
+    compileBound,
+    onTimeout: () {
+      compile.kill();
+      return hung;
+    },
+  );
+  if (code == hung) {
+    fail('compiling tool/generate.dart did not end in $compileBound');
+  }
+  expect(code, 0, reason: 'compiling tool/generate.dart failed: ${await said}');
+  return kernel;
+}
+
+/// Runs the generator with [arguments], as the gate does with the built parent and the place to write,
+/// with [environment] added to the environment, and answers how it ended and what it printed.
+///
+/// A generator still running when its test ends, as one that hangs is when the test's half minute runs
+/// out, is stopped there: a test that fails leaves no program running on a machine others share.
+Future<ProcessResult> generate(
+  List<String> arguments, {
+  Map<String, String> environment = const <String, String>{},
+}) async {
+  final Process generator = await Process.start(
+    'dart',
+    <String>[compiledGenerator.path, ...arguments],
+    workingDirectory: repositoryRoot.path,
+    environment: environment,
+  );
+  addTearDown(generator.kill);
+  final (String printed, String said, int code) = await (
+    generator.stdout.transform(utf8.decoder).join(),
+    generator.stderr.transform(utf8.decoder).join(),
+    generator.exitCode,
+  ).wait;
+  return ProcessResult(generator.pid, code, printed, said);
+}
+
+Map<String, String> filesIn(Directory folder) => <String, String>{
+  for (final FileSystemEntity entity in folder.listSync(recursive: true))
+    if (entity is File)
+      p.relative(entity.path, from: folder.path): entity.readAsStringSync(),
+};
+
+/// Writes [json] as the file [name] of the stand-in parent [parent].
+void writeModelFile(Directory parent, String name, Object? json) =>
+    File(p.join(parent.path, name))
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(jsonEncode(json));
+
+void main() {
+  late Directory compiled;
+  late Directory place;
+  late Directory standIn;
+
+  setUpAll(() async {
+    compiled = Directory.systemTemp.createTempSync('real-model-generator-');
+    compiledGenerator = await compileGenerator(compiled);
+  });
+  tearDownAll(() => compiled.deleteSync(recursive: true));
+
+  setUp(() {
+    place = Directory.systemTemp.createTempSync('real-model-');
+    standIn = Directory.systemTemp.createTempSync('real-model-parent-');
+  });
+  tearDown(() {
+    place.deleteSync(recursive: true);
+    standIn.deleteSync(recursive: true);
+  });
+
+  group('on a folder that holds no model it can read', () {
+    test('a command line without both the built parent and the place to write '
+        'is a usage error', () async {
+      for (final List<String> arguments in <List<String>>[
+        <String>[],
+        <String>[place.path],
+        <String>[standIn.path, place.path, place.path],
+      ]) {
+        final ProcessResult result = await generate(arguments);
+        expect(result.exitCode, 64, reason: '$arguments');
+        expect(
+          result.stderr,
+          'usage: dart run tool/generate.dart <built parent> <folder to '
+          'write>\n',
+          reason: '$arguments',
+        );
+      }
+      expect(place.listSync(), isEmpty);
+    });
+
+    test('a built parent that holds no facade model is refused by name, and '
+        'nothing is written', () async {
+      final ProcessResult result = await generate(<String>[
+        standIn.path,
+        place.path,
+      ]);
+      expect(result.exitCode, 1);
+      expect(
+        result.stderr,
+        'generate: refused: the built parent ${standIn.path} holds no '
+        'model/facade-model.json, which the facade is generated from\n',
+      );
+      expect(place.listSync(), isEmpty);
+    });
+
+    test('a built parent that holds the facade model and no surface is '
+        'refused by name', () async {
+      writeModelFile(
+        standIn,
+        facadeModelFile,
+        modelJson(<Map<String, Object?>>[]),
+      );
+      final ProcessResult result = await generate(<String>[
+        standIn.path,
+        place.path,
+      ]);
+      expect(result.exitCode, 1);
+      expect(
+        result.stderr,
+        'generate: refused: the built parent ${standIn.path} holds no '
+        'model/api-surface.json, which the facade is generated from\n',
+      );
+      expect(place.listSync(), isEmpty);
+    });
+
+    test('a model of a schema version the generator does not know is refused '
+        'by name, and nothing is written', () async {
+      writeModelFile(
+        standIn,
+        facadeModelFile,
+        modelJson(<Map<String, Object?>>[], schemaVersion: 2),
+      );
+      writeModelFile(standIn, surfaceFile, surfaceJson(<String>[]));
+      final ProcessResult result = await generate(<String>[
+        standIn.path,
+        place.path,
+      ]);
+      expect(result.exitCode, 1);
+      expect(
+        result.stderr,
+        'generate: refused: the facade model has schemaVersion 2, which this '
+        'generator does not know (it reads 1)\n',
+      );
+      expect(place.listSync(), isEmpty);
+    });
+  });
+
+  group('on the model of the pinned parent', () {
+    test(
+      'writes what the repository holds, byte for byte, and nothing else',
+      () async {
+        final Stopwatch clock = Stopwatch()..start();
+        final ProcessResult result = await generate(<String>[
+          builtParent().path,
+          place.path,
+        ]);
+        clock.stop();
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+        printOnFailure('generated in ${clock.elapsedMilliseconds} ms');
+        final Directory held = Directory(
+          p.join(repositoryRoot.path, 'lib', 'src', 'generated'),
+        );
+        expect(filesIn(place), filesIn(held));
+      },
+      skip: runWithoutParent(),
+    );
+
+    test(
+      'writes the same bytes in another locale and another time zone',
+      () async {
+        final Directory other = Directory.systemTemp.createTempSync(
+          'real-model-',
+        );
+        addTearDown(() => other.deleteSync(recursive: true));
+        final String parent = builtParent().path;
+        final ProcessResult first = await generate(<String>[
+          parent,
+          place.path,
+        ]);
+        final ProcessResult second = await generate(
+          <String>[parent, other.path],
+          environment: <String, String>{
+            'LANG': 'tr_TR.UTF-8',
+            'LC_ALL': 'tr_TR.UTF-8',
+            'TZ': 'Pacific/Kiritimati',
+          },
+        );
+        expect(first.exitCode, 0, reason: '${first.stderr}');
+        expect(second.exitCode, 0, reason: '${second.stderr}');
+        expect(filesIn(other), filesIn(place));
+      },
+      skip: runWithoutParent(),
+    );
+
+    test('the facade says it was written from this model: its numbers, its '
+        'engine and its pin, whatever they are at this pin', () {
+      final FacadeModel model = FacadeModel.fromJson(
+        jsonDecode(
+          File(p.join(builtParent().path, facadeModelFile)).readAsStringSync(),
+        ),
+      );
+      expect(FacadeCounts.namespaces, model.namespaces.length);
+      expect(FacadeCounts.methods, model.methodCount);
+      expect(FacadeCounts.parameters, model.paramCount);
+      expect(FacadeCounts.enums, model.enumCount);
+      expect(FacadeCounts.engineVersion, model.engineVersion);
+      expect(FacadeCounts.pin, model.pin);
+      expect(FacadeCounts.schemaVersion, knownSchemaVersion);
+    }, skip: runWithoutParent());
+
+    test('escapes every doc sentence of the model, and every tool\'s, so that '
+        'no reference is made and a reader is shown the engine\'s words', () {
+      final Directory parent = builtParent();
+      final FacadeModel model = FacadeModel.fromJson(
+        jsonDecode(
+          File(p.join(parent.path, facadeModelFile)).readAsStringSync(),
+        ),
+      );
+      final Surface surface = Surface.fromJson(
+        jsonDecode(File(p.join(parent.path, surfaceFile)).readAsStringSync()),
+      );
+      final List<String> sentences = <String>[
+        for (final SurfaceTool tool in surface.tools) tool.description,
+        model.extraDoc,
+        model.returnsDoc,
+        model.throwsDoc,
+        model.wordDoc,
+        model.fromWordDoc,
+        for (final NamespaceModel n in model.namespaces) ...<String>[
+          n.doc,
+          for (final MethodModel m in n.methods) ...<String>[
+            m.summary,
+            m.detail,
+            for (final ParamModel param in m.params) param.doc,
+          ],
+          for (final EnumModel e in n.enums) ...<String>[
+            e.doc,
+            for (final CaseModel c in e.cases) c.doc,
+          ],
+        ],
+      ];
+      // Every command has two sentences of its own at the least.
+      expect(sentences.length, greaterThan(model.methodCount * 2));
+      for (final String sentence in sentences) {
+        expect(referencesIn(docLines(sentence)), isEmpty, reason: sentence);
+        expect(
+          wordsShown(escapedLines(sentence).join('\n')),
+          wordsOf(sentence),
+          reason: sentence,
+        );
+      }
+    }, skip: runWithoutParent());
+  });
+}

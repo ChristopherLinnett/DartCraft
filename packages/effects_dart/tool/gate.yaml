@@ -1,0 +1,54 @@
+# How this repository configures its gate. The file is one mapping of the three
+# sections the gate reads, `generators`, `pana` and `publish`, and a key that is
+# none of them fails every stage that reads it.
+
+# The generators, which `dart run craft_gate:generate` runs and the `generated`
+# stage compares byte for byte. The facade is written from the parent's model
+# at the pinned commit, so the gate hands its generator the folder of the built
+# parent before the place to write.
+generators:
+  - name: effects-facade
+    folder: lib/src/generated
+    command: [dart, run, tool/generate.dart]
+    needs: parent
+
+# Points pana loses, named as pana's own report names them: its section id and
+# the name of the point, each with why the package cannot earn it yet. All four
+# have one cause. pana resolves a package as pub.dev would, from pub.dev alone
+# and with `pubspec_overrides.yaml` set aside, and `dart_craft` is not on
+# pub.dev yet, so pana resolves nothing and gives no point that needs a
+# resolved package. An allowance that names a point pana gives fails the stage,
+# so each line goes the day `dart_craft` is published.
+pana:
+  effects_dart:
+    - section: platform
+      point: Platform support detection failed
+      reason: >-
+        pana cannot resolve the package while dart_craft is not on pub.dev, and
+        it reads the supported platforms from a resolved package.
+    - section: analysis
+      point: code has no errors, warnings, lints, or formatting issues
+      reason: >-
+        pana cannot resolve the package while dart_craft is not on pub.dev, so
+        it analyses nothing. The gate's analyze stage holds the same code to
+        stricter rules, every rule pana analyses under among them, and its
+        format stage to the same formatter.
+    - section: dependency
+      point: All of the package dependencies are supported in the latest version
+      reason: >-
+        pana asks pub.dev for the latest version of each dependency, and
+        dart_craft is not on pub.dev yet.
+    - section: dependency
+      point: Compatible with dependency constraint lower bounds
+      reason: >-
+        pana downgrades the dependencies from pub.dev to test their lower
+        bounds, and dart_craft is not on pub.dev yet.
+
+# Hints the dry run may give, named by the first line pub prints for the hint.
+publish:
+  effects_dart:
+    - hint: Non-dev dependencies are overridden in pubspec_overrides.yaml.
+      reason: >-
+        dart_craft is not on pub.dev yet, so pub takes it from DartCraft's
+        repository through the override. The hint goes when dart_craft is
+        published and its override is taken out.

@@ -14,9 +14,10 @@ EffectsDart is an independent library, based on EffectCraft by the ArtCraft team
 flutter pub get --enforce-lockfile
 dart run craft_gate:gate            # the gate: every stage
 dart run craft_gate:gate format     # or the stages for what a change touches
+dart run craft_gate:generate        # writes the generated command facade, lib/src/generated/
 ```
 
-The gate is `craft_gate`, DartCraft's, taken at the commit `pubspec.yaml` names. The rules every change follows are in [`AGENTS.md`](AGENTS.md).
+The gate is `craft_gate`, DartCraft's, taken at the commit `pubspec_overrides.yaml` names. Its `generated` stage and the tests that read CraftBridge need the folder of built CraftBridge parents, named in `CRAFTBRIDGE_PARENTS`. The rules every change follows are in [`AGENTS.md`](AGENTS.md).
 
 ## Licence
 

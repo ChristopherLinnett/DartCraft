@@ -1,0 +1,4 @@
+# Nothing in this folder is part of the published package: the generator and the
+# gate file speak only to the people working on the repository, and an app that
+# adds the package gets what the generator wrote, never the generator.
+*

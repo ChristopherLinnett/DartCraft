@@ -1,0 +1,828 @@
+/// What the model says, settled into the names Dart writes and checked for
+/// every pair of names Dart would merge.
+///
+/// Names, grouping, order and documentation are the model's. What is decided
+/// here is Dart's alone: how a reserved word is spelled ([escapeName]), which
+/// type a key takes ([dartTypeOf]), how a namespace below another and a
+/// method of the same name both keep the spelling of their ids, and the names
+/// of the top-level types, which Dart has no nesting to hold.
+library;
+
+import 'dart_words.dart';
+import 'key_types.dart';
+import 'model.dart';
+import 'refusal.dart';
+
+/// The suffix every namespace type of the model ends in; what comes before it
+/// is what the namespace's enums are named after.
+const String typeSuffix = 'Commands';
+
+/// The Dart class of the engine the facade hangs from.
+const String engineClass = 'EffectsEngine';
+
+/// The name a namespace below another that holds a method of its own name
+/// takes that method as: the instance is called, `engine.edit.history(...)`.
+const String callName = 'call';
+
+/// The name of the generated class that holds the tools' names.
+const String toolsClass = 'EngineTools';
+
+/// The name of the generated class that holds the command ids.
+const String commandIdsClass = 'EngineCommandIds';
+
+/// The name of the generated class that holds what was written.
+const String countsClass = 'FacadeCounts';
+
+/// The name of the list of every constant of a class that holds constants.
+const String allName = 'all';
+
+/// The members every generated enum type has of its own.
+const Set<String> enumMembers = <String>{'word', 'toJson'};
+
+/// The types of the language's own that the members of every generated enum
+/// type are written with and that begin as a member's name does. Inside a
+/// class a name is a member's before it is a type's, so a value of one of
+/// these names would stand in for the type where those members are typed.
+const Set<String> enumTypes = <String>{'bool', 'int'};
+
+/// The types a key of a namespace's commands may take, as the type table
+/// names them, each with what it is. A command or a namespace below named as
+/// one of them would stand in for the type inside the namespace's class, for
+/// the same reason. Every namespace claims them all, whichever its keys take
+/// today, so that a key the engine adds later breaks no name that stood.
+final Map<String, String> _keyTypeNames = <String, String>{
+  for (final KeyType type in KeyType.values)
+    if (dartTypeOf(type) case final DartType dart)
+      dart.name: 'the type `${dart.name}` a `${type.word}` key takes',
+};
+
+/// What the generator must know of the Dart it writes beside.
+final class GenerationScope {
+  /// A scope with the public instance members of [engineClass] (those of
+  /// `Object` among them), those of `Object` alone, and the top-level names the
+  /// generated files see through their imports.
+  const GenerationScope({
+    required this.engineMembers,
+    required this.objectMembers,
+    required this.importedNames,
+  });
+
+  /// The public instance members of the engine: a namespace getter of one of
+  /// these names, written as an extension, would be shadowed by it.
+  final Set<String> engineMembers;
+
+  /// The public instance members every object has.
+  final Set<String> objectMembers;
+
+  /// The top-level names the generated files import.
+  final Set<String> importedNames;
+}
+
+/// One key of a method.
+final class PlannedParam {
+  /// A parameter.
+  const PlannedParam({
+    required this.key,
+    required this.name,
+    required this.required,
+    required this.type,
+    required this.library,
+    required this.doc,
+  });
+
+  /// The key the engine takes.
+  final String key;
+
+  /// The parameter's name.
+  final String name;
+
+  /// Whether a call must give it.
+  final bool required;
+
+  /// The Dart type, without a question mark.
+  final String type;
+
+  /// The library that declares [type] when the method's file must import it
+  /// for that type: null for a type of the language's own and for an enum,
+  /// which the file of its namespace declares.
+  final String? library;
+
+  /// Its documentation.
+  final String doc;
+}
+
+/// One method.
+final class PlannedMethod {
+  /// A method.
+  const PlannedMethod({
+    required this.id,
+    required this.name,
+    required this.summary,
+    required this.detail,
+    required this.params,
+  });
+
+  /// The command id.
+  final String id;
+
+  /// The method's name.
+  final String name;
+
+  /// The first sentence of its documentation.
+  final String summary;
+
+  /// The rest of it.
+  final String detail;
+
+  /// Its parameters, in order.
+  final List<PlannedParam> params;
+}
+
+/// One word of an open enum.
+final class PlannedCase {
+  /// A case.
+  const PlannedCase({
+    required this.name,
+    required this.value,
+    required this.doc,
+  });
+
+  /// The constant's name.
+  final String name;
+
+  /// The word.
+  final String value;
+
+  /// Its documentation.
+  final String doc;
+}
+
+/// One open enum.
+final class PlannedEnum {
+  /// An enum.
+  const PlannedEnum({
+    required this.className,
+    required this.doc,
+    required this.cases,
+  });
+
+  /// The class's name.
+  final String className;
+
+  /// Its documentation.
+  final String doc;
+
+  /// Its listed words.
+  final List<PlannedCase> cases;
+}
+
+/// A namespace one below another, as the class that holds it gets it.
+final class PlannedChild {
+  /// A child.
+  const PlannedChild({
+    required this.name,
+    required this.typeName,
+    required this.doc,
+  });
+
+  /// The getter's name.
+  final String name;
+
+  /// The class it answers.
+  final String typeName;
+
+  /// Its documentation.
+  final String doc;
+}
+
+/// One namespace and its file.
+final class PlannedNamespace {
+  /// A namespace.
+  const PlannedNamespace({
+    required this.path,
+    required this.typeName,
+    required this.fileName,
+    required this.getterName,
+    required this.isTopLevel,
+    required this.doc,
+    required this.children,
+    required this.callMethod,
+    required this.callTypesFrom,
+    required this.methods,
+    required this.enums,
+  });
+
+  /// The namespace as the ids spell it.
+  final String path;
+
+  /// Its class.
+  final String typeName;
+
+  /// Its file's name.
+  final String fileName;
+
+  /// What its holder calls it.
+  final String getterName;
+
+  /// Whether the engine holds it, by an extension on the engine.
+  final bool isTopLevel;
+
+  /// Its documentation.
+  final String doc;
+
+  /// The namespaces below it.
+  final List<PlannedChild> children;
+
+  /// The method of the namespace above that has this one's name, which the
+  /// instance answers when it is called.
+  final PlannedMethod? callMethod;
+
+  /// The file of the namespace above it when [callMethod] is typed by an enum
+  /// that namespace declares, which the file then imports.
+  final String? callTypesFrom;
+
+  /// Its methods.
+  final List<PlannedMethod> methods;
+
+  /// Its enums.
+  final List<PlannedEnum> enums;
+}
+
+/// One tool's constant.
+final class PlannedTool {
+  /// A tool.
+  const PlannedTool({
+    required this.name,
+    required this.constant,
+    required this.description,
+  });
+
+  /// The tool's name.
+  final String name;
+
+  /// The constant's name.
+  final String constant;
+
+  /// What the engine says it does.
+  final String description;
+}
+
+/// One command id's constant.
+final class PlannedCommandId {
+  /// A command id.
+  const PlannedCommandId({
+    required this.id,
+    required this.constant,
+    required this.label,
+  });
+
+  /// The id.
+  final String id;
+
+  /// The constant's name.
+  final String constant;
+
+  /// What the engine labels it.
+  final String label;
+}
+
+/// Everything the writer needs, settled.
+final class FacadePlan {
+  /// A plan.
+  const FacadePlan({
+    required this.model,
+    required this.namespaces,
+    required this.tools,
+    required this.commandIds,
+  });
+
+  /// The model it was made from.
+  final FacadeModel model;
+
+  /// Its namespaces, in the model's order.
+  final List<PlannedNamespace> namespaces;
+
+  /// Its tools, in the surface's order.
+  final List<PlannedTool> tools;
+
+  /// Its command ids, in the model's order.
+  final List<PlannedCommandId> commandIds;
+}
+
+/// Plans the facade of [model] beside [surface], within [scope], or refuses
+/// by name the first thing it cannot write.
+FacadePlan planFacade(
+  FacadeModel model,
+  Surface surface,
+  GenerationScope scope,
+) {
+  _checkSurface(model, surface);
+  final Map<String, NamespaceModel> byType = _namespacesByType(model);
+  final Map<String, List<NamespaceModel>> children =
+      <String, List<NamespaceModel>>{
+        for (final NamespaceModel namespace in model.namespaces)
+          namespace.typeName: <NamespaceModel>[],
+      };
+  for (final NamespaceModel namespace in model.namespaces) {
+    final String? parent = namespace.parent;
+    if (parent == null) continue;
+    final List<NamespaceModel>? siblings = children[parent];
+    if (siblings == null) {
+      throw Refusal(
+        'namespace `${namespace.path}`: its parent `$parent` is no namespace '
+        'of the model',
+      );
+    }
+    siblings.add(namespace);
+  }
+  final List<PlannedNamespace> namespaces = <PlannedNamespace>[
+    for (final NamespaceModel namespace in model.namespaces)
+      _planNamespace(
+        model,
+        namespace,
+        byType,
+        children[namespace.typeName]!,
+        scope,
+      ),
+  ];
+  _checkTopLevel(namespaces, scope);
+  final List<PlannedTool> tools = _planTools(surface, scope);
+  final List<PlannedCommandId> commandIds = _planCommandIds(model, scope);
+  _checkTopLevelNames(namespaces, scope);
+  return FacadePlan(
+    model: model,
+    namespaces: namespaces,
+    tools: tools,
+    commandIds: commandIds,
+  );
+}
+
+/// The methods of [model] must be the surface's callable commands, no more and
+/// no fewer, and both must be of the same engine.
+void _checkSurface(FacadeModel model, Surface surface) {
+  if (model.pin != surface.pin ||
+      model.engineVersion != surface.engineVersion) {
+    throw Refusal(
+      'the facade model is of the engine ${model.engineVersion} at '
+      '${model.pin} but the surface is of ${surface.engineVersion} at '
+      '${surface.pin}',
+    );
+  }
+  final Set<String> methods = <String>{
+    for (final NamespaceModel namespace in model.namespaces)
+      for (final MethodModel method in namespace.methods) method.id,
+  };
+  final Set<String> callable = <String>{
+    for (final SurfaceCommand command in surface.callable) command.id,
+  };
+  final List<String> missing = <String>[
+    for (final String id in callable)
+      if (!methods.contains(id)) id,
+  ];
+  final List<String> extra = <String>[
+    for (final String id in methods)
+      if (!callable.contains(id)) id,
+  ];
+  if (missing.isNotEmpty || extra.isNotEmpty) {
+    throw Refusal(
+      'the methods of the model are not the surface\'s callable commands: '
+      '${methods.length} methods and ${callable.length} callable commands'
+      '${missing.isEmpty ? '' : '; no method for ${_some(missing)}'}'
+      '${extra.isEmpty ? '' : '; no callable command for ${_some(extra)}'}',
+    );
+  }
+}
+
+String _some(List<String> ids) =>
+    '${ids.take(5).map((String id) => '`$id`').join(', ')}'
+    '${ids.length > 5 ? ' and ${ids.length - 5} more' : ''}';
+
+Map<String, NamespaceModel> _namespacesByType(FacadeModel model) {
+  final Map<String, NamespaceModel> byType = <String, NamespaceModel>{};
+  final Map<String, NamespaceModel> byFile = <String, NamespaceModel>{};
+  for (final NamespaceModel namespace in model.namespaces) {
+    _requireTypeName(
+      namespace.typeName,
+      'the type of namespace `${namespace.path}`',
+    );
+    if (!namespace.typeName.endsWith(typeSuffix) ||
+        namespace.typeName == typeSuffix) {
+      throw Refusal(
+        'namespace `${namespace.path}`: its type `${namespace.typeName}` does '
+        'not end in `$typeSuffix`, so its enums have no prefix to be named '
+        'after',
+      );
+    }
+    final NamespaceModel? same = byType[namespace.typeName];
+    if (same != null) {
+      throw Refusal(
+        'namespaces `${same.path}` and `${namespace.path}` take the same type '
+        'name `${namespace.typeName}`',
+      );
+    }
+    byType[namespace.typeName] = namespace;
+    final String file = fileNameOf(namespace.typeName);
+    final NamespaceModel? sameFile = byFile[file];
+    if (sameFile != null) {
+      throw Refusal(
+        'namespaces `${sameFile.path}` and `${namespace.path}` take the same '
+        'file `$file`',
+      );
+    }
+    byFile[file] = namespace;
+  }
+  return byType;
+}
+
+/// The file a namespace's type is written in: its name in snake case.
+String fileNameOf(String typeName) =>
+    '${typeName.replaceAllMapped(RegExp('(?<=[a-z0-9])(?=[A-Z])'), (Match _) => '_').toLowerCase()}.dart';
+
+/// What a namespace's enums and command ids are named after: its type name
+/// without its suffix, `Layer` of `LayerCommands`.
+String prefixOf(String typeName) =>
+    typeName.substring(0, typeName.length - typeSuffix.length);
+
+// The model names a member in lower camel case and a type in upper camel
+// case, each of letters and digits alone. A name is held to that, because the
+// rest stands on it: no member can take the name of a type the generated code
+// writes with a capital (its own class, `String`, `Object`, the entry's
+// class), the underscore that spells a reserved word is never a model's own,
+// and the analyzer's rules for how a name is cased are met by every name.
+// The types of the language's own that begin with a lower-case letter, such
+// as `bool`, are a member's name by this rule, so each class claims them
+// beside its members: a namespace every type a key may take, whichever its
+// keys take today ([_keyTypeNames]), an enum type the ones its class is
+// written with ([enumTypes]).
+final RegExp _memberName = RegExp(r'^[a-z][A-Za-z0-9]*$');
+final RegExp _typeName = RegExp(r'^[A-Z][A-Za-z0-9]*$');
+
+void _requireMemberName(String name, String what) {
+  if (!_memberName.hasMatch(name)) {
+    throw Refusal(
+      "$what, `$name`, is not a member's name as the model writes one: "
+      'letters and digits, the first a lower-case letter',
+    );
+  }
+}
+
+void _requireTypeName(String name, String what) {
+  if (!_typeName.hasMatch(name)) {
+    throw Refusal(
+      "$what, `$name`, is not a type's name as the model writes one: "
+      'letters and digits, the first a capital',
+    );
+  }
+}
+
+PlannedNamespace _planNamespace(
+  FacadeModel model,
+  NamespaceModel namespace,
+  Map<String, NamespaceModel> byType,
+  List<NamespaceModel> below,
+  GenerationScope scope,
+) {
+  _requireMemberName(
+    namespace.name,
+    'the name of namespace `${namespace.path}`',
+  );
+  final String getterName = escapeName(namespace.name);
+  final ({PlannedMethod method, String? typesFrom})? call = _callMethodOf(
+    model,
+    namespace,
+    byType,
+  );
+  // Every name the class declares is claimed here, each against all the
+  // others and against the types a key may take: what every
+  // object has, the call the namespace answers, the namespaces below it and
+  // its own commands.
+  final Map<String, String> members = <String, String>{
+    ..._keyTypeNames,
+    ..._objectMembers(scope),
+    if (call != null)
+      callName: 'the call that answers command `${call.method.id}`',
+  };
+  final Set<String> childNames = <String>{};
+  for (final NamespaceModel child in below) {
+    _requireMemberName(child.name, 'the name of namespace `${child.path}`');
+    final String name = escapeName(child.name);
+    _claim(
+      members,
+      name,
+      'namespace `${child.path}`',
+      where: '`${namespace.path}`',
+    );
+    childNames.add(name);
+  }
+  final List<PlannedMethod> methods = <PlannedMethod>[];
+  for (final MethodModel method in namespace.methods) {
+    _requireMemberName(method.name, 'the name of command `${method.id}`');
+    final String name = escapeName(method.name);
+    // A method of the name of a namespace below it keeps its place on that
+    // namespace's instance, which is called.
+    if (childNames.contains(name)) continue;
+    _claim(
+      members,
+      name,
+      'command `${method.id}`',
+      where: '`${namespace.path}`',
+    );
+    methods.add(_planMethod(model, namespace, method, name));
+  }
+  return PlannedNamespace(
+    path: namespace.path,
+    typeName: namespace.typeName,
+    fileName: fileNameOf(namespace.typeName),
+    getterName: getterName,
+    isTopLevel: namespace.parent == null,
+    doc: namespace.doc,
+    children: <PlannedChild>[
+      for (final NamespaceModel child in below)
+        PlannedChild(
+          name: escapeName(child.name),
+          typeName: child.typeName,
+          doc: child.doc,
+        ),
+    ],
+    callMethod: call?.method,
+    callTypesFrom: call?.typesFrom,
+    methods: methods,
+    enums: <PlannedEnum>[
+      for (final EnumModel each in namespace.enums)
+        _planEnum(namespace, each, scope),
+    ],
+  );
+}
+
+/// The method of the namespace above [namespace] that has its name, if one
+/// does, made into the method its instance is called with.
+({PlannedMethod method, String? typesFrom})? _callMethodOf(
+  FacadeModel model,
+  NamespaceModel namespace,
+  Map<String, NamespaceModel> byType,
+) {
+  final String? parentType = namespace.parent;
+  if (parentType == null) return null;
+  final NamespaceModel parent = byType[parentType]!;
+  final String own = escapeName(namespace.name);
+  for (final MethodModel method in parent.methods) {
+    if (escapeName(method.name) != own) continue;
+    final PlannedMethod planned = _planMethod(model, parent, method, callName);
+    final Set<String> enums = <String>{
+      for (final EnumModel each in parent.enums)
+        '${prefixOf(parent.typeName)}${each.name}',
+    };
+    return (
+      method: planned,
+      typesFrom: planned.params.any((PlannedParam p) => enums.contains(p.type))
+          ? fileNameOf(parent.typeName)
+          : null,
+    );
+  }
+  return null;
+}
+
+PlannedMethod _planMethod(
+  FacadeModel model,
+  NamespaceModel namespace,
+  MethodModel method,
+  String name,
+) {
+  final Map<String, String> taken = <String, String>{
+    model.extra: 'the parameter that passes the extra keys',
+  };
+  final List<PlannedParam> params = <PlannedParam>[];
+  for (final ParamModel param in method.params) {
+    _requireMemberName(
+      param.name,
+      'the name of key `${param.key}` of command `${method.id}`',
+    );
+    final String paramName = escapeName(param.name);
+    _claim(
+      taken,
+      paramName,
+      'key `${param.key}`',
+      where: 'command `${method.id}`',
+    );
+    final DartType type = _typeOf(namespace, method, param);
+    params.add(
+      PlannedParam(
+        key: param.key,
+        name: paramName,
+        required: param.required,
+        type: type.name,
+        library: type.library,
+        doc: param.doc,
+      ),
+    );
+  }
+  return PlannedMethod(
+    id: method.id,
+    name: name,
+    summary: method.summary,
+    detail: method.detail,
+    params: params,
+  );
+}
+
+DartType _typeOf(
+  NamespaceModel namespace,
+  MethodModel method,
+  ParamModel param,
+) {
+  final DartType? plain = dartTypeOf(param.type);
+  if (plain != null) return plain;
+  final String name = param.enumName!;
+  if (!namespace.enums.any((EnumModel each) => each.name == name)) {
+    throw Refusal(
+      'command `${method.id}` key `${param.key}`: its enum `$name` is no enum '
+      'of `${namespace.path}`',
+    );
+  }
+  return (name: '${prefixOf(namespace.typeName)}$name', library: null);
+}
+
+PlannedEnum _planEnum(
+  NamespaceModel namespace,
+  EnumModel each,
+  GenerationScope scope,
+) {
+  _requireTypeName(
+    each.name,
+    'the enum of command `${each.command}` key `${each.key}`',
+  );
+  final Map<String, String> taken = <String, String>{
+    for (final String type in enumTypes)
+      type: 'the type `$type` every enum type is written with',
+    for (final String member in enumMembers)
+      member: 'the member `$member` every enum type has',
+    ..._objectMembers(scope),
+  };
+  final List<PlannedCase> cases = <PlannedCase>[];
+  for (final CaseModel one in each.cases) {
+    _requireMemberName(
+      one.name,
+      'the value `${one.value}` of command `${each.command}` key `${each.key}`',
+    );
+    final String name = escapeName(one.name);
+    _claim(
+      taken,
+      name,
+      'the value `${one.value}`',
+      where: 'command `${each.command}` key `${each.key}`',
+    );
+    cases.add(PlannedCase(name: name, value: one.value, doc: one.doc));
+  }
+  return PlannedEnum(
+    className: '${prefixOf(namespace.typeName)}${each.name}',
+    doc: each.doc,
+    cases: cases,
+  );
+}
+
+/// The members every object has, each with what it is: names no member of a
+/// class the facade writes can take, an instance member and a constant alike,
+/// since a class cannot declare a static member of the name of an instance
+/// member it inherits.
+Map<String, String> _objectMembers(GenerationScope scope) => <String, String>{
+  for (final String member in scope.objectMembers)
+    member: 'the member `$member` of every object',
+};
+
+/// Records that [what] takes [name] in [taken], or refuses naming both it and
+/// what took it.
+void _claim(
+  Map<String, String> taken,
+  String name,
+  String what, {
+  String? where,
+}) {
+  final String? other = taken[name];
+  if (other != null) {
+    throw Refusal(
+      '$other and $what take the same name `$name`'
+      '${where == null ? '' : ' in $where'}',
+    );
+  }
+  taken[name] = what;
+}
+
+/// A namespace the engine holds is an extension getter, which an instance
+/// member of the engine of the same name would shadow without a word.
+void _checkTopLevel(List<PlannedNamespace> namespaces, GenerationScope scope) {
+  final Map<String, String> taken = <String, String>{
+    for (final String member in scope.engineMembers)
+      member: 'the member `$member` of `$engineClass`',
+  };
+  for (final PlannedNamespace namespace in namespaces) {
+    if (!namespace.isTopLevel) continue;
+    _claim(
+      taken,
+      namespace.getterName,
+      'namespace `${namespace.path}`',
+      where: 'the engine',
+    );
+  }
+}
+
+/// Every top-level name the facade writes, against every other and against
+/// what the generated files import.
+void _checkTopLevelNames(
+  List<PlannedNamespace> namespaces,
+  GenerationScope scope,
+) {
+  final Map<String, String> taken = <String, String>{
+    for (final String name in scope.importedNames)
+      name: 'the name `$name` the generated files import',
+    toolsClass: 'the class of the tools',
+    commandIdsClass: 'the class of the command ids',
+    countsClass: 'the class of the counts',
+  };
+  for (final PlannedNamespace namespace in namespaces) {
+    _claim(taken, namespace.typeName, 'namespace `${namespace.path}`');
+    if (namespace.isTopLevel) {
+      _claim(
+        taken,
+        extensionNameOf(namespace.typeName),
+        'the extension of namespace `${namespace.path}`',
+      );
+    }
+    for (final PlannedEnum each in namespace.enums) {
+      _claim(taken, each.className, 'an enum of namespace `${namespace.path}`');
+    }
+  }
+}
+
+/// The name of the extension that hands a top-level namespace out of the
+/// engine.
+String extensionNameOf(String typeName) => '${typeName}On$engineClass';
+
+final RegExp _toolName = RegExp(r'^[a-z][a-z0-9]*(_[a-z0-9]+)*$');
+
+List<PlannedTool> _planTools(Surface surface, GenerationScope scope) {
+  final Map<String, String> taken = <String, String>{
+    ..._objectMembers(scope),
+    allName: 'the list of every tool',
+  };
+  final List<PlannedTool> tools = <PlannedTool>[];
+  for (final SurfaceTool tool in surface.tools) {
+    if (!_toolName.hasMatch(tool.name)) {
+      throw Refusal(
+        'tool `${tool.name}`: its name is not words of letters and digits '
+        'joined by underscores',
+      );
+    }
+    final List<String> words = tool.name.split('_');
+    final String constant = escapeName(
+      words.first +
+          words.skip(1).map((String word) => _upperFirst(word)).join(),
+    );
+    _claim(taken, constant, 'tool `${tool.name}`', where: '`$toolsClass`');
+    tools.add(
+      PlannedTool(
+        name: tool.name,
+        constant: constant,
+        description: tool.description,
+      ),
+    );
+  }
+  return tools;
+}
+
+List<PlannedCommandId> _planCommandIds(
+  FacadeModel model,
+  GenerationScope scope,
+) {
+  final Map<String, String> taken = <String, String>{
+    ..._objectMembers(scope),
+    allName: 'the list of every command id',
+  };
+  final List<PlannedCommandId> ids = <PlannedCommandId>[];
+  for (final NamespaceModel namespace in model.namespaces) {
+    for (final MethodModel method in namespace.methods) {
+      final String constant = escapeName(
+        _lowerFirst(prefixOf(namespace.typeName)) + _upperFirst(method.name),
+      );
+      _claim(
+        taken,
+        constant,
+        'command `${method.id}`',
+        where: '`$commandIdsClass`',
+      );
+      ids.add(
+        PlannedCommandId(
+          id: method.id,
+          constant: constant,
+          label: method.summary,
+        ),
+      );
+    }
+  }
+  return ids;
+}
+
+String _upperFirst(String word) =>
+    word.isEmpty ? word : '${word[0].toUpperCase()}${word.substring(1)}';
+
+String _lowerFirst(String word) =>
+    word.isEmpty ? word : '${word[0].toLowerCase()}${word.substring(1)}';

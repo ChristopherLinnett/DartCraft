@@ -4,13 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/recording_transport.dart';
 
-/// A stand-in for the facade's `command` namespace, which the parents' facades give the engine as
-/// `engine.command`: the entry must be callable while it is in scope, as it is in generated code.
-extension CommandNamespace on EffectsEngine {
-  /// The namespace of the `command` commands.
-  String get command => 'the command namespace';
-}
-
 void main() {
   group('the generated command entry', () {
     test('sends the id and the typed parameters as an exec', () async {
@@ -33,7 +26,7 @@ void main() {
     test('leaves engine.command to the command namespace', () {
       expect(
         EffectsEngine(RecordingTransport()).command,
-        'the command namespace',
+        isA<CommandCommands>(),
       );
     });
 

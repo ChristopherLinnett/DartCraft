@@ -16,10 +16,13 @@ dependencies:
     sdk: flutter
 
 dev_dependencies:
-  craft_gate:
-    git:
-      url: https://github.com/ChristopherLinnett/DartCraft.git
-      ref: 0b728475a7e61eb32e187b6dbb55b47d322d64de
-      path: tool/craft_gate
+  analyzer: ^14.7.0
+  code_builder: ^4.13.0
+  craft_gate: any
+  dart_style: ^3.1.14
   flutter_test:
     sdk: flutter
+  markdown: ^7.3.1
+  path: ^1.9.1
+  pub_semver: ^2.2.1
+  yaml: ^3.1.4

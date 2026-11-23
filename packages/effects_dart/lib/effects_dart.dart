@@ -9,5 +9,6 @@ export 'package:dart_craft/dart_craft.dart';
 
 export 'src/effects_engine.dart' show EffectsEngine;
 export 'src/engine_transport.dart' show EngineTransport;
+export 'src/generated/facade.dart';
 export 'src/item_reference.dart' show ItemReference;
 export 'src/run_step.dart' show RunStep;
