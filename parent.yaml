@@ -3,3 +3,4 @@
 craftbridge:
   repository: https://github.com/ChristopherLinnett/craftbridge
   commit: add9ae4f3aa6f569c0fa9a7ecc12803db16a850f
+  version: 0.1.0

@@ -10,6 +10,7 @@ import 'package:yaml/yaml.dart';
 import 'gate.dart';
 import 'gate_file.dart';
 import 'packages.dart';
+import 'parent.dart';
 import 'shell.dart';
 
 /// The section of the [gateFile] a repository registers its generators in. A
@@ -27,6 +28,10 @@ import 'shell.dart';
 ///   - name: swift-package
 ///     file: ios/my_plugin/Package.swift
 ///     command: [dart, run, tool/swift_package.dart]
+///   - name: engine-facade
+///     folder: lib/src/facade/generated
+///     command: [dart, run, tool/facade.dart]
+///     needs: parent
 /// ```
 ///
 /// A generator is [Generator.name], what it owns and the [Generator.command]
@@ -38,7 +43,17 @@ import 'shell.dart';
 /// folder is made for it. That is what lets one command serve a real write and
 /// a scratch comparison alike. The command is a list of the words to run,
 /// never a shell string, because nothing the gate runs goes through a shell.
+///
+/// A generator that reads files of the parent at the pinned commit says
+/// `needs: parent`, and the gate hands it the folder of the built parent of
+/// the pin as the argument before the last, found through the one reader of
+/// the pin ([Parent.built]): no command holds a path of the parent, and no
+/// generator works one out.
 const generatorsSection = 'generators';
+
+/// The one thing a generator may say it `needs` of the gate: the built parent
+/// of the pin.
+const parentNeed = 'parent';
 
 /// The one name of the folder generated files live in, so a stray one is
 /// recognisable and the registry and the rules can never disagree about where
@@ -73,12 +88,14 @@ String? generatedHeader(String generator, String file) {
 /// One generator of a repository's registry.
 final class Generator {
   /// The generator [name], which owns the folder at [path], or the one file
-  /// there when [ownsFile], and writes it with [command].
+  /// there when [ownsFile], and writes it with [command], reading the built
+  /// parent of the pin when it [needsParent].
   Generator({
     required this.name,
     required this.path,
     required this.ownsFile,
     required this.command,
+    this.needsParent = false,
   });
 
   /// What every message, and every generated file, calls this generator by.
@@ -93,6 +110,11 @@ final class Generator {
   /// The words to run, to which the gate hands the place to write into as its
   /// last argument.
   final List<String> command;
+
+  /// Whether it reads files of the parent at the pinned commit, so that the
+  /// gate hands it the folder of the built parent as the argument before the
+  /// last.
+  final bool needsParent;
 
   /// Whether it owns [file], a path from the repository's root.
   bool owns(String file) =>
@@ -109,13 +131,15 @@ final class Generator {
   /// leaves the tree's files as they were. A folder is replaced whole; a file
   /// is replaced alone, and a command that wrote none fails and leaves it as
   /// it was. Answers nothing when the tree now holds what the generator
-  /// writes, and what to say when it does not.
+  /// writes, and what to say when it does not. [parent] is the folder of the
+  /// built parent, which a generator that [needsParent] is handed.
   Future<String?> write({
     required Directory root,
     required Shell shell,
     required Directory scratch,
+    String? parent,
   }) async {
-    final failure = await _runInto(scratch, shell, root);
+    final failure = await _runInto(scratch, shell, root, parent);
     if (failure != null) return failure;
     final place = _placeIn(scratch);
     final target = p.join(root.path, path);
@@ -149,12 +173,15 @@ final class Generator {
 
   /// Runs the command in [root] with the place under [scratch] that stands for
   /// what it owns as its last argument, the folder that place is or lies in
-  /// made first. Answers nothing when it wrote its files, or the words that
-  /// name the failure: a command that cannot start is one, never a crash.
+  /// made first, and with [parent], the folder of the built parent, before it
+  /// when the generator is handed one. Answers nothing when it wrote its
+  /// files, or the words that name the failure: a command that cannot start is
+  /// one, never a crash.
   Future<String?> _runInto(
     Directory scratch,
     Shell shell,
     Directory root,
+    String? parent,
   ) async {
     final place = _placeIn(scratch);
     await Directory(ownsFile ? p.dirname(place) : place)
@@ -163,6 +190,7 @@ final class Generator {
     try {
       code = await shell.run(command.first, [
         ...command.skip(1),
+        ?parent,
         place,
       ], directory: root);
     } on ProcessException catch (error) {
@@ -335,6 +363,13 @@ final class GeneratorRegistry {
               : '$label: its command is no list of the words to run',
         );
       }
+      final Object? needs = entry['needs'];
+      if (entry.containsKey('needs') && needs != parentNeed) {
+        problems.add(
+          '$label: it needs `$needs`, and the one thing the gate hands a '
+          'generator is `$parentNeed`',
+        );
+      }
       if (name != null && owned != null && command != null) {
         generators.add(
           Generator(
@@ -342,6 +377,7 @@ final class GeneratorRegistry {
             path: owned.path,
             ownsFile: owned.isFile,
             command: command,
+            needsParent: needs == parentNeed,
           ),
         );
       }
@@ -359,7 +395,7 @@ final class GeneratorRegistry {
   static const _where = '$gateFile $generatorsSection:';
 
   /// The keys one entry of the registry holds.
-  static const _keys = {'name', 'folder', 'file', 'command'};
+  static const _keys = {'name', 'folder', 'file', 'command', 'needs'};
 
   /// What this generator's place clashes with among the generators before it,
   /// and a second of its name. A run replaces what a generator owns, so two
@@ -529,11 +565,18 @@ List<String>? _commandOf(Object? named) {
 /// A generated file's own rules are [checkGenerators]'s, so one file is weighed
 /// in one place alone: that its first line names the generator that wrote it,
 /// that a generator owns the place it lies in, and that a commit holds it.
+///
+/// A generator that [Generator.needsParent] is handed the built parent of the
+/// pin, found in [environment], the process's own when none is given. Where
+/// there is none it does not run, and fails by name: a writer that left such a
+/// generator out would leave a tree only part regenerated, so
+/// [runWithoutParent] never excuses one here.
 Future<int> runGenerate({
   required List<String> arguments,
   required Directory root,
   required Shell shell,
   required void Function(String line) say,
+  Map<String, String>? environment,
 }) async {
   if (arguments.isNotEmpty) {
     say('usage: dart run craft_gate:generate');
@@ -546,19 +589,23 @@ Future<int> runGenerate({
     failed = true;
   }
   if (failed) return 1;
+  final parent = _BuiltParent(root, environment ?? Platform.environment);
   for (final generator in registry.generators) {
-    final scratch = await Directory.systemTemp.createTemp(
-      'craft-gate-generate-',
-    );
-    String? failure;
-    try {
-      failure = await generator.write(
-        root: root,
-        shell: shell,
-        scratch: scratch,
+    var failure = generator.needsParent ? parent.problem : null;
+    if (failure == null) {
+      final scratch = await Directory.systemTemp.createTemp(
+        'craft-gate-generate-',
       );
-    } finally {
-      await scratch.delete(recursive: true);
+      try {
+        failure = await generator.write(
+          root: root,
+          shell: shell,
+          scratch: scratch,
+          parent: generator.needsParent ? parent.folder : null,
+        );
+      } finally {
+        await scratch.delete(recursive: true);
+      }
     }
     if (failure == null) {
       say('generate: ${generator.name} wrote ${generator.path}');
@@ -581,6 +628,15 @@ Future<int> runGenerate({
 /// is not compared, since the tree it would be compared with is no longer the
 /// one the run was asked about.
 ///
+/// A generator that [Generator.needsParent] is handed the built parent of the
+/// pin, found in [environment], the process's own when none is given. Where
+/// there is none it is not run, and one line names it and why: the variable
+/// that is not set, or the commit that is not built and the command that
+/// builds it. On the one run that says it cannot reach the parent
+/// ([runWithoutParent]) such a generator is not run or compared either, but
+/// that is no problem of the tree: one line for each goes to [skipped], and
+/// every other generator is compared as on any run.
+///
 /// [scratch] is where the regenerated files are written, and is removed
 /// whatever happens; the system's temporary folder supplies one when none is
 /// given. It is a parameter so a test can watch the one folder it made go.
@@ -588,6 +644,8 @@ Future<List<String>> checkGenerators({
   required Directory root,
   required Shell shell,
   Directory? scratch,
+  Map<String, String>? environment,
+  void Function(String line)? skipped,
 }) async {
   final registry = GeneratorRegistry.read(root);
   if (!registry.isSound) return registry.problems;
@@ -595,11 +653,32 @@ Future<List<String>> checkGenerators({
   final problems = _noGeneratorWrites(held, registry.generators);
   final folder =
       scratch ?? await Directory.systemTemp.createTemp('craft-gate-generated-');
+  final surroundings = environment ?? Platform.environment;
+  final without = runWithoutParent(surroundings);
+  final parent = _BuiltParent(root, surroundings);
   try {
     await folder.create(recursive: true);
     for (final generator in registry.generators) {
+      if (generator.needsParent) {
+        if (without != null) {
+          skipped?.call(
+            '${generator.name}: not run or compared: it needs the built '
+            'parent, and $without',
+          );
+          continue;
+        }
+        if (parent.problem case final problem?) {
+          problems.add('${generator.name}: $problem');
+          continue;
+        }
+      }
       final before = _stampsOf(root, held);
-      final failure = await generator._runInto(folder, shell, root);
+      final failure = await generator._runInto(
+        folder,
+        shell,
+        root,
+        generator.needsParent ? parent.folder : null,
+      );
       held = await filesOf(root, shell);
       final touched = _touched(before, _stampsOf(root, held));
       if (failure != null) problems.add('${generator.name}: $failure');
@@ -617,6 +696,37 @@ Future<List<String>> checkGenerators({
     if (await folder.exists()) await folder.delete(recursive: true);
   }
   return problems;
+}
+
+/// The built parent of the pin of the repository at a root, looked for once
+/// in a run and only when a generator needs it: a repository none of whose
+/// generators reads the parent is never asked for a pin or a parent.
+final class _BuiltParent {
+  _BuiltParent(this._root, this._environment);
+
+  final Directory _root;
+  final Map<String, String> _environment;
+
+  late final ({String? folder, String? problem}) _found = _find();
+
+  /// The folder a generator that needs the parent is handed, or null when
+  /// there is a [problem].
+  String? get folder => _found.folder;
+
+  /// Why there is no folder to hand over, in the words of the one reader of
+  /// the pin, or null when there is one.
+  String? get problem => _found.problem;
+
+  ({String? folder, String? problem}) _find() {
+    try {
+      return (
+        folder: Parent.read(_root).built(_environment).path,
+        problem: null,
+      );
+    } on PinRefusal catch (refusal) {
+      return (folder: null, problem: refusal.message);
+    }
+  }
 }
 
 /// When each of [files] last changed, by its path from [root]: the time of
