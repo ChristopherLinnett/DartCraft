@@ -45,8 +45,8 @@ packages:
     dependency: "direct dev"
     description:
       path: "tool/craft_gate"
-      ref: "06067018ab8320c4d495d9e4cfbcc0993df9d86e"
-      resolved-ref: "06067018ab8320c4d495d9e4cfbcc0993df9d86e"
+      ref: dfba462bd38ddc9713ef54ab506be4ae15e5d1f9
+      resolved-ref: dfba462bd38ddc9713ef54ab506be4ae15e5d1f9
       url: "https://github.com/ChristopherLinnett/DartCraft.git"
     source: git
     version: "0.1.0"
@@ -54,8 +54,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "06067018ab8320c4d495d9e4cfbcc0993df9d86e"
-      resolved-ref: "06067018ab8320c4d495d9e4cfbcc0993df9d86e"
+      ref: dfba462bd38ddc9713ef54ab506be4ae15e5d1f9
+      resolved-ref: dfba462bd38ddc9713ef54ab506be4ae15e5d1f9
       url: "https://github.com/ChristopherLinnett/DartCraft.git"
     source: git
     version: "0.1.0"
