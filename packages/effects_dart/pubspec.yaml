@@ -19,7 +19,7 @@ dev_dependencies:
   craft_gate:
     git:
       url: https://github.com/ChristopherLinnett/DartCraft.git
-      ref: dfba462bd38ddc9713ef54ab506be4ae15e5d1f9
+      ref: 0b728475a7e61eb32e187b6dbb55b47d322d64de
       path: tool/craft_gate
   flutter_test:
     sdk: flutter
