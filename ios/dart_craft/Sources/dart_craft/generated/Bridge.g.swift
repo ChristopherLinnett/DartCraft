@@ -419,7 +419,10 @@ struct RecoveryNoteMessage: Hashable, CustomStringConvertible {
   }
 }
 
-/// What an engine's start did about the files a killed export left behind.
+/// What an engine's start did about the files a killed export left behind. A report of more than `nativeReplyBytes`
+/// of text has its lists empty here and crosses whole as [carried], one object of UTF-8 JSON with the same five names,
+/// each note an object of `path` and `reason`, because a list crosses by the channel, whose copies a large reply must
+/// not make.
 ///
 /// Generated class from Pigeon that represents data sent in messages.
 struct RecoveryMessage: Hashable, CustomStringConvertible {
@@ -428,6 +431,7 @@ struct RecoveryMessage: Hashable, CustomStringConvertible {
   var refused: [RecoveryNoteMessage]
   var failed: [RecoveryNoteMessage]
   var journal: [String]
+  var carried: ReplyMessage? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -437,13 +441,15 @@ struct RecoveryMessage: Hashable, CustomStringConvertible {
     let refused = pigeonVar_list[2] as! [RecoveryNoteMessage]
     let failed = pigeonVar_list[3] as! [RecoveryNoteMessage]
     let journal = pigeonVar_list[4] as! [String]
+    let carried: ReplyMessage? = nilOrValue(pigeonVar_list[5])
 
     return RecoveryMessage(
       removed: removed,
       untouched: untouched,
       refused: refused,
       failed: failed,
-      journal: journal
+      journal: journal,
+      carried: carried
     )
   }
   func toList() -> [Any?] {
@@ -453,13 +459,14 @@ struct RecoveryMessage: Hashable, CustomStringConvertible {
       refused,
       failed,
       journal,
+      carried,
     ]
   }
   static func == (lhs: RecoveryMessage, rhs: RecoveryMessage) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return BridgePigeonInternal.deepEquals(lhs.removed, rhs.removed) && BridgePigeonInternal.deepEquals(lhs.untouched, rhs.untouched) && BridgePigeonInternal.deepEquals(lhs.refused, rhs.refused) && BridgePigeonInternal.deepEquals(lhs.failed, rhs.failed) && BridgePigeonInternal.deepEquals(lhs.journal, rhs.journal)
+    return BridgePigeonInternal.deepEquals(lhs.removed, rhs.removed) && BridgePigeonInternal.deepEquals(lhs.untouched, rhs.untouched) && BridgePigeonInternal.deepEquals(lhs.refused, rhs.refused) && BridgePigeonInternal.deepEquals(lhs.failed, rhs.failed) && BridgePigeonInternal.deepEquals(lhs.journal, rhs.journal) && BridgePigeonInternal.deepEquals(lhs.carried, rhs.carried)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -469,10 +476,11 @@ struct RecoveryMessage: Hashable, CustomStringConvertible {
     BridgePigeonInternal.deepHash(value: refused, hasher: &hasher)
     BridgePigeonInternal.deepHash(value: failed, hasher: &hasher)
     BridgePigeonInternal.deepHash(value: journal, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: carried, hasher: &hasher)
   }
 
   public var description: String {
-    return "RecoveryMessage(removed: \(String(describing: removed)), untouched: \(String(describing: untouched)), refused: \(String(describing: refused)), failed: \(String(describing: failed)), journal: \(String(describing: journal)))"
+    return "RecoveryMessage(removed: \(String(describing: removed)), untouched: \(String(describing: untouched)), refused: \(String(describing: refused)), failed: \(String(describing: failed)), journal: \(String(describing: journal)), carried: \(String(describing: carried)))"
   }
 }
 
@@ -627,6 +635,56 @@ struct FrameMessage: Hashable, CustomStringConvertible {
 
   public var description: String {
     return "FrameMessage(address: \(String(describing: address)), byteLength: \(String(describing: byteLength)), width: \(String(describing: width)), height: \(String(describing: height)))"
+  }
+}
+
+/// An engine's reply, as UTF-8 JSON, in one of two forms: [bytes], which the channel carries, for a reply of at most
+/// `nativeReplyBytes`, and otherwise [address], [byteLength] bytes of native memory from the C library's `malloc`
+/// that belong to Dart once this is sent, as a frame's do. Exactly one is there: a reply in [bytes] has the address 0 and
+/// its length in [byteLength].
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct ReplyMessage: Hashable, CustomStringConvertible {
+  var bytes: FlutterStandardTypedData? = nil
+  var address: Int64
+  var byteLength: Int64
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> ReplyMessage? {
+    let bytes: FlutterStandardTypedData? = nilOrValue(pigeonVar_list[0])
+    let address = pigeonVar_list[1] as! Int64
+    let byteLength = pigeonVar_list[2] as! Int64
+
+    return ReplyMessage(
+      bytes: bytes,
+      address: address,
+      byteLength: byteLength
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      bytes,
+      address,
+      byteLength,
+    ]
+  }
+  static func == (lhs: ReplyMessage, rhs: ReplyMessage) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return BridgePigeonInternal.deepEquals(lhs.bytes, rhs.bytes) && BridgePigeonInternal.deepEquals(lhs.address, rhs.address) && BridgePigeonInternal.deepEquals(lhs.byteLength, rhs.byteLength)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("ReplyMessage")
+    BridgePigeonInternal.deepHash(value: bytes, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: address, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: byteLength, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "ReplyMessage(bytes: \(String(describing: bytes)), address: \(String(describing: address)), byteLength: \(String(describing: byteLength)))"
   }
 }
 
@@ -1094,20 +1152,22 @@ private class BridgePigeonCodecReader: FlutterStandardReader {
     case 140:
       return FrameMessage.fromList(self.readValue() as! [Any?])
     case 141:
-      return PreviewSizeMessage.fromList(self.readValue() as! [Any?])
+      return ReplyMessage.fromList(self.readValue() as! [Any?])
     case 142:
-      return PreviewMessage.fromList(self.readValue() as! [Any?])
+      return PreviewSizeMessage.fromList(self.readValue() as! [Any?])
     case 143:
-      return PreviewShownMessage.fromList(self.readValue() as! [Any?])
+      return PreviewMessage.fromList(self.readValue() as! [Any?])
     case 144:
-      return PreviewPlayMessage.fromList(self.readValue() as! [Any?])
+      return PreviewShownMessage.fromList(self.readValue() as! [Any?])
     case 145:
-      return PreviewFailureMessage.fromList(self.readValue() as! [Any?])
+      return PreviewPlayMessage.fromList(self.readValue() as! [Any?])
     case 146:
-      return PreviewStatusMessage.fromList(self.readValue() as! [Any?])
+      return PreviewFailureMessage.fromList(self.readValue() as! [Any?])
     case 147:
-      return PreviewStatsMessage.fromList(self.readValue() as! [Any?])
+      return PreviewStatusMessage.fromList(self.readValue() as! [Any?])
     case 148:
+      return PreviewStatsMessage.fromList(self.readValue() as! [Any?])
+    case 149:
       return PreviewEventMessage.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -1153,29 +1213,32 @@ private class BridgePigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? FrameMessage {
       super.writeByte(140)
       super.writeValue(value.toList())
-    } else if let value = value as? PreviewSizeMessage {
+    } else if let value = value as? ReplyMessage {
       super.writeByte(141)
       super.writeValue(value.toList())
-    } else if let value = value as? PreviewMessage {
+    } else if let value = value as? PreviewSizeMessage {
       super.writeByte(142)
       super.writeValue(value.toList())
-    } else if let value = value as? PreviewShownMessage {
+    } else if let value = value as? PreviewMessage {
       super.writeByte(143)
       super.writeValue(value.toList())
-    } else if let value = value as? PreviewPlayMessage {
+    } else if let value = value as? PreviewShownMessage {
       super.writeByte(144)
       super.writeValue(value.toList())
-    } else if let value = value as? PreviewFailureMessage {
+    } else if let value = value as? PreviewPlayMessage {
       super.writeByte(145)
       super.writeValue(value.toList())
-    } else if let value = value as? PreviewStatusMessage {
+    } else if let value = value as? PreviewFailureMessage {
       super.writeByte(146)
       super.writeValue(value.toList())
-    } else if let value = value as? PreviewStatsMessage {
+    } else if let value = value as? PreviewStatusMessage {
       super.writeByte(147)
       super.writeValue(value.toList())
-    } else if let value = value as? PreviewEventMessage {
+    } else if let value = value as? PreviewStatsMessage {
       super.writeByte(148)
+      super.writeValue(value.toList())
+    } else if let value = value as? PreviewEventMessage {
+      super.writeByte(149)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -1333,11 +1396,11 @@ protocol CraftBridgeApi {
   func startEngine(noun: String, options: StartMessage) async throws -> Int64
   /// The engines this Flutter engine started that are still running, so a Dart that restarted finds them again.
   func runningEngines() async throws -> [RunningEngineMessage]
-  /// Runs [method] on the engine under [handle]; [params] and the answer are UTF-8 JSON.
-  func request(handle: Int64, method: String, params: FlutterStandardTypedData) async throws -> FlutterStandardTypedData
+  /// Runs [method] on the engine under [handle]; [params] and the answer are UTF-8 JSON, the answer as a [ReplyMessage].
+  func request(handle: Int64, method: String, params: FlutterStandardTypedData) async throws -> ReplyMessage
   /// Hands the engine one line of an MCP transport, as UTF-8; the answer is the one line it replies with, or `null`
   /// for a line that needs no reply.
-  func mcp(handle: Int64, line: FlutterStandardTypedData) async throws -> FlutterStandardTypedData?
+  func mcp(handle: Int64, line: FlutterStandardTypedData) async throws -> ReplyMessage?
   /// What the engine's start did about the files a killed export left behind.
   func recovery(handle: Int64) async throws -> RecoveryMessage
   /// Ends the engine under [handle]; the handle is not running afterwards.
@@ -1347,7 +1410,7 @@ protocol CraftBridgeApi {
   /// Runs [method] on the engine under [handle] as the job [job], an id [reserveJob] answered, and answers what
   /// the engine answers it with when it ends; [params] and the answer are UTF-8 JSON. Its progress is told through
   /// the job events meanwhile.
-  func runJob(handle: Int64, job: Int64, method: String, params: FlutterStandardTypedData) async throws -> FlutterStandardTypedData
+  func runJob(handle: Int64, job: Int64, method: String, params: FlutterStandardTypedData) async throws -> ReplyMessage
   /// Asks the engine to stop the job [job]. A job the cancel reaches while it runs ends without an answer: as
   /// cancelled, or with what its engine failed it with. A job that has ended is left alone.
   func cancelJob(job: Int64) async throws
@@ -1356,7 +1419,7 @@ protocol CraftBridgeApi {
   func listJobs() async throws -> [HeldJobMessage]
   /// Answers what the held job [job] ends with, as [runJob] does for the Dart that started it: when it ends, or at
   /// once when it has ended.
-  func awaitJob(job: Int64) async throws -> FlutterStandardTypedData
+  func awaitJob(job: Int64) async throws -> ReplyMessage
   /// Tells the native side that Dart has heard the answer of the job [job], which it keeps until then, so that a
   /// Dart that restarts as a job ends does not lose the answer. A job still running is left alone.
   func forgetJob(job: Int64) async throws
@@ -1438,7 +1501,7 @@ class CraftBridgeApiSetup {
     } else {
       runningEnginesChannel.setMessageHandler(nil)
     }
-    /// Runs [method] on the engine under [handle]; [params] and the answer are UTF-8 JSON.
+    /// Runs [method] on the engine under [handle]; [params] and the answer are UTF-8 JSON, the answer as a [ReplyMessage].
     let requestChannel = taskQueue == nil
       ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.request\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
       : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.request\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)

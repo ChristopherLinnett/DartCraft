@@ -7,17 +7,18 @@ import io.github.christopherlinnett.craftbridge.ffi.core.PixelFormat
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * The native memory a frame is copied into for Dart: the one place it is allocated, written and given back on the
+ * The native memory a frame, or a large reply, is copied into for Dart: the one place it is allocated, written and given back on the
  * native side. A test counts with one of its own.
  */
 interface FrameMemory {
     /** A block of [size] bytes from the C library's `malloc`, or 0 when there is no memory for it. */
     fun allocate(size: Long): Long
 
-    /** Writes [bytes] to the block at [address]. */
+    /** Writes [bytes] to the block at [address], [offset] bytes into it. */
     fun copy(
         bytes: ByteArray,
         address: Long,
+        offset: Long = 0,
     )
 
     /** Gives the block at [address] back to the C library. */
@@ -34,8 +35,9 @@ object CLibraryMemory : FrameMemory {
     override fun copy(
         bytes: ByteArray,
         address: Long,
+        offset: Long,
     ) {
-        Pointer(address).write(0, bytes, 0, bytes.size)
+        Pointer(address).write(offset, bytes, 0, bytes.size)
     }
 
     override fun free(address: Long) {

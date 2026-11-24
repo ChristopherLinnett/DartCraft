@@ -14,8 +14,8 @@ void main() {
   Future<CraftEngine> start() => CraftEngine.start(standInNoun);
 
   /// An engine for a test that carries a reply of the limit, or `null`, with the test marked skipped, on an Android
-  /// whose app heap cannot hold one: a reply is held about four times over on its way to Dart, so the engine's own
-  /// allocation or the channel's encoding runs out there, and a heap of 48 MB (an API 29 emulator's) is such a device.
+  /// whose app heap cannot hold one: the stand-in engine makes the reply's text in that heap, in more than one copy
+  /// of its own, so its allocation runs out there, and a heap of 48 MB (an API 29 emulator's) is such a device.
   Future<CraftEngine?> startForTheLimit() async {
     final engine = await start();
     final memory = await engine.request('memory', {}) as Map?;

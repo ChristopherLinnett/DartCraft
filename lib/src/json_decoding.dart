@@ -6,6 +6,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'craft_exception.dart';
+import 'reply_bytes.dart';
 
 /// The size, in bytes, up to which a plain reply is decoded on the UI isolate and above which it goes through
 /// `Isolate.run`. Measured on the acceptance Xiaomi 17 Pro Max in a release build against a quarter of a 60 Hz
@@ -29,16 +30,28 @@ const int mcpLineInlineLimit = 22000;
 /// anything larger in parts.
 ///
 /// The native sides hold their own constant of this number, Kotlin's `MAX_REPLY_BYTES` and Swift's
-/// `maxReplyBytes`, and a test holds the three to one. A reply is held in memory several times over on its way
-/// to Dart, and what ends first is the Android heap: on an emulator whose heap may grow to 192 MB, replies through
-/// 48 MB came back and a 56 MB one ended the app with no error to read. The limit is a third of the last size
-/// that came back there. A reply under it is not safe on a heap with little room: with 144 MB of that heap held, 10 MB
-/// came back and 12 MB ended the app the same way. Which allocation runs out first decides what an app meets: on an
-/// API 29 emulator's 48 MB heap, walking up the sizes, 12 MB failed in the stand-in engine's own allocation of the
-/// reply, a typed [InternalErrorException] with the app going on. An iPhone 12 Pro has far more room: walking up the
-/// sizes it carried 384 MB, and the next, 448 MB, never answered. A frame is no reply, and carries no such limit: its pixels are memory Dart is handed, and only
-/// their address crosses.
+/// `maxReplyBytes`, and a test holds the three to one. A reply above [nativeReplyBytes] crosses as native memory, as
+/// a frame does, so the channel's own copies of it, which on Android sit in a Java heap that may have little room, are
+/// never made: on a Xiaomi 17 Pro Max, whose heap may grow to 256 MiB, a reply at the limit ended the app with 192 MiB
+/// of it held before that, and now comes back with 216 MiB held. One copy remains in the Android heap, the engine's
+/// own text, because the parent's engine answers a `String`: with 224 MiB held its allocation fails, a typed
+/// [InternalErrorException] with the app going on, so a reply is not safe on a heap with less room than its own text
+/// takes. An iPhone 12 Pro has far more room: walking up the sizes it carried 384 MB, and the next, 448 MB, never
+/// answered. A frame is no reply, and carries no such limit: its pixels are memory Dart is handed, and only their
+/// address crosses.
 const int maxReplyBytes = 16 * 1024 * 1024;
+
+/// The size, in bytes, above which a reply crosses as the address of native memory, as a frame does, and up to which
+/// it crosses as bytes. The native sides hold their own constant of this number, Kotlin's `NATIVE_REPLY_BYTES` and
+/// Swift's `nativeReplyBytes`, and a test holds the three to one; Dart reads a reply in either form.
+///
+/// Bytes the channel carries are held several times over on the way to Dart, and on Android that is in a Java heap
+/// that may have little room, where nothing can catch the failure. Memory the native side allocates for the reply
+/// is held once, outside the heap. The size is not a matter of time: from 256 KiB to 4 MiB the native form was no
+/// slower than the channel's beyond a run's noise (the channel's form alone measured up to 2 ms apart between two runs
+/// on a Xiaomi 17 Pro Max) and was faster from 2 MiB up on that phone, and an iPhone 12 Pro never read it slower, so
+/// the size leaves the replies that need no saving on the path they always took.
+const int nativeReplyBytes = 1024 * 1024;
 
 /// The most bytes of UTF-8 each text of a failure carries across the bridge: its [CraftException.message], its detail
 /// and the command it names. A failure's words are the engine's and can be of any length, and they cross by the same
@@ -81,11 +94,25 @@ Future<Object?> decodeJson(
   JsonKind kind = JsonKind.reply,
   Object? Function(Object? tree)? thenParse,
   OffIsolateRunner runOffIsolate = _isolateRun,
+}) => decodeReply(
+  HeldBytes(bytes),
+  kind: kind,
+  thenParse: thenParse,
+  runOffIsolate: runOffIsolate,
+);
+
+/// [decodeJson] for a reply in either of the forms it crosses in: the isolate that decodes a native reply makes its
+/// own view of the block, so the bytes are never copied to it.
+Future<Object?> decodeReply(
+  ReplyBytes bytes, {
+  JsonKind kind = JsonKind.reply,
+  Object? Function(Object? tree)? thenParse,
+  OffIsolateRunner runOffIsolate = _isolateRun,
 }) async {
   Object? decode() {
     final Object? tree = _parsed(
       'the engine answered with text that is not JSON',
-      () => json.fuse(utf8).decode(bytes),
+      () => json.fuse(utf8).decode(bytes.view),
     );
     return thenParse == null
         ? tree

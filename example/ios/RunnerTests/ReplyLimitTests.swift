@@ -32,7 +32,7 @@ import Testing
         // The stand-in's reply is the letters between two quotes.
         let reply = try await host.request(
             handle: handle, method: "big", params: json(#"{"bytes":\#(maxReplyBytes - 2)}"#))
-        #expect(reply.data.count == maxReplyBytes)
+        #expect(reply.byteLength == Int64(maxReplyBytes))
     }
 
     @Test func aReplyOneByteOverTheLimitIsRefusedByNameSizeAndLimitAndNeverCopied() async throws {
@@ -85,7 +85,7 @@ import Testing
         #expect(error?.message == words(size))
         let fits = #"{"a":"\#(String(repeating: "é", count: letters - 10))"}"#
         let reply = try await host.request(handle: handle, method: "echo", params: json(fits))
-        #expect(reply.data.count == fits.utf8.count)
+        #expect(reply.byteLength == Int64(fits.utf8.count))
     }
 
     // MARK: an mcp line
@@ -95,7 +95,7 @@ import Testing
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         // The stand-in answers `re:` and the line.
         let atLimit = String(repeating: "x", count: maxReplyBytes - 3)
-        #expect(try await host.mcp(handle: handle, line: json(atLimit))?.data.count == maxReplyBytes)
+        #expect(try await host.mcp(handle: handle, line: json(atLimit))?.byteLength == Int64(maxReplyBytes))
         let encodedBefore = encoded.count
         let error = await failure { _ = try await host.mcp(handle: handle, line: json(atLimit + "x")) }
         #expect(error?.code == "reply-too-large")
@@ -132,7 +132,7 @@ import Testing
         let job = try await host.reserveJob()
         let reply = try await host.runJob(
             handle: handle, job: job, method: "big", params: json(#"{"bytes":\#(maxReplyBytes - 2)}"#))
-        #expect(reply.data.count == maxReplyBytes)
+        #expect(reply.byteLength == Int64(maxReplyBytes))
     }
 
     // MARK: a failure's words
@@ -342,7 +342,8 @@ private final class RefusingMcp: BridgeEngine {
 }
 
 /// How many replies were made into bytes.
-private final class Encoded: @unchecked Sendable {
+/// How many replies a host made bytes of with its own encoder; the tests of the reply's forms count with it too.
+final class Encoded: @unchecked Sendable {
     private let lock = NSLock()
     private var made = 0
     func add() { lock.withLock { made += 1 } }

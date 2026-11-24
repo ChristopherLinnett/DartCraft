@@ -105,39 +105,44 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
 
     // Flutter's typed data is not `Sendable`, so what a body takes in and gives back is the bytes alone, and the typed
     // data is made and unmade outside it.
-    func request(handle: Int64, method: String, params: FlutterStandardTypedData) async throws
-        -> FlutterStandardTypedData
-    {
+    func request(handle: Int64, method: String, params: FlutterStandardTypedData) async throws -> ReplyMessage {
         let bytes = params.data
         let reply = try await bridged {
-            try self.replyBytes(
-                await self.engine(handle).request(method, params: String(decoding: bytes, as: UTF8.self)))
+            try self.replyOf(await self.engine(handle).request(method, params: String(decoding: bytes, as: UTF8.self)))
         }
-        return FlutterStandardTypedData(bytes: reply)
+        return reply.message
     }
 
-    func mcp(handle: Int64, line: FlutterStandardTypedData) async throws -> FlutterStandardTypedData? {
+    func mcp(handle: Int64, line: FlutterStandardTypedData) async throws -> ReplyMessage? {
         let bytes = line.data
         let reply = try await bridged {
-            try await self.engine(handle).mcp(String(decoding: bytes, as: UTF8.self)).map(self.replyBytes)
+            try await self.engine(handle).mcp(String(decoding: bytes, as: UTF8.self)).map(self.replyOf)
         }
-        return reply.map { FlutterStandardTypedData(bytes: $0) }
+        return reply?.message
     }
 
     func recovery(handle: Int64) async throws -> RecoveryMessage {
-        try await bridged {
+        // The report leaves the body as its parts, since the block's message holds Flutter's typed data, which is not
+        // `Sendable`.
+        let (report, carried) = try await bridged { () throws -> (EngineRecovery, Reply?) in
             // The parent's engine answers `recovery` after its end, with what it answered at its start, so an engine
             // this host ended answers it from what the host kept.
             let (live, ended) = self.state.withLock { ($0.engines[handle]?.engine, $0.ended.recovery(of: handle)) }
             guard let report = try live?.recovery() ?? ended?.get() else { throw notStarted(handle) }
-            func notes(_ notes: [EngineRecoveryNote]) -> [RecoveryNoteMessage] {
-                notes.map { RecoveryNoteMessage(path: $0.path, reason: $0.reason) }
-            }
-            return try RecoveryMessage(
-                removed: report.removed, untouched: report.untouched, refused: notes(report.refused),
-                failed: notes(report.failed), journal: report.journal
-            ).refusedIfOver()
+            return (report, try Self.message(of: report).refusedIfOver().carried(by: self.replyOf))
         }
+        guard let carried else { return Self.message(of: report) }
+        return RecoveryMessage(
+            removed: [], untouched: [], refused: [], failed: [], journal: [], carried: carried.message)
+    }
+
+    private static func message(of report: EngineRecovery) -> RecoveryMessage {
+        func notes(_ notes: [EngineRecoveryNote]) -> [RecoveryNoteMessage] {
+            notes.map { RecoveryNoteMessage(path: $0.path, reason: $0.reason) }
+        }
+        return RecoveryMessage(
+            removed: report.removed, untouched: report.untouched, refused: notes(report.refused),
+            failed: notes(report.failed), journal: report.journal)
     }
 
     func shutDown(handle: Int64) async throws {
@@ -170,15 +175,15 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
     }
 
     func runJob(handle: Int64, job: Int64, method: String, params: FlutterStandardTypedData) async throws
-        -> FlutterStandardTypedData
+        -> ReplyMessage
     {
         let bytes = params.data
         let reply = try await bridged {
-            try self.replyBytes(
+            try self.replyOf(
                 await self.jobs.run(
                     handle: handle, job: job, method: method, params: String(decoding: bytes, as: UTF8.self)))
         }
-        return FlutterStandardTypedData(bytes: reply)
+        return reply.message
     }
 
     func cancelJob(job: Int64) async throws {
@@ -193,9 +198,9 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
         try await bridged { self.jobs.forget(job) }
     }
 
-    func awaitJob(job: Int64) async throws -> FlutterStandardTypedData {
-        let reply = try await bridged { try self.replyBytes(await self.jobs.join(job)) }
-        return FlutterStandardTypedData(bytes: reply)
+    func awaitJob(job: Int64) async throws -> ReplyMessage {
+        let reply = try await bridged { try self.replyOf(await self.jobs.join(job)) }
+        return reply.message
     }
 
     func frame(handle: Int64, params: FlutterStandardTypedData, format: FrameFormatMessage) async throws
@@ -275,11 +280,15 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
         }
     }
 
-    /// `text`, an engine's reply or a job's result, as the bytes that cross. A reply over `maxReplyBytes` is refused
-    /// before any of it is copied.
-    private func replyBytes(_ text: String) throws -> Data {
+    /// `text`, an engine's reply or a job's result, as what crosses. A reply over `maxReplyBytes` is refused before
+    /// any of it is copied, and one of more than `nativeReplyBytes` is copied into native memory, which this call
+    /// gives back unless the answer is sent: Dart takes the block over only then.
+    private func replyOf(_ text: String) throws -> Reply {
         try text.refuseIfOver()
-        return encodeReply(text)
+        if text.utf8.count > nativeReplyBytes {
+            return try text.copied(to: memory) { !self.state.withLock { $0.detached } }
+        }
+        return .held(encodeReply(text))
     }
 
     private func engine(_ handle: Int64) throws -> any BridgeEngine {

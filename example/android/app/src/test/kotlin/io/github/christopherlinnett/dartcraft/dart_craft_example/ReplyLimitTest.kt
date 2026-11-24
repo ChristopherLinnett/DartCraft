@@ -12,10 +12,12 @@ import io.github.christopherlinnett.dartcraft.MAX_REPLY_BYTES
 import io.github.christopherlinnett.dartcraft.RecoveryMessage
 import io.github.christopherlinnett.dartcraft.RecoveryNoteMessage
 import io.github.christopherlinnett.dartcraft.heldToFailureLimit
+import io.github.christopherlinnett.dartcraft.refuseIfOver
 import io.github.christopherlinnett.dartcraft.refusedIfOver
 import io.github.christopherlinnett.dartcraft.utf8Length
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
@@ -41,7 +43,7 @@ class ReplyLimitTest : HostTesting() {
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
         // The stand-in's reply is the letters between two quotes.
         val reply = pigeon { host.request(handle, "big", json("""{"bytes":${MAX_REPLY_BYTES - 2}}""")) }
-        assertEquals(MAX_REPLY_BYTES, reply.size)
+        assertEquals(MAX_REPLY_BYTES.toLong(), reply.byteLength)
     }
 
     @Test fun `a reply one byte over the limit is refused by name, size and limit, and never copied`() {
@@ -59,14 +61,14 @@ class ReplyLimitTest : HostTesting() {
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
         val error = failure { host.request(handle, "edit", json("""{"bytes":${MAX_REPLY_BYTES * 2}}""")) }
         assertEquals("reply-too-large", error.code)
-        assertEquals("""{"edits":1}""", String(pigeon { host.request(handle, "edits", json("{}")) }, Charsets.UTF_8))
+        assertEquals("""{"edits":1}""", pigeon { host.request(handle, "edits", json("{}")) }.text())
     }
 
     @Test fun `the engine goes on after a refusal and the next call answers`() {
         val host = counting()
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
         failure { host.request(handle, "big", json("""{"bytes":${MAX_REPLY_BYTES * 2}}""")) }
-        assertEquals("""{"after":true}""", String(pigeon { host.request(handle, "echo", json("""{"after":true}""")) }, Charsets.UTF_8))
+        assertEquals("""{"after":true}""", pigeon { host.request(handle, "echo", json("""{"after":true}""")) }.text())
         assertEquals(1, encoded.get())
     }
 
@@ -81,7 +83,7 @@ class ReplyLimitTest : HostTesting() {
         assertTrue(params.length < MAX_REPLY_BYTES && size > MAX_REPLY_BYTES)
         assertEquals(words(size.toInt()), failure { host.request(handle, "echo", json(params)) }.message)
         val fits = """{"a":"${"é".repeat(letters - 10)}"}"""
-        assertEquals(fits.utf8Length().toInt(), pigeon { host.request(handle, "echo", json(fits)) }.size)
+        assertEquals(fits.utf8Length(), pigeon { host.request(handle, "echo", json(fits)) }.byteLength)
     }
 
     // ---- an mcp line
@@ -91,7 +93,7 @@ class ReplyLimitTest : HostTesting() {
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
         // The stand-in answers `re:` and the line.
         val atLimit = "x".repeat(MAX_REPLY_BYTES - 3)
-        assertEquals(MAX_REPLY_BYTES, pigeon { host.mcp(handle, json(atLimit)) }!!.size)
+        assertEquals(MAX_REPLY_BYTES.toLong(), pigeon { host.mcp(handle, json(atLimit)) }!!.byteLength)
         val encodedBefore = encoded.get()
         val error = failure { host.mcp(handle, json(atLimit + "x")) }
         assertEquals("reply-too-large", error.code)
@@ -114,14 +116,14 @@ class ReplyLimitTest : HostTesting() {
         assertEquals(0, encoded.get())
         pigeon { host.forgetJob(job) }
         val next = pigeon { host.reserveJob() }
-        assertEquals("{}", String(pigeon { host.runJob(handle, next, "echo", json("{}")) }, Charsets.UTF_8))
+        assertEquals("{}", pigeon { host.runJob(handle, next, "echo", json("{}")) }.text())
     }
 
     @Test fun `a job's result of exactly the limit crosses`() {
         val host = counting()
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
         val job = pigeon { host.reserveJob() }
-        assertEquals(MAX_REPLY_BYTES, pigeon { host.runJob(handle, job, "big", json("""{"bytes":${MAX_REPLY_BYTES - 2}}""")) }.size)
+        assertEquals(MAX_REPLY_BYTES.toLong(), pigeon { host.runJob(handle, job, "big", json("""{"bytes":${MAX_REPLY_BYTES - 2}}""")) }.byteLength)
     }
 
     // ---- a frame is no reply
@@ -319,6 +321,13 @@ class ReplyLimitTest : HostTesting() {
         assertEquals(0, check.getJSONArray("inexact").length())
         assertTrue(check.getInt("samples") > 2_000)
         assertEquals(4L, "🎞".utf8Length())
+    }
+
+    @Test fun `a text too short to need a count answers none, and a longer one the count the refusal made`() {
+        assertNull("short".refuseIfOver())
+        // Few enough bytes to cross, and too many characters for the bounds to say so without counting.
+        val text = "é".repeat(MAX_REPLY_BYTES / 3 + 1)
+        assertEquals(2L * text.length, text.refuseIfOver())
     }
 
     // Android 10's encoder reads any next character with the bit 0x400 set as a second half, so a first half before

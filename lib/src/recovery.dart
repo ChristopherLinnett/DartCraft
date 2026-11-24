@@ -1,5 +1,8 @@
 // What an engine's start did about the files a killed export left behind.
 
+import 'generated/bridge.g.dart';
+import 'own_words.dart';
+
 /// One path an engine's start did not delete, and why.
 final class RecoveryNote {
   /// The note for [path], which was left as it was for [reason].
@@ -50,4 +53,59 @@ final class Recovery {
 
   /// What the start found about the journal files themselves.
   final List<String> journal;
+}
+
+/// The report that crossed as [tree], the JSON of its five lists, each note an object of `path` and `reason`, in place
+/// of the lists of [message], which are then empty.
+///
+/// Throws an [InternalErrorException] for anything else: nothing that crosses the bridge is trusted to have the shape
+/// Dart expects.
+Recovery carriedRecovery(RecoveryMessage message, Object? tree) {
+  Never refused() => throw ownWords(
+    'the bridge answered a recovery report this version cannot read',
+  );
+  final listsEmpty =
+      message.removed.isEmpty &&
+      message.untouched.isEmpty &&
+      message.refused.isEmpty &&
+      message.failed.isEmpty &&
+      message.journal.isEmpty;
+  if (!listsEmpty || tree is! Map<String, Object?>) {
+    refused();
+  }
+  List<String> texts(String name) {
+    final list = tree[name];
+    if (list is! List<Object?> || list.any((text) => text is! String)) {
+      refused();
+    }
+    return List<String>.unmodifiable(list.cast<String>());
+  }
+
+  List<RecoveryNote> notes(String name) {
+    final list = tree[name];
+    if (list is! List<Object?>) {
+      refused();
+    }
+    return List<RecoveryNote>.unmodifiable(
+      list.map((note) {
+        if (note is! Map<String, Object?>) {
+          refused();
+        }
+        final path = note['path'];
+        final reason = note['reason'];
+        if (path is! String || reason is! String) {
+          refused();
+        }
+        return RecoveryNote(path: path, reason: reason);
+      }),
+    );
+  }
+
+  return Recovery(
+    removed: texts('removed'),
+    untouched: texts('untouched'),
+    refused: notes('refused'),
+    failed: notes('failed'),
+    journal: texts('journal'),
+  );
 }

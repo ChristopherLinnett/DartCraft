@@ -14,8 +14,17 @@
 //   flutter run -d <simulator> -t tool/measure_replies.dart  # prints the lines as they come
 //
 // `--dart-define=CORE7_SIZES=1,8,32` walks the sizes given, in megabytes (1,000,000 bytes), in place of the
-// default ones. The bridge refuses a reply over `maxReplyBytes`, so where a device itself gives out is found with a
-// copy of the package whose three constants are raised.
+// default ones; the word `limit` is the largest reply the bridge carries, `maxReplyBytes`. The bridge refuses a reply
+// over `maxReplyBytes`, so where a device itself gives out is found with a copy of the package whose three constants
+// are raised.
+//
+// On Android the walk can be made on a heap with little room, as an app that holds much of its own has: the stand-in
+// engine keeps that many megabytes (1,048,576 bytes) of the Java heap in use through the whole walk, which
+// `--dart-define=CORE7_HOLD_MB=128` says. A hold the heap cannot give is a typed error and the walk goes on without
+// it, which its first row says. A reply that ends the app, as one does when the heap is too full for it, leaves the
+// rows written so far.
+//
+// `--dart-define=CORE7_FRAMES=false` leaves the frames out.
 //
 // A line is written before each call (`begin`), every five seconds while it is awaited (`waiting`) and after it. So
 // a walk that stops at a `begin` or a `waiting` line did not get that size back, and whether its process is still
@@ -49,6 +58,9 @@ const _megabyte = 1024 * 1024;
 /// The sizes walked when none are given, in megabytes of reply: steps of the size a reply was known to come
 /// back at, 30, and of the sizes a phone has failed at.
 const _defaultSizes = '1,2,4,8,10,16,24,30,32,40,48,56,64,96,128';
+
+/// The size word for the largest reply the bridge carries. The stand-in's reply is its letters between two quotes.
+const _limitWord = 'limit';
 
 /// The frames asked for after the replies: the pixel sizes of a 960 by 540 thumbnail, 1080p portrait, 4K portrait
 /// and 8K portrait, which are 2, 8, 33 and 133 MB of pixels.
@@ -88,8 +100,20 @@ Future<void> main() async {
         'limit': maxReplyBytes,
       },
     });
-    for (final size in given.split(',').map(int.parse)) {
-      final bytes = size * 1000000;
+    const hold = int.fromEnvironment('CORE7_HOLD_MB');
+    if (hold > 0) {
+      Object? held;
+      try {
+        held = await engine.request('hold', {'bytes': hold * 1024 * 1024});
+      } on CraftException catch (error) {
+        held = {'error': error.message};
+      }
+      _row({'hold': held, 'platform': await _platformMemory(engine)});
+    }
+    for (final word in given.split(',')) {
+      final bytes = word == _limitWord
+          ? maxReplyBytes - 2
+          : int.parse(word) * 1000000;
       final before = ProcessInfo.currentRss;
       _row({'begin': bytes});
       final clock = Stopwatch()..start();
@@ -130,7 +154,10 @@ Future<void> main() async {
         'next': next,
       });
     }
-    for (final (width, height) in _frameSizes) {
+    for (final (width, height)
+        in const bool.fromEnvironment('CORE7_FRAMES', defaultValue: true)
+            ? _frameSizes
+            : <(int, int)>[]) {
       final before = ProcessInfo.currentRss;
       _row({'beginFrame': '${width}x$height'});
       final clock = Stopwatch()..start();

@@ -84,6 +84,22 @@ void main() {
       );
     });
 
+    test('Kotlin and Swift hold the size a reply crosses as memory above, '
+        'as Dart does', () {
+      expect(
+        declaredNumber(
+          File(_kotlin).readAsStringSync(),
+          'const val NATIVE_REPLY_BYTES',
+        ),
+        nativeReplyBytes,
+      );
+      expect(
+        declaredNumber(File(_swift).readAsStringSync(), 'let nativeReplyBytes'),
+        nativeReplyBytes,
+      );
+      expect(nativeReplyBytes, lessThan(maxReplyBytes));
+    });
+
     test('Kotlin and Swift hold the failure text limit Dart does', () {
       expect(
         declaredNumber(

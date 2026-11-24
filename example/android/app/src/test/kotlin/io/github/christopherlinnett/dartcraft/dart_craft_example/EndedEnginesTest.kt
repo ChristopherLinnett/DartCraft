@@ -348,7 +348,7 @@ class EndedEnginesTest : HostTesting() {
         val second = pigeon { host.startEngine(STAND_IN_NOUN, options) }
         assertTrue(second != first)
         assertNull(pigeon { host.runningEngines() }.firstOrNull { it.handle == first })
-        assertEquals("{}", String(pigeon { host.request(second, "echo", json("{}")) }, Charsets.UTF_8))
+        assertEquals("{}", pigeon { host.request(second, "echo", json("{}")) }.text())
     }
 
     /** Whether every one of [references] is cleared once the collector has run, which it is asked to for a while. */

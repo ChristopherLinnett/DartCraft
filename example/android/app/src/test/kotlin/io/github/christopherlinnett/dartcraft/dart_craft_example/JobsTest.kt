@@ -7,6 +7,7 @@ import io.github.christopherlinnett.dartcraft.EngineRegistry
 import io.github.christopherlinnett.dartcraft.FlutterError
 import io.github.christopherlinnett.dartcraft.JobEventMessage
 import io.github.christopherlinnett.dartcraft.JobEventSender
+import io.github.christopherlinnett.dartcraft.ReplyMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -34,7 +35,7 @@ class JobsTest : HostTesting() {
     private val heard = RecordingSink()
     private val sender = JobEventSender(main).apply { onListen(null, heard.sink) }
 
-    private fun text(reply: ByteArray) = String(reply, Charsets.UTF_8)
+    private fun text(reply: ReplyMessage) = reply.text()
 
     /**
      * Starts [method] as a job the way Dart does, and answers its id and the call that will answer it. The host
@@ -50,7 +51,7 @@ class JobsTest : HostTesting() {
         handle: Long,
         method: String,
         params: String,
-    ): Pair<Long, Deferred<ByteArray>> {
+    ): Pair<Long, Deferred<ReplyMessage>> {
         val job = pigeon { host.reserveJob() }
         return job to onTheHostsDispatcher { host.runJob(handle, job, method, json(params)) }
     }
@@ -59,9 +60,9 @@ class JobsTest : HostTesting() {
     private fun join(
         host: io.github.christopherlinnett.dartcraft.CraftBridgeHost,
         job: Long,
-    ): Deferred<ByteArray> = onTheHostsDispatcher { host.awaitJob(job) }
+    ): Deferred<ReplyMessage> = onTheHostsDispatcher { host.awaitJob(job) }
 
-    private fun onTheHostsDispatcher(call: suspend () -> ByteArray): Deferred<ByteArray> {
+    private fun onTheHostsDispatcher(call: suspend () -> ReplyMessage): Deferred<ReplyMessage> {
         // Pigeon starts a call and goes on: its answer comes when the call ends.
         @Suppress("OPT_IN_USAGE")
         return GlobalScope.async(Dispatchers.IO, CoroutineStart.UNDISPATCHED) { call() }
@@ -502,7 +503,7 @@ class JobsTest : HostTesting() {
         val host = host(sender)
         val handle = pigeon { host.startEngine(noun, options) }
 
-        fun outcome(answer: suspend () -> ByteArray): String =
+        fun outcome(answer: suspend () -> ReplyMessage): String =
             try {
                 text(pigeon(answer))
             } catch (refused: FlutterError) {

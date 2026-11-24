@@ -10,6 +10,9 @@ import 'package:dart_craft/src/generated/bridge.g.dart';
 // The frame's forms, to free with a free that counts.
 // ignore: implementation_imports
 import 'package:dart_craft/src/frames.dart';
+// The C library's functions, to find the counting free.
+// ignore: implementation_imports
+import 'package:dart_craft/src/native_blocks.dart';
 // The one writer of what crosses to an engine.
 // ignore: implementation_imports
 import 'package:dart_craft/src/json_values.dart';

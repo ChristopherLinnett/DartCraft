@@ -7,12 +7,12 @@
 
 import 'dart:async';
 import 'dart:ffi';
-import 'dart:io' show Platform;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'craft_exception.dart';
 import 'generated/bridge.g.dart';
+import 'native_blocks.dart';
 import 'own_words.dart';
 
 /// One frame as its bytes: [height] rows of [width] pixels, four bytes a pixel in the order blue, green, red,
@@ -105,16 +105,6 @@ void _decodeLater(
   ui.ImageDecoderCallback callback,
 ) => ui.decodeImageFromPixels(pixels, width, height, format, callback);
 
-/// The C library, where the platform keeps it: a library of its own on Android, and part of the process
-/// everywhere else.
-DynamicLibrary cLibrary() => Platform.isAndroid
-    ? DynamicLibrary.open('libc.so')
-    : DynamicLibrary.process();
-
-/// The C library's `free`, which gives back what the native side's `malloc` took.
-Pointer<NativeFinalizerFunction> cLibraryFree() =>
-    cLibrary().lookup<NativeFinalizerFunction>('free');
-
 /// The two forms of a frame, made from what the bridge answered: the one place a frame's native memory is taken
 /// over, and the one place it is given back.
 ///
@@ -127,9 +117,10 @@ final class FrameForms {
     Pointer<NativeFinalizerFunction> Function() free = cLibraryFree,
     this.decodeSync = ui.decodeImageFromPixelsSync,
     this.decodeAsync = _decodeLater,
-  }) : _findFree = free;
+  }) : blocks = NativeBlocks(free: free);
 
-  final Pointer<NativeFinalizerFunction> Function() _findFree;
+  /// The one `free` of this bridge's native memory, which its replies use as well as its frames.
+  final NativeBlocks blocks;
 
   /// How pixels become an image at once.
   final SyncFrameDecoder decodeSync;
@@ -137,24 +128,11 @@ final class FrameForms {
   /// How pixels become an image where [decodeSync] is not implemented.
   final AsyncFrameDecoder decodeAsync;
 
-  /// What gives a block back, as the function a list is finalized with and as the call that frees at once: one
-  /// function, found once, so both forms free the same way and a test counts both in one place.
-  late final Pointer<NativeFinalizerFunction> _free = _findFree();
-
-  late final void Function(Pointer<Void>) _freeNow = _free
-      .asFunction<void Function(Pointer<Void>)>();
-
   /// Finds this platform's `free`, which a frame call does before it asks for a frame: a platform without one
   /// then refuses the frame before the native side has allocated anything that nothing could give back.
   ///
   /// Throws an [InternalErrorException] when the C library has no `free` to find.
-  void ready() {
-    try {
-      _freeNow;
-    } on ArgumentError catch (error) {
-      throw ownWords('the C library of this platform has no free: $error');
-    }
-  }
+  void ready() => blocks.ready();
 
   /// The bytes form of [frame]: a view of its memory that the C library's `free` finalizes, so the memory goes
   /// when the collector takes the view and every view made of it. Nothing else ever frees it.
@@ -201,10 +179,10 @@ final class FrameForms {
     } on String {
       return _decodedLater(pixels, block, frame);
     } on Object catch (error) {
-      _freeNow(block);
+      blocks.free(block);
       throw _undecoded(error);
     }
-    _freeNow(block);
+    blocks.free(block);
     return Future<ui.Image>.value(image);
   }
 
@@ -226,7 +204,7 @@ final class FrameForms {
       decodeAsync(pixels, frame.width, frame.height, ui.PixelFormat.bgra8888, (
         ui.Image image,
       ) {
-        _freeNow(block);
+        blocks.free(block);
         decoded.complete(image);
       });
     }, (Object error, StackTrace stack) => failed(error));
@@ -238,8 +216,9 @@ final class FrameForms {
       ownWords('the frame could not be decoded: $error');
 
   /// A list over [length] bytes at [block] that frees the block when the collector takes it.
-  Uint8List _finalized(Pointer<Void> block, int length) =>
-      block.cast<Uint8>().asTypedList(length, finalizer: _free, token: block);
+  Uint8List _finalized(Pointer<Void> block, int length) => block
+      .cast<Uint8>()
+      .asTypedList(length, finalizer: blocks.finalizerFunction, token: block);
 
   /// The memory of [frame], which is this isolate's from here on, once what the bridge said about it has been
   /// checked: nothing that crossed the bridge is trusted to have the shape Dart expects. A frame whose sizes do
@@ -255,7 +234,7 @@ final class FrameForms {
                 frame.width * frame.height * FrameData.bytesPerPixel);
     if (block == nullptr || !sized) {
       if (block != nullptr) {
-        _freeNow(block);
+        blocks.free(block);
       }
       throw ownWords(
         'the bridge answered a frame this version cannot read: ${frame.width} by ${frame.height} pixels in '

@@ -18,6 +18,7 @@ import 'json_decoding.dart';
 import 'json_values.dart';
 import 'preview.dart';
 import 'recovery.dart';
+import 'replies.dart';
 
 /// One engine of a Craft app, running natively, and the calls an app makes on it.
 ///
@@ -101,10 +102,11 @@ final class CraftEngine {
   Future<Object?> request(String method, Map<String, Object?> params) async {
     // Checked and written before anything is sent: a refusal of the parameters never reaches the engine.
     final written = encodeJson(params);
+    _bridge.replies.ready();
     final reply = await _bridge._crossing(
       () => _bridge._api.request(handle, method, written),
     );
-    return decodeJson(reply, runOffIsolate: _bridge.runOffIsolate);
+    return _bridge.replies.decoded(reply);
   }
 
   /// Hands the engine one [line] of an MCP transport and answers the one line it replies with, or `null` for a
@@ -115,20 +117,23 @@ final class CraftEngine {
   /// Throws a [CraftException] when the engine refuses the line, and a [ReplyTooLargeException] for a reply longer
   /// than [maxReplyBytes], as [request] does.
   Future<String?> mcp(String line) async {
+    _bridge.replies.ready();
     final reply = await _bridge._crossing(
       () => _bridge._api.mcp(handle, Uint8List.fromList(utf8.encode(line))),
     );
     if (reply == null) {
       return null;
     }
-    try {
-      return utf8.decode(reply);
-    } on FormatException catch (error) {
-      final words =
-          'the engine answered with text that is not UTF-8: '
-          '${error.message}';
-      throw InternalErrorException(words, message: words);
-    }
+    return _bridge.replies.reading(reply, (bytes, _) async {
+      try {
+        return utf8.decode(bytes.view);
+      } on FormatException catch (error) {
+        final words =
+            'the engine answered with text that is not UTF-8: '
+            '${error.message}';
+        throw InternalErrorException(words, message: words);
+      }
+    });
   }
 
   /// Hands the engine one message of an MCP transport as JSON, and answers its reply decoded, or `null` for a
@@ -153,17 +158,17 @@ final class CraftEngine {
     Object? Function(Object? reply)? thenParse,
   }) async {
     final written = encodeJson(message, path: 'message');
+    _bridge.replies.ready();
     final reply = await _bridge._crossing(
       () => _bridge._api.mcp(handle, written),
     );
     if (reply == null) {
       return null;
     }
-    return decodeJson(
+    return _bridge.replies.decoded(
       reply,
       kind: JsonKind.mcpLine,
       thenParse: thenParse,
-      runOffIsolate: _bridge.runOffIsolate,
     );
   }
 
@@ -176,7 +181,12 @@ final class CraftEngine {
   /// [CraftException] when the engine cannot answer, and an [InternalErrorException] whose message begins
   /// `not-started` for an engine the native side no longer remembers (see the class's note on the end).
   Future<Recovery> recovery() async {
+    _bridge.replies.ready();
     final report = await _bridge._crossing(() => _bridge._api.recovery(handle));
+    final carried = report.carried;
+    if (carried != null) {
+      return carriedRecovery(report, await _bridge.replies.decoded(carried));
+    }
     RecoveryNote note(RecoveryNoteMessage message) =>
         RecoveryNote(path: message.path, reason: message.reason);
     return Recovery(
@@ -324,11 +334,12 @@ final class CraftBridge {
     int? session,
   }) : _api = CraftBridgeApi(binaryMessenger: binaryMessenger),
        frames = frames ?? FrameForms() {
+    replies = Replies(this.frames.blocks, runOffIsolate);
     _jobs = Jobs(
       api: _api,
+      replies: replies,
       crossing: _crossing,
       events: events,
-      runOffIsolate: runOffIsolate,
     );
     _previews = Previews(
       _api,
@@ -358,6 +369,9 @@ final class CraftBridge {
 
   /// How a frame's native memory becomes bytes or an image, and is given back.
   final FrameForms frames;
+
+  /// How a reply becomes bytes to decode, over the same `free` as [frames].
+  late final Replies replies;
 
   /// Starts an engine of [noun]; see [CraftEngine.start].
   Future<CraftEngine> startEngine(
