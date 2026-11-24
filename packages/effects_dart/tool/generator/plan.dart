@@ -24,6 +24,10 @@ const String engineClass = 'EffectsEngine';
 /// takes that method as: the instance is called, `engine.edit.history(...)`.
 const String callName = 'call';
 
+/// The member through which the calls written by hand beside a namespace reach
+/// its engine. Only a namespace that has such calls declares it.
+const String engineMember = 'engine';
+
 /// The name of the generated class that holds the tools' names.
 const String toolsClass = 'EngineTools';
 
@@ -65,6 +69,7 @@ final class GenerationScope {
     required this.engineMembers,
     required this.objectMembers,
     required this.importedNames,
+    this.writtenCalls = const <String, Set<String>>{},
   });
 
   /// The public instance members of the engine: a namespace getter of one of
@@ -76,6 +81,11 @@ final class GenerationScope {
 
   /// The top-level names the generated files import.
   final Set<String> importedNames;
+
+  /// The public members written by hand as extensions of a namespace's class,
+  /// by that class's name: a generated member of one of these names would hide
+  /// the call without a word, as a member always wins over an extension.
+  final Map<String, Set<String>> writtenCalls;
 }
 
 /// One key of a method.
@@ -210,6 +220,7 @@ final class PlannedNamespace {
     required this.callTypesFrom,
     required this.methods,
     required this.enums,
+    required this.exposesEngine,
   });
 
   /// The namespace as the ids spell it.
@@ -246,6 +257,10 @@ final class PlannedNamespace {
 
   /// Its enums.
   final List<PlannedEnum> enums;
+
+  /// Whether calls written by hand beside it reach its engine through
+  /// [engineMember].
+  final bool exposesEngine;
 }
 
 /// One tool's constant.
@@ -496,9 +511,15 @@ PlannedNamespace _planNamespace(
   // others and against the types a key may take: what every
   // object has, the call the namespace answers, the namespaces below it and
   // its own commands.
+  final Set<String> written =
+      scope.writtenCalls[namespace.typeName] ?? const <String>{};
   final Map<String, String> members = <String, String>{
     ..._keyTypeNames,
     ..._objectMembers(scope),
+    if (written.isNotEmpty)
+      engineMember: 'the engine the calls written beside the namespace reach',
+    for (final String name in written)
+      name: 'the call `$name` written by hand beside the namespace',
     if (call != null)
       callName: 'the call that answers command `${call.method.id}`',
   };
@@ -551,6 +572,7 @@ PlannedNamespace _planNamespace(
       for (final EnumModel each in namespace.enums)
         _planEnum(namespace, each, scope),
     ],
+    exposesEngine: written.isNotEmpty,
   );
 }
 

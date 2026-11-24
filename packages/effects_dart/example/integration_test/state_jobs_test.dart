@@ -219,9 +219,9 @@ void main() {
     ], contains('Add to Render Queue'));
   });
 
-  test('an export started while another runs waits for it: each is shown by '
-      'its own job, the second with no progress until the engine begins it, '
-      'and both end', () async {
+  test('of two exports started together the engine takes either first: each '
+      'is shown by its own job, the one it has not begun with no progress, and '
+      'both end', () async {
     final Directory scratch = Directory.systemTemp.createTempSync('two-');
     addTearDown(() => scratch.deleteSync(recursive: true));
     final String container = '${scratch.path}/container';
@@ -240,56 +240,85 @@ void main() {
 
     final List<List<ExportState>> seen = <List<ExportState>>[];
     document.jobs.addListener(() => seen.add(document.jobs.value!.exports));
+    // A report is one object, which a job's stream hands to each of its listeners, so a report
+    // shown for an export can be told to be its own job's whatever the two count.
+    final Map<int, Set<Progress>> reportsOf = <int, Set<Progress>>{};
+    void hearReportsOf(EngineJob job) =>
+        job.progress.listen((reportsOf[job.id] = Set<Progress>.identity()).add);
     final EngineJob first = await document.engine.export(<String, Object?>{
       'output': '${out.path}/first.png',
       'format': 'png',
     });
+    hearReportsOf(first);
     final EngineJob second = await document.engine.export(<String, Object?>{
       'output': '${out.path}/second.png',
       'format': 'png',
     });
+    hearReportsOf(second);
     expect(second.id, isNot(first.id));
     await first.result;
     await second.result;
     await document.refresh();
 
-    // The engine renders one export at a time, so the second reports nothing while the first has
-    // half its frames to go. Nothing nearer its end is held: an answer crosses on a call of its
-    // own and can reach Dart after the report that follows it, and the last report need not count
-    // every frame — so the first can be told ended with a progress still under half, and no single
-    // telling may be read as the order the engine answered in. What no crossing can show: the
-    // second ending before the first, or a telling out of the list's order.
+    // The engine renders one export at a time and takes either first: each export's job carries
+    // its own reports, so the one the engine has not begun shows none, whichever it is. An answer
+    // crosses on a call of its own and can reach Dart after the report that follows it, so two
+    // exports can both be shown running as one ends and the next begins, and the last report need
+    // not count every frame: no single telling may be read as the order the engine answered in.
+    // What no crossing can show is two running exports with frames done while one of them still
+    // has half its frames to go: the engine is not rendering both.
     bool underHalfway(Progress? progress) =>
         progress != null &&
         progress.total > 0 &&
         progress.done * 2 < progress.total;
+    bool hasFrames(Progress? progress) => progress != null && progress.done > 0;
     final List<List<ExportState>> both = <List<ExportState>>[
       for (final List<ExportState> exports in seen)
         if (exports.length == 2) exports,
     ];
     for (final List<ExportState> exports in both) {
-      expect(exports.last.id, second.id);
-      if (!exports.last.isRunning) {
-        expect(
-          exports.first.isRunning,
-          isFalse,
-          reason: 'the second never ends before the first',
-        );
+      expect(
+        <int>[for (final ExportState export in exports) export.id],
+        <int>[first.id, second.id],
+        reason: 'told in the order they started',
+      );
+      for (final ExportState export in exports) {
+        if (export.progress case final Progress shown) {
+          expect(
+            reportsOf[export.id]!.contains(shown),
+            isTrue,
+            reason: 'an export shows only its own job\'s reports: $exports',
+          );
+        }
       }
+      final List<ExportState> running = <ExportState>[
+        for (final ExportState export in exports)
+          if (export.isRunning) export,
+      ];
+      expect(
+        running.length == 2 &&
+            running.any(
+              (ExportState export) => underHalfway(export.progress),
+            ) &&
+            running.every((ExportState export) => hasFrames(export.progress)),
+        isFalse,
+        reason: 'the engine renders one export at a time: $exports',
+      );
     }
-    // Told at least once, as the engine runs it: the first with half its frames to go,
-    // the second begun and waiting, with nothing to report.
+    // Told at least once, as the engine runs it: one export with half its frames to go, and the
+    // other running and waiting, with nothing to report.
     expect(
       <List<ExportState>>[
         for (final List<ExportState> exports in both)
-          if (exports.first.isRunning &&
-              underHalfway(exports.first.progress) &&
-              exports.last.isRunning &&
-              exports.last.progress == null)
+          if (exports.every((ExportState export) => export.isRunning) &&
+              exports.any(
+                (ExportState export) => underHalfway(export.progress),
+              ) &&
+              exports.any((ExportState export) => export.progress == null))
             exports,
       ],
       isNotEmpty,
-      reason: 'the second is shown waiting while the first has half its frames to go',
+      reason: 'one is shown waiting while the other has half its frames to go',
     );
     expect(
       document.jobs.value!.exports.map((ExportState export) => export.phase),

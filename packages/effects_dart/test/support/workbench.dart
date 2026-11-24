@@ -28,20 +28,36 @@ Future<GenerationScope> readRepositoryScope() =>
 final class Workbench {
   Workbench._(this.directory);
 
-  /// Makes a package that holds [generated] as `lib/src/generated/`.
-  static Workbench create(Map<String, String> generated) {
+  /// Makes a package that holds [generated] as `lib/src/generated/`, and the hand-written sources
+  /// the generated files import, or those [from] names and what they reach.
+  ///
+  /// A source reached under `lib/src/generated/` is not linked: the folder holds [generated] alone,
+  /// and a write through a link would overwrite the repository's own generated file.
+  static Workbench create(Map<String, String> generated, {List<String>? from}) {
     final Directory directory = Directory.systemTemp.createTempSync(
       'facade-workbench-',
     );
     final Workbench bench = Workbench._(directory);
-    for (final String source in sourceClosure(importedSources)) {
+    final String generatedFolder = p.join('lib', 'src', 'generated');
+    for (final String source in sourceClosure(from ?? importedSources)) {
+      if (p.isWithin(generatedFolder, source)) continue;
       final File target = File(p.join(directory.path, source))
         ..parent.createSync(recursive: true);
       Link(target.path)
           .createSync(p.join(repositoryRoot.absolute.path, source));
     }
+    final String generatedHere = p.join(directory.path, generatedFolder);
     for (final MapEntry<String, String> file in generated.entries) {
-      File(p.join(directory.path, 'lib', 'src', 'generated', file.key))
+      final String target = p.normalize(p.join(generatedHere, file.key));
+      if (!p.isWithin(generatedHere, target)) {
+        directory.deleteSync(recursive: true);
+        throw ArgumentError.value(
+          file.key,
+          'generated',
+          'leads out of the generated folder, where a linked source would be written through',
+        );
+      }
+      File(target)
         ..parent.createSync(recursive: true)
         ..writeAsStringSync(file.value);
     }

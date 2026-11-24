@@ -28,3 +28,5 @@ export 'src/state/history_values.dart';
 export 'src/state/jobs_values.dart';
 export 'src/state/project_values.dart';
 export 'src/state/property_values.dart';
+export 'src/templates.dart'
+    show TemplateCalls, TemplateControl, TemplateInstance;

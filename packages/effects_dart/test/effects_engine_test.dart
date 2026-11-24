@@ -66,6 +66,7 @@ final Map<String, Future<Object?> Function(EffectsEngine)> everyCall =
           e.set(path: 'p', layer: const ItemReference.id(1)),
       'timings': (EffectsEngine e) => e.timings(),
       'replay': (EffectsEngine e) => e.replay('s'),
+      'request': (EffectsEngine e) => e.request('a.method'),
       'mcp': (EffectsEngine e) => e.mcp('l'),
       'mcpJson': (EffectsEngine e) => e.mcpJson(<String, Object?>{'id': 1}),
       'recovery': (EffectsEngine e) => e.recovery(),

@@ -90,6 +90,45 @@ void main() {
       expect(scope.engineMembers, isNot(contains('exec')));
     });
 
+    test('finds the public calls written as extensions of a class, in any '
+        'folder of the sources, and none in the generated one', () async {
+      final Directory root = Directory.systemTemp.createTempSync('scope-');
+      addTearDown(() => root.deleteSync(recursive: true));
+      void write(String name, String text) =>
+          File(p.join(root.path, 'lib', 'src', name))
+            ..parent.createSync(recursive: true)
+            ..writeAsStringSync(text);
+      write('effects_engine.dart', 'class EffectsEngine {}');
+      write('command_entry.dart', 'class GeneratedCommandEntry {}');
+      write('item_reference.dart', 'class ItemReference {}');
+      write(
+        'beside.dart',
+        'extension A on FooCommands { void open() {} int get size => 1; '
+            'void _hidden() {} }',
+      );
+      write(
+        'deep/more.dart',
+        'extension B on FooCommands { void render() {} }',
+      );
+      write(
+        'generated/foo_commands.dart',
+        'extension C on FooCommands { void made() {} }',
+      );
+      File(p.join(root.path, 'pubspec.yaml'))
+          .writeAsStringSync('name: probe\n');
+      File(p.join(root.path, '.dart_tool', 'package_config.json'))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(
+          '{"configVersion":2,"packages":[{"name":"probe","rootUri":"../","packageUri":"lib/","languageVersion":"3.14"}]}',
+        );
+      final GenerationScope scope = await readScope(root, sdkPath: dartSdkPath);
+      expect(scope.writtenCalls['FooCommands'], <String>{
+        'open',
+        'size',
+        'render',
+      });
+    });
+
     test('is refused by name when the sources hold no engine', () async {
       final Directory root = Directory.systemTemp.createTempSync('scope-');
       addTearDown(() => root.deleteSync(recursive: true));

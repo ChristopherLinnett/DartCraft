@@ -34,6 +34,20 @@ final class ReplyValue {
     _ => throw _not('a whole number'),
   };
 
+  /// The value as a whole number, whether the reply holds it as `2` or as `2.0`.
+  ///
+  /// A reply of a call, as opposed to a line of the MCP transport, holds the number the engine
+  /// wrote `2.0` as the `int` `2` on iOS and as the `double` `2.0` on Android, so such a number is
+  /// read as a `num` and never cast: one that is not whole, or not finite, is refused as any other
+  /// value of the wrong shape is.
+  int get wholeNumber => switch (value) {
+    final int number => number,
+    final double number
+        when number.isFinite && number == number.truncateToDouble() =>
+      number.toInt(),
+    _ => throw _not('a whole number'),
+  };
+
   /// The value as a whole number, or `null` for JSON's `null`.
   int? get integerOrNull => isNull ? null : integer;
 

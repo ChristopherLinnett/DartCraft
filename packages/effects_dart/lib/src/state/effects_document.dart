@@ -458,6 +458,8 @@ final class EffectsDocument {
   /// cancelled one as such. The engine answers no read while it renders, so an export can show
   /// before the first listing of the engine's tasks, with none listed. The engine renders one export at a time, so
   /// one started while another runs is shown running with no progress until the engine begins it.
+  /// Of two started together the engine may begin either first, so the one it has not begun is the one
+  /// shown with no progress, whichever it is.
   /// A round follows each end, and the history then shows the export's own step, which the engine
   /// makes for a cancelled export too.
   ///

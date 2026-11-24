@@ -517,6 +517,56 @@ void main() {
       );
     });
 
+    test('a command or a namespace of the name of a call written beside the '
+        'namespace, or of the engine those calls reach', () {
+      final GenerationScope written = GenerationScope(
+        engineMembers: scope.engineMembers,
+        objectMembers: scope.objectMembers,
+        importedNames: scope.importedNames,
+        writtenCalls: const <String, Set<String>>{
+          'ACommands': <String>{'open'},
+        },
+      );
+      String refused(List<Map<String, Object?>> namespaces) {
+        try {
+          planOf(namespaces, written);
+        } on Refusal catch (refusal) {
+          return refusal.message;
+        }
+        return 'no refusal';
+      }
+
+      expect(
+        refused(<Map<String, Object?>>[
+          one('a', <Map<String, Object?>>[methodJson('a.open')]),
+        ]),
+        'the call `open` written by hand beside the namespace and command '
+        '`a.open` take the same name `open` in `a`',
+      );
+      expect(
+        refused(<Map<String, Object?>>[
+          one('a', <Map<String, Object?>>[]),
+          one('a.open', <Map<String, Object?>>[]),
+        ]),
+        'the call `open` written by hand beside the namespace and namespace '
+        '`a.open` take the same name `open` in `a`',
+      );
+      expect(
+        refused(<Map<String, Object?>>[
+          one('a', <Map<String, Object?>>[methodJson('a.engine')]),
+        ]),
+        'the engine the calls written beside the namespace reach and command '
+        '`a.engine` take the same name `engine` in `a`',
+      );
+      expect(
+        () => planOf(<Map<String, Object?>>[
+          one('a', <Map<String, Object?>>[methodJson('a.engine')]),
+        ], scope),
+        returnsNormally,
+        reason: 'a namespace with no call beside it keeps the word',
+      );
+    });
+
     test('a namespace below one whose parent is no namespace', () {
       expect(
         refusal(<Map<String, Object?>>[

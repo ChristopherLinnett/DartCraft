@@ -275,6 +275,47 @@ void main() {
       expect(text, isNot(contains('EffectsEngine _engine')));
     });
 
+    test(
+      'gives only a namespace with calls written beside it a member for '
+      'them, marked for the analyzer and left out of the documentation',
+      () async {
+        final GenerationScope plain = await readRepositoryScope();
+        final Map<String, String> written = writeFacade(
+          planOf(
+            everything(),
+            GenerationScope(
+              engineMembers: plain.engineMembers,
+              objectMembers: plain.objectMembers,
+              importedNames: plain.importedNames,
+              writtenCalls: const <String, Set<String>>{
+                'KChildCommands': <String>{'beside'},
+              },
+            ),
+          ),
+          generator: 'test-generator',
+          language: Version(3, 14, 0),
+        );
+        final String extended = written['kchild_commands.dart']!;
+        expect(
+          extended,
+          contains("import 'package:flutter/foundation.dart' show internal;"),
+        );
+        expect(
+          extended,
+          contains(
+            '  /// @nodoc\n'
+            '  @internal\n'
+            '  EffectsEngine get engine => _engine;',
+          ),
+        );
+        for (final MapEntry<String, String> file in written.entries) {
+          if (file.key == 'kchild_commands.dart') continue;
+          expect(file.value, isNot(contains('@internal')), reason: file.key);
+          expect(file.value, isNot(contains('get engine')), reason: file.key);
+        }
+      },
+    );
+
     test('names the generator on every first line', () {
       for (final MapEntry<String, String> file in files.entries) {
         expect(

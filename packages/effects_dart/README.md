@@ -108,6 +108,28 @@ try {
 
 A start where the package registers no engine, on macOS say, is such a failure too: an `UnsupportedException` that names the platform. So is a call through a document that has ended, which never waits. An app's own tests run the same calls with no engine, over a transport of their own: `EffectsDocument(transport)` and `EffectsEngine(transport)`; such a document's `dispose` leaves the transport's engine to the test. The package ships no widget and no platform view.
 
+A template is a Craft document that names its editable controls. `engine.templates.open` makes a live instance of one in the engine, from a file in one of the folders the engine was started in (an app that ships a template among its assets copies it out first), and answers a `TemplateInstance`: `comp`, the composition it plays in, which everything downstream names, and `warnings`, the fonts the device lacks. A text, number or colour control is set with `set`, as the engine sets a control, and a media control with `setMedia`, which takes the path of the file to put in it; `controls()` reads each control back with its value and the path of its property, which `engine.get` and `engine.set` take with the instance's `layer` and `comp` to read it whole or animate it. The example opens the parent's Birthday Card and fills both of its controls (`openCard`, in `example/integration_test/card.dart`):
+
+```dart
+final TemplateInstance card = await engine.templates.open(
+  template.path,
+  values: <String, Object?>{'Name': name},
+);
+await card.setMedia('Photo', photo);
+```
+
+`engine.templates.render` renders a template to files and answers a job, as `export` does: its `progress`, its `result` and its `cancel`, which leaves no file behind. It makes a fresh instance of its own, so it names no composition (`renderCard`, in the same file):
+
+```dart
+final EngineJob job = await engine.templates.render(
+  template.path,
+  values: <String, Object?>{'Name': name, 'Photo': photo},
+  output: output,
+);
+```
+
+What the engine refuses is the error of its kind, in the engine's words: a control the template lacks is a `NotFoundException`, a value that does not suit its control a `CommandFailedException` (an `InvalidParamsException` when `open` is given anything but a file path for a media control), and a media file that does not import is a `CommandFailedException` of `file.import` that names the control and the file. A render's refusals are the failure of the job's `result`. A file already at a render's output is replaced, and a cancel removes what is at that name, the file from before included. An instance is named by the ids of its composition and its layer, which the engine can give out again after the project is replaced, an undo past the open that made the instance, or a project opened from a file, and a call on the instance afterwards may act on whatever then holds them, with no refusal: an instance must not be used past such a call (CraftBridge asks for an identity in issue 454). Both calls change an engine's document, and a document shows it: the template's compositions and the instance's wrapper appear in `compositions` and the wrapper becomes the active one, the open's undo steps show in `history`, and a render is an export in `jobs`. The Birthday Card is the parent's own, made by CraftBridge's `tools/birthday-card.sh`; `dart run tool/birthday_card.dart <folder>` puts it in the example's git-ignored `assets/templates/` with the engine commit it is for, which the integration tests read, refusing a template of another engine, and the published package leaves out.
+
 ## Working on it
 
 ```bash

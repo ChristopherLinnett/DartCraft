@@ -19,8 +19,7 @@ abstract final class EngineMethods {
   /// Sets one property.
   static const String set = 'set';
 
-  /// Exports a composition, as a job: the one method of the table this package sends that reports
-  /// progress.
+  /// Exports a composition, as a job.
   static const String export = 'export';
 
   /// Times a render.
@@ -28,6 +27,12 @@ abstract final class EngineMethods {
 
   /// Replays a repro script.
   static const String replay = 'replay';
+
+  /// Opens a template as a live instance.
+  static const String templateOpen = 'template.open';
+
+  /// Renders a template to a file, as a job.
+  static const String templateRender = 'template.render';
 
   /// The call that passes one line of the MCP transport, as a failure names it.
   static const String mcp = 'mcp';

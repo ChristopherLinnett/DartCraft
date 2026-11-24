@@ -114,8 +114,9 @@ TypeReference get _extraType => TypeReference(
 /// What a file of [namespace] imports: only what it names. The engine, which
 /// every namespace is made with; the entry, when it has a method; the library
 /// each key's type comes from, as the type table names it; `dart_craft`'s for
-/// what an enum type is written as; and the files of the namespaces it hands
-/// out or takes a call's types from.
+/// what an enum type is written as; the files of the namespaces it hands out
+/// or takes a call's types from; and Flutter's name for the analyzer's mark on
+/// the member calls written beside it reach the engine through.
 List<Directive> _imports(PlannedNamespace namespace) {
   final Iterable<PlannedMethod> methods = <PlannedMethod>[
     ...namespace.methods,
@@ -133,6 +134,11 @@ List<Directive> _imports(PlannedNamespace namespace) {
   };
   return <Directive>[
     for (final String library in libraries) Directive.import(library),
+    if (namespace.exposesEngine)
+      Directive.import(
+        'package:flutter/foundation.dart',
+        show: const <String>['internal'],
+      ),
   ];
 }
 
@@ -150,7 +156,8 @@ Class _namespaceClass(FacadePlan plan, PlannedNamespace namespace) {
   final bool usesEngine =
       namespace.children.isNotEmpty ||
       namespace.methods.isNotEmpty ||
-      namespace.callMethod != null;
+      namespace.callMethod != null ||
+      namespace.exposesEngine;
   return Class(
     (ClassBuilder c) => c
       ..name = namespace.typeName
@@ -183,6 +190,7 @@ Class _namespaceClass(FacadePlan plan, PlannedNamespace namespace) {
           ),
       ])
       ..methods.addAll(<Method>[
+        if (namespace.exposesEngine) _engineGetter(),
         for (final PlannedChild child in namespace.children) _child(child),
         ?(namespace.callMethod == null
             ? null
@@ -192,6 +200,26 @@ Class _namespaceClass(FacadePlan plan, PlannedNamespace namespace) {
       ]),
   );
 }
+
+/// The one way a call written by hand beside the namespace, an extension in
+/// another library, reaches its engine. Dart has no visibility between a
+/// package's own libraries, so the member is public to the language, marked
+/// for the analyzer to refuse outside this package and left out of the
+/// published documentation.
+Method _engineGetter() => Method(
+  (MethodBuilder m) => m
+    ..name = engineMember
+    ..type = MethodType.getter
+    ..annotations.add(refer('internal'))
+    ..docs.addAll(<String>[
+      '/// The engine, for the calls this package writes beside the namespace.',
+      '///',
+      '/// @nodoc',
+    ])
+    ..returns = _type(engineClass)
+    ..lambda = true
+    ..body = const Code('_engine'),
+);
 
 Method _child(PlannedChild child) => Method(
   (MethodBuilder m) => m

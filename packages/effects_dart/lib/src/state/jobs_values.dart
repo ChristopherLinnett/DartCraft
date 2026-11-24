@@ -127,9 +127,10 @@ final class FinishedTask {
 /// How an export stands.
 enum ExportPhase {
   /// It runs: [ExportState.progress] says how far it has got, once the engine has reported. The
-  /// engine renders one export at a time, so one started while another runs is running with no
-  /// progress until the engine begins it. The answer of the one before crosses on a call of its
-  /// own and can arrive just after this one's first report, so both can show as running then.
+  /// engine renders one export at a time and takes either of two started together first, so the one
+  /// it has not begun is running with no progress until it does. The answer of the one before
+  /// crosses on a call of its own and can arrive just after the next one's first report, so both
+  /// can show as running with progress then.
   running,
 
   /// It ended with the engine's answer: the files are written.

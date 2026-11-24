@@ -217,10 +217,10 @@ final class EffectsEngine {
   ///
   /// [request] is the engine's render request: which composition, which format, where the files go.
   /// The engine writes only inside the folders it was started in, so an output elsewhere fails the
-  /// job's result, in the engine's words. It renders one export at a time: one started while
-  /// another runs waits for it, and reports nothing until it begins. The job's answer overtakes the
-  /// reports sent just before it, so the last report heard need not count every frame done. The
-  /// export makes an undo step, a cancelled one too.
+  /// job's result, in the engine's words. It renders one export at a time: of two started
+  /// together it takes either first, and the other reports nothing until it begins. The job's
+  /// answer overtakes the reports sent just before it, so the last report heard need not count
+  /// every frame done. The export makes an undo step, a cancelled one too.
   ///
   /// An engine of a document's holds the export in the document's `jobs` slice from now to its
   /// end, and the document reads again when it ends.
@@ -231,6 +231,43 @@ final class EffectsEngine {
   Future<EngineJob> export(Map<String, Object?> request) async {
     checkJson(request, path: 'request');
     return _transport.startJob(EngineMethods.export, request);
+  }
+
+  /// Sends [method] of the engine's method table with [params], and answers its reply as the
+  /// engine wrote it.
+  ///
+  /// This is the generic door for a method that answers at once and that no call of this package
+  /// names, as [job] is for one that reports progress: an app prefers the typed call of the method
+  /// where there is one, such as `engine.templates.open`, and a binding that carries a method's
+  /// name and its parameters as JSON sends it here. The engine checks every key.
+  ///
+  /// Throws an [InvalidParamsException] that names where [params] holds something that is not
+  /// JSON, before anything is sent, and a [CraftException] with whatever the engine refuses the
+  /// method with. A method the table does not have is refused as the engine words it.
+  Future<Object?> request(
+    String method, [
+    Map<String, Object?> params = const <String, Object?>{},
+  ]) async {
+    checkJson(params, path: 'params');
+    return _transport.request(method, params);
+  }
+
+  /// Starts [method] of the engine's method table with [params] as a job, and answers the job once
+  /// it is under way, as [export] does for its own method.
+  ///
+  /// This is the generic door for a method that reports progress, as [request] is for one that
+  /// answers at once: an app prefers the typed call, such as `engine.templates.render`. The engine
+  /// checks every key, and what it refuses the method with is the failure of the job's
+  /// [EngineJob.result].
+  ///
+  /// Throws an [InvalidParamsException] that names where [params] holds something that is not
+  /// JSON, before anything is started.
+  Future<EngineJob> job(
+    String method, [
+    Map<String, Object?> params = const <String, Object?>{},
+  ]) async {
+    checkJson(params, path: 'params');
+    return _transport.startJob(method, params);
   }
 
   /// Passes one [line] of the MCP transport to the engine, and returns the line it answers with,

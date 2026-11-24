@@ -165,12 +165,14 @@ void main() {
         ];
     expect(shown.map((block) => block.language), everyElement('dart'));
     // The start of a document and a slice an app listens to are the app's own; the commands are
-    // the tour's.
+    // the tour's, and the template calls are the card's.
     const List<String> held = <String>[
       'example/lib/main.dart',
       'example/lib/main.dart',
       'example/lib/tour.dart',
       'example/lib/tour.dart',
+      'example/integration_test/card.dart',
+      'example/integration_test/card.dart',
     ];
     expect(shown, hasLength(held.length));
     for (int index = 0; index < held.length; index++) {
@@ -209,6 +211,8 @@ void main() {
         (androidSetup, 'kotlin'),
         (iosSetup, 'text'),
         (iosSetup, 'text'),
+        ('Using it', 'dart'),
+        ('Using it', 'dart'),
         ('Using it', 'dart'),
         ('Using it', 'dart'),
         ('Using it', 'dart'),

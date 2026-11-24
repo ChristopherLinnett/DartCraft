@@ -1,0 +1,4 @@
+# The parent's Birthday Card is made by its own recipe and put here by tool/birthday_card.dart,
+# for the integration tests alone: it is never committed, and so never published.
+*
+!.gitignore

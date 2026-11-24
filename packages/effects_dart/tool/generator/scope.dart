@@ -7,6 +7,8 @@ import 'dart:io';
 
 import 'package:analyzer/dart/analysis/analysis_context_collection.dart';
 import 'package:analyzer/dart/analysis/results.dart';
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:path/path.dart' as p;
 
@@ -62,7 +64,41 @@ Future<GenerationScope> readScope(Directory root, {String? sdkPath}) async {
     engineMembers: engine,
     objectMembers: object,
     importedNames: imported,
+    writtenCalls: _writtenCalls(root),
   );
+}
+
+/// The public members of every extension in the package's hand-written sources,
+/// by the name of the type it extends. The sources are parsed, not resolved: a
+/// namespace's class is what this run is about to write, so it may not exist
+/// yet.
+Map<String, Set<String>> _writtenCalls(Directory root) {
+  final String sources = p.join(root.absolute.path, sourcesFolder);
+  final String generated = p.join(sources, 'generated');
+  final Map<String, Set<String>> calls = <String, Set<String>>{};
+  for (final File file in Directory(
+    sources,
+  ).listSync(recursive: true).whereType<File>()) {
+    if (p.extension(file.path) != '.dart' || p.isWithin(generated, file.path)) {
+      continue;
+    }
+    final CompilationUnit unit = parseString(
+      content: file.readAsStringSync(),
+      throwIfDiagnostics: false,
+    ).unit;
+    for (final ExtensionDeclaration extension
+        in unit.declarations.whereType<ExtensionDeclaration>()) {
+      final TypeAnnotation? type = extension.onClause?.extendedType;
+      if (type is! NamedType) continue;
+      calls.putIfAbsent(type.name.lexeme, () => <String>{}).addAll(<String>[
+        for (final ClassMember member in extension.body.members)
+          if (member case MethodDeclaration(:final name)
+              when !name.lexeme.startsWith('_'))
+            name.lexeme,
+      ]);
+    }
+  }
+  return calls;
 }
 
 /// The public instance members of [element] and of every type it inherits

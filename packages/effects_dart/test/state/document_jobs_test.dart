@@ -582,6 +582,40 @@ void main() {
       ]);
     });
 
+    test('of two exports running, each shows only its own job\'s reports, '
+        'whichever the engine began first', () async {
+      final EngineJob one = await h.document.engine.export(request);
+      final EngineJob two = await h.document.engine.export(<String, Object?>{
+        ...request,
+        'output': 'two.png',
+      });
+      await settle();
+      jobOf(1).report(3, 10);
+      await settle();
+      expect(jobs.value!.exports, <ExportState>[
+        ExportState(id: one.id, phase: ExportPhase.running),
+        ExportState(
+          id: two.id,
+          phase: ExportPhase.running,
+          progress: const Progress(done: 3, total: 10),
+        ),
+      ]);
+      jobOf(0).report(1, 20);
+      await settle();
+      expect(jobs.value!.exports, <ExportState>[
+        ExportState(
+          id: one.id,
+          phase: ExportPhase.running,
+          progress: const Progress(done: 1, total: 20),
+        ),
+        ExportState(
+          id: two.id,
+          phase: ExportPhase.running,
+          progress: const Progress(done: 3, total: 10),
+        ),
+      ]);
+    });
+
     test('exports run side by side whichever of the two channels crosses '
         "first: the first's answer may be told before the second's first "
         "report, as the engine's answer runs on a line of its own", () async {
