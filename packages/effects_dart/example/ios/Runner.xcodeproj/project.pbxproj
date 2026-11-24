@@ -61,6 +61,7 @@
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		784666492D4C4C64000A1A5F /* FlutterFramework */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = FlutterFramework; path = Flutter/ephemeral/Packages/.packages/FlutterFramework; sourceTree = "<group>"; };
 		78DABEA22ED26510000E7860 /* effects_dart */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = effects_dart; path = ../../ios/effects_dart; sourceTree = "<group>"; };
+		78DABEA42ED26510000E7862 /* dart_craft */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = dart_craft; path = Flutter/ephemeral/Packages/.packages/dart_craft; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -88,6 +89,7 @@
 			children = (
 				78DABEA22ED26510000E7860 /* effects_dart */,
 				784666492D4C4C64000A1A5F /* FlutterFramework */,
+				78DABEA42ED26510000E7862 /* dart_craft */,
 				78E0A7A72DC9AD7400C4905E /* FlutterGeneratedPluginSwiftPackage */,
 				3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */,
 				9740EEB21CF90195004384FC /* Debug.xcconfig */,
