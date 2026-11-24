@@ -34,7 +34,35 @@ final class CoreTransport implements EngineTransport {
     );
   }
 
+  /// The transports of the EffectCraft engines this Flutter engine started that still run, in the
+  /// order they started: a restart of the Dart code ends none of them.
+  ///
+  /// Throws a [CraftException] when they cannot be listed, an [UnsupportedException] that names
+  /// the platform among them, where the package registers no engine.
+  static Future<List<CoreTransport>> running() async {
+    requireEnginePlatform();
+    return <CoreTransport>[
+      for (final CraftEngine engine in await CraftEngine.running(
+        noun: effectsNoun,
+      ))
+        CoreTransport(engine),
+    ];
+  }
+
   final CraftEngine _engine;
+
+  /// The number the native side holds this engine under. It names the engine for as long as it
+  /// runs, across a restart of the Dart code included, and is used again by no engine of the
+  /// process afterwards: so it is what a found engine and its document are known by.
+  int get handle => _engine.handle;
+
+  /// The jobs of this engine whose results this Dart has not been given, in the order they
+  /// started: those still running, and those that ended while no Dart code was there to hear them.
+  ///
+  /// Throws a [CraftException] when the native side cannot answer.
+  Future<List<EngineJob>> jobs() async => <EngineJob>[
+    for (final CraftJob job in await _engine.jobs()) _CoreJob(job),
+  ];
 
   @override
   Future<Object?> request(String method, Map<String, Object?> params) =>

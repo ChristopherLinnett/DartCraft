@@ -11,8 +11,8 @@ import 'package:flutter/foundation.dart';
 const Duration patience = Duration(seconds: 30);
 
 /// Completes when [listenable] next tells its listeners, and fails rather than
-/// waits for good when it does not.
-Future<void> nextChangeOf(Listenable listenable) {
+/// waits for good when it does not, within [within].
+Future<void> nextChangeOf(Listenable listenable, {Duration within = patience}) {
   final Completer<void> told = Completer<void>();
   void listener() {
     if (!told.isCompleted) told.complete();
@@ -20,7 +20,7 @@ Future<void> nextChangeOf(Listenable listenable) {
 
   listenable.addListener(listener);
   return told.future
-      .timeout(patience)
+      .timeout(within)
       .whenComplete(() => listenable.removeListener(listener));
 }
 

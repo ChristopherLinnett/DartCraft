@@ -43,8 +43,13 @@ class _TourScreenState extends State<TourScreen> {
     try {
       // The document starts its engine, and is the one way to it: every call
       // made through `document.engine` that can change the document is
-      // followed by a read, which is what keeps the state below true.
-      final EffectsDocument document = await EffectsDocument.start();
+      // followed by a read, which is what keeps the state below true. A hot
+      // restart leaves the engine running, so the app takes up its document
+      // rather than start a second engine beside it.
+      final List<EffectsDocument> found = await EffectsDocument.running();
+      final EffectsDocument document = found.isNotEmpty
+          ? found.first
+          : await EffectsDocument.start();
       _document = document;
       if (mounted) setState(() {});
       // The slice below is read only while it is listened to, and its builder
@@ -58,7 +63,7 @@ class _TourScreenState extends State<TourScreen> {
         // know when that is done waits for it.
         await document.refresh();
       } finally {
-        // The document started its engine, so it ends both.
+        // The document holds its engine, so it ends both.
         await document.dispose();
       }
       _say(finished);

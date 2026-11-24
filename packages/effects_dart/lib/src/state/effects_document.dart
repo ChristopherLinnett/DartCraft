@@ -1,15 +1,19 @@
 // The document's state, as an app holds it.
 
+import 'dart:async';
+
 import 'package:dart_craft/dart_craft.dart';
 import 'package:flutter/foundation.dart';
 
 import '../core_transport.dart';
 import '../effects_engine.dart';
+import '../engine_job.dart';
 import '../engine_transport.dart';
 import '../generated/facade.dart';
 import '../own_words.dart';
 import 'composition_values.dart';
 import 'document_core.dart';
+import 'document_found.dart';
 import 'document_slice.dart';
 import 'editor_values.dart';
 import 'history_values.dart';
@@ -51,8 +55,10 @@ enum RefreshOutcome {
 ///
 /// **A document starts its engine, and ends it.** [start] starts an engine natively and answers
 /// the document that holds it: the engine is reached through [engine] alone, so no call an app
-/// makes of it goes unseen. [dispose] ends the document and that engine, and so does `shutDown` of
-/// [engine]: either ends the document's state as it is asked. A dispose asks the engine to end
+/// makes of it goes unseen. A restart of the Dart code leaves the engine running, and [running]
+/// answers a document of it again, which holds it as the one that started it did. [dispose] ends
+/// the document and that engine, and so does `shutDown` of [engine]: either ends the document's
+/// state as it is asked. A dispose asks the engine to end
 /// only when no shut down through the document has ended it or is ending it, so a dispose after
 /// either, or after another dispose, asks for nothing more. A call made through [engine] once the
 /// document has ended, a second `shutDown` among them, is answered as the engine answers it, with
@@ -179,7 +185,8 @@ final class EffectsDocument {
   /// The engine is reached through [engine] alone, so every call an app makes that can change the
   /// document is followed by a read. The document is the engine's one holder: [dispose] ends both,
   /// and so does `shutDown` of [engine]. Short of that the engine runs until the Flutter engine
-  /// that started it detaches.
+  /// that started it detaches. A restart of the Dart code does not end it: [running] answers a
+  /// document of it again afterwards.
   ///
   /// Throws a [CraftException] for whatever refuses the start, as `EffectsEngine.start` does, and
   /// an [InvalidParamsException] that names [heavyReadLength] when it is below 0: no engine is
@@ -191,13 +198,151 @@ final class EffectsDocument {
   }) async {
     // Refused before an engine is started for it: a start that fails must leave none running.
     _notBelowZero('heavyReadLength', heavyReadLength, 'a length');
-    return EffectsDocument._(
+    final Completer<void> settled = Completer<void>();
+    _starting.add(settled.future);
+    try {
+      final CoreTransport transport = await CoreTransport.start(
+        folders: folders,
+        gpu: gpu,
+      );
+      return _holding(
+        transport.handle,
+        transport,
+        heavyReadLength: heavyReadLength,
+      );
+    } finally {
+      _starting.remove(settled.future);
+      settled.complete();
+    }
+  }
+
+  /// The documents of the EffectCraft engines this Flutter engine started that are still running,
+  /// in the order those engines started.
+  ///
+  /// A hot restart takes the app's Dart code away and leaves its engines running. An app calls
+  /// this as it starts, and takes up where it was rather than start a second engine:
+  ///
+  /// ```dart
+  /// final List<EffectsDocument> found = await EffectsDocument.running();
+  /// final EffectsDocument document = found.isNotEmpty
+  ///     ? found.first
+  ///     : await EffectsDocument.start();
+  /// ```
+  ///
+  /// An app that runs one engine for each of its documents takes up each one this answers.
+  ///
+  /// **What a found document shows.** Its first round reads the whole state, as any round does.
+  /// An export its engine is rendering is in [jobs] from the moment the document is answered, with
+  /// its progress from then on and its end, and one that ended while no Dart code was there shows
+  /// that end. The engine answers no other call until the export it renders has ended, so until
+  /// then [jobs] holds the exports with no task of the engine's, every other slice holds nothing
+  /// yet, and a [refresh] waits. The round that follows the export's end reads everything, its
+  /// history step included. Nothing else is asked of a found engine, and nothing is replayed.
+  ///
+  /// **Who holds the engine.** A found document is its engine's one holder, as one made by [start]
+  /// is, whichever way the engine was started, `EffectsEngine.start` among them: [dispose] ends
+  /// the document and the engine, and so does `shutDown` of [engine]. An export running then ends
+  /// with the engine, which cancels it and deletes what it had written, and the document tells
+  /// nothing more of it.
+  ///
+  /// **One document for one engine, within an isolate.** An engine whose document has not ended
+  /// is answered with that document, the one [start] made among them, however often and however
+  /// many calls at once ask. A start still under way is waited for, so its engine is answered with
+  /// the document that start makes. An engine whose document has ended is not answered while its
+  /// end is under way, and that document is never answered again; an engine whose shut down failed
+  /// runs on, and the next call answers a new document of it.
+  ///
+  /// [heavyReadLength] is that of each document made here, as the constructor takes it: a document
+  /// answered again keeps its own.
+  ///
+  /// Throws an [UnsupportedException] that names the platform, as a start does, where the package
+  /// registers no engine, an [InvalidParamsException] that names [heavyReadLength] when it is below
+  /// 0, and a [CraftException] when the engines or their jobs cannot be listed: no document is
+  /// made then. An engine that ends after it was listed leaves a document whose rounds fail as
+  /// those of any document over an ended engine do, with typed failures in [error].
+  static Future<List<EffectsDocument>> running({
+    int heavyReadLength = defaultHeavyReadLength,
+  }) async {
+    _notBelowZero('heavyReadLength', heavyReadLength, 'a length');
+    // An ended document's engine may still be listed, by this listing or one already on its way,
+    // until its shut down has been answered: such an engine has no holder to make.
+    final Set<int> ending = <int>{
+      for (final MapEntry<int, EffectsDocument> held in _holders.entries)
+        if (held.value._core.hasEnded.value) held.key,
+    };
+    _findings.add(ending);
+    try {
+      final List<FoundEngine> engines = await DocumentFound.finding();
+      // The listing can hold an engine whose start has not answered yet: that start's document is
+      // the one that holds it.
+      while (_starting.isNotEmpty) {
+        await Future.wait(_starting.toList());
+      }
+      return <EffectsDocument>[
+        for (final FoundEngine engine in engines)
+          if (!ending.contains(engine.identity))
+            _holding(
+              engine.identity,
+              engine.transport,
+              heavyReadLength: heavyReadLength,
+              foundJobs: engine.jobs,
+            ),
+      ];
+    } finally {
+      _findings.remove(ending);
+    }
+  }
+
+  /// The document that holds each engine alone, by the number the engine is known by, from when
+  /// it is made until its engine's shut down has been answered. A static is one per isolate, and
+  /// so per Flutter engine, whose engines are its own.
+  static final Map<int, EffectsDocument> _holders = <int, EffectsDocument>{};
+
+  /// One set for each [running] under way, gathering the engines whose document ended meanwhile.
+  static final Set<Set<int>> _findings = Set<Set<int>>.identity();
+
+  /// The starts under way, each completing once its document is among [_holders] or it failed.
+  static final Set<Future<void>> _starting = <Future<void>>{};
+
+  /// The document holding engine [identity] alone behind [transport]: the one way a started
+  /// document is made, by [start] over an engine it started and by [running] over one it found,
+  /// with the [foundJobs] that engine lists. An engine that has a holder is answered with it.
+  static EffectsDocument _holding(
+    int identity,
+    EngineTransport transport, {
+    int heavyReadLength = defaultHeavyReadLength,
+    List<EngineJob> foundJobs = const <EngineJob>[],
+  }) {
+    final EffectsDocument? held = _holders[identity];
+    if (held != null) {
+      return held;
+    }
+    late final EffectsDocument document;
+    document = EffectsDocument._(
       DocumentCore(
-        await CoreTransport.start(folders: folders, gpu: gpu),
+        transport,
         heavyReadLength: heavyReadLength,
         endsEngine: true,
+        foundJobs: foundJobs,
+        onEngineEnded: () {
+          // A later shut down of an ended document must not take a newer document's place away.
+          if (identical(_holders[identity], document)) {
+            _holders.remove(identity);
+          }
+        },
       ),
     );
+    _holders[identity] = document;
+    final ValueListenable<bool> hasEnded = document._core.hasEnded;
+    void ended() {
+      hasEnded.removeListener(ended);
+      for (final Set<int> finding in _findings) {
+        finding.add(identity);
+      }
+    }
+
+    hasEnded.addListener(ended);
+    return document;
   }
 
   final DocumentCore _core;
@@ -297,7 +442,7 @@ final class EffectsDocument {
   DocumentSlice<HistoryState> get history => _core.history;
 
   /// The engine's background work: its own tasks, such as an import that runs with no call from the
-  /// app, and the exports started through [engine].
+  /// app, and the exports started through [engine] or found running by [running].
   ///
   /// A task that ends changes nothing until a read of the jobs applies it, and no call of the app
   /// has to. So while a task runs the document reads the jobs alone, one read at a time and the next
@@ -308,14 +453,16 @@ final class EffectsDocument {
   /// stops when nothing runs and when the document ends, and leaves no timer behind.
   ///
   /// An export is a job of the bridge, not a task of the engine, and its progress is pushed by the
-  /// engine: the slice shows it from the moment `engine.export` answers its job, through every
-  /// report, to its end, and a cancelled one as such. The engine renders one export at a time, so
+  /// engine: the slice shows it from the moment `engine.export` answers its job, or [running]
+  /// answers a document whose engine is rendering it, through every report, to its end, and a
+  /// cancelled one as such. The engine answers no read while it renders, so an export can show
+  /// before the first listing of the engine's tasks, with none listed. The engine renders one export at a time, so
   /// one started while another runs is shown running with no progress until the engine begins it.
   /// A round follows each end, and the history then shows the export's own step, which the engine
   /// makes for a cancelled export too.
   ///
   /// When the document ends, what it shows of an export is told to nobody any more. A document that
-  /// started its engine ends the engine, which ends a running export with it as a cancel does: the
+  /// holds its engine ends the engine, which ends a running export with it as a cancel does: the
   /// job's result fails with a [CancelledException], and the engine deletes what the export had
   /// written. A document made over a transport leaves its exports running, each to its job.
   DocumentSlice<JobsState> get jobs => _core.jobs;
@@ -401,8 +548,8 @@ final class EffectsDocument {
   /// as it is told, it lets the slice that is telling reach the rest of its own listeners, and no
   /// other slice tells anyone. All of that is done when this returns.
   ///
-  /// A document that started its engine ([start]) ends the engine too, as `shutDown` of [engine]
-  /// does, and the future completes once the engine has ended, or fails with the engine's typed
+  /// A document that holds its engine ([start], [running]) ends the engine too, as `shutDown` of
+  /// [engine] does, and the future completes once the engine has ended, or fails with the engine's typed
   /// failure when it could not be ended. The engine is asked to end once: a dispose after
   /// `shutDown` of [engine], or after another dispose, asks nothing more and answers as that end
   /// does, unless that end failed, when it asks again. An export that runs then ends with the

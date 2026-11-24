@@ -138,16 +138,18 @@ final class _JobsSource extends _Source<JobsAnswer> {
   /// The slice of the jobs: what [exports] gives, and what the last read listed.
   final StateSlice<JobsState> jobs;
 
-  /// The exports started through the document, the oldest first.
+  /// The exports the document follows, the oldest first.
   final List<_Export> exports = <_Export>[];
 
   @override
   Iterable<StateSlice<Object>> get slices => <StateSlice<Object>>[jobs];
 
-  /// The state of the jobs with [answer] as the engine's tasks, and the exports as they stand.
-  JobsState stateOf(JobsAnswer answer) => JobsState(
-    tasks: answer.running,
-    finished: answer.finished,
+  /// The state of the jobs with [answer] as the engine's tasks, and the exports as they stand. An
+  /// export is told before the engine has answered any listing, which it does only once the
+  /// export it renders has ended: until then, with no [answer], no task is known.
+  JobsState stateOf(JobsAnswer? answer) => JobsState(
+    tasks: answer?.running ?? const <EngineTask>[],
+    finished: answer?.finished ?? const <FinishedTask>[],
     exports: List<ExportState>.unmodifiable(
       exports.map((_Export export) => export.state),
     ),
@@ -158,7 +160,7 @@ final class _JobsSource extends _Source<JobsAnswer> {
       changes.give(jobs, stateOf(value));
 }
 
-/// One export started through the document, and how it stands.
+/// One export the document follows, and how it stands.
 final class _Export {
   _Export(this.job)
     : state = ExportState(id: job.id, phase: ExportPhase.running);
@@ -433,11 +435,16 @@ final class _PropertySource extends _LayerHeldSource<PropertyState> {
 final class DocumentCore {
   /// The state layer of the engine behind [transport], which reads a slice whose last reply was
   /// longer than [heavyReadLength] only in a round that is the last for now, and whose [end] ends
-  /// that engine too when [endsEngine] says the document started it.
+  /// that engine too when [endsEngine] says the document holds it alone. The exports among
+  /// [foundJobs], the jobs of an engine found still running after a restart of the Dart code, join
+  /// the exports the way one started through the door does. [onEngineEnded] is called each time a
+  /// shut down asked through the document has been answered, whether it ended the engine or failed.
   DocumentCore(
     EngineTransport transport, {
     this.heavyReadLength = defaultHeavyReadLength,
     this.endsEngine = false,
+    List<EngineJob> foundJobs = const <EngineJob>[],
+    void Function() onEngineEnded = _nobodyToTell,
   }) : _transport = transport {
     // What a refresh is told is said here, once. A round that answers its waiters leaves reads
     // for later only when a burst is open, and the scheduler is stopped only when the document
@@ -451,13 +458,34 @@ final class DocumentCore {
       leftForLater: RefreshOutcome.leftForBurst,
       stopped: RefreshOutcome.disposed,
     );
-    door = DocumentDoor(transport, _askForRound, dispose, _followExport);
+    door = DocumentDoor(
+      transport,
+      _askForRound,
+      dispose,
+      onEngineEnded,
+      _followExport,
+    );
     engine = EffectsEngine(door);
     _jobs = _JobsSource(_askForRound);
     _state = _StateSource(_askForRound);
     _history = _HistorySource(_askForRound);
     _project = _ProjectSource(_askForRound);
+    // The exports a found engine lists join the slice as one started in this isolate does: each
+    // shows through every progress report still to come and the end its result carries, and each
+    // end asks for the round that reads what it left. A job of another method is none of them.
+    // The slice holds a value from here on, so no first listener asks for the first round: it is
+    // asked for here, and the engine answers it once the export it is rendering has ended.
+    final List<EngineJob> exports = <EngineJob>[
+      for (final EngineJob job in foundJobs)
+        if (job.method == EngineMethods.export) job,
+    ];
+    exports.forEach(_followExport);
+    if (exports.isNotEmpty) {
+      _askForRound();
+    }
   }
+
+  static void _nobodyToTell() {}
 
   /// The length of a reply's text above which the slices it backs are read only by a round that is
   /// the last for now, unless a document is given another: the reply of a composition of 250
@@ -468,8 +496,10 @@ final class DocumentCore {
   /// round that is the last for now: what it was made with, and never another.
   final int heavyReadLength;
 
-  /// Whether the document started its engine, which it then ends when it ends: an engine nobody
-  /// else holds. One made over a transport leaves the engine to whoever made the transport.
+  /// Whether the document holds its engine alone, which it then ends when it ends: an engine
+  /// nobody else holds. The one that started it holds it alone, and so does one found over an
+  /// engine that outlived a restart of the Dart code. One made over a transport leaves the
+  /// engine to whoever made the transport.
   final bool endsEngine;
 
   static final Expando<DocumentCore> _cores = Expando<DocumentCore>(
@@ -683,10 +713,10 @@ final class DocumentCore {
   }
 
   /// Tells whoever listens to the jobs what they are now: the engine's last listing and the
-  /// exports as they stand. Nothing is told before the first listing, which is the first round's.
+  /// exports as they stand. With neither a listing nor an export there is nothing to tell.
   void _publishJobs() {
     final JobsAnswer? answer = _jobs.last;
-    if (answer == null || _disposed) {
+    if (_disposed || (answer == null && _jobs.exports.isEmpty)) {
       return;
     }
     (_Changes(
@@ -731,7 +761,7 @@ final class DocumentCore {
     }
   }
 
-  /// Takes in an export that was started through the door: the slice of the jobs shows it from
+  /// Takes in an export started through the door or found running: the slice of the jobs shows it from
   /// now on, through every report of its progress, to its end, and the document reads again when
   /// it ends, since the engine applied what the export changed only then.
   void _followExport(EngineJob job) {
@@ -870,9 +900,9 @@ final class DocumentCore {
   }
 
   /// Ends the document: the state layer at once, as [dispose] does, and the engine too when the
-  /// document started it ([endsEngine]), unless a shut down through [engine] ended it or is ending
-  /// it, which this answers instead. Completes when the engine has ended, and fails as its shut
-  /// down fails; a document over an engine it did not start completes at once.
+  /// document holds it alone ([endsEngine]), unless a shut down through [engine] ended it or is
+  /// ending it, which this answers instead. Completes when the engine has ended, and fails as its
+  /// shut down fails; a document over a transport's engine completes at once.
   Future<void> end() {
     dispose();
     return endsEngine ? door.endEngine() : Future<void>.value();

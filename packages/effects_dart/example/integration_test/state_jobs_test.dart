@@ -15,12 +15,18 @@ import 'support.dart';
 /// The frames a composition of [seconds] seconds has at the 30 frames a second it is made with.
 int framesOf(int seconds) => seconds * 30;
 
-/// Makes a composition of [seconds] seconds with a solid layer in it, in [document]'s engine.
-Future<void> makeComposition(EffectsDocument document, int seconds) async {
-  await document.engine.comp.new_(
+/// Makes a composition of [seconds] seconds, [width] by [height], with a solid layer in it, in
+/// [document]'s engine, and answers its id.
+Future<int> makeComposition(
+  EffectsDocument document,
+  int seconds, {
+  int width = 640,
+  int height = 360,
+}) async {
+  final Object? made = await document.engine.comp.new_(
     name: 'Export',
-    width: 640,
-    height: 360,
+    width: width,
+    height: height,
     frameRate: 30,
     duration: seconds,
   );
@@ -28,6 +34,7 @@ Future<void> makeComposition(EffectsDocument document, int seconds) async {
     name: 'Fill',
     color: const RgbColor(0.2, 0.4, 0.6),
   );
+  return ((made! as Map<String, Object?>)['comp']! as num).toInt();
 }
 
 /// The names of the files [folder] holds that start with [prefix].
@@ -39,13 +46,16 @@ List<String> filesStarting(Directory folder, String prefix) => <String>[
 
 /// What a test watches of [document]'s jobs: every state of the one export the document runs.
 final class WatchedExport {
-  /// Watches [jobs] from now on.
-  WatchedExport(this.jobs) {
+  /// Watches [jobs] from now on: the export [id], or the last one when no id is given.
+  WatchedExport(this.jobs, {this.id}) {
     jobs.addListener(_seen);
   }
 
   /// The slice of the jobs.
   final DocumentSlice<JobsState> jobs;
+
+  /// Which export is watched, or `null` for the last one.
+  final int? id;
 
   /// Every state the export was told in, in order, from its first.
   final List<ExportState> states = <ExportState>[];
@@ -53,20 +63,26 @@ final class WatchedExport {
   void _seen() {
     final List<ExportState> exports =
         jobs.value?.exports ?? const <ExportState>[];
-    if (exports.isNotEmpty && (states.isEmpty || states.last != exports.last)) {
-      states.add(exports.last);
+    final ExportState? export = id == null
+        ? exports.lastOrNull
+        : exports.where((ExportState each) => each.id == id).firstOrNull;
+    if (export != null && (states.isEmpty || states.last != export)) {
+      states.add(export);
     }
   }
 
   /// Completes when [reached] holds of the export's last state, and fails rather than waits for
-  /// good when it does not.
-  Future<ExportState> until(bool Function(ExportState state) reached) async {
+  /// good when it does not, within [within].
+  Future<ExportState> until(
+    bool Function(ExportState state) reached, {
+    Duration within = patience,
+  }) async {
     final Stopwatch waited = Stopwatch()..start();
     while (states.isEmpty || !reached(states.last)) {
-      if (waited.elapsed > patience) {
+      if (waited.elapsed > within) {
         throw TimeoutException('the export never reached it: $states');
       }
-      await nextChangeOf(jobs);
+      await nextChangeOf(jobs, within: within);
     }
     return states.last;
   }

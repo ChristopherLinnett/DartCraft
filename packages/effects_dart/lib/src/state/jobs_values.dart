@@ -187,7 +187,7 @@ final class ExportState {
   String toString() => 'ExportState($id, ${phase.name}, $progress)';
 }
 
-/// The engine's background work: its own tasks, and the exports started through the document.
+/// The engine's background work: its own tasks, and the exports the document follows.
 @immutable
 final class JobsState {
   /// The state with the engine's [tasks] running, the [finished] ones it listed, and the
@@ -204,7 +204,8 @@ final class JobsState {
   /// The engine's tasks that have ended and been applied to the document: its last 50.
   final List<FinishedTask> finished;
 
-  /// The exports started through the document, the oldest first: the running ones, and the last
+  /// The exports started through the document or found running with its engine, the oldest first:
+  /// the running ones, and the last
   /// [keptExports] that ended.
   final List<ExportState> exports;
 

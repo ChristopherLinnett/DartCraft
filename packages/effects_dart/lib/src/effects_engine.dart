@@ -45,7 +45,8 @@ final class EffectsEngine {
   ///
   /// No document sees an engine started here, so this is the start of an app that keeps none of
   /// the document's state. An app that does starts a document, which starts its engine and hands
-  /// it out: `EffectsDocument.start`.
+  /// it out: `EffectsDocument.start`. `EffectsDocument.running` finds every engine that runs, this
+  /// one too, and the document it answers holds it from then on and ends it with its own end.
   ///
   /// The engine starts in [folders], or in the folders the platform gives the app when there are
   /// none, and asks for a GPU as [gpu] says. It has its own thread and its own document, which it

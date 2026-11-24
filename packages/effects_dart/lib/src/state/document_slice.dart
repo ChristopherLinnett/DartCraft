@@ -15,8 +15,9 @@ import 'package:flutter/foundation.dart';
 ///
 /// **It is read while it is listened to.** The first listener starts the slice's read, every round
 /// the document runs reads it again, and when the last listener has left no round reads it any
-/// more. [value] is `null` until the first read has been answered, and a slice no round reads any
-/// more holds nothing, rather than what it last read.
+/// more. [value] is `null` until the first read has been answered, but for the jobs, which hold
+/// an export as soon as the document knows of it, and a slice no round reads any more holds
+/// nothing, rather than what it last read.
 ///
 /// **Its listeners are called only when its value changed.** A value is immutable and has value
 /// equality: after a round, [value] is another object only when it holds something else.

@@ -27,9 +27,16 @@ import 'effects_document.dart';
 /// ```
 final class DocumentDoor implements EngineTransport {
   /// The door in front of the transport, which calls [_onChange] after every call that can change
-  /// the document, [_onEnding] as the engine is asked to shut down, and [_onJob] with each job
-  /// that was started through it.
-  DocumentDoor(this._transport, this._onChange, this._onEnding, this._onJob);
+  /// the document, [_onEnding] as the engine is asked to shut down, [_onEnded] when a shut down
+  /// has been answered, whether it ended the engine or failed, and [_onJob] with each job that was
+  /// started through it.
+  DocumentDoor(
+    this._transport,
+    this._onChange,
+    this._onEnding,
+    this._onEnded,
+    this._onJob,
+  );
 
   /// The door of [document].
   static DocumentDoor of(EffectsDocument document) =>
@@ -38,6 +45,7 @@ final class DocumentDoor implements EngineTransport {
   final EngineTransport _transport;
   final void Function() _onChange;
   final void Function() _onEnding;
+  final void Function() _onEnded;
   final void Function(EngineJob job) _onJob;
 
   /// The shut down asked through this door that ended the engine or is ending it: `null` before
@@ -174,13 +182,14 @@ final class DocumentDoor implements EngineTransport {
             _ending = null;
           }
           Error.throwWithStackTrace(failure, trace);
-        });
+        })
+        .whenComplete(_onEnded);
     _ending ??= ending;
     return ending;
   }
 
   /// Ends the engine, unless a shut down asked through this door ended it or is ending it, which
-  /// this answers instead: a document that started its engine ends it once, however often it is
+  /// this answers instead: a document that holds its engine ends it once, however often it is
   /// told to.
   Future<void> endEngine() => _ending ?? shutDown();
 }

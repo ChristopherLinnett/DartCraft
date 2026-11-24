@@ -31,12 +31,13 @@ void main() {
     expect(shown, 'example/lib/main.dart');
   });
 
-  test('tool/, test/ and the example\'s integration tests each name '
-      'everything in them as left out of the published package', () {
+  test('tool/, test/, and the example\'s integration tests and tools each '
+      'name everything in them as left out of the published package', () {
     for (final String folder in <String>[
       'tool',
       'test',
       'example/integration_test',
+      'example/tool',
     ]) {
       final File ignore = File(
         p.join(repositoryRoot.path, folder, '.pubignore'),
