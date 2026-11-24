@@ -26,7 +26,7 @@ final class _MachineShell implements Shell {
   /// Every captured run, in order, with what it answered.
   final List<({List<String> arguments, RunResult result})> captured = [];
 
-  static const _system = SystemShell();
+  static final _system = SystemShell();
 
   /// The command line that runs [executable] with [arguments], through `env`
   /// with the scratch cache when there is one.
@@ -66,12 +66,21 @@ final class _MachineShell implements Shell {
     String executable,
     List<String> arguments, {
     required Directory directory,
+    Map<String, String>? environment,
   }) async {
     final (program, words) = _line(executable, arguments);
-    final result = await _system.capture(program, words, directory: directory);
+    final result = await _system.capture(
+      program,
+      words,
+      directory: directory,
+      environment: environment,
+    );
     captured.add((arguments: arguments, result: result));
     return result;
   }
+
+  @override
+  Future<ToolEnding> endRunning() => _system.endRunning();
 }
 
 const _repository = 'https://github.com/ChristopherLinnett/craftbridge';
@@ -1196,7 +1205,7 @@ dependency_overrides:
     });
 
     test('shown for a git dependency', () async {
-      final head = await const SystemShell().read('git', [
+      final head = await SystemShell().read('git', [
         'rev-parse',
         'HEAD',
       ], directory: core);

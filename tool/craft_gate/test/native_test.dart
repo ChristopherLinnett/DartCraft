@@ -27,7 +27,8 @@ const _android =
 
 const _ios =
     "gate: ios: the plugin's Swift is formatted and linted as the parent's, "
-    'builds against the parent at the pin, and its tests pass';
+    'builds against the parent at the pin, its tests pass, and what a person '
+    'wrote holds in Swift 6 mode';
 
 const _noAndroidSdk =
     'gate: android: $_canHave: no Android SDK is named: set ANDROID_HOME to '
@@ -43,6 +44,12 @@ const _noXcode =
     'gate: ios: $_canHave: Xcode does not answer (xcodebuild -version): '
     'install Xcode and select it: sudo xcode-select -s '
     '/Applications/Xcode.app, then sudo xcodebuild -runFirstLaunch';
+
+const _noIosPlatform =
+    'gate: ios: $_canHave: Xcode\'s iOS platform is not installed '
+    '(xcodebuild -showsdks -json): add it to Xcode: xcodebuild '
+    '-downloadPlatform iOS, or download the iOS platform in Xcode under '
+    'Settings > Components';
 
 const _noSwiftFormat =
     'gate: ios: $_canHave: swift-format does not answer (xcrun --find '
@@ -104,9 +111,18 @@ final class _Repository extends TestTree with PinnedParent {
       '    command: [dart, tool/pigeon.dart]\n'
       '  - name: swift-package\n'
       '    file: ios/craft_plugin/Package.swift\n'
-      '    command: [dart, tool/package.dart]\n',
+      '    command: [dart, tool/package.dart, --pigeon-swift]\n',
     );
+    write('.gitignore', 'build/\nexample/ios/Flutter/ephemeral/\n');
     commit();
+    // What `flutter build ios --config-only` leaves in the app: the
+    // framework package the plugin's manifest depends on beside itself.
+    // Ignored, as Flutter's ephemera are, and so no file of the tree.
+    write(
+      'example/ios/Flutter/ephemeral/Packages/.packages/FlutterFramework/'
+          'Package.swift',
+      '// swift-tools-version: 6.0\n',
+    );
   }
 
   /// Writes a Flutter app in [folder], named after the plugin and the
@@ -168,14 +184,110 @@ final class _Machine {
   String javaMajor = '21';
 
   /// What the machine's captured commands answer, or null for one it knows
-  /// nothing of: the JDK's `java -version`.
-  RunResult? capture(String executable, List<String> arguments) =>
-      jdk != null && executable == p.join(jdk!, 'bin', 'java')
-      ? javaVersion(javaMajor)
-      : null;
+  /// nothing of: the JDK's `java -version`, SwiftPM's reading of a manifest,
+  /// the Swift 6 scratch build, and nothing else.
+  RunResult? capture(String executable, List<String> arguments) {
+    if (jdk != null && executable == p.join(jdk!, 'bin', 'java')) {
+      return javaVersion(javaMajor);
+    }
+    if (executable == 'swift') {
+      if (!swiftPmAnswers) return const RunResult(1, '', 'no manifest\n');
+      final folder = arguments[arguments.indexOf('--package-path') + 1];
+      final modes = p.split(folder).contains('swift-6')
+          ? scratchLanguageModes
+          : pluginLanguageModes;
+      return RunResult(0, jsonEncode({'swiftLanguageVersions': modes}), '');
+    }
+    if (executable == 'xcodebuild' &&
+        arguments.contains('-clonedSourcePackagesDirPath')) {
+      return swiftSix;
+    }
+    return null;
+  }
 
-  /// Gives the SDK's folder back.
-  void delete() => _sdkFolder.deleteSync(recursive: true);
+  /// The language modes SwiftPM reads in the plugin's own manifest, and in
+  /// the one its generator writes with the older mode's option left out.
+  List<String>? pluginLanguageModes = const ['5'];
+  List<String>? scratchLanguageModes;
+
+  /// Whether SwiftPM can read a manifest at all.
+  bool swiftPmAnswers = true;
+
+  /// What the Swift 6 build's result bundle records: each diagnostic, by its
+  /// file from the package's folder, and how a compile ended where it is not
+  /// `succeeded`, null for a file the compiler never reached. Every other
+  /// source of the package is recorded as compiled.
+  List<({String file, int line, String message, bool warning})> swiftSixFaults =
+      [];
+  Map<String, String?> swiftSixCompiles = {};
+
+  /// Whether the build left a result bundle `xcresulttool` can read.
+  bool swiftSixBundle = true;
+
+  /// What `xcresulttool` answers instead of the shape the stage reads, as
+  /// another version of Xcode might: valid JSON that names no diagnostic and
+  /// no compile in the words the stage knows.
+  Object? swiftSixOtherShape;
+
+  /// What `xcresulttool` reads of the result bundle [arguments] name.
+  String? _resultBundle(List<String> arguments) {
+    if (!swiftSixBundle) return null;
+    // The format is asked for by its version, as Xcode refuses one it lacks.
+    if (!arguments.join(' ').contains('--schema-version 0.1.0 --path')) {
+      return null;
+    }
+    if (swiftSixOtherShape != null) return jsonEncode(swiftSixOtherShape);
+    final bundle = arguments[arguments.indexOf('--path') + 1];
+    final package = p.join(p.dirname(bundle), 'ios', 'craft_plugin');
+    String located(String file) => Uri.file(p.join(package, file)).toString();
+    if (arguments[2] == 'build-results') {
+      Map<String, Object?> issue(
+        ({String file, int line, String message, bool warning}) fault,
+      ) => {
+        'message': fault.message,
+        'sourceURL':
+            '${located(fault.file)}#StartingLineNumber=${fault.line - 1}',
+      };
+      return jsonEncode({
+        'errors': [
+          for (final fault in swiftSixFaults)
+            if (!fault.warning) issue(fault),
+          {'message': 'The file "module" could not be opened.'},
+        ],
+        'warnings': [
+          for (final fault in swiftSixFaults)
+            if (fault.warning) issue(fault),
+        ],
+      });
+    }
+    final sources = [
+      for (final entity in Directory(
+        p.join(package, 'Sources'),
+      ).listSync(recursive: true, followLinks: false))
+        if (entity is Link) p.relative(entity.path, from: package),
+    ];
+    return jsonEncode({
+      'title': 'Build',
+      'subsections': [
+        for (final source in sources)
+          if (!swiftSixCompiles.containsKey(source) ||
+              swiftSixCompiles[source] != null)
+            {
+              'title': 'Compile ${p.basename(source)}',
+              'location': {'url': located(source)},
+              'result': swiftSixCompiles[source] ?? 'succeeded',
+              'commandInvocationDetails': {'exitCode': 0},
+              'subsections': <Object>[],
+            },
+      ],
+    });
+  }
+
+  /// Gives the SDK's folder, and Flutter's, back.
+  void delete() {
+    _sdkFolder.deleteSync(recursive: true);
+    _flutterFolder.deleteSync(recursive: true);
+  }
 
   /// What Flutter prints of its configuration, when a test wants it other
   /// than the JSON of [sdk] and [jdk].
@@ -188,6 +300,45 @@ final class _Machine {
   bool xcode = true;
   bool swiftFormat = true;
   bool swiftLint = true;
+
+  /// Whether Xcode's iOS platform, with its simulator SDK, stands installed
+  /// in the machine's list of SDKs.
+  bool platform = true;
+
+  /// The folder Flutter answers it is installed at: a folder of the test
+  /// machine holding the engine's iOS artifacts, as a real Flutter's do.
+  /// A test moves it to a folder that holds none.
+  late String flutterRoot;
+
+  /// The artifacts themselves, under the folder Flutter names.
+  late final Directory _engineSlice;
+
+  /// What the Swift 6 scratch build answers: its exit. What it found is in
+  /// its result bundle.
+  RunResult swiftSix = const RunResult(0, '', '');
+
+  _Machine() {
+    final folder = Directory.systemTemp.createTempSync(
+      'craft-gate-test-flutter-',
+    );
+    flutterRoot = folder.resolveSymbolicLinksSync();
+    _engineSlice = Directory(
+      p.join(
+        flutterRoot,
+        'bin',
+        'cache',
+        'artifacts',
+        'engine',
+        'ios',
+        'Flutter.xcframework',
+        'ios-arm64_x86_64-simulator',
+      ),
+    )..createSync(recursive: true);
+    Directory(p.join(_engineSlice.path, 'Flutter.framework')).createSync();
+    _flutterFolder = folder;
+  }
+
+  late final Directory _flutterFolder;
 
   /// Whether simctl answers at all.
   bool simctlAnswers = true;
@@ -245,6 +396,8 @@ final class _Machine {
 
   String? read(String executable, List<String> arguments, Directory _) =>
       switch ('$executable ${arguments.join(' ')}') {
+        final asked when asked.startsWith('xcrun xcresulttool get ') =>
+          _resultBundle(arguments),
         'flutter config --machine' =>
           !flutterAnswers
               ? null
@@ -255,6 +408,16 @@ final class _Machine {
                       'jdk-dir': ?jdk,
                     }),
         'xcodebuild -version' => xcode ? 'Xcode 26.6\n' : null,
+        'xcodebuild -showsdks -json' => jsonEncode([
+          {'platform': 'macosx', 'canonicalName': 'macOS 26.5'},
+          if (platform) ...[
+            {'platform': 'iphoneos', 'canonicalName': 'iOS 26.5'},
+            {'platform': 'iphonesimulator', 'canonicalName': 'iOS 26.5'},
+          ],
+        ]),
+        'flutter --version --machine' => jsonEncode({
+          'flutterRoot': flutterRoot,
+        }),
         'xcrun --find swift-format' =>
           swiftFormat ? '/machine/swift-format\n' : null,
         'swiftlint version' => swiftLint ? '0.65.1\n' : null,
@@ -289,9 +452,12 @@ void main() {
     shell = RecordingShell(
       readOf: machine.read,
       real: const {'git'},
-      exitCodeOf: exitCodeOf == null
-          ? null
-          : (executable, arguments, _) => exitCodeOf(executable, arguments),
+      exitCodeOf: (executable, arguments, _) {
+        if (arguments.firstOrNull == 'tool/package.dart') {
+          File(arguments.last).writeAsStringSync('// the manifest\n');
+        }
+        return exitCodeOf?.call(executable, arguments) ?? 0;
+      },
       captureOf: (executable, arguments, _) =>
           machine.capture(executable, arguments) ?? lint,
     );
@@ -327,6 +493,13 @@ void main() {
 
   /// Every command the run ran, in order.
   List<String> ran() => [for (final each in shell.ran) each.command];
+
+  /// Every command the run ran but the manifest's generator, which the
+  /// Swift 6 check runs after the app's own build and tests.
+  List<String> builtAndTested() => [
+    for (final command in ran())
+      if (!command.startsWith('dart tool/package.dart')) command,
+  ];
 
   /// Every question the run asked of the machine, git's own left out.
   List<String> questions() => [
@@ -376,6 +549,56 @@ void main() {
           'JAVA_HOME': '/machine/jdk',
         }, reason: build.command);
       }
+    });
+
+    test('refuses a plugin whose generated pin file gives the parent\'s '
+        'Gradle script no key it reads, each named with the command that '
+        'writes it again, and starts no build', () async {
+      repo
+        ..build()
+        ..write(
+          'android/generated/craftbridge.properties',
+          '# @generated by craftbridge-properties: do not edit by hand.\n'
+              'version=0.1.0-pin.1e718c5a566d\n'
+              'modules=core\n'
+              'repository=\n'
+              'maven=maven\n',
+        )
+        ..commit();
+      expect(await run(['android'], repo.withParents), 1);
+      expect(said, [
+        _android,
+        for (final key in ['folder', 'unset', 'missing'])
+          'gate: android: android/generated/craftbridge.properties gives '
+              'no $key: an earlier generator wrote this file; write it '
+              'again with dart run craft_gate:generate, in the repository '
+              'the file is in',
+        'gate: android: FAILED',
+        'gate: failed: android',
+      ]);
+      expect(ran(), isEmpty);
+    });
+
+    test('builds a plugin whose generated pin file gives the parent\'s '
+        'Gradle script every key it reads', () async {
+      repo
+        ..build()
+        ..write(
+          'android/generated/craftbridge.properties',
+          '# @generated by craftbridge-properties: do not edit by hand.\n'
+              'version=0.1.0-pin.1e718c5a566d\n'
+              'modules=core\n'
+              'repository=\n'
+              'folder=1e718c5a566d\n'
+              'maven=maven\n'
+              'unset=this Gradle script needs the folder of built parents; '
+              'set CRAFTBRIDGE_PARENTS to it\n'
+              'missing=no built parent of the pin at {folder}: build it with '
+              'dart run craft_gate:parent build\n',
+        )
+        ..commit();
+      expect(await run(['android'], repo.withParents), 0);
+      expect(said, [_android, 'gate: android: passed', 'gate: passed']);
     });
 
     test('hands a build the folder of built parents written whole, however '
@@ -624,6 +847,53 @@ void main() {
         'flutter build ios --config-only --simulator --debug --no-codesign '
         '--no-pub';
 
+    // The scratch package the Swift 6 check builds: the plugin package at the
+    // place it has in the tree, under the app's ignored build folder.
+    String swiftSixScratch() => p.join(
+      repo.root.path,
+      'example',
+      'build',
+      'ios',
+      'swift-6',
+      'craft_plugin',
+    );
+
+    String swiftSixPackage() =>
+        p.join(swiftSixScratch(), 'ios', 'craft_plugin');
+
+    String swiftSixFolder() =>
+        p.relative(swiftSixPackage(), from: repo.root.path);
+
+    String swiftSixBuild(String udid) =>
+        'xcodebuild build -scheme craft_plugin -destination '
+        'platform=iOS Simulator,id=$udid '
+        '-derivedDataPath ${p.join(swiftSixScratch(), 'derived')} '
+        '-clonedSourcePackagesDirPath '
+        '${p.join(swiftSixScratch(), 'source-packages')} '
+        '-resultBundlePath ${p.join(swiftSixScratch(), 'result.xcresult')} '
+        '-skipPackagePluginValidation -hideShellScriptEnvironment '
+        '-IDEBuildingContinueBuildingAfterErrors=YES '
+        'CODE_SIGNING_ALLOWED=NO SWIFT_ENABLE_BATCH_MODE=NO '
+        'FRAMEWORK_SEARCH_PATHS=${machine.flutterRoot}/bin/cache/artifacts/'
+        'engine/ios/Flutter.xcframework/ios-arm64_x86_64-simulator';
+
+    String swiftPmRead(String folder) =>
+        'swift package --package-path $folder --scratch-path '
+        '${p.join(swiftSixScratch(), 'manifest')} dump-package';
+
+    /// What the check captures around its build: SwiftPM's reading of the
+    /// plugin's manifest and of the one written for the build, then the build.
+    List<String> swiftSixCaptures(String udid) => [
+      swiftPmRead(p.join(repo.root.path, 'ios', 'craft_plugin')),
+      swiftPmRead(swiftSixPackage()),
+      swiftSixBuild(udid),
+    ];
+
+    /// The manifest's generator, run with the older mode's option left out,
+    /// writing into the scratch.
+    String swiftSixManifest() =>
+        'dart tool/package.dart ${p.join(swiftSixPackage(), 'Package.swift')}';
+
     test('holds the Swift a person wrote to the parent\'s swift-format and '
         'SwiftLint configurations, read in the built parent, then has '
         'Flutter write the Xcode build\'s own files and runs the tests in '
@@ -639,6 +909,7 @@ void main() {
           ('example', 'flutter pub get --enforce-lockfile'),
           ('example', flutterBuild),
           (p.join('example', 'ios'), xcodebuild('UDID-AIR')),
+          ('.', swiftSixManifest()),
         ],
       );
       expect(
@@ -649,12 +920,22 @@ void main() {
               each.command,
             ),
         ],
-        [('.', swiftLintLint())],
+        [
+          ('.', swiftLintLint()),
+          ('.', swiftSixCaptures('UDID-AIR')[0]),
+          ('.', swiftSixCaptures('UDID-AIR')[1]),
+          (swiftSixFolder(), swiftSixBuild('UDID-AIR')),
+        ],
       );
-      for (final build in shell.ran.skip(2)) {
+      for (final build in shell.ran.skip(2).take(2)) {
         expect(build.environment, {
           parentsVariable: repo.parents.path,
         }, reason: build.command);
+      }
+      for (final each in shell.captured.skip(1)) {
+        expect(each.environment, {
+          parentsVariable: repo.parents.path,
+        }, reason: each.command);
       }
     });
 
@@ -674,7 +955,7 @@ void main() {
           'example/ios/RunnerTests/NewTests.swift '
           'ios/craft_plugin/Sources/craft_plugin/Plugin.swift';
       expect(ran().first, endsWith('.swift-format $swift'));
-      expect(shell.captured.single.command, endsWith('.swiftlint.yml $swift'));
+      expect(shell.captured.first.command, endsWith('.swiftlint.yml $swift'));
     });
 
     test('hands the tools nothing, and asks for neither, where the tree '
@@ -692,10 +973,11 @@ void main() {
       expect(shell.captured, isEmpty);
       expect(questions(), [
         'xcodebuild -version',
+        'xcodebuild -showsdks -json',
         'xcrun simctl list --json',
         'flutter config --machine',
       ]);
-      expect(ran().last, xcodebuild('UDID-AIR'));
+      expect(builtAndTested().last, xcodebuild('UDID-AIR'));
     });
 
     test('fails when swift-format finds fault, names the command that writes '
@@ -719,8 +1001,79 @@ void main() {
         'gate: ios: FAILED',
         'gate: failed: ios',
       ]);
-      expect(shell.captured, hasLength(1));
-      expect(ran().last, xcodebuild('UDID-AIR'));
+      expect(
+        [for (final each in shell.captured) each.command],
+        [swiftLintLint(), ...swiftSixCaptures('UDID-AIR')],
+      );
+      expect(builtAndTested().last, xcodebuild('UDID-AIR'));
+    });
+
+    test('hands swift-format and SwiftLint a tree too long for one command '
+        'line in several commands, every file once, each within the budget, '
+        'and names no command too long to run as the fix', () async {
+      repo.build();
+      final folder = [for (final letter in 'abcd'.split('')) letter * 200];
+      final many = [
+        for (var index = 0; index < 130; index++)
+          p.posix.joinAll(['tool', 'many', ...folder, 'File$index.swift']),
+      ];
+      for (final file in many) {
+        repo.write(file, '// nothing\n');
+      }
+      repo.commit();
+      expect(
+        await run(
+          ['ios'],
+          repo.withSimulator('UDID-AIR'),
+          exitCodeOf: (executable, arguments) =>
+              arguments.first == 'swift-format' ? 1 : 0,
+        ),
+        1,
+      );
+      for (final (tool, commands) in [
+        (
+          'swift-format',
+          [
+            for (final each in shell.ran)
+              if (each.command.startsWith('xcrun swift-format')) each.command,
+          ],
+        ),
+        (
+          'swiftlint',
+          [
+            for (final each in shell.captured)
+              if (each.command.startsWith('swiftlint')) each.command,
+          ],
+        ),
+      ]) {
+        expect(commands.length, greaterThan(1), reason: tool);
+        final named = [
+          for (final command in commands)
+            ...command.split(' ').where((word) => word.endsWith('.swift')),
+        ];
+        expect(named.toSet(), {
+          ...many,
+          ..._Repository.writtenSwift.split(' '),
+        });
+        expect(named, hasLength(named.toSet().length), reason: tool);
+        for (final command in commands) {
+          final files = command.split(' ').where((w) => w.endsWith('.swift'));
+          expect(
+            files.fold<int>(0, (size, file) => size + file.length + 1),
+            lessThanOrEqualTo(commandLineBudget),
+            reason: tool,
+          );
+        }
+      }
+      expect(
+        said,
+        contains(
+          'gate: ios: swift-format finds fault with the Swift under the '
+          "parent's configuration; what is a matter of layout it writes "
+          'itself: xcrun swift-format format --in-place --configuration '
+          '${repo.swiftFormat} <each file it names above>',
+        ),
+      );
     });
 
     test('fails when SwiftLint finds fault, showing its own lines, and still '
@@ -745,7 +1098,7 @@ void main() {
         'gate: ios: FAILED',
         'gate: failed: ios',
       ]);
-      expect(ran().last, xcodebuild('UDID-AIR'));
+      expect(builtAndTested().last, xcodebuild('UDID-AIR'));
     });
 
     test('fails when SwiftLint says anything beside its findings, though it '
@@ -768,6 +1121,265 @@ void main() {
             'part of its rules is no pass',
         'gate: ios: FAILED',
         'gate: failed: ios',
+      ]);
+    });
+
+    const pluginSwift = 'Sources/craft_plugin/Plugin.swift';
+    const generatedSwift = 'Sources/craft_plugin/generated/Bridge.g.swift';
+
+    test(
+      'holds the hand-written Swift to the language mode the parent is '
+      'written in, and names the file of the tree the result bundle '
+      'faults, the generated file\'s own fault beside it left alone',
+      () async {
+        repo.build();
+        machine
+          ..swiftSix = const RunResult(65, '', '')
+          ..swiftSixCompiles = {pluginSwift: 'failed', generatedSwift: 'failed'}
+          ..swiftSixFaults = [
+            (
+              file: pluginSwift,
+              line: 12,
+              message: "Static property 'count' is not concurrency-safe",
+              warning: false,
+            ),
+            (
+              file: generatedSwift,
+              line: 1200,
+              message: "Var 'bridgePigeonMethodCodec' is not concurrency-safe",
+              warning: false,
+            ),
+          ];
+        expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 1);
+        expect(said, [
+          _ios,
+          'gate: ios: ios/craft_plugin/Sources/craft_plugin/Plugin.swift:12: '
+              "error: Static property 'count' is not concurrency-safe",
+          'gate: ios: Swift 6 mode, the mode the parent is written in, finds '
+              'fault with the hand-written Swift of craft_plugin',
+          'gate: ios: FAILED',
+          'gate: failed: ios',
+        ]);
+        expect(shell.captured.last.command, swiftSixBuild('UDID-AIR'));
+      },
+    );
+
+    test('fails on a warning in a hand-written file too: any diagnostic '
+        'outside the generated file is the check\'s', () async {
+      repo.build();
+      machine.swiftSixFaults = [
+        (
+          file: pluginSwift,
+          line: 3,
+          message: 'Variable was never used',
+          warning: true,
+        ),
+      ];
+      expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 1);
+      expect(
+        said,
+        contains(
+          'gate: ios: ios/craft_plugin/Sources/craft_plugin/Plugin.swift:3: '
+          'warning: Variable was never used',
+        ),
+      );
+    });
+
+    test('is not failed by the generated Swift\'s own faults in the newer '
+        'mode, nor by the build they end, once every hand-written file is '
+        'recorded as compiled', () async {
+      repo.build();
+      machine
+        ..swiftSix = const RunResult(65, '', '')
+        ..swiftSixCompiles = {generatedSwift: 'failed'}
+        ..swiftSixFaults = [
+          (
+            file: generatedSwift,
+            line: 1200,
+            message: "Var 'bridgePigeonMethodCodec' is not concurrency-safe",
+            warning: false,
+          ),
+        ];
+      expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 0);
+      expect(said, [_ios, 'gate: ios: passed', 'gate: passed']);
+    });
+
+    for (final (ended, result, words) in const [
+      ('never reached', null, 'never compiled it'),
+      ('cancelled', 'cancelled', 'records its compile as cancelled'),
+    ]) {
+      test(
+        'fails naming a hand-written file whose compile was $ended, '
+        'though the generated file\'s own fault is all the build shows: '
+        'a build that stopped short finds nothing, and that is no pass',
+        () async {
+          repo.build();
+          machine
+            ..swiftSix = const RunResult(65, '', '')
+            ..swiftSixCompiles = {pluginSwift: result, generatedSwift: 'failed'}
+            ..swiftSixFaults = [
+              (
+                file: generatedSwift,
+                line: 1200,
+                message:
+                    "Var 'bridgePigeonMethodCodec' is not concurrency-safe",
+                warning: false,
+              ),
+            ];
+          expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 1);
+          expect(
+            said,
+            contains(
+              'gate: ios: ios/craft_plugin/Sources/craft_plugin/Plugin.swift: '
+              'the Swift 6 build of craft_plugin, which ended with exit 65, '
+              '$words: the scratch build itself broke short of the compiler',
+            ),
+          );
+        },
+      );
+    }
+
+    test('fails when the build leaves no result bundle to read, whatever it '
+        'printed', () async {
+      repo.build();
+      machine
+        ..swiftSix = const RunResult(
+          70,
+          'Failed to load package due to an error parsing the manifest\n',
+          '',
+        )
+        ..swiftSixBundle = false;
+      expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 1);
+      expect(said.sublist(1, 4), [
+        'Failed to load package due to an error parsing the manifest',
+        'gate: ios: the Swift 6 build of craft_plugin ended with exit 70 and '
+            'left no result bundle xcresulttool can read: the scratch build '
+            'itself broke short of the compiler',
+        'gate: ios: FAILED',
+      ]);
+    });
+
+    const neverCompiled =
+        'gate: ios: ios/craft_plugin/Sources/craft_plugin/Plugin.swift: the '
+        'Swift 6 build of craft_plugin, which ended with exit 0, never '
+        'compiled it: the scratch build itself broke short of the compiler';
+    const noBundle =
+        'gate: ios: the Swift 6 build of craft_plugin ended with exit 0 and '
+        'left no result bundle xcresulttool can read: the scratch build '
+        'itself broke short of the compiler';
+    for (final (what, answer, line) in const <(String, Object, String)>[
+      (
+        'a newer schema that names its compiles another way',
+        {
+          'schemaVersion': '0.2.0',
+          'issues': <Object>[],
+          'steps': [
+            {'name': 'Compile Plugin.swift', 'status': 'ok'},
+          ],
+        },
+        neverCompiled,
+      ),
+      ('an answer that is no object', <Object>['succeeded'], noBundle),
+      ('an empty object', <String, Object>{}, neverCompiled),
+    ]) {
+      test('fails by name when xcresulttool answers $what: a shape the stage '
+          'does not know shows no fault and no compile, and that is no '
+          'pass', () async {
+        repo.build();
+        machine.swiftSixOtherShape = answer;
+        expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 1);
+        expect(said, contains(line));
+        expect(said.last, 'gate: failed: ios');
+        expect(said, isNot(contains('gate: ios: passed')));
+      });
+    }
+
+    test('takes its manifest from the generator with the older mode\'s '
+        'option left out, and fails when what that writes still names the '
+        'older mode: nothing would be built in Swift 6', () async {
+      repo.build();
+      machine.scratchLanguageModes = const ['5'];
+      expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 1);
+      expect(ran(), contains(swiftSixManifest()));
+      expect(
+        said,
+        contains(
+          'gate: ios: swift-package still writes a manifest of '
+          'ios/craft_plugin that keeps an older language mode with '
+          '--pigeon-swift left out, so nothing would be built in Swift 6 mode',
+        ),
+      );
+      expect(
+        shell.captured.where((each) => each.command.startsWith('xcodebuild')),
+        isEmpty,
+      );
+    });
+
+    test('fails when SwiftPM cannot read the manifest: a package whose mode '
+        'is not known is no package that needs no second build', () async {
+      repo.build();
+      machine.swiftPmAnswers = false;
+      expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 1);
+      expect(
+        said,
+        contains(
+          'gate: ios: SwiftPM could not read the manifest of '
+          'ios/craft_plugin, so its language mode is not known: swift '
+          'package dump-package names why',
+        ),
+      );
+    });
+
+    for (final (what, modes) in const [
+      ('no language mode', null),
+      ('Swift 6', ['6']),
+    ]) {
+      test('needs no second build where SwiftPM reads $what in the manifest: '
+          'the package compiles in the newer mode where it is built, its '
+          'generated Swift included', () async {
+        repo.build();
+        machine.pluginLanguageModes = modes;
+        expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 0);
+        expect(said, [
+          _ios,
+          "gate: ios: ios/craft_plugin names no language mode older than the "
+              "tools' own, so it compiles in Swift 6 mode already, and no "
+              'second build is needed.',
+          'gate: ios: passed',
+          'gate: passed',
+        ]);
+        expect(
+          shell.captured.where((each) => each.command.startsWith('xcodebuild')),
+          isEmpty,
+        );
+        expect(ran(), isNot(contains(swiftSixManifest())));
+      });
+    }
+
+    test('builds the second time for a package that holds no generated Swift '
+        'and still names the older mode: the manifest decides, not the '
+        'files', () async {
+      repo
+        ..build()
+        ..remove(
+          'ios/craft_plugin/Sources/craft_plugin/generated/Bridge.g.swift',
+        )
+        ..commit();
+      expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 0);
+      expect(shell.captured.last.command, swiftSixBuild('UDID-AIR'));
+    });
+
+    test('names a Flutter whose engine holds no iOS simulator slice, and '
+        'builds the scratch on no framework', () async {
+      repo.build();
+      machine.flutterRoot = p.join(machine.flutterRoot, 'nowhere');
+      expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 1);
+      expect(said.sublist(1, 3), [
+        'gate: ios: $_canHave: Flutter\'s iOS engine artifacts are not '
+            'there to build the Swift 6 check against: '
+            '${machine.flutterRoot} holds no simulator slice of '
+            'Flutter.xcframework: run flutter, which downloads them',
+        'gate: ios: FAILED',
       ]);
     });
 
@@ -904,7 +1516,7 @@ void main() {
         repo.build();
         for (final named in ['UDID-AIR', 'iPhone Air', ' iPhone Air ']) {
           expect(await run(['ios'], repo.withSimulator(named)), 0);
-          expect(ran().last, xcodebuild('UDID-AIR'), reason: named);
+          expect(builtAndTested().last, xcodebuild('UDID-AIR'), reason: named);
         }
       });
 
@@ -1137,8 +1749,23 @@ void main() {
         'gate: failed: ios',
       ]);
       expect(ran().where((command) => command.startsWith('xcrun')), isEmpty);
+      expect(shell.captured.first.command, swiftLintLint());
+      expect(builtAndTested().last, xcodebuild('UDID-AIR'));
+    });
+
+    test('fails, and builds nothing, on a Mac without Xcode\'s iOS platform, '
+        'naming the doctor\'s fix, and holds the Swift all the same', () async {
+      repo.build();
+      machine.platform = false;
+      expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 1);
+      expect(said, [
+        _ios,
+        _noIosPlatform,
+        'gate: ios: FAILED',
+        'gate: failed: ios',
+      ]);
+      expect(ran(), [swiftFormatLint()]);
       expect(shell.captured.single.command, swiftLintLint());
-      expect(ran().last, xcodebuild('UDID-AIR'));
     });
 
     test('fails, and is never skipped, on a Mac without SwiftLint, never '
@@ -1152,9 +1779,11 @@ void main() {
         'gate: ios: FAILED',
         'gate: failed: ios',
       ]);
-      expect(shell.captured, isEmpty);
+      expect([
+        for (final each in shell.captured) each.command,
+      ], swiftSixCaptures('UDID-AIR'));
       expect(ran().first, swiftFormatLint());
-      expect(ran().last, xcodebuild('UDID-AIR'));
+      expect(builtAndTested().last, xcodebuild('UDID-AIR'));
     });
 
     test('names every tool a Mac lacks in one run', () async {
@@ -1170,7 +1799,7 @@ void main() {
         'gate: ios: FAILED',
         'gate: failed: ios',
       ]);
-      expect(ran().last, xcodebuild('UDID-AIR'));
+      expect(builtAndTested().last, xcodebuild('UDID-AIR'));
     });
 
     test('never skips on a run that names the folder of built parents and '
@@ -1184,7 +1813,7 @@ void main() {
         0,
       );
       expect(said, [_ios, 'gate: ios: passed', 'gate: passed']);
-      expect(ran().last, xcodebuild('UDID-AIR'));
+      expect(builtAndTested().last, xcodebuild('UDID-AIR'));
     });
 
     test('fails by name, and runs nothing, on a run that names no folder of '
@@ -1264,7 +1893,9 @@ void main() {
       expect(
         {
           for (final each in shell.ran)
-            if (!each.command.startsWith('xcrun')) folderOf(each),
+            if (!each.command.startsWith('xcrun') &&
+                !each.command.startsWith('dart tool/package.dart'))
+              folderOf(each),
         },
         {'example', p.join('example', 'android'), p.join('example', 'ios')},
       );

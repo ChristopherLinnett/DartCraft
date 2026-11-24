@@ -22,6 +22,8 @@ import 'gate.dart';
 import 'generators.dart';
 import 'packages.dart';
 import 'parent.dart';
+import 'pin_files.dart';
+import 'shell.dart';
 import 'toolchain.dart';
 
 /// The platforms a plugin has a native side for, each by the one word Flutter
@@ -119,7 +121,10 @@ const _unitTests = 'testDebugUnitTest';
 /// plugin, or a test added to either module, is held with no change here.
 ///
 /// A machine without an Android SDK or a JDK fails, each named with its fix,
-/// and nothing is built.
+/// and nothing is built. And the parent's Gradle script is held to no
+/// refusal of its own going unheld: what its pin file must give is checked
+/// here first, in the script's own words, and its refusals of the folder of
+/// built parents the stage says where it looks for the parent.
 ///
 /// It holds no lint of the parent's: the parent's formatting, detekt and
 /// Android Lint rules for an app's Kotlin are convention plugins of its own
@@ -141,6 +146,7 @@ Future<bool> androidStage(Gate gate) async {
     gate.say('gate: $_android: ${_lacking(refusal)}');
   }
   if (sdk == null || jdk == null) return false;
+  if (!_pinFilesHeld(gate)) return false;
   final environment = {..._withParents(parent), 'JAVA_HOME': jdk.path};
   final tasks = [
     ':app:$_unitTests',
@@ -169,6 +175,41 @@ Future<bool> androidStage(Gate gate) async {
             ) !=
             0) {
       gate.say('gate: $_android: ${app.name} failed');
+      passed = false;
+    }
+  }
+  return passed;
+}
+
+/// Holds the pin file of every plugin the `android` stage builds to the
+/// lines the parent's Gradle script reads from it, so each refusal of
+/// `parent.gradle.kts` fails this stage by name instead of as a Gradle fault
+/// somewhere inside an app's build: a file an earlier generator wrote short
+/// is refused here in the script's own words. The script's other two
+/// refusals — the folder of built parents named by no variable, and no
+/// parent of the pin built in the folder it names — the stage has already
+/// said, in the pin reader's own words, where it looked for the parent. A
+/// pin file no generator has written yet is the `generated` stage's to name.
+bool _pinFilesHeld(Gate gate) {
+  var passed = true;
+  for (final package in gate.packages) {
+    if (!package.pluginPlatforms.contains(_android)) continue;
+    final file = File(
+      p.join(
+        package.directory.path,
+        _android,
+        'generated',
+        craftbridgePropertiesName,
+      ),
+    );
+    if (!file.existsSync()) continue;
+    final shown = p.posix.joinAll(
+      p.split(p.relative(file.path, from: gate.root.path)),
+    );
+    final lines = file.readAsLinesSync();
+    for (final key in craftbridgePropertiesKeys) {
+      if (lines.any((line) => line.startsWith('$key='))) continue;
+      gate.say('gate: $_android: $shown gives no $key: $pinFileWrittenEarlier');
       passed = false;
     }
   }
@@ -239,22 +280,13 @@ typedef _Simulator = ({String udid, String name, String release, bool booted});
 /// lists them.
 ///
 /// `xcrun simctl list --json` answers every runtime and every device of the
-/// machine. A runtime says which platform it is and whether it can be used,
-/// so a watch's or a television's simulator, which `xcodebuild` cannot run an
-/// iOS test in, is none of these, and neither is a device whose runtime is
-/// gone. A simctl that answers nothing the gate can read answers none.
+/// machine, through the one listing the doctor reads too. A runtime says
+/// which platform it is and whether it can be used, so a watch's or a
+/// television's simulator, which `xcodebuild` cannot run an iOS test in, is
+/// none of these, and neither is a device whose runtime is gone. A simctl
+/// that answers nothing the gate can read answers none.
 Future<List<_Simulator>> _simulators(Gate gate) async {
-  final listing = await gate.shell.read('xcrun', [
-    'simctl',
-    'list',
-    '--json',
-  ], directory: gate.root);
-  Object? listed;
-  try {
-    listed = listing == null ? null : jsonDecode(listing);
-  } on FormatException {
-    listed = null;
-  }
+  final Object? listed = await simctlListing(gate.shell, directory: gate.root);
   final Object? runtimes = listed is Map ? listed['runtimes'] : null;
   final Object? devices = listed is Map ? listed['devices'] : null;
   return [
@@ -410,42 +442,61 @@ Future<bool> _swiftHeld(Gate gate, Directory parent) async {
     passed = false;
   } else {
     final format = p.join(package, swiftFormatConfiguration);
-    final formatted = await gate.shell.run('xcrun', [
-      'swift-format',
-      'lint',
-      '--strict',
-      '--configuration',
-      format,
-      ...swift,
-    ], directory: gate.root);
-    if (formatted != 0) {
+    // The files go over by name, in as many commands as the length of a
+    // command line needs, as the `format` stage hands its files to
+    // `dart format`.
+    var faults = false;
+    final batches = inBatches(swift);
+    for (final batch in batches) {
+      final formatted = await gate.shell.run('xcrun', [
+        'swift-format',
+        'lint',
+        '--strict',
+        '--configuration',
+        format,
+        ...batch,
+      ], directory: gate.root);
+      if (formatted != 0) faults = true;
+    }
+    if (faults) {
       gate.say(
         'gate: $_ios: swift-format finds fault with the Swift under the '
         "parent's configuration; what is a matter of layout it writes "
         'itself: xcrun swift-format format --in-place --configuration '
-        '$format ${swift.join(' ')}',
+        // A list too long for one command line is no command to copy.
+        '$format ${batches.length == 1 ? swift.join(' ') : '<each file it names above>'}',
       );
       passed = false;
     }
   }
   if (!await _answers(gate, swiftLintTool)) return false;
-  final linted = await gate.shell.capture('swiftlint', [
-    'lint',
-    '--no-cache',
-    '--quiet',
-    '--strict',
-    '--config',
-    p.join(package, swiftLintConfiguration),
-    ...swift,
-  ], directory: gate.root);
-  echoRun(gate, linted);
-  if (linted.exitCode != 0) {
+  final lintConfig = p.join(package, swiftLintConfiguration);
+  var lintFault = false;
+  var lintRemark = false;
+  for (final batch in inBatches(swift)) {
+    final linted = await gate.shell.capture('swiftlint', [
+      'lint',
+      '--no-cache',
+      '--quiet',
+      '--strict',
+      '--config',
+      lintConfig,
+      ...batch,
+    ], directory: gate.root);
+    echoRun(gate, linted);
+    if (linted.exitCode != 0) {
+      lintFault = true;
+    } else if (linted.stderr.trim().isNotEmpty) {
+      lintRemark = true;
+    }
+  }
+  if (lintFault) {
     gate.say(
       "gate: $_ios: SwiftLint finds fault with the Swift under the parent's "
       'configuration',
     );
     passed = false;
-  } else if (linted.stderr.trim().isNotEmpty) {
+  } else if (lintRemark) {
     gate.say(
       'gate: $_ios: SwiftLint said more than its findings, so it may not '
       "have read the parent's configuration whole, and a lint that ran part "
@@ -456,9 +507,442 @@ Future<bool> _swiftHeld(Gate gate, Directory parent) async {
   return passed;
 }
 
+/// The name of Flutter's own package for its framework, which a plugin's
+/// manifest depends on by that name, at one place beside itself.
+const flutterFrameworkPackage = 'FlutterFramework';
+
+/// Holds the hand-written Swift of every plugin package of the repository to
+/// the Swift language mode the parent is written in, and answers whether it
+/// holds. [app] is the app whose host project has been configured for the
+/// run, and [udid] the simulator the stage runs its tests in.
+///
+/// A manifest that keeps its package in an older mode, because Pigeon's
+/// generated Swift needs that mode, has the app build the hand-written files
+/// in the older mode too: the check is what that hides. SwiftPM reads each
+/// manifest and says which mode it names, so a package that names no older
+/// mode compiles in Swift 6 where it is built already, and gets no second
+/// build. What is hand-written and what is generated comes from the registry
+/// of generators.
+Future<bool> _swiftSixHeld(
+  Gate gate,
+  Directory parent,
+  Package app,
+  String udid,
+) async {
+  final registry = GeneratorRegistry.read(gate.root);
+  if (!registry.isSound) return false; // `_swiftHeld` has said the registry.
+  final held = await filesOf(gate.root, gate.shell);
+  final swiftFiles = filesOfKind(gate.root, held, '.swift');
+  bool owned(String file) =>
+      registry.generators.any((generator) => generator.owns(file));
+  var passed = true;
+  for (final manifest in registry.generators.where(
+    (generator) =>
+        generator.ownsFile &&
+        p.posix.basename(generator.path) == packageManifestName,
+  )) {
+    final package = p.posix.dirname(manifest.path);
+    // The package's compilable Swift: the manifest names the package and is
+    // no file of it to compile, so it stands in neither list.
+    final sources = [
+      for (final file in swiftFiles)
+        if (p.posix.isWithin(package, file) && file != manifest.path) file,
+    ];
+    final handWritten = [
+      for (final file in sources)
+        if (!owned(file)) file,
+    ];
+    if (handWritten.isEmpty) continue;
+    final name = p.posix.basename(package);
+    final scratch = Directory(
+      p.join(app.directory.path, 'build', _ios, 'swift-6', name),
+    );
+    try {
+      if (scratch.existsSync()) scratch.deleteSync(recursive: true);
+      scratch.createSync(recursive: true);
+      final canonical = Directory(scratch.resolveSymbolicLinksSync());
+      final older = await _keepsOlderMode(
+        gate,
+        parent,
+        p.join(gate.root.path, package),
+        canonical,
+      );
+      if (older == null) {
+        gate.say(
+          'gate: $_ios: SwiftPM could not read the manifest of $package, so '
+          'its language mode is not known: swift package dump-package names '
+          'why',
+        );
+        passed = false;
+      } else if (!older) {
+        gate.say(
+          'gate: $_ios: $package names no language mode older than the '
+          "tools' own, so it compiles in Swift 6 mode already, and no second "
+          'build is needed.',
+        );
+      } else {
+        passed =
+            await _swiftSixScratch(
+              gate,
+              parent,
+              app,
+              udid,
+              manifest,
+              package,
+              sources,
+              handWritten,
+              canonical,
+            ) &&
+            passed;
+      }
+    } on FileSystemException catch (error) {
+      gate.say(
+        'gate: $_ios: the Swift 6 scratch of $name could not be made: '
+        '${error.message}',
+      );
+      passed = false;
+    } finally {
+      _removeSwiftSixScratch(scratch);
+    }
+  }
+  return passed;
+}
+
+/// Takes [scratch] out, and the folder that holds the scratch of each package
+/// once it is empty. A build folder is ignored, so what cannot be removed is
+/// left for the next run, which starts by removing it.
+void _removeSwiftSixScratch(Directory scratch) {
+  try {
+    if (scratch.existsSync()) scratch.deleteSync(recursive: true);
+    final resting = scratch.parent;
+    if (resting.existsSync() && resting.listSync().isEmpty) {
+      resting.deleteSync();
+    }
+  } on FileSystemException {
+    // Nothing reads what is left: the next run removes it before it builds.
+  }
+}
+
+/// Whether the manifest in [folder] keeps its package in a language mode
+/// older than Swift 6, as SwiftPM reads it, or null when SwiftPM cannot read
+/// it. Its build state goes under [scratch], so the plugin's folder gains
+/// nothing.
+Future<bool?> _keepsOlderMode(
+  Gate gate,
+  Directory parent,
+  String folder,
+  Directory scratch,
+) async {
+  final RunResult read;
+  try {
+    read = await gate.shell.capture(
+      'swift',
+      [
+        'package',
+        '--package-path',
+        folder,
+        '--scratch-path',
+        p.join(scratch.path, 'manifest'),
+        'dump-package',
+      ],
+      directory: gate.root,
+      environment: _withParents(parent),
+    );
+  } on ProcessException {
+    return null;
+  }
+  if (read.exitCode != 0) {
+    echoRun(gate, read);
+    return null;
+  }
+  try {
+    if (jsonDecode(read.stdout) case final Map<String, Object?> dumped
+        when dumped.containsKey(_languageModesKey)) {
+      return switch (dumped[_languageModesKey]) {
+        null => false,
+        final List<Object?> modes =>
+          modes.isNotEmpty &&
+              modes.every(
+                (mode) => (int.tryParse('$mode'.split('.').first) ?? 0) < 6,
+              ),
+        _ => null,
+      };
+    }
+  } on FormatException {
+    // No JSON: SwiftPM has answered nothing that says a mode.
+  }
+  return null;
+}
+
+/// The key under which `swift package dump-package` answers the language
+/// modes a manifest names, null when it names none.
+const _languageModesKey = 'swiftLanguageVersions';
+
+/// The scratch build of [package], whose manifest generator is [manifest]: in
+/// [scratch], a folder of the ignored build folder of [app], against the
+/// built parent at [parent] and [app]'s own framework package, for the
+/// simulator [udid]. [sources] are every Swift file of the package and
+/// [handWritten] those a person wrote, each a path from the repository's
+/// root. Answers whether the hand-written files hold in Swift 6 mode, saying
+/// every diagnostic that is not a generated file's own.
+///
+/// The manifest is its generator's own output with the option that keeps the
+/// older mode left out, so the check holds one definition of a manifest, and
+/// SwiftPM is asked whether what was written names no older mode. Sources are
+/// links at their mirrored places, so the compiler reads the tree's files.
+///
+/// A generated file that fails in this mode fails the build, so nothing that
+/// ends the build early may be left on. Xcode is told to go on past a failed
+/// task, and batch mode is off, since a batch that holds the generated file
+/// stops at its fault and would take a neighbour's data race with it. What
+/// the build found is read from its result bundle through `xcresulttool`, and
+/// a hand-written file passes only where that bundle records its compile as
+/// succeeded: a build that broke before the compiler reached a file has no
+/// diagnostic to show for it, and is no pass.
+Future<bool> _swiftSixScratch(
+  Gate gate,
+  Directory parent,
+  Package app,
+  String udid,
+  Generator manifest,
+  String package,
+  List<String> sources,
+  List<String> handWritten,
+  Directory scratch,
+) async {
+  final name = p.posix.basename(package);
+  final flutter = await flutterRoot(gate.shell, directory: gate.root);
+  final framework = flutter == null
+      ? null
+      : engineIosSimulatorFramework(flutter);
+  if (framework == null) {
+    gate.say(
+      'gate: $_ios: ${_lacking('Flutter\'s iOS engine artifacts are not there to build the Swift 6 '
+      'check against: '
+      '${flutter == null ? 'flutter --version --machine named no folder '
+                'of its own' : '$flutter holds no simulator slice of '
+                'Flutter.xcframework: run flutter, which downloads them'}')}',
+    );
+    return false;
+  }
+  final stub = Directory(
+    p.join(
+      app.directory.path,
+      _ios,
+      'Flutter',
+      'ephemeral',
+      'Packages',
+      '.packages',
+      flutterFrameworkPackage,
+    ),
+  );
+  if (!stub.existsSync()) {
+    gate.say(
+      'gate: $_ios: ${app.name} holds no $flutterFrameworkPackage for the '
+      'Swift 6 check to depend on: flutter build ios --config-only writes '
+      'it, and the stage runs it first',
+    );
+    return false;
+  }
+  final written = await manifest
+      .without('--$pigeonSwiftOption')
+      .writeInto(root: gate.root, shell: gate.shell, scratch: scratch);
+  if (written != null) {
+    gate.say('gate: $_ios: the Swift 6 manifest of $name: $written');
+    return false;
+  }
+  final packageAt = p.joinAll([scratch.path, ...p.posix.split(package)]);
+  final stillOlder = await _keepsOlderMode(gate, parent, packageAt, scratch);
+  if (stillOlder != false) {
+    gate.say(
+      'gate: $_ios: ${manifest.name} still writes a manifest of $package '
+      'that keeps an older language mode with --$pigeonSwiftOption left out, '
+      'so nothing would be built in Swift 6 mode',
+    );
+    return false;
+  }
+  Link(p.join(p.dirname(packageAt), flutterFrameworkPackage))
+      .createSync(stub.resolveSymbolicLinksSync());
+  // Every source, by the path its link leads to.
+  final treeFileAt = <String, String>{};
+  for (final file in sources) {
+    final at = p.joinAll([
+      packageAt,
+      ...p.posix.split(p.posix.relative(file, from: package)),
+    ]);
+    Directory(p.dirname(at)).createSync(recursive: true);
+    final real = File(p.join(gate.root.path, file)).resolveSymbolicLinksSync();
+    Link(at).createSync(real);
+    treeFileAt[real] = file;
+  }
+  final bundle = p.join(scratch.path, 'result.xcresult');
+  final build = await gate.shell.capture(
+    'xcodebuild',
+    [
+      'build',
+      '-scheme', name, // the package's one target, which its folder names.
+      '-destination',
+      'platform=iOS Simulator,id=$udid',
+      '-derivedDataPath',
+      p.join(scratch.path, 'derived'),
+      '-clonedSourcePackagesDirPath',
+      p.join(scratch.path, 'source-packages'),
+      '-resultBundlePath',
+      bundle,
+      '-skipPackagePluginValidation',
+      '-hideShellScriptEnvironment',
+      '-IDEBuildingContinueBuildingAfterErrors=YES',
+      'CODE_SIGNING_ALLOWED=NO',
+      'SWIFT_ENABLE_BATCH_MODE=NO',
+      'FRAMEWORK_SEARCH_PATHS=$framework',
+    ],
+    directory: Directory(packageAt),
+    environment: _withParents(parent),
+  );
+  final results = await _resultOf(gate, bundle, 'build-results');
+  final log = await _resultOf(gate, bundle, 'log');
+  if (results is! Map<String, Object?> || log is! Map<String, Object?>) {
+    echoRun(gate, build);
+    gate.say(
+      'gate: $_ios: the Swift 6 build of $name ended with exit '
+      '${build.exitCode} and left no result bundle xcresulttool can read: '
+      'the scratch build itself broke short of the compiler',
+    );
+    return false;
+  }
+  final compiled = <String, List<String>>{};
+  _readCompiles(log, treeFileAt, compiled);
+  var holds = true;
+  final faulted = <String>{};
+  final said = <String>{};
+  for (final (key, severity) in const [
+    ('errors', 'error'),
+    ('warnings', 'warning'),
+  ]) {
+    final issues = results[key];
+    if (issues is! List) continue;
+    for (final issue in issues) {
+      if (issue case {
+        'sourceURL': final String url,
+        'message': final String message,
+      }) {
+        final at = Uri.tryParse(url);
+        final file = _treeFile(at, treeFileAt);
+        // A diagnostic outside the package is the parent's or the SDK's, and
+        // one in a generated file is what the older mode is kept for.
+        if (file == null || !handWritten.contains(file)) continue;
+        faulted.add(file);
+        holds = false;
+        final line = int.tryParse(
+          Uri.splitQueryString(at?.fragment ?? '')['StartingLineNumber'] ?? '',
+        );
+        final where = line == null ? file : '$file:${line + 1}';
+        if (said.add('$where $severity $message')) {
+          gate.say('gate: $_ios: $where: $severity: $message');
+        }
+      }
+    }
+  }
+  final unreached = [
+    for (final file in handWritten)
+      if (!faulted.contains(file) &&
+          !(compiled[file]?.every((result) => result == 'succeeded') ?? false))
+        file,
+  ];
+  if (faulted.isNotEmpty) {
+    gate.say(
+      'gate: $_ios: Swift 6 mode, the mode the parent is written in, finds '
+      'fault with the hand-written Swift of $name',
+    );
+  }
+  if (unreached.isNotEmpty) {
+    holds = false;
+    if (unreached.length == handWritten.length) echoRun(gate, build);
+    for (final file in unreached) {
+      final result = compiled[file];
+      gate.say(
+        'gate: $_ios: $file: the Swift 6 build of $name, which ended with '
+        'exit ${build.exitCode}, '
+        '${result == null ? 'never compiled it' : 'records its compile as ${result.join(', ')}'}'
+        ': the scratch build itself broke short of the compiler',
+      );
+    }
+  }
+  return holds;
+}
+
+/// The version of the format `xcresulttool` answers in, which the stage's
+/// reading is written for. It is asked for by name, so a release of Xcode that
+/// no longer has it refuses ("unknown version") and the stage fails, where its
+/// default moving to another shape would be read as a build that compiled
+/// nothing.
+const _resultSchemaVersion = '0.1.0';
+
+/// What `xcresulttool` reads of [what], `build-results` or `log`, in the
+/// result bundle at [bundle], decoded, or null when it reads nothing.
+Future<Object?> _resultOf(Gate gate, String bundle, String what) async {
+  final answer = await gate.shell.read('xcrun', [
+    'xcresulttool',
+    'get',
+    what,
+    '--schema-version',
+    _resultSchemaVersion,
+    '--path',
+    bundle,
+    '--compact',
+  ], directory: gate.root);
+  try {
+    return answer == null ? null : jsonDecode(answer);
+  } on FormatException {
+    return null;
+  }
+}
+
+/// The file of the tree that [location], a place in a result bundle, leads
+/// to through its link, by [treeFileAt], or null when it leads to none. The
+/// link is followed because Xcode writes a place in its own spelling of the
+/// path, which need not be the one it was handed. The fragment of a location
+/// is the place within the file.
+String? _treeFile(Uri? location, Map<String, String> treeFileAt) {
+  if (location == null || !location.isScheme('file')) return null;
+  try {
+    return treeFileAt[File(location.removeFragment().toFilePath())
+        .resolveSymbolicLinksSync()];
+  } on FileSystemException {
+    return null;
+  }
+}
+
+/// Reads, from [section] of a result bundle's build log and every section
+/// within it, how each compile of a source ended: a compile is a section the
+/// log locates at that source, and [treeFileAt] names the file of the tree it
+/// is. Each result goes into [compiled] under that file.
+void _readCompiles(
+  Map<String, Object?> section,
+  Map<String, String> treeFileAt,
+  Map<String, List<String>> compiled,
+) {
+  if (section case {
+    'location': {'url': final String url},
+    'result': final String result,
+    'commandInvocationDetails': _,
+  }) {
+    final file = _treeFile(Uri.tryParse(url), treeFileAt);
+    if (file != null) (compiled[file] ??= []).add(result);
+  }
+  if (section['subsections'] case final List<Object?> subsections) {
+    for (final subsection in subsections) {
+      if (subsection is Map<String, Object?>) {
+        _readCompiles(subsection, treeFileAt, compiled);
+      }
+    }
+  }
+}
+
 /// The `ios` stage: the plugin's Swift is formatted and linted as the
-/// parent's is, its package builds against the parent at the pin, and its
-/// tests pass.
+/// parent's is, its package builds against the parent at the pin, its tests
+/// pass, and the Swift a person wrote holds in Swift 6 language mode
+/// ([_swiftSixHeld]), once the apps have built and their tests have passed.
 ///
 /// The formatting and the lint come first, and the build runs even where
 /// they fail or a tool of theirs is lacking, so one run names every fault.
@@ -496,10 +980,19 @@ Future<bool> iosStage(Gate gate) async {
   final parent = _builtParent(gate, _ios);
   if (parent == null) return false;
   if (!await _answers(gate, xcodeTool)) return false;
+  final hasPlatform = await holdsIosPlatform(gate.shell, directory: gate.root);
+  if (!hasPlatform) {
+    gate.say(
+      'gate: $_ios: ${_lacking('${iosPlatformTool.name} is not installed '
+      '(${askedOf(iosPlatformTool)}): ${iosPlatformTool.fix}')}',
+    );
+  }
   var passed = await _swiftHeld(gate, parent);
+  if (!hasPlatform) return false;
   final udid = await _namedSimulator(gate);
   if (udid == null) return false;
   final environment = _withParents(parent);
+  var builtAll = true;
   for (final app in apps) {
     if (!await gate.resolve(app) ||
         await gate.shell.run(
@@ -538,7 +1031,14 @@ Future<bool> iosStage(Gate gate) async {
             0) {
       gate.say('gate: $_ios: ${app.name} failed');
       passed = false;
+      builtAll = false;
     }
+  }
+  if (builtAll) {
+    // The second build, in the parent's own language mode, of what the apps
+    // above build in the older one the manifest names: once for the run, in
+    // the first app's configured project, which the loop has just written.
+    passed = await _swiftSixHeld(gate, parent, apps.first, udid) && passed;
   }
   return passed;
 }

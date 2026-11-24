@@ -65,6 +65,34 @@ void main(List<String> args) {
         ..parent.createSync(recursive: true)
         ..writeAsStringSync('$header\nBODY\n');
       File('README.md').writeAsStringSync('written by a generator\n');
+    case 'relocker':
+      write('one.dart', '$header\nbody\n');
+      write('nested/two.dart', '$header\nbody\n');
+      final lock = File('pubspec.lock');
+      lock.writeAsBytesSync(lock.readAsBytesSync());
+    case 'lockmover':
+      write('one.dart', '$header\nbody\n');
+      write('nested/two.dart', '$header\nbody\n');
+      File('pubspec.lock').writeAsStringSync('# moved\n', mode: FileMode.append);
+    case 'lockswapper':
+      write('one.dart', '$header\nbody\n');
+      write('nested/two.dart', '$header\nbody\n');
+      final lock = File('pubspec.lock');
+      // Turns each time it runs, so a second run changes the lock as the first
+      // did.
+      final text = lock.readAsStringSync();
+      lock.writeAsStringSync(
+        text.contains('{}')
+            ? text.replaceFirst('{}', '[]')
+            : text.replaceFirst('[]', '{}'),
+      );
+    case 'lockrestorer':
+      write('one.dart', '$header\nbody\n');
+      write('nested/two.dart', '$header\nbody\n');
+      final lock = File('pubspec.lock');
+      final before = lock.readAsBytesSync();
+      lock.writeAsStringSync('# moved\n', mode: FileMode.append);
+      lock.writeAsBytesSync(before);
     case 'retargeter':
       write('one.dart', '$header\nbody\n');
       write('nested/two.dart', '$header\nbody\n');
@@ -123,7 +151,7 @@ final class _Repository extends TestTree {
   GeneratorRegistry read() => GeneratorRegistry.read(root);
 
   Future<List<String>> problems({Directory? scratch}) =>
-      checkGenerators(root: root, shell: const SystemShell(), scratch: scratch);
+      checkGenerators(root: root, shell: SystemShell(), scratch: scratch);
 
   Future<int> generate({Shell? shell}) async =>
       (await generateSaid(shell: shell)).$1;
@@ -134,14 +162,14 @@ final class _Repository extends TestTree {
     final exit = await runGenerate(
       arguments: const [],
       root: root,
-      shell: shell ?? const SystemShell(),
+      shell: shell ?? SystemShell(),
       say: said.add,
     );
     return (exit, said);
   }
 
   /// Every file the tree holds, by its path from the root.
-  Future<List<String>> tree() => filesOf(root, const SystemShell());
+  Future<List<String>> tree() => filesOf(root, SystemShell());
 }
 
 void main() {
@@ -831,6 +859,48 @@ void main() {
       ]);
     });
 
+    test('a generator that writes a lock again byte for byte, as the dart run '
+        'that starts it does for a manifest newer than the lock, changes '
+        'nothing', () async {
+      repo
+        ..registry([('relocker', 'lib/src/generated')])
+        ..write('pubspec.lock', 'packages: {}\n');
+      expect(await repo.generate(), 0);
+      expect(await repo.problems(), isEmpty);
+    });
+
+    test('a generator that changes a lock\'s bytes fails, naming it', () async {
+      repo
+        ..registry([('lockmover', 'lib/src/generated')])
+        ..write('pubspec.lock', 'packages: {}\n');
+      expect(await repo.generate(), 0);
+      expect(await repo.problems(), [
+        'lockmover: pubspec.lock: the generator changed it in the working '
+            'tree, outside the place the gate handed it',
+      ]);
+    });
+
+    test('a generator that changes a lock without changing its length fails, '
+        'naming it: a version moves by a digit', () async {
+      repo
+        ..registry([('lockswapper', 'lib/src/generated')])
+        ..write('pubspec.lock', 'packages: {}\n');
+      expect(await repo.generate(), 0);
+      expect(await repo.problems(), [
+        'lockswapper: pubspec.lock: the generator changed it in the working '
+            'tree, outside the place the gate handed it',
+      ]);
+    });
+
+    test('a generator that changes a lock and puts its bytes back leaves the '
+        'tree as it was, so it passes', () async {
+      repo
+        ..registry([('lockrestorer', 'lib/src/generated')])
+        ..write('pubspec.lock', 'packages: {}\n');
+      expect(await repo.generate(), 0);
+      expect(await repo.problems(), isEmpty);
+    });
+
     test('a generator writing nothing names every file it left out', () async {
       await written();
       repo.registry([('silent', 'lib/src/generated')]);
@@ -1067,7 +1137,7 @@ void main() {
         await runGate(
           ['generated'],
           root: repo.root,
-          shell: const SystemShell(),
+          shell: SystemShell(),
           say: said.add,
         ),
         1,
@@ -1436,6 +1506,225 @@ void main() {
       );
       expect(await repo.problems(scratch: scratch), isEmpty);
       expect(scratch.existsSync(), isFalse);
+    });
+  });
+
+  group('the stage resolves what a generator would resolve, first', () {
+    // A manifest newer than its lock is the tree's everyday state between an
+    // edit and the next resolve; a generator run through `dart` would settle
+    // it on the quiet and rewrite the lock while the stage is comparing. So
+    // the stage resolves every package itself first, as the `analyze` stage
+    // does, and strictly: `--enforce-lockfile` takes the lock as it stands
+    // and never rewrites it, so nothing is written on the quiet either way.
+    const pubspecText =
+        'name: top\npublish_to: none\nenvironment:\n  sdk: ^3.5.0\n';
+    const lockText =
+        '# Generated by pub\n'
+        '# See https://dart.dev/tools/pub/glossary#lockfile\n'
+        'packages: {}\n'
+        'sdks:\n'
+        '  dart: ">=3.5.0 <4.0.0"\n';
+
+    Future<int> stage(List<String> said) async => runGate(
+      ['generated'],
+      root: repo.root,
+      shell: SystemShell(),
+      say: said.add,
+    );
+
+    (_Repository repo, File lock) touchedManifest() {
+      repo
+        ..write('.gitignore', '.dart_tool/\n')
+        ..write('pubspec.yaml', pubspecText)
+        ..write('pubspec.lock', lockText);
+      final lock = File(p.join(repo.root.path, 'pubspec.lock'));
+      lock.setLastModifiedSync(DateTime(2026, 1, 1));
+      File(p.join(repo.root.path, 'pubspec.yaml'))
+          .setLastModifiedSync(DateTime.now());
+      return (repo, lock);
+    }
+
+    test('a manifest touched since its lock was written passes, and the '
+        'lock stands exactly as it was found', () async {
+      await written();
+      final (_, lock) = touchedManifest();
+      final said = <String>[];
+      expect(await stage(said), 0, reason: '$said');
+      expect(
+        lock.lastModifiedSync().isAfter(DateTime(2026, 1, 1)),
+        isFalse,
+        reason: 'the stage wrote no lock',
+      );
+    });
+
+    test('a generated file that truly differs still fails the stage, '
+        'naming the file, with the manifest touched: the resolution passes '
+        'nothing over', () async {
+      await written();
+      touchedManifest();
+      repo.write(
+        'lib/src/generated/one.dart',
+        '${generatedHeader('plain', 'one.dart')}\nbody, by hand\n',
+      );
+      final said = <String>[];
+      expect(await stage(said), 1, reason: '$said');
+      expect(
+        said,
+        containsAllInOrder([
+          'gate: generated: plain: lib/src/generated/one.dart: changed',
+          'gate: generated: FAILED',
+        ]),
+      );
+    });
+
+    test('a lock that does not satisfy its manifest is named, and no '
+        'generator runs under the quiet to mend it', () async {
+      await written();
+      final (_, lock) = touchedManifest();
+      File(p.join(repo.root.path, 'pubspec.yaml')).writeAsStringSync(
+        'name: top\npublish_to: none\nenvironment:\n  sdk: ^9.9.0\n',
+      );
+      final said = <String>[];
+      expect(await stage(said), 1, reason: '$said');
+      expect(
+        said,
+        containsAllInOrder([
+          'gate: top: its dependencies do not resolve as pubspec.lock names '
+              'them: the dependencies have not been resolved since '
+              'pubspec.yaml changed: run dart pub get',
+          'gate: generated: FAILED',
+        ]),
+      );
+      expect(lock.lastModifiedSync().isAfter(DateTime(2026, 1, 1)), isFalse);
+    });
+
+    test('in a workspace, names the member whose manifest moved, for each '
+        'package the lock no longer resolves', () async {
+      await written();
+      final (_, lock) = touchedManifest();
+      repo
+        ..write(
+          'pubspec.yaml',
+          'name: top\npublish_to: none\nenvironment:\n  sdk: ^3.5.0\n'
+              'workspace:\n  - member\n',
+        )
+        ..write(
+          'member/pubspec.yaml',
+          'name: member\npublish_to: none\nresolution: workspace\n'
+              'environment:\n  sdk: ^9.9.0\n',
+        );
+      lock.setLastModifiedSync(DateTime(2020));
+      File(p.join(repo.root.path, 'pubspec.yaml'))
+          .setLastModifiedSync(DateTime(2019));
+      final said = <String>[];
+      expect(await stage(said), 1, reason: '$said');
+      for (final package in ['top', 'member']) {
+        expect(
+          said,
+          contains(
+            'gate: $package: its dependencies do not resolve as pubspec.lock '
+            'names them: the dependencies have not been resolved since '
+            'member/pubspec.yaml changed: run dart pub get',
+          ),
+        );
+      }
+      expect(lock.lastModifiedSync().isAfter(DateTime(2021)), isFalse);
+    });
+
+    test('blames no manifest another lock holds: a package with a lock of '
+        'its own is told of its own manifest alone', () async {
+      await written();
+      final (_, rootLock) = touchedManifest();
+      repo
+        ..write(
+          'pubspec.yaml',
+          'name: top\npublish_to: none\nenvironment:\n  sdk: ^3.5.0\n',
+        )
+        ..write(
+          'tool/own/pubspec.yaml',
+          'name: own\npublish_to: none\nenvironment:\n  sdk: ^9.9.0\n',
+        )
+        ..write('tool/own/pubspec.lock', lockText);
+      final ownLock = File(p.join(repo.root.path, 'tool/own/pubspec.lock'))
+        ..setLastModifiedSync(DateTime(2020));
+      rootLock.setLastModifiedSync(DateTime(2025));
+      File(p.join(repo.root.path, 'pubspec.yaml'))
+          .setLastModifiedSync(DateTime(2026));
+      final said = <String>[];
+      expect(await stage(said), 1, reason: '$said');
+      expect(
+        said,
+        contains(
+          'gate: own: its dependencies do not resolve as pubspec.lock names '
+          'them: the dependencies have not been resolved since '
+          'tool/own/pubspec.yaml changed: run dart pub get',
+        ),
+      );
+      expect(ownLock.lastModifiedSync().isAfter(DateTime(2021)), isFalse);
+    });
+
+    test('says so when a lock differs from the last commit, as one does '
+        'that the dart run that started the gate rewrote', () async {
+      await written();
+      repo
+        ..write('.gitignore', '.dart_tool/\n')
+        ..write('pubspec.yaml', pubspecText)
+        ..write('pubspec.lock', lockText)
+        ..commit()
+        ..write('pubspec.lock', '$lockText# moved\n');
+      final said = <String>[];
+      await stage(said);
+      expect(
+        said.first,
+        'gate: pubspec.lock differs from the last commit: a lock moves only '
+        'in a change that means to move a version, and dart run, which '
+        'started this run, rewrites it for a manifest that asks for what it '
+        'does not hold',
+      );
+    });
+
+    test('names a lock that moved in a folder below the root, by its path, '
+        'and no lock that stands as it was committed', () async {
+      await written();
+      repo
+        ..write('.gitignore', '.dart_tool/\n')
+        ..write('pubspec.yaml', pubspecText)
+        ..write('pubspec.lock', lockText)
+        ..write('tool/own/pubspec.yaml', pubspecText)
+        ..write('tool/own/pubspec.lock', lockText)
+        ..commit()
+        ..write('tool/own/pubspec.lock', '$lockText# moved\n');
+      final said = <String>[];
+      await stage(said);
+      expect(
+        said.where((line) => line.contains('differs from the last commit')),
+        [
+          startsWith(
+            'gate: tool/own/pubspec.lock differs from the last commit',
+          ),
+        ],
+      );
+    });
+
+    test('says no more than it knows when no manifest is newer than the '
+        'lock', () async {
+      await written();
+      final (_, lock) = touchedManifest();
+      File(p.join(repo.root.path, 'pubspec.yaml')).writeAsStringSync(
+        'name: top\npublish_to: none\nenvironment:\n  sdk: ^9.9.0\n',
+      );
+      File(p.join(repo.root.path, 'pubspec.yaml')).setLastModifiedSync(
+        lock.lastModifiedSync().subtract(const Duration(days: 1)),
+      );
+      final said = <String>[];
+      expect(await stage(said), 1, reason: '$said');
+      expect(
+        said,
+        contains(
+          'gate: top: its dependencies do not resolve as pubspec.lock names '
+          'them',
+        ),
+      );
     });
   });
 }

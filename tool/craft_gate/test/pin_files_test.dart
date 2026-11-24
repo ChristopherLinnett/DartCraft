@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:craft_gate/craft_gate.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import 'test_tree.dart';
@@ -34,6 +37,27 @@ void main() {
 
   setUp(() => tree = TestTree.bare());
   tearDown(() => tree.root.deleteSync(recursive: true));
+
+  group('the parent Gradle script of this repository', () {
+    // The script is Kotlin the gate cannot run on its own, so its one shape
+    // that matters here is held as text: what it reads, and how it refuses.
+    final script = File(p.join('..', '..', 'android', 'parent.gradle.kts'))
+        .readAsStringSync();
+
+    test('reads no key the pin file does not give', () {
+      final read = {
+        for (final call in RegExp(r'need\("(\w+)"\)').allMatches(script))
+          call.group(1)!,
+      };
+      expect(read, isNotEmpty);
+      expect(craftbridgePropertiesKeys, containsAll(read));
+    });
+
+    test('refuses a missing key in the words the android stage says', () {
+      final joined = script.replaceAll(RegExp(r'"\s*\+\s*"'), '');
+      expect(joined, contains('gives no \$key: $pinFileWrittenEarlier'));
+    });
+  });
 
   group('craftbridgeProperties', () {
     test('holds the modules to the version of the pinned build', () {

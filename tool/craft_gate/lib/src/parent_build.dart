@@ -107,9 +107,14 @@ String _partIn(Directory folder, String part) =>
 /// made read-only, so a build that stops before it is complete removes what
 /// it wrote and leaves nothing under the final name. Each event of
 /// [interrupts] asks the build to stop, as Ctrl-C does: it stops in that same
-/// way once the tool that is running has ended. A build that is killed
-/// outright leaves its lock, which says which build held it and where it
-/// worked: the next build is refused, and told how to see whether that build
+/// way once the tool that is running has ended. Each event of [terminations]
+/// ends the tool the run had started, through that tool's own handle, and
+/// waits for it, so the tool goes on writing no longer than the lock is held;
+/// like an interrupt, it removes what was half written and gives the lock
+/// back. A tool that cannot be ended keeps the lock, and is named. What a tool
+/// started in turn is the tool's to end, and is not looked for. A build that
+/// is killed outright leaves its lock, which says which build held it and
+/// where it worked: the next build is refused, and told how to see whether that build
 /// or a tool of it is still at work and what to remove. No build takes a
 /// held lock over, since a tool a killed build started can outlive it.
 ///
@@ -124,6 +129,7 @@ Future<int> runParentBuild(
   required void Function(String line) say,
   Map<String, String>? environment,
   Stream<void>? interrupts,
+  Stream<void>? terminations,
 }) async {
   if (arguments.isEmpty) {
     say('parent: no word says what to do: $parentUsage');
@@ -231,6 +237,7 @@ Future<int> runParentBuild(
       ? ownedCheckoutIn(parents, pin.repository)
       : Directory(p.normalize(Directory(namedCheckout).absolute.path));
   final watch = interrupts?.listen((_) => build.interrupt());
+  final terminationWatch = terminations?.listen((_) => build.terminate());
   try {
     return await _underLock(
       parents,
@@ -245,6 +252,7 @@ Future<int> runParentBuild(
         if (standsBuilt()) return 0;
         return build.run(checkout, own: namedCheckout == null);
       },
+      keptFor: () => build.lockHeldFor,
       failed: (error) {
         // A full disk, or a folder that cannot be written, reaches here from
         // any step that writes: what was half written goes, as after a failed
@@ -256,6 +264,7 @@ Future<int> runParentBuild(
     );
   } finally {
     await watch?.cancel();
+    await terminationWatch?.cancel();
   }
 }
 
@@ -269,7 +278,8 @@ Future<int> runParentBuild(
 /// Answers what [work] answers; [refused] when the lock is not taken, the
 /// refusal said; and what [failed] answers for a file system that refuses
 /// meanwhile, which runs while the lock is still held, so what it removes no
-/// other build can have begun to write.
+/// other build can have begun to write. Where [keptFor] answers words, a tool
+/// of the build is still at work: they are said, and the lock stays.
 Future<T> _underLock<T>(
   String parents,
   String commit,
@@ -278,6 +288,7 @@ Future<T> _underLock<T>(
   required T refused,
   required Future<T> Function() work,
   required T Function(FileSystemException error) failed,
+  String? Function()? keptFor,
 }) async {
   if (!await _takeLock(parents, say)) return refused;
   final lock = buildLockIn(parents);
@@ -287,7 +298,12 @@ Future<T> _underLock<T>(
   } on FileSystemException catch (error) {
     return failed(error);
   } finally {
-    _giveLockBack(lock, say);
+    final kept = keptFor?.call();
+    if (kept == null) {
+      _giveLockBack(lock, say);
+    } else {
+      say(kept);
+    }
   }
 }
 
@@ -380,19 +396,19 @@ String _holderRecord(String commit, Directory checkout) =>
 const _lockReads = 5;
 const _lockReadPause = Duration(milliseconds: 50);
 
-/// The command that lists what runs in [folder], by the processes whose
-/// command lines name it. `pgrep` reads what it is handed as a pattern, in
-/// which a bracket or a plus sign of a folder's name means something else and
-/// would list nothing for a tool that runs, so the folder is written as the
-/// pattern that matches it and nothing else.
+/// The words that send a person to see whether a tool is still at work in
+/// [folder], the place the lock records. They read the folder's files and no
+/// list of the machine's processes, where a pattern would also match any
+/// other program whose command line names the folder.
 ///
-/// The pattern reaches `pgrep` through a shell, in the double quotes every
-/// command this tool prints holds its paths in. A shell reads four characters
-/// inside them as something else (`$`, a backquote, a double quote and a
-/// backslash), so for a folder named with one of those the command lists
-/// nothing, as every printed command is wrong for such a folder: the README
-/// tells people to keep them out of the folders they name.
-String _listingOf(String folder) => 'pgrep -fl "${RegExp.escape(folder)}"';
+/// The path is in the double quotes every command this tool prints holds its
+/// paths in. A shell reads four characters inside them as something else
+/// (`$`, a backquote, a double quote and a backslash), so the command is wrong
+/// for a folder named with one of those, as every printed command is: the
+/// README tells people to keep them out of the folders they name.
+String _changesIn(String folder) =>
+    'this lists the files changed there in the last minute, and a file that '
+    'keeps changing means one is: find "$folder" -mmin -1';
 
 /// The refusal of a build that finds [lock] held, for a person who has never
 /// met it: what holds the lock and where it is, how to see whether its holder
@@ -434,7 +450,7 @@ Future<List<String>> _heldLines(File lock) async {
           'that. If a parent build is running on this machine, wait for it '
           'to end, then run again.',
       'parent:   If none is, see that no tool of one is still at work in '
-          'this folder, which this lists: ${_listingOf(lock.parent.path)}',
+          'this folder: ${_changesIn(lock.parent.path)}',
       'parent:   Then remove the lock and run again: $remove',
     ];
   }
@@ -451,11 +467,41 @@ Future<List<String>> _heldLines(File lock) async {
     'parent:   If ps lists no such process, or a program that is no dart '
         'command, that build was killed: a killed build cannot give its lock '
         'back, and in time its process number passes to another program. A '
-        'tool it had started may still be at work in its checkout; this '
-        'lists what runs there: ${_listingOf(holder.checkout)}',
+        'tool it had started may still be at work in its checkout: '
+        '${_changesIn(holder.checkout)}',
     'parent:   When no tool of that build is left, remove the lock and run '
         'again, and that run removes what the build half wrote: $remove',
   ];
+}
+
+/// The ends a person or a tool brings to this process beside Ctrl-C: the
+/// machine's SIGTERM and its SIGHUP, brought together into one stream of
+/// events for [runParentBuild]'s `terminations`.
+///
+/// The signals are watched only while the stream has its listener. A watch
+/// holds off a signal's default action and keeps the program alive, so a run
+/// refused before it listens still ends by itself, and a signal that comes
+/// before then ends it at once, when it holds nothing to give back. Windows
+/// has no SIGTERM to watch.
+Stream<void> parentTerminations() {
+  final watches = <StreamSubscription<ProcessSignal>>[];
+  late final StreamController<void> ends;
+  ends = StreamController<void>(
+    onListen: () {
+      for (final signal in [
+        ProcessSignal.sighup,
+        if (!Platform.isWindows) ProcessSignal.sigterm,
+      ]) {
+        watches.add(signal.watch().listen((_) => ends.add(null)));
+      }
+    },
+    onCancel: () async {
+      for (final watch in watches) {
+        await watch.cancel();
+      }
+    },
+  );
+  return ends.stream;
 }
 
 /// One build, from the checkout it works in to the sealed folder, run while
@@ -491,6 +537,26 @@ final class _Build {
 
   var _interrupted = false;
 
+  /// Whether a termination has been heard: it ends its tool outright, which
+  /// an interrupt from the keyboard never does.
+  var _terminated = false;
+
+  /// The ending of the running tool, once a termination has asked for it. The
+  /// build waits for it before it removes anything or gives its lock back.
+  Future<void>? _ending;
+
+  /// Whether the tool that runs is the one that seals a complete parent,
+  /// which a termination lets finish: what it would leave half done is a
+  /// parent that stands whole under its final name.
+  var _sealing = false;
+
+  /// What became of the stopped tool. While it is anything but gone the lock
+  /// is kept, and the refusal the next run meets says how to see it.
+  ToolEnding _toolLeft = const ToolGone();
+
+  /// The word for how the build was stopped.
+  String get _stopped => _terminated ? 'terminated' : 'interrupted';
+
   /// Asks the build to stop once the tool that is running has ended. That
   /// tool is not stopped from here: an interrupt from the keyboard reaches it
   /// too, and a build that went on while its tool still ran would give up a
@@ -503,6 +569,42 @@ final class _Build {
       'has ended.',
     );
   }
+
+  /// Asks the build to stop at once. A termination, unlike a Ctrl-C typed
+  /// at the terminal, does not reach the tool that is running, so this
+  /// command ends that tool itself, through its own handle: one left at work
+  /// would keep writing after the lock is free and its folder is gone. The
+  /// build then stops as an interrupted one does, removing what it half wrote
+  /// and giving its lock back once the tool has gone.
+  void terminate() {
+    if (!_terminated) {
+      _terminated = true;
+      say(
+        _sealing
+            ? 'parent: terminated: the parent is complete, and the step that '
+                  'makes it read-only finishes first.'
+            : 'parent: terminated: ending the tool that is running.',
+      );
+    }
+    _interrupted = true;
+    if (_sealing) return;
+    _ending ??= shell.endRunning().then((left) => _toolLeft = left);
+  }
+
+  /// What keeps the lock past the end of the run: the stopped tool, if it may
+  /// still be there, said by its number when it has one. Null when there is
+  /// none. The words of a start hold whether or not it answers afterwards.
+  String? get lockHeldFor => switch (_toolLeft) {
+    ToolGone() => null,
+    ToolStartUnanswered() =>
+      'parent: the start of a tool of the stopped build did not answer in '
+          'time, so it may be at work: the lock stays, and the run it refuses '
+          'is told how to see whether one is',
+    ToolNotEnded(:final process) =>
+      'parent: process $process of the stopped tool did not end, so the lock '
+          'stays: see it with ps -p $process, and once it has gone, remove the '
+          'lock and run again',
+  };
 
   /// Says [saying], then runs [executable] with [arguments] in [directory],
   /// and answers nothing when it succeeded or the words that say how it did
@@ -519,8 +621,9 @@ final class _Build {
     Map<String, String>? environment,
     bool always = false,
   }) async {
-    if (_interrupted && !always) return 'interrupted before $what started';
+    if (_interrupted && !always) return '$_stopped before $what started';
     say('parent: $saying');
+    _sealing = always;
     final int code;
     try {
       code = await shell.run(
@@ -530,9 +633,13 @@ final class _Build {
         environment: environment,
       );
     } on ProcessException catch (error) {
+      await _ending;
       return '$what could not start: ${error.message}';
+    } finally {
+      _sealing = false;
     }
-    if (_interrupted && !always) return 'interrupted while $what ran';
+    await _ending;
+    if (_interrupted && !always) return '$_stopped while $what ran';
     return code == 0 ? null : '$what failed with exit $code';
   }
 
@@ -620,9 +727,15 @@ final class _Build {
     /// Ends a build one of whose steps did not succeed: what it wrote under
     /// the temporary name goes, and [more] says what else helps.
     int stop(String failure, [String more = '']) {
+      // A tool that did not end may still write there, so what it half wrote
+      // stays with the lock, for the run after it to remove.
+      final fate = _toolLeft is ToolGone
+          ? _removed(temporary)
+          : 'the temporary folder is left, as a tool that did not end may '
+                'still write in it, and nothing stands under the final name';
       say(
-        'parent: $failure: ${_removed(temporary)}; the checkout keeps its '
-        'build state, so a rerun takes up where this one stopped.$more',
+        'parent: $failure: $fate; the checkout keeps its build state, so a '
+        'rerun takes up where this one stopped.$more',
       );
       return 1;
     }

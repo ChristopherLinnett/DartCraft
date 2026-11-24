@@ -197,7 +197,7 @@ void main() {
 
     test('finds the models through the gate alone, and what it writes from '
         'them is compared', () async {
-      const system = SystemShell();
+      final system = SystemShell();
       repo.build();
       expect(
         repo.textOf(gateFile),

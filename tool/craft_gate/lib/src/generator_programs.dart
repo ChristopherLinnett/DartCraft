@@ -70,7 +70,7 @@ Future<int> runSwiftPackage(
       help: 'The Craft core plugin the package is built on, if it is.',
     )
     ..addFlag(
-      'pigeon-swift',
+      pigeonSwiftOption,
       negatable: false,
       help: "The package holds Pigeon's generated Swift.",
     );
@@ -80,7 +80,7 @@ Future<int> runSwiftPackage(
       generator: results.option('name')!,
       package: results.option('package')!,
       modules: results.option('modules')!.split(','),
-      pigeonSwift: results.flag('pigeon-swift'),
+      pigeonSwift: results.flag(pigeonSwiftOption),
       corePlugin: results.option('core-plugin'),
     );
     File(file).writeAsStringSync(text);

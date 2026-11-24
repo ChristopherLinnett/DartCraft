@@ -66,7 +66,16 @@ final class _Refusing implements Shell {
     String executable,
     List<String> arguments, {
     required Directory directory,
-  }) => shell.capture(executable, arguments, directory: directory);
+    Map<String, String>? environment,
+  }) => shell.capture(
+    executable,
+    arguments,
+    directory: directory,
+    environment: environment,
+  );
+
+  @override
+  Future<ToolEnding> endRunning() => shell.endRunning();
 }
 
 void main() {
@@ -90,7 +99,7 @@ void main() {
         write('ignored/also.txt', '');
         File(p.join(root.path, 'tool/helper/test/helper_test.dart'))
             .deleteSync();
-        expect(await filesOf(root, const SystemShell()), [
+        expect(await filesOf(root, SystemShell()), [
           '.gitignore',
           'pubspec.yaml',
           'tool/helper/pubspec.yaml',
@@ -114,10 +123,10 @@ void main() {
         'tool/helper/pubspec.yaml',
         'tool/helper/test/helper_test.dart',
       ];
-      expect(await filesOf(root, const SystemShell()), untracked);
+      expect(await filesOf(root, SystemShell()), untracked);
       tree.commit();
       expect(
-        await filesOf(root, const SystemShell()),
+        await filesOf(root, SystemShell()),
         untracked,
         reason: 'a commit holds each link too',
       );
@@ -146,7 +155,7 @@ void main() {
         expect(
           (await filesOf(
             root,
-            const SystemShell(),
+            SystemShell(),
           )).where((file) => file.startsWith('links/')),
           targets.keys,
           reason: committed ? 'committed' : 'untracked',
@@ -169,7 +178,7 @@ void main() {
         expect(
           (await filesOf(
             root,
-            const SystemShell(),
+            SystemShell(),
           )).where((file) => file.startsWith(folder)),
           ['$folder/fïle ü.txt', '$folder/lïnk to ü', '$folder/nowhere ñ'],
           reason: committed ? 'committed' : 'untracked',
@@ -191,7 +200,7 @@ void main() {
         0,
       );
       File(p.join(nested.path, 'inside.txt')).writeAsStringSync('');
-      expect(await filesOf(root, const SystemShell()), [
+      expect(await filesOf(root, SystemShell()), [
         '.gitignore',
         'pubspec.yaml',
         'tool/helper/pubspec.yaml',
@@ -204,12 +213,12 @@ void main() {
         'craft-gate-no-repo-',
       );
       addTearDown(() => outside.deleteSync(recursive: true));
-      expect(filesOf(outside, const SystemShell()), throwsStateError);
+      expect(filesOf(outside, SystemShell()), throwsStateError);
     });
   });
 
   group('the machine\'s own tools', () {
-    const shell = SystemShell();
+    final shell = SystemShell();
 
     test('are handed the variables a run names, beside its own', () async {
       Future<int> probe({Map<String, String>? environment}) => shell.run(
@@ -232,7 +241,7 @@ void main() {
   test(
     'the packages are read from their manifests, the top one first',
     () async {
-      final packages = await packagesOf(root, const SystemShell());
+      final packages = await packagesOf(root, SystemShell());
       expect(packages.map((package) => package.name), ['top', 'helper']);
       final [top, helper] = packages;
       expect(
@@ -251,7 +260,7 @@ void main() {
     // Its manifest is listed before the root's own, so only its depth puts
     // the root first.
     write('alpha/pubspec.yaml', 'name: alpha\npublish_to: none\n');
-    final packages = await packagesOf(root, const SystemShell());
+    final packages = await packagesOf(root, SystemShell());
     expect(packages.map((package) => package.name), ['top', 'alpha', 'helper']);
   });
 
@@ -318,7 +327,7 @@ void main() {
       ..link('folder/pubspec.yaml', '../tool')
       ..link('nothing/pubspec.yaml', 'no/such/manifest')
       ..link('linked/pubspec.yaml', '../tool/helper/pubspec.yaml');
-    final packages = await packagesOf(root, const SystemShell());
+    final packages = await packagesOf(root, SystemShell());
     expect(
       [
         for (final package in packages)
