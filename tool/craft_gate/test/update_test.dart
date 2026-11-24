@@ -38,12 +38,21 @@ String _commitOf(Directory repository, [String name = 'HEAD']) =>
         .trim();
 
 /// What every file of [root], the git folder aside, holds, by its path.
-Map<String, String> _snapshot(Directory root) => {
-  for (final entity in root.listSync(recursive: true, followLinks: false))
-    if (entity is File &&
-        !p.split(p.relative(entity.path, from: root.path)).contains('.git'))
-      p.relative(entity.path, from: root.path): entity.readAsStringSync(),
-};
+/// Every file under [root] but git's, by its path, in the order of the paths:
+/// a listing's own order is the file system's, which differs between a Mac and
+/// the hosted run's Linux.
+Map<String, String> _snapshot(Directory root) {
+  final files = [
+    for (final entity in root.listSync(recursive: true, followLinks: false))
+      if (entity is File &&
+          !p.split(p.relative(entity.path, from: root.path)).contains('.git'))
+        entity,
+  ]..sort((a, b) => a.path.compareTo(b.path));
+  return {
+    for (final file in files)
+      p.relative(file.path, from: root.path): file.readAsStringSync(),
+  };
+}
 
 /// [said] but for the lines of the command's own clone being made, which a
 /// run's first resolving of a commit says and a test of what follows it does
@@ -1052,7 +1061,7 @@ void main() {
         world = made = _World(swift: true, pigeonBefore: '30.0.4');
         world.pigeonVersion = '31.0.0';
         final before = world.tree;
-        expect(await world.update([world.next]), 0);
+        expect(await world.update([world.next], operatingSystem: 'macos'), 0);
         expect(world.swiftTries, hasLength(1));
         // In a copy of the tree, outside it: the example app inside the tree
         // itself would be built, and its manifest edited, in place.
@@ -1084,7 +1093,7 @@ void main() {
       world.pigeonVersion = '31.0.0';
       world.tryBuildOk = false;
       // The try answering ill fails no move.
-      expect(await world.update([world.next]), 0);
+      expect(await world.update([world.next], operatingSystem: 'macos'), 0);
       expect(
         world.said,
         contains(
@@ -1106,7 +1115,7 @@ void main() {
       // What `dart run` of a generator leaves when the manifest was edited:
       // the lock already at the new Pigeon when the move's `pub get` starts.
       world.repo.write('pubspec.lock', _pigeonLine('31.0.0'));
-      expect(await world.update([world.next]), 0);
+      expect(await world.update([world.next], operatingSystem: 'macos'), 0);
       expect(world.swiftTries, hasLength(1));
       expect(
         world.said,
