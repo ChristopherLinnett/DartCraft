@@ -296,15 +296,25 @@ final class EffectsEngine {
   }
 
   /// What the engine's start did about the files an export left behind when the system killed the
-  /// app: what it deleted, what it left as it was, and what it could not delete.
+  /// app: what it deleted, what it left as it was, and what it could not delete. The start has
+  /// done all of it by the time the engine is in hand, so this only tells it back — and it tells
+  /// it back after [shutDown] too, answering then exactly what it answered before, as the parent's
+  /// own engine does, for as long as the native side remembers the engine ([CraftEngine]'s note
+  /// on the end says how long).
   ///
-  /// Throws a [CraftException] when the engine cannot answer, as one that was shut down cannot.
+  /// Throws a [CraftException] when the engine cannot answer, and an [InternalErrorException]
+  /// whose message begins `not-started` for an engine the native side no longer remembers.
   Future<Recovery> recovery() async => _transport.recovery();
 
   /// Ends the engine: its thread finishes and its document is gone. Every later call on it fails
-  /// with an [InternalErrorException], and so does a second shut down.
+  /// with an [InternalErrorException] whose message begins `not-started` but two, which the
+  /// parent's own engine answers after its end: [recovery], which answers what it answered before,
+  /// and a second [shutDown], which succeeds once the engine has stopped and ends nothing. The
+  /// native side remembers that much of the engines it ended last, as [CraftEngine] says, and
+  /// refuses the two as `not-started` too for one it has forgotten.
   ///
-  /// Throws a [CraftException] when the engine could not be ended.
+  /// Throws a [CraftException] when the engine did not end cleanly: it has ended all the same, and
+  /// a later shut down succeeds.
   Future<void> shutDown() async => _transport.shutDown();
 
   /// Sends [method] with the entries of [fields] that hold a value, each checked to be JSON

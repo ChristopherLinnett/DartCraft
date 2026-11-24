@@ -60,11 +60,14 @@ enum RefreshOutcome {
 /// the document and that engine, and so does `shutDown` of [engine]: either ends the document's
 /// state as it is asked. A dispose asks the engine to end
 /// only when no shut down through the document has ended it or is ending it, so a dispose after
-/// either, or after another dispose, asks for nothing more. A call made through [engine] once the
-/// document has ended, a second `shutDown` among them, is answered as the engine answers it, with
-/// a [CraftException] for an engine that has ended, and is followed by no round. An app's own
-/// tests, and a UI library built on this package, make a document over a transport of their own
-/// instead, with no engine: `EffectsDocument(transport)`, whose [dispose] ends the document alone.
+/// either, or after another dispose, asks for nothing more; after one that failed it asks again,
+/// and the engine, which that failure ended all the same, answers with nothing. A call made
+/// through [engine] once the document has ended is answered as the engine answers it, and is
+/// followed by no round: an ended engine answers every call with a [CraftException] but two, a
+/// second `shutDown`, which succeeds and ends nothing, and [EffectsEngine.recovery], which answers
+/// what it answered before the end. An app's own tests, and a UI library built on this package,
+/// make a document over a transport of their own instead, with no engine:
+/// `EffectsDocument(transport)`, whose [dispose] ends the document alone.
 ///
 /// `dart_craft`'s `CraftEngine`, which this package exports, reaches the same native engines with
 /// no document in front of them: what is done through one of those is read by no round until
@@ -249,8 +252,8 @@ final class EffectsDocument {
   /// is answered with that document, the one [start] made among them, however often and however
   /// many calls at once ask. A start still under way is waited for, so its engine is answered with
   /// the document that start makes. An engine whose document has ended is not answered while its
-  /// end is under way, and that document is never answered again; an engine whose shut down failed
-  /// runs on, and the next call answers a new document of it.
+  /// end is under way, and that document is never answered again. A shut down that failed has
+  /// ended its engine all the same, so such an engine is answered no more either.
   ///
   /// [heavyReadLength] is that of each document made here, as the constructor takes it: a document
   /// answered again keeps its own.
@@ -551,10 +554,11 @@ final class EffectsDocument {
   /// other slice tells anyone. All of that is done when this returns.
   ///
   /// A document that holds its engine ([start], [running]) ends the engine too, as `shutDown` of
-  /// [engine] does, and the future completes once the engine has ended, or fails with the engine's typed
-  /// failure when it could not be ended. The engine is asked to end once: a dispose after
-  /// `shutDown` of [engine], or after another dispose, asks nothing more and answers as that end
-  /// does, unless that end failed, when it asks again. An export that runs then ends with the
+  /// [engine] does, and the future completes once the engine has ended, or fails with the engine's
+  /// typed failure when its end failed, which has ended it all the same. The engine is asked to end
+  /// once: a dispose after `shutDown` of [engine], or after another dispose, asks nothing more and
+  /// answers as that end does, unless that end failed, when it asks again, and the ended engine
+  /// answers that with nothing. An export that runs then ends with the
   /// engine, as [jobs] says. A document made over a transport leaves the engine behind it running,
   /// its exports among what runs, and completes at once.
   Future<void> dispose() => _core.end();

@@ -170,8 +170,9 @@ final class DocumentDoor implements EngineTransport {
   // An engine asked to shut down holds no document to read from then on, whether its end succeeds
   // or not, so the document ends as it is asked: what a read made meanwhile is answered with, the
   // engine's refusal of a read it met as it ended among them, reaches no listener. One that fails
-  // leaves an engine the document no longer reads, which a later shut down asks to end again. The
-  // handler of a failure runs after this has kept the future it handles, so it knows its own.
+  // has ended the engine all the same, and its failure is its caller's alone: it is not kept, so a
+  // later shut down asks again, which the ended engine answers with nothing. The handler of a
+  // failure runs after this has kept the future it handles, so it knows its own.
   @override
   Future<void> shutDown() {
     _onEnding();

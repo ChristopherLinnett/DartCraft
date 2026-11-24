@@ -89,8 +89,10 @@ void main() {
       expect(ended, <RefreshOutcome>[RefreshOutcome.disposed]);
     });
 
-    test('leaves every later call through the document the engine\'s own '
-        'typed failure, at once and with no round after it', () async {
+    test('leaves every other call through the document the engine\'s own '
+        'typed failure, at once and with no round after it, while a second '
+        'shut down succeeds and ends nothing and what the start did is '
+        'answered as before', () async {
       await h.document.engine.shutDown();
       final int lines = h.transport.lines.length;
       final Map<String, Future<Object?> Function(EffectsEngine)> calls =
@@ -100,8 +102,6 @@ void main() {
                 e.get(path: 'p', layer: const ItemReference.id(1)),
             'mcp': (EffectsEngine e) => e.mcp(setOpacityLine),
             'mcpJson': (EffectsEngine e) => e.mcpJson(<String, Object?>{}),
-            'recovery': (EffectsEngine e) => e.recovery(),
-            'shutDown': (EffectsEngine e) => e.shutDown(),
           };
       for (final MapEntry<String, Future<Object?> Function(EffectsEngine)> call
           in calls.entries) {
@@ -117,7 +117,15 @@ void main() {
         h.transport.lines.skip(lines),
         everyElement(isNot(contains('get_state'))),
       );
+      // The two the parent's own engine answers after its end: recovery tells the start's
+      // report back again, and a second shut down succeeds and ends nothing.
+      expect(
+        await h.document.engine.recovery(),
+        same(h.transport.life.recovered),
+      );
+      await h.document.engine.shutDown();
       expect(h.transport.life.shutDowns, 2);
+      expect(h.transport.life.hasEnded, isTrue);
     });
 
     test('and disposing of the document afterwards changes nothing', () async {
@@ -168,12 +176,12 @@ void main() {
       expect(compositions.count, 1);
     });
 
-    test('that fails has ended the document all the same: the failure is the '
-        'caller\'s, no round follows it, and the next shut down asks the '
-        'engine again', () async {
+    test('that fails has ended the document and the engine all the same: the '
+        'failure is the caller\'s, no round follows it, and the next shut '
+        'down asks the engine again, which answers it with nothing', () async {
       const InternalErrorException failure = InternalErrorException(
         'd',
-        message: 'the engine could not be ended',
+        message: 'the engine did not end cleanly',
       );
       final Calls compositions = Calls(h.document.compositions);
       await h.document.refresh();
@@ -182,15 +190,13 @@ void main() {
       h.transport.failure = failure;
       await expectLater(h.document.engine.shutDown(), throwsA(same(failure)));
       await settle();
-      expect(h.transport.life.hasEnded, isFalse);
+      expect(h.transport.life.hasEnded, isTrue);
       expect(h.transport.lines, hasLength(lines), reason: 'no round');
       expect(await h.document.refresh(), RefreshOutcome.disposed);
       expect(h.document.error.value, isNull);
       expect(compositions.count, 1);
 
-      h.transport.failure = null;
       await h.document.engine.shutDown();
-      expect(h.transport.life.hasEnded, isTrue);
       expect(h.transport.life.shutDowns, 2);
     });
   });
@@ -281,50 +287,45 @@ void main() {
     });
 
     test('a shut down through its engine after the dispose reaches the '
-        'engine, and is answered as the engine answers a second one, at '
-        'once', () async {
+        'engine, and is answered as the engine answers a second one: it '
+        'succeeds and ends nothing', () async {
       await started.end();
-      await expectLater(
-        started.engine.shutDown(),
-        throwsA(same(shutDownAlready)),
-      );
+      await started.engine.shutDown();
       expect(h.transport.life.shutDowns, 2);
+      expect(h.transport.life.hasEnded, isTrue);
     });
 
-    test('a dispose whose shut down fails fails with it: the state has ended '
-        'all the same, and the next dispose asks the engine again', () async {
+    test('a dispose whose shut down fails fails with it: the state and the '
+        'engine have ended all the same, and the next dispose asks the engine '
+        'again, which answers it with nothing', () async {
       const InternalErrorException failure = InternalErrorException(
         'd',
-        message: 'the engine could not be ended',
+        message: 'the engine did not end cleanly',
       );
       h.transport.failure = failure;
       await expectLater(started.end(), throwsA(same(failure)));
-      expect(h.transport.life.hasEnded, isFalse);
+      expect(h.transport.life.hasEnded, isTrue);
       expect(await started.refresh(), RefreshOutcome.disposed);
 
-      h.transport.failure = null;
       await started.end();
-      expect(h.transport.life.hasEnded, isTrue);
       expect(h.transport.life.shutDowns, 2);
     });
 
     test(
       'a shut down through its engine that failed leaves the next dispose '
-      'to ask again, and one that a later shut down refused does not',
+      'to ask again, and one that a later shut down answered does not',
       () async {
         const InternalErrorException failure = InternalErrorException(
           'd',
-          message: 'the engine could not be ended',
+          message: 'the engine did not end cleanly',
         );
         h.transport.failure = failure;
         await expectLater(started.engine.shutDown(), throwsA(same(failure)));
-        h.transport.failure = null;
         await started.end();
         expect(h.transport.life.hasEnded, isTrue);
-        await expectLater(
-          started.engine.shutDown(),
-          throwsA(same(shutDownAlready)),
-        );
+        // The engine has ended: the later shut down answers as the parent's own does, with
+        // nothing, and leaves the document's end, which already succeeded, as it was.
+        await started.engine.shutDown();
         await started.end();
         expect(h.transport.life.shutDowns, 3);
       },

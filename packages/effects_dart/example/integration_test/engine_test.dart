@@ -62,7 +62,11 @@ Object? isolateOfParse(Object? reply) => Isolate.current.debugName;
 
 /// Matches the failure of a call made of an engine that was shut down: the
 /// kind the parent answers such a call with, in the words of the core, which
-/// no longer holds the engine to ask.
+/// no longer holds the engine to ask. Two calls are not such: a second shut
+/// down, which succeeds and ends nothing, and `recovery`, which answers what
+/// it answered before the end — the two the parent's own SDK answers after an
+/// engine's end, held by [expectRecoveryAgain] and by the second shut down
+/// each end test waits.
 final Matcher failsAsShutDown = throwsA(
   isA<InternalErrorException>().having(
     (InternalErrorException e) => e.message,
@@ -70,6 +74,18 @@ final Matcher failsAsShutDown = throwsA(
     startsWith('not-started: no engine is running under handle '),
   ),
 );
+
+/// Holds that [later], a `recovery` read of an engine that has ended, is what [before], a read
+/// made of the same engine while it ran, answered: the parent's own engine answers `recovery` at
+/// any time, and the core hands back the report it read at the start, field for field, since
+/// `Recovery` compares no further than its lists and their notes.
+void expectRecoveryAgain(Recovery later, Recovery before) {
+  expect(later.removed, before.removed);
+  expect(later.untouched, before.untouched);
+  expect(later.refused, before.refused);
+  expect(later.failed, before.failed);
+  expect(later.journal, before.journal);
+}
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -370,6 +386,9 @@ void main() {
       expect(await document.refresh(), RefreshOutcome.readEverything);
       final CompositionsState? last = compositions.value;
       expect(last!.compositions.single.name, 'Before the end');
+      final Recovery atStart = await document.engine.recovery().timeout(
+        patience,
+      );
 
       await document.engine.shutDown().timeout(patience);
       expect(await CraftEngine.running(), hasLength(running));
@@ -381,9 +400,12 @@ void main() {
         makeComposition(document.engine, 'After the end').timeout(patience),
         failsAsShutDown,
       );
-      await expectLater(
-        document.engine.recovery().timeout(patience),
-        failsAsShutDown,
+      // The two calls the parent's own engine answers after its end, through
+      // the bridge: recovery tells the start's report back again, and this
+      // dispose afterwards meets no error.
+      expectRecoveryAgain(
+        await document.engine.recovery().timeout(patience),
+        atStart,
       );
       await document.dispose().timeout(patience);
       // The state stays what the engine last answered, with no failure of a
@@ -406,6 +428,9 @@ void main() {
       expect(await document.refresh(), RefreshOutcome.readEverything);
       expect(await CraftEngine.running(), hasLength(running + 1));
       final CompositionsState? last = compositions.value;
+      final Recovery atStart = await document.engine.recovery().timeout(
+        patience,
+      );
 
       await document.dispose().timeout(patience);
       expect(await CraftEngine.running(), hasLength(running));
@@ -415,12 +440,13 @@ void main() {
         failsAsShutDown,
       );
       await document.dispose().timeout(patience);
-      // The parent's SDK answers a second shut down with nothing; the core
-      // refuses it as it refuses every call of an engine it no longer holds,
-      // and this holds what Dart is answered today.
-      await expectLater(
-        document.engine.shutDown().timeout(patience),
-        failsAsShutDown,
+      // The parent's SDK answers a second shut down with nothing, and the
+      // core keeps it: this shut down after the dispose succeeds and ends
+      // nothing, and recovery tells the start's report back as it did.
+      await document.engine.shutDown().timeout(patience);
+      expectRecoveryAgain(
+        await document.engine.recovery().timeout(patience),
+        atStart,
       );
       expect(compositions.value, same(last));
       expect(document.error.value, isNull);
@@ -602,9 +628,10 @@ void main() {
   });
 
   test('a start after a shut down is a new engine, and the one shut down '
-      'answers no call', () async {
+      'answers no call but its report and a second shut down', () async {
     final EffectsEngine ended = await EffectsEngine.start();
     await makeComposition(ended, 'Before the shut down');
+    final Recovery atStart = await ended.recovery();
     await ended.shutDown();
 
     final EffectsEngine engine = await EffectsEngine.start();
@@ -618,11 +645,14 @@ void main() {
       ended.mcpJson(toolCall(EngineTools.getProject, id: 1)),
       failsAsShutDown,
     );
-    // The parent's SDK answers these two after its engine was closed, the
-    // report and nothing; the core refuses them as every other call, and
-    // this holds what Dart is answered today.
-    await expectLater(ended.recovery(), failsAsShutDown);
-    await expectLater(ended.shutDown(), failsAsShutDown);
+    // The two calls the parent's own engine answers after its end, through
+    // the bridge: recovery tells the start's report back again, and a second
+    // shut down answers with nothing and ends nothing — after it, the engine
+    // answers no other call any more than before, and the new start is none
+    // the wiser.
+    expectRecoveryAgain(await ended.recovery(), atStart);
+    await ended.shutDown();
+    await expectLater(compositionsOf(ended), failsAsShutDown);
     // Nothing the ended one was asked reached the new one.
     expect(await compositionsOf(engine), <String>['After the shut down']);
     await engine.shutDown();

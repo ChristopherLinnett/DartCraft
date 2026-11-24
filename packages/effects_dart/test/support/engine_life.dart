@@ -15,8 +15,10 @@ const Recovery nothingRecovered = Recovery(
   journal: <String>[],
 );
 
-/// What every call of a stand-in's engine fails with once it was shut down: the kind `dart_craft`'s
-/// engine answers such a call with, in words of the stand-in's own.
+/// What every call of a stand-in's engine other than `recovery` and `shutDown` fails with once it
+/// was shut down: the kind `dart_craft`'s engine answers such a call with, in words of the
+/// stand-in's own. The two the parent's own engine answers after its end are not among them: a
+/// second shut down succeeds and ends nothing, and `recovery` answers what it answered before.
 const InternalErrorException shutDownAlready = InternalErrorException(
   'not-started: the stand-in engine was shut down',
   message: 'not-started: the stand-in engine was shut down',
@@ -34,7 +36,8 @@ final class EngineLife {
   /// How many times the engine was asked to shut down.
   int shutDowns = 0;
 
-  /// Whether the engine was shut down. A shut down that failed did not end it.
+  /// Whether the engine was shut down. A shut down that failed has ended it all the same, as the
+  /// core lets go of an engine whose end failed.
   bool hasEnded = false;
 
   /// The jobs the engine was asked to start, in order: a test moves each by hand.
@@ -44,41 +47,47 @@ final class EngineLife {
   /// in flight, as a real engine's is while its thread winds down.
   Future<void>? endsWhen;
 
-  /// What a call of the engine fails with now: [shutDownAlready] once it was shut down, and `null`
-  /// while it runs.
+  /// What any other call of the engine fails with now: [shutDownAlready] once it was shut down,
+  /// and `null` while it runs. Only [answerRecovery] and [answerShutDown] do not consult it, being
+  /// the two the parent's own engine answers after its end.
   CraftException? get refusal => hasEnded ? shutDownAlready : null;
 }
 
 /// Answers `EngineTransport.recovery` for a stand-in whose engine is [life]: with [failure] when
-/// the stand-in is made to fail, with [EngineLife.refusal] once the engine was shut down, and with
-/// what the start recovered otherwise.
+/// the stand-in is made to fail, and with what the start recovered otherwise, after the end as
+/// before it: the parent's own engine answers `recovery` at any time, the ended one among them,
+/// and the core hands back the report it read at the start.
 Future<Recovery> answerRecovery(
   EngineLife life, {
   CraftException? failure,
 }) async {
   life.recoveries++;
-  final CraftException? error = failure ?? life.refusal;
-  if (error != null) {
-    throw error;
+  if (failure != null) {
+    throw failure;
   }
   return life.recovered;
 }
 
 /// Answers `EngineTransport.shutDown` for a stand-in whose engine is [life]: it ends the engine,
-/// unless the stand-in is made to fail with [failure], or the engine was shut down before, which
-/// is refused as every call of an engine that has ended is. It answers once [EngineLife.endsWhen]
-/// has completed, when that is set, and at once otherwise.
+/// and fails with [failure] when the stand-in is made to fail, having ended it all the same, as
+/// the core lets go of an engine whose end failed. A shut down of an engine that has already
+/// ended succeeds and ends nothing, as the parent's own engine has it and the core keeps: once the
+/// engine has stopped, a second shut down answers without asking the engine again, so only the
+/// shut down that ended it tells its failure. It answers once [EngineLife.endsWhen] has completed,
+/// when that is set, and at once otherwise.
 Future<void> answerShutDown(EngineLife life, {CraftException? failure}) async {
   life.shutDowns++;
   final Future<void>? held = life.endsWhen;
   if (held != null) {
     await held;
   }
-  final CraftException? error = failure ?? life.refusal;
-  if (error != null) {
-    throw error;
+  if (life.hasEnded) {
+    return;
   }
   life.hasEnded = true;
+  if (failure != null) {
+    throw failure;
+  }
 }
 
 /// A job a stand-in engine runs, which a test moves by hand: it reports progress, ends with an

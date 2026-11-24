@@ -67,9 +67,13 @@ abstract interface class EngineTransport {
 
   /// Answers what the engine's start did about the files an export left behind when the system
   /// killed the app. The start has done all of it by the time an engine is in hand: this only tells
-  /// it back.
+  /// it back — and it tells it back after [shutDown] too, with what it answered before, as the
+  /// parent's own engine answers `recovery` at any time and the core keeps the start's report for
+  /// an engine it has ended.
   Future<Recovery> recovery();
 
-  /// Ends the engine: its thread finishes, and every later call through this transport fails.
+  /// Ends the engine: its thread finishes, and every later call through this transport fails but
+  /// [recovery], which answers as it did before, and a second shut down of an engine that has
+  /// ended, which succeeds and ends nothing, as the parent's own engine has both.
   Future<void> shutDown();
 }

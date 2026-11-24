@@ -377,23 +377,38 @@ void main() {
       await ending;
     });
 
-    test('an engine whose shut down failed runs on: the next call answers a '
-        'new document of it, and a later end of the old one leaves that '
-        'document holding the engine', () async {
-      final FoundRig rig = FoundRig(55);
-      finds(<FoundEngine>[rig.found()]);
-      final EffectsDocument failed = (await EffectsDocument.running()).single;
-      const IoException refusal = IoException('x', message: 'it would not end');
-      rig.transport.failure = refusal;
-      await expectLater(failed.dispose(), throwsA(same(refusal)));
-      rig.transport.failure = null;
-      final EffectsDocument next = (await EffectsDocument.running()).single;
-      expect(next, isNot(same(failed)));
-      rig.transport.failure = refusal;
-      await expectLater(failed.dispose(), throwsA(same(refusal)));
-      rig.transport.failure = null;
-      expect((await EffectsDocument.running()).single, same(next));
-    });
+    test(
+      'an engine whose shut down failed has ended all the same: it is listed '
+      'no more, no document is answered for it, a second dispose answers '
+      'nothing, and the registry keeps no holder for it',
+      () async {
+        final FoundRig rig = FoundRig(55);
+        // As the core lists engines: one that was shut down is not among them, its end failed or not.
+        DocumentFound.finding = () async => <FoundEngine>[
+          if (!rig.transport.life.hasEnded) rig.found(),
+        ];
+        final EffectsDocument failed = (await EffectsDocument.running()).single;
+        const IoException refusal = IoException(
+          'x',
+          message: 'it would not end',
+        );
+        rig.transport.failure = refusal;
+        await expectLater(failed.dispose(), throwsA(same(refusal)));
+        expect(rig.transport.life.hasEnded, isTrue);
+        expect(await EffectsDocument.running(), isEmpty);
+        // A listing that names the number again, as a stale one would, finds no holder left for
+        // the failed document: it is not answered, and a new document is made.
+        finds(<FoundEngine>[rig.found()]);
+        final EffectsDocument again = (await EffectsDocument.running()).single;
+        expect(again, isNot(same(failed)));
+        // The second dispose answers nothing, and takes no newer holder's place away.
+        await failed.dispose();
+        expect(rig.transport.life.shutDowns, 2);
+        expect((await EffectsDocument.running()).single, same(again));
+        finds(<FoundEngine>[]);
+        unawaited(again.dispose().catchError((Object _) {}));
+      },
+    );
 
     test(
       'a start still under way is waited for, and its engine is answered '

@@ -296,21 +296,31 @@ final class E implements EngineTransport {}
       expect(life.hasEnded, isFalse);
     });
 
-    test('a shut down ends the engine, and from then on a second one and '
-        'what the start recovered are refused as every call is', () async {
+    test('a shut down ends the engine, and from then on a second one succeeds '
+        'and ends nothing and the start\'s report is answered again, while '
+        'every other call is refused', () async {
       final EngineLife life = EngineLife();
       expect(life.refusal, isNull);
+      expect(await answerRecovery(life), same(nothingRecovered));
+      life.recovered = report;
+      expect(await answerRecovery(life), same(report));
       await answerShutDown(life);
       expect(life.hasEnded, isTrue);
       expect(life.refusal, same(shutDownAlready));
-      await expectLater(answerShutDown(life), throwsA(same(shutDownAlready)));
-      await expectLater(answerRecovery(life), throwsA(same(shutDownAlready)));
+      await answerShutDown(life);
+      expect(await answerRecovery(life), same(report));
       expect(life.shutDowns, 2);
-      expect(life.recoveries, 1);
+      expect(life.recoveries, 3);
       expect(
         shutDownAlready,
         internalError('not-started: the stand-in engine was shut down'),
       );
+      final EngineJob refused = await answerStartJob(
+        life,
+        'export',
+        <String, Object?>{},
+      );
+      await expectLater(refused.result, throwsA(same(shutDownAlready)));
     });
 
     test('a shut down a test holds in flight ends the engine only once what '
@@ -331,14 +341,17 @@ final class E implements EngineTransport {}
     });
 
     test('a stand-in made to fail fails both, through the future, and a '
-        'shut down that failed did not end the engine', () async {
+        'shut down that failed has ended the engine all the same: the next '
+        'one succeeds and tells the failure no more', () async {
       final EngineLife life = EngineLife();
       final Future<Recovery> recovery = answerRecovery(life, failure: failure);
       final Future<void> shutDown = answerShutDown(life, failure: failure);
       await expectLater(recovery, throwsA(same(failure)));
       await expectLater(shutDown, throwsA(same(failure)));
-      expect(life.hasEnded, isFalse);
-      expect(life.refusal, isNull);
+      expect(life.hasEnded, isTrue);
+      expect(life.refusal, same(shutDownAlready));
+      await answerShutDown(life, failure: failure);
+      expect(life.shutDowns, 2);
       expect(await answerRecovery(life), same(nothingRecovered));
     });
   });
