@@ -953,7 +953,8 @@ void _readCompiles(
 /// simulator, the plugin's Swift package with it, and runs every test of the
 /// `Runner` scheme, Flutter's one name for an app's workspace and scheme. So
 /// a Swift file or a test added to the plugin or its example is held with no
-/// change here.
+/// change here. What Xcode records of the packages it resolved goes again
+/// when the app's run ends, unless it stood there before ([_xcodeResolutions]).
 ///
 /// The tests run in the one simulator [simulatorVariable] names, with
 /// parallel testing off: with it on, Xcode runs them in clones of that
@@ -994,44 +995,52 @@ Future<bool> iosStage(Gate gate) async {
   final environment = _withParents(parent);
   var builtAll = true;
   for (final app in apps) {
-    if (!await gate.resolve(app) ||
-        await gate.shell.run(
-              'flutter',
-              [
-                'build',
-                'ios',
-                '--config-only',
-                '--simulator',
-                '--debug',
-                '--no-codesign',
-                '--no-pub',
-              ],
-              directory: app.directory,
-              environment: environment,
-            ) !=
-            0 ||
-        await gate.shell.run(
-              'xcodebuild',
-              [
-                'test',
-                '-workspace',
-                'Runner.xcworkspace',
-                '-scheme',
-                'Runner',
-                '-destination',
-                'platform=iOS Simulator,id=$udid',
-                '-parallel-testing-enabled',
-                'NO',
-                '-hideShellScriptEnvironment',
-                'CODE_SIGNING_ALLOWED=NO',
-              ],
-              directory: Directory(p.join(app.directory.path, _ios)),
-              environment: environment,
-            ) !=
-            0) {
-      gate.say('gate: $_ios: ${app.name} failed');
-      passed = false;
-      builtAll = false;
+    final added = [
+      for (final file in _xcodeResolutions(app))
+        if (!file.existsSync()) file,
+    ];
+    try {
+      if (!await gate.resolve(app) ||
+          await gate.shell.run(
+                'flutter',
+                [
+                  'build',
+                  'ios',
+                  '--config-only',
+                  '--simulator',
+                  '--debug',
+                  '--no-codesign',
+                  '--no-pub',
+                ],
+                directory: app.directory,
+                environment: environment,
+              ) !=
+              0 ||
+          await gate.shell.run(
+                'xcodebuild',
+                [
+                  'test',
+                  '-workspace',
+                  'Runner.xcworkspace',
+                  '-scheme',
+                  'Runner',
+                  '-destination',
+                  'platform=iOS Simulator,id=$udid',
+                  '-parallel-testing-enabled',
+                  'NO',
+                  '-hideShellScriptEnvironment',
+                  'CODE_SIGNING_ALLOWED=NO',
+                ],
+                directory: Directory(p.join(app.directory.path, _ios)),
+                environment: environment,
+              ) !=
+              0) {
+        gate.say('gate: $_ios: ${app.name} failed');
+        passed = false;
+        builtAll = false;
+      }
+    } finally {
+      if (!_takenOut(gate, added)) passed = false;
     }
   }
   if (builtAll) {
@@ -1041,4 +1050,45 @@ Future<bool> iosStage(Gate gate) async {
     passed = await _swiftSixHeld(gate, parent, apps.first, udid) && passed;
   }
   return passed;
+}
+
+/// The two files Xcode records [app]'s resolved Swift packages in, for its
+/// workspace and for the workspace inside its project. It writes them once an
+/// app takes a package from a URL, as a released parent is taken, and no
+/// option of `xcodebuild` keeps it from writing there, outside what git
+/// ignores. The manifest names that package at its exact version already, so
+/// they hold nothing a repository needs to keep.
+List<File> _xcodeResolutions(Package app) => [
+  for (final workspace in [
+    'Runner.xcworkspace',
+    p.join('Runner.xcodeproj', 'project.xcworkspace'),
+  ])
+    File(
+      p.join(
+        app.directory.path,
+        _ios,
+        workspace,
+        'xcshareddata',
+        'swiftpm',
+        'Package.resolved',
+      ),
+    ),
+];
+
+/// Whether each of [files], those the stage found absent, is absent again: a
+/// stage that builds in the tree leaves it holding only what git ignores.
+bool _takenOut(Gate gate, List<File> files) {
+  var taken = true;
+  for (final file in files) {
+    try {
+      if (file.existsSync()) file.deleteSync();
+    } on FileSystemException catch (error) {
+      gate.say(
+        'gate: $_ios: ${file.path}, which Xcode wrote, could not be taken '
+        'out: ${error.message}',
+      );
+      taken = false;
+    }
+  }
+  return taken;
 }

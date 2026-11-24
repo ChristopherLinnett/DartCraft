@@ -1402,6 +1402,106 @@ void main() {
       ]);
     });
 
+    group('what Xcode records of the packages it resolved', () {
+      const workspaces = [
+        'example/ios/Runner.xcworkspace',
+        'example/ios/Runner.xcodeproj/project.xcworkspace',
+      ];
+      String resolvedIn(String workspace) =>
+          '$workspace/xcshareddata/swiftpm/Package.resolved';
+      File resolvedFile(String workspace) =>
+          File(p.join(repo.root.path, resolvedIn(workspace)));
+
+      /// A build that writes both files, as Xcode does for a released parent,
+      /// and ends with [code].
+      int Function(String, List<String>) writingBoth(int code) =>
+          (executable, _) {
+            if (executable != 'xcodebuild') return 0;
+            for (final workspace in workspaces) {
+              repo.write(resolvedIn(workspace), '{"written": "by Xcode"}\n');
+            }
+            return code;
+          };
+
+      for (final (ending, code, exit) in [('passes', 0, 0), ('fails', 65, 1)]) {
+        test('goes again when the build $ending', () async {
+          repo.build();
+          expect(
+            await run(
+              ['ios'],
+              repo.withSimulator('UDID-AIR'),
+              exitCodeOf: writingBoth(code),
+            ),
+            exit,
+          );
+          for (final workspace in workspaces) {
+            expect(
+              resolvedFile(workspace).existsSync(),
+              isFalse,
+              reason: workspace,
+            );
+          }
+        });
+      }
+
+      test('stays where it stood before the stage', () async {
+        repo
+          ..build()
+          ..write(resolvedIn(workspaces.first), '{"held": "by the tree"}\n');
+        expect(
+          await run(
+            ['ios'],
+            repo.withSimulator('UDID-AIR'),
+            exitCodeOf: (executable, _) {
+              if (executable == 'xcodebuild') {
+                repo
+                  ..write(resolvedIn(workspaces.first), '{"moved": "here"}\n')
+                  ..write(resolvedIn(workspaces.last), '{"new": "here"}\n');
+              }
+              return 0;
+            },
+          ),
+          0,
+        );
+        expect(
+          resolvedFile(workspaces.first).readAsStringSync(),
+          '{"moved": "here"}\n',
+        );
+        expect(resolvedFile(workspaces.last).existsSync(), isFalse);
+      });
+
+      test('fails the stage, by name, where it cannot be taken out', () async {
+        repo.build();
+        final file = resolvedFile(workspaces.first);
+        // A file in a folder that cannot be written to cannot be deleted.
+        addTearDown(() => Process.runSync('chmod', ['755', file.parent.path]));
+        expect(
+          await run(
+            ['ios'],
+            repo.withSimulator('UDID-AIR'),
+            exitCodeOf: (executable, _) {
+              if (executable == 'xcodebuild') {
+                repo.write(resolvedIn(workspaces.first), '{}\n');
+                Process.runSync('chmod', ['555', file.parent.path]);
+              }
+              return 0;
+            },
+          ),
+          1,
+        );
+        expect(
+          said,
+          contains(
+            startsWith(
+              'gate: ios: ${file.path}, which Xcode wrote, could not be taken '
+              'out: ',
+            ),
+          ),
+        );
+        expect(said, contains('gate: ios: FAILED'));
+      });
+    });
+
     test('fails, and starts no xcodebuild, when Flutter cannot write the '
         'build\'s files or the app does not resolve', () async {
       repo.build();

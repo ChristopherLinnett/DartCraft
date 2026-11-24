@@ -22,9 +22,10 @@ const overridesFile = 'pubspec_overrides.yaml';
 
 /// The `pins` stage. In every repository: `parent.yaml` is well formed. In a
 /// plugin repository, one whose own package depends on [corePackage]: its
-/// pin names the same CraftBridge commit and version as the pin of the
-/// `dart_craft` pub resolved, found through pub's own package configuration
-/// so one rule holds for a path, a git and a hosted dependency alike; and
+/// pin names the same CraftBridge commit and version, and the same release
+/// places or none, as the pin of the `dart_craft` pub resolved, found through
+/// pub's own package configuration so one rule holds for a path, a git and a
+/// hosted dependency alike; and
 /// DartCraft's commit is written once, as one YAML anchor both DartCraft
 /// overrides in the override file use, with no manifest and no other
 /// override file of the repository taking DartCraft from git.
@@ -44,7 +45,7 @@ Future<bool> pinsStage(Gate gate) async {
     );
     return true;
   }
-  var passed = await _agreesWithTheResolvedCore(gate, package, own);
+  var passed = await agreesWithTheResolvedCore(gate, package, own);
   if (!_commitIsWrittenOnce(gate, package)) passed = false;
   return passed;
 }
@@ -68,10 +69,11 @@ Package? rootPackageOf(List<Package> packages, Directory root) {
 bool takesCoreFromPub(Package package) =>
     package.directDependencies.containsKey(corePackage);
 
-/// Whether the repository's own pin names the same commit and version as the
-/// pin of the core pub resolved, naming both files and both values at every
-/// disagreement.
-Future<bool> _agreesWithTheResolvedCore(
+/// Whether the repository's own pin names the same commit, version and
+/// release places as the pin of the core pub resolved, naming both files and
+/// both values at every disagreement: the one comparison of the two, for the
+/// `pins` stage and for the command that says a release stands.
+Future<bool> agreesWithTheResolvedCore(
   Gate gate,
   Package package,
   Parent own,
@@ -93,8 +95,27 @@ Future<bool> _agreesWithTheResolvedCore(
     );
     passed = false;
   }
+  // One app takes one copy of the parent, so a plugin takes it from where the
+  // core does: a released core beside an unreleased plugin, or two released
+  // from two places, name two Swift packages for the one parent.
+  final ownPlaces = _placesOf(own);
+  final corePlaces = _placesOf(core);
+  if (ownPlaces != corePlaces) {
+    gate.say(
+      'gate: pins: ${own.file.path} and ${core.file.path} disagree on where '
+      'the released parent is: $ownPlaces is not $corePlaces',
+    );
+    passed = false;
+  }
   return passed;
 }
+
+/// Where [pin] takes the released parent from, in words two pins can be
+/// compared by.
+String _placesOf(Parent pin) => switch (pin.release) {
+  final release? => 'maven ${release.maven}, swift ${release.swift}',
+  null => 'no release',
+};
 
 /// The pin of the [corePackage] pub resolved for [package], or null with a
 /// line saying why there is none to read.

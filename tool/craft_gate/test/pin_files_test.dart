@@ -82,6 +82,30 @@ void main() {
       );
     });
 
+    test('the Gradle script reads the variable and the built parent only '
+        'where no release is named', () {
+      final script = File(
+        p.join(coreRepository().path, 'android', 'parent.gradle.kts'),
+      ).readAsStringSync();
+      const beforeARelease = 'if (repository.isEmpty()) {';
+      const afterARelease = '} else if (repository != "central") {';
+      final start = script.indexOf(beforeARelease);
+      final end = script.indexOf(afterARelease);
+      expect(start, greaterThanOrEqualTo(0));
+      expect(end, greaterThan(start));
+      final released = script.replaceRange(start, end, '');
+      for (final word in [
+        parentsVariable,
+        'getenv',
+        'need("folder")',
+        'need("maven")',
+        'need("unset")',
+        'need("missing")',
+      ]) {
+        expect(released, isNot(contains(word)), reason: word);
+      }
+    });
+
     test('names the release\'s repository and version after one', () {
       final text = craftbridgeProperties(
         read(_released),

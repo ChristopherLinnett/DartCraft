@@ -45,11 +45,13 @@ final class _Refusing implements Shell {
     List<String> arguments, {
     required Directory directory,
     Map<String, String>? environment,
+    Duration? timeout,
   }) => shell.run(
     executable,
     arguments,
     directory: directory,
     environment: environment,
+    timeout: timeout,
   );
 
   @override
