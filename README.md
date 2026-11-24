@@ -69,6 +69,33 @@ restarted, each with its result. A job's progress stream closes when its result 
 before it has ended always ends it without an answer, on both platforms: as cancelled, or with what its engine had
 already failed it with.
 
+### What ends what
+
+| What happens | Engines | Jobs | Previews | Frames held as bytes |
+|---|---|---|---|---|
+| `engine.shutDown()` | that engine ends | one still running fails with a `CancelledException`, the answers it kept are dropped, and one started later fails as `not-started` | its previews are `unavailable`, their plays over; each holds its texture until it is disposed | still read right, and still freed by the collector |
+| a hot restart of Dart | all run on, found again by `CraftEngine.running()` | run on, found again by `engine.jobs()`, with their results | the first preview the new isolate makes ends every one of the isolate before | freed, each block once, as the old isolate group shuts down |
+| `preview.dispose()` | none | none | that preview, its texture and its play | none |
+| the Flutter engine detaches (an Android activity finishes, or an iOS app destroys a Flutter engine's context or lets it go, the process living on) | every engine it started ends, and no other Flutter engine's; the next one's plugin finds none | end with them | end with it | freed by their finalizers when its Dart's isolate group ends |
+
+After the end a call is answered or refused by a typed error, never a crash. The one call that waits is `shutDown()`,
+for the engine to stop: it finishes the calls it had already accepted, and an export among them stops at its next
+progress report. An engine whose call never returns never answers it, as the parent's own `shutDown` does not. The
+bridge sets no time limit, since an answer before the stop would say the engine's folders are free while it still runs;
+an app that must go on puts a `timeout` on the future, and a later `shutDown()` answers once the engine has stopped.
+
+Every call on an ended engine, and a job started on one, is an `InternalErrorException` whose message begins
+`not-started`, the refusal a handle that never started gets. Two calls answer as the parent's own SDKs do: a second
+`shutDown()` succeeds once the engine has stopped and does nothing, so an app that shuts down in a widget's `dispose`
+and in an app-level teardown meets no error, and `recovery()` after the end answers what it answered before. The native
+side remembers that much of the sixty-four engines it ended last, and nothing once the Flutter engine has detached; an
+engine it has forgotten is refused as `not-started`, by those two calls as well. A `shutDown()` that throws says the
+engine did not end cleanly: it has ended all the same, and nothing is left to retry.
+
+A preview of an ended engine refuses `show` and `play` as `not-started`; its last frame, its size and its `dispose`
+still answer. Every call on a preview that has been disposed is refused with a message that begins `disposed`, but a
+second `dispose`, which does nothing.
+
 One rendered frame is asked for in the form the app uses it in. Its pixels never cross the channel: the native side
 answers where they are, and Dart takes that memory over.
 
@@ -169,7 +196,8 @@ on a system that is no Mac. `ios` runs its tests in the simulator `CRAFT_GATE_SI
 none is shown the machine's simulators with the words that name each. The integration tests need a device and are run
 by hand ([`AGENTS.md`](AGENTS.md), "The native side"). `example/tool/measure_frames.dart` is the example built to measure what
 a frame costs a phone in memory and time, and `example/tool/hot_restart.dart` the example run to restart its Dart for
-real while jobs run.
+real while jobs run, previews play and byte frames are held, and `example/tool/activity_finish.dart` the one run to
+finish an Android activity while the process lives.
 
 A generated file is committed, never edited by hand: `dart run craft_gate:generate` writes whatever the `generators` section of the repository's `tool/gate.yaml` registers, and the gate's `generated` stage regenerates every one of them and compares it with the tree byte for byte, so an edit by hand fails it. The gate is the package in [`tool/craft_gate`](tool/craft_gate), which every Craft Dart repository runs. The rules every change follows, and how a generator is registered, are in [`AGENTS.md`](AGENTS.md).
 

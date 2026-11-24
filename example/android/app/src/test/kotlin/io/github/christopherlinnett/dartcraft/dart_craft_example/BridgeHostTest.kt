@@ -130,7 +130,8 @@ class BridgeHostTest : HostTesting() {
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
         pigeon { host.shutDown(handle) }
         assertEquals("not-started", failure { host.request(handle, "echo", json("{}")) }.code)
-        assertEquals("not-started", failure { host.shutDown(handle) }.code)
+        // The parent's engine answers a second shut down with success, and so does the bridge for an engine it ended.
+        pigeon { host.shutDown(handle) }
     }
 
     @Test fun `a host asked again after a restart of Dart finds its engines under the same handles`() {
@@ -269,13 +270,14 @@ class BridgeHostTest : HostTesting() {
                 CraftBridgeApi::class.java.declaredMethods.filterNot { it.isSynthetic }.map { it.name }.toSet(),
                 answeredOn.keys,
             )
-            // The two starts, then the engine's six calls: where each was entered is where its body ran.
+            // The two starts, then the engine's seven calls (its start reads `recovery` once, to keep the answer): where
+            // each was entered is where its body ran.
             assertEquals(2, startedOn.size)
             val (engine, drawn) = made
             assertEquals(ENGINE_CALLS, engine.enteredOn.size)
             // The five calls that can suspend say what dispatched them, and it is the IO dispatcher itself: a thread's
             // name does not tell it from the default dispatcher, whose threads are the same ones.
-            assertEquals(List<Any?>(ENGINE_CALLS - 1) { Dispatchers.IO }, engine.dispatchedBy.toList())
+            assertEquals(List<Any?>(ENGINE_CALLS - 2) { Dispatchers.IO }, engine.dispatchedBy.toList())
             // The two calls each frame of a preview makes of its engine, from the preview's own workers.
             assertTrue(drawn.enteredOn.size >= 2 * FRAME_CALLS)
             assertTrue(drawn.dispatchedBy.all { it === Dispatchers.IO })
@@ -351,8 +353,8 @@ class BridgeHostTest : HostTesting() {
     }
 
     private companion object {
-        /** `request`, `mcp`, `recovery`, `runJob`, `frame` and `shutDown`. */
-        const val ENGINE_CALLS = 6
+        /** `recovery` at the start and when asked, `request`, `mcp`, `runJob`, `frame` and `shutDown`. */
+        const val ENGINE_CALLS = 7
 
         /** What one frame of a preview asks of the engine: its request, and the frame. */
         const val FRAME_CALLS = 2

@@ -477,9 +477,9 @@ void main() {
       await controller.show(standInSource(), seconds: 1);
       final threads =
           (await engine.request('threads', {}))! as Map<String, Object?>;
-      // The thread the engine was made on, and each call of it entered on: the preview's request and frame, and
-      // this one.
-      expect(threads['seen'], hasLength(4));
+      // The thread the engine was made on, and each call of it entered on: the `recovery` its start reads, the
+      // preview's request and frame, and this one.
+      expect(threads['seen'], hasLength(5));
       expect(threads['offIo'], isEmpty);
     },
     // Swift runs an async call of an engine off every actor whoever makes it, so where a frame was asked says

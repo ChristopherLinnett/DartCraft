@@ -91,9 +91,16 @@ final class StandInEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
             failed: [EngineRecoveryNote(path: "failed", reason: "busy")], journal: ["journal"])
     }
 
+    private let shutDowns = Counter()
+
+    /// How many times the engine was asked to end: a host that ends an engine twice would show here.
+    var shutDownCalls: Int { shutDowns.value }
+
     func shutDown() async throws {
+        shutDowns.add()
         ending.set()
         try await onEngineQueue { self.isShutDown = true }
+        Self.ended.add()
     }
 
     func job(_ method: String, params: String, progress: @escaping ProgressHandler) async throws -> String {
@@ -333,10 +340,31 @@ final class StandInEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
         }
     }
 
+    /// How many stand-in engines this process has started.
+    static let started = Counter()
+
+    /// How many of them have been shut down.
+    static let ended = Counter()
+
     /// Registers the stand-in under its noun: the one thing an app's engine plugin does at attach.
     static func register() {
-        EngineRegistry.register(standInNoun) { _, _ in StandInEngine() }
+        EngineRegistry.register(standInNoun) { _, _ in
+            started.add()
+            return StandInEngine()
+        }
     }
+}
+
+/// A count several threads add to.
+final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    /// Counts one more.
+    func add() { lock.withLock { count += 1 } }
+
+    /// How many have been counted.
+    var value: Int { lock.withLock { count } }
 }
 
 /// A flag one thread sets and another reads.

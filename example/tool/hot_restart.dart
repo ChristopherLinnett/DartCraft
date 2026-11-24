@@ -1,5 +1,5 @@
 // A hot restart for real, which no test can make: run the example in debug with this file as its target
-// (`flutter run -d <device> -t tool/hot_restart.dart`), wait for the line `CORE34 STARTED`, press `R`, and read
+// (`flutter run -d <device> -t tool/hot_restart.dart`), wait for the line `CORE56 STARTED`, press `R`, and read
 // what the Dart that restarted prints, to `CORE34 DONE`.
 //
 // The first Dart starts the stand-in engine and three jobs on it:
@@ -10,6 +10,13 @@
 // The Dart that restarted finds the engine still running, and must find the second job, with its answer, and the
 // third, whose progress goes on and whose answer arrives; the first is not found again.
 //
+// It holds five frames as bytes, each in native memory that a counting free stands in for, and says where they are in
+// a file of the app's temporary folder, to `LC2 FRAMES STARTED`. The Dart that restarted must find each of them freed
+// exactly once, by the finalizers of the isolate group that held them, to `LC2 FRAMES DONE`.
+//
+// It also shuts down an engine twice while its end is held up for eight seconds, and is restarted meanwhile; the Dart
+// that restarted shuts that engine down a third time, which must answer only once the end is due, to `LC2 WAIT`.
+//
 // It also makes two previews of the engine, one showing a frame and one playing, and says how many pacer threads
 // the native side runs, to `CORE56 STARTED`. The Dart that restarted holds none of them: its first preview must end
 // both natively, with the play's pacer thread, a second preview must end nothing, and both must draw, to
@@ -19,16 +26,30 @@
 // ignore_for_file: avoid_print
 
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:dart_craft/dart_craft.dart';
+// The generated API, to shut down a handle the new Dart holds no engine object for.
+// ignore: implementation_imports
+import 'package:dart_craft/src/generated/bridge.g.dart';
 // The bridge itself, to make one whose Dart never tells the native side that it heard an answer.
 // ignore: implementation_imports
 import 'package:dart_craft/src/craft_engine.dart';
+import 'package:dart_craft_example/counted_frames.dart';
 import 'package:dart_craft_example/main.dart';
 import 'package:dart_craft_example/stand_in.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+
+// The package's own test support, which counts frees by address: one definition of it.
+import '../../test/support/native_blocks.dart';
+
+/// The frames this Dart holds as bytes, which the isolate group's shutdown must free.
+final _held = <Uint8List>[];
+
+/// Where the Dart that restarts is told which blocks the one before held.
+final _heldAddresses = File('${Directory.systemTemp.path}/lc2_held_frames.txt');
 
 /// A messenger whose Dart never gets to say that it heard a job's answer.
 final class _NeverTells implements BinaryMessenger {
@@ -71,6 +92,10 @@ Future<void> _start() async {
   await untold.result;
   final heard = await engine.startJob('count', {'beats': 1});
   await heard.result;
+  // So do the frames, which are asked of the engine's one thread as well.
+  final frames = await holdCountedFrames(engine.handle, _heldFrames);
+  _held.addAll(frames.held);
+  await _heldAddresses.writeAsString(frames.addresses.join('\n'));
   // The previews come before the running job: its work holds the engine's one thread, which a frame needs too.
   final showing = await PreviewController.create(
     engine,
@@ -88,11 +113,100 @@ Future<void> _start() async {
     'CORE34 STARTED engine ${engine.handle}: heard and said so ${heard.id}, '
     'heard and never said so ${untold.id}, running ${running.id}',
   );
+  print('LC2 FRAMES STARTED held ${_held.length} frames as bytes');
+  await _startEnding();
   print(
     'CORE56 STARTED previews with textures ${showing.handle.textureId} and '
     '${playing.handle.textureId}, the second playing; pacer threads '
     '${await _pacerThreads()}',
   );
+}
+
+const _heldFrames = 5;
+
+/// Where the Dart that restarts is told which engine was ending when its predecessor went, and when that end is due.
+final _endingFile = File('${Directory.systemTemp.path}/lc2_ending_engine.txt');
+
+/// How long the engine that is ending is held up, so that the restart is made while it ends.
+const _endHoldMs = 8000;
+
+/// Starts an engine whose end is held up for [_endHoldMs], and shuts it down twice, the second while the first is
+/// still ending: both answers go to a Dart that is restarted before the end.
+Future<void> _startEnding() async {
+  final ending = await CraftEngine.start(standInNoun);
+  final busy = await ending.startJob('count', {
+    'beats': 1,
+    'ms': 0,
+    'hold': _endHoldMs,
+  });
+  busy.result.ignore();
+  await busy.progress.first;
+  final dueAt = DateTime.now().millisecondsSinceEpoch + _endHoldMs;
+  unawaited(ending.shutDown().then<void>((_) {}, onError: (Object _) {}));
+  while ((await CraftEngine.running(noun: standInNoun))
+      .any((found) => found.handle == ending.handle)) {
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  unawaited(ending.shutDown().then<void>((_) {}, onError: (Object _) {}));
+  await _endingFile.writeAsString('${ending.handle} $dueAt');
+  print(
+    'LC2 WAIT STARTED engine ${ending.handle} ending, a second shutDown waiting',
+  );
+}
+
+/// A shut down made by the Dart that restarted, of the engine the one before it was ending: it answers only once the
+/// end is due, and the replies the old Dart never heard harmed nothing.
+Future<void> _endingAfterRestart() async {
+  if (!_endingFile.existsSync()) {
+    print('LC2 WAIT NONE: no earlier Dart left an engine ending');
+    return;
+  }
+  final [handle, dueAt] = _endingFile
+      .readAsStringSync()
+      .split(' ')
+      .map(int.parse)
+      .toList();
+  _endingFile.deleteSync();
+  final askedAt = DateTime.now().millisecondsSinceEpoch;
+  await CraftBridgeApi().shutDown(handle);
+  final answeredAt = DateTime.now().millisecondsSinceEpoch;
+  final running = [
+    for (final found in await CraftEngine.running(noun: standInNoun))
+      found.handle,
+  ];
+  print(
+    'LC2 WAIT a shutDown made after the restart answered '
+    '${askedAt >= dueAt - 500
+        ? 'TOO LATE TO TELL, the end was already due'
+        : answeredAt >= dueAt - 500
+        ? 'once the end was due'
+        : 'BEFORE THE END WAS DUE'}'
+    '; engine $handle running: ${running.contains(handle)}',
+  );
+}
+
+/// How often the finalizers of the isolate group that held [_heldFrames] frames freed each block: once, for each.
+Future<void> _framesAfterRestart() async {
+  if (!_heldAddresses.existsSync()) {
+    print('LC2 FRAMES NONE: no earlier Dart left its frames');
+    return;
+  }
+  final blocks = CountedBlocks();
+  for (final line in _heldAddresses.readAsLinesSync()) {
+    blocks.watch(int.parse(line), firstWord: standInFirstWord);
+  }
+  _heldAddresses.deleteSync();
+  // The old isolate group's finalizers run as it is shut down, which is when the restart is made.
+  await collectUntil(
+    () => !blocks.counts.contains(0),
+    timeout: const Duration(seconds: 10),
+  );
+  await collectHard();
+  print(
+    'LC2 FRAMES FOUND ${blocks.addresses.length} blocks, each freed: '
+    '${[for (final address in blocks.addresses) blocks.frees(address)]}',
+  );
+  print('LC2 FRAMES DONE');
 }
 
 const _probe = MethodChannel('dart_craft_example/probe');
@@ -134,6 +248,8 @@ Future<void> _previewsAfterRestart(CraftEngine engine) async {
 }
 
 Future<void> _find(CraftEngine engine) async {
+  // Asked first: what follows takes longer than the end has left to run, and a shut down made after it says nothing.
+  final ending = _endingAfterRestart();
   final found = await engine.jobs();
   print(
     'CORE34 FOUND engine ${engine.handle}: '
@@ -159,8 +275,25 @@ Future<void> _find(CraftEngine engine) async {
   // What the native side has been told was heard, it lists no more.
   await Future<void>.delayed(const Duration(milliseconds: 300));
   print('CORE34 LEFT ${[for (final job in await engine.jobs()) job.id]}');
+  await _framesAfterRestart();
   await _previewsAfterRestart(engine);
+  await ending;
+  final before = await engine.recovery();
   await engine.shutDown();
+  // The end is one rule: a second shut down succeeds, recovery answers as before, and any other call is refused.
+  await engine.shutDown();
+  final after = await engine.recovery();
+  var refused = 'ANSWERED';
+  try {
+    await engine.request('echo', {});
+  } on InternalErrorException catch (error) {
+    refused = error.message.split(':').first;
+  }
+  print(
+    'LC2 END second shutDown ok; recovery as before: '
+    '${after.journal.join() == before.journal.join()}; a call after it: '
+    '$refused',
+  );
   print('CORE34 DONE');
 }
 

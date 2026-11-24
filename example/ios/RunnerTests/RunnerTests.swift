@@ -122,8 +122,8 @@ import UIKit
         try await host.shutDown(handle: handle)
         let after = await failure { _ = try await host.request(handle: handle, method: "echo", params: json("{}")) }
         #expect(after?.code == "not-started")
-        let twice = await failure { try await host.shutDown(handle: handle) }
-        #expect(twice?.code == "not-started")
+        // The parent's engine answers a second shut down with success, and so does the bridge for an engine it ended.
+        try await host.shutDown(handle: handle)
     }
 
     @Test func aHostAskedAgainAfterARestartOfDartFindsItsEnginesUnderTheSameHandles() async throws {
@@ -170,7 +170,7 @@ import UIKit
 
     /// No body is on the main thread even when the call is made from it: the host's methods are nonisolated, and
     /// what a body does without suspending is where a main-actor isolation would show. That is the folders a start
-    /// asks for, the encoding of a reply and of a line, and the engine's `recovery`.
+    /// asks for, the encoding of a reply and of a line, and the engine's `recovery`, which the start reads once and a call of it reads again.
     @Test @MainActor func theBodyRunsOffTheMainThread() async throws {
         let watched = WatchedEngines()
         EngineRegistry.register("main-watch") { _, _ in watched.make() }
@@ -186,6 +186,7 @@ import UIKit
             })
         let handle = try await host.startEngine(noun: "main-watch", options: options)
         #expect(Thread.isMainThread)
+        #expect(watched.engine?.recoveryRanOnMain == false, "the report the start reads")
         _ = try await host.request(handle: handle, method: "echo", params: json("{}"))
         _ = try await host.mcp(handle: handle, line: json("line"))
         _ = try await host.recovery(handle: handle)

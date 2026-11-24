@@ -33,7 +33,11 @@ interface BridgeEngine {
     /** What the engine's start did about the files a killed export left behind. Blocks its caller. */
     fun recovery(): Recovery
 
-    /** Ends the engine: every later call of it fails. */
+    /**
+     * Ends the engine: every later call of it fails. A failure says the engine did not end cleanly, and it has ended
+     * all the same: the bridge has let go of it and never calls it again, so it gives up what it holds either way, as
+     * the parent's engine does.
+     */
     suspend fun shutDown()
 
     /**
