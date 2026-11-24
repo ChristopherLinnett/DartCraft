@@ -1,0 +1,140 @@
+import 'dart:convert';
+
+import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart_example/tour.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// The sentence the stand-in refuses `layer.addMask` with for a layer that is
+/// not there: the command, then words as an engine's own.
+const String noSuchLayer = 'layer.addMask: no layer $absentLayer';
+
+/// A stand-in for the engine the tour walks: it keeps what each call sends, as
+/// the text an encoder writes, and answers the replies the tour reads, with
+/// the ids an engine counts in a new document. It refuses a command on the
+/// layer the tour never makes, as an engine refuses one.
+final class TourEngine implements EngineTransport {
+  /// What each request sent, in order.
+  final List<String> sent = <String>[];
+
+  @override
+  Future<Object?> request(String method, Map<String, Object?> params) async {
+    sent.add('$method ${jsonEncode(params)}');
+    return switch (params) {
+      {'params': {'layer': absentLayer}} => throw const NotFoundException(
+        noSuchLayer,
+        message: noSuchLayer,
+      ),
+      {'command': EngineCommandIds.compNew} => <String, Object?>{'comp': 1},
+      {'command': EngineCommandIds.layerNewSolid} => <String, Object?>{
+        'layer': 4,
+      },
+      {'command': EngineCommandIds.compInfo} => <String, Object?>{
+        'name': 'Title card',
+        'width': 1920,
+        'height': 1080,
+        'layers': <Object?>[
+          <String, Object?>{'id': 4},
+        ],
+      },
+      {'command': EngineCommandIds.layerMaskInvert} => <String, Object?>{
+        'masks': 1,
+      },
+      {'command': EngineCommandIds.editHistory} => <String, Object?>{
+        'redo': <Object?>['New Mask', 'Mask Inverted'],
+      },
+      _ => <String, Object?>{'mask': 27},
+    };
+  }
+
+  @override
+  Future<String?> mcp(String line) async => null;
+
+  // This stand-in answers no line, so it has none to decode. It is compiled in
+  // the example's own package, which the helpers the package's stand-ins
+  // answer through are no part of, and the tour asks it for neither what its
+  // start did nor its end.
+  @override
+  Future<Object?> mcpJson(
+    Object? message, {
+    Object? Function(Object? reply)? thenParse,
+  }) async => null;
+
+  @override
+  Future<EngineJob> startJob(String method, Map<String, Object?> params) =>
+      throw UnimplementedError();
+
+  @override
+  Future<Recovery> recovery() => throw UnimplementedError();
+
+  @override
+  Future<void> shutDown() => throw UnimplementedError();
+}
+
+void main() {
+  // pub.dev shows the example as the package's first use, so the tour is held
+  // here, with no engine and no device, to what its comments say each call
+  // sends. The integration tests hold what it says against a running engine.
+  test('the tour sends what it says it does, and says what it read', () async {
+    final TourEngine engine = TourEngine();
+    final List<String> said = <String>[];
+    await tour(EffectsEngine(engine), said.add);
+    expect(engine.sent, <String>[
+      'exec {"command":"comp.new","params":{"name":"Title card","width":1920,"height":1080,"duration":10}}',
+      'exec {"command":"layer.newSolid","params":{"name":"Backdrop","color":"#102030"}}',
+      'exec {"command":"comp.info","params":{"comp":1}}',
+      'exec {"command":"layer.addMask","params":{"layer":4,"shape":"ellipse"}}',
+      'exec {"command":"layer.mask.invert","params":{"layer":4,"value":true}}',
+      'exec {"command":"edit.history","params":{"steps":2}}',
+      'exec {"command":"layer.addMask","params":{"comp":1,"layer":4}}',
+      'exec {"command":"layer.addMask","params":{"layer":$absentLayer}}',
+    ]);
+    expect(said, <String>[
+      'made the composition "Title card", 1920 by 1080, with 1 layer in it',
+      'a word the list does not hold is still a value: '
+          'LayerAddMaskShape(heart)',
+      'inverted 1 mask of the layer',
+      'took back 2 steps: the mask and its inversion',
+      'masked the layer again, naming its composition in an extra key',
+      'make the layer first: $noSuchLayer',
+    ]);
+  });
+
+  // An example is copied, so what its reader of a reply does with a reply of
+  // another shape is held as well: the tour only ever hands it the replies it
+  // expects.
+  test('the example reads a value only from a reply that holds one of the '
+      'type under the key, and refuses any other naming the reply, the type '
+      'and the key', () {
+    expect(valueIn<int>(jsonDecode('{"layer":4}'), 'layer'), 4);
+    expect(
+      valueIn<String>(jsonDecode('{"name":"Backdrop"}'), 'name'),
+      'Backdrop',
+    );
+    expect(
+      valueIn<List<Object?>>(jsonDecode('{"layers":[1,2]}'), 'layers'),
+      <Object?>[1, 2],
+    );
+    for (final String other in <String>[
+      '{"comp":1}',
+      '{"layer":"4"}',
+      '{"layer":4.5}',
+      '{"layer":null}',
+      '[4]',
+      '4',
+      'null',
+    ]) {
+      final Object? reply = jsonDecode(other);
+      expect(
+        () => valueIn<int>(reply, 'layer'),
+        throwsA(
+          isA<StateError>().having(
+            (StateError refusal) => refusal.message,
+            'message',
+            'the reply $reply holds no int under layer',
+          ),
+        ),
+        reason: other,
+      );
+    }
+  });
+}

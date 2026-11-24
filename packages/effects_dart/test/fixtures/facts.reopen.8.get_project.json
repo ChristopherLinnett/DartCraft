@@ -1,0 +1,1 @@
+{"id":200,"jsonrpc":"2.0","result":{"content":[{"text":"{\"activeComp\":null,\"bitDepth\":\"8 bpc\",\"dirty\":false,\"items\":[],\"path\":null,\"renderer\":{\"active\":\"gpu\",\"adapter\":\"Apple iOS simulator GPU (Metal)\",\"gpuAcceleration\":true,\"renderer\":\"GPU Acceleration\",\"why\":null},\"selectedLayers\":[],\"time\":0.0,\"undo\":[]}","type":"text"}],"isError":false}}

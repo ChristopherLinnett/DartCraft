@@ -1,0 +1,146 @@
+# effects_dart
+
+EffectCraft's motion-graphics engine for Flutter. `effects_dart` is generated from [CraftBridge](https://github.com/ChristopherLinnett/craftbridge), the Kotlin and Swift SDKs that put EffectCraft's engine inside Android and iOS apps, and it calls those SDKs: every engine command is a typed Dart call, with live preview, export, and document state an app can build a video editor on.
+
+It is the EffectCraft plugin of [`dart_craft`](https://github.com/ChristopherLinnett/DartCraft), the universal core of the Craft apps' Flutter plugins. An app depends on `effects_dart` alone.
+
+An editor's timeline and inspector are built on two controllers over the document's state. `TimelineController` moves, trims, splits and reorders layers; `InspectorController` sets a layer's property values, adds, moves and removes keyframes, adds, reorders and removes effects, and writes expressions. Each call that changes the document is one undo step, a whole drag too: a drag is a `DocumentGesture`, which sends at most one call a frame and gives the value to show meanwhile as a listenable. A controller is data and calls, never a widget: the package ships none, and an app builds its own.
+
+A typed call leaves out a parameter that is `null`. To send JSON `null`, where the engine takes one (a property that names a layer set to no layer), pass `jsonNull`: `engine.prop.set_(layer: 28, path: 'effects/#1/takeMatteFromLayer', value: jsonNull)`. `InspectorController.setValue` takes `null` for it.
+
+EffectsDart is an independent library, based on EffectCraft by the ArtCraft team (https://github.com/storytold/effectcraft).
+
+**Status:** pre-release. Nothing is published yet. An engine starts on Android and on iOS.
+
+## What an Android app must set
+
+`effects_dart` is a Flutter plugin for Android. An app adds it to its `pubspec.yaml` and sets this in `android/app/build.gradle.kts`, and nothing else: no repository, no dependency, no settings entry and no keep rule of its own.
+
+```kotlin
+android {
+    compileSdk = 37
+
+    defaultConfig {
+        minSdk = 29
+        ndk {
+            abiFilters.clear()
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+    }
+}
+```
+
+- `compileSdk = 37` and `minSdk = 29` (Android 10) are the levels CraftBridge's Kotlin SDK is built for.
+- The two ABI filters are the ABIs CraftBridge's native library is built for. Without them an app is packed for ABIs that hold no engine.
+- A release build that shrinks with R8 needs nothing more: CraftBridge's libraries bring their own keep rules.
+
+The example app in [`example/`](example) is a new Flutter app set up exactly so, and a test holds each line above to its build file.
+
+Before CraftBridge has a release, the plugin finds the Kotlin libraries of the pinned CraftBridge commit in a folder named by the environment variable `CRAFTBRIDGE_PARENTS`, which must be set in the shell that starts Gradle (an IDE sees it only when started from such a shell); a build without it is refused in words that say so.
+
+## What an iOS app must set
+
+`effects_dart` is a Flutter plugin for iOS too, built with the Swift Package Manager alone: it has no podspec, so an app that turns the Swift Package Manager off is refused, and an app has no `Podfile`. An app adds the plugin to its `pubspec.yaml` and sets this in `ios/Runner.xcodeproj/project.pbxproj`, and nothing else but what is said below: no repository, no package and no Podfile.
+
+```text
+IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+```
+
+- `17.0` is the iOS level CraftBridge's Swift SDK is built for, and the plugin's own deployment target.
+- An app that builds for a generic simulator (`flutter build ios --simulator`, or Xcode's "Any iOS Simulator Device") also sets this in `ios/Flutter/Debug.xcconfig` and `ios/Flutter/Release.xcconfig`, because CraftBridge's native library has no Intel simulator slice; `flutter run` and `flutter test` on an Apple-silicon simulator need nothing:
+
+```text
+EXCLUDED_ARCHS[sdk=iphonesimulator*]=x86_64
+```
+
+The example app in [`example/`](example) is a new Flutter app set up exactly so, and a test holds each line above to its files. The simulator does not run on an Intel Mac. To build the example itself from a copy that `dart pub unpack` made, first rename its folder from `effects_dart-<version>` to `effects_dart`: in a folder named with its version, Flutter does not resolve the example of a plugin with a Swift package (`unable to override package`). An app that depends on the package is not affected.
+
+The reply of a call (a line of the MCP transport, which the document's own reads use, passes as the engine wrote it) differs on iOS until the parent's Swift engine carries JSON as text (craftbridge#450) and `dart_craft` passes it through (DartCraft#46). A whole number the engine wrote as `2.0` reaches Dart as the `int` `2` where Android gives a `double`, so read a number of a reply as a `num`. An object's keys come in an order that changes with every process where Android gives the engine's sorted order, so read a reply by its keys. `dart_craft`'s README lists all four differences.
+
+Before CraftBridge has a release, the plugin finds the Swift package of the pinned CraftBridge commit in the folder named by the environment variable `CRAFTBRIDGE_PARENTS`, which must be set in the shell that starts `flutter` and Xcode (an IDE sees it only when started from such a shell); a build without it is refused in words that say so.
+
+## Using it
+
+An app starts a document, which starts its engine, calls the engine through the document, and disposes of the document, which ends the engine too. It asks first for a document already running, since a hot restart takes the app's Dart away and leaves its engine, and a start would put a second engine beside it. The example app does it so (`example/lib/main.dart`), walking the engine through its tour of the typed commands (`tour`, in `example/lib/tour.dart`, which says each step it read back through `_say`):
+
+```dart
+final List<EffectsDocument> found = await EffectsDocument.running();
+final EffectsDocument document = found.isNotEmpty
+    ? found.first
+    : await EffectsDocument.start();
+try {
+  await tour(document.engine, _say);
+  await document.refresh();
+} finally {
+  await document.dispose();
+}
+```
+
+The document is the one way to its engine. Every call made through `document.engine` that can change the document is followed by a read, so the document's state stays what the engine last answered, and `refresh` waits for that read. `dart_craft`'s `CraftEngine`, which this package exports, reaches the same native engines with no document in front of them, so what is done through it is not read until `refresh`: an app calls its engine through `document.engine` alone. State is slices, each a `ValueListenable` of Flutter's own that an app's widgets listen to, read only while it is listened to:
+
+```dart
+ValueListenableBuilder<CompositionsState?>(
+  valueListenable: document.compositions,
+  builder: (_, CompositionsState? state, _) =>
+      ListTile(title: Text(describeCompositions(state))),
+),
+```
+
+The history and the jobs are slices too. `document.history` lists the engine's undo states with their labels, which one the document is in, and `canUndo` and `canRedo`, which a toolbar's buttons enable by; `document.undo()` and `document.redo()` take a step and answer its label, and `document.goTo(step)` takes the document to a state the slice lists, as a history panel's click does. `document.jobs` holds the engine's background tasks, such as an import that lands with no call from the app, and the exports started with `document.engine.export(request)`, each from its start through its progress to its end, a cancelled one too; the export's own undo step shows in the history once it ends. A layer's property tree says which time its values are at: `time` of the value, the playhead of the layer's own composition.
+
+An engine has its own thread and its own document: an app may start one for each document, in the folders the platform gives the app or in folders it names, and a start after a shut down is a new engine. `dispose` ends the document and its engine, and so does `document.engine.shutDown()`; whichever comes first ends the document's state at once, and a `dispose` after either asks the engine for nothing more. A widget that holds a document disposes of it in its own `dispose`, as the example's screen does. An app that keeps no state starts an engine alone, with `EffectsEngine.start()`, and ends it with `shutDown`: no document sees that engine, unless the app asks `EffectsDocument.running()`, whose document then holds it. A restart of the app's Dart, as a hot restart is, leaves its engines running: `EffectsDocument.running()` answers one document per engine this Flutter engine started and still runs, in the order they started, each its engine's one holder as the document that started it was, so `dispose` ends both; called again it answers the same documents. An export that ran across the restart is in the found document's `jobs` slice at once, with its progress and its end. The engine answers no other call until that export ends, so every other slice fills in with the round that follows it, the export's history step among what it reads.
+
+Every engine command is a method of its namespace, with a named parameter for each key, as the example's tour of them shows (`example/lib/tour.dart`):
+
+```dart
+await engine.layer.addMask(layer: layer, shape: LayerAddMaskShape.ellipse);
+```
+
+Every call is a future, and every failure is a `CraftException` of the kind that says what to do about it:
+
+```dart
+try {
+  await engine.layer.addMask(layer: absentLayer);
+} on NotFoundException catch (refusal) {
+  say('make the layer first: ${refusal.message}');
+}
+```
+
+A start where the package registers no engine, on macOS say, is such a failure too: an `UnsupportedException` that names the platform. So is a call through a document that has ended, which never waits, but for the two the parent's own engine answers after its end: `recovery` tells back what the start did, and a second `shutDown` succeeds and ends nothing. An app's own tests run the same calls with no engine, over a transport of their own: `EffectsDocument(transport)` and `EffectsEngine(transport)`; such a document's `dispose` leaves the transport's engine to the test. The package ships no widget and no platform view.
+
+A template is a Craft document that names its editable controls. `engine.templates.open` makes a live instance of one in the engine, from a file in one of the folders the engine was started in (an app that ships a template among its assets copies it out first), and answers a `TemplateInstance`: `comp`, the composition it plays in, which everything downstream names, and `warnings`, the fonts the device lacks. A text, number or colour control is set with `set`, as the engine sets a control, and a media control with `setMedia`, which takes the path of the file to put in it; `controls()` reads each control back with its value and the path of its property, which `engine.get` and `engine.set` take with the instance's `layer` and `comp` to read it whole or animate it. The example opens the parent's Birthday Card and fills both of its controls (`openCard`, in `example/integration_test/card.dart`):
+
+```dart
+final TemplateInstance card = await engine.templates.open(
+  template.path,
+  values: <String, Object?>{'Name': name},
+);
+await card.setMedia('Photo', photo);
+```
+
+`engine.templates.render` renders a template to files and answers a job, as `export` does: its `progress`, its `result` and its `cancel`, which leaves no file behind. It makes a fresh instance of its own, so it names no composition (`renderCard`, in the same file):
+
+```dart
+final EngineJob job = await engine.templates.render(
+  template.path,
+  values: <String, Object?>{'Name': name, 'Photo': photo},
+  output: output,
+);
+```
+
+What the engine refuses is the error of its kind, in the engine's words: a control the template lacks is a `NotFoundException`, a value that does not suit its control a `CommandFailedException` (an `InvalidParamsException` when `open` is given anything but a file path for a media control), and a media file that does not import is a `CommandFailedException` of `file.import` that names the control and the file. A render's refusals are the failure of the job's `result`. A file already at a render's output is replaced, and a cancel removes what is at that name, the file from before included. An instance is named by the ids of its composition and its layer, which the engine can give out again after the project is replaced, an undo past the open that made the instance, or a project opened from a file, and a call on the instance afterwards may act on whatever then holds them, with no refusal: an instance must not be used past such a call (CraftBridge asks for an identity in issue 454). Both calls change an engine's document, and a document shows it: the template's compositions and the instance's wrapper appear in `compositions` and the wrapper becomes the active one, the open's undo steps show in `history`, and a render is an export in `jobs`. The Birthday Card is the parent's own, made by CraftBridge's `tools/birthday-card.sh`; `dart run tool/birthday_card.dart <folder>` puts it in the example's git-ignored `assets/templates/` with the engine commit it is for, which the integration tests read, refusing a template of another engine, and the published package leaves out.
+
+## Working on it
+
+```bash
+flutter pub get --enforce-lockfile
+dart run craft_gate:gate            # the gate: every stage
+dart run craft_gate:gate format     # or the stages for what a change touches
+dart run craft_gate:generate        # rewrite every generated file; nothing else writes one
+```
+
+The gate is `craft_gate`, DartCraft's, taken at the commit `pubspec_overrides.yaml` names. Its `generated` stage and the tests that read CraftBridge need the folder of built CraftBridge parents, named in `CRAFTBRIDGE_PARENTS`. The package is built on Flutter, so its tests run with `flutter test`, which the gate does; the tests of the native side and of a running engine run in the example app, on a device (commands in [`AGENTS.md`](AGENTS.md), "The native side"). The rules every change follows are in [`AGENTS.md`](AGENTS.md).
+
+## Licence
+
+MIT OR Apache-2.0, at your option ([`LICENSE`](LICENSE)). See [`NOTICE`](NOTICE).

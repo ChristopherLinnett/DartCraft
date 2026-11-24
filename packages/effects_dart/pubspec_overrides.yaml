@@ -1,0 +1,13 @@
+# Until dart_craft is on pub.dev, it and the gate that lives beside it are taken
+# from DartCraft's repository at one commit. The repository and the commit are
+# each written once, here, as an anchor the second override takes by its alias.
+dependency_overrides:
+  dart_craft:
+    git:
+      url: &dartcraft_url https://github.com/ChristopherLinnett/DartCraft.git
+      ref: &dartcraft_commit 'f0673836e7d1723bd46d286675a6ca6189da5640'
+  craft_gate:
+    git:
+      url: *dartcraft_url
+      ref: *dartcraft_commit
+      path: tool/craft_gate

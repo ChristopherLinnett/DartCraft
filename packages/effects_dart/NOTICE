@@ -1,0 +1,13 @@
+EffectsDart
+Copyright (c) 2026 the EffectsDart contributors.
+Licensed under the MIT License or the Apache License, Version 2.0, at your option
+(LICENSE).
+
+EffectsDart is built on CraftBridge (https://github.com/ChristopherLinnett/craftbridge),
+licensed under the MIT License or the Apache License, Version 2.0. CraftBridge is based on
+EffectCraft by the ArtCraft team (https://github.com/storytold/effectcraft), under the same
+licences. EffectsDart contains no ArtCraft name, wordmark or logo; the ArtCraft marks are
+trademarks of the ArtCraft Team and are not covered by this licence.
+
+The launcher icons of example/ are the ones Flutter's own app template writes (BSD-3-Clause, The Flutter
+Authors, https://github.com/flutter/flutter); the app is an example, and the library holds no icon.

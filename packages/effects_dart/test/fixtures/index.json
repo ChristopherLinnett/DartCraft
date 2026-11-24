@@ -1,0 +1,1412 @@
+{
+ "about": "Each file listed under `replies` is one reply the EffectCraft engine at the pinned CraftBridge answered on the iOS simulator, exactly as spike S5 recorded it: the text of the `echo` of one row of a recording. `recording` is the file under the spike's results, `line` the line of that file, `case` and `i` the recipe's case and the call's place in it, and `call` what the recipe sent. No file is written or edited by hand; a test that needs a reply the recordings lack builds it from one of these by a named change.",
+ "replies": [
+  {
+   "file": "facts.fields.0.get_state.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 6,
+   "case": "fields",
+   "i": 0,
+   "call": {
+    "mcp": {
+     "name": "get_state",
+     "arguments": {}
+    }
+   },
+   "bytes": 3552,
+   "crc32": 1584875373,
+   "sha256": "0d76378b69d3b6524dc537f598cd6bded7c0711343fbee37665963a33a0929d2"
+  },
+  {
+   "file": "facts.fields.1.get_project.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 7,
+   "case": "fields",
+   "i": 1,
+   "call": {
+    "mcp": {
+     "name": "get_project",
+     "arguments": {}
+    }
+   },
+   "bytes": 2497,
+   "crc32": 330037751,
+   "sha256": "2486a2adcfbc303b30236afc8a1a84a78765895ba4d61530f95585fb66d01eeb"
+  },
+  {
+   "file": "facts.fields.2.get_comp.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 8,
+   "case": "fields",
+   "i": 2,
+   "call": {
+    "mcp": {
+     "name": "get_comp",
+     "arguments": {
+      "comp": "C0"
+     }
+    }
+   },
+   "bytes": 3664,
+   "crc32": 1327577704,
+   "sha256": "b9f85764da26d3b7046ccaacf153e0d263c22e445053bc1e4d6e35ee24af0b29"
+  },
+  {
+   "file": "facts.fields.3.history.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 9,
+   "case": "fields",
+   "i": 3,
+   "call": {
+    "mcp": {
+     "name": "history",
+     "arguments": {}
+    }
+   },
+   "bytes": 4719,
+   "crc32": 3347776087,
+   "sha256": "11417546fda6644063dc30ba5a199376dcf91c417be29acdf64cd16b406c1af5"
+  },
+  {
+   "file": "facts.playhead.1.get_state.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 11,
+   "case": "playhead",
+   "i": 1,
+   "call": {
+    "mcp": {
+     "name": "get_state",
+     "arguments": {}
+    }
+   },
+   "bytes": 3591,
+   "crc32": 2842078326,
+   "sha256": "26dbf170be80c5fc7dbc430cc6143fd2aca4e3ec158c82dd22a4bdc8a5f02046"
+  },
+  {
+   "file": "facts.playhead.2.get_project.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 12,
+   "case": "playhead",
+   "i": 2,
+   "call": {
+    "mcp": {
+     "name": "get_project",
+     "arguments": {}
+    }
+   },
+   "bytes": 2497,
+   "crc32": 3008808812,
+   "sha256": "6d491bd34434714784bf3253b4ab40be69078d1729f0d773ad8bf83ba9702930"
+  },
+  {
+   "file": "facts.time.go.5.get_state.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 29,
+   "case": "ns:time.go",
+   "i": 5,
+   "call": {
+    "mcp": {
+     "name": "get_state",
+     "arguments": {}
+    }
+   },
+   "bytes": 3593,
+   "crc32": 305507369,
+   "sha256": "ae17ba3aab8cfa3e494c43769b1612c07cd4d9b41a688bb3a796bb28f24bb075"
+  },
+  {
+   "file": "facts.time.go.6.get_project.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 30,
+   "case": "ns:time.go",
+   "i": 6,
+   "call": {
+    "mcp": {
+     "name": "get_project",
+     "arguments": {}
+    }
+   },
+   "bytes": 2511,
+   "crc32": 1571404509,
+   "sha256": "4cacf5da6ed1ed0182bbb457199fcad971de4e6625406eb25ed96c51b06257a8"
+  },
+  {
+   "file": "facts.layer.select.5.get_state.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 56,
+   "case": "ns:layer.select",
+   "i": 5,
+   "call": {
+    "mcp": {
+     "name": "get_state",
+     "arguments": {}
+    }
+   },
+   "bytes": 3593,
+   "crc32": 2771596467,
+   "sha256": "e9a0d45770b82f93892877599c219eaa397015f3b9364f58d445c1c698531dac"
+  },
+  {
+   "file": "facts.layer.select.6.get_project.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 57,
+   "case": "ns:layer.select",
+   "i": 6,
+   "call": {
+    "mcp": {
+     "name": "get_project",
+     "arguments": {}
+    }
+   },
+   "bytes": 2511,
+   "crc32": 3991557275,
+   "sha256": "954daf9a01256cb635aab9847bbb3afcd7931f7309888a8a7f633266479ede9e"
+  },
+  {
+   "file": "facts.edit.selectAll.5.get_state.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 83,
+   "case": "ns:edit.selectAll",
+   "i": 5,
+   "call": {
+    "mcp": {
+     "name": "get_state",
+     "arguments": {}
+    }
+   },
+   "bytes": 3612,
+   "crc32": 3931246893,
+   "sha256": "6ebf8d734f674d923ab3aeedcfad0a049aa996abf55c3c9275f604fcac2588ee"
+  },
+  {
+   "file": "facts.edit.deselectAll.5.get_state.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 92,
+   "case": "ns:edit.deselectAll",
+   "i": 5,
+   "call": {
+    "mcp": {
+     "name": "get_state",
+     "arguments": {}
+    }
+   },
+   "bytes": 3591,
+   "crc32": 1040824792,
+   "sha256": "73ae0d79ef7b34256e64c29694c74e67c931670824ffca0b246b1c7199c4645b"
+  },
+  {
+   "file": "facts.comp.activateRecent.5.get_state.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 101,
+   "case": "ns:comp.activateRecent",
+   "i": 5,
+   "call": {
+    "mcp": {
+     "name": "get_state",
+     "arguments": {}
+    }
+   },
+   "bytes": 3527,
+   "crc32": 3685873517,
+   "sha256": "df5579795ede5408ddc1ce33896986ace18da8a6e4cc244efbf5aefb738b9288"
+  },
+  {
+   "file": "facts.replies.0.set_property.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 114,
+   "case": "replies",
+   "i": 0,
+   "call": {
+    "mcp": {
+     "name": "set_property",
+     "arguments": {
+      "comp": "C0",
+      "layer": "L0_1",
+      "path": "transform/opacity",
+      "value": 42.0
+     }
+    }
+   },
+   "bytes": 272,
+   "crc32": 1514074644,
+   "sha256": "7ecb72d8c28c3a6d747f8e1666a51b1f94296dda1649caeac75e2458217b1212"
+  },
+  {
+   "file": "facts.replies.1.add_keyframe.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 115,
+   "case": "replies",
+   "i": 1,
+   "call": {
+    "mcp": {
+     "name": "add_keyframe",
+     "arguments": {
+      "comp": "C0",
+      "layer": "L0_1",
+      "path": "transform/opacity",
+      "keys": [
+       {
+        "time": 1.0,
+        "value": 10.0
+       }
+      ]
+     }
+    }
+   },
+   "bytes": 372,
+   "crc32": 2174136290,
+   "sha256": "e148b1331eeba9a2480e6064a6b4f1c051c06b32971eb12b102540f331ae6c04"
+  },
+  {
+   "file": "facts.same.0.get_layer.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 126,
+   "case": "same",
+   "i": 0,
+   "call": {
+    "mcp": {
+     "name": "get_layer",
+     "arguments": {
+      "comp": "C0",
+      "layer": "L0_3"
+     }
+    }
+   },
+   "bytes": 3964,
+   "crc32": 156627720,
+   "sha256": "80bbbd23d162682974284ccadde4efb9cffc47bc6f46f29588d6e34976993ac4"
+  },
+  {
+   "file": "facts.same.2.get_property.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 128,
+   "case": "same",
+   "i": 2,
+   "call": {
+    "mcp": {
+     "name": "get_property",
+     "arguments": {
+      "comp": "C0",
+      "layer": "L0_3",
+      "path": "transform/position"
+     }
+    }
+   },
+   "bytes": 503,
+   "crc32": 175266366,
+   "sha256": "61736385ba648f012e32272e5fc5d108c56fb3ed89ae739c283a82278341bded"
+  },
+  {
+   "file": "facts.ids_comp.0.get_state.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 156,
+   "case": "ids_comp",
+   "i": 0,
+   "call": {
+    "mcp": {
+     "name": "get_state",
+     "arguments": {}
+    }
+   },
+   "bytes": 3515,
+   "crc32": 3905348382,
+   "sha256": "a0cf86b61196ef1f9e7cbc59e74f4ef2f72c916bb6b3c21c5b646fd35db64330"
+  },
+  {
+   "file": "facts.ids_comp.1.get_project.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 157,
+   "case": "ids_comp",
+   "i": 1,
+   "call": {
+    "mcp": {
+     "name": "get_project",
+     "arguments": {}
+    }
+   },
+   "bytes": 2477,
+   "crc32": 868280685,
+   "sha256": "d21947ea51de8fbc339f1949e363e63255b9f12e20c89502f2aca34514119ffe"
+  },
+  {
+   "file": "facts.ids_comp.2.get_comp.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 158,
+   "case": "ids_comp",
+   "i": 2,
+   "call": {
+    "mcp": {
+     "name": "get_comp",
+     "arguments": {
+      "comp": "C0"
+     }
+    }
+   },
+   "bytes": 3665,
+   "crc32": 3423162993,
+   "sha256": "124a9b7081bb4a553ed551d69b7549d45e6546c73f84981fab85b1a83f0209ce"
+  },
+  {
+   "file": "facts.ids_comp.3.history.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 159,
+   "case": "ids_comp",
+   "i": 3,
+   "call": {
+    "mcp": {
+     "name": "history",
+     "arguments": {}
+    }
+   },
+   "bytes": 4573,
+   "crc32": 1813923222,
+   "sha256": "0a6e6dbaa9b76fbb0622d996bb45e553253e655b0c1bb149b57c245ae72a3fca"
+  },
+  {
+   "file": "facts.ids_comp.5.get_state.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 161,
+   "case": "ids_comp",
+   "i": 5,
+   "call": {
+    "mcp": {
+     "name": "get_state",
+     "arguments": {}
+    }
+   },
+   "bytes": 3506,
+   "crc32": 2603709597,
+   "sha256": "1f4e43e85dc730adbd08a8ded8e8cbe83dad144b597f90ba171c61a1f043aa7d"
+  },
+  {
+   "file": "facts.ids_comp.6.get_project.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 162,
+   "case": "ids_comp",
+   "i": 6,
+   "call": {
+    "mcp": {
+     "name": "get_project",
+     "arguments": {}
+    }
+   },
+   "bytes": 2309,
+   "crc32": 1531029483,
+   "sha256": "4c8abd81ea1eb418956caa8a3696b242ed6db12f106b0a8b85856759e5c5b43a"
+  },
+  {
+   "file": "facts.ids_comp.7.get_comp.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 163,
+   "case": "ids_comp",
+   "i": 7,
+   "call": {
+    "mcp": {
+     "name": "get_comp",
+     "arguments": {
+      "comp": "C0"
+     }
+    }
+   },
+   "bytes": 3183,
+   "crc32": 2358398397,
+   "sha256": "1e454ca50f7213f5c9afc99c2a4faa2f1ced2b07e7b58d444a5934ff0570876e"
+  },
+  {
+   "file": "facts.ids_comp.8.history.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 164,
+   "case": "ids_comp",
+   "i": 8,
+   "call": {
+    "mcp": {
+     "name": "history",
+     "arguments": {}
+    }
+   },
+   "bytes": 4714,
+   "crc32": 2033282781,
+   "sha256": "5b4ace56e4eb8dfc2030326335181ed2076b4d038ce8b95a53d3cb70e77d0b1b"
+  },
+  {
+   "file": "facts.ids_comp.11.get_project.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 167,
+   "case": "ids_comp",
+   "i": 11,
+   "call": {
+    "mcp": {
+     "name": "get_project",
+     "arguments": {}
+    }
+   },
+   "bytes": 2475,
+   "crc32": 1241524656,
+   "sha256": "59e5f7cde9583c552f140ccca082f2c221bb67ad220606f20eef2286967a245f"
+  },
+  {
+   "file": "facts.ids_comp.12.get_comp.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 168,
+   "case": "ids_comp",
+   "i": 12,
+   "call": {
+    "mcp": {
+     "name": "get_comp",
+     "arguments": {
+      "comp": "C0"
+     }
+    }
+   },
+   "bytes": 3665,
+   "crc32": 2458859891,
+   "sha256": "2a07753d64e835a764165b6d134e795a9a9bd49b153556054e7c70b529aa327d"
+  },
+  {
+   "file": "facts.ids_comp.13.history.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 169,
+   "case": "ids_comp",
+   "i": 13,
+   "call": {
+    "mcp": {
+     "name": "history",
+     "arguments": {}
+    }
+   },
+   "bytes": 4713,
+   "crc32": 2571247680,
+   "sha256": "a7f0322df9c6ca955cc7cdb083e20375194f92769edaf3af6de4bf06dbfd7f57"
+  },
+  {
+   "file": "facts.reopen.4.history.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 193,
+   "case": "reopen",
+   "i": 4,
+   "call": {
+    "mcp": {
+     "name": "history",
+     "arguments": {}
+    }
+   },
+   "bytes": 269,
+   "crc32": 1182645143,
+   "sha256": "b5b2f6cf6138db9930ba4d0f83efca9a6faec3b6dd1ea0baa65ad4d804036a61"
+  },
+  {
+   "file": "facts.reopen.7.get_state.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 196,
+   "case": "reopen",
+   "i": 7,
+   "call": {
+    "mcp": {
+     "name": "get_state",
+     "arguments": {}
+    }
+   },
+   "bytes": 3450,
+   "crc32": 932616378,
+   "sha256": "2453523b538960d49ab41c7be815062daa770f927dce84a8aad212aa5a4a16aa"
+  },
+  {
+   "file": "facts.reopen.8.get_project.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 197,
+   "case": "reopen",
+   "i": 8,
+   "call": {
+    "mcp": {
+     "name": "get_project",
+     "arguments": {}
+    }
+   },
+   "bytes": 379,
+   "crc32": 3607927842,
+   "sha256": "8dd1910db8b0e1ba43acf9b0914be182119254e115a32e32099e0cc77aa9fcaf"
+  },
+  {
+   "file": "facts.reopen.9.get_comp.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 198,
+   "case": "reopen",
+   "i": 9,
+   "call": {
+    "mcp": {
+     "name": "get_comp",
+     "arguments": {
+      "comp": "C0"
+     }
+    }
+   },
+   "bytes": 111,
+   "crc32": 639219915,
+   "sha256": "3c0258a381b21d00a613265449b59ac6517e9b756caf1f329855aaa3e2c63d80"
+  },
+  {
+   "file": "facts.reopen.10.history.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 199,
+   "case": "reopen",
+   "i": 10,
+   "call": {
+    "mcp": {
+     "name": "history",
+     "arguments": {}
+    }
+   },
+   "bytes": 269,
+   "crc32": 2005482277,
+   "sha256": "da97943b2dee373006f0ab141b07b3b258e2ead0cdf84119b2f0a25531fb3788"
+  },
+  {
+   "file": "facts.job_list.0.exec-jobs.list.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 205,
+   "case": "job_list",
+   "i": 0,
+   "call": {
+    "exec": {
+     "command": "jobs.list",
+     "params": {}
+    }
+   },
+   "bytes": 28,
+   "crc32": 2473538864,
+   "sha256": "8b4299d6602b8f164fa601f202a8c112b379d4f33cb05c58339201bee16caf24"
+  },
+  {
+   "file": "facts.job_list.6.exec-jobs.list.json",
+   "recording": "b2/sim-a1facts.jsonl",
+   "line": 211,
+   "case": "job_list",
+   "i": 6,
+   "call": {
+    "exec": {
+     "command": "jobs.list",
+     "params": {}
+    }
+   },
+   "bytes": 171,
+   "crc32": 3072145659,
+   "sha256": "f731a5968106b3cdfff1a3a96889b41494681be584a55fd803a69c0657b9ad36"
+  },
+  {
+   "file": "facts2.ids_layer.0.get_state.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 6,
+   "case": "ids_layer",
+   "i": 0,
+   "call": {
+    "mcp": {
+     "name": "get_state",
+     "arguments": {}
+    }
+   },
+   "bytes": 3553,
+   "crc32": 2334296223,
+   "sha256": "784f73e7c377b794b560dbdbb98a88a00a4ceddd36eb5d55b6f862947b611347"
+  },
+  {
+   "file": "facts2.ids_layer.1.get_project.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 7,
+   "case": "ids_layer",
+   "i": 1,
+   "call": {
+    "mcp": {
+     "name": "get_project",
+     "arguments": {}
+    }
+   },
+   "bytes": 2498,
+   "crc32": 471376203,
+   "sha256": "d9ba2d9c5f7df726da2f0f2169d962fa822f59603a2bfe08d3ba814c86597fe3"
+  },
+  {
+   "file": "facts2.ids_layer.2.get_comp.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 8,
+   "case": "ids_layer",
+   "i": 2,
+   "call": {
+    "mcp": {
+     "name": "get_comp",
+     "arguments": {
+      "comp": "C0"
+     }
+    }
+   },
+   "bytes": 3665,
+   "crc32": 2402185304,
+   "sha256": "60315b0feac171b979ba35139b535d45eb6d624e40f61619dafa1cee7090902a"
+  },
+  {
+   "file": "facts2.ids_layer.3.history.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 9,
+   "case": "ids_layer",
+   "i": 3,
+   "call": {
+    "mcp": {
+     "name": "history",
+     "arguments": {}
+    }
+   },
+   "bytes": 4720,
+   "crc32": 4267304742,
+   "sha256": "f999d9c453a76f47443bc3182f1b3d82015aa19e211af3e821c4e15021456fb7"
+  },
+  {
+   "file": "facts2.ids_layer.5.get_state.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 11,
+   "case": "ids_layer",
+   "i": 5,
+   "call": {
+    "mcp": {
+     "name": "get_state",
+     "arguments": {}
+    }
+   },
+   "bytes": 3550,
+   "crc32": 3696525552,
+   "sha256": "dd220714c152549f37736ef1dc576d087a58a0ead18c61ec34c77143a426126e"
+  },
+  {
+   "file": "facts2.ids_layer.6.get_project.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 12,
+   "case": "ids_layer",
+   "i": 6,
+   "call": {
+    "mcp": {
+     "name": "get_project",
+     "arguments": {}
+    }
+   },
+   "bytes": 2488,
+   "crc32": 1417219041,
+   "sha256": "0f16b999980ba615bcd18844cf1c99c89ffde62acc741b580642eb283660fc7f"
+  },
+  {
+   "file": "facts2.ids_layer.7.get_comp.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 13,
+   "case": "ids_layer",
+   "i": 7,
+   "call": {
+    "mcp": {
+     "name": "get_comp",
+     "arguments": {
+      "comp": "C0"
+     }
+    }
+   },
+   "bytes": 3194,
+   "crc32": 3805743103,
+   "sha256": "6757a6bb7667ceee9595002a79da91bd6b4eb296ea545397f143c0b12f7d8ced"
+  },
+  {
+   "file": "facts2.ids_layer.8.history.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 14,
+   "case": "ids_layer",
+   "i": 8,
+   "call": {
+    "mcp": {
+     "name": "history",
+     "arguments": {}
+    }
+   },
+   "bytes": 4713,
+   "crc32": 399761963,
+   "sha256": "fb06baa187b0fed862594316fd869f96784eefd76a66d6c4f7039d81be1f78ba"
+  },
+  {
+   "file": "facts2.ids_layer.11.get_project.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 17,
+   "case": "ids_layer",
+   "i": 11,
+   "call": {
+    "mcp": {
+     "name": "get_project",
+     "arguments": {}
+    }
+   },
+   "bytes": 2478,
+   "crc32": 3317088963,
+   "sha256": "321acac6f2ccd25954f7765b5efd1bb951a8d7b3c61a753b11f07972212ed757"
+  },
+  {
+   "file": "facts2.ids_layer.12.get_comp.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 18,
+   "case": "ids_layer",
+   "i": 12,
+   "call": {
+    "mcp": {
+     "name": "get_comp",
+     "arguments": {
+      "comp": "C0"
+     }
+    }
+   },
+   "bytes": 3665,
+   "crc32": 3956324154,
+   "sha256": "8ae53da9ea5949ffebcaccd664caed1a826f52632329e4a998a28cefdb07b7ff"
+  },
+  {
+   "file": "facts2.ids_layer.13.history.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 19,
+   "case": "ids_layer",
+   "i": 13,
+   "call": {
+    "mcp": {
+     "name": "history",
+     "arguments": {}
+    }
+   },
+   "bytes": 4712,
+   "crc32": 3268274816,
+   "sha256": "12806f3d6594879e94047822a2e28e0ae381171a738f0f55ae981eff2cb86f59"
+  },
+  {
+   "file": "facts2.ids_reuse.1.get_state.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 31,
+   "case": "ids_reuse",
+   "i": 1,
+   "call": {
+    "mcp": {
+     "name": "get_state",
+     "arguments": {}
+    }
+   },
+   "bytes": 3553,
+   "crc32": 835552116,
+   "sha256": "87f9e504edf2f80a248f54cab1682e87ad79e1a1f6786ce3147d06ddf10db6d8"
+  },
+  {
+   "file": "facts2.ids_reuse.2.get_project.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 32,
+   "case": "ids_reuse",
+   "i": 2,
+   "call": {
+    "mcp": {
+     "name": "get_project",
+     "arguments": {}
+    }
+   },
+   "bytes": 2501,
+   "crc32": 3245911890,
+   "sha256": "c460c6d9fdba6d8ddd406b2b5afc54eaec032ccb0be1c36084995de5bc7b8662"
+  },
+  {
+   "file": "facts2.ids_reuse.3.get_comp.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 33,
+   "case": "ids_reuse",
+   "i": 3,
+   "call": {
+    "mcp": {
+     "name": "get_comp",
+     "arguments": {
+      "comp": "C0"
+     }
+    }
+   },
+   "bytes": 4134,
+   "crc32": 1667856083,
+   "sha256": "888f5b9fd3196b15732bb5509725da68abd0f43923d9dd7a53d09db4696559ba"
+  },
+  {
+   "file": "facts2.ids_reuse.4.history.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 34,
+   "case": "ids_reuse",
+   "i": 4,
+   "call": {
+    "mcp": {
+     "name": "history",
+     "arguments": {}
+    }
+   },
+   "bytes": 4856,
+   "crc32": 1623698379,
+   "sha256": "470d80777087c9c84abf709b187850602943e13f0e559f129cb80f00b749b535"
+  },
+  {
+   "file": "facts2.ids_reuse.6.get_state.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 36,
+   "case": "ids_reuse",
+   "i": 6,
+   "call": {
+    "mcp": {
+     "name": "get_state",
+     "arguments": {}
+    }
+   },
+   "bytes": 3550,
+   "crc32": 2953287245,
+   "sha256": "e531895e606b34db51db4b2eda49c18f00aff43c3e76247728b0b9498c43cb5e"
+  },
+  {
+   "file": "facts2.ids_reuse.7.get_project.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 37,
+   "case": "ids_reuse",
+   "i": 7,
+   "call": {
+    "mcp": {
+     "name": "get_project",
+     "arguments": {}
+    }
+   },
+   "bytes": 2478,
+   "crc32": 2898669185,
+   "sha256": "54634f7b29611b67a1caf26e6fd872f7cbfe77e920a19cad09e05032be343d1c"
+  },
+  {
+   "file": "facts2.ids_reuse.8.get_comp.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 38,
+   "case": "ids_reuse",
+   "i": 8,
+   "call": {
+    "mcp": {
+     "name": "get_comp",
+     "arguments": {
+      "comp": "C0"
+     }
+    }
+   },
+   "bytes": 3665,
+   "crc32": 1100292136,
+   "sha256": "e99325dc54b565f4527bbc321a7f9c3e6011b060f3716c4acdccce2cf65192a4"
+  },
+  {
+   "file": "facts2.ids_reuse.9.history.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 39,
+   "case": "ids_reuse",
+   "i": 9,
+   "call": {
+    "mcp": {
+     "name": "history",
+     "arguments": {}
+    }
+   },
+   "bytes": 4855,
+   "crc32": 2309404721,
+   "sha256": "947704d047a3b4b1addf8420130e8e5eb2a4bcc59898c3e7b255eebbcb1f8d40"
+  },
+  {
+   "file": "facts2.ids_reuse.11.get_state.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 41,
+   "case": "ids_reuse",
+   "i": 11,
+   "call": {
+    "mcp": {
+     "name": "get_state",
+     "arguments": {}
+    }
+   },
+   "bytes": 3553,
+   "crc32": 1965372783,
+   "sha256": "9e389f7481595215d4be5b4907764fc1fa39112b0873d152e46967c94b3ab7a3"
+  },
+  {
+   "file": "facts2.ids_reuse.12.get_project.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 42,
+   "case": "ids_reuse",
+   "i": 12,
+   "call": {
+    "mcp": {
+     "name": "get_project",
+     "arguments": {}
+    }
+   },
+   "bytes": 2501,
+   "crc32": 604949894,
+   "sha256": "3249799840945ebfd11803e6eab8f1ce793c0acd38a3f2f4ddefc26946a6de4a"
+  },
+  {
+   "file": "facts2.ids_reuse.13.get_comp.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 43,
+   "case": "ids_reuse",
+   "i": 13,
+   "call": {
+    "mcp": {
+     "name": "get_comp",
+     "arguments": {
+      "comp": "C0"
+     }
+    }
+   },
+   "bytes": 4134,
+   "crc32": 1678325099,
+   "sha256": "47b9380c268172518f586f8152730ca41ab6222d4105783816e246df9722aa65"
+  },
+  {
+   "file": "facts2.ids_reuse.14.history.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 44,
+   "case": "ids_reuse",
+   "i": 14,
+   "call": {
+    "mcp": {
+     "name": "history",
+     "arguments": {}
+    }
+   },
+   "bytes": 4999,
+   "crc32": 3208779028,
+   "sha256": "b9891711252482f60720caca56124fd3a511178d2f89934519f167bd08fffbb1"
+  },
+  {
+   "file": "facts2.workarea.7.get_comp.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 52,
+   "case": "workarea",
+   "i": 7,
+   "call": {
+    "mcp": {
+     "name": "get_comp",
+     "arguments": {
+      "comp": "C0"
+     }
+    }
+   },
+   "bytes": 4133,
+   "crc32": 2548638637,
+   "sha256": "ca5da74760fd0f07b1381861c4e0f9a7bc17b32a89501ae286ef88c432dd45b4"
+  },
+  {
+   "file": "facts2.workarea.8.history.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 53,
+   "case": "workarea",
+   "i": 8,
+   "call": {
+    "mcp": {
+     "name": "history",
+     "arguments": {}
+    }
+   },
+   "bytes": 4996,
+   "crc32": 190692239,
+   "sha256": "9032ed74ac13d97d9105fb66c7ad881451f74daad029a1e964e8cc3ea8bff752"
+  },
+  {
+   "file": "facts2.resolution.7.get_comp.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 76,
+   "case": "resolution",
+   "i": 7,
+   "call": {
+    "mcp": {
+     "name": "get_comp",
+     "arguments": {
+      "comp": "C0"
+     }
+    }
+   },
+   "bytes": 4130,
+   "crc32": 1499201791,
+   "sha256": "a682f7a9d09c007eacc1f0ef664132d3f612ab4670a14c82cec9116ca10cce74"
+  },
+  {
+   "file": "facts2.start.1.get_state.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 88,
+   "case": "start",
+   "i": 1,
+   "call": {
+    "mcp": {
+     "name": "get_state",
+     "arguments": {}
+    }
+   },
+   "bytes": 3665,
+   "crc32": 4066307177,
+   "sha256": "46565b8a8342240235172dc5f5442c44f0ad971ea95098c35b2409b860c5e526"
+  },
+  {
+   "file": "facts2.start.2.get_project.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 89,
+   "case": "start",
+   "i": 2,
+   "call": {
+    "mcp": {
+     "name": "get_project",
+     "arguments": {}
+    }
+   },
+   "bytes": 2697,
+   "crc32": 582644580,
+   "sha256": "ef260ab0e67910a4ade4efd83af1a9146839f8fc863abc35dd2e78ce64d8af81"
+  },
+  {
+   "file": "facts2.uids.0.get_property.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 92,
+   "case": "uids",
+   "i": 0,
+   "call": {
+    "mcp": {
+     "name": "get_property",
+     "arguments": {
+      "comp": "C0",
+      "layer": "L0_1",
+      "path": "transform/opacity"
+     }
+    }
+   },
+   "bytes": 273,
+   "crc32": 1930825477,
+   "sha256": "87dbfb0a03329f9289edf602c21e306beafe80f0f9c55f6c76b4f2d74109836e"
+  },
+  {
+   "file": "facts2.uids.1.set_property.json",
+   "recording": "b2/sim-a1facts2.jsonl",
+   "line": 93,
+   "case": "uids",
+   "i": 1,
+   "call": {
+    "mcp": {
+     "name": "set_property",
+     "arguments": {
+      "comp": "C0",
+      "layer": "L0_1",
+      "path": "transform/opacity",
+      "value": 33.0
+     }
+    }
+   },
+   "bytes": 272,
+   "crc32": 1005503388,
+   "sha256": "a76f53b76cf28ebc3f2eb231f5f6ad9ea42b0460f8742c89a5eded3efab4b2d7"
+  },
+  {
+   "file": "b2facts.e_after.0.history.json",
+   "recording": "b2/sim-b2facts.jsonl",
+   "line": 14,
+   "case": "e_after",
+   "i": 0,
+   "call": {
+    "mcp": {
+     "name": "history",
+     "arguments": {}
+    }
+   },
+   "bytes": 4726,
+   "crc32": 58440208,
+   "sha256": "3729cd4829bd37026cd97bc5105db70e876a73ed4f15b662f9568539eb4d69ba"
+  },
+  {
+   "file": "b2facts.rpc_batch.0.batch.json",
+   "recording": "b2/sim-b2facts.jsonl",
+   "line": 22,
+   "case": "rpc_batch",
+   "i": 0,
+   "call": {
+    "mcp": [
+     {
+      "name": "get_state",
+      "arguments": {}
+     },
+     {
+      "name": "history",
+      "arguments": {}
+     },
+     {
+      "name": "get_comp",
+      "arguments": {
+       "comp": "C0"
+      }
+     }
+    ]
+   },
+   "bytes": 11946,
+   "crc32": 3602783931,
+   "sha256": "ea71de0cd53db3547043faf5db391845f370e55a86d1e0123821a0d6805b5617"
+  },
+  {
+   "file": "b2facts.stale.0.get_property.json",
+   "recording": "b2/sim-b2facts.jsonl",
+   "line": 23,
+   "case": "stale",
+   "i": 0,
+   "call": {
+    "mcp": {
+     "name": "get_property",
+     "arguments": {
+      "comp": "C0",
+      "layer": "L0_1",
+      "path": "transform/opacity"
+     }
+    }
+   },
+   "bytes": 258,
+   "crc32": 2915474144,
+   "sha256": "9f5a30294c14ef33fb4c00df6ad22d7290257231c6e9923fee2509f7c05b2fe7"
+  },
+  {
+   "file": "b2facts.stale.1.set_property.json",
+   "recording": "b2/sim-b2facts.jsonl",
+   "line": 24,
+   "case": "stale",
+   "i": 1,
+   "call": {
+    "mcp": {
+     "name": "set_property",
+     "arguments": {
+      "comp": "C0",
+      "layer": "L0_1",
+      "path": "transform/opacity",
+      "value": 77.0
+     }
+    }
+   },
+   "bytes": 257,
+   "crc32": 498400175,
+   "sha256": "36e82f71435432b1fe65b2bb913924d58584ad7c7f9fccc66285d74f8cf3bbc9"
+  },
+  {
+   "file": "b2facts.stale.2.undo.json",
+   "recording": "b2/sim-b2facts.jsonl",
+   "line": 25,
+   "case": "stale",
+   "i": 2,
+   "call": {
+    "mcp": {
+     "name": "undo",
+     "arguments": {}
+    }
+   },
+   "bytes": 674,
+   "crc32": 1931741926,
+   "sha256": "bf35768d852dc7c9582180f7acb1b9561e9c4daf95a6dd15055fe56d9a427e47"
+  },
+  {
+   "file": "b2facts.stale.3.get_property.json",
+   "recording": "b2/sim-b2facts.jsonl",
+   "line": 26,
+   "case": "stale",
+   "i": 3,
+   "call": {
+    "mcp": {
+     "name": "get_property",
+     "arguments": {
+      "comp": "C0",
+      "layer": "L0_1",
+      "path": "transform/opacity"
+     }
+    }
+   },
+   "bytes": 258,
+   "crc32": 2915474144,
+   "sha256": "9f5a30294c14ef33fb4c00df6ad22d7290257231c6e9923fee2509f7c05b2fe7"
+  },
+  {
+   "file": "jobline.line_first.2.batch.json",
+   "recording": "b2/sim-b2jobline.jsonl",
+   "line": 8,
+   "case": "line_first",
+   "i": 2,
+   "call": {
+    "mcp": [
+     {
+      "name": "command_run",
+      "arguments": {
+       "id": "jobs.list",
+       "params": {}
+      }
+     },
+     {
+      "name": "get_project",
+      "arguments": {}
+     },
+     {
+      "name": "history",
+      "arguments": {}
+     }
+    ]
+   },
+   "bytes": 7732,
+   "crc32": 2489250849,
+   "sha256": "6278744cf08e008b7f64281eb84e3ebc6b39063b9bd09b9838a2483487790b6b"
+  },
+  {
+   "file": "jobline.line_last.2.batch.json",
+   "recording": "b2/sim-b2jobline.jsonl",
+   "line": 11,
+   "case": "line_last",
+   "i": 2,
+   "call": {
+    "mcp": [
+     {
+      "name": "get_project",
+      "arguments": {}
+     },
+     {
+      "name": "history",
+      "arguments": {}
+     },
+     {
+      "name": "command_run",
+      "arguments": {
+       "id": "jobs.list",
+       "params": {}
+      }
+     }
+    ]
+   },
+   "bytes": 8007,
+   "crc32": 2118394130,
+   "sha256": "c0e2206f532abaaa533068a8f44d8963ff64b31e946a0d8ee8b26f9be05e1ac5"
+  }
+ ],
+ "engine": "665bfac0b33904b1dcda6de889f43f43a94ad3f8",
+ "engine_about": "The commit of the EffectCraft engine every reply here was recorded from: the `pin` of the parent's API surface (`model/api-surface.json`). A test holds it to the surface of the parent at the pin, so a move of the pin that brings another engine, whose replies may be named otherwise, fails the gate until every recipe has been run again with that engine's command line and this is written with its commit.",
+ "sessions_about": "Each session is one run of the EffectCraft engine's own command line at the pinned CraftBridge, `effectcraft-cli mcp --empty`, on the host: `steps` is the recipe, the lines it was sent, one JSON-RPC message a line, and `replies` what it answered, line for line. Run the recipe again with `effectcraft-cli mcp --empty < steps > replies`: the replies come out the same but for the ids of the history's states, which are addresses. A line whose id is text is a `ping`, which changes nothing: `case: <name>` starts the lines one test replays, and `setup: <name>` the commands no controller sends. A command is sent through the tool `command_run`, whose answer is the JSON the bridge's `exec` gives. No reply is written or edited by hand, and a test that needs one the sessions lack builds it from one of theirs by a named change. The three `st35.*` sessions are run again with the engine's tasks in mind, which advance with time: the sender writes each line once the one before was answered, and waits 0.4 s after answering a line whose id is text before it sends the next, so a task started in one case has ended when the next case begins. A read sent right after a start finds the task running or already ended, as the engine's own thread has got on: the recorded `st35.jobs` found the import of `missing.png` running at its line 24, where a run on a quieter machine finds it ended, the one reply that differs beyond the ids of the history's states and the tasks' `seconds`. Their working folder holds `tiny.png`, a 64 by 48 PNG of one colour, which `st35.jobs` imports by that name beside `missing.png`, which is not there.",
+ "sessions": [
+  {
+   "name": "ct.timeline",
+   "about": "The timeline controller's operations, each followed by what a round reads and by the undo that takes it back.",
+   "steps": {
+    "file": "ct.timeline.steps.jsonl",
+    "lines": 390,
+    "bytes": 41932,
+    "crc32": 2255317623,
+    "sha256": "810b1493c19a9995c4c8726eb662007d672aef4c521b7c787436608a8e472a43"
+   },
+   "replies": {
+    "file": "ct.timeline.replies.jsonl",
+    "lines": 390,
+    "bytes": 581981,
+    "crc32": 845052055,
+    "sha256": "742a3f8fc77ec3b672805e9b0778e30f31cd527adbbfa408aae612898c8dbc60"
+   }
+  },
+  {
+   "name": "ct.inspector",
+   "about": "The inspector controller's operations, each followed by what a round reads and by the undo that takes it back.",
+   "steps": {
+    "file": "ct.inspector.steps.jsonl",
+    "lines": 910,
+    "bytes": 109542,
+    "crc32": 704760608,
+    "sha256": "3cf978ca78f72dab137756b351c8bee0bd565de3229fedbdbc51f59412105f76"
+   },
+   "replies": {
+    "file": "ct.inspector.replies.jsonl",
+    "lines": 910,
+    "bytes": 1125207,
+    "crc32": 1063695127,
+    "sha256": "a2c330feb439a47ac0252e7221e38675515c71265316b22fc7d8a1167cf34633"
+   }
+  },
+  {
+   "name": "gen3.inspector",
+   "about": "The inspector controller's setting of a property that names a layer to none, with the undo that takes it back, its keyframing to none, and the engine's refusal of none for a property that cannot hold it.",
+   "steps": {
+    "file": "gen3.inspector.steps.jsonl",
+    "lines": 82,
+    "bytes": 9652,
+    "crc32": 1312375388,
+    "sha256": "abebae42175f7f15647804c15a9a1b8b84785f249413e525d5e96a60e61c248d"
+   },
+   "replies": {
+    "file": "gen3.inspector.replies.jsonl",
+    "lines": 82,
+    "bytes": 80331,
+    "crc32": 469808361,
+    "sha256": "a42491a564c42b84d02f8e898d5d493e8b53a167b1ff495d47a56fc0a94ea414"
+   }
+  },
+  {
+   "name": "st35.history",
+   "about": "The undo history: the first state, where an undo and a redo are refused, an edit with its undo and its redo, an edit after an undo that starts a branch, and a jump to a state.",
+   "steps": {
+    "file": "st35.history.steps.jsonl",
+    "lines": 117,
+    "bytes": 13093,
+    "crc32": 2640519314,
+    "sha256": "1c23fedc182c3dfc7aac54f6ecc8d47026d373520a3122e5b2d5578ab3928bd5"
+   },
+   "replies": {
+    "file": "st35.history.replies.jsonl",
+    "lines": 117,
+    "bytes": 148881,
+    "crc32": 1593107692,
+    "sha256": "ad521f52e317522c9a97aadf79c3091679d1bd4fb4f37f769432ca1932a70b27"
+   }
+  },
+  {
+   "name": "st35.time",
+   "about": "Two compositions with playheads of their own, the second one active: what a layer's property tree and its property answer at, with the other composition active, and after the playhead and the active composition move.",
+   "steps": {
+    "file": "st35.time.steps.jsonl",
+    "lines": 43,
+    "bytes": 5198,
+    "crc32": 2844599336,
+    "sha256": "f5c6419677b428ed415582cd8eef18b0f032a7e0294109c9bb3b6459b336e4b2"
+   },
+   "replies": {
+    "file": "st35.time.replies.jsonl",
+    "lines": 43,
+    "bytes": 55942,
+    "crc32": 856332286,
+    "sha256": "38901d78e05cedeca83ccf54a9a713dc327b5d7ab8823b9202e54090b1fe8da9"
+   }
+  },
+  {
+   "name": "st35.jobs",
+   "about": "A background import that starts and lands with no call after it, and one of a file that is not there: what the jobs read lists while it runs and once it ended, and the history's Import step it applied.",
+   "steps": {
+    "file": "st35.jobs.steps.jsonl",
+    "lines": 32,
+    "bytes": 3295,
+    "crc32": 3073762347,
+    "sha256": "7c5c35f23981e5e6654706e67f37263dbf40a608d42d3797885e609cf42731ff"
+   },
+   "replies": {
+    "file": "st35.jobs.replies.jsonl",
+    "lines": 32,
+    "bytes": 31235,
+    "crc32": 2586816478,
+    "sha256": "7895ff6012c6ee1db21928209879bd65de9dc1fe09726e4fa0feef2d5b21fd73"
+   }
+  },
+  {
+   "name": "st4.scene",
+   "about": "A scene made to reach every field a read of the state layer reads, so that each is pinned: two compositions, one nested in the other at another time, so each has a playhead of its own; a layer with a parent, a track matte, a mask, an effect, keyframes, a working expression and a broken one; a folder, a label, a work area; and a selection of layers, properties, keyframes and mask vertices in each composition and of an item in the Project panel. The integration test sends the same lines to a real engine, so what it finds there is this session's. A mask is named by its uid, which the engine gives in the order the recipe makes things, the same in every run from an empty project. Its last case saves the project as `scene.ecproj` in the working folder, so the recipe is run from an empty scratch folder.",
+   "steps": {
+    "file": "st4.scene.steps.jsonl",
+    "lines": 57,
+    "bytes": 8721,
+    "crc32": 1084071750,
+    "sha256": "77adca76b1b909e34a94d135693b781597b9e7f78198997071543aad3c342f5a"
+   },
+   "replies": {
+    "file": "st4.scene.replies.jsonl",
+    "lines": 57,
+    "bytes": 30869,
+    "crc32": 1347053307,
+    "sha256": "3ab97b463fd1d8051da25bbfc0dac9312cf1de6c21eea67faf2dfff01b72f44f"
+   }
+  }
+ ]
+}

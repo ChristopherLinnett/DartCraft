@@ -1,0 +1,181 @@
+// How every stand-in transport of the tests answers the calls of an engine's start and of its
+// end, and the start of a job: written once, so that no stand-in has a reading of
+// `EngineTransport.recovery`, `EngineTransport.shutDown` or `EngineTransport.startJob` of its own.
+
+import 'dart:async';
+
+import 'package:effects_dart/effects_dart.dart';
+
+/// The report of a start that found nothing an export left behind.
+const Recovery nothingRecovered = Recovery(
+  removed: <String>[],
+  untouched: <String>[],
+  refused: <RecoveryNote>[],
+  failed: <RecoveryNote>[],
+  journal: <String>[],
+);
+
+/// What every call of a stand-in's engine other than `recovery` and `shutDown` fails with once it
+/// was shut down: the kind `dart_craft`'s engine answers such a call with, in words of the
+/// stand-in's own. The two the parent's own engine answers after its end are not among them: a
+/// second shut down succeeds and ends nothing, and `recovery` answers what it answered before.
+const InternalErrorException shutDownAlready = InternalErrorException(
+  'not-started: the stand-in engine was shut down',
+  message: 'not-started: the stand-in engine was shut down',
+);
+
+/// What a stand-in's engine was asked of its start and of its end, and whether it has ended. A
+/// stand-in holds one, and answers the two calls through [answerRecovery] and [answerShutDown].
+final class EngineLife {
+  /// What the engine's start is said to have recovered.
+  Recovery recovered = nothingRecovered;
+
+  /// How many times the engine was asked what its start recovered.
+  int recoveries = 0;
+
+  /// How many times the engine was asked to shut down.
+  int shutDowns = 0;
+
+  /// Whether the engine was shut down. A shut down that failed has ended it all the same, as the
+  /// core lets go of an engine whose end failed.
+  bool hasEnded = false;
+
+  /// The jobs the engine was asked to start, in order: a test moves each by hand.
+  final List<StandInJob> jobs = <StandInJob>[];
+
+  /// What a shut down waits for before it ends the engine or fails, when set: how a test holds one
+  /// in flight, as a real engine's is while its thread winds down.
+  Future<void>? endsWhen;
+
+  /// What any other call of the engine fails with now: [shutDownAlready] once it was shut down,
+  /// and `null` while it runs. Only [answerRecovery] and [answerShutDown] do not consult it, being
+  /// the two the parent's own engine answers after its end.
+  CraftException? get refusal => hasEnded ? shutDownAlready : null;
+}
+
+/// Answers `EngineTransport.recovery` for a stand-in whose engine is [life]: with [failure] when
+/// the stand-in is made to fail, and with what the start recovered otherwise, after the end as
+/// before it: the parent's own engine answers `recovery` at any time, the ended one among them,
+/// and the core hands back the report it read at the start.
+Future<Recovery> answerRecovery(
+  EngineLife life, {
+  CraftException? failure,
+}) async {
+  life.recoveries++;
+  if (failure != null) {
+    throw failure;
+  }
+  return life.recovered;
+}
+
+/// Answers `EngineTransport.shutDown` for a stand-in whose engine is [life]: it ends the engine,
+/// and fails with [failure] when the stand-in is made to fail, having ended it all the same, as
+/// the core lets go of an engine whose end failed. A shut down of an engine that has already
+/// ended succeeds and ends nothing, as the parent's own engine has it and the core keeps: once the
+/// engine has stopped, a second shut down answers without asking the engine again, so only the
+/// shut down that ended it tells its failure. It answers once [EngineLife.endsWhen] has completed,
+/// when that is set, and at once otherwise.
+Future<void> answerShutDown(EngineLife life, {CraftException? failure}) async {
+  life.shutDowns++;
+  final Future<void>? held = life.endsWhen;
+  if (held != null) {
+    await held;
+  }
+  if (life.hasEnded) {
+    return;
+  }
+  life.hasEnded = true;
+  if (failure != null) {
+    throw failure;
+  }
+}
+
+/// A job a stand-in engine runs, which a test moves by hand: it reports progress, ends with an
+/// answer or a failure, and is stopped by [cancel] as the engine stops one.
+final class StandInJob implements EngineJob {
+  /// The job [id] of [method] with [params].
+  StandInJob(this.id, this.method, this.params) {
+    // As the core's job does: a failure nobody listens for is not reported anywhere else.
+    _result.future.ignore();
+  }
+
+  @override
+  final int id;
+
+  @override
+  final String method;
+
+  /// What the job was started with.
+  final Map<String, Object?> params;
+
+  final StreamController<Progress> _progress =
+      StreamController<Progress>.broadcast(sync: true);
+  final Completer<Object?> _result = Completer<Object?>();
+
+  /// How many times the job was asked to stop.
+  int cancels = 0;
+
+  @override
+  Stream<Progress> get progress => _progress.stream;
+
+  @override
+  Future<Object?> get result => _result.future;
+
+  /// Whether the job has ended.
+  bool get hasEnded => _result.isCompleted;
+
+  /// Whether anything listens to the job's progress.
+  bool get isListened => _progress.hasListener;
+
+  /// The engine reports that [done] of [total] are done, if the job has not ended.
+  void report(int done, int total, {double? secondsLeft}) {
+    if (!hasEnded) {
+      _progress.add(
+        Progress(done: done, total: total, secondsLeft: secondsLeft),
+      );
+    }
+  }
+
+  /// The job ends with [answer]. Its progress closes first, as the core's does.
+  void finish(Object? answer) {
+    if (!hasEnded) {
+      unawaited(_progress.close());
+      _result.complete(answer);
+    }
+  }
+
+  /// The job ends with [failure], a [CraftException] as the core's job fails with, or anything else
+  /// to try what a document makes of a failure that is none.
+  void fail(Object failure) {
+    if (!hasEnded) {
+      unawaited(_progress.close());
+      _result.completeError(failure);
+    }
+  }
+
+  /// Stops the job: its result fails with a [CancelledException], unless it has ended.
+  @override
+  Future<void> cancel() async {
+    cancels++;
+    fail(const CancelledException(message: 'the stand-in stopped the job'));
+  }
+}
+
+/// Answers `EngineTransport.startJob` for a stand-in whose engine is [life]: the job is under way
+/// at once and kept in [EngineLife.jobs]. A stand-in made to fail with [failure], and one whose
+/// engine was shut down, answer a job whose result fails with it, as the engine's transport
+/// answers a job it cannot run.
+Future<EngineJob> answerStartJob(
+  EngineLife life,
+  String method,
+  Map<String, Object?> params, {
+  CraftException? failure,
+}) async {
+  final StandInJob job = StandInJob(life.jobs.length + 1, method, params);
+  life.jobs.add(job);
+  final CraftException? error = failure ?? life.refusal;
+  if (error != null) {
+    job.fail(error);
+  }
+  return job;
+}

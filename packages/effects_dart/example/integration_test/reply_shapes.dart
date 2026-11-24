@@ -1,0 +1,187 @@
+// The shape of an engine's reply, and how a live reply is held to the recorded ones. A shape is
+// every field path a reply holds, each with the kinds of value found there, so that two replies of
+// one read are compared by what they are made of and never by their values: the ids, the paths of
+// a saved file, the times and the names of a run are different in every run of an engine.
+//
+// This library is shared by the gate's test of the recordings (`test/state/`) and by the
+// integration test that holds the recordings to a real engine, and it imports nothing of the
+// package, so that both can read it.
+
+/// The kind of [value]: the word a shape holds for it. A whole number and a fraction are both a
+/// `number`, since a reply through the platform's `request` holds `2` where the engine wrote
+/// `2.0` on iOS.
+String kindOf(Object? value) => switch (value) {
+  null => 'null',
+  bool() => 'bool',
+  num() => 'number',
+  String() => 'text',
+  List<Object?>() => 'list',
+  Map<String, Object?>() => 'object',
+  _ => 'other',
+};
+
+/// The path of the field [key] of the object at [path]. An id used as a key of an object is `{id}`,
+/// since the ids are different in every run, and a property tree's groups inside groups are one
+/// path, since how deep a tree is read is the read's own choice: `properties.children[].value`
+/// is a value at any depth.
+String fieldPath(String path, String key) {
+  final String name = int.tryParse(key) == null ? key : '{id}';
+  if (name == 'children' && path.endsWith('children[]')) {
+    return path.substring(0, path.length - 2);
+  }
+  return path.isEmpty ? name : '$path.$name';
+}
+
+/// The path of an item of the list at [path].
+String itemPath(String path) => '$path[]';
+
+/// Whether [path] names no field: an item of a list, or an entry of an object keyed by ids. A
+/// reply may hold none of them, and so no read is held to find one.
+bool isEntryPath(String path) => path.endsWith('[]') || path.endsWith('{id}');
+
+/// Every field path of [json], with the kinds of value the paths held.
+Map<String, Set<String>> shapeOf(Object? json) {
+  final Map<String, Set<String>> shape = <String, Set<String>>{};
+  void walk(Object? value, String path) {
+    shape.putIfAbsent(path, () => <String>{}).add(kindOf(value));
+    switch (value) {
+      case final Map<String, Object?> object:
+        for (final MapEntry<String, Object?> field in object.entries) {
+          walk(field.value, fieldPath(path, field.key));
+        }
+      case final List<Object?> list:
+        for (final Object? item in list) {
+          walk(item, itemPath(path));
+        }
+      default:
+    }
+  }
+
+  walk(json, '');
+  shape.remove('');
+  return shape;
+}
+
+/// One field a read of the state layer reads, as the recordings hold it.
+final class ReadField {
+  /// A field that is [required] by its read, or only read when the reply holds it, that the
+  /// recordings found as one of [kinds], and that the recording of the scene holds when [inScene].
+  const ReadField({
+    required this.required,
+    required this.kinds,
+    this.inScene = false,
+  });
+
+  /// Whether the read refuses a reply that lacks the field.
+  final bool required;
+
+  /// The kinds of value the recordings held there.
+  final Set<String> kinds;
+
+  /// Whether the recording of the scene the integration test makes holds the field, so that a
+  /// real engine sent the same lines must answer it too.
+  final bool inScene;
+}
+
+/// The path of the object or the entry [path] is a field of, or empty for a field of the reply
+/// itself.
+String parentOf(String path) {
+  final int dot = path.lastIndexOf('.');
+  return dot < 0 ? '' : path.substring(0, dot);
+}
+
+/// How [live], the shape of a reply a real engine gave, differs from [recorded], the fields a
+/// read reads from the recordings, each as a line that names the field. Empty when the live reply
+/// holds what the recordings did.
+///
+/// A field is looked for only where the live reply holds an object for it to be a field of: a
+/// reply with no layer has no field of a layer to lack, and a layer whose matte is `null` no field
+/// of a matte. A field that is read only when present may be absent. Whatever kind the field is
+/// found as, `null` too, the recordings must have held it there: a number that came to be text is
+/// a difference even beside a `null`, so what the recordings show of a field is what is allowed of
+/// it.
+List<String> shapeDifferences(
+  Map<String, Set<String>> live,
+  Map<String, ReadField> recorded,
+) {
+  final List<String> differences = <String>[];
+  recorded.forEach((String path, ReadField field) {
+    final String parent = parentOf(path);
+    if (parent.isNotEmpty && !(live[parent]?.contains('object') ?? false)) {
+      return;
+    }
+    final Set<String>? found = live[path];
+    if (found == null) {
+      if (field.required) {
+        differences.add('`$path` is missing');
+      }
+      return;
+    }
+    if (!field.kinds.containsAll(found)) {
+      differences.add(
+        '`$path` is ${found.toList()..sort()} where the recordings hold '
+        '${field.kinds.toList()..sort()}',
+      );
+    }
+  });
+  return differences;
+}
+
+/// The fields of [recorded] the recording of the scene holds and [seen], every path the replies of
+/// a real engine sent the same lines held, does not: what that engine never answered, so that
+/// nothing above could have held it.
+List<String> sceneFieldsNotSeen(
+  Set<String> seen,
+  Map<String, ReadField> recorded,
+) => <String>[
+  for (final MapEntry<String, ReadField> field in recorded.entries)
+    if (field.value.inScene && !seen.contains(field.key)) field.key,
+];
+
+/// The word a line of the recorded reads ends in for a field the recording of the scene holds.
+const String sceneWord = 'scene';
+
+/// The fields each read reads, by the name of the read, as the text of `recorded_reads.dart` holds
+/// them: a line for each field, `<read> <path> <required|optional> <kind>|<kind> <scene|other>`.
+Map<String, Map<String, ReadField>> parseReadFields(String text) {
+  final Map<String, Map<String, ReadField>> reads =
+      <String, Map<String, ReadField>>{};
+  for (final String line in text.split('\n')) {
+    if (line.trim().isEmpty) {
+      continue;
+    }
+    final List<String> parts = line.split(' ');
+    if (parts.length != 5) {
+      throw FormatException(
+        'a line of the recorded reads is not five words',
+        line,
+      );
+    }
+    reads.putIfAbsent(
+      parts[0],
+      () => <String, ReadField>{},
+    )[parts[1]] = ReadField(
+      required: parts[2] == 'required',
+      kinds: parts[3].split('|').toSet(),
+      inScene: parts[4] == sceneWord,
+    );
+  }
+  return reads;
+}
+
+/// [reads] as the text [parseReadFields] reads, in a fixed order.
+String renderReadFields(Map<String, Map<String, ReadField>> reads) {
+  final StringBuffer text = StringBuffer();
+  for (final String read in reads.keys.toList()..sort()) {
+    final Map<String, ReadField> fields = reads[read]!;
+    for (final String path in fields.keys.toList()..sort()) {
+      final ReadField field = fields[path]!;
+      text.writeln(
+        '$read $path ${field.required ? 'required' : 'optional'} '
+        '${(field.kinds.toList()..sort()).join('|')} '
+        '${field.inScene ? sceneWord : 'other'}',
+      );
+    }
+  }
+  return text.toString();
+}

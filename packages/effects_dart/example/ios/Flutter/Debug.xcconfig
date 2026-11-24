@@ -1,0 +1,4 @@
+#include "Generated.xcconfig"
+// The parent's native library has no Intel simulator slice, and `flutter build ios --simulator` builds every
+// simulator architecture.
+EXCLUDED_ARCHS[sdk=iphonesimulator*]=x86_64

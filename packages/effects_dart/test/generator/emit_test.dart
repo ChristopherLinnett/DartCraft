@@ -1,0 +1,520 @@
+import 'dart:convert';
+
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:code_builder/code_builder.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pub_semver/pub_semver.dart';
+
+import '../../tool/generator/emit.dart';
+import '../../tool/generator/key_types.dart';
+import '../../tool/generator/model.dart';
+import '../../tool/generator/plan.dart';
+import '../../tool/generator/refusal.dart';
+import '../support/model_builder.dart';
+import '../support/workbench.dart';
+
+/// A model with one method of every key type, the words Dart reserves, text no literal may break on, a
+/// namespace below another, a method that is the call of one, and a namespace the engine holds and two
+/// parameters named as types a key takes.
+List<Map<String, Object?>> everything() => <Map<String, Object?>>[
+  namespaceJson(
+    'k',
+    methods: <Map<String, Object?>>[
+      methodJson(
+        'k.everything',
+        params: <Map<String, Object?>>[
+          paramJson('flag', 'bool', required: true),
+          paramJson('count', 'number'),
+          paramJson('text', 'string'),
+          paramJson('mode', 'enum', enumName: 'EverythingMode'),
+          paramJson('pos', 'vec2'),
+          paramJson('size3', 'vec3'),
+          paramJson('tint', 'color'),
+          paramJson('target', 'ref'),
+          paramJson('anything', 'json'),
+          paramJson('need', 'json', required: true),
+          paramJson('in', 'json'),
+          paramJson('type', 'string'),
+          paramJson('engine', 'string'),
+          paramJson('a"b\$c', 'string', name: 'odd'),
+        ],
+      ),
+      methodJson('k.we"ird\$id\\', name: 'weird'),
+      methodJson(
+        'k.child',
+        params: <Map<String, Object?>>[
+          paramJson('how', 'enum', enumName: 'ChildHow'),
+        ],
+      ),
+    ],
+    enums: <Map<String, Object?>>[
+      enumJson(
+        'EverythingMode',
+        'k.everything',
+        'mode',
+        <String>['ellipse', 'it\'s "x" \$y \\ z', 'default', 'new'],
+        names: <String>['ellipse', 'odd', 'default', 'new'],
+      ),
+      enumJson('ChildHow', 'k.child', 'how', <String>['up', 'down']),
+    ],
+  ),
+  namespaceJson(
+    'k.child',
+    methods: <Map<String, Object?>>[methodJson('k.child.deep')],
+  ),
+  namespaceJson('empty'),
+  namespaceJson(
+    'num',
+    methods: <Map<String, Object?>>[
+      methodJson(
+        'num.round',
+        params: <Map<String, Object?>>[
+          paramJson('num', 'number'),
+          paramJson('bool', 'bool'),
+          paramJson('places', 'number'),
+        ],
+      ),
+    ],
+  ),
+];
+
+/// The types the class [name] of [unit] is written with that a member of a class could be named as: those
+/// that begin with a lower-case letter.
+Set<String> memberLikeTypesOf(CompilationUnit unit, String name) {
+  final _NamedTypes types = _NamedTypes();
+  unit.declarations
+      .whereType<ClassDeclaration>()
+      .singleWhere(
+        (ClassDeclaration each) => each.namePart.typeName.lexeme == name,
+      )
+      .accept(types);
+  return memberLike(types.found);
+}
+
+/// Those of [names] that begin as a member's name does.
+Set<String> memberLike(Iterable<String> names) => <String>{
+  for (final String name in names)
+    if (RegExp('^[a-z]').hasMatch(name)) name,
+};
+
+final class _NamedTypes extends RecursiveAstVisitor<void> {
+  final Set<String> found = <String>{};
+
+  @override
+  void visitNamedType(NamedType node) {
+    found.add(node.name.lexeme);
+    super.visitNamedType(node);
+  }
+}
+
+/// The program that calls the facade written from [everything]. The workbench runs it from its
+/// `test/` folder, so it names the package's files by their paths from there.
+const String driver = r'''
+import 'dart:convert';
+
+import 'package:dart_craft/dart_craft.dart';
+
+import '../lib/src/effects_engine.dart';
+import '../lib/src/engine_job.dart';
+import '../lib/src/engine_transport.dart';
+import '../lib/src/generated/facade.dart';
+import '../lib/src/item_reference.dart';
+
+final class Recording implements EngineTransport {
+  final List<Object?> sent = <Object?>[];
+
+  @override
+  Future<Object?> request(String method, Map<String, Object?> params) async {
+    sent.add(jsonDecode(jsonEncode(<String, Object?>{'method': method, 'params': params})));
+    return null;
+  }
+
+  @override
+  Future<String?> mcp(String line) async => null;
+
+  // This stand-in answers no line, so it has none to decode. It is compiled in a package of its
+  // own, which the helper the other stand-ins answer through is no part of.
+  @override
+  Future<Object?> mcpJson(
+    Object? message, {
+    Object? Function(Object? reply)? thenParse,
+  }) async => null;
+
+  // A command of the facade is a request: nothing here asks for these three.
+  @override
+  Future<EngineJob> startJob(String method, Map<String, Object?> params) =>
+      throw UnimplementedError();
+
+  @override
+  Future<Recovery> recovery() => throw UnimplementedError();
+
+  @override
+  Future<void> shutDown() => throw UnimplementedError();
+}
+
+Future<void> main() async {
+  final Recording transport = Recording();
+  final EffectsEngine engine = EffectsEngine(transport);
+  await engine.k.everything(flag: true, need: 1);
+  await engine.k.everything(flag: false, need: 'x', count: 3, text: 'hi');
+  await engine.k.everything(flag: true, need: 1, mode: KEverythingMode.ellipse);
+  await engine.k.everything(flag: true, need: 1, mode: const KEverythingMode('another'));
+  await engine.k.everything(flag: true, need: 1, mode: KEverythingMode.default_);
+  await engine.k.everything(flag: true, need: 1, pos: const Vec2(1, 2));
+  await engine.k.everything(flag: true, need: 1, size3: const Vec3(1, 2, 3));
+  await engine.k.everything(flag: true, need: 1, tint: const RgbColor(1, 0, 0));
+  await engine.k.everything(flag: true, need: 1, tint: const HexColor('#ff8800'));
+  await engine.k.everything(flag: true, need: 1, target: const ItemReference.id(3));
+  await engine.k.everything(flag: true, need: 1, target: const ItemReference.name('Title'));
+  await engine.k.everything(flag: true, need: 1, target: const ItemReference.index(2));
+  await engine.k.everything(flag: true, need: 1, anything: <String, Object?>{'a': <Object?>[1, null, 'b']});
+  await engine.k.everything(flag: true, need: const Vec2(4, 5));
+  await engine.k.everything(flag: true, need: 1, in_: 'in', type_: 'type', engine: 'engine', odd: 'odd');
+  await engine.k.everything(flag: true, need: 1, extra: <String, Object?>{'flag': false, 'more': 1});
+  await engine.k.weird();
+  await engine.k.child(how: KChildHow.up);
+  await engine.k.child.deep();
+  const int held = 4;
+  await engine.k.everything(flag: true, need: 1, count: held);
+  await engine.k.everything(flag: true, need: 1, count: 2.5);
+  await engine.num.round(num: 7, bool: false);
+  print(jsonEncode(transport.sent));
+}
+''';
+
+void main() {
+  test(
+    'a string literal reads back as exactly the string, whatever it holds',
+    () {
+      final List<String> texts = <String>[
+        '',
+        'layer.addMask',
+        r"a\b $c ${d} 'e' "
+            '"f"',
+        'line\nbreak\r\ttab',
+        <String>[
+          for (int unit = 0; unit < 0x20; unit++) String.fromCharCode(unit),
+        ].join(),
+        '\x7F\u2028\u2029 é → 😀',
+        r'\$\\$',
+      ];
+      for (final String text in texts) {
+        final String source =
+            'final x = ${stringLiteral(text).accept(DartEmitter())};';
+        final CompilationUnit unit = parseString(content: source).unit;
+        final TopLevelVariableDeclaration declaration =
+            unit.declarations.single as TopLevelVariableDeclaration;
+        final SimpleStringLiteral literal =
+            declaration.variables.variables.single.initializer!
+                as SimpleStringLiteral;
+        expect(literal.value, text);
+      }
+    },
+  );
+
+  group('the facade written from a model', () {
+    late Map<String, String> files;
+    late Workbench bench;
+    late List<Object?> sent;
+    late (int, String) analysis;
+
+    setUpAll(() async {
+      final GenerationScope scope = await readRepositoryScope();
+      files = writeFacade(
+        planOf(everything(), scope, tools: <String>['get_state']),
+        generator: 'test-facade',
+        language: Version(3, 14, 0),
+      );
+      bench = Workbench.create(files);
+      analysis = await bench.analyze();
+      final (int code, String output, List<String> printed) = await bench.run(
+        driver,
+      );
+      expect(code, 0, reason: output);
+      sent = jsonDecode(printed.single) as List<Object?>;
+    });
+
+    tearDownAll(() => bench.dispose());
+
+    Map<String, Object?> params(int call) =>
+        ((sent[call]! as Map<String, Object?>)['params']!
+                as Map<String, Object?>)['params']!
+            as Map<String, Object?>;
+
+    String command(int call) =>
+        ((sent[call]! as Map<String, Object?>)['params']!
+                as Map<String, Object?>)['command']!
+            as String;
+
+    test('passes the analyzer under the repository\'s rules, infos included, '
+        'with no ignore anywhere', () {
+      expect(analysis.$2, contains('No issues found!'));
+      expect(analysis.$1, 0);
+      for (final MapEntry<String, String> file in files.entries) {
+        expect(file.value, isNot(contains('ignore')), reason: file.key);
+      }
+    });
+
+    test('is deterministic: a second writing is the same bytes', () async {
+      final GenerationScope scope = await readRepositoryScope();
+      expect(
+        writeFacade(
+          planOf(everything(), scope, tools: <String>['get_state']),
+          generator: 'test-facade',
+          language: Version(3, 14, 0),
+        ),
+        files,
+      );
+    });
+
+    test('holds no engine in a namespace that has nothing to call it with', () {
+      final String text = files['empty_commands.dart']!;
+      expect(text, contains('const EmptyCommands(EffectsEngine _);'));
+      expect(text, isNot(contains('EffectsEngine _engine')));
+    });
+
+    test(
+      'gives only a namespace with calls written beside it a member for '
+      'them, marked for the analyzer and left out of the documentation',
+      () async {
+        final GenerationScope plain = await readRepositoryScope();
+        final Map<String, String> written = writeFacade(
+          planOf(
+            everything(),
+            GenerationScope(
+              engineMembers: plain.engineMembers,
+              objectMembers: plain.objectMembers,
+              importedNames: plain.importedNames,
+              writtenCalls: const <String, Set<String>>{
+                'KChildCommands': <String>{'beside'},
+              },
+            ),
+          ),
+          generator: 'test-generator',
+          language: Version(3, 14, 0),
+        );
+        final String extended = written['kchild_commands.dart']!;
+        expect(
+          extended,
+          contains("import 'package:flutter/foundation.dart' show internal;"),
+        );
+        expect(
+          extended,
+          contains(
+            '  /// @nodoc\n'
+            '  @internal\n'
+            '  EffectsEngine get engine => _engine;',
+          ),
+        );
+        for (final MapEntry<String, String> file in written.entries) {
+          if (file.key == 'kchild_commands.dart') continue;
+          expect(file.value, isNot(contains('@internal')), reason: file.key);
+          expect(file.value, isNot(contains('get engine')), reason: file.key);
+        }
+      },
+    );
+
+    test('names the generator on every first line', () {
+      for (final MapEntry<String, String> file in files.entries) {
+        expect(
+          file.value.split('\n').first,
+          '// @generated by test-facade: do not edit by hand.',
+          reason: file.key,
+        );
+      }
+    });
+
+    test('writes a file for each namespace, the barrel, and the constants', () {
+      expect(files.keys.toSet(), <String>{
+        'kcommands.dart',
+        'kchild_commands.dart',
+        'empty_commands.dart',
+        'num_commands.dart',
+        barrelFile,
+        toolsFile,
+        commandIdsFile,
+        countsFile,
+      });
+      expect(files[barrelFile], isNot(contains(countsFile)));
+      expect(files[barrelFile], contains("export 'kcommands.dart';"));
+    });
+
+    test('keeps the engine in a private field and reaches it through the '
+        'entry alone', () {
+      final String text = files['kcommands.dart']!;
+      expect(text, contains('final EffectsEngine _engine;'));
+      expect(
+        text,
+        contains('const KCommands(EffectsEngine engine) : _engine = engine;'),
+      );
+      expect(
+        RegExp(r'GeneratedCommandEntry\.command\(\s*_engine,').allMatches(text),
+        hasLength(2),
+      );
+      expect(text, isNot(contains('.exec(')));
+      expect(text, isNot(contains('engine.exec')));
+    });
+
+    test('hands a top-level namespace out of the engine by an extension, and '
+        'one below another from its holder', () {
+      expect(
+        files['kcommands.dart'],
+        contains('KCommands get k => KCommands(this);'),
+      );
+      expect(
+        files['kcommands.dart'],
+        contains('KChildCommands get child => KChildCommands(_engine);'),
+      );
+      expect(
+        files['kchild_commands.dart'],
+        isNot(contains('on EffectsEngine')),
+      );
+    });
+
+    test('takes a required key as a required named parameter and an optional '
+        'one as a nullable', () {
+      final String text = files['kcommands.dart']!;
+      expect(text, contains('required bool flag,'));
+      expect(text, contains('required Object need,'));
+      expect(text, contains('num? count,'));
+      expect(text, contains('Object? anything,'));
+      expect(
+        text,
+        contains('Map<String, Object?> extra = const <String, Object?>{},'),
+      );
+    });
+
+    test('takes a namespace the engine holds and a parameter named as a type '
+        'a key takes: neither stands in for the type', () {
+      expect(command(21), 'num.round');
+      expect(params(21), <String, Object?>{'num': 7, 'bool': false});
+    });
+
+    test('is written with no type a member of the same class could be named '
+        'as, but those the plan refuses such a member for', () async {
+      final GenerationScope scope = await readRepositoryScope();
+      String refusal(List<Map<String, Object?>> namespaces) {
+        try {
+          planOf(namespaces, scope);
+        } on Refusal catch (refusal) {
+          return refusal.message;
+        }
+        fail('the model was planned');
+      }
+
+      final CompilationUnit unit = parseString(
+        content: files['kcommands.dart']!,
+      ).unit;
+      // The namespace holds a key of every type, so its class is written with every type of the table.
+      final Map<String, String> keyTypes = <String, String>{
+        for (final KeyType type in KeyType.values)
+          if (dartTypeOf(type) case final DartType dart) dart.name: type.word,
+      };
+      final Set<String> ofNamespace = memberLikeTypesOf(unit, 'KCommands');
+      expect(ofNamespace, isNotEmpty);
+      expect(ofNamespace, memberLike(keyTypes.keys));
+      for (final String type in ofNamespace) {
+        expect(
+          refusal(<Map<String, Object?>>[
+            namespaceJson(
+              'a',
+              methods: <Map<String, Object?>>[methodJson('a.$type')],
+            ),
+          ]),
+          'the type `$type` a `${keyTypes[type]}` key takes and command '
+          '`a.$type` take the same name `$type` in `a`',
+        );
+        expect(
+          refusal(<Map<String, Object?>>[
+            namespaceJson('a'),
+            namespaceJson('a.$type'),
+          ]),
+          'the type `$type` a `${keyTypes[type]}` key takes and namespace '
+          '`a.$type` take the same name `$type` in `a`',
+        );
+      }
+      expect(memberLikeTypesOf(unit, 'KEverythingMode'), enumTypes);
+    });
+
+    test('bool: sends the key as true or false', () {
+      expect(params(1)['flag'], false);
+      expect(params(0)['flag'], true);
+    });
+
+    test('number: sends a whole number an app holds as an `int` whole, as '
+        'the engine reads a count, and a fraction as it is', () {
+      expect(jsonEncode(sent[1]), contains('"count":3,'));
+      expect(jsonEncode(sent[19]), contains('"count":4,'));
+      expect(jsonEncode(sent[20]), contains('"count":2.5,'));
+    });
+
+    test('string: sends the text', () => expect(params(1)['text'], 'hi'));
+
+    test('enum: sends the word, of a listed case or of any other', () {
+      expect(params(2)['mode'], 'ellipse');
+      expect(params(3)['mode'], 'another');
+      expect(params(4)['mode'], 'default');
+    });
+
+    test('vec2: sends [x, y]', () => expect(params(5)['pos'], <Object?>[1, 2]));
+
+    test('vec3: sends [x, y, z]', () {
+      expect(params(6)['size3'], <Object?>[1, 2, 3]);
+    });
+
+    test('color: sends the channels or the hexadecimal text', () {
+      expect(params(7)['tint'], <Object?>[1, 0, 0]);
+      expect(params(8)['tint'], '#ff8800');
+    });
+
+    test('ref: sends a number for an id, text for a name, #n for a place', () {
+      expect(params(9)['target'], 3);
+      expect(params(10)['target'], 'Title');
+      expect(params(11)['target'], '#2');
+    });
+
+    test('json: sends the value as it is, a typed value as its JSON', () {
+      expect(params(12)['anything'], <String, Object?>{
+        'a': <Object?>[1, null, 'b'],
+      });
+      expect(params(13)['need'], <Object?>[4, 5]);
+    });
+
+    test('leaves out an optional key nobody gave, and never sends null', () {
+      expect(params(0), <String, Object?>{'flag': true, 'need': 1});
+      for (int call = 0; call < sent.length; call++) {
+        // The one value that holds a null is a JSON value a caller gave.
+        if (call != 12) expect(jsonEncode(sent[call]), isNot(contains('null')));
+      }
+    }, skip: false);
+
+    test('sends a key under the engine\'s spelling of it, whatever Dart '
+        'spelled the parameter', () {
+      expect(params(14), <String, Object?>{
+        'flag': true,
+        'need': 1,
+        'in': 'in',
+        'type': 'type',
+        'engine': 'engine',
+        'a"b\$c': 'odd',
+      });
+    });
+
+    test('passes extra through, a typed key replacing one in it', () {
+      expect(params(15), <String, Object?>{'flag': true, 'need': 1, 'more': 1});
+    });
+
+    test('sends the command id whatever characters it holds', () {
+      expect(command(16), 'k.we"ird\$id\\');
+    });
+
+    test('answers a method of the name of the namespace below it as a call '
+        'of that namespace, and both ids stay', () {
+      expect(command(17), 'k.child');
+      expect(params(17), <String, Object?>{'how': 'up'});
+      expect(command(18), 'k.child.deep');
+    });
+  });
+}

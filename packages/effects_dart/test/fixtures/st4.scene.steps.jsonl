@@ -1,0 +1,57 @@
+{"jsonrpc":"2.0","id":"setup: the scene","method":"ping"}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"comp.new","params":{"name":"Beta","width":640,"height":360,"frameRate":30,"duration":4}}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.newSolid","params":{"name":"Beta fill","color":"#336699"}}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"prop.addKey","params":{"layer":"Beta fill","path":"transform/opacity","time":0,"value":10}}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"prop.addKey","params":{"layer":"Beta fill","path":"transform/opacity","time":4,"value":90}}}}
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"time.set","params":{"time":1.5}}}}
+{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.addMask","params":{"layer":"Beta fill","shape":"rect"}}}}
+{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.select","params":{"layers":["Beta fill"]}}}}
+{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"prop.select","params":{"layer":"Beta fill","path":"transform/opacity","add":true}}}}
+{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"keys.select","params":{"keys":[{"layer":"Beta fill","prop":"transform/opacity","time":4}],"add":true}}}}
+{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"mask.selectVertices","params":{"vertices":[{"layer":"Beta fill","mask":27,"index":1}],"add":true}}}}
+{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"comp.new","params":{"name":"Alpha","width":1280,"height":720,"frameRate":25,"duration":6,"background":[0.25,0.5,0.75]}}}}
+{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.newSolid","params":{"name":"Back","color":"#808080"}}}}
+{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.newSolid","params":{"name":"Matte","color":"#ffffff"}}}}
+{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.newSolid","params":{"name":"Front","color":"#ff0000"}}}}
+{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.addItem","params":{"item":"Beta"}}}}
+{"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.setParent","params":{"layers":["Front"],"parent":"Back"}}}}
+{"jsonrpc":"2.0","id":18,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.setTrackMatte","params":{"layers":["Front"],"matte":"Matte","kind":"luma"}}}}
+{"jsonrpc":"2.0","id":19,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.setBlendMode","params":{"layers":["Front"],"mode":"Multiply"}}}}
+{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.setSwitch","params":{"layers":["Front"],"switch":"motionBlur","value":true}}}}
+{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.setSwitch","params":{"layers":["Back"],"switch":"shy","value":true}}}}
+{"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"edit.label","params":{"label":"Aqua","layers":["Front"]}}}}
+{"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":["Back"],"start":0.5}}}}
+{"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":["Beta"],"start":1}}}}
+{"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timeStretch","params":{"layers":["Matte"],"percent":200}}}}
+{"jsonrpc":"2.0","id":26,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.addMask","params":{"layer":"Front","shape":"ellipse","mode":"subtract"}}}}
+{"jsonrpc":"2.0","id":27,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"effect.apply","params":{"effect":"Gaussian Blur","layers":["Front"]}}}}
+{"jsonrpc":"2.0","id":28,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"prop.addKey","params":{"layer":"Front","path":"transform/opacity","time":1,"value":20}}}}
+{"jsonrpc":"2.0","id":29,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"prop.addKey","params":{"layer":"Front","path":"transform/opacity","time":2,"value":80}}}}
+{"jsonrpc":"2.0","id":30,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"prop.setExpression","params":{"layer":"Front","path":"transform/rotation","expression":"time * 10"}}}}
+{"jsonrpc":"2.0","id":31,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"prop.setExpression","params":{"layer":"Front","path":"transform/scale","expression":"this is no expression("}}}}
+{"jsonrpc":"2.0","id":32,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"project.newFolder","params":{"name":"Bin"}}}}
+{"jsonrpc":"2.0","id":33,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"project.move","params":{"items":["Beta"],"folder":"Bin"}}}}
+{"jsonrpc":"2.0","id":34,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"project.setLabel","params":{"items":["Beta"],"label":"Yellow"}}}}
+{"jsonrpc":"2.0","id":35,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"comp.workArea","params":{"start":0.5,"end":5}}}}
+{"jsonrpc":"2.0","id":36,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"time.set","params":{"time":3}}}}
+{"jsonrpc":"2.0","id":37,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.select","params":{"layers":["Front","Back"]}}}}
+{"jsonrpc":"2.0","id":38,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"prop.select","params":{"layer":"Front","path":"transform/position","add":true}}}}
+{"jsonrpc":"2.0","id":39,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"keys.select","params":{"keys":[{"layer":"Front","prop":"transform/opacity","time":2}],"add":true}}}}
+{"jsonrpc":"2.0","id":40,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"keys.interpolation","params":{"out":"hold"}}}}
+{"jsonrpc":"2.0","id":41,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"mask.selectVertices","params":{"vertices":[{"layer":"Front","mask":130,"index":0}],"add":true}}}}
+{"jsonrpc":"2.0","id":42,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"project.select","params":{"items":["Bin"]}}}}
+{"jsonrpc":"2.0","id":"case: the scene","method":"ping"}
+{"jsonrpc":"2.0","id":44,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
+{"jsonrpc":"2.0","id":45,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
+{"jsonrpc":"2.0","id":46,"method":"tools/call","params":{"name":"history","arguments":{}}}
+{"jsonrpc":"2.0","id":47,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
+{"jsonrpc":"2.0","id":48,"method":"tools/call","params":{"name":"get_comp","arguments":{"comp":"Alpha"}}}
+{"jsonrpc":"2.0","id":49,"method":"tools/call","params":{"name":"get_comp","arguments":{"comp":"Beta"}}}
+{"jsonrpc":"2.0","id":50,"method":"tools/call","params":{"name":"get_layer","arguments":{"comp":"Alpha","layer":"Front","depth":3}}}
+{"jsonrpc":"2.0","id":51,"method":"tools/call","params":{"name":"get_layer","arguments":{"comp":"Beta","layer":"Beta fill","depth":2,"time":2}}}
+{"jsonrpc":"2.0","id":52,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":"Alpha","layer":"Front","path":"transform/opacity"}}}
+{"jsonrpc":"2.0","id":53,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":"Alpha","layer":"Front","path":"transform/rotation"}}}
+{"jsonrpc":"2.0","id":54,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":"Alpha","layer":"Front","path":"transform/scale"}}}
+{"jsonrpc":"2.0","id":"case: saved","method":"ping"}
+{"jsonrpc":"2.0","id":56,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"file.saveAs","params":{"path":"scene.ecproj"}}}}
+{"jsonrpc":"2.0","id":57,"method":"tools/call","params":{"name":"get_project","arguments":{}}}

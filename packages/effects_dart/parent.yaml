@@ -1,0 +1,6 @@
+# The CraftBridge commit this package is generated from and built against.
+# Everything that comes from the parent follows from this one pin.
+craftbridge:
+  repository: https://github.com/ChristopherLinnett/craftbridge
+  commit: 52ff5519d7c609497aa6bc3ace7ea1fcfa360b39
+  version: 0.1.0

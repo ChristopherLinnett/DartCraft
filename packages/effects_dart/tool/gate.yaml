@@ -1,0 +1,75 @@
+# How this repository configures its gate. The file is one mapping of the three
+# sections the gate reads, `generators`, `pana` and `publish`, and a key that is
+# none of them fails every stage that reads it.
+
+# The generators, which `dart run craft_gate:generate` runs and the `generated`
+# stage compares byte for byte. The facade is written from the parent's model
+# at the pinned commit, so the gate hands its generator the folder of the built
+# parent before the place to write.
+generators:
+  - name: effects-facade
+    folder: lib/src/generated
+    command: [dart, run, tool/generate.dart]
+    needs: parent
+  # What the plugin's Kotlin takes from its parent: `dart_craft`'s Gradle
+  # script reads this file to find the parent's libraries and to hold these
+  # modules of them to the pinned version. The gate's own program writes it
+  # from `parent.yaml` alone, so it needs no built parent, and the hosted run
+  # compares it too.
+  - name: craftbridge-properties
+    folder: android/generated
+    command: [dart, run, craft_gate:craftbridge_properties, --name, craftbridge-properties, --modules, "core,effects"]
+  # The plugin's Swift package manifest, the one file Flutter reads a plugin's Swift package from. It names the
+  # core plugin by path, which is how Flutter finds a plugin's dependency on another plugin, and carries the same
+  # pin as the Kotlin side. Written from `parent.yaml` alone, so it needs no built parent.
+  - name: swift-package
+    file: ios/effects_dart/Package.swift
+    command: [dart, run, craft_gate:swift_package, --name, swift-package, --package, effects_dart, --modules, "core,effects", --core-plugin, dart_craft]
+  # What the integration test is given of the recordings under test/fixtures, since a device holds
+  # no fixture: the fields the state layer's parsers read of them, and the lines that make the
+  # recorded scene. Written from the recordings alone, so it needs no built parent, and the hosted
+  # run compares it too.
+  - name: recorded-reads
+    folder: example/integration_test/generated
+    command: [dart, run, tool/recorded_reads.dart]
+
+# Points pana loses, named as pana's own report names them: its section id and
+# the name of the point, each with why the package cannot earn it yet. All four
+# have one cause. pana resolves a package as pub.dev would, from pub.dev alone
+# and with `pubspec_overrides.yaml` set aside, and `dart_craft` is not on
+# pub.dev yet, so pana resolves nothing and gives no point that needs a
+# resolved package. An allowance that names a point pana gives fails the stage,
+# so each line goes the day `dart_craft` is published.
+pana:
+  effects_dart:
+    - section: platform
+      point: Platform support detection failed
+      reason: >-
+        pana cannot resolve the package while dart_craft is not on pub.dev, and
+        it reads the supported platforms from a resolved package.
+    - section: analysis
+      point: code has no errors, warnings, lints, or formatting issues
+      reason: >-
+        pana cannot resolve the package while dart_craft is not on pub.dev, so
+        it analyses nothing. The gate's analyze stage holds the same code to
+        stricter rules, every rule pana analyses under among them, and its
+        format stage to the same formatter.
+    - section: dependency
+      point: All of the package dependencies are supported in the latest version
+      reason: >-
+        pana asks pub.dev for the latest version of each dependency, and
+        dart_craft is not on pub.dev yet.
+    - section: dependency
+      point: Compatible with dependency constraint lower bounds
+      reason: >-
+        pana downgrades the dependencies from pub.dev to test their lower
+        bounds, and dart_craft is not on pub.dev yet.
+
+# Hints the dry run may give, named by the first line pub prints for the hint.
+publish:
+  effects_dart:
+    - hint: Non-dev dependencies are overridden in pubspec_overrides.yaml.
+      reason: >-
+        dart_craft is not on pub.dev yet, so pub takes it from DartCraft's
+        repository through the override. The hint goes when dart_craft is
+        published and its override is taken out.

@@ -1,0 +1,853 @@
+// The package on a device, against a running EffectCraft engine: every call
+// here crosses the real bridge to the engine the plugin registered natively.
+// Nothing in this file asks which platform it runs on, so it is, with the
+// exports of `state_jobs_test.dart`, the test of every platform the package
+// starts an engine on.
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:isolate';
+
+import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart_example/main.dart';
+import 'package:effects_dart_example/tour.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+
+import 'support.dart';
+
+/// The names of the compositions [engine]'s document holds, as the engine
+/// lists its project's items.
+Future<List<String>> compositionsOf(EffectsEngine engine) async => <String>[
+  for (final Object? item in valueIn<List<Object?>>(
+    await engine.project.summary(),
+    'items',
+  ))
+    if (valueIn<String>(item, 'type') == 'Composition')
+      valueIn<String>(item, 'name'),
+];
+
+/// Makes a composition called [name] in [engine]'s document.
+Future<void> makeComposition(EffectsEngine engine, String name) =>
+    engine.comp.new_(name: name);
+
+/// The message of an MCP transport that calls [tool] with no arguments.
+Map<String, Object?> toolCall(
+  String tool, {
+  required int id,
+}) => <String, Object?>{
+  'jsonrpc': '2.0',
+  'id': id,
+  'method': 'tools/call',
+  'params': <String, Object?>{'name': tool, 'arguments': <String, Object?>{}},
+};
+
+/// The JSON a tool answered, which its reply carries as text inside the
+/// envelope of the MCP transport: the second parse of such a reply. It is a
+/// function of the library, which holds nothing, so that it can be sent to the
+/// isolate a long reply is decoded on.
+Object? toolAnswer(Object? reply) => jsonDecode(
+  valueIn<String>(
+    valueIn<List<Object?>>(valueIn<Object>(reply, 'result'), 'content').single,
+    'text',
+  ),
+);
+
+/// The name of the isolate a second parse runs on, as what the parse answers:
+/// the second parse of a reply runs where the first does, so this says where
+/// the reply was decoded.
+Object? isolateOfParse(Object? reply) => Isolate.current.debugName;
+
+/// Matches the failure of a call made of an engine that was shut down: the
+/// kind the parent answers such a call with, in the words of the core, which
+/// no longer holds the engine to ask. Two calls are not such: a second shut
+/// down, which succeeds and ends nothing, and `recovery`, which answers what
+/// it answered before the end — the two the parent's own SDK answers after an
+/// engine's end, held by [expectRecoveryAgain] and by the second shut down
+/// each end test waits.
+final Matcher failsAsShutDown = throwsA(
+  isA<InternalErrorException>().having(
+    (InternalErrorException e) => e.message,
+    'message',
+    startsWith('not-started: no engine is running under handle '),
+  ),
+);
+
+/// Holds that [later], a `recovery` read of an engine that has ended, is what [before], a read
+/// made of the same engine while it ran, answered: the parent's own engine answers `recovery` at
+/// any time, and the core hands back the report it read at the start, field for field, since
+/// `Recovery` compares no further than its lists and their notes.
+void expectRecoveryAgain(Recovery later, Recovery before) {
+  expect(later.removed, before.removed);
+  expect(later.untouched, before.untouched);
+  expect(later.refused, before.refused);
+  expect(later.failed, before.failed);
+  expect(later.journal, before.journal);
+}
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  test('an engine starts, runs comp.new through exec, reads it back and shuts '
+      'down', () async {
+    final EffectsEngine engine = await EffectsEngine.start();
+    final int comp = valueIn<int>(
+      await engine.exec(
+        EngineCommandIds.compNew,
+        params: <String, Object?>{'name': 'First', 'width': 640, 'height': 360},
+      ),
+      'comp',
+    );
+    final Object? read = await engine.exec(
+      EngineCommandIds.compInfo,
+      params: <String, Object?>{'comp': comp},
+    );
+    expect(valueIn<int>(read, 'id'), comp);
+    expect(valueIn<String>(read, 'name'), 'First');
+    expect(valueIn<int>(read, 'width'), 640);
+    expect(valueIn<int>(read, 'height'), 360);
+    await engine.shutDown();
+  });
+
+  test('a method of the engine other than exec crosses under its own name: a '
+      'run of two steps, and the properties of the layer they made', () async {
+    final EffectsEngine engine = await EffectsEngine.start();
+    final List<Object?> answers = await engine.run(const <RunStep>[
+      RunStep(
+        EngineCommandIds.compNew,
+        params: <String, Object?>{'name': 'Run'},
+      ),
+      RunStep(
+        EngineCommandIds.layerNewSolid,
+        params: <String, Object?>{'name': 'Made by a run'},
+      ),
+    ]);
+    expect(answers, hasLength(2));
+    // A run answers each step as the command it ran and what the command
+    // answered.
+    final Map<String, Object?> properties = await engine.props(
+      layer: ItemReference.id(
+        valueIn<int>(valueIn<Object>(answers.last, 'result'), 'layer'),
+      ),
+      flat: true,
+    );
+    expect(properties['name'], 'Made by a run');
+    await engine.shutDown();
+  });
+
+  test('jsonNull crosses as JSON null: a property that names a layer is set '
+      'to none, one undo gives the layer back, and a property that cannot '
+      'hold none is the engine\'s typed refusal', () async {
+    final EffectsDocument document = await EffectsDocument.start();
+    final EffectsEngine engine = document.engine;
+    final int comp = valueIn<int>(
+      await engine.comp.new_(name: 'Matte', width: 640, height: 360),
+      'comp',
+    );
+    final int source = valueIn<int>(
+      await engine.layer.newSolid(name: 'Source'),
+      'layer',
+    );
+    final int matted = valueIn<int>(
+      await engine.layer.newSolid(name: 'Matted'),
+      'layer',
+    );
+    final ItemReference compReference = ItemReference.id(comp);
+    final ItemReference mattedReference = ItemReference.id(matted);
+    // The effect holds a layer reference, which names no layer until it is
+    // pointed at one.
+    await engine.effect.apply(
+      effect: ItemReference.name('Set Matte'),
+      layers: <int>[matted],
+    );
+    const String matteLayer = 'effects/#1/takeMatteFromLayer';
+    Future<Object?> matteValue() async => (await engine.get(
+      path: matteLayer,
+      layer: mattedReference,
+      comp: compReference,
+    ))['value'];
+    expect(await matteValue(), isNull);
+
+    await engine.prop.set_(layer: matted, path: matteLayer, value: source);
+    expect(await matteValue(), source);
+
+    await engine.prop.set_(layer: matted, path: matteLayer, value: jsonNull);
+    expect(await matteValue(), isNull);
+
+    await engine.edit.undo();
+    expect(await matteValue(), source);
+
+    // A property that cannot hold none refuses it in the engine's words for
+    // null. A call with no value is refused as a failed command too, as
+    // missing `value`, so these words are what tell that the null arrived.
+    await expectLater(
+      engine.prop.set_(
+        layer: matted,
+        path: 'transform/opacity',
+        value: jsonNull,
+      ),
+      throwsA(
+        isA<CommandFailedException>().having(
+          (CommandFailedException e) => e.message,
+          'message',
+          contains("can't use null for a scalar property"),
+        ),
+      ),
+    );
+    await document.dispose();
+  });
+
+  test('the tour says what it says it does: a command as a method, an enum '
+      'key, extra, ids read from replies, and a refusal caught by its '
+      'type', () async {
+    final EffectsEngine engine = await EffectsEngine.start();
+    final List<String> lines = <String>[];
+    await tour(engine, lines.add);
+    await engine.shutDown();
+    expect(lines.sublist(0, lines.length - 1), <String>[
+      'made the composition "Title card", 1920 by 1080, with 1 layer in it',
+      'a word the list does not hold is still a value: '
+          'LayerAddMaskShape(heart)',
+      'inverted 1 mask of the layer',
+      'took back 2 steps: the mask and its inversion',
+      'masked the layer again, naming its composition in an extra key',
+    ]);
+    // The refusal is said in the engine's own words, which are EffectCraft's
+    // to choose: the line is held to be the one the tour says only when the
+    // refusal was of the kind it catches, and to name the layer asked for.
+    expect(
+      lines.last,
+      allOf(startsWith('make the layer first: '), contains('$absentLayer')),
+    );
+  });
+
+  group('a document over a started engine', () {
+    test('holds the engine\'s state: a command made through the document '
+        'changes a slice to the engine\'s own answer, with no read asked '
+        'for', () async {
+      final EffectsDocument document = await EffectsDocument.start();
+      final DocumentSlice<CompositionsState> compositions =
+          document.compositions;
+      final List<CompositionsState?> told = <CompositionsState?>[];
+      compositions.addListener(() => told.add(compositions.value));
+      expect(await document.refresh(), RefreshOutcome.readEverything);
+      expect(document.error.value, isNull);
+      expect(
+        compositions.value,
+        const CompositionsState(<CompositionSummary>[]),
+      );
+
+      final Future<void> changed = nextChangeOf(compositions);
+      final int comp = valueIn<int>(
+        await document.engine.comp.new_(
+          name: 'Through the document',
+          width: 640,
+          height: 360,
+        ),
+        'comp',
+      );
+      await changed;
+
+      // What the engine itself answers of the composition, asked directly.
+      final Object? own = await document.engine.comp.info(comp: comp);
+      expect(
+        compositions.value,
+        CompositionsState(<CompositionSummary>[
+          CompositionSummary(
+            id: valueIn<int>(own, 'id'),
+            name: valueIn<String>(own, 'name'),
+            size: ItemSize(
+              valueIn<int>(own, 'width'),
+              valueIn<int>(own, 'height'),
+            ),
+            // A number of a reply is a `num`: iOS hands a whole one to Dart as
+            // an `int`, where Android hands it as the engine wrote it.
+            duration: valueIn<num>(own, 'duration').toDouble(),
+            frameRate: valueIn<num>(own, 'frameRate').toDouble(),
+            layerCount: valueIn<List<Object?>>(own, 'layers').length,
+          ),
+        ]),
+      );
+      expect(
+        compositions.value!.compositions.single.name,
+        'Through the document',
+      );
+      expect(compositions.value!.compositions.single.id, comp);
+      expect(told.last, compositions.value);
+      expect(compositions.error.value, isNull);
+      expect(document.error.value, isNull);
+      await document.engine.shutDown();
+    });
+
+    test('reads every slice from the engine\'s own replies: the project, the '
+        'editor\'s state, a composition, a layer, its property tree and one '
+        'property, which a call through the document changes', () async {
+      final EffectsDocument document = await EffectsDocument.start();
+      final EffectsEngine engine = document.engine;
+      final int comp = valueIn<int>(
+        await engine.comp.new_(name: 'Read whole', width: 640, height: 360),
+        'comp',
+      );
+      final int layer = valueIn<int>(
+        await engine.layer.newSolid(name: 'Backdrop'),
+        'layer',
+      );
+      const String opacity = 'transform/opacity';
+
+      final CompositionSlices composition = document.composition(comp);
+      final LayerSlices ofLayer = composition.layer(layer);
+      final DocumentSlice<PropertyState> property = ofLayer.property(opacity);
+      final Map<String, DocumentSlice<Object>> slices =
+          <String, DocumentSlice<Object>>{
+            'project': document.project,
+            'compositions': document.compositions,
+            'activeComposition': document.activeComposition,
+            'selection': document.selection,
+            'playhead': document.playhead,
+            'settings': composition.settings,
+            'layers': composition.layers,
+            'workArea': composition.workArea,
+            'row': ofLayer.row,
+            'properties': ofLayer.properties(),
+            'property': property,
+          };
+      for (final DocumentSlice<Object> slice in slices.values) {
+        slice.addListener(() {});
+      }
+      expect(await document.refresh(), RefreshOutcome.readEverything);
+      expect(document.error.value, isNull);
+      slices.forEach((String name, DocumentSlice<Object> slice) {
+        expect(slice.error.value, isNull, reason: name);
+        expect(slice.isClosed, isFalse, reason: name);
+        expect(slice.value, isNotNull, reason: name);
+      });
+
+      // Each against what the engine answers when asked directly.
+      final Object? own = await engine.comp.info(comp: comp);
+      expect(composition.settings.value!.width, valueIn<int>(own, 'width'));
+      expect(composition.settings.value!.height, valueIn<int>(own, 'height'));
+      expect(
+        composition.settings.value!.duration,
+        valueIn<num>(own, 'duration').toDouble(),
+      );
+      expect(composition.layers.value!.layers.single.id, layer);
+      expect(composition.layers.value!.layers.single.name, 'Backdrop');
+      expect(ofLayer.row.value, composition.layers.value!.layers.single);
+      expect(document.activeComposition.value!.active, comp);
+      expect(document.playhead.value!.composition, comp);
+      expect(
+        document.project.value!.items.map((ProjectItem item) => item.name),
+        containsAll(<String>['Read whole', 'Backdrop']),
+      );
+      expect(
+        ofLayer.properties().value!.root.children!.map(
+          (PropertyNode node) => node.path,
+        ),
+        contains('transform'),
+      );
+      final Map<String, Object?> before = await engine.get(
+        path: opacity,
+        layer: ItemReference.id(layer),
+      );
+      expect(property.value!.value, before['value']);
+      expect(property.value!.animated, isFalse);
+
+      // A call through the document changes the property, and the slice
+      // follows it to what the engine answers now.
+      final Future<void> changed = nextChangeOf(property);
+      await engine.set(
+        path: opacity,
+        layer: ItemReference.id(layer),
+        value: 37,
+      );
+      await changed;
+      final Map<String, Object?> after = await engine.get(
+        path: opacity,
+        layer: ItemReference.id(layer),
+      );
+      expect(after['value'], isNot(before['value']));
+      expect(property.value!.value, after['value']);
+      expect(property.error.value, isNull);
+      expect(document.error.value, isNull);
+      await engine.shutDown();
+    });
+
+    test('ends as its engine is shut down through it: a refresh is answered '
+        'that the document was disposed of, a call through it is the '
+        'engine\'s typed failure, never a wait, and a dispose afterwards asks '
+        'the engine for nothing more', () async {
+      final int running = (await CraftEngine.running()).length;
+      final EffectsDocument document = await EffectsDocument.start();
+      final DocumentSlice<CompositionsState> compositions =
+          document.compositions..addListener(() {});
+      await makeComposition(document.engine, 'Before the end');
+      expect(await document.refresh(), RefreshOutcome.readEverything);
+      final CompositionsState? last = compositions.value;
+      expect(last!.compositions.single.name, 'Before the end');
+      final Recovery atStart = await document.engine.recovery().timeout(
+        patience,
+      );
+
+      await document.engine.shutDown().timeout(patience);
+      expect(await CraftEngine.running(), hasLength(running));
+      expect(
+        await document.refresh().timeout(patience),
+        RefreshOutcome.disposed,
+      );
+      await expectLater(
+        makeComposition(document.engine, 'After the end').timeout(patience),
+        failsAsShutDown,
+      );
+      // The two calls the parent's own engine answers after its end, through
+      // the bridge: recovery tells the start's report back again, and this
+      // dispose afterwards meets no error.
+      expectRecoveryAgain(
+        await document.engine.recovery().timeout(patience),
+        atStart,
+      );
+      await document.dispose().timeout(patience);
+      // The state stays what the engine last answered, with no failure of a
+      // read that was never made.
+      expect(compositions.value, same(last));
+      expect(compositions.error.value, isNull);
+      expect(document.error.value, isNull);
+    });
+
+    test('that is disposed of ends the engine it started, which the native '
+        'side holds no more: a call through the document is the engine\'s '
+        'typed failure, never a wait, a second dispose asks for nothing more, '
+        'and a shut down afterwards is answered as the engine answers a '
+        'second one', () async {
+      final int running = (await CraftEngine.running()).length;
+      final EffectsDocument document = await EffectsDocument.start();
+      final DocumentSlice<CompositionsState> compositions =
+          document.compositions..addListener(() {});
+      await makeComposition(document.engine, 'Before the dispose');
+      expect(await document.refresh(), RefreshOutcome.readEverything);
+      expect(await CraftEngine.running(), hasLength(running + 1));
+      final CompositionsState? last = compositions.value;
+      final Recovery atStart = await document.engine.recovery().timeout(
+        patience,
+      );
+
+      await document.dispose().timeout(patience);
+      expect(await CraftEngine.running(), hasLength(running));
+      expect(await document.refresh(), RefreshOutcome.disposed);
+      await expectLater(
+        compositionsOf(document.engine).timeout(patience),
+        failsAsShutDown,
+      );
+      await document.dispose().timeout(patience);
+      // The parent's SDK answers a second shut down with nothing, and the
+      // core keeps it: this shut down after the dispose succeeds and ends
+      // nothing, and recovery tells the start's report back as it did.
+      await document.engine.shutDown().timeout(patience);
+      expectRecoveryAgain(
+        await document.engine.recovery().timeout(patience),
+        atStart,
+      );
+      expect(compositions.value, same(last));
+      expect(document.error.value, isNull);
+    });
+
+    test('starts its engine in the folders, with the GPU choice and with the '
+        'length an app gives it', () async {
+      final Directory scratch = Directory.systemTemp.createTempSync(
+        'document-',
+      );
+      addTearDown(() => scratch.deleteSync(recursive: true));
+      final String container = '${scratch.path}/container';
+      final EffectsDocument document = await EffectsDocument.start(
+        folders: foldersIn(container),
+        gpu: GpuChoice.cpuOnly,
+        heavyReadLength: 7,
+      );
+      expect(document.heavyReadLength, 7);
+      expect(Directory('$container/config').existsSync(), isTrue);
+      expect(
+        valueIn<String>(
+          valueIn<Object>(await document.engine.project.summary(), 'renderer'),
+          'active',
+        ),
+        'cpu',
+      );
+      final Recovery recovery = await document.engine.recovery();
+      expect(recovery.removed, isEmpty);
+      await document.engine.shutDown();
+    });
+  });
+
+  group('folders', () {
+    late Directory scratch;
+
+    setUp(() => scratch = Directory.systemTemp.createTempSync('folders-'));
+    tearDown(() => scratch.deleteSync(recursive: true));
+
+    test('an engine starts in the folders an app names, and makes its '
+        'working folders there', () async {
+      final String container = '${scratch.path}/container';
+      final EffectsEngine engine = await EffectsEngine.start(
+        folders: foldersIn(container),
+      );
+      await makeComposition(engine, 'In named folders');
+      expect(await compositionsOf(engine), <String>['In named folders']);
+      await engine.shutDown();
+      for (final String working in <String>[
+        'config',
+        'cache',
+        'models',
+        'staged',
+      ]) {
+        expect(
+          Directory('$container/$working').existsSync(),
+          isTrue,
+          reason: working,
+        );
+      }
+    });
+
+    test('a container that cannot be made is a typed failure that names it, '
+        'and the next start still answers', () async {
+      // A file stands where the container should be, which no platform lets
+      // a folder be made over.
+      final String blocked = '${scratch.path}/blocked';
+      File(blocked).writeAsStringSync('a file where a folder should be');
+      await expectLater(
+        EffectsEngine.start(folders: foldersIn(blocked)),
+        throwsA(
+          isA<IoException>().having(
+            (IoException e) => e.message,
+            'message',
+            allOf(
+              startsWith('cannot create the container folder '),
+              contains('/blocked: '),
+            ),
+          ),
+        ),
+      );
+      final EffectsEngine engine = await EffectsEngine.start(
+        folders: foldersIn('${scratch.path}/container'),
+      );
+      expect(await compositionsOf(engine), isEmpty);
+      await engine.shutDown();
+    });
+
+    test('a container where no app may write is a typed failure that names '
+        'it', () async {
+      // The root of the file system, which neither platform lets an app
+      // make a folder in.
+      const String container = '/effects-dart-may-not-write-here';
+      await expectLater(
+        EffectsEngine.start(folders: foldersIn(container)),
+        throwsA(
+          isA<IoException>().having(
+            (IoException e) => e.message,
+            'message',
+            startsWith('cannot create the container folder $container: '),
+          ),
+        ),
+      );
+    });
+
+    test('a working folder outside the container is a typed failure that '
+        'names both', () async {
+      final String container = '${scratch.path}/container';
+      final String outside = '${scratch.path}/elsewhere/config';
+      await expectLater(
+        EffectsEngine.start(folders: foldersIn(container, config: outside)),
+        throwsA(
+          isA<IoException>().having(
+            (IoException e) => e.message,
+            'message',
+            'the config folder $outside is outside the container $container: '
+                'the engine writes only inside its container',
+          ),
+        ),
+      );
+    });
+  });
+
+  group('the GPU choice reaches the engine, which reports how it renders', () {
+    Future<Object> rendererOf(EffectsEngine engine) async =>
+        valueIn<Object>(await engine.project.summary(), 'renderer');
+
+    test('asked to render on the CPU, it says that it does', () async {
+      final EffectsEngine engine = await EffectsEngine.start(
+        gpu: GpuChoice.cpuOnly,
+      );
+      expect(valueIn<String>(await rendererOf(engine), 'active'), 'cpu');
+      await engine.shutDown();
+    });
+
+    test('asked for a GPU, it names the device it renders on, or says why '
+        'it has none', () async {
+      final EffectsEngine engine = await EffectsEngine.start();
+      final Object renderer = await rendererOf(engine);
+      // Which of the two a device answers is the device's own, so it is said
+      // where a run on it is read.
+      debugPrint('the engine renders on: $renderer');
+      switch (valueIn<String>(renderer, 'active')) {
+        case 'gpu':
+          expect(valueIn<String>(renderer, 'adapter'), isNotEmpty);
+        case 'cpu':
+          expect(valueIn<String>(renderer, 'why'), isNotEmpty);
+        case final String other:
+          fail('the engine renders on neither a GPU nor the CPU: $other');
+      }
+      await engine.shutDown();
+    });
+  });
+
+  test('a second start is a second engine, with a thread and a document of '
+      'its own', () async {
+    final EffectsEngine first = await EffectsEngine.start();
+    final EffectsEngine second = await EffectsEngine.start();
+    await makeComposition(first, 'In the first');
+    expect(await compositionsOf(first), <String>['In the first']);
+    expect(await compositionsOf(second), isEmpty);
+    await makeComposition(second, 'In the second');
+    expect(await compositionsOf(first), <String>['In the first']);
+    expect(await compositionsOf(second), <String>['In the second']);
+    // Each answers while the other works, and the end of one is not the
+    // other's.
+    expect(
+      await Future.wait(<Future<List<String>>>[
+        compositionsOf(first),
+        compositionsOf(second),
+      ]),
+      <List<String>>[
+        <String>['In the first'],
+        <String>['In the second'],
+      ],
+    );
+    await first.shutDown();
+    expect(await compositionsOf(second), <String>['In the second']);
+    await second.shutDown();
+  });
+
+  test('a start after a shut down is a new engine, and the one shut down '
+      'answers no call but its report and a second shut down', () async {
+    final EffectsEngine ended = await EffectsEngine.start();
+    await makeComposition(ended, 'Before the shut down');
+    final Recovery atStart = await ended.recovery();
+    await ended.shutDown();
+
+    final EffectsEngine engine = await EffectsEngine.start();
+    expect(await compositionsOf(engine), isEmpty);
+    await makeComposition(engine, 'After the shut down');
+    expect(await compositionsOf(engine), <String>['After the shut down']);
+
+    await expectLater(compositionsOf(ended), failsAsShutDown);
+    await expectLater(ended.mcp('{}'), failsAsShutDown);
+    await expectLater(
+      ended.mcpJson(toolCall(EngineTools.getProject, id: 1)),
+      failsAsShutDown,
+    );
+    // The two calls the parent's own engine answers after its end, through
+    // the bridge: recovery tells the start's report back again, and a second
+    // shut down answers with nothing and ends nothing — after it, the engine
+    // answers no other call any more than before, and the new start is none
+    // the wiser.
+    expectRecoveryAgain(await ended.recovery(), atStart);
+    await ended.shutDown();
+    await expectLater(compositionsOf(ended), failsAsShutDown);
+    // Nothing the ended one was asked reached the new one.
+    expect(await compositionsOf(engine), <String>['After the shut down']);
+    await engine.shutDown();
+  });
+
+  test('a whole number reaches the engine whole, whatever holds it: steps '
+      'held in a double are taken back', () async {
+    final EffectsEngine engine = await EffectsEngine.start();
+    await makeComposition(engine, 'One');
+    await makeComposition(engine, 'Two');
+    await makeComposition(engine, 'Three');
+    // Written `2.0`, the engine at this pin answers that it worked and takes
+    // nothing back.
+    final Object? history = await engine.edit.history(steps: 2.0);
+    expect(valueIn<List<Object?>>(history, 'redo'), hasLength(2));
+    expect(await compositionsOf(engine), <String>['One']);
+    await engine.shutDown();
+  });
+
+  test('a line of the MCP transport crosses as text and as JSON, and a '
+      'message that needs no reply has none', () async {
+    final EffectsEngine engine = await EffectsEngine.start();
+    await makeComposition(engine, 'Asked for over MCP');
+    final Map<String, Object?> call = toolCall(EngineTools.getProject, id: 7);
+
+    final String line = (await engine.mcp(jsonEncode(call)))!;
+    final Object? asText = jsonDecode(line);
+    expect(valueIn<int>(asText, 'id'), 7);
+
+    final Object? asJson = await engine.mcpJson(call);
+    expect(asJson, asText);
+
+    final Object? answer = await engine.mcpJson(call, thenParse: toolAnswer);
+    expect(answer, toolAnswer(asText));
+    expect(
+      <String>[
+        for (final Object? item in valueIn<List<Object?>>(answer, 'items'))
+          valueIn<String>(item, 'name'),
+      ],
+      <String>['Asked for over MCP'],
+    );
+
+    expect(
+      await engine.mcpJson(<String, Object?>{
+        'jsonrpc': '2.0',
+        'method': 'notifications/initialized',
+      }),
+      isNull,
+    );
+    await engine.shutDown();
+  });
+
+  test('a reply too long to decode in place is decoded, both parses of it, '
+      'to what a short one is, on another isolate than the one that asked, '
+      'where a short one is decoded in place', () async {
+    final EffectsEngine engine = await EffectsEngine.start();
+    final Map<String, Object?> call = toolCall(EngineTools.listCommands, id: 8);
+    final String line = (await engine.mcp(jsonEncode(call)))!;
+    expect(utf8.encode(line).length, greaterThan(mcpLineInlineLimit));
+    expect(
+      await engine.mcpJson(call, thenParse: toolAnswer),
+      toolAnswer(jsonDecode(line)),
+    );
+    expect(
+      await engine.mcpJson(call, thenParse: isolateOfParse),
+      isNot(Isolate.current.debugName),
+    );
+    expect(
+      await engine.mcpJson(
+        toolCall(EngineTools.getProject, id: 9),
+        thenParse: isolateOfParse,
+      ),
+      Isolate.current.debugName,
+    );
+    await engine.shutDown();
+  });
+
+  test('a first start found nothing an export left behind', () async {
+    final Directory scratch = Directory.systemTemp.createTempSync('recovery-');
+    addTearDown(() => scratch.deleteSync(recursive: true));
+    final EffectsEngine engine = await EffectsEngine.start(
+      folders: foldersIn('${scratch.path}/container'),
+    );
+    final Recovery recovery = await engine.recovery();
+    expect(recovery.removed, isEmpty);
+    expect(recovery.untouched, isEmpty);
+    expect(recovery.refused, isEmpty);
+    expect(recovery.failed, isEmpty);
+    expect(recovery.journal, isEmpty);
+    await engine.shutDown();
+  });
+
+  group('the parent\'s door for a frame and a job, on a real engine', () {
+    late Directory scratch;
+    late EffectsEngine engine;
+    late CraftEngine core;
+    late int comp;
+
+    setUp(() async {
+      scratch = Directory.systemTemp.createTempSync('calls-');
+      engine = await EffectsEngine.start(gpu: GpuChoice.cpuOnly);
+      // The newest engine the core holds is the one just started.
+      core = (await CraftEngine.running()).last;
+      comp = valueIn<int>(
+        await engine.comp.new_(
+          name: 'Calls',
+          width: 320,
+          height: 180,
+          frameRate: 30,
+          duration: 3,
+        ),
+        'comp',
+      );
+      await engine.layer.newSolid(
+        name: 'Fill',
+        color: const HexColor('#102030'),
+      );
+    });
+    tearDown(() async {
+      await engine.shutDown();
+      scratch.deleteSync(recursive: true);
+    });
+
+    test(
+      'a frame answers its size and its pixels, and a PNG its file',
+      () async {
+        final Map<String, Object?> request = <String, Object?>{'comp': comp};
+        final FrameData frame = await core.frameBytes(request);
+        expect((frame.width, frame.height), (320, 180));
+        expect(frame.bytes.length, 320 * 180 * FrameData.bytesPerPixel);
+        // The solid fills the frame: blue, green, red and alpha, in that order.
+        final int middle = (90 * 320 + 160) * FrameData.bytesPerPixel;
+        expect(frame.bytes[middle + 3], 255);
+        expect(frame.bytes[middle], greaterThan(frame.bytes[middle + 2]));
+        final List<int> png = await core.framePng(request);
+        expect(png.take(4), <int>[0x89, 0x50, 0x4e, 0x47]);
+      },
+    );
+
+    test('a job reports its progress and answers, and one that is cancelled '
+        'fails as cancelled, however often, leaving no job held and the engine '
+        'answering', () async {
+      final String written = '${scratch.path}/whole.mp4';
+      final CraftJob whole = await core.startJob('export', <String, Object?>{
+        'comp': comp,
+        'output': written,
+      });
+      final List<Progress> heard = <Progress>[];
+      final StreamSubscription<Progress> listening = whole.progress.listen(
+        heard.add,
+      );
+      expect(
+        await whole.result.timeout(patience),
+        isA<Map<Object?, Object?>>(),
+      );
+      await listening.cancel();
+      expect(heard, isNotEmpty);
+      expect(File(written).existsSync(), isTrue);
+
+      final CraftJob cancelled = await core.startJob(
+        'export',
+        <String, Object?>{
+          'comp': comp,
+          'output': '${scratch.path}/cancelled.mp4',
+        },
+      );
+      await Future.wait(<Future<void>>[cancelled.cancel(), cancelled.cancel()]);
+      await expectLater(
+        cancelled.result.timeout(patience),
+        throwsA(isA<CancelledException>()),
+      );
+      await cancelled.cancel();
+      expect(await core.jobs(), isEmpty);
+      expect(await compositionsOf(engine), <String>['Calls']);
+    });
+  });
+
+  // The app itself comes last: it is the whole path at once, so when a part
+  // of the path fails, a test before this one has named it.
+  testWidgets('the example app starts a document, walks its engine through '
+      'the tour, and shows the document\'s state and that the engine shut '
+      'down', (WidgetTester tester) async {
+    await tester.pumpWidget(const ExampleApp());
+    final Finder done = find.text(finished);
+    final Stopwatch waited = Stopwatch()..start();
+    while (done.evaluate().isEmpty && waited.elapsed.inSeconds < 60) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(done, findsOneWidget);
+    expect(find.textContaining('refused: '), findsNothing);
+    // The app's own widget shows the document's state as the engine last
+    // answered it: the composition the tour made, with the layer it kept.
+    expect(
+      find.text('the document holds: "Title card", 1920 by 1080, layers: 1'),
+      findsOneWidget,
+    );
+  });
+}

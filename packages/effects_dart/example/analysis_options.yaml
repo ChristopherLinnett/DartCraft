@@ -1,0 +1,8 @@
+# The example is held to the rules the package is, which are the gate's.
+include: ../analysis_options.yaml
+
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+    - ios/**

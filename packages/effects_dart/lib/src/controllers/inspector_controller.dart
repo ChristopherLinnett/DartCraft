@@ -1,0 +1,556 @@
+// The calls and the gestures an inspector is built from: a layer's property values, its
+// keyframes, its effects and its expressions.
+
+import 'package:flutter/foundation.dart';
+
+import '../generated/effect_commands.dart';
+import '../generated/engine_command_ids.dart';
+import '../generated/engine_commands.dart';
+import '../generated/keys_commands.dart';
+import '../generated/prop_commands.dart';
+import '../item_reference.dart';
+import '../json_null.dart';
+import '../reply_shape.dart';
+import '../run_step.dart';
+import '../state/document_slice.dart';
+import '../state/editor_values.dart';
+import '../state/effects_document.dart';
+import '../state/reply_value.dart';
+import 'controller_replies.dart';
+import 'document_controller.dart';
+import 'document_gesture.dart';
+import 'inspector_values.dart';
+
+/// What an inspector does to a layer: set its properties' values, add, move and remove their
+/// keyframes, add, reorder and remove its effects, and write its expressions.
+///
+/// ```dart
+/// final InspectorController inspector = InspectorController(document);
+/// await inspector.setValue(
+///   composition: 1,
+///   layer: 4,
+///   path: 'transform/opacity',
+///   value: 50,
+/// );
+/// ```
+///
+/// It holds no UI and is no widget: it is the calls an inspector's view makes. What the view
+/// shows comes from the document. [selected] says which layers to show, a layer's `properties`
+/// slice is its property tree, and a `property` slice holds one property: its value at the
+/// playhead, its keyframes, the text of its expression, what the expression gives (`evaluated`)
+/// and why it gives nothing of its own (`expressionError`). After every call the document reads
+/// again, and the slices then hold what the engine holds.
+///
+/// **A layer is named by its composition's id and its own,** and a property by its path, as the
+/// layer's property tree gives it (`transform/opacity`, `effects/#1/blurriness`). The engine
+/// takes a number that is no layer's id for a layer's place in its composition, so an id is
+/// passed as the last round read it.
+///
+/// **Every call is one undo step,** a whole drag too ([beginValue], [beginKeyframeMove]): one undo
+/// takes it back. A call that leaves the document as it was, such as a value set to the one the
+/// property holds, makes no step, as the engine has it, and an undo then takes back the step
+/// before.
+///
+/// **What the engine refuses is thrown as its typed error,** from the call's future, with the
+/// engine's own words, and the slices then still hold what the engine holds.
+final class InspectorController extends DocumentController {
+  /// An inspector's controller over [document], whose drags are paced by [frames].
+  InspectorController(super.document, {super.frames});
+
+  /// The name of the undo step [removeKeyframe] makes, which is the one the engine gives its own
+  /// removal of keyframes.
+  ///
+  /// A removal is a batch of three commands, and the engine names a batch's step as the batch
+  /// says.
+  static const String removeKeyframeStepName = 'Delete Keyframes';
+
+  late final _SelectedLayers _selected = _SelectedLayers(document);
+
+  /// The layers an inspector shows: those selected in the active composition, or `null` when no
+  /// composition is active, and until the document has read.
+  ///
+  /// It is read while it is listened to, as a slice is: it follows the document's
+  /// `activeComposition` and `selection` slices, listens to them only while it has a listener of
+  /// its own, and tells its listeners only when its value changed.
+  ValueListenable<InspectedLayers?> get selected => _selected;
+
+  /// Sets the property at [path] of [layer] in [composition] to [value], and answers the value as
+  /// the engine holds it now: a number it kept within the property's range, a vector it filled
+  /// up, as the property's type has it. A [value] of `null` or `jsonNull` sets none, as a
+  /// property's slice reads none back as `null`.
+  ///
+  /// The value is set at the composition's own playhead. A property with no keyframes takes it as
+  /// its value. A property that is animated takes it into the keyframe at the playhead, and is
+  /// given a keyframe there when it has none: setting a value never changes another keyframe.
+  ///
+  /// [value] is JSON as the property's type takes it. None is what a property that names a layer
+  /// takes as no layer (a Set Matte's `takeMatteFromLayer`), and one undo gives the layer back;
+  /// the answer is `null` then. It is sent as JSON `null`, because a call with no value at all is
+  /// one the engine refuses.
+  ///
+  /// Throws whatever the engine refuses the call with: a path that names no property or names a
+  /// group, a layer the composition does not hold, a value the property cannot take, and none for
+  /// a property that cannot hold none, such as a scalar, which is a `CommandFailedException`.
+  Future<Object?> setValue({
+    required int composition,
+    required int layer,
+    required String path,
+    required Object? value,
+  }) async => _valueSet(
+    await engine.prop.set_(
+      layer: layer,
+      path: path,
+      value: value ?? jsonNull,
+      extra: inComposition(composition),
+    ),
+  );
+
+  /// Begins a drag of the value of the property at [path] of [layer] in [composition], such as a
+  /// scrub of its number. In a drag none is `jsonNull` alone, because a gesture's `null` means no
+  /// value: `update(jsonNull)` sets the property to none, and `pending` shows `jsonNull`.
+  ///
+  /// The gesture's value is the value to set, as [setValue] takes one, and each is set as
+  /// [setValue] sets it, at the composition's playhead. `pending` holds the value asked for, which
+  /// the engine may keep within a range: the property's slice says what it took, once `pending` is
+  /// `null` again. The whole drag is one undo step.
+  ///
+  /// The engine refuses none, with the typed error, for a property that cannot hold none.
+  ///
+  /// [from], when given, is the value the property holds as the drag begins, `jsonNull` for a
+  /// property that holds none; a first value equal to it is not sent. `null` is no value given.
+  DocumentGesture<Object> beginValue({
+    required int composition,
+    required int layer,
+    required String path,
+    Object? from,
+  }) {
+    final String undoStep = DocumentGesture.undoStepKey();
+    return beginGesture<Object>(
+      from: from,
+      send: (Object value) => engine.prop.set_(
+        layer: layer,
+        path: path,
+        value: value,
+        merge: undoStep,
+        extra: inComposition(composition),
+      ),
+    );
+  }
+
+  /// Adds a keyframe to the property at [path] of [layer] in [composition], at [time] seconds on
+  /// [clock], and answers where the engine put it.
+  ///
+  /// The keyframe holds [value], or the value the property has at that time when [value] is
+  /// `null`. A keyframe of none is `jsonNull`, which a property that names a layer holds as no
+  /// layer. A property with no keyframes becomes animated. The engine keeps a keyframe to the
+  /// composition's frames, so a time between two lands on the nearer, and a keyframe added where
+  /// one is replaces its value.
+  ///
+  /// Throws whatever the engine refuses the call with.
+  Future<AddedKeyframe> addKeyframe({
+    required int composition,
+    required int layer,
+    required String path,
+    required double time,
+    KeyClock clock = KeyClock.layer,
+    Object? value,
+  }) async {
+    final ReplyValue reply = ReplyValue(
+      EngineCommandIds.propAddKey,
+      await engine.prop.addKey(
+        layer: layer,
+        path: path,
+        time: time,
+        // Always said: the engine answers where the keyframe is only to a call that names the
+        // clock, and a bare count to one that does not.
+        timeBase: clock._toAdd,
+        value: value,
+        extra: inComposition(composition),
+      ),
+    );
+    return AddedKeyframe(
+      time: _keyframeTime(reply),
+      count: reply['count'].integer,
+      warning: reply.optional('warning')?.text,
+    );
+  }
+
+  /// Moves the keyframe at [from] seconds of the property at [path] of [layer] in [composition] to
+  /// [to] seconds, both on [clock], and answers where the engine put it.
+  ///
+  /// The engine keeps a keyframe to the composition's frames, and between its neighbours: one
+  /// moved past another stops just short of it. It takes the keyframe nearest to [from], so
+  /// [from] is passed as the property's slice gives the keyframe's time.
+  ///
+  /// Throws whatever the engine refuses the call with: a property with no keyframes, a layer that
+  /// is locked.
+  Future<KeyframeTime> moveKeyframe({
+    required int composition,
+    required int layer,
+    required String path,
+    required double from,
+    required double to,
+    KeyClock clock = KeyClock.layer,
+  }) => _moveKeyframe(composition, layer, path, from, to, clock);
+
+  /// Begins a drag of the keyframe at [from] seconds of the property at [path] of [layer] in
+  /// [composition], on [clock].
+  ///
+  /// The gesture's value is the time to move the keyframe to, in seconds on [clock], and each is
+  /// moved to as [moveKeyframe] moves one: the gesture follows the keyframe by where the engine
+  /// answers it is. `pending` holds the time asked for, which the engine keeps to a frame and
+  /// between the keyframe's neighbours: the property's slice says where it is, once `pending` is
+  /// `null` again. The whole drag is one undo step.
+  DocumentGesture<double> beginKeyframeMove({
+    required int composition,
+    required int layer,
+    required String path,
+    required double from,
+    KeyClock clock = KeyClock.layer,
+  }) {
+    final String undoStep = DocumentGesture.undoStepKey();
+    // Where the engine last said the keyframe is, which is where the next call finds it.
+    double at = from;
+    return beginGesture<double>(
+      from: from,
+      send: (double to) async {
+        final KeyframeTime moved = await _moveKeyframe(
+          composition,
+          layer,
+          path,
+          at,
+          to,
+          clock,
+          undoStep: undoStep,
+        );
+        at = moved.on(clock);
+      },
+    );
+  }
+
+  /// Makes [composition] the active composition and removes the keyframe at [time] seconds, on
+  /// [clock], of the property at [path] of [layer] in it, in one undo step, and answers where the
+  /// keyframe it removed was.
+  ///
+  /// The engine removes the keyframes that are selected, and selects them in the active
+  /// composition alone, where it would take [layer] for a layer's place when it is no id of that
+  /// composition's. So the call opens [composition], selects the keyframe and removes it: a
+  /// composition that was not the active one is from then on, and stays so after an undo, as a
+  /// `TimelineController.split` leaves it, and the keyframes that were selected are no longer. The
+  /// engine selects the keyframe nearest to [time], so [time] is passed as the property's slice
+  /// gives it, and the answer says which it was.
+  ///
+  /// Throws whatever the engine refuses the call with, such as a property with no keyframes:
+  /// nothing is changed then, and the active composition and the selection are as they were.
+  Future<KeyframeTime> removeKeyframe({
+    required int composition,
+    required int layer,
+    required String path,
+    required double time,
+    KeyClock clock = KeyClock.layer,
+  }) async {
+    final Object? reply = await engine.engine.batch(
+      steps: <RunStep>[
+        RunStep(EngineCommandIds.compOpen, params: inComposition(composition)),
+        RunStep(
+          EngineCommandIds.keysSelect,
+          // A step of a batch is data, which no typed call writes: the keys the command takes are
+          // written here.
+          params: <String, Object?>{
+            'keys': <Object?>[
+              <String, Object?>{'layer': layer, 'path': path, 'time': time},
+            ],
+            'timeBase': clock._toSelect,
+          },
+        ),
+        const RunStep(EngineCommandIds.keysDelete),
+      ],
+      label: removeKeyframeStepName,
+    );
+    final ReplyValue selected = batchResult(reply, 1)['keys'];
+    final List<KeyframeTime> removed = selected.each(_keyframeTime);
+    return removed.length == 1
+        ? removed.single
+        : throw answeredBadly(
+            selected.read,
+            selected.value,
+            'one keyframe',
+            field: selected.path,
+          );
+  }
+
+  /// Adds [effect] to [layer] of [composition], after the effects it has, and answers the
+  /// instance the engine made.
+  ///
+  /// [effect] is the effect's id, as the engine's registry lists it (`ec.blur.gaussian`), or its
+  /// name (`Gaussian Blur`). The engine also selects the instance it made.
+  ///
+  /// Throws whatever the engine refuses the call with, such as an effect it does not know.
+  Future<AddedEffect> addEffect({
+    required int composition,
+    required int layer,
+    required String effect,
+  }) async {
+    final ReplyValue reply = ReplyValue(
+      EngineCommandIds.effectApply,
+      await engine.effect.apply(
+        effect: ItemReference.name(effect),
+        layers: <int>[layer],
+        extra: inComposition(composition),
+      ),
+    );
+    return AddedEffect(
+      effect: reply['effect'].text,
+      uid: _only(reply['effects'], (ReplyValue uid) => uid.integer),
+      path: _only(reply['paths'], (ReplyValue path) => path.text),
+    );
+  }
+
+  /// Moves the effect [effect] of [layer] in [composition] to the place [index] among the
+  /// layer's effects, counted from one at the top. A place beyond the last is the last.
+  ///
+  /// [effect] is the instance's uid, as [addEffect] answers it and as the layer's property tree
+  /// gives its group. The engine takes a number that is no effect's uid on the layer for an
+  /// effect's place among them, so a uid is passed as the last round read it. The paths of the
+  /// layer's effects, and of their properties, are their places, and change with the order.
+  ///
+  /// Throws whatever the engine refuses the call with, such as an effect the layer does not hold.
+  Future<void> reorderEffect({
+    required int composition,
+    required int layer,
+    required int effect,
+    required int index,
+  }) async {
+    await engine.effect.reorder(
+      layer: layer,
+      effect: effect,
+      index: index,
+      extra: inComposition(composition),
+    );
+  }
+
+  /// Removes the effect [effect] of [layer] in [composition], an instance's uid as
+  /// [reorderEffect] takes one.
+  ///
+  /// Throws whatever the engine refuses the call with, such as an effect the layer does not hold.
+  Future<void> removeEffect({
+    required int composition,
+    required int layer,
+    required int effect,
+  }) async {
+    await engine.effect.remove(
+      layer: layer,
+      effect: ItemReference.id(effect),
+      extra: inComposition(composition),
+    );
+  }
+
+  /// Gives the property at [path] of [layer] in [composition] the expression [expression], and
+  /// answers what the engine made of it. An empty text takes the property's expression away.
+  ///
+  /// An expression the engine cannot read is kept, switched off, and the answer says why. One it
+  /// reads and that fails as it is evaluated is no failure of the call: the property's slice
+  /// holds what the expression gives and why it gives nothing of its own.
+  ///
+  /// Throws whatever the engine refuses the call with, such as a path that names no property.
+  Future<ExpressionAnswer> setExpression({
+    required int composition,
+    required int layer,
+    required String path,
+    required String expression,
+  }) async => _expressionAnswer(
+    await engine.prop.setExpression(
+      layer: layer,
+      path: path,
+      expression: expression,
+      extra: inComposition(composition),
+    ),
+  );
+
+  /// Switches the expression of the property at [path] of [layer] in [composition] on or off, and
+  /// answers the expression the property holds. An expression that is switched off keeps its
+  /// text, and the property shows its own value.
+  ///
+  /// A property that holds no expression stays without one when it is switched off, and is given
+  /// one when it is switched on: the expression the engine starts every property's from, which
+  /// names the property itself and so gives its own value.
+  ///
+  /// Throws whatever the engine refuses the call with.
+  Future<ExpressionAnswer> setExpressionEnabled({
+    required int composition,
+    required int layer,
+    required String path,
+    required bool enabled,
+  }) async => _expressionAnswer(
+    await engine.prop.setExpression(
+      layer: layer,
+      path: path,
+      enabled: enabled,
+      extra: inComposition(composition),
+    ),
+  );
+
+  @override
+  void dispose() {
+    _selected.dispose();
+    super.dispose();
+  }
+
+  Future<KeyframeTime> _moveKeyframe(
+    int composition,
+    int layer,
+    String path,
+    double from,
+    double to,
+    KeyClock clock, {
+    String? undoStep,
+  }) async => _keyframeTime(
+    ReplyValue(
+      EngineCommandIds.keysSet,
+      await engine.keys.set_(
+        layer: layer,
+        path: path,
+        time: from,
+        newTime: to,
+        timeBase: clock._toSet,
+        merge: undoStep,
+        extra: inComposition(composition),
+      ),
+    ),
+  );
+}
+
+/// The value the engine answered a property was set to, which it cannot change.
+Object? _valueSet(Object? reply) =>
+    ReplyValue(EngineCommandIds.propSet, reply).json;
+
+/// Where [reply], the engine's account of one keyframe, says the keyframe is.
+KeyframeTime _keyframeTime(ReplyValue reply) => KeyframeTime(
+  layer: reply['layerTime'].number,
+  composition: reply['compTime'].number,
+);
+
+/// The one item of [list], which the engine answers one of for a call that names one layer.
+T _only<T>(ReplyValue list, T Function(ReplyValue item) item) {
+  final List<T> items = list.each(item);
+  return items.length == 1
+      ? items.single
+      : throw answeredBadly(
+          list.read,
+          list.value,
+          'one item',
+          field: list.path,
+        );
+}
+
+/// What [reply], the engine's answer to an expression set or switched, says: no expression, the
+/// text of the one the property holds, or that text with why the engine could not read it.
+ExpressionAnswer _expressionAnswer(Object? reply) {
+  final ReplyValue answer = ReplyValue(
+    EngineCommandIds.propSetExpression,
+    reply,
+  );
+  return switch (reply) {
+    null => const ExpressionAnswer(),
+    String() => ExpressionAnswer(expression: answer.text),
+    _ => ExpressionAnswer(
+      expression: answer['expression'].text,
+      error: answer['error'].text,
+    ),
+  };
+}
+
+extension on KeyClock {
+  PropAddKeyTimeBase get _toAdd => switch (this) {
+    KeyClock.layer => PropAddKeyTimeBase.layer,
+    KeyClock.composition => PropAddKeyTimeBase.comp,
+  };
+
+  KeysSetTimeBase get _toSet => switch (this) {
+    KeyClock.layer => KeysSetTimeBase.layer,
+    KeyClock.composition => KeysSetTimeBase.comp,
+  };
+
+  KeysSelectTimeBase get _toSelect => switch (this) {
+    KeyClock.layer => KeysSelectTimeBase.layer,
+    KeyClock.composition => KeysSelectTimeBase.comp,
+  };
+}
+
+/// The layers selected in the active composition, joined from the two slices that say so and read
+/// only while it is listened to.
+final class _SelectedLayers extends ChangeNotifier
+    implements ValueListenable<InspectedLayers?> {
+  _SelectedLayers(EffectsDocument document)
+    : _active = document.activeComposition,
+      _selection = document.selection;
+
+  final DocumentSlice<ActiveCompositionState> _active;
+  final DocumentSlice<SelectionState> _selection;
+
+  /// What the listeners were last told, which is what a change is measured against.
+  InspectedLayers? _told;
+
+  bool _disposed = false;
+
+  @override
+  InspectedLayers? get value {
+    final int? composition = _active.value?.active;
+    final SelectionState? selection = _selection.value;
+    return composition == null || selection == null
+        ? null
+        : InspectedLayers(
+            composition: composition,
+            layers: selection.active.layers,
+          );
+  }
+
+  @override
+  void addListener(VoidCallback listener) {
+    if (_disposed) {
+      return;
+    }
+    if (!hasListeners) {
+      _told = value;
+      _active.addListener(_changed);
+      _selection.addListener(_changed);
+    }
+    super.addListener(listener);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    if (_disposed) {
+      return;
+    }
+    super.removeListener(listener);
+    if (!hasListeners) {
+      _stopFollowing();
+    }
+  }
+
+  // Both slices are of one read, and each holds its new value before either tells anyone, so the
+  // two are never joined from different rounds; the second to tell finds nothing changed.
+  void _changed() {
+    final InspectedLayers? now = value;
+    if (now != _told) {
+      _told = now;
+      notifyListeners();
+    }
+  }
+
+  void _stopFollowing() {
+    _active.removeListener(_changed);
+    _selection.removeListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) {
+      return;
+    }
+    _stopFollowing();
+    _disposed = true;
+    super.dispose();
+  }
+}
