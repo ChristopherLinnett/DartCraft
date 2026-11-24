@@ -83,7 +83,24 @@ Future<int> runDoctor({
   );
   final (_, noJdk) = await findParentJdk(shell, directory: root);
   report('JDK $parentJdkMajor for Gradle', noJdk);
-  for (final tool in [xcodeTool, swiftFormatTool, swiftLintTool]) {
+  report(
+    xcodeTool.name,
+    await toolAnswers(shell, xcodeTool, directory: root) ? null : xcodeTool.fix,
+  );
+  // What the `ios` stage builds with and builds in, read from the same
+  // records the stage reads: Xcode's list of SDKs, and the one listing of
+  // the machine's simulators.
+  report(
+    iosPlatformTool.name,
+    await holdsIosPlatform(shell, directory: root) ? null : iosPlatformTool.fix,
+  );
+  report(
+    simulatorRuntimeName,
+    await holdsIosSimulatorRuntime(shell, directory: root)
+        ? null
+        : simulatorRuntimeFix,
+  );
+  for (final tool in [swiftFormatTool, swiftLintTool]) {
     report(
       tool.name,
       await toolAnswers(shell, tool, directory: root) ? null : tool.fix,

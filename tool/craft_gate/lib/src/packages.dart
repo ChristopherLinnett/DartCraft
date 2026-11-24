@@ -61,6 +61,9 @@ final class Package {
   /// The file that makes a folder a package.
   static const manifest = 'pubspec.yaml';
 
+  /// The name of the lock file pub keeps beside a manifest, or a workspace's.
+  static const lockFile = 'pubspec.lock';
+
   /// Where the package is.
   final Directory directory;
 

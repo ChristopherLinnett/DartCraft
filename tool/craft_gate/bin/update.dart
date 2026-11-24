@@ -10,7 +10,7 @@ Future<void> main(List<String> arguments) async {
   exitCode = await runUpdate(
     arguments,
     root: Directory.current,
-    shell: const SystemShell(),
+    shell: SystemShell(),
     say: stdout.writeln,
   );
 }

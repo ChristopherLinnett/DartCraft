@@ -171,6 +171,36 @@ final class Generator {
     return null;
   }
 
+  /// This generator with the word [option] left out of its command, to write
+  /// what it owns with that option off.
+  Generator without(String option) => Generator(
+    name: name,
+    path: path,
+    ownsFile: ownsFile,
+    command: [
+      for (final word in command)
+        if (word != option) word,
+    ],
+    needsParent: needsParent,
+  );
+
+  /// Runs this generator into [scratch] alone, leaving the tree as it is, and
+  /// answers nothing when it wrote what it owns there, or the words that say
+  /// why it did not. [parent] is as for [write].
+  Future<String?> writeInto({
+    required Directory root,
+    required Shell shell,
+    required Directory scratch,
+    String? parent,
+  }) async {
+    final failure = await _runInto(scratch, shell, root, parent);
+    if (failure != null) return failure;
+    final wrote =
+        FileSystemEntity.typeSync(_placeIn(scratch)) !=
+        FileSystemEntityType.notFound;
+    return wrote ? null : '${command.join(' ')} wrote no $path';
+  }
+
   /// Runs the command in [root] with the place under [scratch] that stands for
   /// what it owns as its last argument, the folder that place is or lies in
   /// made first, and with [parent], the folder of the built parent, before it
@@ -754,12 +784,25 @@ final class _BuiltParent {
 /// file, and is nothing at all for a link that dangles. So a link a
 /// generator points elsewhere, removes, or puts where a file was is told,
 /// and what happens beyond a link is not taken for a change to it.
+///
+/// A lock file is stamped by its bytes. `dart run`, which starts a generator,
+/// resolves a manifest newer than its lock and writes that lock again, the
+/// same bytes included, so its change time says nothing of whether a version
+/// moved, and only its bytes do.
 Map<String, Object> _stampsOf(Directory root, List<String> files) => {
   for (final file in files)
     file: isLink(root, file)
         ? Link(p.join(root.path, file)).targetSync()
+        : p.posix.basename(file) == Package.lockFile
+        ? _bytesStamp(File(p.join(root.path, file)))
         : FileStat.statSync(p.join(root.path, file)).changed,
 };
+
+/// The bytes of [file] as a value that compares by them, or the type that
+/// says it is not there.
+Object _bytesStamp(File file) => file.existsSync()
+    ? latin1.decode(file.readAsBytesSync())
+    : FileSystemEntityType.notFound;
 
 /// The files whose stamps differ between [before] and [after], one that came
 /// or went among them, in order.

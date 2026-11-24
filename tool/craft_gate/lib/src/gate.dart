@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -60,12 +61,47 @@ final class Gate {
     if (code != 0) {
       say(
         'gate: ${package.name}: its dependencies do not resolve as '
-        'pubspec.lock names them',
+        'pubspec.lock names them${_changedSinceResolved(package)}',
       );
       return false;
     }
     _resolved.add(package.directory.path);
     return true;
+  }
+
+  /// What to add to the refusal of [package] when a manifest its lock holds
+  /// was written after that lock: the cause by name, and the command that
+  /// mends it, or nothing when none is newer. A workspace's members share the
+  /// lock at the root, and any member's manifest can be the one that moved.
+  String _changedSinceResolved(Package package) {
+    final lock = _lockOf(package);
+    if (!lock.existsSync()) return '';
+    final resolvedAt = lock.statSync().modified;
+    final changed = [
+      for (final each in packages)
+        if (_lockOf(each).path == lock.path &&
+            File(p.join(each.directory.path, Package.manifest))
+                .statSync()
+                .modified
+                .isAfter(resolvedAt))
+          p.posix.joinAll(
+            p.split(
+              p.relative(
+                p.join(each.directory.path, Package.manifest),
+                from: root.path,
+              ),
+            ),
+          ),
+    ];
+    if (changed.isEmpty) return '';
+    return ': the dependencies have not been resolved since '
+        '${changed.join(', ')} changed: run ${package.tool} pub get';
+  }
+
+  /// The lock that holds [package]: its own, or the workspace's at the root.
+  File _lockOf(Package package) {
+    final own = File(p.join(package.directory.path, Package.lockFile));
+    return own.existsSync() ? own : File(p.join(root.path, Package.lockFile));
   }
 
   /// Runs `pub get` with [arguments] in [package]'s folder and answers its
@@ -313,6 +349,7 @@ Future<GateOutcome> runGateStages(
     environment: environment,
     operatingSystem: operatingSystem,
   );
+  await _sayMovedLocks(gate);
   final failed = <String>[];
   final skipped = <String>[];
   for (final stage in stages) {
@@ -338,4 +375,26 @@ Future<GateOutcome> runGateStages(
   }
   say('gate: failed: ${failed.join(' ')}');
   return (code: 1, failed: failed);
+}
+
+/// Says each lock file of the tree that differs from the last commit. No
+/// stage writes one, but `dart run`, which starts the gate, resolves a
+/// manifest that asks for a package its lock does not hold, and rewrites the
+/// lock before any code of the gate has run. Git alone can tell that from a
+/// lock that stands as it was committed.
+Future<void> _sayMovedLocks(Gate gate) async {
+  final moved = await gate.shell.read('git', [
+    'diff',
+    '--name-only',
+    'HEAD',
+    '--',
+    ':(glob)**/${Package.lockFile}',
+  ], directory: gate.root);
+  for (final lock in LineSplitter.split(moved ?? '')) {
+    gate.say(
+      'gate: $lock differs from the last commit: a lock moves only in a '
+      'change that means to move a version, and dart run, which started this '
+      'run, rewrites it for a manifest that asks for what it does not hold',
+    );
+  }
 }

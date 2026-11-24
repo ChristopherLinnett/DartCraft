@@ -84,7 +84,7 @@ const _manifest = Package.manifest;
 
 /// The lock file pub writes beside the manifest, which a plugin repository's
 /// move changes with the override.
-const _lockFile = 'pubspec.lock';
+const _lockFile = Package.lockFile;
 
 /// The branch of DartCraft a plugin repository takes DartCraft from: a
 /// commit it does not reach is no merged DartCraft.

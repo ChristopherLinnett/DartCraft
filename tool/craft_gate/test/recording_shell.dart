@@ -18,13 +18,14 @@ final class RecordingShell implements Shell {
   /// zero, and which records both. Its reads are the machine's own, or
   /// answer as [readOf] scripts them when it is given. A tool named in
   /// [real] is the machine's own for a run and a read alike, whatever is
-  /// scripted.
+  /// scripted, run through [system] when it is given.
   RecordingShell({
     this.exitCodeOf,
     this.captureOf,
     this.readOf,
     this.real = const {},
-  });
+    SystemShell? system,
+  }) : _machine = system ?? SystemShell();
 
   /// The exit code to answer a command with, by what it was. A test stands
   /// in for what a tool would have written by writing it here.
@@ -55,6 +56,17 @@ final class RecordingShell implements Shell {
   /// The executables that run as the machine's own.
   final Set<String> real;
 
+  /// The machine's own tools, one instance, so ending a real tool ends the
+  /// one that is running.
+  final SystemShell _machine;
+
+  /// How many times the run was asked to end the tool it had started.
+  int endings = 0;
+
+  /// What an ending answers in place of the machine's, for a test of a
+  /// process that would not end.
+  ToolEnding? endingLeaves;
+
   /// Every command asked to run, in order, with the folder it was asked to
   /// run in and the variables it was handed.
   final List<
@@ -63,7 +75,10 @@ final class RecordingShell implements Shell {
   ran = [];
 
   /// Every command asked to be captured, in the same shape.
-  final List<({String command, Directory directory})> captured = [];
+  final List<
+    ({String command, Directory directory, Map<String, String>? environment})
+  >
+  captured = [];
 
   /// Every command asked to be read, in the same shape.
   final List<({String command, Directory directory})> asked = [];
@@ -81,7 +96,7 @@ final class RecordingShell implements Shell {
       environment: environment,
     ));
     if (real.contains(executable)) {
-      return const SystemShell().run(
+      return _machine.run(
         executable,
         arguments,
         directory: directory,
@@ -103,11 +118,7 @@ final class RecordingShell implements Shell {
     ));
     final scripted = readOf;
     if (scripted == null || real.contains(executable)) {
-      return const SystemShell().read(
-        executable,
-        arguments,
-        directory: directory,
-      );
+      return _machine.read(executable, arguments, directory: directory);
     }
     return scripted(executable, arguments, directory);
   }
@@ -117,12 +128,21 @@ final class RecordingShell implements Shell {
     String executable,
     List<String> arguments, {
     required Directory directory,
+    Map<String, String>? environment,
   }) async {
     captured.add((
       command: '$executable ${arguments.join(' ')}',
       directory: directory,
+      environment: environment,
     ));
     return captureOf?.call(executable, arguments, directory) ??
         const RunResult(0, '', '');
+  }
+
+  @override
+  Future<ToolEnding> endRunning() {
+    endings++;
+    final leaves = endingLeaves;
+    return leaves == null ? _machine.endRunning() : Future.value(leaves);
   }
 }

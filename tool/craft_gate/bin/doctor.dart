@@ -9,7 +9,7 @@ Future<void> main(List<String> arguments) async {
   exitCode = await runDoctor(
     arguments: arguments,
     root: Directory.current,
-    shell: const SystemShell(),
+    shell: SystemShell(),
     say: stdout.writeln,
   );
 }

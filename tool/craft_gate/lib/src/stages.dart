@@ -108,7 +108,8 @@ const allStages = [
   Stage(
     'ios',
     "the plugin's Swift is formatted and linted as the parent's, builds "
-        'against the parent at the pin, and its tests pass',
+        'against the parent at the pin, its tests pass, and what a person '
+        'wrote holds in Swift 6 mode',
     iosStage,
     missing: iosMissing,
     beforehand: iosBeforehand,
@@ -154,7 +155,32 @@ Future<bool> _analyze(Gate gate) async {
 /// named on its first line by the generator that wrote it. A generator the
 /// run could not hand the parent it needs is named in a line of its own, and
 /// fails the stage on every run but the one that says it has no parent.
+///
+/// Every package is resolved first, as `analyze` resolves it, and for the
+/// same reason a run is told of a lock that no longer matches its manifest
+/// before anything else: a generator command run through `dart run` would
+/// otherwise resolve while it ran, and the comparison that follows would
+/// blame it for the lock the run rewrote. Resolution as the gate runs it
+/// takes each lock strictly, so it says plainly when one must move, and
+/// moves none of its own accord.
 Future<bool> _generated(Gate gate) async {
+  // The gate file is read first, and refused before anything runs, as every
+  // refusal is: the resolve below is a tool too.
+  final registry = GeneratorRegistry.read(gate.root);
+  if (!registry.isSound) {
+    for (final problem in registry.problems) {
+      gate.say('gate: generated: $problem');
+    }
+    return false;
+  }
+  // What a generator would resolve on the quiet is resolved here first,
+  // strictly by the lock, so the comparison below sees the tree the run
+  // meant and no generator is blamed for a lock pub had to write.
+  var resolved = true;
+  for (final package in gate.packages) {
+    resolved = await gate.resolve(package) && resolved;
+  }
+  if (!resolved) return false;
   final problems = await checkGenerators(
     root: gate.root,
     shell: gate.shell,

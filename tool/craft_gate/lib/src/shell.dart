@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -47,18 +48,108 @@ abstract interface class Shell {
   ///
   /// A tool whose verdict lives in what it prints is judged through this:
   /// the stage reads the tool's own lines, and shows them to whoever runs
-  /// the gate, unchanged.
+  /// the gate, unchanged. [environment] joins the run as it does for [run].
   Future<RunResult> capture(
     String executable,
     List<String> arguments, {
     required Directory directory,
+    Map<String, String>? environment,
   });
+
+  /// Ends the tool this shell started with [run] or [capture] that has not
+  /// ended, through its own handle: asked to end, then killed, and a tool
+  /// started from here on goes the same way. A tool whose start is under way
+  /// is waited for and ended as soon as it stands. A run stopped by a signal
+  /// ends its tool with itself, so it goes on writing no longer than the lock
+  /// is held. Answers what became of it; the [run] or [capture] of a tool that
+  /// is not [ToolGone] stops waiting for it and answers a failure. A start
+  /// that answers after it was given up on is ended through the handle it
+  /// gives, and nothing more is started. Nothing the tool started in turn is
+  /// looked for or signalled: that is the tool's to end. A shell that stands
+  /// in for tools ends nothing.
+  Future<ToolEnding> endRunning();
 }
+
+/// What became of the tool [Shell.endRunning] was asked to end.
+///
+/// A type of its own because a process number is what a signal is aimed by:
+/// an answer that is no process must never be able to travel as a number,
+/// since the system reads a negative one as many processes at once.
+sealed class ToolEnding {
+  const ToolEnding();
+}
+
+/// No tool is left: the one that was running has gone, or none was.
+final class ToolGone extends ToolEnding {
+  /// The answer for a shell with nothing left at work.
+  const ToolGone();
+}
+
+/// The tool did not end, whatever it was sent, and may still be at work.
+final class ToolNotEnded extends ToolEnding {
+  /// The tool of [process], which its handle reported.
+  const ToolNotEnded(this.process);
+
+  /// Its process number, for a person to look it up by.
+  final int process;
+}
+
+/// The tool's start did not answer within the wait: no handle came, so there
+/// is no number to name, and a process it may have started is at work unseen.
+final class ToolStartUnanswered extends ToolEnding {
+  /// The answer for a start that was given up on.
+  const ToolStartUnanswered();
+}
+
+/// How a process is started, in the shape of [Process.start], so a test can
+/// hand [SystemShell] a process that never ends, which no real one can be
+/// made to be once it is killed.
+typedef ToolStarter = Future<Process> Function(
+  String executable,
+  List<String> arguments, {
+  String? workingDirectory,
+  Map<String, String>? environment,
+  ProcessStartMode mode,
+});
 
 /// The machine's own tools.
 final class SystemShell implements Shell {
-  /// The machine's own tools.
-  const SystemShell();
+  /// The tool last started and not ended, from the moment its start is asked
+  /// for, which a run stopped by a signal ends with itself, so no tool goes
+  /// on writing after its run has gone.
+  Future<_Tool>? _running;
+
+  /// Whether the run has been stopped: a tool started from then on is ended
+  /// as soon as it stands.
+  var _ending = false;
+
+  /// Whether a tool this shell could not end may still be running.
+  var _heldOpen = false;
+
+  /// Completed once the wait for a start that never answered is given up, so
+  /// the run that asked for it stops waiting as well.
+  final _startGivenUp = Completer<void>();
+
+  /// The ending of a tool whose start answered after it was given up on, which
+  /// the program stays for: leaving sooner would leave it unkilled.
+  Future<ToolEnding>? _lateEnding;
+
+  /// The machine's own tools. [endingWait] is the one bound on every wait a
+  /// stopped run makes for a tool, and [starter] is what starts each tool.
+  SystemShell({
+    this.endingWait = const Duration(seconds: 5),
+    this.starter = Process.start,
+  });
+
+  /// How long a stopped run waits for a tool: after each signal, for a start
+  /// that has not answered, and for the output it or a helper of it holds
+  /// open. A signalled process goes at once unless the system is holding it
+  /// in a call that cannot be interrupted.
+  final Duration endingWait;
+
+  /// What starts each tool: [Process.start], but in a test of a tool that
+  /// will not end.
+  final ToolStarter starter;
 
   @override
   Future<int> run(
@@ -66,16 +157,14 @@ final class SystemShell implements Shell {
     List<String> arguments, {
     required Directory directory,
     Map<String, String>? environment,
-  }) async {
-    final process = await Process.start(
-      executable,
-      arguments,
-      workingDirectory: directory.path,
-      environment: environment,
-      mode: ProcessStartMode.inheritStdio,
-    );
-    return process.exitCode;
-  }
+  }) => _whileRunning(
+    executable,
+    arguments,
+    directory,
+    environment,
+    mode: ProcessStartMode.inheritStdio,
+    until: (tool) => tool.ended,
+  );
 
   @override
   Future<String?> read(
@@ -102,18 +191,164 @@ final class SystemShell implements Shell {
     String executable,
     List<String> arguments, {
     required Directory directory,
+    Map<String, String>? environment,
+  }) => _whileRunning(
+    executable,
+    arguments,
+    directory,
+    environment,
+    mode: ProcessStartMode.normal,
+    until: (tool) async {
+      // What a tool prints is judged as it is, and bytes no encoding names are
+      // kept as they came: a verdict must not rest on how one line decodes.
+      const decode = Utf8Decoder(allowMalformed: true);
+      final out = tool.process.stdout.transform(decode).join();
+      final err = tool.process.stderr.transform(decode).join();
+      final exitCode = await tool.ended;
+      final words = Future.wait([out, err]);
+      // A stopped run is owed no more of what was printed: a tool that would
+      // not end, or a helper it left, holds its pipes open while it lives.
+      final [printed, warned] = _ending
+          ? await words.timeout(endingWait, onTimeout: () => const ['', ''])
+          : await words;
+      return RunResult(exitCode, printed, warned);
+    },
+  );
+
+  @override
+  Future<ToolEnding> endRunning() async {
+    _ending = true;
+    final starting = _running;
+    if (starting == null) return const ToolGone();
+    final _Tool tool;
+    try {
+      tool = await starting.timeout(endingWait);
+    } on ProcessException {
+      // It never stood, so there is nothing to end.
+      return const ToolGone();
+    } on TimeoutException {
+      // Without a handle nothing can be ended yet, and a tool may stand after
+      // this: the lock is kept for it, and the run no longer waits. Should the
+      // handle come while the program is still here, it is ended through it;
+      // a start that fails by then has left nothing to end.
+      _heldOpen = true;
+      if (!_startGivenUp.isCompleted) _startGivenUp.complete();
+      unawaited(
+        starting.then<void>((late) {
+          _lateEnding = _ended(late);
+        }, onError: (Object _) {}),
+      );
+      return const ToolStartUnanswered();
+    }
+    return _ended(tool);
+  }
+
+  /// Ends the program now, with the [exitCode] already set, when a tool could
+  /// not be ended: its process would hold the program open for as long as it
+  /// lives, after the run has said so and left the lock for it. A tool whose
+  /// late start has answered by then is seen ended first, which takes a
+  /// bounded time. A run with no such tool ends by itself, and this does
+  /// nothing.
+  Future<void> exitIfHeldOpen() async {
+    if (!_heldOpen) return;
+    // A terminal that has closed fails this as it fails every other write.
+    await stdout.flush().then<void>((_) {}, onError: (Object _) {});
+    await _lateEnding;
+    exit(exitCode);
+  }
+
+  /// Ends [tool], noting when it could not be ended.
+  Future<ToolEnding> _ended(_Tool tool) async {
+    final left = await tool.end(endingWait);
+    if (left is! ToolGone) _heldOpen = true;
+    return left;
+  }
+
+  /// Starts a tool and answers what [until] makes of it, holding it for
+  /// [endRunning] from the moment its start is asked for until it is done.
+  Future<T> _whileRunning<T>(
+    String executable,
+    List<String> arguments,
+    Directory directory,
+    Map<String, String>? environment, {
+    required ProcessStartMode mode,
+    required Future<T> Function(_Tool tool) until,
   }) async {
-    final result = await Process.run(
+    // A tool started now could lose its handle to the wait given up below,
+    // and a system that left one start unanswered may leave this one too.
+    if (_startGivenUp.isCompleted) {
+      throw ProcessException(
+        executable,
+        arguments,
+        'not started: the run was stopped and an earlier start never answered',
+      );
+    }
+    final starting = starter(
       executable,
       arguments,
       workingDirectory: directory.path,
-      stdoutEncoding: utf8,
-      stderrEncoding: utf8,
-    );
-    return RunResult(
-      result.exitCode,
-      result.stdout as String,
-      result.stderr as String,
-    );
+      environment: environment,
+      mode: mode,
+    ).then(_Tool.new);
+    _running = starting;
+    try {
+      final tool = await Future.any([
+        starting,
+        _startGivenUp.future.then<_Tool>(
+          (_) => throw ProcessException(
+            executable,
+            arguments,
+            'its start did not answer within ${endingWait.inMilliseconds} ms '
+            'of the run being stopped, and is no longer waited for',
+          ),
+        ),
+      ]);
+      if (_ending) await _ended(tool);
+      return await until(tool);
+    } finally {
+      if (identical(_running, starting)) _running = null;
+    }
+  }
+}
+
+/// What the run of a tool that could not be ended answers: it has no exit
+/// code, and a run that stops waiting for it has failed. An exit code only: it
+/// names no process and is never handed to a signal.
+const _notEnded = -1;
+
+/// A tool this shell started, ended through its own handle and no other. What
+/// it started itself is the tool's to end, and is neither looked for nor
+/// signalled from here.
+final class _Tool {
+  _Tool(this.process);
+
+  /// The handle [Process.start] gave for this tool.
+  final Process process;
+
+  /// Completed when [end] has given up on the tool.
+  final _givenUp = Completer<int>();
+
+  /// The one ending of this tool, however many ask for it.
+  Future<ToolEnding>? _ending;
+
+  /// How the tool ended, or [_notEnded] once [end] has given up on it, since
+  /// its exit code may never come.
+  Future<int> get ended => Future.any([process.exitCode, _givenUp.future]);
+
+  /// Asks the tool to end, then kills it when it does not, waiting [wait]
+  /// after each. Answers [ToolGone] once it has gone, and [ToolNotEnded] when
+  /// it has not, so a lock is kept for it.
+  Future<ToolEnding> end(Duration wait) => _ending ??= _signalled(wait);
+
+  Future<ToolEnding> _signalled(Duration wait) async {
+    for (final signal in [ProcessSignal.sigterm, ProcessSignal.sigkill]) {
+      process.kill(signal);
+      final gone = await process.exitCode
+          .then((_) => true)
+          .timeout(wait, onTimeout: () => false);
+      if (gone) return const ToolGone();
+    }
+    _givenUp.complete(_notEnded);
+    return ToolNotEnded(process.pid);
   }
 }

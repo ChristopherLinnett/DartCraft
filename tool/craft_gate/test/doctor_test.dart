@@ -114,6 +114,17 @@ void main() {
         'android-sdk': sdk.path,
       }),
       'xcodebuild -version': 'Xcode 26.6\n',
+      'xcodebuild -showsdks -json': jsonEncode([
+        {'platform': 'macosx', 'canonicalName': 'macOS 26.5'},
+        {'platform': 'iphoneos', 'canonicalName': 'iOS 26.5'},
+        {'platform': 'iphonesimulator', 'canonicalName': 'iOS 26.5'},
+      ]),
+      'xcrun simctl list --json': jsonEncode({
+        'runtimes': [
+          {'platform': 'iOS', 'name': 'iOS 26.5', 'isAvailable': true},
+        ],
+        'devices': <String, Object>{},
+      }),
       'xcrun --find swift-format': '/machine/swift-format\n',
       'swiftlint version': '0.65.1\n',
       'rustup --version': 'rustup 1.28.2\n',
@@ -136,6 +147,8 @@ void main() {
       'doctor: ok       Android build tools 37.0.0',
       'doctor: ok       JDK 21 for Gradle',
       'doctor: ok       Xcode',
+      'doctor: ok       Xcode\'s iOS platform',
+      'doctor: ok       an iOS simulator runtime',
       'doctor: ok       swift-format',
       'doctor: ok       SwiftLint',
       'doctor: ok       rustup, which runs the Rust toolchain the parent pins',
@@ -152,6 +165,8 @@ void main() {
       'flutter config --machine',
       'flutter config --machine',
       'xcodebuild -version',
+      'xcodebuild -showsdks -json',
+      'xcrun simctl list --json',
       'xcrun --find swift-format',
       'swiftlint version',
       'rustup --version',
@@ -468,6 +483,44 @@ void main() {
     );
   });
 
+  test('a machine without Xcode\'s iOS platform is told how to add it, from '
+      'the same record the `ios` stage builds by', () async {
+    reads['xcodebuild -showsdks -json'] = jsonEncode([
+      {'platform': 'macosx', 'canonicalName': 'macOS 26.5'},
+    ]);
+    final (code, said) = await doctor();
+    expect(code, 1);
+    expect(
+      said.sublist(5, 7),
+      missing(
+        'Xcode\'s iOS platform',
+        'add it to Xcode: xcodebuild -downloadPlatform iOS, or download the '
+            'iOS platform in Xcode under Settings > Components',
+      ),
+    );
+  });
+
+  test('a machine whose simulators stand on no usable iOS runtime is told '
+      'where to add one, from the same listing the `ios` stage names its '
+      'simulator out of', () async {
+    reads['xcrun simctl list --json'] = jsonEncode({
+      'runtimes': [
+        {'platform': 'iOS', 'name': 'iOS 17.0', 'isAvailable': false},
+      ],
+      'devices': <String, Object>{},
+    });
+    final (code, said) = await doctor();
+    expect(code, 1);
+    expect(
+      said.sublist(6, 8),
+      missing(
+        'an iOS simulator runtime',
+        'add one: xcodebuild -downloadPlatform iOS, or download an iOS '
+            'simulator runtime in Xcode under Settings > Components',
+      ),
+    );
+  });
+
   test(
     'a machine without swift-format is told which Xcode brings it',
     () async {
@@ -475,7 +528,7 @@ void main() {
       final (code, said) = await doctor();
       expect(code, 1);
       expect(
-        said.sublist(5, 7),
+        said.sublist(7, 9),
         missing(
           'swift-format',
           'select an Xcode that brings it, Xcode 16 or later: sudo '
@@ -491,7 +544,7 @@ void main() {
     final (code, said) = await doctor();
     expect(code, 1);
     expect(
-      said.sublist(6, 8),
+      said.sublist(8, 10),
       missing(
         'SwiftLint',
         'install it as https://github.com/realm/SwiftLint says; the '
@@ -507,7 +560,7 @@ void main() {
     final (code, said) = await doctor();
     expect(code, 1);
     expect(
-      said.sublist(7, 9),
+      said.sublist(9, 11),
       missing(
         'rustup, which runs the Rust toolchain the parent pins',
         'install rustup from https://rustup.rs; the toolchain the parent '
@@ -523,7 +576,7 @@ void main() {
         'checks say in the decided words', () async {
       final (code, said) = await doctor(machine: {parentsVariable: ' '});
       expect(code, 1);
-      expect(said.sublist(8), [
+      expect(said.sublist(10), [
         ...missing(
           'CRAFTBRIDGE_PARENTS',
           'set it to the folder of built CraftBridge parents (dart run '
@@ -541,7 +594,7 @@ void main() {
       final (code, said) = await doctor();
       expect(code, 1);
       expect(
-        said.sublist(9, 11),
+        said.sublist(11, 13),
         missing(
           'the built parent of the pin',
           'no built CraftBridge parent for the pinned commit $_commit in '
@@ -557,7 +610,7 @@ void main() {
       final (code, said) = await doctor();
       expect(code, 1);
       expect(
-        said.sublist(9, 11),
+        said.sublist(11, 13),
         missing(
           'the built parent of the pin',
           '${p.join(root().path, parentFile)}: craftbridge/repository is '

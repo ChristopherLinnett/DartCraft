@@ -279,10 +279,146 @@ const IosTool swiftLintTool = (
       'release it pins',
 );
 
+/// Xcode's iOS platform, without which nothing of the `ios` stage compiles.
+/// The record of it is Xcode's own list of SDKs, which names one entry per
+/// platform it can build for; a platform a person downloads after Xcode, as
+/// iOS comes since Xcode moved its platforms to components, is in it once
+/// it is there.
+const IosTool iosPlatformTool = (
+  name: "Xcode's iOS platform",
+  executable: 'xcodebuild',
+  arguments: ['-showsdks', '-json'],
+  fix:
+      'add it to Xcode: xcodebuild -downloadPlatform iOS, or download the '
+      'iOS platform in Xcode under Settings > Components',
+);
+
+/// The name the doctor gives the simulator runtime the `ios` stage runs its
+/// tests in, and the fix of a machine that has none. The record is the one
+/// listing the stage reads of its simulators; a runtime stands in it whether
+/// or not a device of it is made yet.
+const simulatorRuntimeName = 'an iOS simulator runtime';
+
+/// The fix of a machine that [simulatorRuntimeName]s none: the same adding
+/// that gets the platform, which gives the runtime beside it.
+const simulatorRuntimeFix =
+    'add one: xcodebuild -downloadPlatform iOS, or download an iOS '
+    'simulator runtime in Xcode under Settings > Components';
+
 /// What [tool] was asked, as a command line: the words that say what did not
 /// answer.
 String askedOf(IosTool tool) =>
     '${tool.executable} ${tool.arguments.join(' ')}';
+
+/// Whether Xcode's iOS platform is there: its own list of SDKs answers one
+/// entry per platform it can build for, and the `ios` stage builds for both
+/// the device and the simulator.
+Future<bool> holdsIosPlatform(
+  Shell shell, {
+  required Directory directory,
+}) async {
+  final listing = await shell.read(
+    iosPlatformTool.executable,
+    iosPlatformTool.arguments,
+    directory: directory,
+  );
+  try {
+    if (jsonDecode(listing ?? '') case final List<Object?> sdkList) {
+      bool names(String platform) =>
+          sdkList.any((sdk) => sdk is Map && sdk['platform'] == platform);
+      return names('iphoneos') && names('iphonesimulator');
+    }
+  } on FormatException {
+    // No list to read: no platform to name.
+  }
+  return false;
+}
+
+/// The one listing of the machine's simulators, as `xcrun simctl list
+/// --json` answers it decoded: its `runtimes` hold every runtime installed,
+/// each saying whether it is available, and its `devices` the simulators
+/// made of them. The `ios` stage lists its simulators from it, and the
+/// doctor asks it the same question, so neither reads the machine twice.
+Future<Object?> simctlListing(
+  Shell shell, {
+  required Directory directory,
+}) async {
+  final answer = await shell.read('xcrun', [
+    'simctl',
+    'list',
+    '--json',
+  ], directory: directory);
+  try {
+    return answer == null ? null : jsonDecode(answer);
+  } on FormatException {
+    return null;
+  }
+}
+
+/// Whether the machine has an iOS simulator runtime a simulator can be made
+/// of: one of the listing's runtimes is iOS and available.
+Future<bool> holdsIosSimulatorRuntime(
+  Shell shell, {
+  required Directory directory,
+}) async {
+  final listing = await simctlListing(shell, directory: directory);
+  final Object? runtimes = listing is Map<Object?, Object?>
+      ? listing['runtimes']
+      : null;
+  return runtimes is List &&
+      runtimes.any(
+        (runtime) =>
+            runtime is Map &&
+            runtime['platform'] == 'iOS' &&
+            runtime['isAvailable'] == true,
+      );
+}
+
+/// The folder Flutter is installed at, as Flutter itself answers it in its
+/// machine-readable version, or null when Flutter does not answer or names
+/// no folder.
+Future<String?> flutterRoot(Shell shell, {required Directory directory}) async {
+  final answer = await shell.read('flutter', [
+    '--version',
+    '--machine',
+  ], directory: directory);
+  try {
+    if (jsonDecode(answer ?? '') case final Map<Object?, Object?> machine) {
+      final root = machine['flutterRoot'];
+      return root is String && root.isNotEmpty ? root : null;
+    }
+  } on FormatException {
+    // No answer to read: no folder to name.
+  }
+  return null;
+}
+
+/// The folder of Flutter's iOS framework for the simulator, under the
+/// engine artifacts of a Flutter installed at [root]: inside the framework
+/// bundle, the slice made for the simulator, which is the one that holds
+/// the framework a build imports by name. Null when the artifacts of the
+/// platform are not there to build against.
+String? engineIosSimulatorFramework(String root) {
+  final bundle = Directory(
+    p.join(
+      root,
+      'bin',
+      'cache',
+      'artifacts',
+      'engine',
+      'ios',
+      'Flutter.xcframework',
+    ),
+  );
+  if (!bundle.existsSync()) return null;
+  for (final slice in bundle.listSync().whereType<Directory>()) {
+    if (p.basename(slice.path).contains('simulator') &&
+        Directory(p.join(slice.path, 'Flutter.framework')).existsSync()) {
+      return slice.path;
+    }
+  }
+  return null;
+}
 
 /// Whether [tool] answers on this machine. Asking a tool what it is asks
 /// whether it is there, so a tool that is not is never started.

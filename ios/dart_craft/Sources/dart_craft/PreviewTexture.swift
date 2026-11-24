@@ -4,8 +4,9 @@ import Foundation
 import IOSurface
 
 /// Where a preview's texture is registered: Flutter's own registry on a device, and a stand-in in a test. Every
-/// call is made on the main thread, where Flutter insists on them.
-protocol PreviewTextures: AnyObject {
+/// call is made on the main thread, where Flutter insists on them, so a feed on another thread hands one to the main
+/// thread and never calls it itself.
+protocol PreviewTextures: AnyObject, Sendable {
     /// Registers `texture` and answers what Dart hands to Flutter's own `Texture`.
     func register(_ texture: any FlutterTexture) -> Int64
     /// Tells Flutter the texture under `id` has a newer buffer.
@@ -14,8 +15,9 @@ protocol PreviewTextures: AnyObject {
     func unregister(_ id: Int64)
 }
 
-/// Flutter's texture registry.
-final class RegistryTextures: PreviewTextures {
+/// Flutter's texture registry, whose every call is made on the main thread, as the protocol says: that confinement
+/// is what makes it safe to hand over, and the registry's own type does not say so.
+final class RegistryTextures: PreviewTextures, @unchecked Sendable {
     private let registry: any FlutterTextureRegistry
 
     init(_ registry: any FlutterTextureRegistry) { self.registry = registry }
