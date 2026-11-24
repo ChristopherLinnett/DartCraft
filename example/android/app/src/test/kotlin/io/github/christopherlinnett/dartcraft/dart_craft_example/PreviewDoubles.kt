@@ -1,10 +1,13 @@
 package io.github.christopherlinnett.dartcraft.dart_craft_example
 
 import io.flutter.plugin.common.EventChannel
+import io.github.christopherlinnett.craftbridge.core.GpuException
 import io.github.christopherlinnett.craftbridge.ffi.core.FrameBytes
 import io.github.christopherlinnett.craftbridge.ffi.core.PixelFormat
 import io.github.christopherlinnett.craftbridge.ffi.core.Recovery
 import io.github.christopherlinnett.dartcraft.BridgeEngine
+import io.github.christopherlinnett.dartcraft.EngineGpuCalls
+import io.github.christopherlinnett.dartcraft.EnginePreview
 import io.github.christopherlinnett.dartcraft.MainThread
 import io.github.christopherlinnett.dartcraft.Pacer
 import io.github.christopherlinnett.dartcraft.Pacers
@@ -16,12 +19,18 @@ import io.github.christopherlinnett.dartcraft.PreviewRequests
 import io.github.christopherlinnett.dartcraft.PreviewSurface
 import io.github.christopherlinnett.dartcraft.PreviewSurfaces
 import io.github.christopherlinnett.dartcraft.PreviewTrace
+import io.github.christopherlinnett.dartcraft.PreviewWindow
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withContext
 import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /** The name of the thread that stands in for the main thread in the preview's tests. */
@@ -104,6 +113,11 @@ data class Posted(
     val seconds: Double,
 )
 
+/** A stand-in surface's window: its own value, named so a test can tell one window from another. */
+class StandInWindow(
+    val name: String,
+) : PreviewWindow
+
 /** A preview's texture that keeps what was done to it, and on which thread. */
 class FakeSurface(
     override val textureId: Long,
@@ -133,6 +147,18 @@ class FakeSurface(
     private var loaded: FrameBytes? = null
     private var held: PixelSize? = null
 
+    /** The window as the producer's is: the same one asked again and again, until a new size or a forcing replaces it. */
+    @Volatile private var window = StandInWindow("texture $textureId")
+
+    /** The size the surface holds now: none until someone sizes it, as a fresh surface's buffers are no size. */
+    @Volatile var size: PixelSize? = null
+        private set
+
+    private val replaced = AtomicInteger()
+
+    /** How many windows were forced, which only a draw that ran out of other windows asks for. */
+    val forced = AtomicInteger()
+
     override fun setCallback(callback: PreviewSurface.Callback?) {
         mainCalls.add(Thread.currentThread().name)
         calls.add("callback")
@@ -142,6 +168,8 @@ class FakeSurface(
     override fun setSize(size: PixelSize) {
         calls.add("size")
         sizes.add(size)
+        if (this.size != size) window = StandInWindow("window ${replaced.incrementAndGet()} of texture $textureId")
+        this.size = size
     }
 
     override fun load(frame: FrameBytes): Boolean {
@@ -161,6 +189,19 @@ class FakeSurface(
         val millis = ((frame.data[1].toInt() and BYTE) shl BYTE_BITS) or (frame.data[2].toInt() and BYTE)
         calls.add("post")
         posts.add(Posted(size, PixelSize(frame.width.toInt(), frame.height.toInt()), millis / MILLIS_IN_A_SECOND))
+    }
+
+    /** How many windows were asked of the surface after it was let go, which nothing should ask. */
+    val windowsAskedAfterRelease = AtomicInteger()
+
+    override fun window(): PreviewWindow {
+        if (released) windowsAskedAfterRelease.incrementAndGet()
+        return window
+    }
+
+    override fun forcedWindow(): PreviewWindow {
+        if (released) windowsAskedAfterRelease.incrementAndGet()
+        return StandInWindow("forced ${forced.incrementAndGet()} of texture $textureId").also { window = it }
     }
 
     override fun release() {
@@ -297,6 +338,150 @@ class ScriptedEngine(
         width: Int,
         height: Int,
     ): PreviewParams = params()
+
+    private companion object {
+        const val BYTES_OF_TWO_BY_TWO = 16
+    }
+}
+
+/**
+ * A stand-in engine with a GPU preview: it holds the one window it previews at a time, counts its presents, and can be
+ * made to refuse or to never answer. What it answers goes through the core's own [EnginePreview], as the parent's
+ * does, so the rule of whose window a cleanup lets go of is the core's and not this double's. Frames count too, so a
+ * test can see that a GPU preview never draws one.
+ */
+class GpuStandIn(
+    private val picture: suspend () -> FrameBytes = { FrameBytes(2u, 2u, PixelFormat.BGRA8_PREMULTIPLIED, ByteArray(BYTES_OF_TWO_BY_TWO)) },
+) : BridgeEngine,
+    PreviewRequests,
+    EngineGpuCalls {
+    override val gpuPreview = EnginePreview(this)
+
+    /** The windows this engine was attached to, in order. */
+    val attaches = CopyOnWriteArrayList<PreviewWindow>()
+
+    /** The params of the presents this engine drew, in order. */
+    val presents = CopyOnWriteArrayList<String>()
+
+    /** How many frames this engine was asked for, which a GPU preview never does. */
+    val frames = AtomicInteger()
+
+    /** How many detaches came, each of a window this engine held or of none. */
+    val detaches = AtomicInteger()
+
+    /** Set to make every attach refuse, as an engine with no device does. */
+    @Volatile var refusesAttach: Exception? = null
+
+    /** One exception each: the next presents throw them, as a present dying mid-preview does. */
+    val presentFailures = ConcurrentLinkedQueue<Exception>()
+
+    /** Set to make every present fail from then on, as a device gone does. */
+    @Volatile var presentBroken: Exception? = null
+
+    /** Run at the start of the next present, once, for a test that needs something to happen during one. */
+    @Volatile var duringPresent: (() -> Unit)? = null
+
+    /** Set to make every attach, present or detach wait for ever, as a call stuck on the engine's thread does. */
+    @Volatile var attachNeverAnswers = false
+
+    @Volatile var presentNeverAnswers = false
+
+    @Volatile var detachNeverAnswers = false
+
+    /**
+     * Like the never-answering calls above, but a call that cannot be cancelled either, as one stuck in a native call is:
+     * it ends only when a test completes [deafRelease], which a test does in a `finally`.
+     */
+    @Volatile var presentDeaf = false
+
+    @Volatile var detachDeaf = false
+    val deafRelease = CompletableDeferred<Unit>()
+
+    /** Held at, when set: a detach the engine has begun and not answered, until the test lets it through. */
+    @Volatile var detachGate: Gate? = null
+
+    /** What the engine took, in its order: `attach <window>`, `present`, and a detach's `detach` and `detached`. */
+    val taken = CopyOnWriteArrayList<String>()
+
+    /** The content's size every request answers, when set, in place of the size asked. */
+    @Volatile var content: PixelSize? = null
+
+    /** How many presents began, and the most that were under way at once. */
+    val presentsBegun = AtomicInteger()
+    private val presentsNow = AtomicInteger()
+    val mostPresentsAtOnce = AtomicInteger()
+
+    /** The window previewed now, as the one the last attach left. */
+    @Volatile var held: PreviewWindow? = null
+        private set
+
+    override suspend fun holds(window: PreviewWindow): Boolean = held === window
+
+    /** How many attaches were asked, those the engine refused among them. */
+    val attachAttempts = AtomicInteger()
+
+    override suspend fun attach(window: PreviewWindow) {
+        attachAttempts.incrementAndGet()
+        if (attachNeverAnswers) awaitCancellation()
+        refusesAttach?.let { throw it }
+        held = window
+        attaches.add(window)
+        taken.add("attach ${(window as StandInWindow).name}")
+    }
+
+    override suspend fun present(params: String) {
+        presentsBegun.incrementAndGet()
+        mostPresentsAtOnce.accumulateAndGet(presentsNow.incrementAndGet(), ::maxOf)
+        try {
+            duringPresent?.also { duringPresent = null }?.invoke()
+            if (presentNeverAnswers) awaitCancellation()
+            if (presentDeaf) withContext(NonCancellable) { deafRelease.await() }
+            if (held == null) throw GpuException("no preview surface is attached", "the engine previews no surface")
+            presentFailures.poll()?.let { throw it }
+            presentBroken?.let { throw it }
+            presents.add(params)
+            taken.add("present")
+        } finally {
+            presentsNow.decrementAndGet()
+        }
+    }
+
+    override suspend fun detach() {
+        taken.add("detach")
+        if (detachNeverAnswers) awaitCancellation()
+        if (detachDeaf) withContext(NonCancellable) { deafRelease.await() }
+        detachGate?.pass()
+        detaches.incrementAndGet()
+        held = null
+        taken.add("detached")
+    }
+
+    override suspend fun request(
+        method: String,
+        params: String,
+    ): String = throw AssertionError("the engine was asked $method")
+
+    override suspend fun mcp(line: String): String? = throw AssertionError("the engine was handed a line")
+
+    override fun recovery(): Recovery = throw AssertionError("the engine was asked its recovery")
+
+    override suspend fun shutDown() = Unit
+
+    override suspend fun frame(
+        params: String,
+        format: PixelFormat,
+    ): FrameBytes = picture().also { frames.incrementAndGet() }
+
+    override suspend fun previewParams(
+        source: ByteArray,
+        seconds: Double,
+        width: Int,
+        height: Int,
+    ): PreviewParams {
+        // As the example's stand-in does, the content is the size asked, unless the test says what it is.
+        val size = content ?: PixelSize(width, height)
+        return PreviewParams("{}", size.width, size.height)
+    }
 
     private companion object {
         const val BYTES_OF_TWO_BY_TWO = 16

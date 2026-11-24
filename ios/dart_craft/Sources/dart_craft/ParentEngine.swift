@@ -106,6 +106,13 @@ public struct ParentEngineDoor: Sendable {
     public func asBridgeEngine() -> any BridgeEngine {
         DoorEngine(door: self)
     }
+
+    /// The engine as `asBridgeEngine()` answers it, which also answers a preview's requests with `previewRequests`:
+    /// what a Craft plugin's starter answers for an engine it previews, as Kotlin's
+    /// `Engine.asBridgeEngine(previewRequests)` is, so a plugin forwards none of the engine's calls itself.
+    public func asBridgeEngine(previewRequests: any PreviewRequests) -> any BridgeEngine {
+        PreviewingDoorEngine(door: self, requests: previewRequests)
+    }
 }
 
 extension EngineGpu {
@@ -118,9 +125,29 @@ extension EngineGpu {
     }
 }
 
-private struct DoorEngine: BridgeEngine {
+/// The door as a plain engine.
+private struct DoorEngine: DoorCalls {
     let door: ParentEngineDoor
+}
 
+/// The door as an engine a preview can ask for its requests.
+private struct PreviewingDoorEngine: DoorCalls, PreviewRequests {
+    let door: ParentEngineDoor
+    let requests: any PreviewRequests
+
+    nonisolated func previewParams(source: Data, seconds: Double, width: Int, height: Int) async throws -> PreviewParams
+    {
+        try await requests.previewParams(source: source, seconds: seconds, width: width, height: height)
+    }
+}
+
+/// The bridge's calls over a door, written once for both engines above: Swift has no delegation, and whether an engine
+/// is previewable is whether its type conforms to `PreviewRequests`.
+private protocol DoorCalls: BridgeEngine {
+    var door: ParentEngineDoor { get }
+}
+
+extension DoorCalls {
     func request(_ method: String, params: String) async throws -> String {
         try text(of: try await door.request(method, try value(of: params)))
     }

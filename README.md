@@ -143,15 +143,23 @@ await preview.dispose();
   from `PreviewPlayback.timeAt`.
 - **The size in use** (`handle.pixelSize`) is the size asked, scaled down to where the fitted composition is at its
   own pixels when the asked size is larger. Any size may be asked.
-- **The feed** (`handle.feed`) is `frame` on iOS, and on Android until the pinned CraftBridge can attach its GPU
-  preview with the composition's alpha: the engine renders each frame at the size in use, so a smaller texture is a
-  cheaper frame. An app watches `handle.stats` and lowers its asked size when `replaced` or `late` rise.
+- **The feed** (`handle.feed`) is `frame`, where the engine renders each frame into the texture at the size in
+  use, so a smaller texture is a cheaper frame, and `gpu` on Android, where the engine draws into the texture
+  itself with the composition's alpha, for an engine started with a GPU whose plugin gave the core its preview
+  requests. An app watches `handle.stats` and lowers its asked size when `replaced` or `late` rise; on a `gpu`
+  feed `renderMillis` ends when the engine's `present` answers, which is once the frame is submitted, so the GPU's own
+  drawing shows later in what Flutter composites.
 - **Lost and back:** when the platform takes the app off the screen the status is `lost` and a play ends. The last
-  request is drawn again by itself when the app returns, and a play is the app's to start again.
+  request is drawn again by itself when the app returns, and a play is the app's to start again. A `gpu` feed whose
+  surface or device goes without notice, or whose engine does not answer a frame within 30 seconds, is `lost` too,
+  with a typed error, and the next frame drawn clears it.
 - **A refused frame ends a play:** when the engine refuses a frame of a play that was under way, the play ends and
   `handle.status` stays `ready` with the typed error the engine refused with; the next frame drawn clears it, and a
   listener of the status hears both however close together they come. `PreviewPlayback` is the play's clock and says
   nothing of its end: the status does. A `show` the engine refuses fails by itself and leaves the status as it was.
+  The picture drawn again at a new size or on the app's return has no call either: when the engine refuses it and
+  the surface is not what failed, the refusal is the error of a `ready` status in the same way, and the picture is
+  not asked for again until the size or the surface changes again.
 - **After a hot restart** the first preview the new Dart isolate makes ends every preview of the isolate before.
 
 A Craft plugin writes its native side as a registration and nothing else: under its app's noun it registers a starter that
@@ -178,9 +186,10 @@ things differ on iOS until that door carries JSON as text (craftbridge#450) and 
 A line of the MCP transport (`mcp`, `mcpJson`) is handed on as the engine wrote it on both platforms, and so differs in none
 of these.
 
-A Craft plugin makes its engine previewable natively: the object its starter answers also implements
-`PreviewRequests` (`previewParams`, which builds one frame's request from a source and a time and answers the
-content's pixel size), and `frame`, which every bridge engine has. Nothing else is registered.
+A Craft plugin makes its engine previewable natively: its starter hands the adapter its `PreviewRequests`
+(`previewParams`, which builds one frame's request from a source and a time and answers the content's pixel size), with
+`asBridgeEngine(previewRequests)` on both platforms. On Android that engine has the GPU feed, and a wrapper of it
+written with Kotlin's `by` keeps it. Nothing else is registered.
 
 ## Working on it
 

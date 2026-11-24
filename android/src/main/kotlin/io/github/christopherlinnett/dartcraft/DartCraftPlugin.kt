@@ -20,7 +20,7 @@ class DartCraftPlugin : FlutterPlugin {
             CraftBridgeHost(
                 binding.applicationContext,
                 events = jobSender,
-                previews = PreviewHost(ProducerSurfaces(binding.textureRegistry), previewSender),
+                previews = PreviewHost(ProducerSurfaces(binding.textureRegistry), previewSender, gpu = ParentGpuFeeds()),
             )
         host = attached
         CraftBridgeApi.setUp(binding.binaryMessenger, attached)

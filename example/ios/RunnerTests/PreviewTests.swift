@@ -519,6 +519,30 @@ import Testing
             notes.value.contains { $0.hasPrefix("a play ended (it was stopped): it put 1 frames into the texture") })
     }
 
+    @Test func aStopAnswersWhenTheAppLeavesFromUnderTheFrameItWaitsFor() async throws {
+        let preview = try await created()
+        _ = try await played(preview, play(reportShown: false))
+        try await vsync(Self.t0)
+        let rendering = Gate()
+        engine.gate.value = rendering
+        pacers.vsync(Self.t0 + 100_000)
+        await rendering.arrival()
+        let stopped = Shared(false)
+        let stopping = Task {
+            defer { stopped.value = true }
+            return try await host.stopPreview(preview: preview.preview, token: nextToken())
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        await MainActor.run { previews.leftScreen() }
+        engine.gate.value = nil
+        rendering.open()
+        // With the app away for good the stop still answers, with the last frame that was drawn.
+        try await eventually("the stop answers") { stopped.value }
+        #expect(try await stopping.value?.seconds == 0)
+        await MainActor.run { previews.backOnScreen() }
+        try await eventually("the last frame is drawn again") { self.drawnCount() == 2 }
+    }
+
     @Test func aFrameOfAPlayIsLateWhenItIsPutMoreThanAPlayFrameOrADisplayFrameAfterItsVsync() async throws {
         let preview = try await created()
         _ = try await played(preview, play(fps: 30))
@@ -779,6 +803,47 @@ import Testing
         #expect(textures.registered.value.isEmpty && textures.offMain.value == 0)
         let gone = await failure { _ = try await host.shownPreview(preview: other.preview) }
         #expect(gone?.code == "unknown-preview")
+    }
+
+    @Test func aFrameThatLandsAsItsEngineEndsAndASurfaceThatComesAndGoesAfterLeaveThePreviewUnavailable() async throws {
+        let preview = try await created()
+        _ = try await show(preview, 1)
+        let rendering = Gate()
+        engine.gate.value = rendering
+        let asked = showing(preview, 2)
+        await rendering.arrival()
+        try await host.shutDown(handle: handle)
+        engine.gate.value = nil
+        rendering.open()
+        _ = try? await asked.value
+        #expect(await states().last == .unavailable)
+        await MainActor.run { previews.leftScreen() }
+        #expect(await states().last == .unavailable)
+        await MainActor.run { previews.backOnScreen() }
+        #expect(await states().last == .unavailable)
+    }
+
+    @Test func aPictureTheEngineRefusesToDrawAgainIsAskedForOnceForEachChangeOfSurface() async throws {
+        let preview = try await created()
+        _ = try await show(preview, 1, source: source(fail: "gpu", failAfter: 1))
+        await MainActor.run { previews.leftScreen() }
+        await MainActor.run { previews.backOnScreen() }
+        try await eventually("the picture is asked for again") { self.engine.frames.value == 2 }
+        // Nobody asked for the picture, so its refusal is the status's error, on a texture that is there to draw into.
+        try await eventually("the refusal is told") { self.told.value.compactMap(\.status).last?.failure != nil }
+        let told = await events().compactMap(\.status).last
+        #expect(told?.state == .ready && told?.failure?.kind == "gpu")
+        // Refused, it is not asked for again at once: only another change of the surface asks again.
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(engine.frames.value == 2)
+        await MainActor.run { previews.leftScreen() }
+        await MainActor.run { previews.backOnScreen() }
+        try await eventually("a new change of the surface asks again") { self.engine.frames.value == 3 }
+        // The next frame drawn clears the refusal.
+        _ = try await show(preview, 2)
+        #expect(engine.frames.value == 4)
+        let cleared = await events().compactMap(\.status).last
+        #expect(cleared?.state == .ready && cleared?.failure == nil)
     }
 
     /// A hundred previews made, drawn, played on the display link's own thread and ended leave nothing behind: every

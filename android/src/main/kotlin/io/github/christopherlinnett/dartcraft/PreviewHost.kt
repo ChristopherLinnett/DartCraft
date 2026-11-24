@@ -2,8 +2,10 @@ package io.github.christopherlinnett.dartcraft
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
@@ -14,11 +16,11 @@ import kotlin.coroutines.resumeWithException
  * stand-ins of its own. Each preview has a texture of its own, made and let go on the main thread, where Flutter
  * insists a texture is, and drawn from workers.
  *
- * **The feed is chosen when a preview is made, and never again.** It is the frame feed while there are no
- * [gpu] feeds, which is until the pinned parent can attach its GPU preview with the composition's alpha, and for
- * an engine started without a GPU. Otherwise the new texture is offered to the engine: if it attaches, the
- * preview has the GPU feed, and if it refuses, that texture is let go and a fresh one made for the frame feed
- * before the preview is answered, so Dart sees one texture id. Nothing here asks an engine to find a device.
+ * **The feed is chosen when a preview is made, and never again.** It is the frame feed for an engine started
+ * without a GPU and on a host with no [gpu] feeds. Otherwise the new texture is offered to the engine: if it
+ * attaches, the preview has the GPU feed, and if it refuses, that texture is let go and a fresh one made for the
+ * frame feed before the preview is answered, so Dart sees one texture id. An offer that fails any other way lets the
+ * texture go and fails the `create`. Nothing here asks an engine to find a device.
  *
  * **A session** is one Dart isolate's previews. A preview asked under a session this host has not seen ends every
  * preview of the one before: a Dart that restarted holds none of them any more, and their textures, plays and
@@ -31,7 +33,7 @@ class PreviewHost(
     private val main: MainThread = MainLooper,
     private val pacers: Pacers = ChoreographerPacers,
     private val gpu: GpuFeeds? = null,
-    private val now: () -> Long = { System.nanoTime() / NANOS_IN_A_MICRO },
+    private val now: () -> Long = { microsNow() },
     private val trace: PreviewTrace = LogTrace,
 ) {
     /** Where every draw runs: off the main thread, and off the engine's own once its frame has answered. */
@@ -68,7 +70,16 @@ class PreviewHost(
         var surface = main.run { surfaces.make() }
         var feed: PreviewFeed? = null
         if (gpu != null && !cpuOnly) {
-            feed = gpu.attach(engine, surface)
+            feed =
+                try {
+                    gpu.attach(engine, surface)
+                } catch (
+                    @Suppress("TooGenericExceptionCaught") failure: Exception,
+                ) {
+                    val unattached = surface
+                    withContext(NonCancellable) { main.run { unattached.release() } }
+                    throw failure
+                }
             if (feed == null) {
                 // The engine refused: a surface that was offered to it is not written another way.
                 val refused = surface
@@ -137,8 +148,6 @@ class PreviewHost(
     private fun taken(): List<Preview> = previews.keys.toList().mapNotNull { previews.remove(it) }
 
     private companion object {
-        const val NANOS_IN_A_MICRO = 1000L
-
         /** No Dart isolate names itself this: a session is a moment in microseconds. */
         const val NO_SESSION = Long.MIN_VALUE
 
