@@ -23,10 +23,9 @@ import Testing
         let sent = Data(params.utf8)
         // Pigeon starts the call and goes on: its answer comes when the job ends.
         let call = Task {
-            String(
-                decoding: try await host.runJob(
-                    handle: handle, job: job, method: method, params: FlutterStandardTypedData(bytes: sent)
-                ).data, as: UTF8.self)
+            self.text(
+                try await host.runJob(
+                    handle: handle, job: job, method: method, params: FlutterStandardTypedData(bytes: sent)))
         }
         return (job, call)
     }

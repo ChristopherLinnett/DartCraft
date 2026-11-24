@@ -11,9 +11,9 @@ import 'package:meta/meta.dart';
 
 import 'craft_exception.dart';
 import 'generated/bridge.g.dart';
-import 'json_decoding.dart';
 import 'own_words.dart';
 import 'progress.dart';
+import 'replies.dart';
 
 /// A call of an engine that runs for a while and tells how far it has got, such as an export. It is under way
 /// from the moment an app holds it.
@@ -90,19 +90,19 @@ typedef Crossing = Future<T> Function<T>(Future<T> Function() call);
 /// An app never makes one: the engine's own calls go through the shared bridge's.
 @internal
 final class Jobs {
-  /// The jobs that cross through [api] by [crossing], hear the native side's reports from [events], which is
-  /// listened to once, and decode a large answer through [runOffIsolate].
+  /// The jobs that cross through [api] by [crossing], whose answers [replies] decodes, and that hear the native
+  /// side's reports from [events], which is listened to once.
   Jobs({
     required this._api,
     required this._crossing,
+    required this._replies,
     required this._events,
-    required this._runOffIsolate,
   });
 
   final CraftBridgeApi _api;
   final Crossing _crossing;
+  final Replies _replies;
   final Stream<JobEventMessage> Function() _events;
-  final OffIsolateRunner _runOffIsolate;
 
   /// The jobs whose answer has not arrived, by id. A report for an id that is not here is dropped.
   final Map<int, CraftJob> _running = {};
@@ -117,6 +117,8 @@ final class Jobs {
 
   /// Starts [method] on the engine under [handle] with [params], which are UTF-8 JSON, and answers its job.
   Future<CraftJob> start(int handle, String method, Uint8List params) async {
+    // A platform with no `free` refuses before anything is started that its answer could not be given back from.
+    _replies.ready();
     // The id comes first, so the job is known here before the native side can report anything about it.
     final id = await _crossing(_api.reserveJob);
     final job = _open(id, method);
@@ -132,6 +134,7 @@ final class Jobs {
   /// so: neither one answered before the listing was asked for and still being told of, nor one answered while the
   /// listing was on its way.
   Future<List<CraftJob>> running(int handle) async {
+    _replies.ready();
     final answered = {..._telling};
     _listings.add(answered);
     final List<HeldJobMessage> listed;
@@ -197,9 +200,9 @@ final class Jobs {
   }
 
   /// Ends [job] with what [call], the one call whose answer is the job's, answers.
-  void _follow(CraftJob job, Future<Uint8List> Function() call) {
+  void _follow(CraftJob job, Future<ReplyMessage> Function() call) {
     Future<Object?> answer() async {
-      final Uint8List reply;
+      final ReplyMessage reply;
       try {
         reply = await _crossing(call);
       } finally {
@@ -209,7 +212,7 @@ final class Jobs {
         unawaited(job._progress.close());
         _heard(job.id);
       }
-      return decodeJson(reply, runOffIsolate: _runOffIsolate);
+      return _replies.decoded(reply);
     }
 
     unawaited(

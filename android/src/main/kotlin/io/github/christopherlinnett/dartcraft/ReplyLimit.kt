@@ -4,16 +4,24 @@ package io.github.christopherlinnett.dartcraft
  * The most bytes of reply the bridge carries, the same number as Swift's `maxReplyBytes` and Dart's `maxReplyBytes`
  * (a test holds the three to one number).
  *
- * A reply is held in the Java heap several times over on its way to Dart: as the engine's text, as its UTF-8 bytes,
- * in the codec's buffer as it grows, and in the direct buffer the channel hands the engine. On a device whose heap
- * may grow to 192 MB, replies through 48 MB came back and a 56 MB one ended the app, with an `OutOfMemoryError`
- * thrown by the channel's own encoding, which no code of the plugin can catch. So the limit is a third of the last
- * size that came back there. A reply under it is not safe on a heap with little room: with 144 MB of that heap held,
- * 10 MB came back and 12 MB ended the app the same way. Which allocation runs out first decides what an app meets: on
- * an API 29 emulator's 48 MB heap, walking up the sizes, 12 MB failed in the stand-in engine's own allocation of the
- * reply, which is a typed failure with the app going on.
+ * Before a reply crossed as native memory, one was held in the Java heap several times over on its way to Dart: as the
+ * engine's text, as its UTF-8 bytes, in the codec's buffer as it grows, and in the direct buffer the channel hands the
+ * engine. On a device whose heap may grow to 192 MB, replies through 48 MB came back and a 56 MB one ended the app,
+ * with an `OutOfMemoryError` thrown by the channel's own encoding, which no code of the plugin can catch, so the limit
+ * is a third of the last size that came back there. A reply above [NATIVE_REPLY_BYTES] now leaves only the engine's
+ * own text in the heap, which the parent's `Engine.request` answers as a `String`. A heap with less room than that
+ * text still fails, in the engine's own allocation or the host's, as a typed failure with the app going on.
  */
 const val MAX_REPLY_BYTES = 16 * 1024 * 1024
+
+/**
+ * The most bytes of reply that cross as bytes, the same number as Swift's `nativeReplyBytes` and Dart's
+ * `nativeReplyBytes` (a test holds the three to one number). A longer reply is encoded into native memory in
+ * pieces and crosses as the address of that memory, as a frame does, so that its bytes never sit in the Java heap
+ * whole: bytes the channel carries are held there several times over, where nothing can catch the failure of a
+ * heap that has too little room.
+ */
+const val NATIVE_REPLY_BYTES = 1024 * 1024
 
 /**
  * The most bytes of UTF-8 each text of a failure carries, the same number as Swift's `maxFailureTextBytes` and Dart's
@@ -26,13 +34,14 @@ const val MAX_FAILURE_TEXT_BYTES = 64 * 1024
 /**
  * Refuses a reply of text [this] that is more than [limit] bytes once it is UTF-8, as the bridge's own
  * `reply-too-large`, naming the reply's size and the limit. It counts the bytes without making them, so a reply the
- * bridge will not carry is never copied.
+ * bridge will not carry is never copied, and answers the count, or `null` for a text too short to need one.
  */
-fun String.refuseIfOver(limit: Int = MAX_REPLY_BYTES) {
+fun String.refuseIfOver(limit: Int = MAX_REPLY_BYTES): Long? {
     // A character is at least one byte and at most three, so only a reply between these two bounds is counted.
-    if (length.toLong() * MAX_BYTES_PER_CHAR <= limit) return
+    if (length.toLong() * MAX_BYTES_PER_CHAR <= limit) return null
     val size = utf8Length()
     if (size > limit) throw replyTooLarge(size, limit)
+    return size
 }
 
 /**
@@ -40,13 +49,15 @@ fun String.refuseIfOver(limit: Int = MAX_REPLY_BYTES) {
  * cut short would say something untrue about what a start did, so the report crosses whole or not at all.
  */
 fun RecoveryMessage.refusedIfOver(limit: Int = MAX_REPLY_BYTES): RecoveryMessage {
-    val notes = refused + failed
-    val size =
-        (removed + untouched + journal).sumOf { it.utf8Length() } +
-            notes.sumOf { it.path.utf8Length() + it.reason.utf8Length() }
+    val size = textBytes()
     if (size > limit) throw replyTooLarge(size, limit)
     return this
 }
+
+/** The bytes of UTF-8 of every text of this report. */
+internal fun RecoveryMessage.textBytes(): Long =
+    (removed + untouched + journal).sumOf { it.utf8Length() } +
+        (refused + failed).sumOf { it.path.utf8Length() + it.reason.utf8Length() }
 
 /** The bridge's refusal of a reply of [size] bytes, with both numbers as data for an app to act on. */
 private fun replyTooLarge(
@@ -115,7 +126,7 @@ private fun String.utf8Prefix(budget: Long): Utf8Prefix {
     return Utf8Prefix(at, bytes)
 }
 
-private const val MAX_BYTES_PER_CHAR = 3
+internal const val MAX_BYTES_PER_CHAR = 3
 private const val BYTES_OF_A_PAIR = 4
 private const val ONE_BYTE_END = 0x80
 private const val TWO_BYTES_END = 0x800

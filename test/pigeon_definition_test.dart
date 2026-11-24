@@ -11,6 +11,8 @@ String _definition(String api, String types) =>
     '''
 import 'package:pigeon/pigeon.dart';
 
+class ReplyMessage { Uint8List? bytes; }
+
 $types
 
 @HostApi()
@@ -40,7 +42,7 @@ void main() {
   test('a well-formed method passes', () {
     expect(
       problemsOf(
-        '$_queue\nUint8List request(int handle, String method, Uint8List params);',
+        '$_queue\nReplyMessage request(int handle, String method, Uint8List params);',
       ),
       isEmpty,
     );
@@ -49,7 +51,7 @@ void main() {
   test('a method without the task queue fails', () {
     expect(
       problemsOf(
-        '@async\nUint8List request(int handle, String method, Uint8List params);',
+        '@async\nReplyMessage request(int handle, String method, Uint8List params);',
       ),
       [
         'CraftBridgeApi.request: is not @async on the serial background task queue',
@@ -82,7 +84,7 @@ void main() {
   test('engine JSON as a String parameter fails', () {
     expect(
       problemsOf(
-        '$_queue\nUint8List request(int handle, String method, String params);',
+        '$_queue\nReplyMessage request(int handle, String method, String params);',
       ),
       [
         'CraftBridgeApi.request: params is a String, where engine JSON crosses as Uint8List',
@@ -93,9 +95,20 @@ void main() {
   test('engine JSON as a Map parameter fails', () {
     expect(
       problemsOf(
-        '$_queue\nUint8List request(int handle, String method, Map<String, Object?> params);',
+        '$_queue\nReplyMessage request(int handle, String method, Map<String, Object?> params);',
       ),
       ['CraftBridgeApi.request: params is a Map, not Uint8List'],
+    );
+  });
+
+  test('a reply answered as a bare Uint8List fails', () {
+    expect(
+      problemsOf(
+        '$_queue\nUint8List request(int handle, String method, Uint8List params);',
+      ),
+      [
+        'CraftBridgeApi.request: answers a Uint8List, where a reply crosses as a ReplyMessage that can carry the address of native memory',
+      ],
     );
   });
 
@@ -106,7 +119,7 @@ void main() {
           '$_queue\n$type request(int handle, String method, Uint8List params);',
         ),
         [
-          'CraftBridgeApi.request: answers a ${type.split('<').first.replaceAll('?', '')}, where engine JSON crosses as Uint8List',
+          'CraftBridgeApi.request: answers a ${type.split('<').first.replaceAll('?', '')}, where engine JSON crosses as a ReplyMessage',
         ],
         reason: type,
       );

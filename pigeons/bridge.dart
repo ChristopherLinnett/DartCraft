@@ -7,7 +7,10 @@
 //  - JSON an engine reads or writes crosses as UTF-8 bytes (`Uint8List`), never as a `String`, a `Map` or a `List`,
 //    which cost three to ten times as much to carry;
 //  - a frame crosses as the address of native memory, never as its pixels, and nothing here gives that memory
-//    back: it is Dart's from the moment the answer is sent.
+//    back: it is Dart's from the moment the answer is sent;
+//  - a reply crosses as a `ReplyMessage`, never as a bare `Uint8List`: small, as UTF-8 bytes, and above the size
+//    `nativeReplyBytes` names, as the address of native memory, as a frame does, because bytes the channel carries
+//    are held several times over on the way, on Android in a Java heap that may have little room.
 import 'package:pigeon/pigeon.dart';
 
 @ConfigurePigeon(
@@ -74,7 +77,10 @@ class RecoveryNoteMessage {
   String reason;
 }
 
-/// What an engine's start did about the files a killed export left behind.
+/// What an engine's start did about the files a killed export left behind. A report of more than `nativeReplyBytes`
+/// of text has its lists empty here and crosses whole as [carried], one object of UTF-8 JSON with the same five names,
+/// each note an object of `path` and `reason`, because a list crosses by the channel, whose copies a large reply must
+/// not make.
 class RecoveryMessage {
   RecoveryMessage({
     required this.removed,
@@ -82,6 +88,7 @@ class RecoveryMessage {
     required this.refused,
     required this.failed,
     required this.journal,
+    this.carried,
   });
 
   List<String> removed;
@@ -89,6 +96,7 @@ class RecoveryMessage {
   List<RecoveryNoteMessage> refused;
   List<RecoveryNoteMessage> failed;
   List<String> journal;
+  ReplyMessage? carried;
 }
 
 /// One report of how far a job has got: the job, `done` of `total` in the units the job counts in, and the seconds
@@ -144,6 +152,22 @@ class FrameMessage {
   int byteLength;
   int width;
   int height;
+}
+
+/// An engine's reply, as UTF-8 JSON, in one of two forms: [bytes], which the channel carries, for a reply of at most
+/// `nativeReplyBytes`, and otherwise [address], [byteLength] bytes of native memory from the C library's `malloc`
+/// that belong to Dart once this is sent, as a frame's do. Exactly one is there: a reply in [bytes] has the address 0 and
+/// its length in [byteLength].
+class ReplyMessage {
+  ReplyMessage({
+    required this.bytes,
+    required this.address,
+    required this.byteLength,
+  });
+
+  Uint8List? bytes;
+  int address;
+  int byteLength;
 }
 
 /// What fills a preview's texture, as [PreviewFeed](package:dart_craft) names it.
@@ -310,16 +334,16 @@ abstract class CraftBridgeApi {
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
   List<RunningEngineMessage> runningEngines();
 
-  /// Runs [method] on the engine under [handle]; [params] and the answer are UTF-8 JSON.
+  /// Runs [method] on the engine under [handle]; [params] and the answer are UTF-8 JSON, the answer as a [ReplyMessage].
   @async
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
-  Uint8List request(int handle, String method, Uint8List params);
+  ReplyMessage request(int handle, String method, Uint8List params);
 
   /// Hands the engine one line of an MCP transport, as UTF-8; the answer is the one line it replies with, or `null`
   /// for a line that needs no reply.
   @async
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
-  Uint8List? mcp(int handle, Uint8List line);
+  ReplyMessage? mcp(int handle, Uint8List line);
 
   /// What the engine's start did about the files a killed export left behind.
   @async
@@ -341,7 +365,7 @@ abstract class CraftBridgeApi {
   /// the job events meanwhile.
   @async
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
-  Uint8List runJob(int handle, int job, String method, Uint8List params);
+  ReplyMessage runJob(int handle, int job, String method, Uint8List params);
 
   /// Asks the engine to stop the job [job]. A job the cancel reaches while it runs ends without an answer: as
   /// cancelled, or with what its engine failed it with. A job that has ended is left alone.
@@ -359,7 +383,7 @@ abstract class CraftBridgeApi {
   /// once when it has ended.
   @async
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
-  Uint8List awaitJob(int job);
+  ReplyMessage awaitJob(int job);
 
   /// Tells the native side that Dart has heard the answer of the job [job], which it keeps until then, so that a
   /// Dart that restarts as a job ends does not lose the answer. A job still running is left alone.

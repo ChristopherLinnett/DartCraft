@@ -95,22 +95,22 @@ class CraftBridgeHost(
         handle: Long,
         method: String,
         params: ByteArray,
-    ): ByteArray =
-        onIo {
+    ): ReplyMessage =
+        carryingBlock(REPLY_DETACHED) { block ->
             // Decoding the parameters and encoding the reply are the work the hop is for.
-            replyBytes(engineFor(handle).request(method, String(params, Charsets.UTF_8)))
+            replyOf(engineFor(handle).request(method, String(params, Charsets.UTF_8)), block)
         }
 
     override suspend fun mcp(
         handle: Long,
         line: ByteArray,
-    ): ByteArray? =
-        onIo {
-            engineFor(handle).mcp(String(line, Charsets.UTF_8))?.let(::replyBytes)
+    ): ReplyMessage? =
+        carryingBlock(REPLY_DETACHED) { block ->
+            engineFor(handle).mcp(String(line, Charsets.UTF_8))?.let { replyOf(it, block) }
         }
 
     override suspend fun recovery(handle: Long): RecoveryMessage =
-        onIo {
+        carryingBlock(REPLY_DETACHED) { block ->
             // The parent's engine answers `recovery` after its end, with what it answered at its start, so an engine
             // this host ended answers it from what the host kept.
             val report =
@@ -122,7 +122,7 @@ class CraftBridgeHost(
                 refused = report.refused.map { RecoveryNoteMessage(path = it.path, reason = it.reason) },
                 failed = report.failed.map { RecoveryNoteMessage(path = it.path, reason = it.reason) },
                 journal = report.journal,
-            ).refusedIfOver()
+            ).refusedIfOver().crossing { replyOf(it, block) }
         }
 
     override suspend fun shutDown(handle: Long) {
@@ -156,7 +156,7 @@ class CraftBridgeHost(
         job: Long,
         method: String,
         params: ByteArray,
-    ): ByteArray = onIo { replyBytes(jobs.run(handle, job, method, String(params, Charsets.UTF_8))) }
+    ): ReplyMessage = carryingBlock(REPLY_DETACHED) { block -> replyOf(jobs.run(handle, job, method, String(params, Charsets.UTF_8)), block) }
 
     override suspend fun cancelJob(job: Long) {
         onIo { jobs.cancel(job) }
@@ -164,7 +164,7 @@ class CraftBridgeHost(
 
     override suspend fun listJobs(): List<HeldJobMessage> = onIo { jobs.held() }
 
-    override suspend fun awaitJob(job: Long): ByteArray = onIo { replyBytes(jobs.join(job)) }
+    override suspend fun awaitJob(job: Long): ReplyMessage = carryingBlock(REPLY_DETACHED) { block -> replyOf(jobs.join(job), block) }
 
     override suspend fun forgetJob(job: Long) {
         onIo { jobs.forget(job) }
@@ -174,31 +174,15 @@ class CraftBridgeHost(
         handle: Long,
         params: ByteArray,
         format: FrameFormatMessage,
-    ): FrameMessage {
-        // The block is this call's until its answer is returned, and Dart's from then on. So whatever ends the call
-        // without an answer gives the block back here, once: a copy that fails, a cancel that lands after the
-        // copy, when the hop throws its result away, and a Flutter engine that went while the frame was rendered,
-        // which leaves no Dart to take the block over.
-        val block = AtomicLong()
-        return try {
-            val answer =
-                onIo {
-                    val asked =
-                        when (format) {
-                            FrameFormatMessage.BGRA8PREMULTIPLIED -> PixelFormat.BGRA8_PREMULTIPLIED
-                            FrameFormatMessage.PNG -> PixelFormat.PNG
-                        }
-                    engineFor(handle).frame(String(params, Charsets.UTF_8), asked).copiedTo(memory, asked, block)
+    ): FrameMessage =
+        carryingBlock(FRAME_DETACHED) { block ->
+            val asked =
+                when (format) {
+                    FrameFormatMessage.BGRA8PREMULTIPLIED -> PixelFormat.BGRA8_PREMULTIPLIED
+                    FrameFormatMessage.PNG -> PixelFormat.PNG
                 }
-            if (detached) throw FlutterError("not-started", "the Flutter engine this frame was rendered for has detached", null)
-            answer
-        } catch (
-            @Suppress("TooGenericExceptionCaught") failure: Throwable,
-        ) {
-            block.get().takeIf { it != 0L }?.let(memory::free)
-            throw failure
+            engineFor(handle).frame(String(params, Charsets.UTF_8), asked).copiedTo(memory, asked, block)
         }
-    }
 
     override suspend fun createPreview(
         session: Long,
@@ -268,12 +252,42 @@ class CraftBridgeHost(
     }
 
     /**
-     * [text], an engine's reply or a job's result, as the bytes that cross. A reply over [MAX_REPLY_BYTES] is refused
-     * before any of it is copied: no part of the bridge's path to Dart can refuse one itself once it is made.
+     * [text], an engine's reply or a job's result, as what crosses. A reply over [MAX_REPLY_BYTES] is refused before
+     * any of it is copied: no part of the bridge's path to Dart can refuse one itself once it is made. A reply of
+     * more than [NATIVE_REPLY_BYTES] is encoded into native memory, whose address goes in [block].
      */
-    private fun replyBytes(text: String): ByteArray {
-        text.refuseIfOver()
-        return encodeReply(text)
+    private fun replyOf(
+        text: String,
+        block: AtomicLong,
+    ): ReplyMessage {
+        val counted = text.refuseIfOver()
+        // A character is at most three bytes, so a text of few characters is small whatever it holds.
+        val size = counted ?: if (text.length.toLong() * MAX_BYTES_PER_CHAR <= NATIVE_REPLY_BYTES) 0L else text.utf8Length()
+        return if (size > NATIVE_REPLY_BYTES) text.encodedTo(memory, size, block) else heldReply(encodeReply(text))
+    }
+
+    /**
+     * Runs [body] as every body runs, on the IO dispatcher, and answers what it answers. The memory [body] puts in
+     * its block is this call's until its answer is returned, and Dart's from then on. So whatever ends the call
+     * without an answer gives the block back here, once: a copy that fails, a cancel that lands after the copy, when
+     * the hop throws its result away, and a Flutter engine that went while the answer was made, which leaves no Dart
+     * to take the block over, and which [detachedWords] refuses the call with.
+     */
+    private suspend fun <T> carryingBlock(
+        detachedWords: String,
+        body: suspend (AtomicLong) -> T,
+    ): T {
+        val block = AtomicLong()
+        return try {
+            val answer = onIo { body(block) }
+            if (detached) throw FlutterError("not-started", detachedWords, null)
+            answer
+        } catch (
+            @Suppress("TooGenericExceptionCaught") failure: Throwable,
+        ) {
+            block.get().takeIf { it != 0L }?.let(memory::free)
+            throw failure
+        }
     }
 
     private fun engineFor(handle: Long): BridgeEngine = (engines[handle] ?: throw notStarted(handle)).engine
@@ -281,6 +295,9 @@ class CraftBridgeHost(
     private companion object {
         /** One count for the process, so a handle is never two engines' even across Flutter engines. */
         val nextHandle = AtomicLong()
+
+        const val FRAME_DETACHED = "the Flutter engine this frame was rendered for has detached"
+        const val REPLY_DETACHED = "the Flutter engine this reply was made for has detached"
     }
 }
 

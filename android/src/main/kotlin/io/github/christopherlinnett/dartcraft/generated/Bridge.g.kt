@@ -472,7 +472,10 @@ data class RecoveryNoteMessage (
 }
 
 /**
- * What an engine's start did about the files a killed export left behind.
+ * What an engine's start did about the files a killed export left behind. A report of more than `nativeReplyBytes`
+ * of text has its lists empty here and crosses whole as [carried], one object of UTF-8 JSON with the same five names,
+ * each note an object of `path` and `reason`, because a list crosses by the channel, whose copies a large reply must
+ * not make.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
@@ -481,7 +484,8 @@ data class RecoveryMessage (
   val untouched: List<String>,
   val refused: List<RecoveryNoteMessage>,
   val failed: List<RecoveryNoteMessage>,
-  val journal: List<String>
+  val journal: List<String>,
+  val carried: ReplyMessage? = null
 )
  {
   companion object {
@@ -491,7 +495,8 @@ data class RecoveryMessage (
       val refused = pigeonVar_list[2] as List<RecoveryNoteMessage>
       val failed = pigeonVar_list[3] as List<RecoveryNoteMessage>
       val journal = pigeonVar_list[4] as List<String>
-      return RecoveryMessage(removed, untouched, refused, failed, journal)
+      val carried = pigeonVar_list[5] as ReplyMessage?
+      return RecoveryMessage(removed, untouched, refused, failed, journal, carried)
     }
   }
   fun toList(): List<Any?> {
@@ -501,6 +506,7 @@ data class RecoveryMessage (
       refused,
       failed,
       journal,
+      carried,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -511,7 +517,7 @@ data class RecoveryMessage (
       return true
     }
     val other = other as RecoveryMessage
-    return BridgePigeonUtils.deepEquals(this.removed, other.removed) && BridgePigeonUtils.deepEquals(this.untouched, other.untouched) && BridgePigeonUtils.deepEquals(this.refused, other.refused) && BridgePigeonUtils.deepEquals(this.failed, other.failed) && BridgePigeonUtils.deepEquals(this.journal, other.journal)
+    return BridgePigeonUtils.deepEquals(this.removed, other.removed) && BridgePigeonUtils.deepEquals(this.untouched, other.untouched) && BridgePigeonUtils.deepEquals(this.refused, other.refused) && BridgePigeonUtils.deepEquals(this.failed, other.failed) && BridgePigeonUtils.deepEquals(this.journal, other.journal) && BridgePigeonUtils.deepEquals(this.carried, other.carried)
   }
 
   override fun hashCode(): Int {
@@ -521,10 +527,11 @@ data class RecoveryMessage (
     result = 31 * result + BridgePigeonUtils.deepHash(this.refused)
     result = 31 * result + BridgePigeonUtils.deepHash(this.failed)
     result = 31 * result + BridgePigeonUtils.deepHash(this.journal)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.carried)
     return result
   }
   override fun toString(): String {
-    return "RecoveryMessage(removed=$removed, untouched=$untouched, refused=$refused, failed=$failed, journal=$journal)"
+    return "RecoveryMessage(removed=$removed, untouched=$untouched, refused=$refused, failed=$failed, journal=$journal, carried=$carried)"
   }
 }
 
@@ -683,6 +690,58 @@ data class FrameMessage (
   }
   override fun toString(): String {
     return "FrameMessage(address=$address, byteLength=$byteLength, width=$width, height=$height)"
+  }
+}
+
+/**
+ * An engine's reply, as UTF-8 JSON, in one of two forms: [bytes], which the channel carries, for a reply of at most
+ * `nativeReplyBytes`, and otherwise [address], [byteLength] bytes of native memory from the C library's `malloc`
+ * that belong to Dart once this is sent, as a frame's do. Exactly one is there: a reply in [bytes] has the address 0 and
+ * its length in [byteLength].
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class ReplyMessage (
+  val bytes: ByteArray? = null,
+  val address: Long,
+  val byteLength: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): ReplyMessage {
+      val bytes = pigeonVar_list[0] as ByteArray?
+      val address = pigeonVar_list[1] as Long
+      val byteLength = pigeonVar_list[2] as Long
+      return ReplyMessage(bytes, address, byteLength)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      bytes,
+      address,
+      byteLength,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as ReplyMessage
+    return BridgePigeonUtils.deepEquals(this.bytes, other.bytes) && BridgePigeonUtils.deepEquals(this.address, other.address) && BridgePigeonUtils.deepEquals(this.byteLength, other.byteLength)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + BridgePigeonUtils.deepHash(this.bytes)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.address)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.byteLength)
+    return result
+  }
+  override fun toString(): String {
+    return "ReplyMessage(bytes=${bytes?.contentToString()}, address=$address, byteLength=$byteLength)"
   }
 }
 
@@ -1178,40 +1237,45 @@ private open class BridgePigeonCodec : StandardMessageCodec() {
       }
       141.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PreviewSizeMessage.fromList(it)
+          ReplyMessage.fromList(it)
         }
       }
       142.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PreviewMessage.fromList(it)
+          PreviewSizeMessage.fromList(it)
         }
       }
       143.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PreviewShownMessage.fromList(it)
+          PreviewMessage.fromList(it)
         }
       }
       144.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PreviewPlayMessage.fromList(it)
+          PreviewShownMessage.fromList(it)
         }
       }
       145.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PreviewFailureMessage.fromList(it)
+          PreviewPlayMessage.fromList(it)
         }
       }
       146.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PreviewStatusMessage.fromList(it)
+          PreviewFailureMessage.fromList(it)
         }
       }
       147.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PreviewStatsMessage.fromList(it)
+          PreviewStatusMessage.fromList(it)
         }
       }
       148.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PreviewStatsMessage.fromList(it)
+        }
+      }
+      149.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           PreviewEventMessage.fromList(it)
         }
@@ -1269,36 +1333,40 @@ private open class BridgePigeonCodec : StandardMessageCodec() {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is PreviewSizeMessage -> {
+      is ReplyMessage -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is PreviewMessage -> {
+      is PreviewSizeMessage -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is PreviewShownMessage -> {
+      is PreviewMessage -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is PreviewPlayMessage -> {
+      is PreviewShownMessage -> {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is PreviewFailureMessage -> {
+      is PreviewPlayMessage -> {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is PreviewStatusMessage -> {
+      is PreviewFailureMessage -> {
         stream.write(146)
         writeValue(stream, value.toList())
       }
-      is PreviewStatsMessage -> {
+      is PreviewStatusMessage -> {
         stream.write(147)
         writeValue(stream, value.toList())
       }
-      is PreviewEventMessage -> {
+      is PreviewStatsMessage -> {
         stream.write(148)
+        writeValue(stream, value.toList())
+      }
+      is PreviewEventMessage -> {
+        stream.write(149)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1443,13 +1511,13 @@ interface CraftBridgeApi {
   suspend fun startEngine(noun: String, options: StartMessage): Long
   /** The engines this Flutter engine started that are still running, so a Dart that restarted finds them again. */
   suspend fun runningEngines(): List<RunningEngineMessage>
-  /** Runs [method] on the engine under [handle]; [params] and the answer are UTF-8 JSON. */
-  suspend fun request(handle: Long, method: String, params: ByteArray): ByteArray
+  /** Runs [method] on the engine under [handle]; [params] and the answer are UTF-8 JSON, the answer as a [ReplyMessage]. */
+  suspend fun request(handle: Long, method: String, params: ByteArray): ReplyMessage
   /**
    * Hands the engine one line of an MCP transport, as UTF-8; the answer is the one line it replies with, or `null`
    * for a line that needs no reply.
    */
-  suspend fun mcp(handle: Long, line: ByteArray): ByteArray?
+  suspend fun mcp(handle: Long, line: ByteArray): ReplyMessage?
   /** What the engine's start did about the files a killed export left behind. */
   suspend fun recovery(handle: Long): RecoveryMessage
   /** Ends the engine under [handle]; the handle is not running afterwards. */
@@ -1461,7 +1529,7 @@ interface CraftBridgeApi {
    * the engine answers it with when it ends; [params] and the answer are UTF-8 JSON. Its progress is told through
    * the job events meanwhile.
    */
-  suspend fun runJob(handle: Long, job: Long, method: String, params: ByteArray): ByteArray
+  suspend fun runJob(handle: Long, job: Long, method: String, params: ByteArray): ReplyMessage
   /**
    * Asks the engine to stop the job [job]. A job the cancel reaches while it runs ends without an answer: as
    * cancelled, or with what its engine failed it with. A job that has ended is left alone.
@@ -1476,7 +1544,7 @@ interface CraftBridgeApi {
    * Answers what the held job [job] ends with, as [runJob] does for the Dart that started it: when it ends, or at
    * once when it has ended.
    */
-  suspend fun awaitJob(job: Long): ByteArray
+  suspend fun awaitJob(job: Long): ReplyMessage
   /**
    * Tells the native side that Dart has heard the answer of the job [job], which it keeps until then, so that a
    * Dart that restarts as a job ends does not lose the answer. A job still running is left alone.

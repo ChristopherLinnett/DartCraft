@@ -12,7 +12,7 @@ import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:dart_craft/src/frames.dart';
+import 'package:dart_craft/src/native_blocks.dart';
 
 final DynamicLibrary _c = cLibrary();
 final Pointer<Void> Function(int, int) _calloc = _c

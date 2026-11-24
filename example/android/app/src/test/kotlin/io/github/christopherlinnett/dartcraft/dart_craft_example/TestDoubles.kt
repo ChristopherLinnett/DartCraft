@@ -162,6 +162,7 @@ class CountingMemory : FrameMemory {
     override fun copy(
         bytes: ByteArray,
         address: Long,
+        offset: Long,
     ) {
         copiedOn.add(Thread.currentThread().name)
         copyBegan?.let {
@@ -169,7 +170,7 @@ class CountingMemory : FrameMemory {
             copyMayEnd.await()
         }
         if (copyFails) throw IllegalStateException("the copy failed")
-        synchronized(this) { bytes.copyInto(blocks.getValue(address)) }
+        synchronized(this) { bytes.copyInto(blocks.getValue(address), offset.toInt()) }
     }
 
     @Synchronized override fun free(address: Long) {

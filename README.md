@@ -41,11 +41,16 @@ is refused natively, before any of it is copied,** with a `ReplyTooLargeExceptio
 `limit`. **The engine has done the work by then:** a command that changed the document has changed it, and only its
 answer did not cross, so an app asks for what it needs in smaller parts and does not repeat the call. The engine and
 the app go on, and the next call answers. The limit holds for a request's reply, an `mcp` reply, a job's result and a
-recovery report alike. It leaves room below what ends an app: a reply is held in memory several times over on its way
-to Dart, and on an Android emulator whose heap may grow to 192 MB replies through 48 MB came back and a 56 MB one ended
+recovery report alike. It was set when every reply crossed by the channel, held in memory several times over on its
+way to Dart: on an Android emulator whose heap may grow to 192 MB replies through 48 MB came back and a 56 MB one ended
 the app, with an `OutOfMemoryError` no plugin code can catch; an iPhone 12 Pro, walking up the sizes, carried 384 MB,
-and the next, 448 MB, never answered. **A reply under the limit can still end an app when little of the Android heap is
-free:** with 144 MB of that 192 MB heap held, a 10 MB reply came back and a 12 MB one ended the app the same way. Which
+and the next, 448 MB, never answered. **A reply above 1 MiB (`nativeReplyBytes`) crosses as native memory, as a frame does,** so the
+channel's own copies of it, which on Android sit in a heap that may have little room and end the app with an error
+nobody can catch, are never made. On a Xiaomi 17 Pro Max (a 256 MiB heap, in release) a reply at the limit ended the app
+with 192 MiB of the heap held; it now comes back with 216 MiB held, and with 224 MiB it is a typed
+`InternalErrorException` and the app goes on. **One copy remains in the Android heap:** the parent's engine answers its
+reply as a `String`, so the reply is in the heap once, as that string, before this package sees it, and a heap too full
+for that one copy fails in the engine; the parent would have to answer bytes or native memory to remove it. Which
 allocation runs out first decides what an app meets: on an API 29 emulator's 48 MB heap, walking up the sizes, 12 MB
 failed in the stand-in engine's own allocation of the reply, a typed `InternalErrorException` with the app going on. A failure's
 words cross too, so each of its texts is cut to `maxFailureTextBytes` (64 KiB), ending with a note that says so, and

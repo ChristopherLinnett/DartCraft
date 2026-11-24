@@ -71,11 +71,16 @@ val ioWorkerName: String by lazy {
  * - `big` (`bytes`): answers a JSON string of about that size, which it keeps until another size is asked, so asking
  *   again costs the engine nothing, and a program that walks the sizes up never has the smaller ones in memory beside
  *   the one it measures.
+ * - `hold` (`bytes`): keeps that many bytes of the engine's Java heap in use until another size is asked, so a program
+ *   that measures large replies measures them on a heap that has little room, as an app that holds much of its own
+ *   has. It answers the bytes held.
  * - `edit` (`bytes`): changes the engine's document, which is a count of the edits made, and answers as `big` does. A
  *   reply the bridge refuses shows the change was made all the same.
  * - `edits`: answers the count of the document's edits, under `edits`.
  * - `memory`: answers what the runtime holds, in bytes: the most its heap may grow to under `heapMax`, and what it
- *   holds now under `heapUsed`. It is how a program that measures large replies says what sets its limit.
+ *   holds now under `heapUsed`, and under `chunksHeld` how many megabytes `hold` keeps: nothing else reads them, and
+ *   a release build drops what is never read. It is how a program that measures large replies says what sets its
+ *   limit.
  * - `utf8Check`: compares the bridge's count of a text's UTF-8 with what this runtime's own encoder makes (see
  *   [StandInEngine.utf8Check]): `samples` is how many, `below` those the count puts under the encoder's and `inexact`
  *   the well-formed ones it does not count to the byte. The encoder is Android's on a device and the JVM's in a unit
@@ -122,6 +127,9 @@ class StandInEngine :
             Thread(work, STAND_IN_THREAD).apply { isDaemon = true }
         }
     private var big: Pair<Int, String>? = null
+
+    /** What `hold` keeps, in chunks, so no one array has to be larger than a heap with little room can give. */
+    private var held: List<ByteArray> = emptyList()
 
     /** How many `edit` calls the engine has run: the stand-in's document, which a refused reply leaves changed. */
     private var edits = 0
@@ -390,6 +398,7 @@ class StandInEngine :
                 """{"worked":${params.getLong("ms")}}"""
             }
             "big" -> bigReply(params.getInt("bytes"))
+            "hold" -> hold(params.getLong("bytes"))
             "edit" -> {
                 edits++
                 bigReply(params.getInt("bytes"))
@@ -397,7 +406,7 @@ class StandInEngine :
             "edits" -> """{"edits":$edits}"""
             "memory" -> {
                 val runtime = Runtime.getRuntime()
-                """{"heapMax":${runtime.maxMemory()},"heapUsed":${runtime.totalMemory() - runtime.freeMemory()}}"""
+                """{"heapMax":${runtime.maxMemory()},"heapUsed":${runtime.totalMemory() - runtime.freeMemory()},"chunksHeld":${held.size}}"""
             }
             "utf8Check" -> utf8Check()
             "threads" -> {
@@ -421,6 +430,12 @@ class StandInEngine :
                 ).params
             else -> throw NotFoundException("no method $method", "no method $method")
         }
+    }
+
+    private fun hold(bytes: Long): String {
+        held = emptyList()
+        held = List((bytes / HOLD_CHUNK).toInt()) { ByteArray(HOLD_CHUNK) }
+        return """{"held":${held.sumOf { it.size.toLong() }}}"""
     }
 
     private fun previewCost(reps: Int): String {
@@ -508,6 +523,7 @@ class StandInEngine :
         }
 
         private const val UTF8_CHECK_SAMPLES = 5000
+        private const val HOLD_CHUNK = 1024 * 1024
         private const val BYTES_PER_PIXEL = 4
         private const val MILLIS_IN_A_SECOND = 1000.0
         private const val OPAQUE = 0xff.toByte()

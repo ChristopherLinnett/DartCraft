@@ -2,11 +2,16 @@
 // called with.
 
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:dart_craft/src/generated/bridge.g.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _codec = CraftBridgeApi.pigeonChannelCodec;
+
+/// The host methods whose answer is a reply: a test says it as the bytes, and the fake sends them as the
+/// [ReplyMessage] the real host sends below its size, so a test that holds a block says [ReplyMessage] itself.
+const _replyMethods = {'request', 'mcp', 'runJob', 'awaitJob'};
 
 /// What every host method's channel name begins with.
 const channelPrefix = 'dev.flutter.pigeon.dart_craft.CraftBridgeApi.';
@@ -57,9 +62,13 @@ final class FakeHost {
             (_codec.decodeMessage(message) as List<Object?>?) ?? const [];
         calls.add((method, arguments));
         final handler = handlers[method];
-        return handler == null
-            ? null
-            : _codec.encodeMessage(await handler(arguments));
+        if (handler == null) {
+          return null;
+        }
+        final answer = await handler(arguments);
+        return _codec.encodeMessage(
+          _replyMethods.contains(method) ? _asReplies(answer) : answer,
+        );
       });
     }
   }
@@ -71,3 +80,11 @@ List<Object?> failure(String code, String message, [Object? details]) => [
   message,
   details,
 ];
+
+/// [answer], a host method's reply, with bytes where it carries a reply as a `Uint8List`.
+Object? _asReplies(Object? answer) {
+  if (answer case [final Uint8List bytes]) {
+    return [ReplyMessage(bytes: bytes, address: 0, byteLength: bytes.length)];
+  }
+  return answer;
+}

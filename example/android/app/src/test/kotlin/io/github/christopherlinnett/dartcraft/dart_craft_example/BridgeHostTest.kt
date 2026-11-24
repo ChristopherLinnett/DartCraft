@@ -36,13 +36,13 @@ class BridgeHostTest : HostTesting() {
         val host = host()
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
         val reply = pigeon { host.request(handle, "echo", json("""{"é":[1,"ü"]}""")) }
-        assertEquals("""{"é":[1,"ü"]}""", String(reply, Charsets.UTF_8))
+        assertEquals("""{"é":[1,"ü"]}""", reply.text())
     }
 
     @Test fun `an mcp line crosses as UTF-8 and a line with no answer is null`() {
         val host = host()
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        assertEquals("re:é", String(pigeon { host.mcp(handle, json("é")) }!!, Charsets.UTF_8))
+        assertEquals("re:é", pigeon { host.mcp(handle, json("é")) }!!.text())
         assertNull(pigeon { host.mcp(handle, json("")) })
     }
 
@@ -141,7 +141,7 @@ class BridgeHostTest : HostTesting() {
         val found = pigeon { host.runningEngines() }.single()
         assertEquals(handle, found.handle)
         assertEquals(STAND_IN_NOUN, found.noun)
-        assertEquals("{}", String(pigeon { host.request(found.handle, "echo", json("{}")) }, Charsets.UTF_8))
+        assertEquals("{}", pigeon { host.request(found.handle, "echo", json("{}")) }.text())
     }
 
     @Test fun `two Flutter engines in one process each end only their own engines when they detach`() {
@@ -152,7 +152,7 @@ class BridgeHostTest : HostTesting() {
         assertNotEquals(ofFirst, ofSecond)
         runBlocking { first.detach().join() }
         assertEquals("not-started", failure { first.request(ofFirst, "echo", json("{}")) }.code)
-        assertEquals("{}", String(pigeon { second.request(ofSecond, "echo", json("{}")) }, Charsets.UTF_8))
+        assertEquals("{}", pigeon { second.request(ofSecond, "echo", json("{}")) }.text())
         // The registry is the process's: the detach took no starter, so the first Flutter engine's successor starts.
         assertNotNull(pigeon { host().startEngine(STAND_IN_NOUN, options) })
     }

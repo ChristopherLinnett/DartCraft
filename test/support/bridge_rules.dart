@@ -24,7 +24,8 @@ const _releaseWords = ['release', 'free', 'dispose'];
 /// What is wrong with the bridge defined in the file at [path], one line for each problem, or nothing.
 ///
 /// - Every method is `@async` on the serial background task queue.
-/// - No method takes or answers a `Map`, an `Object` or a `dynamic`, and none answers a `String`.
+/// - No method takes or answers a `Map`, an `Object` or a `dynamic`, and none answers a `String` or a bare
+///   `Uint8List`: a reply is a `ReplyMessage`, which a large one carries as the address of native memory.
 /// - A `String` parameter is one of the bridge's own words, never engine JSON, which crosses as `Uint8List`.
 /// - A method that answers a frame answers where it is, never its bytes as a `Uint8List`.
 /// - No method gives memory back: none is named for it, and none takes an address.
@@ -57,15 +58,17 @@ List<String> bridgeProblems(String path) {
           method.returnType.baseName == 'String') {
         problems.add(
           '$name: answers a ${method.returnType.baseName}, where engine JSON '
-          'crosses as Uint8List',
+          'crosses as a ReplyMessage',
         );
       }
       final lowered = method.name.toLowerCase();
-      if (lowered.contains('frame') &&
-          method.returnType.baseName == 'Uint8List') {
+      if (method.returnType.baseName == 'Uint8List') {
         problems.add(
-          '$name: answers a frame as a Uint8List, where a frame crosses as the '
-          'address of its memory',
+          lowered.contains('frame')
+              ? '$name: answers a frame as a Uint8List, where a frame crosses '
+                    'as the address of its memory'
+              : '$name: answers a Uint8List, where a reply crosses as a '
+                    'ReplyMessage that can carry the address of native memory',
         );
       }
       if (_releaseWords.any(lowered.contains) ||

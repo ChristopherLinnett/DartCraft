@@ -367,7 +367,10 @@ class RecoveryNoteMessage {
   }
 }
 
-/// What an engine's start did about the files a killed export left behind.
+/// What an engine's start did about the files a killed export left behind. A report of more than `nativeReplyBytes`
+/// of text has its lists empty here and crosses whole as [carried], one object of UTF-8 JSON with the same five names,
+/// each note an object of `path` and `reason`, because a list crosses by the channel, whose copies a large reply must
+/// not make.
 class RecoveryMessage {
   RecoveryMessage({
     required this.removed,
@@ -375,6 +378,7 @@ class RecoveryMessage {
     required this.refused,
     required this.failed,
     required this.journal,
+    this.carried,
   });
 
   List<String> removed;
@@ -387,8 +391,10 @@ class RecoveryMessage {
 
   List<String> journal;
 
+  ReplyMessage? carried;
+
   List<Object?> _toList() {
-    return <Object?>[removed, untouched, refused, failed, journal];
+    return <Object?>[removed, untouched, refused, failed, journal, carried];
   }
 
   Object encode() {
@@ -403,6 +409,7 @@ class RecoveryMessage {
       refused: (result[2]! as List<Object?>).cast<RecoveryNoteMessage>(),
       failed: (result[3]! as List<Object?>).cast<RecoveryNoteMessage>(),
       journal: (result[4]! as List<Object?>).cast<String>(),
+      carried: result[5] as ReplyMessage?,
     );
   }
 
@@ -419,7 +426,8 @@ class RecoveryMessage {
         _deepEquals(untouched, other.untouched) &&
         _deepEquals(refused, other.refused) &&
         _deepEquals(failed, other.failed) &&
-        _deepEquals(journal, other.journal);
+        _deepEquals(journal, other.journal) &&
+        _deepEquals(carried, other.carried);
   }
 
   @override
@@ -428,7 +436,7 @@ class RecoveryMessage {
 
   @override
   String toString() {
-    return 'RecoveryMessage(removed: $removed, untouched: $untouched, refused: $refused, failed: $failed, journal: $journal)';
+    return 'RecoveryMessage(removed: $removed, untouched: $untouched, refused: $refused, failed: $failed, journal: $journal, carried: $carried)';
   }
 }
 
@@ -607,6 +615,60 @@ class FrameMessage {
   @override
   String toString() {
     return 'FrameMessage(address: $address, byteLength: $byteLength, width: $width, height: $height)';
+  }
+}
+
+/// An engine's reply, as UTF-8 JSON, in one of two forms: [bytes], which the channel carries, for a reply of at most
+/// `nativeReplyBytes`, and otherwise [address], [byteLength] bytes of native memory from the C library's `malloc`
+/// that belong to Dart once this is sent, as a frame's do. Exactly one is there: a reply in [bytes] has the address 0 and
+/// its length in [byteLength].
+class ReplyMessage {
+  ReplyMessage({this.bytes, required this.address, required this.byteLength});
+
+  Uint8List? bytes;
+
+  int address;
+
+  int byteLength;
+
+  List<Object?> _toList() {
+    return <Object?>[bytes, address, byteLength];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static ReplyMessage decode(Object result) {
+    result as List<Object?>;
+    return ReplyMessage(
+      bytes: result[0] as Uint8List?,
+      address: result[1]! as int,
+      byteLength: result[2]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! ReplyMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(bytes, other.bytes) &&
+        _deepEquals(address, other.address) &&
+        _deepEquals(byteLength, other.byteLength);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'ReplyMessage(bytes: $bytes, address: $address, byteLength: $byteLength)';
   }
 }
 
@@ -1130,29 +1192,32 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is FrameMessage) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewSizeMessage) {
+    } else if (value is ReplyMessage) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewMessage) {
+    } else if (value is PreviewSizeMessage) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewShownMessage) {
+    } else if (value is PreviewMessage) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewPlayMessage) {
+    } else if (value is PreviewShownMessage) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewFailureMessage) {
+    } else if (value is PreviewPlayMessage) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewStatusMessage) {
+    } else if (value is PreviewFailureMessage) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewStatsMessage) {
+    } else if (value is PreviewStatusMessage) {
       buffer.putUint8(147);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewEventMessage) {
+    } else if (value is PreviewStatsMessage) {
       buffer.putUint8(148);
+      writeValue(buffer, value.encode());
+    } else if (value is PreviewEventMessage) {
+      buffer.putUint8(149);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1191,20 +1256,22 @@ class _PigeonCodec extends StandardMessageCodec {
       case 140:
         return FrameMessage.decode(readValue(buffer)!);
       case 141:
-        return PreviewSizeMessage.decode(readValue(buffer)!);
+        return ReplyMessage.decode(readValue(buffer)!);
       case 142:
-        return PreviewMessage.decode(readValue(buffer)!);
+        return PreviewSizeMessage.decode(readValue(buffer)!);
       case 143:
-        return PreviewShownMessage.decode(readValue(buffer)!);
+        return PreviewMessage.decode(readValue(buffer)!);
       case 144:
-        return PreviewPlayMessage.decode(readValue(buffer)!);
+        return PreviewShownMessage.decode(readValue(buffer)!);
       case 145:
-        return PreviewFailureMessage.decode(readValue(buffer)!);
+        return PreviewPlayMessage.decode(readValue(buffer)!);
       case 146:
-        return PreviewStatusMessage.decode(readValue(buffer)!);
+        return PreviewFailureMessage.decode(readValue(buffer)!);
       case 147:
-        return PreviewStatsMessage.decode(readValue(buffer)!);
+        return PreviewStatusMessage.decode(readValue(buffer)!);
       case 148:
+        return PreviewStatsMessage.decode(readValue(buffer)!);
+      case 149:
         return PreviewEventMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1317,8 +1384,12 @@ class CraftBridgeApi {
         .cast<RunningEngineMessage>();
   }
 
-  /// Runs [method] on the engine under [handle]; [params] and the answer are UTF-8 JSON.
-  Future<Uint8List> request(int handle, String method, Uint8List params) async {
+  /// Runs [method] on the engine under [handle]; [params] and the answer are UTF-8 JSON, the answer as a [ReplyMessage].
+  Future<ReplyMessage> request(
+    int handle,
+    String method,
+    Uint8List params,
+  ) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.dart_craft.CraftBridgeApi.request$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -1335,12 +1406,12 @@ class CraftBridgeApi {
       pigeonVar_channelName,
       isNullValid: false,
     );
-    return pigeonVar_replyValue! as Uint8List;
+    return pigeonVar_replyValue! as ReplyMessage;
   }
 
   /// Hands the engine one line of an MCP transport, as UTF-8; the answer is the one line it replies with, or `null`
   /// for a line that needs no reply.
-  Future<Uint8List?> mcp(int handle, Uint8List line) async {
+  Future<ReplyMessage?> mcp(int handle, Uint8List line) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.dart_craft.CraftBridgeApi.mcp$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -1357,7 +1428,7 @@ class CraftBridgeApi {
       pigeonVar_channelName,
       isNullValid: true,
     );
-    return pigeonVar_replyValue as Uint8List?;
+    return pigeonVar_replyValue as ReplyMessage?;
   }
 
   /// What the engine's start did about the files a killed export left behind.
@@ -1423,7 +1494,7 @@ class CraftBridgeApi {
   /// Runs [method] on the engine under [handle] as the job [job], an id [reserveJob] answered, and answers what
   /// the engine answers it with when it ends; [params] and the answer are UTF-8 JSON. Its progress is told through
   /// the job events meanwhile.
-  Future<Uint8List> runJob(
+  Future<ReplyMessage> runJob(
     int handle,
     int job,
     String method,
@@ -1445,7 +1516,7 @@ class CraftBridgeApi {
       pigeonVar_channelName,
       isNullValid: false,
     );
-    return pigeonVar_replyValue! as Uint8List;
+    return pigeonVar_replyValue! as ReplyMessage;
   }
 
   /// Asks the engine to stop the job [job]. A job the cancel reaches while it runs ends without an answer: as
@@ -1491,7 +1562,7 @@ class CraftBridgeApi {
 
   /// Answers what the held job [job] ends with, as [runJob] does for the Dart that started it: when it ends, or at
   /// once when it has ended.
-  Future<Uint8List> awaitJob(int job) async {
+  Future<ReplyMessage> awaitJob(int job) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.dart_craft.CraftBridgeApi.awaitJob$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -1508,7 +1579,7 @@ class CraftBridgeApi {
       pigeonVar_channelName,
       isNullValid: false,
     );
-    return pigeonVar_replyValue! as Uint8List;
+    return pigeonVar_replyValue! as ReplyMessage;
   }
 
   /// Tells the native side that Dart has heard the answer of the job [job], which it keeps until then, so that a

@@ -24,8 +24,16 @@ extension HostTesting {
         FlutterStandardTypedData(bytes: Data(text.utf8))
     }
 
-    func text(_ data: FlutterStandardTypedData) -> String {
-        String(decoding: data.data, as: UTF8.self)
+    /// The bytes of `reply`, from the message or from the memory it names, whichever it crossed as. A block read
+    /// here is one the host allocated from the C library, which nothing frees in a test.
+    func bytes(_ reply: ReplyMessage) -> Data {
+        if let held = reply.bytes { return held.data }
+        guard let block = UnsafeRawPointer(bitPattern: Int(reply.address)) else { return Data() }
+        return Data(bytes: block, count: Int(reply.byteLength))
+    }
+
+    func text(_ reply: ReplyMessage) -> String {
+        String(decoding: bytes(reply), as: UTF8.self)
     }
 
     func failure(_ body: () async throws -> Void) async -> PigeonError? {

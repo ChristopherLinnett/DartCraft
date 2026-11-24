@@ -8,6 +8,7 @@ import 'package:dart_craft/dart_craft.dart';
 import 'package:dart_craft/src/craft_engine.dart';
 import 'package:dart_craft/src/frames.dart';
 import 'package:dart_craft/src/generated/bridge.g.dart';
+import 'package:dart_craft/src/native_blocks.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_host.dart';

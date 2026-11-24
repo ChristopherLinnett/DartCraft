@@ -3,13 +3,13 @@ package io.github.christopherlinnett.dartcraft.dart_craft_example
 import android.content.Context
 import android.content.ContextWrapper
 import io.github.christopherlinnett.craftbridge.core.Folders
-import io.github.christopherlinnett.dartcraft.CLibraryMemory
 import io.github.christopherlinnett.dartcraft.CraftBridgeHost
 import io.github.christopherlinnett.dartcraft.FlutterError
 import io.github.christopherlinnett.dartcraft.FrameMemory
 import io.github.christopherlinnett.dartcraft.GpuChoiceMessage
 import io.github.christopherlinnett.dartcraft.JobEventSender
 import io.github.christopherlinnett.dartcraft.PreviewHost
+import io.github.christopherlinnett.dartcraft.ReplyMessage
 import io.github.christopherlinnett.dartcraft.StartMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -28,6 +28,9 @@ abstract class HostTesting {
     protected val folders = Folders("/c", null, "/c/config", "/c/cache", "/c/models", "/c/staged", null, emptyList())
     protected val options = StartMessage(folders = null, gpu = GpuChoiceMessage.PREFERRED)
 
+    /** The native memory the hosts of this test copy a large reply or a frame into, unless a test gives another. */
+    protected val hostMemory = CountingMemory()
+
     /** A call that never answers fails its test by name, where it would otherwise hold the whole run. */
     @get:Rule val limit: Timeout = Timeout.seconds(TEST_LIMIT_SECONDS)
 
@@ -35,7 +38,7 @@ abstract class HostTesting {
 
     protected fun host(
         events: JobEventSender = JobEventSender(),
-        memory: FrameMemory = CLibraryMemory,
+        memory: FrameMemory = hostMemory,
         previews: PreviewHost = PreviewHost(),
         encode: (String) -> ByteArray = { it.toByteArray(Charsets.UTF_8) },
     ) = CraftBridgeHost(
@@ -48,6 +51,13 @@ abstract class HostTesting {
     )
 
     protected fun <T> pigeon(body: suspend () -> T): T = runBlocking(Dispatchers.Unconfined) { body() }
+
+    /** The bytes of this reply, from the message or from the block it names in [from], whichever it crossed as. */
+    protected fun ReplyMessage.bytes(from: CountingMemory = hostMemory): ByteArray =
+        bytes ?: from.blocks.getValue(address).copyOf(byteLength.toInt())
+
+    /** This reply as the text an app reads. */
+    protected fun ReplyMessage.text(from: CountingMemory = hostMemory) = String(bytes(from), Charsets.UTF_8)
 
     protected fun json(text: String) = text.toByteArray(Charsets.UTF_8)
 
