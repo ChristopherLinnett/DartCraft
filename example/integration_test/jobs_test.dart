@@ -5,6 +5,9 @@ import 'package:dart_craft/dart_craft.dart';
 // The bridge itself, to make a second one as a restarted Dart would.
 // ignore: implementation_imports
 import 'package:dart_craft/src/craft_engine.dart';
+// The generated API, to read what the native side holds without joining it.
+// ignore: implementation_imports
+import 'package:dart_craft/src/generated/bridge.g.dart';
 import 'package:dart_craft_example/main.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -67,14 +70,20 @@ void main() {
   test('a job reports its progress in order and ends with the engine\'s '
       'reply', () async {
     final engine = await CraftEngine.start(standInNoun);
-    // The job holds a moment after its last report: a reply overtakes a report sent just before it.
+    // The test opens each report and waits for it before the next, so no report is overtaken and the job stays
+    // open while its last report is on its way.
     final job = await engine.startJob('count', {
       'beats': 5,
-      'ms': 40,
-      'hold': 200,
+      'latch': 'progress',
     });
     final reports = <Progress>[];
     job.progress.listen(reports.add);
+    for (var beat = 1; beat <= 5; beat++) {
+      final arrived = job.progress.firstWhere((report) => report.done == beat);
+      await engine.request('openLatch', {'name': 'progress', 'to': beat});
+      await arrived;
+    }
+    await engine.request('openLatch', {'name': 'progress', 'to': 6});
     expect(await job.result, {'counted': 5});
     expect(reports, hasLength(5));
     expect(reports.first, const Progress(done: 1, total: 5));
@@ -88,11 +97,16 @@ void main() {
     final engine = await CraftEngine.start(standInNoun);
     final job = await engine.startJob('count', {
       'beats': 2,
-      'ms': 40,
-      'hold': 200,
+      'latch': 'refused',
       'fail': {'kind': 'io', 'detail': 'the disk is full'},
     });
     final said = heard(job);
+    for (var beat = 1; beat <= 2; beat++) {
+      final arrived = job.progress.firstWhere((report) => report.done == beat);
+      await engine.request('openLatch', {'name': 'refused', 'to': beat});
+      await arrived;
+    }
+    await engine.request('openLatch', {'name': 'refused', 'to': 3});
     await expectLater(
       job.result,
       throwsA(
@@ -110,15 +124,20 @@ void main() {
 
   test('a cancelled job stops in the engine and ends as cancelled', () async {
     final engine = await CraftEngine.start(standInNoun);
-    final job = await engine.startJob('count', {'beats': 2000, 'ms': 10});
+    final job = await engine.startJob('count', {
+      'beats': 2000,
+      'latch': 'stop',
+    });
     final said = heard(job);
-    await job.progress.first;
+    final onFirst = job.progress.first;
+    await engine.request('openLatch', {'name': 'stop', 'to': 1});
+    await onFirst;
+    // The engine waits at the next gate: the cancel wakes it there, as the next beat would have.
     await job.cancel();
     await expectLater(job.result, throwsA(isA<CancelledException>()));
     await settle();
     expect(said.last, 'failed');
     expect(said[said.length - 2], 'closed');
-    expect(said.length, lessThan(1000));
     // The engine is free again: the job no longer holds its thread.
     expect(await engine.request('echo', {'after': 'cancel'}), {
       'after': 'cancel',
@@ -129,8 +148,9 @@ void main() {
   test('a job cancelled before its first report ends cleanly, having '
       'reported nothing', () async {
     final engine = await CraftEngine.start(standInNoun);
-    final job = await engine.startJob('count', {'beats': 5, 'ms': 300});
+    final job = await engine.startJob('count', {'beats': 5, 'latch': 'early'});
     final said = heard(job);
+    // The engine waits at the first gate: the cancel finds the job before any report and wakes it there.
     await job.cancel();
     await expectLater(job.result, throwsA(isA<CancelledException>()));
     await settle();
@@ -142,11 +162,16 @@ void main() {
     final engine = await CraftEngine.start(standInNoun);
     final job = await engine.startJob('count', {
       'beats': 2,
-      'ms': 20,
-      'hold': 400,
+      'latch': 'lastreport',
     });
     final said = heard(job);
-    await job.progress.firstWhere((progress) => progress.done == 2);
+    for (var beat = 1; beat <= 2; beat++) {
+      final arrived = job.progress.firstWhere((report) => report.done == beat);
+      await engine.request('openLatch', {'name': 'lastreport', 'to': beat});
+      await arrived;
+    }
+    // The engine waits once more before its answer: the cancel comes to a job that has reported everything and
+    // has not answered yet.
     await job.cancel();
     // The engine reads a cancel at a report, so the work ran to its end and the engine answered it. The cancel
     // reached the job before it had ended, so it ends as cancelled all the same, on both platforms.
@@ -172,12 +197,17 @@ void main() {
     final engine = await CraftEngine.start(standInNoun);
     final job = await engine.startJob('count', {
       'beats': 2,
-      'ms': 20,
-      'hold': 400,
+      'latch': 'lastrefusal',
       'fail': {'kind': 'io', 'detail': 'the disk is full'},
     });
     final said = heard(job);
-    await job.progress.firstWhere((progress) => progress.done == 2);
+    for (var beat = 1; beat <= 2; beat++) {
+      final arrived = job.progress.firstWhere((report) => report.done == beat);
+      await engine.request('openLatch', {'name': 'lastrefusal', 'to': beat});
+      await arrived;
+    }
+    // The engine waits once more before its answer: the cancel comes to a job that has reported everything, and
+    // the refusal it waits with stands.
     await job.cancel();
     // The cancel reached the job while it ran, and the engine failed it all the same. A failure is no answer for
     // a cancel to take the place of: what the engine failed the job with stands, on both platforms.
@@ -223,19 +253,27 @@ void main() {
   test('two jobs on two engines report each to its own', () async {
     final first = await CraftEngine.start(standInNoun);
     final second = await CraftEngine.start(standInNoun);
-    final one = await first.startJob('count', {
-      'beats': 4,
-      'ms': 30,
-      'hold': 200,
-    });
-    final two = await second.startJob('count', {
-      'beats': 3,
-      'ms': 30,
-      'hold': 200,
-    });
+    final one = await first.startJob('count', {'beats': 4, 'latch': 'one'});
+    final two = await second.startJob('count', {'beats': 3, 'latch': 'two'});
     expect(one.id, isNot(two.id));
     final ofOne = heard(one);
     final ofTwo = heard(two);
+    // Each job waits at its own gate: every report of either arrives before the test opens the next.
+    for (var beat = 1; beat <= 3; beat++) {
+      final onOne = one.progress.firstWhere((report) => report.done == beat);
+      await first.request('openLatch', {'name': 'one', 'to': beat});
+      final onTwo = two.progress.firstWhere((report) => report.done == beat);
+      await second.request('openLatch', {'name': 'two', 'to': beat});
+      await onOne;
+      await onTwo;
+    }
+    final onFour = one.progress.firstWhere((report) => report.done == 4);
+    await first.request('openLatch', {'name': 'one', 'to': 4});
+    await onFour;
+    await Future.wait([
+      first.request('openLatch', {'name': 'one', 'to': 5}),
+      second.request('openLatch', {'name': 'two', 'to': 4}),
+    ]);
     await Future.wait([one.result, two.result]);
     await settle();
     expect(ofOne, [1, 2, 3, 4, 'closed', 'result']);
@@ -249,10 +287,11 @@ void main() {
     final engine = await CraftEngine.start(standInNoun);
     final started = await engine.startJob('count', {
       'beats': 12,
-      'ms': 100,
-      'hold': 200,
+      'latch': 'restart',
     });
-    await started.progress.first;
+    final onFirst = started.progress.first;
+    await engine.request('openLatch', {'name': 'restart', 'to': 1});
+    await onFirst;
     // A hot restart drops every Dart object and keeps the native side: a second bridge is what the new Dart has,
     // and its listening takes the event channel over, as the new isolate's would.
     final restarted = CraftBridge();
@@ -262,6 +301,15 @@ void main() {
     expect(found.id, started.id);
     expect(found.method, 'count');
     final said = heard(found);
+    // The new Dart opens the gate one step at a time too: every report after the restart reaches it before the next.
+    for (var beat = 2; beat <= 12; beat++) {
+      final arrived = found.progress.firstWhere(
+        (report) => report.done == beat,
+      );
+      await again.request('openLatch', {'name': 'restart', 'to': beat});
+      await arrived;
+    }
+    await again.request('openLatch', {'name': 'restart', 'to': 13});
     expect(await found.result, {'counted': 12});
     await settle();
     expect(said.sublist(said.length - 2), ['closed', 'result']);
@@ -281,7 +329,13 @@ void main() {
       ),
     );
     final engine = await gone.startEngine(standInNoun);
-    final started = await engine.startJob('count', {'beats': 2, 'ms': 20});
+    final started = await engine.startJob('count', {
+      'beats': 2,
+      'latch': 'quiet',
+    });
+    // The test opens every gate at once: the job runs to its end, and the answer waits there for a Dart that
+    // cannot hear it.
+    await engine.request('openLatch', {'name': 'quiet', 'to': 3});
     expect(await started.result, {'counted': 2});
     await settle();
     Future<List<CraftJob>> jobsOfARestartedDart() async =>
@@ -295,20 +349,30 @@ void main() {
     expect(await found.result, {'counted': 2});
     await settle();
     expect(said, ['closed', 'result']);
-    // That Dart said it heard the answer, so the native side has let the job go.
+    // That Dart tells the native side it heard the answer as the answer arrives, and nothing answers the telling: the
+    // test asks the native side until it has let the job go, and a side that never does fails the test by its limit.
+    while ((await CraftBridgeApi().listJobs()).any(
+      (held) => held.job == started.id,
+    )) {}
     expect(await jobsOfARestartedDart(), isEmpty);
     await engine.shutDown();
   });
 
   test('a job found after a restart is cancelled as any job is', () async {
     final engine = await CraftBridge().startEngine(standInNoun);
-    final started = await engine.startJob('count', {'beats': 2000, 'ms': 10});
-    await started.progress.first;
+    final started = await engine.startJob('count', {
+      'beats': 2000,
+      'latch': 'latefound',
+    });
+    final onFirst = started.progress.first;
+    await engine.request('openLatch', {'name': 'latefound', 'to': 1});
+    await onFirst;
     final restarted = CraftBridge();
     final again = (await restarted.runningEngines()).singleWhere(
       (found) => found.handle == engine.handle,
     );
     final found = (await again.jobs()).single;
+    // The engine waits at the next gate: the cancel found there ends the job as any other cancel does.
     await found.cancel();
     await expectLater(found.result, throwsA(isA<CancelledException>()));
     await again.shutDown();

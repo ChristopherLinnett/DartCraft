@@ -6,6 +6,76 @@ import Testing
 @testable import Runner
 @testable import dart_craft
 
+/// The bound a wait in these tests carries unless it names a shorter one, as each Kotlin job test gets its bound from
+/// the test rule: sixty seconds, on a machine doing nothing else, is more than any test here can need.
+let testBound: Duration = .seconds(60)
+
+/// A test's wait that ran out its bound. It names what the test waited for, which is how a hung wait is named by
+/// the test that fails with it.
+struct WaitDidNotEnd: Error, CustomStringConvertible {
+    let what: String
+    var description: String { "the wait for \(what) did not end within its bound" }
+}
+
+/// Waits for what `work` answers, and fails by the name `what` when it has not answered within `limit`: a wait
+/// that never ends must end its test and let the run go on, since nothing a test can do wakes a thread that is
+/// not coming back. Whichever of the two loses is cancelled, so the alarm of a wait that ended stops with it; work
+/// that ignores a cancel, as a continuation nobody resumes does, goes on waiting unseen, and the test process ends
+/// with the run and takes it.
+func bounded<T: Sendable>(
+    _ what: String, _ limit: Duration = testBound,
+    _ work: @escaping @Sendable () async throws -> T
+) async throws -> T {
+    let ended = Once<T>()
+    let worker = Task {
+        do { ended.give(.success(try await work())) } catch { ended.give(.failure(error)) }
+    }
+    let alarm = Task {
+        guard (try? await Task.sleep(for: limit)) != nil else { return }
+        ended.give(.failure(WaitDidNotEnd(what: what)))
+    }
+    let answer = await ended.take()
+    alarm.cancel()
+    worker.cancel()
+    // A test may catch what its wait fails with, as one that expects a refusal does: a wait that ran out is told
+    // to the test all the same, in its own words.
+    if case .failure(let unended as WaitDidNotEnd) = answer { Issue.record(unended) }
+    return try answer.get()
+}
+
+/// The one answer it is first given, whoever gave it: a bound and the work it bounds may both try to answer, and
+/// only the first of them is the test's.
+private final class Once<Value: Sendable>: @unchecked Sendable {
+    private let door = NSCondition()
+    private var answer: Result<Value, any Error>?
+    private var waiting: [CheckedContinuation<Result<Value, any Error>, Never>] = []
+
+    func give(_ result: Result<Value, any Error>) {
+        door.lock()
+        let ours = answer == nil
+        if ours { answer = result }
+        let waiters = ours ? waiting : []
+        if ours { waiting.removeAll() }
+        door.unlock()
+        if ours {
+            for waiter in waiters { waiter.resume(returning: result) }
+        }
+    }
+
+    func take() async -> Result<Value, any Error> {
+        await withCheckedContinuation { done in
+            door.lock()
+            if let answer {
+                door.unlock()
+                done.resume(returning: answer)
+            } else {
+                waiting.append(done)
+                door.unlock()
+            }
+        }
+    }
+}
+
 /// The job a long call is, on the bridge's native side, with the stand-in engine.
 @Suite struct JobsTests: HostTesting {
     private let heard = RecordingSink()
@@ -21,11 +91,14 @@ import Testing
     ) async throws -> (job: Int64, call: Task<String, any Error>) {
         let job = try await host.reserveJob()
         let sent = Data(params.utf8)
-        // Pigeon starts the call and goes on: its answer comes when the job ends.
+        // Pigeon starts the call and goes on: its answer comes when the job ends. The bound is part of the call, so
+        // a call of a test waits no longer than the test's bound.
         let call = Task {
-            self.text(
-                try await host.runJob(
-                    handle: handle, job: job, method: method, params: FlutterStandardTypedData(bytes: sent)))
+            try await bounded("the call's answer") {
+                self.text(
+                    try await host.runJob(
+                        handle: handle, job: job, method: method, params: FlutterStandardTypedData(bytes: sent)))
+            }
         }
         return (job, call)
     }
@@ -34,29 +107,45 @@ import Testing
     /// the call runs on an executor that takes its jobs in turn, and its lookup comes before its first suspension.
     @available(iOS 18.0, *)
     private func join(_ job: Int64, on host: CraftBridgeHost) async -> Task<String, any Error> {
-        await InTurn().started { self.text(try await host.awaitJob(job: job)) }
+        await InTurn().started { self.text(try await self.joinedAnswer(host, job)) }
     }
 
     /// Waits until the host runs `job`: its call has arrived, and a cancel now reaches the engine. This is polled
     /// because nothing signals a job's begin: the call is a `Task` that hops off the caller's executor, and the host's
     /// table is the only place that says it has begun. Started on `InTurn` it would have begun by the time `start`
     /// returned, but every job test starts its jobs here, and iOS 17, the oldest system they are built for, has no
-    /// task executors.
+    /// task executors. A start takes the host a moment, so five seconds bound the poll.
     private func running(_ job: Int64, on host: CraftBridgeHost) async throws {
-        try await waitFor { try await host.listJobs().contains { $0.job == job } }
-    }
-
-    private func waitFor(_ what: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(5)
-        while !(try await what()) {
-            try #require(ContinuousClock.now < deadline, "what the test waited for did not come")
-            try await Task.sleep(for: .milliseconds(2))
+        try await bounded("the host's running of the job", .seconds(5)) {
+            while !(try await host.listJobs().contains { $0.job == job }) {
+                try await Task.sleep(for: .milliseconds(2))
+            }
         }
     }
 
-    /// Lets the main queue run what was posted to it with no delay.
-    private func settle() async {
-        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+    /// Lets the main queue run what was posted to it with no delay, within the bound every wait here carries.
+    private func settle() async throws {
+        try await bounded("the main queue going quiet") {
+            await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+        }
+    }
+
+    /// Waits on a sink for the events the test waited for, within the bound every wait here carries: an event
+    /// that never comes fails the test named for it, and the run goes on.
+    private func heardEvents(
+        _ sink: RecordingSink, _ predicate: @escaping @Sendable ([JobEventMessage]) -> Bool
+    ) async throws {
+        try await bounded("the events the test waited for") { await sink.awaitEvents(predicate) }
+    }
+
+    /// Waits for a word the engine says to the test, within the bound every wait here carries.
+    private func heardWord(_ word: Word) async throws {
+        try await bounded("the engine's word") { await word.heard() }
+    }
+
+    /// Waits for a call that joins the held job, within the bound every wait carries.
+    private func joinedAnswer(_ host: CraftBridgeHost, _ job: Int64) async throws -> ReplyMessage {
+        try await bounded("a call that joins the job") { try await host.awaitJob(job: job) }
     }
 
     private func failure(of call: Task<String, any Error>) async -> PigeonError? {
@@ -68,10 +157,19 @@ import Testing
     @Test func aJobReportsItsProgressUnderItsIdInOrderAndAnswersTheEnginesReply() async throws {
         let host = host(events: sender)
         let handle = try await host.startEngine(noun: standInNoun, options: options)
-        // The job holds a moment after its last report: a report still on its way when the job ends is dropped.
-        let (job, call) = try await start(host, handle, "count", #"{"beats":3,"ms":30,"hold":100}"#)
+        // The test opens each report, and waits for it to arrive before opening the next, so no report is overtaken
+        // and the job is open while its last report is still on its way.
+        let gate = StandInEngine.latch("progress")
+        let (job, call) = try await start(host, handle, "count", #"{"beats":3,"ms":30,"latch":"progress"}"#)
+        gate.open(to: 1)
+        try await heardEvents(heard) { $0.count >= 1 }
+        gate.open(to: 2)
+        try await heardEvents(heard) { $0.count >= 2 }
+        gate.open(to: 3)
+        try await heardEvents(heard) { $0.count >= 3 }
+        gate.open(to: 4)
         #expect(try await call.value == #"{"counted":3}"#)
-        await settle()
+        try await settle()
         #expect(
             heard.events == [
                 JobEventMessage(job: job, done: 1, total: 3, secondsLeft: nil),
@@ -90,13 +188,17 @@ import Testing
     @Test func aJobThatFailsAnswersWithTheEnginesRefusalAfterItsProgress() async throws {
         let host = host(events: sender)
         let handle = try await host.startEngine(noun: standInNoun, options: options)
+        let gate = StandInEngine.latch("refused")
         let (_, call) = try await start(
-            host, handle, "count", #"{"beats":1,"hold":100,"fail":{"kind":"io","detail":"the disk is full"}}"#)
+            host, handle, "count", #"{"beats":1,"latch":"refused","fail":{"kind":"io","detail":"the disk is full"}}"#)
+        gate.open(to: 1)
+        try await heardEvents(heard) { !$0.isEmpty }
+        gate.open(to: 2)
         let error = await failure(of: call)
         #expect(error?.code == "io")
         #expect(error?.message?.contains("the disk is full") == true)
         #expect(error?.details as? [String: String] == ["detail": "the disk is full"])
-        await settle()
+        try await settle()
         #expect(heard.events.count == 1)
     }
 
@@ -138,12 +240,14 @@ import Testing
         }
         #expect(never?.code == "unknown-job")
         #expect(never?.message == "no job is reserved under id 987654321")
-        let (job, call) = try await start(host, handle, "count", #"{"beats":1,"ms":100}"#)
+        let (job, call) = try await start(host, handle, "count", #"{"beats":1,"latch":"taken"}"#)
         try await running(job, on: host)
+        // The job waits at its gate: its id is kept from a second call until the test lets the job end.
         let twice = await failure {
             _ = try await host.runJob(handle: handle, job: job, method: "count", params: json("{}"))
         }
         #expect(twice?.message == "no job is reserved under id \(job)")
+        StandInEngine.latch("taken").open(to: 2)
         _ = try await call.value
     }
 
@@ -160,26 +264,29 @@ import Testing
     @Test func aCancelledJobStopsInTheEngineAndAnswersAsCancelledInTheEnginesWords() async throws {
         let host = host(events: sender)
         let handle = try await host.startEngine(noun: standInNoun, options: options)
-        let (job, call) = try await start(host, handle, "count", #"{"beats":1000,"ms":10}"#)
-        await heard.awaitEvents { !$0.isEmpty }
+        let gate = StandInEngine.latch("stops")
+        let (job, call) = try await start(host, handle, "count", #"{"beats":1000,"latch":"stops"}"#)
+        gate.open(to: 1)
+        try await heardEvents(heard) { !$0.isEmpty }
+        // The engine waits at the next gate: the cancel wakes it there, as the next beat would have.
         try await host.cancelJob(job: job)
         let error = await failure(of: call)
         #expect(error?.code == "cancelled")
         #expect(error?.message == CraftError.Cancelled.errorDescription)
         #expect((error?.details as? [String: String])?.isEmpty == true)
-        #expect(heard.events.count < 500)
     }
 
     @Test func aJobCancelledBeforeItsFirstReportEndsAsCancelledHavingReportedNothing() async throws {
         let host = host(events: sender)
         let handle = try await host.startEngine(noun: standInNoun, options: options)
-        let (job, call) = try await start(host, handle, "count", #"{"beats":5,"ms":150}"#)
+        let (job, call) = try await start(host, handle, "count", #"{"beats":5,"latch":"early"}"#)
         try await running(job, on: host)
+        // The engine waits at the first gate: the cancel finds the job before any report and wakes it there.
         try await host.cancelJob(job: job)
         let error = await failure(of: call)
         #expect(error?.code == "cancelled")
         #expect(error?.message == CraftError.Cancelled.errorDescription)
-        await settle()
+        try await settle()
         #expect(heard.events.isEmpty)
     }
 
@@ -202,8 +309,13 @@ import Testing
     @Test func aJobCancelledAfterItsLastReportEndsAsCancelledInTheBridgesWords() async throws {
         let host = host(events: sender)
         let handle = try await host.startEngine(noun: standInNoun, options: options)
-        let (job, call) = try await start(host, handle, "count", #"{"beats":2,"ms":5,"hold":200}"#)
-        await heard.awaitEvents { events in events.contains { $0.done == 2 } }
+        let gate = StandInEngine.latch("lastreport")
+        let (job, call) = try await start(host, handle, "count", #"{"beats":2,"latch":"lastreport"}"#)
+        gate.open(to: 1)
+        try await heardEvents(heard) { events in events.contains { $0.done == 1 } }
+        gate.open(to: 2)
+        try await heardEvents(heard) { events in events.contains { $0.done == 2 } }
+        // The engine waits once more before its answer: the cancel comes to a job that has reported everything and has not answered yet.
         try await host.cancelJob(job: job)
         // The engine reads its cancel at a report, so this job ran to its end and its engine answered it. The cancel
         // reached the job while it ran, so the job ends as cancelled all the same, as it does on Android.
@@ -212,7 +324,7 @@ import Testing
         #expect(error?.message == "the call was cancelled")
         #expect((error?.details as? [String: String])?.isEmpty == true)
         // A call that joins it is told the same.
-        let joined = await failure { _ = try await host.awaitJob(job: job) }
+        let joined = await failure { _ = try await joinedAnswer(host, job) }
         #expect(joined?.message == "the call was cancelled")
     }
 
@@ -223,7 +335,7 @@ import Testing
         #expect(try await call.value == #"{"counted":1}"#)
         try await host.cancelJob(job: job)
         // The job is still held, since nobody said its answer was heard: the cancel changed nothing of it.
-        #expect(text(try await host.awaitJob(job: job)) == #"{"counted":1}"#)
+        #expect(text(try await joinedAnswer(host, job)) == #"{"counted":1}"#)
     }
 
     @Test func aTaskCancelledWithNoAnswerFromTheEngineIsCancelledInTheBridgesWords() {
@@ -251,12 +363,14 @@ import Testing
     @Test func aRunningJobIsListedAndACallThatJoinsItGetsItsAnswerToo() async throws {
         let host = host(events: sender)
         let handle = try await host.startEngine(noun: standInNoun, options: options)
-        let (job, call) = try await start(host, handle, "count", #"{"beats":4,"ms":40}"#)
+        let (job, call) = try await start(host, handle, "count", #"{"beats":4,"latch":"listed"}"#)
         try await running(job, on: host)
         // A hot restart replaces Dart's objects, not the host: the next Dart asks what is held, and joins it.
+        // The job waits at its gate, so it is a running job when the test lists it.
         let listed = try await host.listJobs()
         #expect(listed == [HeldJobMessage(job: job, handle: handle, method: "count")])
-        #expect(text(try await host.awaitJob(job: job)) == #"{"counted":4}"#)
+        StandInEngine.latch("listed").open(to: 5)
+        #expect(text(try await joinedAnswer(host, job)) == #"{"counted":4}"#)
         #expect(try await call.value == #"{"counted":4}"#)
     }
 
@@ -269,12 +383,12 @@ import Testing
         _ = await call.result
         _ = await refusal.result
         #expect(try await host.listJobs().map(\.job) == [job, refused])
-        #expect(text(try await host.awaitJob(job: job)) == #"{"counted":1}"#)
-        #expect(text(try await host.awaitJob(job: job)) == #"{"counted":1}"#)
-        #expect(await failure { _ = try await host.awaitJob(job: refused) }?.code == "io")
+        #expect(text(try await joinedAnswer(host, job)) == #"{"counted":1}"#)
+        #expect(text(try await joinedAnswer(host, job)) == #"{"counted":1}"#)
+        #expect(await failure { _ = try await joinedAnswer(host, refused) }?.code == "io")
         try await host.forgetJob(job: job)
         #expect(try await host.listJobs().map(\.job) == [refused])
-        let gone = await failure { _ = try await host.awaitJob(job: job) }
+        let gone = await failure { _ = try await joinedAnswer(host, job) }
         #expect(gone?.code == "unknown-job")
         #expect(gone?.message == "no job is held under id \(job)")
         try await host.forgetJob(job: refused)
@@ -285,11 +399,13 @@ import Testing
     @Test func aJobStillRunningIsNotLetGoOfWhenDartSaysItHeardIt() async throws {
         let host = host(events: sender)
         let handle = try await host.startEngine(noun: standInNoun, options: options)
-        let (job, call) = try await start(host, handle, "count", #"{"beats":3,"ms":40}"#)
+        let (job, call) = try await start(host, handle, "count", #"{"beats":3,"latch":"letgo"}"#)
         try await running(job, on: host)
+        // The job waits at its gate, so it is still running when Dart says it heard an answer it has not given.
         try await host.forgetJob(job: job)
         #expect(try await host.listJobs().map(\.job) == [job])
-        #expect(text(try await host.awaitJob(job: job)) == #"{"counted":3}"#)
+        StandInEngine.latch("letgo").open(to: 4)
+        #expect(text(try await joinedAnswer(host, job)) == #"{"counted":3}"#)
         _ = await call.result
     }
 
@@ -303,8 +419,8 @@ import Testing
             ended.append(job)
         }
         #expect(try await host.listJobs().map(\.job) == Array(ended.dropFirst(2)))
-        #expect(await failure { _ = try await host.awaitJob(job: ended[1]) }?.code == "unknown-job")
-        #expect(text(try await host.awaitJob(job: ended[2])) == #"{"counted":1}"#)
+        #expect(await failure { _ = try await joinedAnswer(host, ended[1]) }?.code == "unknown-job")
+        #expect(text(try await joinedAnswer(host, ended[2])) == #"{"counted":1}"#)
     }
 
     @Test func anEngineThatIsShutDownTakesTheAnswersOfItsJobsWithItAndNoOtherEngines() async throws {
@@ -316,43 +432,54 @@ import Testing
         _ = await call.result
         _ = await keptCall.result
         // A job the shutdown itself ends is not held either: its engine is gone when it ends.
-        let (running, stopped) = try await start(host, handle, "count", #"{"beats":1000,"ms":10}"#)
+        let (running, stopped) = try await start(host, handle, "count", #"{"beats":1000,"latch":"ending"}"#)
         try await self.running(running, on: host)
+        // The engine waits at a gate: ending the engine wakes it there, as an end between beats does.
         try await host.shutDown(handle: handle)
         #expect(await failure(of: stopped)?.code == "cancelled")
         #expect(try await host.listJobs().map(\.job) == [kept])
-        #expect(await failure { _ = try await host.awaitJob(job: job) }?.code == "unknown-job")
+        #expect(await failure { _ = try await joinedAnswer(host, job) }?.code == "unknown-job")
     }
 
     @Test func aJobThatIsOnlyReservedIsNotListedAndCannotBeJoined() async throws {
         let host = host(events: sender)
         let job = try await host.reserveJob()
         #expect(try await host.listJobs().isEmpty)
-        let unjoined = await failure { _ = try await host.awaitJob(job: job) }
+        let unjoined = await failure { _ = try await joinedAnswer(host, job) }
         #expect(unjoined?.message == "no job is held under id \(job)")
     }
 
     @Test func aJobThatFailsAnswersEveryCallThatJoinedItWithTheSameRefusal() async throws {
         let host = host(events: sender)
         let handle = try await host.startEngine(noun: standInNoun, options: options)
-        let (job, call) = try await start(host, handle, "count", #"{"beats":2,"ms":40,"fail":{"kind":"gpu"}}"#)
+        let gate = StandInEngine.latch("joinedfail")
+        let (job, call) = try await start(
+            host, handle, "count", #"{"beats":2,"latch":"joinedfail","fail":{"kind":"gpu"}}"#)
         try await running(job, on: host)
-        let joined = await failure { _ = try await host.awaitJob(job: job) }
-        #expect(joined?.code == "gpu")
+        // The job waits at its gate: the joined call finds it running, and every caller is told the same refusal.
+        let joined = Task { try await self.joinedAnswer(host, job) }
+        gate.open(to: 3)
+        #expect(await failure { _ = try await joined.value }?.code == "gpu")
         #expect(await failure(of: call)?.code == "gpu")
     }
 
     @Test func aJobGoesOnReportingToTheSinkARestartedDartListensWith() async throws {
         let host = host(events: sender)
         let handle = try await host.startEngine(noun: standInNoun, options: options)
-        let (_, call) = try await start(host, handle, "count", #"{"beats":6,"ms":30}"#)
-        await heard.awaitEvents { !$0.isEmpty }
+        let gate = StandInEngine.latch("restarted")
+        let (_, call) = try await start(host, handle, "count", #"{"beats":6,"latch":"restarted"}"#)
+        gate.open(to: 1)
+        try await heardEvents(heard) { !$0.isEmpty }
         // Nobody listens while Dart restarts; then the new Dart does.
         sender.onCancel(withArguments: nil)
         let again = RecordingSink()
         sender.onListen(withArguments: nil, sink: again.sink)
+        // The reports that come after the restart are the new sink's, each opened by the test and waited for.
+        gate.open(to: 2)
+        try await heardEvents(again) { !$0.isEmpty }
+        gate.open(to: 7)
         _ = try await call.value
-        await settle()
+        try await settle()
         #expect(!again.events.isEmpty)
         #expect(again.events.map(\.done) == again.events.map(\.done).sorted())
         #expect((again.events.first?.done ?? 0) > (heard.events.last?.done ?? 0))
@@ -363,9 +490,16 @@ import Testing
     @Test func everyEventIsSentOnTheMainThreadWhicheverThreadTheEngineReportsOn() async throws {
         let host = host(events: sender)
         let handle = try await host.startEngine(noun: standInNoun, options: options)
-        let (_, call) = try await start(host, handle, "count", #"{"beats":5,"ms":20,"hold":100}"#)
+        let gate = StandInEngine.latch("threads")
+        let (_, call) = try await start(host, handle, "count", #"{"beats":5,"latch":"threads"}"#)
+        // Each report has its event sent, on the main thread, before the test opens the next one: all five arrive.
+        for beat in 1...5 {
+            gate.open(to: beat)
+            try await heardEvents(heard) { $0.count >= beat }
+        }
+        gate.open(to: 6)
         _ = try await call.value
-        await settle()
+        try await settle()
         #expect(heard.events.count == 5)
         #expect(heard.onMain == [true, true, true, true, true])
     }
@@ -472,8 +606,8 @@ import Testing
         for round in 0..<rounds {
             let (reached, word) = engine.next()
             let (job, call) = try await start(host, handle, method, "{}")
-            await reached.heard()
-            let joined = Task { self.text(try await host.awaitJob(job: job)) }
+            try await heardWord(reached)
+            let joined = Task { self.text(try await self.joinedAnswer(host, job)) }
             switch round % 3 {
             case 0:
                 // The cancel first, wholly; then the engine's end.
@@ -494,9 +628,9 @@ import Testing
             // The call that ran the job, the call that joined it while it ran, a call that asks afterwards, and one that
             // asks after another cancel: all four are told the same.
             #expect(await outcome { try await joined.value } == first)
-            #expect(await outcome { self.text(try await host.awaitJob(job: job)) } == first)
+            #expect(await outcome { self.text(try await joinedAnswer(host, job)) } == first)
             try await host.cancelJob(job: job)
-            #expect(await outcome { self.text(try await host.awaitJob(job: job)) } == first)
+            #expect(await outcome { self.text(try await joinedAnswer(host, job)) } == first)
             outcomes[round % 3].insert(first)
             try await host.forgetJob(job: job)
         }
@@ -539,7 +673,7 @@ import Testing
         let handle = try await host.startEngine(noun: "one-long-job", options: options)
         let (reached, word) = engine.next()
         let (long, longCall) = try await start(host, handle, OnAWord.answers, "{}")
-        await reached.heard()
+        try await heardWord(reached)
         var short: [Int64] = []
         for _ in 0..<17 {
             let (job, call) = try await start(host, handle, "echo", "{}")
@@ -555,7 +689,7 @@ import Testing
         #expect(try await joined.value == #"{"finished":true}"#)
         // It is the oldest of seventeen unheard answers now, so it is the one let go.
         #expect(try await host.listJobs().map(\.job) == Array(short.dropFirst()))
-        let gone = await failure { _ = try await host.awaitJob(job: long) }
+        let gone = await failure { _ = try await joinedAnswer(host, long) }
         #expect(gone?.message == "no job is held under id \(long)")
     }
 
@@ -570,7 +704,7 @@ import Testing
             try await host.forgetJob(job: job)
         }
         #expect(try await host.listJobs().map(\.job) == [dropped])
-        #expect(text(try await host.awaitJob(job: dropped)) == #"{"never":"forgotten"}"#)
+        #expect(text(try await joinedAnswer(host, dropped)) == #"{"never":"forgotten"}"#)
         // Asked for and still not said to be heard: it stays, until its engine ends.
         #expect(try await host.listJobs().map(\.job) == [dropped])
         try await host.shutDown(handle: handle)
@@ -605,7 +739,7 @@ import Testing
         let handle = try await host.startEngine(noun: "reports-late", options: options)
         let (reached, word) = engine.next()
         let (_, call) = try await start(host, handle, OnAWord.answers, "{}")
-        await reached.heard()
+        try await heardWord(reached)
         word.say()
         #expect(try await call.value == #"{"finished":true}"#)
         // The engine goes on reporting for a job that has answered: nothing is posted, so nothing is sent.
@@ -616,11 +750,14 @@ import Testing
         #expect(time.delays.isEmpty)
         #expect(heard.events.isEmpty)
         // Nothing of it is left behind either: the next job's first report waits for nothing.
-        let (next, nextCall) = try await start(host, handle, "count", #"{"beats":1,"hold":200}"#)
-        await time.awaitFirstPost()
+        let (next, nextCall) = try await start(host, handle, "count", #"{"beats":1,"latch":"fresh"}"#)
+        StandInEngine.latch("fresh").open(to: 1)
+        try await bounded("the report's post to the main thread") { await time.awaitFirstPost() }
         time.advance()
         #expect(heard.events == [JobEventMessage(job: next, done: 1, total: 1, secondsLeft: nil)])
         #expect(time.delays == [0])
+        // The job waits at its gate until the test has read the event it just sent.
+        StandInEngine.latch("fresh").open(to: 2)
         _ = try await nextCall.value
     }
 
@@ -637,7 +774,7 @@ import Testing
         #expect(refused?.code == "unsupported")
         // It began and ended at the refusal: it is an answer nobody has heard, as any job's is, until Dart says so.
         #expect(try await host.listJobs().map(\.job) == [job])
-        let joined = await failure { _ = try await host.awaitJob(job: job) }
+        let joined = await failure { _ = try await joinedAnswer(host, job) }
         #expect(joined?.message == "this engine's plugin offers no jobs")
         try await host.forgetJob(job: job)
         #expect(try await host.listJobs().isEmpty)

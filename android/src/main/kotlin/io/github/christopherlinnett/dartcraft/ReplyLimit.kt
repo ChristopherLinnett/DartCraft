@@ -4,13 +4,9 @@ package io.github.christopherlinnett.dartcraft
  * The most bytes of reply the bridge carries, the same number as Swift's `maxReplyBytes` and Dart's `maxReplyBytes`
  * (a test holds the three to one number).
  *
- * Before a reply crossed as native memory, one was held in the Java heap several times over on its way to Dart: as the
- * engine's text, as its UTF-8 bytes, in the codec's buffer as it grows, and in the direct buffer the channel hands the
- * engine. On a device whose heap may grow to 192 MB, replies through 48 MB came back and a 56 MB one ended the app,
- * with an `OutOfMemoryError` thrown by the channel's own encoding, which no code of the plugin can catch, so the limit
- * is a third of the last size that came back there. A reply above [NATIVE_REPLY_BYTES] now leaves only the engine's
- * own text in the heap, which the parent's `Engine.request` answers as a `String`. A heap with less room than that
- * text still fails, in the engine's own allocation or the host's, as a typed failure with the app going on.
+ * The reason for the number is measured on the acceptance phones and written out once, on Dart's `maxReplyBytes`
+ * in `lib/src/json_decoding.dart`; it is not repeated here. This side holds a reply to it in [refuseIfOver], before
+ * any copy of the reply is made, as a typed failure with the app going on.
  */
 const val MAX_REPLY_BYTES = 16 * 1024 * 1024
 

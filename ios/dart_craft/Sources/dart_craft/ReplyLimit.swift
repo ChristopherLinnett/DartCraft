@@ -1,12 +1,9 @@
 /// The most bytes of reply the bridge carries, the same number as Kotlin's `MAX_REPLY_BYTES` and Dart's
 /// `maxReplyBytes` (a test holds the three to one number).
 ///
-/// Below `nativeReplyBytes` a reply is held several times over on its way to Dart: as the engine's text, as its bytes,
-/// in the codec's buffer and in the memory the channel hands the engine; above it, as the engine's text and one block
-/// of native memory. What bounds it on a phone is the memory the system lets an app use:
-/// an iPhone 12 Pro, which allows about 3.2 GB, walked up the sizes through 384 MB at a peak of 2.2 GB, and the next,
-/// 448 MB, never answered, with the app's Dart stopped and no error to read. The number is the one the Android side
-/// needs, which is far smaller, so it leaves an iPhone with room for an app that holds much of its own.
+/// The reason for the number is measured on the acceptance phones and written out once, on Dart's `maxReplyBytes`
+/// in `lib/src/json_decoding.dart`; it is not repeated here. This side holds a reply to it in `refuseIfOver`, before
+/// any copy of the reply is made, as a typed failure with the app going on.
 let maxReplyBytes = 16 * 1024 * 1024
 
 /// The most bytes of reply that cross as bytes, the same number as Kotlin's `NATIVE_REPLY_BYTES` and Dart's
