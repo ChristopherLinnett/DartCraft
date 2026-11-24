@@ -41,6 +41,7 @@ final class _MachineShell implements Shell {
     List<String> arguments, {
     required Directory directory,
     Map<String, String>? environment,
+    Duration? timeout,
   }) {
     final (program, words) = _line(executable, arguments);
     return _system.run(
@@ -48,6 +49,7 @@ final class _MachineShell implements Shell {
       words,
       directory: directory,
       environment: environment,
+      timeout: timeout,
     );
   }
 
@@ -752,6 +754,51 @@ void main() {
         'gate: pins: ${pinPath()} and ${p.join(core.path, parentFile)} '
             'disagree on the CraftBridge version: 0.1.0 is not 0.2.0',
       ]);
+    });
+
+    group('where the released parent is', () {
+      const here =
+          '  release:\n    maven: central\n    swift: file:///stand-in/one\n';
+      const there =
+          '  release:\n    maven: central\n    swift: file:///stand-in/two\n';
+      const herePlaces = 'maven central, swift file:///stand-in/one';
+      const therePlaces = 'maven central, swift file:///stand-in/two';
+
+      for (final (name, own, theirs, ownWords, theirWords) in [
+        (
+          'a released core under an unreleased plugin',
+          '',
+          here,
+          'no release',
+          herePlaces,
+        ),
+        (
+          'a released plugin over an unreleased core',
+          here,
+          '',
+          herePlaces,
+          'no release',
+        ),
+        ('two places', here, there, herePlaces, therePlaces),
+      ]) {
+        test('$name fails, naming both', () async {
+          write(parentFile, parentYaml(extra: own));
+          coreTree.write(parentFile, parentYaml(extra: theirs));
+          expect(await runPins(), isFalse);
+          expect(said, [
+            'gate: pins: ${pinPath()} and ${p.join(core.path, parentFile)} '
+                'disagree on where the released parent is: $ownWords is not '
+                '$theirWords',
+          ]);
+        });
+      }
+
+      test('the same place passes', () async {
+        write(parentFile, parentYaml(extra: here));
+        coreTree.write(parentFile, parentYaml(extra: here));
+        expect(await runPins(), isTrue);
+        expect(said, isEmpty);
+      });
     });
 
     test('a dev dependency on the core makes a plugin too', () async {

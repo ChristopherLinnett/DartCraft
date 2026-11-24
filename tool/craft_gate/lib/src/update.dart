@@ -1,13 +1,16 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
+import 'copy.dart';
 import 'gate.dart';
 import 'generators.dart';
 import 'packages.dart';
 import 'parent.dart';
 import 'parent_build.dart';
+import 'pin_files.dart';
 import 'pins.dart';
 import 'shell.dart';
 import 'stages.dart';
@@ -16,9 +19,116 @@ import 'stages.dart';
 /// own usage line and every refusal that sends someone to it name it.
 const updateCommand = 'dart run craft_gate:update';
 
-/// The command line of [updateCommand].
+/// How a release names the Maven repository the parent's release put its
+/// Android artifacts in, as the usage line and a refusal that asks for it
+/// give it.
+const _mavenOption = '--maven <central-or-url>';
+
+/// How a release names the Swift package the parent's release tagged, as the
+/// usage line and a refusal that asks for it give it.
+const _swiftOption = '--swift <swift-package-url>';
+
+/// The command line of [updateCommand], in both of its forms: the move of a
+/// repository to another commit, and the release of the pin as it stands.
 const updateUsage =
-    'usage: $updateCommand <craftbridge-commit> [--dartcraft <dartcraft-commit>]';
+    'usage: $updateCommand <craftbridge-commit> [--dartcraft <dartcraft-commit>]'
+    ' | $updateCommand --release <version> [$_mavenOption] [$_swiftOption]';
+
+/// The word a release's `maven` place takes for Maven Central, for which the
+/// plugin's Gradle script adds no repository, since an app's build reaches it
+/// with nothing set. It is a value a person may give, and never one the
+/// command gives: the places are the parent's.
+const _mavenCentral = 'central';
+
+/// Whether [text] is a URL with a scheme and something after it, and no
+/// space: what Gradle takes for a Maven repository.
+bool _isSchemeUrl(String text) =>
+    !text.contains(RegExp(r'\s')) &&
+    RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*://.+').hasMatch(text);
+
+/// Whether [text] names the parent's Swift package: a URL with a scheme, or a
+/// git URL in the scp-like form git and the Swift tools take, whose last part
+/// is [swiftParentPackage], the name the generated manifests take it by.
+bool _isSwiftPackageUrl(String text) {
+  if (!_isSchemeUrl(text) &&
+      (text.contains(RegExp(r'\s')) ||
+          !RegExp(r'^git@[^:]+:.+').hasMatch(text))) {
+    return false;
+  }
+  final last = text.split(RegExp('[/:]')).last;
+  final name = last.endsWith('.git')
+      ? last.substring(0, last.length - '.git'.length)
+      : last;
+  return name.toLowerCase() == swiftParentPackage.toLowerCase();
+}
+
+/// How long a host may send nothing before git or ssh gives up on it, which
+/// on the transports that have such a limit answers before the deadline does.
+const _swiftHostQuietSeconds = 30;
+
+/// How long in all the question of whether a release's Swift package holds
+/// its tag may take. Git has no limit of its own on a host that accepts a
+/// connection and never answers: a `git://` host holds it for good, a TLS
+/// handshake for minutes, and a credential program that waits on a person for
+/// as long as that takes. A deadline of the command's own bounds every way a
+/// host can be silent, whatever the transport.
+const _swiftHostDeadline = Duration(seconds: 45);
+
+/// Why the Swift package at [url] cannot be told to hold the tag [version], as
+/// git can read it from [root], or null when it holds it. The question gets no
+/// prompt and no askpass program, which a repository that does not exist would
+/// call on, and no more than [_swiftHostDeadline]. A credential helper the
+/// machine configures still answers, since a private package is read through
+/// it as the Swift tools will read it; when one keeps git waiting, the
+/// deadline ends git, and the helper, which the command did not start, is left
+/// alone. A git that could not be ended is named by its number, since it may
+/// still be at work once the command has gone.
+Future<String?> _swiftPackageLacks(
+  String url,
+  String version, {
+  required Shell shell,
+  required Directory root,
+}) async {
+  try {
+    final code = await shell.run(
+      'git',
+      [
+        '-c',
+        'http.lowSpeedLimit=1',
+        '-c',
+        'http.lowSpeedTime=$_swiftHostQuietSeconds',
+        'ls-remote',
+        '--exit-code',
+        '--tags',
+        url,
+        'refs/tags/$version',
+      ],
+      directory: root,
+      environment: const {
+        'GIT_TERMINAL_PROMPT': '0',
+        // Set and empty, which git takes as no program, where it would
+        // otherwise run the one the machine names, in `core.askPass` or
+        // `SSH_ASKPASS` too.
+        'GIT_ASKPASS': '',
+        'GIT_SSH_COMMAND':
+            'ssh -o BatchMode=yes -o ConnectTimeout=$_swiftHostQuietSeconds',
+      },
+      timeout: _swiftHostDeadline,
+    );
+    return code == 0 ? null : 'holds no tag $version that git can read';
+  } on TimeoutException catch (timedOut) {
+    final atWork = switch (timedOut) {
+      ToolTimedOut(left: ToolNotEnded(:final process)) =>
+        ', and git, process $process, could not be ended and may still be at '
+            'work',
+      _ => '',
+    };
+    return 'did not answer within ${_swiftHostDeadline.inSeconds} seconds'
+        '$atWork, so whether it holds the tag $version is not known';
+  } on ProcessException {
+    return 'cannot be asked for its tag $version: git could not be started';
+  }
+}
 
 /// The exit code of an update whose surface change is breaking: the parent's
 /// own update ends the same way, so the next release is a major version.
@@ -241,6 +351,15 @@ Future<({Parent pin, String? version})?> _committedIn(
 /// refused with the tree as it was; then steps 4 to 7, the constraint on
 /// `dart_craft` following its new version.
 ///
+/// The command's other form, `--release <version>`, releases the pin as it
+/// stands: it names no commit and builds nothing, and [arguments] carry the
+/// version the release is of and the two places the released parent stands,
+/// `--maven` and `--swift`, each staying as the pin gives it when not named
+/// ([_release]). A run on a pin that stands released changes nothing, says so
+/// and ends 0. A repository that stands released takes no move: its pin names
+/// places the commit it would move to was never released to, so the commit
+/// that released it is reverted first.
+///
 /// A failure before step 4 leaves the tree untouched. From step 4 on every
 /// step runs, so the move stands whole whatever fails, and each failed step
 /// is named at the end. The version is the last file a move edits, so a
@@ -269,6 +388,9 @@ Future<int> runUpdate(
 }) async {
   String? named;
   String? dartcraft;
+  String? release;
+  String? maven;
+  String? swift;
   for (var index = 0; index < arguments.length; index++) {
     final argument = arguments[index];
     if (argument == '--dartcraft') {
@@ -287,6 +409,45 @@ Future<int> runUpdate(
           '$commitForm: $updateUsage',
         );
         return usageError;
+      }
+    } else if (argument == '--release') {
+      if (release != null) {
+        say('update: --release is given twice: $updateUsage');
+        return usageError;
+      }
+      if (index + 1 == arguments.length ||
+          arguments[index + 1].startsWith('-')) {
+        say('update: --release names no version: $updateUsage');
+        return usageError;
+      }
+      release = arguments[++index];
+    } else if (argument == '--maven' || argument == '--swift') {
+      final option = argument == '--maven' ? 'maven' : 'swift';
+      if ((option == 'maven' ? maven : swift) != null) {
+        say('update: $argument is given twice: $updateUsage');
+        return usageError;
+      }
+      if (index + 1 == arguments.length ||
+          arguments[index + 1].startsWith('-')) {
+        say('update: $argument names no value: $updateUsage');
+        return usageError;
+      }
+      final value = arguments[++index];
+      final forms = option == 'maven'
+          ? value == _mavenCentral || _isSchemeUrl(value)
+          : _isSwiftPackageUrl(value);
+      if (!forms) {
+        say(
+          'update: $argument names $value, which is '
+          '${option == 'maven' ? 'neither $_mavenCentral nor a repository URL' : 'no Swift package URL ending in $swiftParentPackage, the name the generated manifests take it by'}'
+          ': $updateUsage',
+        );
+        return usageError;
+      }
+      if (option == 'maven') {
+        maven = value;
+      } else {
+        swift = value;
       }
     } else if (argument.startsWith('-')) {
       say('update: $argument is no option of this command: $updateUsage');
@@ -308,8 +469,27 @@ Future<int> runUpdate(
       named = argument;
     }
   }
-  if (named == null) {
-    say('update: no commit is named: $updateUsage');
+  if (release != null) {
+    if (named != null) {
+      say(
+        'update: $named is no commit of a release: --release releases the '
+        'pin as it stands, with no commit to name: $updateUsage',
+      );
+      return usageError;
+    }
+    if (dartcraft != null) {
+      say(
+        'update: --dartcraft names no option of a release: the release '
+        'stands on the pin as it is, and DartCraft moves with a move, not a '
+        'release: $updateUsage',
+      );
+      return usageError;
+    }
+  } else if (maven != null || swift != null) {
+    say(
+      'update: --maven and --swift name where a release comes from, and no '
+      'release is named: $updateUsage',
+    );
     return usageError;
   }
 
@@ -346,7 +526,9 @@ Future<int> runUpdate(
   }
 
   final surroundings = environment ?? Platform.environment;
-  if (parentsFolder(surroundings) == null) {
+  // A move builds the parent of the commit it goes to. A release builds
+  // nothing, and asks what it needs of the built parents itself.
+  if (release == null && parentsFolder(surroundings) == null) {
     say('update: $parentsNotSet');
     return 1;
   }
@@ -360,6 +542,45 @@ Future<int> runUpdate(
     environment: surroundings,
     operatingSystem: operatingSystem,
   );
+
+  if (release != null) {
+    return await _release(
+      version: release,
+      maven: maven,
+      swift: swift,
+      pin: pin,
+      through: through,
+      root: root,
+      package: package,
+      gate: gate,
+      shell: shell,
+      say: say,
+      surroundings: surroundings,
+      operatingSystem: operatingSystem,
+      stages: stages,
+    );
+  }
+  if (named == null) {
+    // Reached only without the release form: a release names no commit, and
+    // every command line that is one has gone by now.
+    say('update: no commit is named: $updateUsage');
+    return usageError;
+  }
+  // A move writes the form that reads the built parents, and a released
+  // repository has given that form up: its pin names a place a commit it moved
+  // to was never released to, and a plugin's override of DartCraft is gone.
+  if (pin.release != null) {
+    if (pin.commit.startsWith(named)) {
+      say('update: ${pin.commit} is the pin already: nothing changed.');
+      return 0;
+    }
+    say(
+      'update: ${pin.file.path} stands released at ${pin.version}, and a move '
+      'is made from the form before a release: revert the commit that '
+      'released it, then move: nothing changed.',
+    );
+    return 1;
+  }
 
   // The text of every file the move edits is read, and its edit made in
   // memory, before any file changes: a file that cannot be edited is a
@@ -469,6 +690,15 @@ Future<int> runUpdate(
         say: say,
       );
       if (head == null) return 1;
+      if (head.pin.release != null) {
+        say(
+          'update: DartCraft ${head.commit} stands released at '
+          '${head.pin.version}, and a move takes $corePackage from git in the '
+          'form before a release. Take the released $corePackage with '
+          '$updateCommand --release ${head.pin.version}: nothing changed.',
+        );
+        return 1;
+      }
       if (!head.pin.commit.startsWith(named)) {
         final which = dartcraft == null
             ? "the head of DartCraft's $_coreMain, ${head.commit},"
@@ -640,6 +870,28 @@ Future<int> runUpdate(
   // under a generator, which the generated stage fails for the lock it
   // rewrites: the resolution is made for the manifest the move wrote.
   if (await gate.pubGet(package) != 0) failed.add('pub get');
+  // The lock file is pub's own answer of which Pigeon this tree takes, and
+  // the last commit's is the one the move started from: every `dart run` of
+  // a generator resolves an edited manifest before this line, so the lock
+  // read just before the resolution above may already hold the new version.
+  final pigeonBefore = _lockPigeon(
+    await shell.read('git', ['show', 'HEAD:./$_lockFile'], directory: root),
+  );
+  final pigeonAfter = _lockPigeon(
+    _textOrNull(File(p.join(root.path, _lockFile))),
+  );
+  if (pigeonBefore != null &&
+      pigeonAfter != null &&
+      pigeonAfter != pigeonBefore) {
+    await _trySwift5LineWithout(
+      gate: gate,
+      root: root,
+      packages: packages,
+      movedTo: pigeonAfter,
+      operatingSystem: operatingSystem,
+      say: say,
+    );
+  }
 
   // Step 7, last: the gate judges the tree the move leaves, the entry and the
   // version among it, which stages such as publish and pana read.
@@ -670,6 +922,800 @@ Future<int> runUpdate(
   }
   say('update: moved to ${moved.commit}.');
   return 0;
+}
+
+/// The release form of the command: `dart run craft_gate:update --release` a
+/// version. It releases the pinned commit as it stands: no commit moves, and
+/// [version] must be the version the pin gives, since a release is of the
+/// commit the pin names at the version that commit gives.
+///
+/// The two places are the parent's, and come with its release: nothing here
+/// chooses one. A place the command line does not name, [maven] or [swift],
+/// stays as the pin's block gives it, so the same command run again changes
+/// nothing. Where the pin has no block yet it is the place the released
+/// `dart_craft` gives, in a plugin repository, since one app takes one copy
+/// of the parent from one place. Where nothing names it, in a repository that
+/// takes CraftBridge itself, the release is refused before anything is
+/// written, naming the option that gives it.
+///
+/// 1. A run whose every file stands as the release writes it, the generated
+///    files among them, changes nothing, says so, and ends 0; in a plugin
+///    repository only while the `dart_craft` it resolves names the same parent
+///    and places, and otherwise it is refused by name.
+/// 2. What the run needs of the machine is asked before anything is written:
+///    the built parent, where a generator reads it or the gate's stages will,
+///    and what the stages ask beforehand ([gateReady]).
+/// 3. The Swift package of the release must hold the version's tag, asked of
+///    git just before the pin is written, so a place nobody has released to
+///    is refused by name and no build waits on it.
+/// 4. In a repository that takes CraftBridge through `dart_craft`, the
+///    `dart_craft` entry goes out of `pubspec_overrides.yaml` and the
+///    constraint on it in `pubspec.yaml` names the version the tree resolved.
+///    pub then resolves `dart_craft` from where packages are hosted, so that
+///    package must already be released: one that cannot be found, is built on
+///    another parent, names no release, or names other places is refused,
+///    with those files and the lock file put back.
+/// 5. `parent.yaml` gets the `release` block, edited as text and read back by
+///    the one reader of the pin. Every generator runs, so the pin files take
+///    the released form, which reads neither `CRAFTBRIDGE_PARENTS` nor a built
+///    parent's folder; and then the gate runs, last, on the tree the release
+///    leaves.
+///
+/// A refusal ends with the tree as it was. From the pin's write on every step
+/// runs whatever fails, so a release stands whole, and each failed step is
+/// named. Nothing the command does publishes, tags or releases anything
+/// anywhere: it writes files of this repository and asks pub and the gate to
+/// judge them, `pub publish` only ever asked by the gate's `publish` stage, as
+/// a dry run.
+Future<int> _release({
+  required String version,
+  required String? maven,
+  required String? swift,
+  required Parent pin,
+  required bool through,
+  required Directory root,
+  required Package package,
+  required Gate gate,
+  required Shell shell,
+  required void Function(String line) say,
+  required Map<String, String> surroundings,
+  required String? operatingSystem,
+  required List<Stage> stages,
+}) async {
+  if (version != pin.version) {
+    say(
+      'update: --release names $version, and ${pin.file.path} gives '
+      '${pin.version} at ${pin.shortCommit}: a release is of the pinned '
+      'commit at the version that commit gives.',
+    );
+    return 1;
+  }
+  // Each place as the command line names it, or else as the pin's block does.
+  // Both are known here unless the pin has no block yet.
+  final mavenNamed = maven ?? pin.release?.maven;
+  final swiftNamed = swift ?? pin.release?.swift;
+  final given = mavenNamed != null && swiftNamed != null
+      ? ParentRelease(maven: mavenNamed, swift: swiftNamed)
+      : null;
+  // The places the release writes: these, in a repository that takes
+  // CraftBridge itself, where nothing else could give them; in a plugin
+  // repository those of the released dart_craft, once it has resolved.
+  late final ParentRelease places;
+  if (!through) {
+    if (given == null) {
+      for (final (named, option, what) in [
+        (
+          mavenNamed,
+          _mavenOption,
+          "the Maven repository the parent's release put its Android "
+              'artifacts in',
+        ),
+        (
+          swiftNamed,
+          _swiftOption,
+          "the Swift package the parent's release tagged with $version",
+        ),
+      ]) {
+        if (named == null) {
+          say(
+            'update: nothing names $what, and ${pin.file.path} holds no '
+            'release block to take it from: give it with $option.',
+          );
+        }
+      }
+      say(
+        "update: a release's two places are the parent's, and come with its "
+        'release: nothing here chooses one, and nothing changed.',
+      );
+      return 1;
+    }
+    places = given;
+  }
+
+  // The text of every file the release edits is read before any file
+  // changes, and the pin's edit is made in memory once its places are known,
+  // which in a plugin repository may be only when its dart_craft has
+  // resolved: a file that cannot be edited is a refusal with the tree as it
+  // was.
+  final String pinText;
+  try {
+    pinText = pin.file.readAsStringSync();
+  } on FileSystemException catch (error) {
+    say('update: ${pin.file.path} cannot be read: ${error.message}');
+    return 1;
+  }
+  String? pinWith(ParentRelease places) =>
+      _pinWithRelease(pinText, pin, maven: places.maven, swift: places.swift);
+  void cannotEditPin() => say(
+    'update: ${pin.file.path} could not be edited to name the release: it '
+    'is not written.',
+  );
+  // With no places given, the pin has no block, so no release of it stands.
+  final pinAsGiven = given == null ? null : pinWith(given);
+  if (given != null && pinAsGiven == null) {
+    cannotEditPin();
+    return 1;
+  }
+
+  final overrides = File(p.join(root.path, overridesFile));
+  final manifest = File(p.join(root.path, _manifest));
+  String? overridesText;
+  String? newOverridesText;
+  String? manifestText;
+  String? newManifestText;
+  String? coreVersion;
+  var takesCore = false;
+  if (through) {
+    try {
+      overridesText = overrides.readAsStringSync();
+      manifestText = manifest.readAsStringSync();
+    } on FileSystemException catch (error) {
+      say(
+        'update: ${error.path ?? root.path} cannot be read: ${error.message}',
+      );
+      return 1;
+    }
+    final edit = _releaseOverride(overrides, overridesText, say);
+    if (edit == null) return 1;
+    newOverridesText = edit.text;
+    if (edit.takesCore) {
+      // The dart_craft pub still takes from DartCraft's git: the constraint
+      // follows the version that one carries, as a move's does. The tree is
+      // resolved as its lock file names it, which writes no lock, so a
+      // resolved dart_craft whose pin disagrees is refused with nothing
+      // written.
+      takesCore = true;
+      if (await gate.pubGet(package, const ['--enforce-lockfile']) != 0) {
+        say(
+          'update: ${package.tool} pub get will not resolve the tree as its '
+          'lock file names it: nothing changed.',
+        );
+        return 1;
+      }
+      final core = await resolvedCore(package, (line) => say('update: $line'));
+      if (core == null) return 1;
+      if (core.pin.commit != pin.commit || core.pin.version != pin.version) {
+        say(
+          'update: ${core.pin.file.path}, of the $corePackage pub resolved, '
+          'names ${core.pin.commit} at ${core.pin.version}, and '
+          '${pin.file.path} names ${pin.commit} at ${pin.version}: a '
+          'repository is built against the parent of the $corePackage it '
+          'takes.',
+        );
+        return 1;
+      }
+      coreVersion = _coreVersionIn(core.folder, say);
+      if (coreVersion == null) return 1;
+      final constraint = _dartCraftConstraint(manifestText);
+      newManifestText = constraint == null
+          ? null
+          : _withValue(manifestText, constraint, '^$coreVersion');
+      if (newManifestText == null) {
+        say(
+          'update: ${manifest.path} holds no constraint on $corePackage '
+          'written as text a release can name: nothing in the tree could '
+          'carry the released version.',
+        );
+        return 1;
+      }
+    } else if (_dartCraftConstraint(manifestText) == null) {
+      say(
+        'update: ${manifest.path} holds no constraint on $corePackage written '
+        'as text: a released repository names its version there.',
+      );
+      return 1;
+    }
+  }
+
+  // The release that stands already changes nothing, and says so, as a move
+  // onto the pin does. The pin alone does not say it stands: a run that
+  // stopped or failed after writing it can leave its generated files behind.
+  var behind = const <String>[];
+  if (pinAsGiven == pinText && !takesCore) {
+    behind = await checkGenerators(
+      root: root,
+      shell: shell,
+      environment: surroundings,
+    );
+    if (behind.isEmpty) {
+      // A plugin's files can all stand while the core it resolves has gone to
+      // another parent or other places, and one app takes one copy of the
+      // parent: that is no release that stands.
+      if (through && !await agreesWithTheResolvedCore(gate, package, pin)) {
+        say(
+          'update: ${pin.version} does not stand released: ${pin.file.path} '
+          'must name the parent and the places of the $corePackage this tree '
+          'resolves, and the line above says why it cannot be held to them. '
+          'A repository takes the parent from where its $corePackage does: '
+          'name that place with --maven and --swift, or resolve the '
+          '$corePackage this release was made on. Nothing changed.',
+        );
+        return 1;
+      }
+      say('update: ${pin.version} stands released already: nothing changed.');
+      final held = (await _committedIn(root, shell))?.pin.release;
+      if (held?.maven != pin.release?.maven ||
+          held?.swift != pin.release?.swift) {
+        say(
+          'update: the release is not committed: gate it before it is, as a '
+          'release that stopped while the gate ran was not: $gateCommand',
+        );
+      }
+      return 0;
+    }
+  }
+
+  // A generator that reads the built parent runs on every run, and the gate's
+  // native stages read it on every run but the one that says it has none, so
+  // a machine without it is refused now rather than with the release written.
+  if (runWithoutParent(surroundings) == null ||
+      GeneratorRegistry.read(root).generators
+          .any((generator) => generator.needsParent)) {
+    final (:folder, :problem) = findBuiltParent(root, surroundings);
+    if (folder == null) {
+      say(
+        'update: $problem. The generators and the gate a release runs read '
+        'the built parent: nothing changed.',
+      );
+      return 1;
+    }
+  }
+  if (!await gateReady(gate, stages)) {
+    say(
+      'update: the gate, which runs last, would refuse this machine: nothing '
+      'changed.',
+    );
+    return 1;
+  }
+
+  for (final line in behind) {
+    say('update: $line');
+  }
+  if (behind.isNotEmpty) {
+    say(
+      'update: the pin names this release and its files do not: writing '
+      'them.',
+    );
+  }
+
+  const putBackWords =
+      'The override file, the manifest and the lock file are put back.';
+  var putBack = () async {};
+  if (through) {
+    // The override and the lock go before the pin, once pub has resolved
+    // them, as a move's do: what pub resolves for the released constraint
+    // must stand for the pin before the pin says the pin stands released.
+    final lock = File(p.join(root.path, _lockFile));
+    final String? lockBefore;
+    try {
+      lockBefore = lock.existsSync() ? lock.readAsStringSync() : null;
+    } on FileSystemException catch (error) {
+      say('update: ${lock.path} cannot be read: ${error.message}');
+      return 1;
+    }
+    final String overridesBefore = overridesText!;
+    final String manifestBefore = manifestText!;
+    putBack = () async {
+      try {
+        _writeWhole(overrides, overridesBefore);
+        _writeWhole(manifest, manifestBefore);
+        if (lockBefore != null) _writeWhole(lock, lockBefore);
+      } on FileSystemException catch (error) {
+        say(
+          'update: ${error.path ?? overrides.path} could not be put back: '
+          '${error.message}: restore it by hand.',
+        );
+      }
+      await gate.pubGet(package);
+    };
+    if (takesCore) {
+      try {
+        _writeWhole(overrides, newOverridesText!);
+        _writeWhole(manifest, newManifestText!);
+      } on FileSystemException catch (error) {
+        await putBack();
+        say(
+          'update: ${error.path ?? overridesFile} could not be written. '
+          '$putBackWords',
+        );
+        return 1;
+      }
+      say('update: wrote $overridesFile, $_manifest');
+    }
+    const order =
+        '$corePackage is released first, by this command in its own '
+        'repository, and then this repository takes it';
+    if (await gate.pubGet(package) != 0) {
+      say(
+        'update: ${package.tool} pub get could not resolve the released '
+        '$corePackage${coreVersion == null ? '' : ' at ^$coreVersion'}: '
+        '$order. $putBackWords',
+      );
+      await putBack();
+      return 1;
+    }
+    final core = await resolvedCore(package, (line) => say('update: $line'));
+    if (core == null) {
+      say(
+        'update: the released $corePackage gave no resolution to read. '
+        '$putBackWords',
+      );
+      await putBack();
+      return 1;
+    }
+    if (core.pin.commit != pin.commit || core.pin.version != pin.version) {
+      say(
+        'update: pub resolved a $corePackage whose pin is ${core.pin.commit} '
+        'at ${core.pin.version}, not ${pin.commit} at ${pin.version}: no '
+        'released $corePackage of this parent is there to take: $order. '
+        '$putBackWords',
+      );
+      await putBack();
+      return 1;
+    }
+    final released = core.pin.release;
+    if (released == null) {
+      say(
+        'update: ${core.pin.file.path}, of the $corePackage pub resolved, '
+        'names no release: $order. $putBackWords',
+      );
+      await putBack();
+      return 1;
+    }
+    final namedMaven = mavenNamed ?? released.maven;
+    final namedSwift = swiftNamed ?? released.swift;
+    if (namedMaven != released.maven || namedSwift != released.swift) {
+      say(
+        'update: ${core.pin.file.path} takes the parent from '
+        '${released.maven} and ${released.swift}, and this release names '
+        '$namedMaven and $namedSwift: one app takes one copy of the '
+        'parent, from where $corePackage takes it. $putBackWords',
+      );
+      await putBack();
+      return 1;
+    }
+    places = released;
+  }
+
+  final newPinText = pinWith(places);
+  if (newPinText == null) {
+    cannotEditPin();
+    await putBack();
+    return 1;
+  }
+  final lacks = await _swiftPackageLacks(
+    places.swift,
+    version,
+    shell: shell,
+    root: root,
+  );
+  if (lacks != null) {
+    say(
+      'update: ${places.swift} $lacks: the '
+      "parent's Swift package is the owner's to create and to tag before a "
+      'release, and nothing here creates it. '
+      '${through ? putBackWords : 'Nothing changed.'}',
+    );
+    await putBack();
+    return 1;
+  }
+  try {
+    _writeWhole(pin.file, newPinText);
+  } on FileSystemException catch (error) {
+    say('update: ${pin.file.path} could not be written: ${error.message}');
+    await putBack();
+    return 1;
+  }
+  say('update: wrote ${pin.file.path}');
+
+  final failed = <String>[];
+  if (await runGenerate(
+        arguments: const [],
+        root: root,
+        shell: shell,
+        say: say,
+        environment: surroundings,
+      ) !=
+      0) {
+    failed.add('generate');
+  }
+  final outcome = await runGateStages(
+    const [],
+    root: root,
+    shell: shell,
+    say: say,
+    stages: stages,
+    environment: surroundings,
+    operatingSystem: operatingSystem,
+  );
+  failed.addAll(outcome.failed.map((stage) => 'gate $stage'));
+  if (failed.isNotEmpty) {
+    say(
+      'update: FAILED: ${failed.join(', ')}. The release stands in the tree '
+      'as written, to mend and gate again.',
+    );
+    return 1;
+  }
+  say('update: released at $version.');
+  return 0;
+}
+
+/// The text of a `parent.yaml` with the pin's `release` block naming [maven]
+/// and [swift]: the two values replaced where they stand when the block is
+/// there, and the block written whole under the version when it is not, at
+/// the indent the pin keeps its keys at, so the file and its comments stay
+/// as they are. Null unless the text that comes out is a pin the one reader
+/// reads back with exactly this commit and version and these two places.
+String? _pinWithRelease(
+  String text,
+  Parent pin, {
+  required String maven,
+  required String swift,
+}) {
+  final YamlNode document;
+  try {
+    document = loadYamlNode(text, sourceUrl: pin.file.uri);
+  } on YamlException {
+    return null;
+  }
+  final Object? section = document is YamlMap ? document['craftbridge'] : null;
+  if (section is! YamlMap) return null;
+  var edited = text;
+  final YamlNode? release = section.nodes['release'];
+  if (release == null) {
+    final YamlNode? version = section.nodes['version'];
+    if (version == null) return null;
+    final indent = ' ' * section.span.start.column;
+    var at = version.span.end.offset;
+    while (at < edited.length && edited[at] != '\n') {
+      at++;
+    }
+    edited = edited.replaceRange(
+      at,
+      at,
+      '\n${indent}release:\n$indent  maven: $maven\n$indent  swift: $swift',
+    );
+  } else {
+    if (release is! YamlMap) return null;
+    final YamlNode? mavenNode = release.nodes['maven'];
+    final YamlNode? swiftNode = release.nodes['swift'];
+    if (mavenNode == null || swiftNode == null) return null;
+    // The later place first, so the earlier one's offsets still hold.
+    final nodes = [(swiftNode, swift), (mavenNode, maven)]
+      ..sort((a, b) => b.$1.span.start.offset - a.$1.span.start.offset);
+    for (final (node, value) in nodes) {
+      final next = _withValue(edited, node, value);
+      if (next == null) return null;
+      edited = next;
+    }
+  }
+  final read = _pinOfText(edited);
+  return read != null &&
+          read.commit == pin.commit &&
+          read.version == pin.version &&
+          read.release?.maven == maven &&
+          read.release?.swift == swift
+      ? edited
+      : null;
+}
+
+/// The text of [file]'s `pubspec_overrides.yaml` with the `dart_craft` entry
+/// taken out for a release: its whole lines go, the comment lines above it
+/// among them. Where a later entry names one of its anchors by an alias, as
+/// the `craft_gate` entry does, the first such alias takes the anchor and its
+/// value, so every alias after it still has what it names and the file writes
+/// each value once.
+///
+/// This is done on the file's words because `package:yaml_edit`, the official
+/// editor, refuses any edit along a path with an anchor or an alias on it, and
+/// `package:yaml` hands an alias as the node of its anchor, with the anchor's
+/// place. So what comes out is held to the document the file was: parsed, it
+/// must be that document without the entry.
+///
+/// Answers the text and whether the entry was there, or null after saying why
+/// the file cannot be so edited.
+({String text, bool takesCore})? _releaseOverride(
+  File file,
+  String text,
+  void Function(String line) say,
+) {
+  final YamlNode document;
+  try {
+    document = loadYamlNode(text, sourceUrl: file.uri);
+  } on YamlException catch (error) {
+    say('update: ${file.path} does not parse: ${error.message}');
+    return null;
+  }
+  final Object? named = document is YamlMap
+      ? document['dependency_overrides']
+      : null;
+  if (document is! YamlMap || named is! YamlMap) {
+    say(
+      'update: ${file.path} names no dependency_overrides the release can '
+      "edit: the gate's pins stage names what is wrong",
+    );
+    return null;
+  }
+  final YamlNode? core = named.nodes[corePackage];
+  if (core == null) return (text: text, takesCore: false);
+  final Object? coreGit = core is YamlMap ? core.nodes['git'] : null;
+  if (core is! YamlMap || coreGit is! YamlMap) {
+    say(
+      'update: ${file.path}: the $corePackage override takes DartCraft '
+      'elsewhere than git: a release leaves untouched what it did not write',
+    );
+    return null;
+  }
+  void cannotCut() => say(
+    'update: ${file.path}: the $corePackage entry is written where it cannot '
+    'be taken out in place',
+  );
+  final YamlNode? key = named.nodes.keys
+      .whereType<YamlNode>()
+      .where((node) => node.value == corePackage)
+      .firstOrNull;
+  // A flow mapping has no lines of its own to take out.
+  if (key == null || named.style == CollectionStyle.FLOW) {
+    cannotCut();
+    return null;
+  }
+  int lineStartOf(int offset) => text.lastIndexOf('\n', offset - 1) + 1;
+  final keyIndent = key.span.start.column;
+  var start = lineStartOf(key.span.start.offset);
+  while (start > 0) {
+    final above = lineStartOf(start - 1);
+    final line = text.substring(above, start);
+    final words = line.trimLeft();
+    if (!words.startsWith('#') || line.length - words.length < keyIndent) break;
+    start = above;
+  }
+  // The reader carries a block entry's span on past its last word, over the
+  // comment lines and the indentation that lead the entry after it, so the
+  // entry ends where its last word does, and its line and break go with it.
+  var end = _lastWordEnd(core);
+  while (end > start && ' \t\n'.contains(text[end - 1])) {
+    end--;
+  }
+  while (end < text.length && text[end] != '\n') {
+    end++;
+  }
+  if (end < text.length) end++;
+
+  final edits = <({int start, int end, String to})>[
+    (start: start, end: end, to: ''),
+  ];
+  for (final field in ['url', 'ref']) {
+    final held = coreGit.nodes[field]?.span.text.trimLeft();
+    if (held == null || !held.startsWith('&')) continue;
+    final anchor = held.substring(1).split(RegExp(r'\s')).first;
+    final alias = RegExp('\\*${RegExp.escape(anchor)}(?![0-9A-Za-z_-])')
+        .allMatches(text)
+        .where((match) {
+          if (match.start < end) return false;
+          final before = text.substring(lineStartOf(match.start), match.start);
+          return !before.contains('#');
+        })
+        .firstOrNull;
+    if (alias != null) {
+      edits.add((start: alias.start, end: alias.end, to: held));
+    }
+  }
+  edits.sort((a, b) => b.start - a.start);
+  var edited = text;
+  for (final edit in edits) {
+    edited = edited.replaceRange(edit.start, edit.end, edit.to);
+  }
+
+  Object? after;
+  try {
+    after = loadYaml(edited);
+  } on YamlException {
+    // Left null, which is no document the comparison below takes.
+  }
+  final expected = {
+    ...document,
+    'dependency_overrides': {...named}..remove(corePackage),
+  };
+  if ('$after' != '$expected') {
+    say(
+      'update: ${file.path}: with the $corePackage entry taken out, what is '
+      'left does not read as the rest of the file did: nothing is written',
+    );
+    return null;
+  }
+  return (text: edited, takesCore: true);
+}
+
+/// The offset where the last word of [node] ends, which a block collection's
+/// own span does not say: it runs on over what follows the collection.
+int _lastWordEnd(YamlNode node) {
+  final List<YamlNode> inside = switch (node) {
+    YamlMap() => [
+      for (final entry in node.nodes.entries) ...[
+        if (entry.key case final YamlNode key) key,
+        entry.value,
+      ],
+    ],
+    YamlList() => node.nodes,
+    _ => const [],
+  };
+  var end = node.span.end.offset;
+  if (inside.isNotEmpty) {
+    end = inside.map(_lastWordEnd).reduce((a, b) => a > b ? a : b);
+  }
+  return end;
+}
+
+/// The node of the constraint on `dart_craft` in the package manifest [text],
+/// when it is a version constraint written as text.
+YamlNode? _dartCraftConstraint(String text) {
+  final document = loadYamlNode(text);
+  if (document is! YamlMap) return null;
+  for (final section in ['dependencies', 'dev_dependencies']) {
+    final Object? named = document[section];
+    final YamlNode? node = named is YamlMap ? named.nodes[corePackage] : null;
+    if (node != null && node.value is String) return node;
+  }
+  return null;
+}
+
+/// What [file] holds, or null where it cannot be read.
+String? _textOrNull(File file) {
+  try {
+    return file.readAsStringSync();
+  } on FileSystemException {
+    return null;
+  }
+}
+
+/// The version of Pigeon the lock file [text] names, as pub wrote it, or null
+/// where there is no such text or it names none: the command's one reading of
+/// which Pigeon a resolution took.
+String? _lockPigeon(String? text) {
+  if (text == null) return null;
+  final Object? lockFile;
+  try {
+    lockFile = loadYaml(text);
+  } on YamlException {
+    return null;
+  }
+  final Object? packages = lockFile is YamlMap ? lockFile['packages'] : null;
+  final Object? pigeon = packages is YamlMap ? packages['pigeon'] : null;
+  final Object? version = pigeon is YamlMap ? pigeon['version'] : null;
+  return version is String ? version : null;
+}
+
+/// How Pigeon's Swift is written for a language mode Swift 6 will not take
+/// it in, and the shape swift_package writes that line in.
+final _swift5Mode = RegExp(r',\n[ \t]*swiftLanguageModes: \[\.v5\]');
+
+/// The move found Pigeon moved to [movedTo]: the Swift the swift_package
+/// generator writes keeps a line that holds it under the Swift 5 language
+/// mode, and whether that line still has to be there is what Pigeon's own
+/// releases answer one way or the other. So the line is tried away: the tree
+/// is copied as the publish stage copies it, the line is taken out of the
+/// manifest the generator owns in the copy, and the copy's example app
+/// builds — the same build of an app the gate's iOS road runs — which
+/// compiles the copy's Swift of dart_craft with the line gone.
+///
+/// This is a report and nothing else: it never changes a file of the tree,
+/// and nothing it finds fails a move. A tree that writes no Pigeon Swift, or
+/// one whose manifest no longer holds the line, has nothing to try and says
+/// nothing.
+Future<void> _trySwift5LineWithout({
+  required Gate gate,
+  required Directory root,
+  required List<Package> packages,
+  required String movedTo,
+  required String? operatingSystem,
+  required void Function(String line) say,
+}) async {
+  void notTried(String why) => say(
+    'update: pigeon moved to $movedTo: the Swift 5 line was not tried: $why.',
+  );
+  final registry = GeneratorRegistry.read(root);
+  final Generator? swiftPackage = registry.generators
+      .where(
+        (generator) =>
+            generator.ownsFile && generator.command.contains('--pigeon-swift'),
+      )
+      .firstOrNull;
+  if (swiftPackage == null) return;
+  final manifestFile = File(p.join(root.path, swiftPackage.path));
+  final String manifest;
+  try {
+    manifest = manifestFile.readAsStringSync();
+  } on FileSystemException {
+    notTried('${swiftPackage.name} owns no file to take the line out of');
+    return;
+  }
+  if (!manifest.contains('swiftLanguageModes: [.v5]')) return;
+  if ((operatingSystem ?? Platform.operatingSystem) != 'macos') {
+    notTried('this is no Mac, where the Swift of $corePackage builds');
+    return;
+  }
+  final app = packages
+      .where(
+        (package) =>
+            package.usesFlutter &&
+            package.pluginPlatforms.isEmpty &&
+            Directory(p.join(package.directory.path, 'ios')).existsSync(),
+      )
+      .firstOrNull;
+  if (app == null) {
+    notTried('$corePackage holds no example app to build its Swift in');
+    return;
+  }
+  final copy = await cleanCopy(gate, 'update');
+  if (copy == null) {
+    notTried('no clean copy of the tree could be made to build in');
+    return;
+  }
+  try {
+    final edited = manifest.replaceFirst(_swift5Mode, '');
+    if (edited == manifest) {
+      notTried(
+        'the line is written as no shape ${swiftPackage.name} writes it '
+        'in, and only that shape is taken out',
+      );
+      return;
+    }
+    try {
+      File(p.join(copy.path, swiftPackage.path)).writeAsStringSync(edited);
+    } on FileSystemException catch (error) {
+      notTried('the copy\'s manifest could not be written: ${error.message}');
+      return;
+    }
+    final appCopy = Directory(
+      p.join(copy.path, p.relative(app.directory.path, from: root.path)),
+    );
+    final int code;
+    try {
+      code = await gate.shell.run(app.tool, [
+        'build',
+        'ios',
+        '--simulator',
+        '--debug',
+        '--no-codesign',
+      ], directory: appCopy);
+    } on ProcessException catch (error) {
+      notTried('${app.tool} could not be started: ${error.message}');
+      return;
+    }
+    if (code == 0) {
+      say(
+        'update: pigeon moved to $movedTo: the Swift of $corePackage builds '
+        'without the Swift 5 line: it can come out of ${swiftPackage.name}.',
+      );
+    } else {
+      say(
+        'update: pigeon moved to $movedTo: the Swift of $corePackage does '
+        'not build without the Swift 5 line yet: the line stays.',
+      );
+    }
+  } finally {
+    await copy.delete(recursive: true);
+  }
 }
 
 /// The API surface of the built parent of [pin], or null after saying that
@@ -1159,7 +2205,7 @@ final class _Edits {
     final raised = raisedVersion(version!.text)!;
     var edited = _withValue(manifest, version!.node, raised)!;
     if (coreVersion case final core?) {
-      final constraint = _constraintOn(edited);
+      final constraint = _dartCraftConstraint(edited);
       if (constraint != null) {
         edited = _withValue(edited, constraint, '^$core') ?? edited;
       }
@@ -1181,18 +2227,5 @@ final class _Edits {
     }
     _writeWhole(File(p.join(root.path, _manifest)), edited);
     release.add(_manifest);
-  }
-
-  /// The node of the constraint on `dart_craft` in [text], the manifest as it
-  /// stands, when it is a version constraint written as text.
-  YamlNode? _constraintOn(String text) {
-    final document = loadYamlNode(text);
-    if (document is! YamlMap) return null;
-    for (final section in ['dependencies', 'dev_dependencies']) {
-      final Object? named = document[section];
-      final YamlNode? node = named is YamlMap ? named.nodes[corePackage] : null;
-      if (node != null && node.value is String) return node;
-    }
-    return null;
   }
 }

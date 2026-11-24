@@ -24,6 +24,7 @@ final class RecordingShell implements Shell {
     this.captureOf,
     this.readOf,
     this.real = const {},
+    this.scriptedToo,
     SystemShell? system,
   }) : _machine = system ?? SystemShell();
 
@@ -67,12 +68,20 @@ final class RecordingShell implements Shell {
   /// process that would not end.
   ToolEnding? endingLeaves;
 
+  /// Which runs of a tool in [real] answer as [exitCodeOf] scripts them all
+  /// the same: a command that would reach beyond the machine.
+  final bool Function(String executable, List<String> arguments)? scriptedToo;
+
   /// Every command asked to run, in order, with the folder it was asked to
   /// run in and the variables it was handed.
   final List<
     ({String command, Directory directory, Map<String, String>? environment})
   >
   ran = [];
+
+  /// The time a command was given to end in, by its command line, for every
+  /// run that was given one.
+  final Map<String, Duration> timeouts = {};
 
   /// Every command asked to be captured, in the same shape.
   final List<
@@ -89,18 +98,24 @@ final class RecordingShell implements Shell {
     List<String> arguments, {
     required Directory directory,
     Map<String, String>? environment,
+    Duration? timeout,
   }) async {
     ran.add((
       command: '$executable ${arguments.join(' ')}',
       directory: directory,
       environment: environment,
     ));
-    if (real.contains(executable)) {
+    if (timeout != null) {
+      timeouts['$executable ${arguments.join(' ')}'] = timeout;
+    }
+    if (real.contains(executable) &&
+        !(scriptedToo?.call(executable, arguments) ?? false)) {
       return _machine.run(
         executable,
         arguments,
         directory: directory,
         environment: environment,
+        timeout: timeout,
       );
     }
     return exitCodeOf?.call(executable, arguments, directory) ?? 0;

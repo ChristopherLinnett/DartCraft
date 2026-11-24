@@ -6,11 +6,17 @@ import 'package:craft_gate/craft_gate.dart';
 /// parent, CraftBridge: `dart run craft_gate:update <craftbridge-commit>`.
 /// The one command that does it, so the diff of a move is the pin, the
 /// generated files, the package's version and its changelog.
+///
+/// A release's question to git has a deadline, and a git that could not be
+/// ended at it is named and ends the program without waiting for it, since
+/// its process would otherwise hold the program open for as long as it lives.
 Future<void> main(List<String> arguments) async {
+  final shell = SystemShell();
   exitCode = await runUpdate(
     arguments,
     root: Directory.current,
-    shell: SystemShell(),
+    shell: shell,
     say: stdout.writeln,
   );
+  await shell.exitIfHeldOpen();
 }

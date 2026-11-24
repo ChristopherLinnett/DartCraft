@@ -26,12 +26,18 @@ abstract interface class Shell {
   /// Runs [executable] with [arguments] in [directory], its output going to
   /// the gate's own, and answers its exit code. Each entry of [environment]
   /// is added to the variables the process itself has, or stands in place of
-  /// the one of its name.
+  /// the one of its name. A process still running after [timeout] is ended as
+  /// [endRunning] ends a tool, through its own handle and no other, and the run
+  /// throws a [ToolTimedOut] that says what became of it; what the process
+  /// started in turn is not signalled, and cannot hold the gate's output open,
+  /// since the words reach it through pipes of the gate's own. With no
+  /// [timeout], the run waits as long as the process does.
   Future<int> run(
     String executable,
     List<String> arguments, {
     required Directory directory,
     Map<String, String>? environment,
+    Duration? timeout,
   });
 
   /// Runs [executable] with [arguments] in [directory] and answers what it
@@ -101,6 +107,19 @@ final class ToolStartUnanswered extends ToolEnding {
   const ToolStartUnanswered();
 }
 
+/// What a [Shell.run] with a limit throws when its tool was still running at
+/// the limit, once the tool has been ended as [Shell.endRunning] ends one.
+final class ToolTimedOut extends TimeoutException {
+  /// The run of [executable] that outlived [limit] and left [left].
+  ToolTimedOut(String executable, Duration limit, this.left)
+    : super('$executable did not end', limit);
+
+  /// What became of the tool: [ToolGone], or [ToolNotEnded] when it may still
+  /// be at work, for whoever ran it to name. Its start had answered, so it is
+  /// never [ToolStartUnanswered].
+  final ToolEnding left;
+}
+
 /// How a process is started, in the shape of [Process.start], so a test can
 /// hand [SystemShell] a process that never ends, which no real one can be
 /// made to be once it is killed.
@@ -111,6 +130,10 @@ typedef ToolStarter = Future<Process> Function(
   Map<String, String>? environment,
   ProcessStartMode mode,
 });
+
+/// How long a timed run waits, once its process has ended, for what that
+/// process printed last to come through the pipes.
+const _lastWordsGrace = Duration(seconds: 1);
 
 /// The machine's own tools.
 final class SystemShell implements Shell {
@@ -157,14 +180,45 @@ final class SystemShell implements Shell {
     List<String> arguments, {
     required Directory directory,
     Map<String, String>? environment,
+    Duration? timeout,
   }) => _whileRunning(
     executable,
     arguments,
     directory,
     environment,
-    mode: ProcessStartMode.inheritStdio,
-    until: (tool) => tool.ended,
+    mode: timeout == null
+        ? ProcessStartMode.inheritStdio
+        : ProcessStartMode.normal,
+    until: timeout == null
+        ? (tool) => tool.ended
+        : (tool) => _within(tool, timeout, executable),
   );
+
+  /// [run] with a limit. The tool writes into pipes of this one, which hands
+  /// the words on, and never into the streams this process inherited: a helper
+  /// that outlives its tool would hold those open, and whoever reads the gate's
+  /// output would wait on it after the gate had ended. At the deadline the tool
+  /// is ended the one way every tool is, through its own handle, and what it
+  /// started in turn is left alone: the wait for its words is bounded instead.
+  Future<int> _within(_Tool tool, Duration timeout, String executable) async {
+    unawaited(tool.process.stdin.close().then<void>((_) {}, onError: (_) {}));
+    final out = tool.process.stdout.listen(stdout.add);
+    final err = tool.process.stderr.listen(stderr.add);
+    final drained = Future.wait([out.asFuture<void>(), err.asFuture<void>()])
+        .then<void>((_) {}, onError: (Object _) {});
+    try {
+      final code = await tool.ended.timeout(timeout);
+      // Its last words may still be in the pipes; what it left running may
+      // hold them open for as long as it lives, so this wait has its own end.
+      await drained.timeout(_lastWordsGrace, onTimeout: () {});
+      return code;
+    } on TimeoutException {
+      throw ToolTimedOut(executable, timeout, await _ended(tool));
+    } finally {
+      await out.cancel();
+      await err.cancel();
+    }
+  }
 
   @override
   Future<String?> read(

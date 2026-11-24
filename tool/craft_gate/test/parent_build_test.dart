@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import 'recording_shell.dart';
+import 'stuck_process.dart';
 import 'test_tree.dart';
 
 const _facade =
@@ -1405,7 +1406,7 @@ void main() {
     ///
     /// With [neverStands] its start never answers, and no handle comes.
     Future<void> stoppedWithStuckTool(
-      _StuckProcess stuck, {
+      StuckProcess stuck, {
       required bool underWay,
       bool neverStands = false,
     }) async {
@@ -1475,18 +1476,18 @@ void main() {
 
     test('stops waiting for a tool that will not end, names it, and leaves '
         'the lock and what it half wrote', () async {
-      await stoppedWithStuckTool(_StuckProcess(), underWay: false);
+      await stoppedWithStuckTool(StuckProcess(), underWay: false);
     });
 
     test('names a tool that will not end whose start was under way when the '
         'termination came, and keeps the lock for it', () async {
-      await stoppedWithStuckTool(_StuckProcess(), underWay: true);
+      await stoppedWithStuckTool(StuckProcess(), underWay: true);
     });
 
     test('names a tool whose start never answered when the termination came, '
         'stops waiting for it, and keeps the lock', () async {
       await stoppedWithStuckTool(
-        _StuckProcess(),
+        StuckProcess(),
         underWay: true,
         neverStands: true,
       );
@@ -1845,7 +1846,7 @@ Future<void> main() async {
 
     test('a captured tool that will not end is stopped being waited for, '
         'though its output never closes', () async {
-      final stuck = _StuckProcess();
+      final stuck = StuckProcess();
       final system = SystemShell(
         endingWait: const Duration(milliseconds: 20),
         starter: startsAs((_) async => stuck),
@@ -1939,7 +1940,7 @@ Future<void> main() async {
         'the handle it gives', () async {
       final start = Completer<Process>();
       await gaveUpOn(start);
-      final late = _StuckProcess();
+      final late = StuckProcess();
       start.complete(late);
       final deadLine = DateTime.now().add(const Duration(seconds: 10));
       while (late.signals.length < 2 && DateTime.now().isBefore(deadLine)) {
@@ -2109,7 +2110,7 @@ Future<void> main() async {
     test(
       'two endings at once send each signal once and answer alike',
       () async {
-        final stuck = _StuckProcess();
+        final stuck = StuckProcess();
         final system = SystemShell(
           endingWait: const Duration(milliseconds: 20),
           starter: startsAs((_) async => stuck),
@@ -2325,59 +2326,6 @@ Future<void> main() async {
       timeout: const Timeout(Duration(minutes: 2)),
     );
   });
-}
-
-/// A [ToolStarter] that starts each tool as [answer] says for its executable,
-/// or as [Process.start] does when it says null.
-ToolStarter startsAs(Future<Process>? Function(String executable) answer) =>
-    (
-      executable,
-      arguments, {
-      workingDirectory,
-      environment,
-      mode = ProcessStartMode.normal,
-    }) =>
-        answer(executable) ??
-        Process.start(
-          executable,
-          arguments,
-          workingDirectory: workingDirectory,
-          environment: environment,
-          mode: mode,
-        );
-
-/// Matches the answer that the tool of [process] did not end, by its number.
-Matcher notEnded(Process process) =>
-    isA<ToolNotEnded>().having((left) => left.process, 'process', process.pid);
-
-/// A handle on a process that never ends, as one the system holds in a call
-/// that cannot be interrupted, which no real process can be made to do. It
-/// stands for no process: [kill] only records what it was sent, and [pid] is
-/// a number nothing is ever sent to.
-final class _StuckProcess implements Process {
-  /// What the handle was asked to send, in order.
-  final signals = <ProcessSignal>[];
-
-  @override
-  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
-    signals.add(signal);
-    return true;
-  }
-
-  @override
-  final Future<int> exitCode = Completer<int>().future;
-
-  @override
-  int get pid => 4242;
-
-  @override
-  final Stream<List<int>> stdout = StreamController<List<int>>().stream;
-
-  @override
-  final Stream<List<int>> stderr = StreamController<List<int>>().stream;
-
-  @override
-  IOSink get stdin => throw UnimplementedError('nothing writes to it');
 }
 
 /// Expects [folder] and everything in it to carry no write bit: 0x92 is the

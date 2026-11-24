@@ -32,6 +32,12 @@ const pinFileWrittenEarlier =
 Iterable<String> get craftbridgePropertiesKeys =>
     _craftbridgeLines.map((line) => line.$1);
 
+/// The name a plugin's Swift manifest takes the parent's Swift package by.
+/// Swift Package Manager names a package it takes by url after the url's last
+/// part, without `.git` and whatever its case, so a release's Swift url must
+/// end in this name for the manifest's products to be found.
+const swiftParentPackage = 'SwiftEffects';
+
 /// The text of a plugin's `android/generated/craftbridge.properties`, written
 /// by the generator [generator]: what `parent.gradle.kts` reads to find the
 /// parent's Kotlin libraries and to hold the plugin's [modules] of them to the
@@ -101,7 +107,7 @@ let parent = URL(fileURLWithPath: parents).appendingPathComponent("${pin.shortCo
 if !FileManager.default.fileExists(atPath: parent.appendingPathComponent("$builtParentSwiftPackage/Package.swift").path) {
   fatalError("${pin.notBuiltIn(r'\(parent.path)')}")
 }
-let craftbridge: Package.Dependency = .package(name: "SwiftEffects", path: parent.appendingPathComponent("$builtParentSwiftPackage").path)
+let craftbridge: Package.Dependency = .package(name: "$swiftParentPackage", path: parent.appendingPathComponent("$builtParentSwiftPackage").path)
 ''';
   // The core plugin is named exactly so: Flutter finds a plugin's dependencies on other plugins with the regular
   // expression `"\.\./([^"]+)"` over the manifest.
@@ -113,7 +119,7 @@ let craftbridge: Package.Dependency = .package(name: "SwiftEffects", path: paren
       : '        .product(name: "${corePlugin.replaceAll('_', '-')}", package: "$corePlugin"),\n';
   final moduleProducts = [
     for (final module in modules)
-      '        .product(name: "${_swiftProduct(module)}", package: "SwiftEffects"),\n',
+      '        .product(name: "${_swiftProduct(module)}", package: "$swiftParentPackage"),\n',
   ].join();
   // SwiftPM takes a line above the tools-version line only from tools-version 6.0 on, and that version compiles in
   // Swift 6 language mode, as the parent does. Pigeon's generated Swift is the one thing in that mode it does not
