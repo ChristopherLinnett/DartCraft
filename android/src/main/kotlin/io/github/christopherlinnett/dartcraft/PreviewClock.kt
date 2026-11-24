@@ -4,6 +4,11 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 
+/** The bridge's clock: microseconds since some chosen point, the one every preview's stats and notes measure by. */
+internal fun microsNow(): Long = System.nanoTime() / NANOS_IN_A_MICRO
+
+private const val NANOS_IN_A_MICRO = 1000L
+
 /**
  * Which composition frame a play shows at a moment: Dart's `PreviewPlayback.timeAt` and the iOS pacer hold the same
  * rule, and an app draws its playhead from the first while the pacer draws from this.

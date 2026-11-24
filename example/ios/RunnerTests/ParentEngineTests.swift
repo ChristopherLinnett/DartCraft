@@ -337,6 +337,34 @@ private func waitUntil(_ done: @Sendable () -> Bool) async {
         #expect(calls.total == 1)
     }
 
+    @Test func thePreviewRequestsAPluginGivesAnswerAPreviewBesideEveryCallOfTheDoor() async throws {
+        struct Requests: PreviewRequests {
+            func previewParams(source: Data, seconds: Double, width: Int, height: Int) async throws -> PreviewParams {
+                PreviewParams(
+                    params: "\(source.count) \(seconds) \(width) \(height)", contentWidth: 3, contentHeight: 4)
+            }
+        }
+        let frameBytes = FrameBytes(width: 1, height: 1, format: .png, data: Data([9]))
+        let open = door(
+            calls, request: { _, _ in 5 }, mcp: { _ in "pong" }, frame: { _, _ in frameBytes },
+            job: { _, _, _ in answering(6, calls: calls) },
+            recovery: { Recovery(removed: [], untouched: [], refused: [], failed: [], journal: []) }, shutDown: {})
+        #expect(open.asBridgeEngine() as? any PreviewRequests == nil)
+        let engine = open.asBridgeEngine(previewRequests: Requests())
+        let requests = try #require(engine as? any PreviewRequests)
+        let asked = try await requests.previewParams(source: Data([1, 2]), seconds: 0.5, width: 30, height: 40)
+        #expect(asked.params == "2 0.5 30 40")
+        #expect(asked.contentWidth == 3)
+        #expect(asked.contentHeight == 4)
+        #expect(try await engine.request("exec", params: "{}") == "5")
+        #expect(try await engine.mcp("ping") == "pong")
+        #expect(try await engine.frame(params: "{}", format: .png).data == Data([9]))
+        #expect(try await engine.job("export", params: "{}", progress: { _, _, _ in }) == "6")
+        #expect(try engine.recovery() == EngineRecovery())
+        try await engine.shutDown()
+        #expect(calls.total == 6)
+    }
+
     @Test func theGPUChoiceIsTheParentsOwnName() {
         #expect(EngineGpu.preferred.parentChoice == .preferred)
         #expect(EngineGpu.cpuOnly.parentChoice == .cpuOnly)

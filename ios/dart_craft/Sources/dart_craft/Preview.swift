@@ -122,7 +122,8 @@ final class Preview: @unchecked Sendable {
         case skipped
         /// Flutter still held every buffer of the pool: the frame was dropped, and nothing waited.
         case dropped
-        case failed(any Error)
+        /// `seen` is the generation the draw began at.
+        case failed(any Error, seen: Int)
     }
 
     let id: Int64
@@ -157,6 +158,9 @@ final class Preview: @unchecked Sendable {
     private var waiting: Ask?
     private var last: Ask?
     private var drawnGeneration = -1
+
+    /// The generation at which the texture's picture was last drawn again and the engine refused it; -1 before.
+    private var redrawFailedAt = -1
     private var shown: PreviewShownMessage?
     private var play: Play?
     /// The highest token a request came with, the highest a play came with, and the one the last stop came with:
@@ -294,7 +298,8 @@ final class Preview: @unchecked Sendable {
             generation += 1
             offScreen = true
             if let playing = play { end(playing, "the app left the screen") }
-            tell(.lost, nil)
+            // An engine that has ended is what the preview is told of, and leaving the screen has nothing to add to it.
+            if !engineGone { tell(.lost, nil) }
         }
         trace(id, "the app left the screen")
     }
@@ -394,7 +399,7 @@ final class Preview: @unchecked Sendable {
             waiting = nil
             return ask
         }
-        return drawnGeneration != generation ? last?.again() : nil
+        return drawnGeneration != generation && redrawFailedAt != generation ? last?.again() : nil
     }
 
     /// Draws `first` and whatever follows it, in a task that is on no actor.
@@ -403,7 +408,8 @@ final class Preview: @unchecked Sendable {
             var ask: Ask? = first
             while let drawing = ask {
                 let outcome: Outcome
-                do { outcome = try await draw(drawing) } catch { outcome = .failed(error) }
+                let seen = state.withLock { generation }
+                do { outcome = try await draw(drawing) } catch { outcome = .failed(error, seen: seen) }
                 ask = settle(drawing, outcome)
             }
         }
@@ -470,7 +476,8 @@ final class Preview: @unchecked Sendable {
             case .drawn(let presentedMicros, let renderMillis, let generation):
                 drew(ask, presentedMicros, renderMillis, generation)
             case .skipped:
-                if ended {
+                // A frame of a play that has ended has its `stop` waiting for it, and the app may never come back.
+                if ended || ask.play?.over == true {
                     leave(ask, nil)
                 } else if waiting == nil {
                     // Drawn again at the new size, or when the app is back, unless a newer request waits.
@@ -483,8 +490,8 @@ final class Preview: @unchecked Sendable {
                 counts.replacedOne()
                 statsChanged()
                 leave(ask, nil)
-            case .failed(let failure):
-                failed(ask, failure)
+            case .failed(let failure, let seen):
+                failed(ask, failure, seen)
             }
             inFlight = next()
             return inFlight
@@ -505,7 +512,7 @@ final class Preview: @unchecked Sendable {
         drawnGeneration = generation
         if !ended {
             // A frame that landed just as the app left the screen does not make the preview ready.
-            if !offScreen { tell(.ready, nil) }
+            if !offScreen && !engineGone { tell(.ready, nil) }
             // The answer of `stop` is final: a frame of a play that has ended is told to nobody.
             if playing.map({ $0.reportShown && !$0.over }) ?? true { events.post(event(shown: report)) }
             statsChanged()
@@ -517,18 +524,24 @@ final class Preview: @unchecked Sendable {
         ask.left.give(.success(()))
     }
 
-    private func failed(_ ask: Ask, _ failure: any Error) {
+    private func failed(_ ask: Ask, _ failure: any Error, _ seen: Int) {
         let error = crossing(failure)
         // A buffer that cannot be had changes the state. A request the engine refuses fails by itself, which is all a
         // `show` has to say; a play that was under way has no call left to fail, so the refusal that ended it is the
         // status's error, and the next frame drawn clears it.
-        if failure is PreviewBufferFailure && !ended { tell(.lost, error) }
+        if failure is PreviewBufferFailure && !ended && !engineGone { tell(.lost, error) }
         if let playing = ask.play {
             let ongoing = playing.started.isGiven && !playing.over
             end(playing, "a frame of it could not be drawn: \(error.message ?? error.code)", error)
             if ongoing && !(failure is PreviewBufferFailure) && !ended && status.state == .ready { tell(.ready, error) }
         }
         if ask.answer == nil && ask.play == nil {
+            // Drawn again only when the surface changes again, never at once: an engine that keeps refusing would
+            // otherwise be asked for the same picture as fast as it can refuse.
+            redrawFailedAt = seen
+            // Nobody asked for this picture, so the status is the one place its refusal can be told, as a play's is:
+            // the texture is there to draw into, and the next frame drawn clears it.
+            if !(failure is PreviewBufferFailure) && !ended && !engineGone && !offScreen { tell(.ready, error) }
             trace(id, "the texture's picture could not be drawn again: \(error.message ?? error.code)")
         }
         leave(ask, ended ? nil : error)

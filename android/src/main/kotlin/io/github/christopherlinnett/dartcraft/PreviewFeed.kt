@@ -9,27 +9,34 @@ import kotlin.concurrent.withLock
  * How one preview's texture is filled. A preview has one feed for its whole life: one set of rules for what its
  * surface goes through, and a surface one way has written takes no other.
  *
- * This is the one seam between a preview and what draws it. The frame feed is the feed this package has; a feed
- * that attaches the engine's own GPU preview to the surface joins here, through [GpuFeeds].
+ * This is the one seam between a preview and what draws it: the frame feed, where the engine renders each frame
+ * to bytes that the bridge writes into the surface, and the GPU feed, where the engine draws into the surface
+ * itself, attaching through [GpuFeeds] over the engine's [BridgeEngine.gpuPreview].
  */
 interface PreviewFeed {
     /** Which feed this is, as Dart is told. */
     val kind: PreviewFeedMessage
 
-    /** Runs [work] under the lock every new size and every write of this feed is made under. */
+    /**
+     * Runs [work] under the lock every new size and every write of this feed is made under. A GPU feed waits for the
+     * lock no longer than for an answer of the engine, and fails as [SurfaceLost] past that.
+     */
     fun <T> locked(work: () -> T): T
 
     /**
      * Waits for a write that is under way, for no longer than [millis], and answers whether it saw the surface
-     * free. Called on the main thread when the platform takes the surface.
+     * free; a GPU feed also lets the engine's preview of this surface go, which runs off the calling thread, and
+     * answers false when it did not finish within [millis]. Called when the platform takes the surface, on the main
+     * thread, and when the preview ends.
      */
     fun settle(millis: Long): Boolean
 
     /**
      * Draws the engine request [params] into the surface, which is [size] pixels, and answers how long the write
-     * took, in microseconds, or null when it wrote nothing. It writes only while [current] still answers true once
-     * it holds the lock: a draw whose surface was taken, resized or let go meanwhile writes nothing. A surface
-     * that cannot be written fails as [SurfaceLost].
+     * took, in microseconds — on a frame feed the whole write, on a GPU feed the engine's `present`, which answers
+     * once the frame is submitted and before the GPU has drawn it — or null when it wrote nothing. It writes only
+     * while [current] still answers true once it holds the lock: a draw whose surface was taken, resized or let go
+     * meanwhile writes nothing. A surface that cannot be written fails as [SurfaceLost].
      */
     suspend fun draw(
         params: String,
@@ -51,7 +58,7 @@ fun interface GpuFeeds {
     /**
      * The GPU feed of [engine] on [surface], or null when the engine refuses the attach, as one with no device
      * does. It only asks whether the engine can: it never asks the engine to find a device, which would be an
-     * action of its own and could take minutes.
+     * action of its own and could take minutes. Anything else it throws fails the preview's `create`.
      */
     suspend fun attach(
         engine: BridgeEngine,

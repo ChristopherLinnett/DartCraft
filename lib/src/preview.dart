@@ -27,7 +27,8 @@ enum PreviewState {
   starting,
 
   /// Frames can be drawn. The status's error is set when a play that was under way ended because the engine refused
-  /// a frame of it: the preview can draw again, and the next frame drawn clears the error.
+  /// a frame of it, or when the engine refused the texture's picture as it was drawn again at a new size or on the
+  /// surface's return: the preview can draw again, and the next frame drawn clears the error.
   ready,
 
   /// The platform took the app off the screen, or the feed lost its surface or device without notice (the
@@ -51,7 +52,7 @@ final class PreviewStatus {
   final PreviewState state;
 
   /// What caused the state, or `null` when nothing failed; on [PreviewState.ready], the refusal that ended a play
-  /// that was under way.
+  /// that was under way, or of the picture drawn again.
   final CraftException? error;
 
   @override
@@ -199,7 +200,8 @@ final class PreviewStats {
     this.renderMillis = 0,
   });
 
-  /// Frames put into the texture.
+  /// Frames put into the texture. On a `gpu` feed, frames the engine's `present` answered for: it also answers for
+  /// a frame it skipped because the surface had no buffer free within a second, and does not say which.
   final int drawn;
 
   /// Requests replaced before they were drawn: a `show` overtaken by a newer one, a frame a play chose while
@@ -212,8 +214,8 @@ final class PreviewStats {
   final int late;
 
   /// Median over the last second of the native time from starting a frame to handing it to the texture: the
-  /// whole cost on a `frame` feed; the submission only on a `gpu` feed, whose GPU work shows later in Flutter's
-  /// raster (see [PreviewHandle.feed]).
+  /// whole cost on a `frame` feed; on a `gpu` feed up to the answer of the engine's `present`, which submits the
+  /// frame before the GPU has drawn it, so the GPU's work shows later in Flutter's raster (see [PreviewHandle.feed]).
   final double renderMillis;
 
   @override
@@ -431,7 +433,8 @@ final class PreviewController {
 
   /// Asks a texture size in physical pixels. Any size is accepted and none refused; the size in use is
   /// `handle.pixelSize`. The next frame is drawn at it into the same texture. Completes when the size in use is
-  /// set.
+  /// set. On a `gpu` feed whose engine has answered nothing for 30 seconds the size is left as it was, and this
+  /// fails with a [GpuException], as a frame that waited as long does.
   Future<void> setPixelSize(Size pixelSize) async {
     _refuseDisposed();
     // One at a time, in the order they were asked: the native side answers a channel's calls on many threads,

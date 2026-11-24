@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.view.Surface
 import io.flutter.view.TextureRegistry
 import io.github.christopherlinnett.craftbridge.ffi.core.FrameBytes
 import java.nio.ByteBuffer
@@ -12,8 +13,8 @@ import java.nio.ByteBuffer
 /**
  * One preview's texture as its feed uses it: Flutter's surface producer on a device, and a stand-in in a test.
  *
- * [setCallback] and [release] are called on the main thread, where Flutter insists on them. [setSize] and [post]
- * are called under the feed's lock, and [load] outside it.
+ * [setCallback] and [release] are called on the main thread, where Flutter insists on them. [setSize], [post],
+ * [window] and [forcedWindow] are called under the feed's lock, and [load] outside it.
  */
 interface PreviewSurface {
     /** What Dart hands to Flutter's own `Texture`; the same for the surface's whole life. */
@@ -38,6 +39,19 @@ interface PreviewSurface {
      */
     fun post(size: PixelSize)
 
+    /**
+     * The window a GPU preview attaches this texture to, asked for afresh at every draw, because the producer
+     * replaces its surface on a new size and when the platform takes it. The same object while the surface is the
+     * same, which is how whoever attached a window tells it is still the one being let go of.
+     */
+    fun window(): PreviewWindow
+
+    /**
+     * A window the producer is forced to make afresh: after a write to [window]'s surface failed, only a window
+     * nothing has attached yet tells a replaced surface from a dead one.
+     */
+    fun forcedWindow(): PreviewWindow
+
     /** Lets the texture go. */
     fun release()
 
@@ -57,6 +71,18 @@ fun interface PreviewSurfaces {
     fun make(): PreviewSurface
 }
 
+/**
+ * One preview surface's window as the engine's GPU preview attaches it: the device's own surface on a device,
+ * and a stand-in's own value in a test. A new size and a platform cleanup both replace the surface, and with it the
+ * window.
+ */
+interface PreviewWindow
+
+/** The device's own surface inside a [PreviewSurface]'s window. */
+internal class PlatformWindow(
+    val surface: Surface,
+) : PreviewWindow
+
 /** Flutter's own surface producers: one for each preview, reset by the platform while the app is off the screen. */
 internal class ProducerSurfaces(
     private val textures: TextureRegistry,
@@ -75,6 +101,9 @@ private class ProducerSurface(
     /** The frame's rows in the order a bitmap holds them, and the bitmap: made once for each frame size. */
     private var rgba: ByteArray? = null
     private var picture: Bitmap? = null
+
+    /** The window of the producer's surface as last asked. Guarded by the feed's lock. */
+    private var attachable: PlatformWindow? = null
 
     /**
      * Writes the picture's pixels as they are: alpha included, where the default would blend them over the clear, and
@@ -146,6 +175,13 @@ private class ProducerSurface(
             surface.unlockCanvasAndPost(canvas)
         }
     }
+
+    override fun window(): PreviewWindow {
+        val current = producer.surface
+        return attachable?.takeIf { it.surface === current } ?: PlatformWindow(current).also { attachable = it }
+    }
+
+    override fun forcedWindow(): PreviewWindow = PlatformWindow(producer.getForcedNewSurface()).also { attachable = it }
 
     override fun release() = producer.release()
 

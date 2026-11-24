@@ -88,6 +88,8 @@ internal class Preview(
 
         class Failed(
             val failure: Throwable,
+            /** The generation the draw began at. */
+            val seen: Int,
         ) : Outcome
     }
 
@@ -115,6 +117,9 @@ internal class Preview(
     private var waiting: Ask? = null
     private var last: Ask? = null
     private var drawnGeneration = -1
+
+    /** The generation at which the texture's picture was last drawn again and the engine refused it; -1 before. */
+    private var redrawFailedAt = -1
     private var shown: PreviewShownMessage? = null
     private var play: Play? = null
 
@@ -227,10 +232,11 @@ internal class Preview(
             if (ended) return
             surfaceGone = true
             play?.let { end(it, "the platform took the surface") }
-            tell(PreviewStateMessage.LOST, null)
+            // An engine that has ended is what the preview is told of, and the surface has nothing to add to it.
+            if (!engineGone) tell(PreviewStateMessage.LOST, null)
         }
-        // A write under way finishes, and every later one finds the generation moved. A render is never waited for:
-        // it holds no lock.
+        // A write under way finishes, and every later one finds the generation moved. This is the main thread, so the
+        // wait is cut short whatever holds the surface, and whatever the engine is doing.
         val free = feed.settle(SETTLE_MILLIS)
         val returning = now()
         synchronized(state) { if (goneSinceMicros == null) goneSinceMicros = returning }
@@ -321,12 +327,13 @@ internal class Preview(
     /** What to draw next: the request that waits, or the texture's own picture when its surface is a newer one. */
     private fun next(): Ask? {
         if (ended || engineGone || surfaceGone) return null
-        return waiting?.also { waiting = null } ?: last?.takeIf { drawnGeneration != generation.get() }?.again()
+        return waiting?.also { waiting = null } ?: last?.takeIf { drawnGeneration != generation.get() && redrawFailedAt != generation.get() }?.again()
     }
 
     private suspend fun drawFrom(first: Ask) {
         var ask: Ask? = first
         while (ask != null) {
+            val seen = generation.get()
             val outcome =
                 try {
                     draw(ask)
@@ -335,7 +342,7 @@ internal class Preview(
                 } catch (
                     @Suppress("TooGenericExceptionCaught") failure: Throwable,
                 ) {
-                    Outcome.Failed(failure)
+                    Outcome.Failed(failure, seen)
                 }
             ask = settle(ask, outcome)
         }
@@ -402,11 +409,13 @@ internal class Preview(
                 is Outcome.Skipped ->
                     when {
                         ended -> leave(ask, null)
+                        // Its `stop` is waiting for it, and the surface it would be drawn on may never come back.
+                        ask.play?.over == true -> leave(ask, null)
                         // Drawn again at the new size, or when the surface is back, unless a newer request waits.
                         waiting == null -> waiting = ask
                         else -> replace(ask)
                     }
-                is Outcome.Failed -> failed(ask, outcome.failure)
+                is Outcome.Failed -> failed(ask, outcome.failure, outcome.seen)
             }
             next().also { inFlight = it }
         }
@@ -426,7 +435,7 @@ internal class Preview(
         drawnGeneration = drawn.generation
         if (!ended) {
             // A frame that landed just before the platform took the surface does not make the preview ready.
-            if (!surfaceGone) tell(PreviewStateMessage.READY, null)
+            if (!surfaceGone && !engineGone) tell(PreviewStateMessage.READY, null)
             // The answer of `stop` is final: a frame of a play that has ended is told to nobody.
             if (playing == null || (playing.reportShown && !playing.over)) events.post(event(shown = report))
             statsChanged()
@@ -439,12 +448,13 @@ internal class Preview(
     private fun failed(
         ask: Ask,
         failure: Throwable,
+        seen: Int,
     ) {
         val error = failure.toFlutterError()
         // A surface that cannot be written changes the state. A request the engine refuses fails by itself, which is
         // all a `show` has to say; a play that was under way has no call left to fail, so the refusal that ended it
         // is the status's error, and the next frame drawn clears it.
-        if (failure is SurfaceLost && !ended) tell(PreviewStateMessage.LOST, error)
+        if (failure is SurfaceLost && !ended && !engineGone) tell(PreviewStateMessage.LOST, error)
         ask.play?.let {
             val ongoing = it.started.isCompleted && !it.over
             end(it, "a frame of it could not be drawn: ${error.message}", error)
@@ -452,7 +462,15 @@ internal class Preview(
                 tell(PreviewStateMessage.READY, error)
             }
         }
-        if (ask.answer == null && ask.play == null) trace.note(id, "the texture's picture could not be drawn again: ${error.message}")
+        if (ask.answer == null && ask.play == null) {
+            // Drawn again only when the surface changes again, never at once: an engine that keeps refusing would
+            // otherwise be asked for the same picture as fast as it can refuse.
+            redrawFailedAt = seen
+            // Nobody asked for this picture, so the status is the one place its refusal can be told, as a play's is:
+            // the surface is there to draw on, and the next frame drawn clears it.
+            if (failure !is SurfaceLost && !ended && !engineGone && !surfaceGone) tell(PreviewStateMessage.READY, error)
+            trace.note(id, "the texture's picture could not be drawn again: ${error.message}")
+        }
         leave(ask, if (ended) null else error)
     }
 
@@ -582,8 +600,10 @@ internal class Preview(
     private companion object {
         /**
          * The longest the main thread waits for a write under way when the surface is taken or the preview ends. A
-         * write is a clear and one bitmap, well under ten milliseconds; past this the surface is given up, and the
-         * write that still holds it fails or lands on a surface nobody shows.
+         * write is a clear and one bitmap, and a GPU feed's detach is a few milliseconds when the engine is free; past this
+         * the surface is given up, and the write that still holds it fails or lands on a surface nobody shows. Android
+         * reports an app that does not answer after about five seconds of a blocked main thread, so nothing on that
+         * thread waits longer than this for the engine.
          */
         const val SETTLE_MILLIS = 50L
         const val STATS_INTERVAL_MICROS = 1_000_000L

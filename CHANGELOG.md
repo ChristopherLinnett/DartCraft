@@ -2,6 +2,17 @@
 
 ## 0.3.0
 
+- The GPU feed on Android: a plugin's starter that gives the core its engine and its preview requests together,
+  `asBridgeEngine(previewRequests)` on both platforms, previews through the engine's own GPU preview on Android, alpha
+  carried premultiplied, every preview of that engine on one engine lock. `BridgeEngine.gpuPreview` carries it, so a
+  wrapper written with Kotlin's `by` keeps it. An engine with none, or one that refuses the attach, draws frames on a
+  fresh producer under the one texture id. A GPU feed whose surface or device goes, or whose engine does not answer a
+  frame within 30 seconds, says `lost` with a typed error and draws through no other feed; a new size that waits as
+  long for the engine fails with that error.
+- A preview's picture that the engine refuses as it is drawn again, at a new size or on the surface's return, is no
+  longer asked for again at once and for ever, on either feed or platform: the refusal is the error of a `ready`
+  status, as a play's refused frame is (of `lost` where the surface is what failed), and the picture is asked for
+  again when the size or the surface next changes.
 - Built against CraftBridge `52ff5519d7c6`, moved from `1e718c5a566d`. The API surface is unchanged.
 - A reply above 1 MiB (`nativeReplyBytes`, one constant each in Dart, Kotlin and Swift that a test holds to one number) crosses as the address of native memory, as a frame does, in a new `ReplyMessage` that the four methods answering a reply (`request`, `mcp`, `runJob`, `awaitJob`) answer in place of bytes; at most 1 MiB it is the same bytes as before. A recovery report of more than 1 MiB of text crosses whole the same way, as JSON. On Android the bytes the channel carried were held several times over in a Java heap that may have little room, and the failure ended the app with an error nobody can catch; now the engine's text is encoded a piece at a time into the C library's memory, and the isolate that decodes it takes that memory over and reads it without copying it. Each block is freed exactly once: by that isolate when its decode ends or fails, when the isolate cannot be started, when the call is cancelled or its Flutter engine detaches before the answer is sent, and by a finalizer when the collector takes a block nobody released or the isolate holding it ends. On a Xiaomi 17 Pro Max (a 256 MiB heap, in release) a reply at the limit ended the app with 192 MiB of the heap held; it now comes back with 216 MiB held, and with 224 MiB the engine's own allocation of its text fails as a typed `InternalErrorException` and the app goes on. That text is the one copy left in the Android heap, because the parent's engine answers a `String`. A reply sent to a Dart that is gone before it arrives is not freed: a hot restart does it, in a debug session, and so does a Flutter engine that detaches in the few instructions between the host's last check and the send, which no release build was seen to do and which a pause there made leave 16 MiB for a limit reply. `maxReplyBytes` and `ReplyTooLargeException` are unchanged.
 

@@ -6,7 +6,7 @@ package io.github.christopherlinnett.dartcraft
  * refused a preview by name.
  *
  * The core carries a preview's source from Dart to here and never reads it, and passes the request this answers to
- * the engine's own `frame` as it is: the plugin alone knows what either holds.
+ * the engine's own `frame`, or on a GPU feed its `present`, as it is: the plugin alone knows what either holds.
  */
 interface PreviewRequests {
     /**

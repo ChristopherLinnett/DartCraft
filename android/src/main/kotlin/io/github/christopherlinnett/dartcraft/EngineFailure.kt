@@ -32,11 +32,17 @@ internal fun Throwable.toFlutterError(): FlutterError =
         is FlutterError -> this
         is CraftException -> report()
         is CancellationException -> (cause as? CraftException)?.report() ?: cancelledByTheBridge()
-        else -> {
-            val words = "the native side failed: $this"
-            FlutterError("internal", words, mapOf("detail" to words))
-        }
+        // A surface that could not be written tells what it could not be written with: a GPU feed that lost its
+        // device reaches Dart as the engine's own kind and words, which is what a lost status is for.
+        is SurfaceLost -> (cause as? CraftException)?.report() ?: nativeWords()
+        else -> nativeWords()
     }.heldToFailureLimit()
+
+/** The bridge's own words for a failure that is no refusal of the engine's and no refusal of its own. */
+private fun Throwable.nativeWords(): FlutterError {
+    val words = "the native side failed: $this"
+    return FlutterError("internal", words, mapOf("detail" to words))
+}
 
 /** The report of a call that was cancelled with no engine to answer for it. */
 internal fun cancelledByTheBridge() = FlutterError("cancelled", "the call was cancelled", emptyMap<String, Any>())

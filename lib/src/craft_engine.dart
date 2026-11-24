@@ -22,7 +22,7 @@ import 'replies.dart';
 
 /// One engine of a Craft app, running natively, and the calls an app makes on it.
 ///
-/// An app starts one with [start], naming the Craft app by its noun (`effects` for EffectCraft), and gets back an
+/// An app starts one with [start], naming the Craft app by its noun, as its plugin registers it, and gets back an
 /// object that stands for the engine the native side holds. Every call is a future of JSON values, and every
 /// failure is a [CraftException]: nothing else is ever thrown by a call of the engine, unless the caller's own
 /// second parse of an [mcpJson] reply throws it.
