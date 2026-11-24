@@ -33,6 +33,23 @@ const String facadeModelFile = 'model/facade-model.json';
 /// The engine's surface, by its path in a built parent.
 const String surfaceFile = 'model/api-surface.json';
 
+/// This package's folder: the one holding this tool's manifest, found from
+/// the script's place first and the folder the program runs in second.
+Directory _packageRoot() {
+  for (final Directory candidate in <Directory>[
+    File(Platform.script.toFilePath()).parent.parent,
+    Directory.current,
+  ]) {
+    if (File(p.join(candidate.path, 'pubspec.yaml')).existsSync() &&
+        Directory(p.join(candidate.path, 'lib')).existsSync()) {
+      return candidate;
+    }
+  }
+  throw const Refusal(
+    'this program runs where no package holds both a manifest and a lib',
+  );
+}
+
 Future<void> main(List<String> arguments) async {
   if (arguments.length != 2) {
     stderr.writeln(
@@ -42,7 +59,13 @@ Future<void> main(List<String> arguments) async {
     return;
   }
   try {
-    final Directory root = Directory.current;
+    // The package this generator writes into is the one holding the tool,
+    // not the repository the gate runs from: in a workspace the two differ.
+    // The script names the tool's folder when Dart can see it; a compiled
+    // start knows its own folder only as far as its file goes, so the folder
+    // it runs in stands for the package where the script's own folder does
+    // not: the one of the two that holds this package's manifest and lib.
+    final Directory root = _packageRoot();
     final Directory parent = Directory(arguments.first);
     final FacadeModel model = FacadeModel.fromJson(
       _readJson(parent, facadeModelFile),

@@ -202,10 +202,10 @@ void main() {
       expect(said.last, 'doctor: missing: $name');
     });
 
-    test('is read where the gate comes from, so a plugin repository whose '
-        'own workflow only calls the hosted one names none itself', () async {
-      // The plugin repository's own workflow names another release: it is
-      // not the hosted run's definition, and is not read.
+    test('is read beside the gate package, never from a workflow of the '
+        'tree the doctor checks that names another release', () async {
+      // That tree's own workflow names another release: it is not the hosted
+      // run's definition, which stands beside the gate, and is not read.
       tree.write(
         p.join('.github', 'workflows', 'gate.yml'),
         'env:\n  FLUTTER_VERSION: "1.2.3"\n'

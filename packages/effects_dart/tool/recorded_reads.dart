@@ -19,12 +19,16 @@ Future<void> main(List<String> arguments) async {
     );
     exit(64);
   }
+  final Directory package = Directory(
+    Platform.script.resolve('../').toFilePath(),
+  );
   final Process writer = await Process.start(
     'flutter',
     <String>['test', recordedReadsWriter],
     environment: <String, String>{
       recordedReadsPlace: Directory(arguments.single).absolute.path,
     },
+    workingDirectory: package.path,
     mode: ProcessStartMode.inheritStdio,
   );
   exit(await writer.exitCode);

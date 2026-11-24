@@ -2,6 +2,8 @@
 
 ## 0.3.0
 
+- The package now lives in the DartCraft repository, under `packages/effects_dart`, beside the core it is built on.
+
 - Takes DartCraft `f0673836e7d1`, built against CraftBridge `52ff5519d7c6`, moved from `1e718c5a566d`. The API surface is unchanged.
 - An ended engine answers what it did before it ended: `recovery` tells the start's report back after the end too, and a second `shutDown` is answered with nothing and ends nothing, as the parent's own engine answers both. A `shutDown` that fails has ended the engine all the same. Every other call on an ended engine is still the typed failure, an `InternalErrorException` whose message begins `not-started`, and a document's `dispose` after its engine's shut down meets no error.
 

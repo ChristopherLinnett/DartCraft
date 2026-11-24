@@ -29,8 +29,10 @@ void main() {
   // On the one run that says it cannot reach the built parent, the hosted one, this is listed as skipped with
   // that reason. Every other run reads the parent, and fails naming the fix where it is not built.
   test('every kind the parent can refuse with has a type in Dart', () {
-    // Found here and not above: the run that is skipped has no built parent, and looking for one refuses.
-    final built = Parent.read(Directory.current).built(Platform.environment);
+    // The pin sits at the workspace root above this package; the run that
+    // is skipped has no built parent, and looking for one refuses.
+    final built = Parent.read(pinRepositoryFrom(Directory.current)!)
+        .built(Platform.environment);
     final file = File(p.join(built.path, _boundary));
     expect(
       file.existsSync(),

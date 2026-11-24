@@ -23,7 +23,7 @@ import '../support/workbench.dart';
 /// by name, which is how a test that needs the parent fails on a machine that has not built it, and what
 /// the hosted run, which has none, must never reach.
 Directory builtParent() =>
-    Parent.read(repositoryRoot).built(Platform.environment);
+    Parent.read(workspaceRoot).built(Platform.environment);
 
 /// How long the one compiling of the generator may take before it is taken for hung.
 const Duration compileBound = Duration(minutes: 3);

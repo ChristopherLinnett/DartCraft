@@ -1,0 +1,34 @@
+name: dart_craft
+description: >-
+  The universal core of the Craft apps' Flutter plugins: the bridge from Dart
+  to CraftBridge's Kotlin and Swift SDKs. Pre-release.
+version: 0.3.0
+repository: https://github.com/ChristopherLinnett/DartCraft
+
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+  flutter: ">=3.50.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  meta: ^1.17.0
+
+dev_dependencies:
+  analyzer: ^14.7.0
+  craft_gate: any
+  flutter_test:
+    sdk: flutter
+  path: ^1.9.1
+  pigeon: ^30.0.4
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: io.github.christopherlinnett.dartcraft
+        pluginClass: DartCraftPlugin
+      ios:
+        pluginClass: DartCraftPlugin

@@ -41,8 +41,9 @@ void main() {
   group('the parent Gradle script of this repository', () {
     // The script is Kotlin the gate cannot run on its own, so its one shape
     // that matters here is held as text: what it reads, and how it refuses.
-    final script = File(p.join('..', '..', 'android', 'parent.gradle.kts'))
-        .readAsStringSync();
+    final script = File(
+      p.join(corePackageDirectory().path, 'android', 'parent.gradle.kts'),
+    ).readAsStringSync();
 
     test('reads no key the pin file does not give', () {
       final read = {
@@ -85,7 +86,7 @@ void main() {
     test('the Gradle script reads the variable and the built parent only '
         'where no release is named', () {
       final script = File(
-        p.join(coreRepository().path, 'android', 'parent.gradle.kts'),
+        p.join(corePackageDirectory().path, 'android', 'parent.gradle.kts'),
       ).readAsStringSync();
       const beforeARelease = 'if (repository.isEmpty()) {';
       const afterARelease = '} else if (repository != "central") {';

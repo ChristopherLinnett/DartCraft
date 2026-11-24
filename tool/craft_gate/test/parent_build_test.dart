@@ -1661,8 +1661,7 @@ Future<void> main() async {
         final script = File(p.join(sandbox.path, 'watch.dart'))
           ..writeAsStringSync(watcher);
         final child = await Process.start('dart', [
-          '--packages='
-              '${p.join(Directory.current.path, '.dart_tool', 'package_config.json')}',
+          '--packages=${packageConfigFile()}',
           script.path,
         ], workingDirectory: sandbox.path);
         // Wait until the child says the watch is in place — `dart run`
@@ -1693,8 +1692,7 @@ Future<void> main() async {
     test('a run refused before it builds ends by itself: the watch holds '
         'the program open only while a build listens', () async {
       final program = await Process.start('dart', [
-        '--packages='
-            '${p.join(Directory.current.path, '.dart_tool', 'package_config.json')}',
+        '--packages=${packageConfigFile()}',
         p.join(Directory.current.path, 'bin', 'parent.dart'),
       ], workingDirectory: sandbox.path);
       unawaited(program.stdout.drain<void>());
@@ -1764,8 +1762,7 @@ Future<void> main() async {
       required Duration within,
     }) async {
       final program = await Process.start('dart', [
-        '--packages='
-            '${p.join(Directory.current.path, '.dart_tool', 'package_config.json')}',
+        '--packages=${packageConfigFile()}',
         script.path,
         ...words,
       ], workingDirectory: sandbox.path);
@@ -2177,8 +2174,7 @@ Future<void> main() async {
 }
 ''');
       final program = await Process.start('dart', [
-        '--packages='
-            '${p.join(Directory.current.path, '.dart_tool', 'package_config.json')}',
+        '--packages=${packageConfigFile()}',
         script.path,
       ], workingDirectory: sandbox.path);
       final clock = Stopwatch();
@@ -2271,8 +2267,7 @@ Future<void> main() async {
       final program = await Process.start(
         'dart',
         [
-          '--packages='
-              '${p.join(Directory.current.path, '.dart_tool', 'package_config.json')}',
+          '--packages=${packageConfigFile()}',
           p.join(Directory.current.path, 'bin', 'parent.dart'),
           'build',
           if (step != 'clone') ...['--checkout', checkout.root.path],

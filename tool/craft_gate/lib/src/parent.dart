@@ -135,6 +135,18 @@ final class PinRefusal implements Exception {
   String toString() => message;
 }
 
+/// The repository whose pin covers [from]: the closest folder holding the
+/// one [parentFile], [from] itself included. A command or test run inside a
+/// package of a workspace climbs to the root this way; null when no folder
+/// above [from] holds one, which is to say [from] works in no repository.
+Directory? pinRepositoryFrom(Directory from) {
+  for (var folder = from; ; folder = folder.parent) {
+    if (File(p.join(folder.path, parentFile)).existsSync()) return folder;
+    final Directory above = folder.parent;
+    if (above.path == folder.path) return null;
+  }
+}
+
 /// The CraftBridge a repository is built against, as its `parent.yaml` gives
 /// it: the one reader of the pin, which every command that needs the parent
 /// shares.

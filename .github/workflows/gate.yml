@@ -12,20 +12,14 @@
 # what those hold is checked by every gate run that names the folder of built parents, so by every round and
 # every merge, whose run fails by name without that folder.
 #
-# A Craft plugin repository calls this workflow for its own gate, so every repository's hosted run is this one
-# definition. Until the repositories are public, the caller hands over a read-only deploy key for the private
-# repositories its packages depend on.
+# Every package of the repository resolves from this checkout and from pub.dev, so the run needs no key or
+# secret, and it neither calls another repository's workflow nor is called by one.
 name: gate
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
-  workflow_call:
-    secrets:
-      parents_key:
-        description: A read-only deploy key for the private repositories the caller's packages depend on.
-        required: false
 
 permissions:
   contents: read
@@ -48,18 +42,6 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # pub fetches a git dependency with git, which asks for a private repository over SSH with the key.
-      - name: Parents
-        env:
-          PARENTS_KEY: ${{ secrets.parents_key }}
-        run: |
-          if [ -n "$PARENTS_KEY" ]; then
-            mkdir -p "$HOME/.ssh"
-            printf '%s\n' "$PARENTS_KEY" > "$HOME/.ssh/parents"
-            chmod 600 "$HOME/.ssh/parents"
-            git config --global core.sshCommand "ssh -i $HOME/.ssh/parents -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
-            git config --global url."git@github.com:${GITHUB_REPOSITORY_OWNER}/".insteadOf "https://github.com/${GITHUB_REPOSITORY_OWNER}/"
-          fi
       # Flutter's own repository at the release above.
       - name: Flutter
         run: |

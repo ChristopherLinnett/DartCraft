@@ -4,10 +4,9 @@ description: >-
   typed Dart call, live preview, export, and document state for building a
   video editor. Pre-release.
 version: 0.3.0
-repository: https://github.com/ChristopherLinnett/EffectsDart
+repository: https://github.com/ChristopherLinnett/DartCraft
 
-workspace:
-  - example
+resolution: workspace
 
 environment:
   sdk: ^3.14.0
