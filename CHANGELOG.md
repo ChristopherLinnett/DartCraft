@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- Built against CraftBridge `52ff5519d7c6`, moved from `1e718c5a566d`. The API surface is unchanged.
+
 ## 0.2.0
 
 - Built against CraftBridge `1e718c5a566d`, moved from `add9ae4f3aa6`. The API surface is unchanged.
