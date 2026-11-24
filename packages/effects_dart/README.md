@@ -132,14 +132,7 @@ What the engine refuses is the error of its kind, in the engine's words: a contr
 
 ## Working on it
 
-```bash
-flutter pub get --enforce-lockfile
-dart run craft_gate:gate            # the gate: every stage
-dart run craft_gate:gate format     # or the stages for what a change touches
-dart run craft_gate:generate        # rewrite every generated file; nothing else writes one
-```
-
-The gate is `craft_gate`, DartCraft's, taken at the commit `pubspec_overrides.yaml` names. Its `generated` stage and the tests that read CraftBridge need the folder of built CraftBridge parents, named in `CRAFTBRIDGE_PARENTS`. The package is built on Flutter, so its tests run with `flutter test`, which the gate does; the tests of the native side and of a running engine run in the example app, on a device (commands in [`AGENTS.md`](AGENTS.md), "The native side"). The rules every change follows are in [`AGENTS.md`](AGENTS.md).
+This package lives in the [DartCraft repository](https://github.com/ChristopherLinnett/DartCraft), under `packages/effects_dart`, beside the core it is built on. Its gate, its generators and the one command that moves it to another CraftBridge commit are the repository's, told in the repository's README and `AGENTS.md`. The package is built on Flutter, so its tests run with `flutter test`, which the gate does; the tests of the native side and of a running engine run in the example app, on a device (commands in [`AGENTS.md`](AGENTS.md), "The native side"), and the rules this package adds to the repository's are in that file.
 
 ## Licence
 

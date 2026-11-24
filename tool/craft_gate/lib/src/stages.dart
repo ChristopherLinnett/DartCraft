@@ -70,8 +70,8 @@ const allStages = [
   Stage('analyze', 'the analyzer finds nothing, an info included', _analyze),
   Stage(
     'pins',
-    'parent.yaml is well formed, agrees with the dart_craft pub resolved, '
-        "and DartCraft's commit is written once",
+    'one well formed parent.yaml at the root, no override file anywhere, '
+        'and no sibling edge between the packages',
     pinsStage,
   ),
   Stage(
@@ -100,16 +100,16 @@ const allStages = [
   ),
   Stage(
     'android',
-    "the plugin's Kotlin compiles against the parent at the pin, and its JVM "
-        'unit tests pass',
+    "each app's Kotlin and its plugins' compile against the parent at the "
+        'pin, and their JVM unit tests run and pass',
     androidStage,
     missing: androidMissing,
   ),
   Stage(
     'ios',
-    "the plugin's Swift is formatted and linted as the parent's, builds "
-        'against the parent at the pin, its tests pass, and what a person '
-        'wrote holds in Swift 6 mode',
+    "every plugin's Swift is formatted and linted as the parent's and builds "
+        "against the parent at the pin, each app's tests run and pass, and "
+        'what a person wrote holds in Swift 6 mode',
     iosStage,
     missing: iosMissing,
     beforehand: iosBeforehand,

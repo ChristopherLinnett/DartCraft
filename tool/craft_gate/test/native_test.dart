@@ -8,6 +8,16 @@ import 'package:test/test.dart';
 import 'recording_shell.dart';
 import 'test_tree.dart';
 
+/// A JUnit result as Gradle writes one for a test class: its `testsuite`
+/// counts [tests], of which [skipped] were skipped, each with its `testcase`.
+String junitResult({required int tests, required int skipped}) =>
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+    '<testsuite name="ExampleTest" tests="$tests" skipped="$skipped" '
+    'failures="0" errors="0" time="0.01">\n'
+    '  <properties/>\n'
+    '${[for (var i = 0; i < tests; i++) '  <testcase name="case $i" classname="ExampleTest"${i < skipped ? '>\n    <skipped/>\n  </testcase>' : '/>'}\n'].join()}'
+    '</testsuite>\n';
+
 /// What the run that cannot reach the parent says of a native stage in place
 /// of running it.
 const _withoutParent =
@@ -22,13 +32,22 @@ const _canHave =
     'skips it';
 
 const _android =
-    "gate: android: the plugin's Kotlin compiles against the parent at the "
-    'pin, and its JVM unit tests pass';
+    "gate: android: each app's Kotlin and its plugins' compile against the "
+    'parent at the pin, and their JVM unit tests run and pass';
 
 const _ios =
-    "gate: ios: the plugin's Swift is formatted and linted as the parent's, "
-    'builds against the parent at the pin, its tests pass, and what a person '
-    'wrote holds in Swift 6 mode';
+    "gate: ios: every plugin's Swift is formatted and linted as the parent's "
+    "and builds against the parent at the pin, each app's tests run and pass, "
+    'and what a person wrote holds in Swift 6 mode';
+
+/// What the `android` stage says of the fixture's one app when its results
+/// count no test that ran.
+const _ranNoKotlinTest =
+    'gate: android: craft_plugin_example ran no JVM unit test: the results '
+    'Gradle wrote under example/build/<project>/test-results/testDebugUnitTest '
+    'for :app:testDebugUnitTest, :craft_plugin:testDebugUnitTest count none '
+    'that ran, and a run whose tests total none or were all skipped holds '
+    'nothing';
 
 const _noAndroidSdk =
     'gate: android: $_canHave: no Android SDK is named: set ANDROID_HOME to '
@@ -138,6 +157,15 @@ final class _Repository extends TestTree with PinnedParent {
     );
     write('$folder/android/settings.gradle.kts', 'include(":app")\n');
     write('$folder/ios/Runner/Info.plist', '');
+    // What Flutter's own resolution of the app writes beside it: the app
+    // builds the repository's plugin, on both platforms.
+    write(
+      '$folder/.flutter-plugins-dependencies',
+      '{"plugins":{"android":[{"name":"craft_plugin",'
+          '"path":"/plugins/craft_plugin","native_plugins":[]}],'
+          '"ios":[{"name":"craft_plugin",'
+          '"path":"/plugins/craft_plugin","native_plugins":[]}]}}\n',
+    );
   }
 
   /// The plugin's one written Swift file.
@@ -224,6 +252,18 @@ final class _Machine {
   /// Whether the build left a result bundle `xcresulttool` can read.
   bool swiftSixBundle = true;
 
+  /// How many tests the summary of an app's test run counts, or null where
+  /// `xcresulttool` reads no summary of it.
+  int? swiftTests = 3;
+
+  /// How many of those the summary counts as skipped, which a test run lists
+  /// and does not run.
+  int swiftSkipped = 0;
+
+  /// What a Gradle run that passes leaves of the app's own module: the
+  /// result of one test class, its text as Gradle writes it, or none.
+  String? kotlinResult = junitResult(tests: 2, skipped: 0);
+
   /// What `xcresulttool` answers instead of the shape the stage reads, as
   /// another version of Xcode might: valid JSON that names no diagnostic and
   /// no compile in the words the stage knows.
@@ -231,11 +271,20 @@ final class _Machine {
 
   /// What `xcresulttool` reads of the result bundle [arguments] name.
   String? _resultBundle(List<String> arguments) {
-    if (!swiftSixBundle) return null;
     // The format is asked for by its version, as Xcode refuses one it lacks.
     if (!arguments.join(' ').contains('--schema-version 0.1.0 --path')) {
       return null;
     }
+    if (arguments[2] == 'test-results') {
+      return arguments[3] != 'summary' || swiftTests == null
+          ? null
+          : jsonEncode({
+              'result': 'Passed',
+              'totalTestCount': swiftTests,
+              'skippedTests': swiftSkipped,
+            });
+    }
+    if (!swiftSixBundle) return null;
     if (swiftSixOtherShape != null) return jsonEncode(swiftSixOtherShape);
     final bundle = arguments[arguments.indexOf('--path') + 1];
     final package = p.join(p.dirname(bundle), 'ios', 'craft_plugin');
@@ -452,11 +501,31 @@ void main() {
     shell = RecordingShell(
       readOf: machine.read,
       real: const {'git'},
-      exitCodeOf: (executable, arguments, _) {
+      exitCodeOf: (executable, arguments, directory) {
         if (arguments.firstOrNull == 'tool/package.dart') {
           File(arguments.last).writeAsStringSync('// the manifest\n');
         }
-        return exitCodeOf?.call(executable, arguments) ?? 0;
+        final code = exitCodeOf?.call(executable, arguments) ?? 0;
+        // A Gradle run that passes has run the app's unit tests, and Gradle
+        // has written the result of a test class where Flutter's app template
+        // puts the app module's build folder.
+        if (p.basename(executable).startsWith('gradlew') &&
+            code == 0 &&
+            machine.kotlinResult != null) {
+          File(
+              p.join(
+                directory.parent.path,
+                'build',
+                'app',
+                'test-results',
+                'testDebugUnitTest',
+                'TEST-ExampleTest.xml',
+              ),
+            )
+            ..createSync(recursive: true)
+            ..writeAsStringSync(machine.kotlinResult!);
+        }
+        return code;
       },
       captureOf: (executable, arguments, _) =>
           machine.capture(executable, arguments) ?? lint,
@@ -548,6 +617,131 @@ void main() {
           parentsVariable: repo.parents.path,
           'JAVA_HOME': '/machine/jdk',
         }, reason: build.command);
+      }
+    });
+
+    test('an app that builds no plugin asks Gradle for the app alone: a '
+        'plugin\'s tests run only in every app that resolves it', () async {
+      repo.build();
+      repo.app('solo');
+      repo.write(
+        'solo/.flutter-plugins-dependencies',
+        '{"plugins":{"android":[],"ios":[]}}\n',
+      );
+      expect(await run(['android'], repo.withParents), 0);
+      expect(ran().where((command) => command.contains('gradlew')), [
+        '${gradlew()} :app:testDebugUnitTest :craft_plugin:testDebugUnitTest',
+        '${gradlew('solo')} :app:testDebugUnitTest',
+      ]);
+    });
+
+    test('fails an app whose Flutter resolution names no Android list of '
+        'plugins, which Flutter writes for every platform, and builds '
+        'nothing there', () async {
+      repo.build();
+      repo.write(
+        'example/.flutter-plugins-dependencies',
+        '{"plugins":{"ios":[]}}\n',
+      );
+      expect(await run(['android'], repo.withParents), 1);
+      expect(said, [
+        _android,
+        'gate: android: craft_plugin_example holds no '
+            '.flutter-plugins-dependencies that names the plugins it builds '
+            'for Android, as Flutter writes the file when it resolves the '
+            'app, so which plugins it builds is not known',
+        'gate: android: FAILED',
+        'gate: failed: android',
+      ]);
+      expect(ran(), isNot(contains(startsWith(gradlew()))));
+    });
+
+    test('fails an app whose run ran no unit test at all, naming where '
+        'Gradle writes the results, and counts a result of any of its '
+        'modules', () async {
+      repo.build();
+      machine.kotlinResult = null;
+      expect(await run(['android'], repo.withParents), 1);
+      expect(said, [
+        _android,
+        _ranNoKotlinTest,
+        'gate: android: FAILED',
+        'gate: failed: android',
+      ]);
+      final results = p.join(
+        repo.root.path,
+        'example',
+        'build',
+        'craft_plugin',
+        'test-results',
+        'testDebugUnitTest',
+      );
+      // What Gradle keeps beside the results is no result.
+      Directory(p.join(results, 'binary')).createSync(recursive: true);
+      File(p.join(results, 'output.bin')).writeAsStringSync('');
+      // A file that is no result of a class is read as none.
+      File(p.join(results, 'index.xml')).writeAsStringSync('not xml');
+      expect(await run(['android'], repo.withParents), 1);
+      File(p.join(results, 'TEST-PluginTest.xml'))
+          .writeAsStringSync(junitResult(tests: 1, skipped: 0));
+      expect(await run(['android'], repo.withParents), 0);
+      expect(said, [_android, 'gate: android: passed', 'gate: passed']);
+    });
+
+    test('counts the tests that ran, not those written: an app whose every '
+        'test was skipped fails as one with none, and one with a test that '
+        'ran passes', () async {
+      repo.build();
+      for (final (tests, skipped, exit) in [(0, 0, 1), (3, 3, 1), (3, 2, 0)]) {
+        machine.kotlinResult = junitResult(tests: tests, skipped: skipped);
+        expect(
+          await run(['android'], repo.withParents),
+          exit,
+          reason: '$tests written, $skipped skipped',
+        );
+        expect(
+          said,
+          exit == 0
+              ? [_android, 'gate: android: passed', 'gate: passed']
+              : [
+                  _android,
+                  _ranNoKotlinTest,
+                  'gate: android: FAILED',
+                  'gate: failed: android',
+                ],
+          reason: '$tests written, $skipped skipped',
+        );
+      }
+    });
+
+    test('fails, naming the file, an app whose result is no JUnit document '
+        'with counts an XML reader takes: whether its tests ran is not '
+        'known', () async {
+      repo.build();
+      for (final text in [
+        '',
+        'TEST tests="4" skipped="0"',
+        '<testsuite tests="4" skipped="0">',
+        '<testsuites><testsuite tests="4" skipped="0"/></testsuites>',
+        '<report tests="4" skipped="0"/>',
+        '<testsuite tests="4"/>',
+        '<testsuite tests="four" skipped="0"/>',
+        '<testsuite skipped="0"/>',
+        '<testsuite tests="4" skipped="-1"/>',
+        '<testsuite tests="2" skipped="3"/>',
+      ]) {
+        machine.kotlinResult = text;
+        expect(await run(['android'], repo.withParents), 1, reason: text);
+        expect(said, [
+          _android,
+          'gate: android: craft_plugin_example: '
+              'example/build/app/test-results/testDebugUnitTest/'
+              'TEST-ExampleTest.xml is no JUnit result whose testsuite an XML '
+              'reader takes its tests and skipped counts from, so whether its '
+              'tests ran is not known',
+          'gate: android: FAILED',
+          'gate: failed: android',
+        ], reason: text);
       }
     });
 
@@ -832,8 +1026,9 @@ void main() {
     String xcodebuild(String udid) =>
         'xcodebuild test -workspace Runner.xcworkspace -scheme Runner '
         '-destination platform=iOS Simulator,id=$udid '
-        '-parallel-testing-enabled NO -hideShellScriptEnvironment '
-        'CODE_SIGNING_ALLOWED=NO';
+        '-parallel-testing-enabled NO -resultBundlePath '
+        '${p.join(repo.root.path, 'example', 'build', 'ios', 'craft-gate-tests.xcresult')} '
+        '-hideShellScriptEnvironment CODE_SIGNING_ALLOWED=NO';
 
     String swiftFormatLint() =>
         'xcrun swift-format lint --strict --configuration '
@@ -976,6 +1171,10 @@ void main() {
         'xcodebuild -showsdks -json',
         'xcrun simctl list --json',
         'flutter config --machine',
+        // What the tests' run counts, read of its result bundle.
+        'xcrun xcresulttool get test-results summary --schema-version 0.1.0 '
+            '--path ${p.join(repo.root.path, 'example', 'build', 'ios', 'craft-gate-tests.xcresult')} '
+            '--compact',
       ]);
       expect(builtAndTested().last, xcodebuild('UDID-AIR'));
     });
@@ -1400,6 +1599,77 @@ void main() {
         'gate: ios: FAILED',
         'gate: failed: ios',
       ]);
+    });
+
+    test('fails an app that ran no test, whether its tests total none or '
+        'every one was skipped, as the summary of its result bundle counts '
+        'them, naming the app', () async {
+      for (final (total, skipped) in [(0, 0), (3, 3)]) {
+        said.clear();
+        repo.build();
+        machine
+          ..swiftTests = total
+          ..swiftSkipped = skipped;
+        expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 1);
+        expect(said, [
+          _ios,
+          'gate: ios: craft_plugin_example ran no Swift test: the summary of '
+              'its test run counts none that ran, and a run whose tests total '
+              'none or were all skipped holds nothing',
+          'gate: ios: FAILED',
+          'gate: failed: ios',
+        ], reason: '$total listed, $skipped skipped');
+      }
+      expect(
+        questions(),
+        contains(
+          'xcrun xcresulttool get test-results summary --schema-version '
+          '0.1.0 --path ${p.join(repo.root.path, 'example', 'build', 'ios', 'craft-gate-tests.xcresult')} '
+          '--compact',
+        ),
+      );
+    });
+
+    test(
+      'passes an app some of whose tests ran and some were skipped',
+      () async {
+        repo.build();
+        machine
+          ..swiftTests = 3
+          ..swiftSkipped = 2;
+        expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 0);
+      },
+    );
+
+    test('fails an app whose result bundle holds no summary xcresulttool '
+        'reads, since nothing then says a test ran', () async {
+      repo.build();
+      machine.swiftTests = null;
+      expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 1);
+      expect(said, [
+        _ios,
+        'gate: ios: craft_plugin_example: its test run left no summary '
+            'xcresulttool can read, so whether it ran any test is not known',
+        'gate: ios: FAILED',
+        'gate: failed: ios',
+      ]);
+    });
+
+    test('takes out the result bundle of the run before, which xcodebuild '
+        'would refuse to write over', () async {
+      repo.build();
+      final before = File(
+        p.join(
+          repo.root.path,
+          'example',
+          'build',
+          'ios',
+          'craft-gate-tests.xcresult',
+          'Info.plist',
+        ),
+      )..createSync(recursive: true);
+      expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 0);
+      expect(before.parent.existsSync(), isFalse);
     });
 
     group('what Xcode records of the packages it resolved', () {

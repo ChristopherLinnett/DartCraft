@@ -2,6 +2,7 @@ name: craft_gate
 description: The gate and the lint rules every Craft Dart repository runs.
 version: 0.1.0
 publish_to: none
+resolution: workspace
 
 environment:
   sdk: ^3.14.0
@@ -12,7 +13,13 @@ dependencies:
   pana: ^0.23.19
   path: ^1.9.1
   toml: ^0.18.0
+  # The reader of the JUnit results Gradle writes, which the android stage
+  # takes the counts of its tests from.
+  xml: ^7.1.0
   yaml: ^3.1.4
 dev_dependencies:
   analyzer: ^14.7.0
-  test: ^1.33.0
+  # A workspace member's dev dependencies join the shared resolution, where
+  # flutter_test pins test_api to the SDK's own; every test above 1.33.x
+  # wants a newer test_api than the Flutter SDK pins.
+  test: '>=1.32.0 <2.0.0'

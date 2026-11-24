@@ -217,7 +217,6 @@ void main() {
         ('Using it', 'dart'),
         ('Using it', 'dart'),
         ('Using it', 'dart'),
-        ('Working on it', 'bash'),
       ],
     );
   });

@@ -1,5 +1,6 @@
-/// The gate's native stages: a plugin's Kotlin and Swift, built and tested
-/// against the parent at the pin, in the repository's own example app.
+/// The gate's native stages: every plugin's Kotlin and Swift, built and
+/// tested against the parent at the pin, in each app of the repository that
+/// builds it.
 ///
 /// These two stages are the one place the commands that build and test the
 /// native side are written. A stage is skipped by name only where nothing
@@ -17,6 +18,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:xml/xml.dart';
 
 import 'gate.dart';
 import 'generators.dart';
@@ -107,18 +109,26 @@ Future<String?> androidMissing(Gate gate) async =>
 /// for the debug build, and runs its unit tests on the JVM.
 const _unitTests = 'testDebugUnitTest';
 
-/// The `android` stage: the plugin's Kotlin compiles against the parent at
-/// the pin, and its JVM unit tests pass.
+/// The `android` stage: in each app, the app's Kotlin and that of every
+/// plugin it builds compile against the parent at the pin, and their JVM unit
+/// tests run and pass.
 ///
 /// In each app of the repository Flutter first writes what git ignores of
 /// the Gradle build (`flutter build apk --config-only`: the wrapper, and
 /// where the Flutter and Android SDKs are). The app's own wrapper then runs
 /// the unit tests of `:app`, Flutter's one name for an app's module, and of
-/// each plugin of the repository, whose module Flutter names after its
-/// package. Compiling them compiles the plugin's Kotlin against the parent's
-/// libraries, which the plugin's own build file holds strictly to the pinned
-/// version in the built parent's folder. So a Kotlin file added to the
-/// plugin, or a test added to either module, is held with no change here.
+/// each plugin the app itself builds — every plugin Flutter's own resolution
+/// of the app names, and no plugin of the repository the app does not take,
+/// whose module one app's Gradle build does not hold at all. Flutter names
+/// each plugin's module after its package. Compiling them compiles the
+/// plugin's Kotlin against the parent's libraries, which the plugin's own
+/// build file holds strictly to the pinned version in the built parent's
+/// folder. So a Kotlin file added to the plugin, or a test added to either
+/// module, is held with no change here. An app whose run ran no test fails
+/// by name, as the JUnit results Gradle wrote count the tests that ran
+/// ([_kotlinTestsRun]): Gradle passes a test task with no test to run, and one
+/// whose every test is skipped, so a test folder emptied, gone or ignored
+/// would otherwise pass having held nothing.
 ///
 /// A machine without an Android SDK or a JDK fails, each named with its fix,
 /// and nothing is built. And the parent's Gradle script is held to no
@@ -148,19 +158,36 @@ Future<bool> androidStage(Gate gate) async {
   if (sdk == null || jdk == null) return false;
   if (!_pinFilesHeld(gate)) return false;
   final environment = {..._withParents(parent), 'JAVA_HOME': jdk.path};
-  final tasks = [
-    ':app:$_unitTests',
-    for (final package in gate.packages)
-      if (package.pluginPlatforms.contains(_android))
-        ':${package.name}:$_unitTests',
-  ];
   // The wrapper Flutter writes for the system the run is on.
   final wrapper = gate.operatingSystem == 'windows' ? 'gradlew.bat' : 'gradlew';
   var passed = true;
   for (final app in apps) {
     final host = Directory(p.join(app.directory.path, _android));
-    if (!await gate.resolve(app) ||
-        await gate.shell.run(
+    if (!await gate.resolve(app)) {
+      gate.say('gate: $_android: ${app.name} failed');
+      passed = false;
+      continue;
+    }
+    final taken = _androidPluginsOf(app);
+    if (taken == null) {
+      gate.say(
+        'gate: $_android: ${app.name} holds no $_flutterPluginsFile that '
+        'names the plugins it builds for Android, as Flutter writes the file '
+        'when it resolves the app, so which plugins it builds is not known',
+      );
+      passed = false;
+      continue;
+    }
+    // The app's own module, and the module Flutter names after each plugin.
+    final projects = [
+      'app',
+      for (final package in gate.packages)
+        if (package.pluginPlatforms.contains(_android) &&
+            taken.contains(package.name))
+          package.name,
+    ];
+    final tasks = [for (final project in projects) ':$project:$_unitTests'];
+    if (await gate.shell.run(
               'flutter',
               ['build', 'apk', '--config-only', '--no-pub'],
               directory: app.directory,
@@ -176,9 +203,146 @@ Future<bool> androidStage(Gate gate) async {
             0) {
       gate.say('gate: $_android: ${app.name} failed');
       passed = false;
+    } else {
+      final (:ran, :unreadable) = _kotlinTestsRun(gate, app, projects);
+      if (unreadable != null) {
+        gate.say(
+          'gate: $_android: ${app.name}: $unreadable is no JUnit result whose '
+          'testsuite an XML reader takes its tests and skipped counts from, so '
+          'whether its tests ran is not known',
+        );
+        passed = false;
+      } else if (ran == 0) {
+        gate.say(
+          'gate: $_android: ${app.name} ran no JVM unit test: the results '
+          'Gradle wrote under ${_kotlinResultsShown(gate, app)} for '
+          '${tasks.join(', ')} count none that ran, and a run whose tests total '
+          'none or were all skipped holds nothing',
+        );
+        passed = false;
+      }
     }
   }
   return passed;
+}
+
+/// The folder, under an app's own, where Gradle writes the JUnit results of
+/// the unit tests of [project], one of the app's Gradle projects. Flutter's
+/// app template puts each project's build folder at `build/<project>` of the
+/// app, the app's own module at `build/app`, and Gradle writes a test task's
+/// results into `test-results/<task>` of it.
+List<String> _kotlinResults(String project) => [
+  'build',
+  project,
+  'test-results',
+  _unitTests,
+];
+
+/// Where [_kotlinResults] lies for any project of [app], as a failure names
+/// it: from the repository's root, the project's place left as a word.
+String _kotlinResultsShown(Gate gate, Package app) => p.posix.joinAll([
+  ...p.split(p.relative(app.directory.path, from: gate.root.path)),
+  ..._kotlinResults('<project>'),
+]);
+
+/// How many tests the run of the unit tests of [projects] in [app] ran, as
+/// Gradle's JUnit results count them, or the file, from the repository's
+/// root, of a result that gives no counts to read. Gradle writes one result,
+/// `TEST-<class>.xml`, for each test class it ran, in each project's results
+/// folder ([_kotlinResults]): its `testsuite` element says how many tests the
+/// class holds (`tests`) and how many of those were skipped (`skipped`), as a
+/// test marked to be ignored is, so the tests that ran are the ones counted
+/// and not skipped. Gradle takes out the results a test task wrote before
+/// when it next has nothing to run, so a folder that holds one was written
+/// for the tests the app holds now.
+({int ran, String? unreadable}) _kotlinTestsRun(
+  Gate gate,
+  Package app,
+  List<String> projects,
+) {
+  var ran = 0;
+  for (final project in projects) {
+    final folder = Directory(
+      p.joinAll([app.directory.path, ..._kotlinResults(project)]),
+    );
+    if (!folder.existsSync()) continue;
+    final results = [
+      for (final file in folder.listSync().whereType<File>())
+        if (p.basename(file.path) case final name
+            when name.startsWith('TEST-') && name.endsWith('.xml'))
+          file,
+    ]..sort((a, b) => a.path.compareTo(b.path));
+    for (final file in results) {
+      final counts = _junitCounts(file);
+      if (counts == null) {
+        return (
+          ran: ran,
+          unreadable: p.posix.joinAll(
+            p.split(p.relative(file.path, from: gate.root.path)),
+          ),
+        );
+      }
+      ran += counts.tests - counts.skipped;
+    }
+  }
+  return (ran: ran, unreadable: null);
+}
+
+/// The counts of the JUnit result [file], as an XML reader takes them from
+/// its root `testsuite` element: how many tests it holds and how many were
+/// skipped, or null for a file that is no such document, or whose counts are
+/// no whole numbers, or more skipped than it holds.
+({int tests, int skipped})? _junitCounts(File file) {
+  final XmlElement suite;
+  try {
+    suite = XmlDocument.parse(file.readAsStringSync()).rootElement;
+  } on XmlException {
+    return null;
+  } on FileSystemException {
+    return null;
+  } on StateError {
+    return null;
+  }
+  if (suite.name.local != 'testsuite') return null;
+  final tests = int.tryParse(suite.getAttribute('tests') ?? '');
+  final skipped = int.tryParse(suite.getAttribute('skipped') ?? '');
+  if (tests == null || skipped == null || skipped < 0 || skipped > tests) {
+    return null;
+  }
+  return (tests: tests, skipped: skipped);
+}
+
+/// The file Flutter's resolution writes beside an app, naming every plugin
+/// the app builds and the platforms each is built for. Flutter owns its shape.
+const _flutterPluginsFile = '.flutter-plugins-dependencies';
+
+/// The names of the plugins the app [app] builds an Android side for, as its
+/// own resolution says, or null when the file of that resolution is not there
+/// to read, not JSON, or not in the shape Flutter writes: Flutter writes it
+/// into the app on every resolution, which the stage has just run, and names
+/// every platform in it, with an empty list for one no plugin is built for,
+/// so a file that names no Android list says nothing of what the app builds.
+Set<String>? _androidPluginsOf(Package app) {
+  final file = File(p.join(app.directory.path, _flutterPluginsFile));
+  final Object? read;
+  try {
+    read = jsonDecode(file.readAsStringSync());
+  } on FileSystemException {
+    return null;
+  } on FormatException {
+    return null;
+  }
+  if (read is! Map) return null;
+  // Flutter writes `plugins` as the platforms it resolved, each naming the
+  // plugins that platform's side builds, so the android list is the app's.
+  final byPlatform = read['plugins'];
+  if (byPlatform is! Map) return null;
+  final android = byPlatform[_android];
+  if (android is! List) return null;
+  return {
+    for (final plugin in android)
+      if (plugin is Map && plugin['name'] is String) plugin['name'] as String,
+  };
 }
 
 /// Holds the pin file of every plugin the `android` stage builds to the
@@ -799,8 +963,8 @@ Future<bool> _swiftSixScratch(
     directory: Directory(packageAt),
     environment: _withParents(parent),
   );
-  final results = await _resultOf(gate, bundle, 'build-results');
-  final log = await _resultOf(gate, bundle, 'log');
+  final results = await _resultOf(gate, bundle, const ['build-results']);
+  final log = await _resultOf(gate, bundle, const ['log']);
   if (results is! Map<String, Object?> || log is! Map<String, Object?>) {
     echoRun(gate, build);
     gate.say(
@@ -878,13 +1042,14 @@ Future<bool> _swiftSixScratch(
 /// nothing.
 const _resultSchemaVersion = '0.1.0';
 
-/// What `xcresulttool` reads of [what], `build-results` or `log`, in the
-/// result bundle at [bundle], decoded, or null when it reads nothing.
-Future<Object?> _resultOf(Gate gate, String bundle, String what) async {
+/// What `xcresulttool` reads of [what], `build-results`, `log` or
+/// `test-results summary`, in the result bundle at [bundle], decoded, or null
+/// when it reads nothing.
+Future<Object?> _resultOf(Gate gate, String bundle, List<String> what) async {
   final answer = await gate.shell.read('xcrun', [
     'xcresulttool',
     'get',
-    what,
+    ...what,
     '--schema-version',
     _resultSchemaVersion,
     '--path',
@@ -939,10 +1104,11 @@ void _readCompiles(
   }
 }
 
-/// The `ios` stage: the plugin's Swift is formatted and linted as the
-/// parent's is, its package builds against the parent at the pin, its tests
-/// pass, and the Swift a person wrote holds in Swift 6 language mode
-/// ([_swiftSixHeld]), once the apps have built and their tests have passed.
+/// The `ios` stage: every plugin's Swift is formatted and linted as the
+/// parent's is, its package builds against the parent at the pin, each app's
+/// tests run and pass, and the Swift a person wrote holds in Swift 6 language
+/// mode ([_swiftSixHeld]), once the apps have built and their tests have
+/// passed.
 ///
 /// The formatting and the lint come first, and the build runs even where
 /// they fail or a tool of theirs is lacking, so one run names every fault.
@@ -955,6 +1121,12 @@ void _readCompiles(
 /// a Swift file or a test added to the plugin or its example is held with no
 /// change here. What Xcode records of the packages it resolved goes again
 /// when the app's run ends, unless it stood there before ([_xcodeResolutions]).
+/// The run keeps its result bundle in the app's ignored build folder
+/// ([_testResultBundle]), and an app that ran no test, as the summary
+/// `xcresulttool` reads of that bundle counts them, fails by name:
+/// `xcodebuild test` passes a test target that holds no test, and a suite
+/// whose every test is skipped, so a suite emptied or disabled would
+/// otherwise pass having held nothing.
 ///
 /// The tests run in the one simulator [simulatorVariable] names, with
 /// parallel testing off: with it on, Xcode runs them in clones of that
@@ -999,8 +1171,10 @@ Future<bool> iosStage(Gate gate) async {
       for (final file in _xcodeResolutions(app))
         if (!file.existsSync()) file,
     ];
+    final bundle = _testResultBundle(app);
     try {
       if (!await gate.resolve(app) ||
+          !_bundleCleared(gate, bundle) ||
           await gate.shell.run(
                 'flutter',
                 [
@@ -1028,6 +1202,8 @@ Future<bool> iosStage(Gate gate) async {
                   'platform=iOS Simulator,id=$udid',
                   '-parallel-testing-enabled',
                   'NO',
+                  '-resultBundlePath',
+                  bundle.path,
                   '-hideShellScriptEnvironment',
                   'CODE_SIGNING_ALLOWED=NO',
                 ],
@@ -1038,6 +1214,8 @@ Future<bool> iosStage(Gate gate) async {
         gate.say('gate: $_ios: ${app.name} failed');
         passed = false;
         builtAll = false;
+      } else if (!await _ranSwiftTests(gate, app, bundle)) {
+        passed = false;
       }
     } finally {
       if (!_takenOut(gate, added)) passed = false;
@@ -1050,6 +1228,62 @@ Future<bool> iosStage(Gate gate) async {
     passed = await _swiftSixHeld(gate, parent, apps.first, udid) && passed;
   }
   return passed;
+}
+
+/// Where `xcodebuild test` keeps the result bundle of [app]'s run: in the
+/// app's ignored build folder, beside what Flutter builds for iOS.
+Directory _testResultBundle(Package app) => Directory(
+  p.join(app.directory.path, 'build', _ios, 'craft-gate-tests.xcresult'),
+);
+
+/// Whether [bundle] is gone, so that `xcodebuild test`, which refuses to
+/// write a result bundle where one stands, writes this run's there; having
+/// said why not where it cannot be taken out.
+bool _bundleCleared(Gate gate, Directory bundle) {
+  try {
+    if (bundle.existsSync()) bundle.deleteSync(recursive: true);
+    return true;
+  } on FileSystemException catch (error) {
+    gate.say(
+      'gate: $_ios: ${bundle.path}, the result bundle of the run before, '
+      'could not be taken out: ${error.message}',
+    );
+    return false;
+  }
+}
+
+/// Whether the run of [app]'s tests, whose result bundle is [bundle], ran a
+/// test at all, as the summary `xcresulttool` reads of the bundle counts the
+/// tests, Swift Testing's and XCTest's alike: the tests it lists less those it
+/// skipped, which a disabled suite lists and runs none of. Says why not where
+/// none ran, or where the summary cannot be read, which tells nothing.
+Future<bool> _ranSwiftTests(Gate gate, Package app, Directory bundle) async {
+  final summary = await _resultOf(gate, bundle.path, const [
+    'test-results',
+    'summary',
+  ]);
+  final total = summary is Map<String, Object?>
+      ? summary['totalTestCount']
+      : null;
+  final skipped = summary is Map<String, Object?>
+      ? summary['skippedTests']
+      : null;
+  if (total is! int || skipped is! int) {
+    gate.say(
+      'gate: $_ios: ${app.name}: its test run left no summary xcresulttool '
+      'can read, so whether it ran any test is not known',
+    );
+    return false;
+  }
+  if (total - skipped <= 0) {
+    gate.say(
+      'gate: $_ios: ${app.name} ran no Swift test: the summary of its test '
+      'run counts none that ran, and a run whose tests total none or were all '
+      'skipped holds nothing',
+    );
+    return false;
+  }
+  return true;
 }
 
 /// The two files Xcode records [app]'s resolved Swift packages in, for its

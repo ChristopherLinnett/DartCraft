@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:craft_gate/craft_gate.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
-import 'package:yaml/yaml.dart';
 
 import 'recording_shell.dart';
 import 'test_tree.dart';
@@ -150,58 +149,30 @@ final class _World {
     }
 
     repo = TestTree.bare();
-    cores = Directory(p.join(sandbox.path, 'cores'));
-    dartcraft = TestTree.bare()
-      ..git(['symbolic-ref', 'HEAD', 'refs/heads/main']);
+    // The repository under update: the core package's manifest at its root,
+    // its pin and its gate file beside it. The plugin world adds a second
+    // published package under packages/, which takes the core.
+    repo.write(
+      'pubspec.yaml',
+      'name: dart_craft\n'
+          'version: $_oldPackageVersion\n'
+          'environment:\n  sdk: ^3.14.0\n'
+          '${plugin ? 'workspace:\n  - packages/demo_plugin\n' : ''}',
+    );
     if (plugin) {
-      // DartCraft's main: the commit taken, one built against the next
-      // CraftBridge commit, and its head, built against the same; and one
-      // beside main that main does not reach.
-      dartcraftOld = _dartcraftCommit(old);
-      dartcraftMerged = _dartcraftCommit(next);
-      dartcraftNew = _dartcraftCommit(next);
-      dartcraft.git(['checkout', '--quiet', '-b', 'side']);
-      dartcraftBeside = _dartcraftCommit(next);
-      dartcraft.git(['checkout', '--quiet', 'main']);
-      // A DartCraft pub might resolve that the repository's own does not
-      // name, to stand for a resolution that disagrees with it.
-      _core(dartcraftStray, craftbridge: later);
       repo
         ..write(
-          'pubspec.yaml',
+          'packages/demo_plugin/pubspec.yaml',
           'name: demo_plugin\n'
               'version: $_oldPackageVersion\n'
               'dependencies:\n'
-              '  flutter:\n'
-              '    sdk: flutter\n'
-              '  dart_craft: ^0.3.0\n',
+              '  dart_craft: ^$_oldPackageVersion\n',
         )
         ..write(
-          'pubspec_overrides.yaml',
-          '# Where DartCraft is taken from.\n'
-              'dependency_overrides:\n'
-              '  dart_craft:\n'
-              '    git:\n'
-              '      url: &url ${dartcraft.root.path}\n'
-              '      ref: &dartcraft "$dartcraftOld"\n'
-              '      path: .\n'
-              '  craft_gate:\n'
-              '    git:\n'
-              '      url: *url\n'
-              '      ref: *dartcraft\n'
-              '      path: tool/craft_gate\n',
-        )
-        ..write(
-          'pubspec.lock',
-          'resolved: $dartcraftOld\n'
-              '${pigeonBefore == null ? '' : _pigeonLine(pigeonBefore)}',
+          'packages/demo_plugin/CHANGELOG.md',
+          '# Changelog\n\n## $_oldPackageVersion\n\nPre-release.\n\n'
+              '- Built against CraftBridge `${old.substring(0, 12)}`.\n',
         );
-    } else {
-      repo.write(
-        'pubspec.yaml',
-        'name: demo_core\nversion: $_oldPackageVersion\n'
-            'environment:\n  sdk: ^3.14.0\n',
-      );
     }
     repo
       ..write(
@@ -248,6 +219,7 @@ final class _World {
         ..write(
           'example/pubspec.yaml',
           'name: demo_example\n'
+              'publish_to: none\n'
               'dependencies:\n'
               '  flutter:\n'
               '    sdk: flutter\n',
@@ -274,7 +246,7 @@ final class _World {
     );
   }
 
-  /// Whether the repository under update takes CraftBridge through the core.
+  /// Whether the repository holds a published plugin package beside the core.
   final bool plugin;
 
   /// Whether the repository writes Pigeon's Swift: the swift-package
@@ -292,28 +264,6 @@ final class _World {
 
   /// The repository under update.
   late final TestTree repo;
-
-  /// The `dart_craft` a plugin repository resolves, by DartCraft's commit.
-  late final Directory cores;
-
-  /// The scratch DartCraft a plugin repository takes `dart_craft` from.
-  late final TestTree dartcraft;
-
-  /// Its commits: the one taken, built against [old]; one of its `main`
-  /// built against [next]; the head of its `main`, built against [next] too;
-  /// and one beside `main`, built against [next], that `main` does not reach.
-  late final String dartcraftOld, dartcraftMerged, dartcraftNew;
-  late final String dartcraftBeside;
-
-  /// A DartCraft commit no repository holds, built against [later], which pub
-  /// resolves when a test sets [resolveTo] to it.
-  final String dartcraftStray = 'd3' * 20;
-
-  var _dartcraftCommits = 0;
-
-  /// The DartCraft commit pub resolves the next time it runs, whatever the
-  /// override file names, or null for the one it names.
-  String? resolveTo;
 
   /// Whether the stand-in of `cargo` cannot start, as on a machine with no
   /// Rust toolchain.
@@ -345,15 +295,6 @@ final class _World {
   /// The version of Pigeon the lock file names once pub has resolved, where a
   /// test means a move of it; null leaves the lock with no mention.
   String? pigeonVersion;
-
-  /// The DartCraft pub resolves when no override names one, as in a released
-  /// repository: the hosted one, or null for the one held at the commit the
-  /// repository took before its release.
-  String? hostedCore;
-
-  /// Whether no `dart_craft` is hosted, as before its first release: pub then
-  /// fails once nothing overrides it.
-  bool hostedCoreMissing = false;
 
   /// Whether the Swift package a release names holds the version's tag.
   bool swiftHoldsTag = true;
@@ -417,100 +358,6 @@ final class _World {
       ..writeAsStringSync('{"surface": "$commit"}\n');
   }
 
-  /// What DartCraft holds when it is built against [craftbridge]: its
-  /// package's manifest and its pin, with the [release] block it names if it
-  /// names one, by their paths.
-  Map<String, String> _coreFiles(String craftbridge, {String release = ''}) => {
-    'pubspec.yaml':
-        'name: dart_craft\nversion: ${craftbridge == old ? '0.3.0' : '0.4.0'}\n',
-    parentFile:
-        'craftbridge:\n'
-        '  repository: ${this.craftbridge.root.path}\n'
-        '  commit: $craftbridge\n'
-        '  version: ${craftbridge == old ? '0.1.0' : '0.2.0'}\n'
-        '$release',
-  };
-
-  /// Stands in for a `dart_craft` released to where packages are hosted,
-  /// built against the pin and naming [maven] and [swift], and has pub
-  /// resolve it once nothing overrides `dart_craft`.
-  void releaseCore({
-    String maven = _standInMaven,
-    String swift = _standInSwift,
-  }) {
-    hostedCore = 'c4' * 20;
-    final files = _coreFiles(
-      old,
-      release: '  release:\n    maven: $maven\n    swift: $swift\n',
-    );
-    for (final MapEntry(:key, :value) in files.entries) {
-      File(p.join(cores.path, hostedCore, key))
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync(value);
-    }
-  }
-
-  /// Commits a DartCraft built against [craftbridge] on the branch the
-  /// scratch DartCraft stands on, with the `dart_craft` pub would resolve at
-  /// it, and answers the commit.
-  String _dartcraftCommit(String craftbridge) {
-    for (final MapEntry(:key, :value) in _coreFiles(craftbridge).entries) {
-      dartcraft.write(key, value);
-    }
-    // Two commits built against one parent differ in what else they hold.
-    dartcraft.write('notes.txt', '${_dartcraftCommits++}\n');
-    dartcraft.commit();
-    final commit = _commitOf(dartcraft.root);
-    _core(commit, craftbridge: craftbridge);
-    return commit;
-  }
-
-  /// The `dart_craft` DartCraft [commit] holds: its package and its pin.
-  void _core(String commit, {required String craftbridge}) {
-    for (final MapEntry(:key, :value) in _coreFiles(craftbridge).entries) {
-      File(p.join(cores.path, commit, key))
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync(value);
-    }
-  }
-
-  /// A stand-in for what pub does: writes the package configuration of the
-  /// `dart_craft` the override file names, and the lock file. Where nothing
-  /// overrides name a `dart_craft`, as in a released repository, pub resolves
-  /// the hosted one, which is [hostedCore].
-  void _pubGet({required bool writesLock}) {
-    final ref = (loadYaml(repo.textOf('pubspec_overrides.yaml')) as YamlMap);
-    final named = ref['dependency_overrides'] as YamlMap;
-    final commit =
-        resolveTo ??
-        (named['dart_craft'] == null
-            ? hostedCore ?? dartcraftOld
-            : ((named['dart_craft'] as YamlMap)['git'] as YamlMap)['ref']
-                  as String);
-    resolveTo = null;
-    repo.write(
-      '.dart_tool/package_config.json',
-      jsonEncode({
-        'configVersion': 2,
-        'packages': [
-          {
-            'name': 'dart_craft',
-            'rootUri': Directory(p.join(cores.path, commit)).uri.toString(),
-            'packageUri': 'lib/',
-          },
-        ],
-      }),
-    );
-    if (writesLock) {
-      repo.write(
-        'pubspec.lock',
-        'resolved: $commit\n'
-            '${pigeonVersion == null ? '' : _pigeonLine(pigeonVersion!)}',
-      );
-    }
-    events.add('pub get: $commit');
-  }
-
   int _run(String executable, List<String> arguments, Directory directory) {
     if (executable == 'git' && arguments.contains('ls-remote')) {
       swiftAsked.add(arguments);
@@ -541,22 +388,12 @@ final class _World {
     }
     if (arguments.take(2).join(' ') == 'pub get') {
       final writesLock = !arguments.contains('--enforce-lockfile');
-      if (!plugin) {
-        if (writesLock) {
-          if (pigeonVersion case final pigeon?) {
-            repo.write('pubspec.lock', _pigeonLine(pigeon));
-          }
-        }
-        events.add('pub get');
-        return pubGetFails ? 1 : 0;
+      final pigeon = pigeonVersion;
+      if (writesLock && pigeon != null) {
+        repo.write('pubspec.lock', _pigeonLine(pigeon));
       }
-      if (hostedCoreMissing &&
-          !repo.textOf('pubspec_overrides.yaml').contains('  dart_craft:')) {
-        events.add('pub get: no hosted dart_craft');
-        return 1;
-      }
-      _pubGet(writesLock: writesLock);
-      return 0;
+      events.add('pub get');
+      return pubGetFails ? 1 : 0;
     }
     if (executable == 'flutter' && arguments.first == 'build') {
       swiftTries.add(directory.path);
@@ -637,12 +474,7 @@ final class _World {
 
   void dispose() {
     Process.runSync('chmod', ['-R', 'u+w', sandbox.path]);
-    for (final folder in [
-      repo.root,
-      craftbridge.root,
-      dartcraft.root,
-      sandbox,
-    ]) {
+    for (final folder in [repo.root, craftbridge.root, sandbox]) {
       if (folder.existsSync()) folder.deleteSync(recursive: true);
     }
   }
@@ -724,19 +556,6 @@ void main() {
             'time: $updateUsage',
       ),
       ([some, '--release'], 'update: --release names no version: $updateUsage'),
-      (
-        [some, '--dartcraft'],
-        'update: --dartcraft names no commit: $updateUsage',
-      ),
-      (
-        [some, '--dartcraft', 'abc'],
-        'update: abc is no DartCraft commit: a commit is $commitForm: '
-            '$updateUsage',
-      ),
-      (
-        [some, '--dartcraft', some, '--dartcraft', some],
-        'update: --dartcraft is given twice: $updateUsage',
-      ),
     ]) {
       test('refuses ${arguments.join(' ')}, by name', () async {
         core();
@@ -753,43 +572,16 @@ void main() {
       expect(
         updateUsage,
         'usage: dart run craft_gate:update <craftbridge-commit> '
-        '[--dartcraft <dartcraft-commit>] | dart run craft_gate:update '
-        '--release <version> [--maven <central-or-url>] '
-        '[--swift <swift-package-url>]',
+        '| dart run craft_gate:update --release <version> '
+        '[--maven <central-or-url>] [--swift <swift-package-url>]',
       );
     });
-
-    test(
-      'knows the kind of repository from its dependencies, not a flag',
-      () async {
-        core();
-        expect(
-          await world.update([world.next, '--dartcraft', 'd2' * 20]),
-          usageError,
-        );
-        expect(world.said, [
-          'update: this repository takes CraftBridge itself, and no DartCraft '
-              'commit moves with it: --dartcraft is for a repository that '
-              'depends on dart_craft: $updateUsage',
-        ]);
-        // The same commit line moves a plugin repository, which finds the
-        // DartCraft commit itself.
-        plugin();
-        expect(await world.update([world.next]), 0);
-        expect(world.said.last, 'update: moved to ${world.next}.');
-      },
-    );
   });
 
   group('releasing the pin', () {
     String releaseBlock(String maven, String swift) =>
         '  release:\n    maven: $maven\n    swift: $swift\n';
     String path(String file) => p.join(world.repo.root.path, file);
-    const putBackWords =
-        'The override file, the manifest and the lock file are put back.';
-    const order =
-        'dart_craft is released first, by this command in its own '
-        'repository, and then this repository takes it';
 
     /// The files of the tree but pub's own configuration, which a resolution
     /// writes again, whatever it resolved, and a commit does not hold.
@@ -1003,18 +795,14 @@ void main() {
       expect(world.said.last, 'update: released at 0.1.0.');
     });
 
-    for (final kind in ['core', 'plugin']) {
-      test('in a $kind repository starts no tool that publishes, tags or '
-          'pushes', () async {
-        final List<String> arguments;
-        if (kind == 'core') {
-          core();
-          arguments = releasing;
-        } else {
-          plugin();
-          world.releaseCore();
-          arguments = ['--release', '0.1.0'];
-        }
+    for (final (holding, make) in [
+      ('the core alone', core),
+      ('the core and a plugin', plugin),
+    ]) {
+      test('in a repository of $holding starts no tool that publishes, tags '
+          'or pushes', () async {
+        make();
+        final arguments = releasing;
         expect(await world.update(arguments), 0);
         final commands = [
           ...world.shell.ran.map((each) => each.command),
@@ -1118,16 +906,6 @@ void main() {
         expect(world.events, isEmpty);
       });
 
-      test('and in a plugin repository puts back what went first', () async {
-        plugin();
-        world.releaseCore();
-        world.swiftHoldsTag = false;
-        final before = committable();
-        expect(await world.update(['--release', '0.1.0']), 1);
-        expect(world.said, contains('$noTag$putBackWords'));
-        expect(committable(), before);
-      });
-
       test('but not of a release that stands', () async {
         core();
         expect(await world.update(releasing), 0);
@@ -1201,256 +979,31 @@ void main() {
       },
     );
 
-    test('lets the dart_craft override go and names its version', () async {
-      plugin();
-      world.releaseCore();
-      final before = world.tree;
-      expect(await world.update(['--release', '0.1.0']), 0);
-      expect(
-        world.repo.textOf('pubspec_overrides.yaml'),
-        '# Where DartCraft is taken from.\n'
-        'dependency_overrides:\n'
-        '  craft_gate:\n'
-        '    git:\n'
-        '      url: &url ${world.dartcraft.root.path}\n'
-        '      ref: &dartcraft "${world.dartcraftOld}"\n'
-        '      path: tool/craft_gate\n',
-      );
-      expect(world.repo.textOf('pubspec.yaml'), contains('dart_craft: ^0.3.0'));
-      expect(_changed(before, world.tree), {
-        parentFile,
-        'lib/generated/pin.dart',
-        'pubspec_overrides.yaml',
-        'pubspec.lock',
-        '.dart_tool/package_config.json',
-      });
-      // The tree is resolved as its lock names it, then the released form
-      // resolves once more before the pin says it stands.
-      expect(world.events, [
-        'pub get: ${world.dartcraftOld}',
-        'pub get: ${world.hostedCore}',
-        'generate',
-        'gate: pin=false changelog=false version=false',
-      ]);
-      expect(
-        world.said,
-        contains('update: wrote pubspec_overrides.yaml, pubspec.yaml'),
-      );
-      expect(world.said, contains('update: wrote ${path(parentFile)}'));
-      expect(world.said.last, 'update: released at 0.1.0.');
-    });
-
-    test('the constraint on the core follows the released version', () async {
-      plugin();
-      world.releaseCore();
-      world.repo
-        ..write(
-          'pubspec.yaml',
-          'name: demo_plugin\n'
-              'version: $_oldPackageVersion\n'
-              'dependencies:\n'
-              '  flutter:\n'
-              '    sdk: flutter\n'
-              '  dart_craft: any\n',
-        )
-        ..commit();
-      expect(await world.update(['--release', '0.1.0']), 0);
-      expect(world.repo.textOf('pubspec.yaml'), contains('dart_craft: ^0.3.0'));
-    });
-
     test(
       'the released repository that stands changes nothing and says so',
       () async {
-        plugin();
-        world.releaseCore();
-        expect(await world.update(['--release', '0.1.0']), 0);
+        core();
+        expect(await world.update(releasing), 0);
         world.repo.commit();
         final after = world.tree;
         world.events.clear();
         expect(await world.update(['--release', '0.1.0']), 0);
         expect(_changed(after, world.tree), isEmpty);
-        // Resolved as the lock names it, to read the core it stands on.
-        expect(world.events.where((each) => each.startsWith('pub')), [
-          'pub get: ${world.hostedCore}',
-        ]);
         expect(world.said, [
           'update: 0.1.0 stands released already: nothing changed.',
         ]);
       },
     );
 
-    group('a released plugin whose dart_craft no longer agrees', () {
-      String refusal() =>
-          'update: 0.1.0 does not stand released: ${path(parentFile)} must '
-          'name the parent and the places of the dart_craft this tree '
-          'resolves, and the line above says why it cannot be held to them. '
-          'A repository takes the parent from where its dart_craft does: '
-          'name that place with --maven and --swift, or resolve the '
-          'dart_craft this release was made on. Nothing changed.';
-
-      Future<Map<String, String>> releasedPlugin() async {
-        plugin();
-        world.releaseCore();
-        expect(await world.update(['--release', '0.1.0']), 0);
-        world.repo.commit();
-        return committable();
-      }
-
-      test('is refused where the core names another Maven place', () async {
-        final after = await releasedPlugin();
-        world.releaseCore(maven: 'file:///elsewhere/maven');
-        expect(await world.update(['--release', '0.1.0']), 1);
-        expect(committable(), after);
-        expect(
-          world.said,
-          contains(
-            'gate: pins: ${path(parentFile)} and '
-            '${p.join(world.cores.path, world.hostedCore, parentFile)} '
-            'disagree on where the released parent is: maven $_standInMaven, '
-            'swift $_standInSwift is not maven file:///elsewhere/maven, swift '
-            '$_standInSwift',
-          ),
-        );
-        expect(world.said.last, refusal());
-      });
-
-      test('is refused where the core names another Swift package', () async {
-        final after = await releasedPlugin();
-        world.releaseCore(swift: 'file:///elsewhere/SwiftEffects');
-        expect(await world.update(['--release', '0.1.0']), 1);
-        expect(committable(), after);
-        expect(world.said.last, refusal());
-      });
-
-      test('is refused where the core stands on another parent', () async {
-        final after = await releasedPlugin();
-        world.resolveTo = world.dartcraftStray;
-        expect(await world.update(['--release', '0.1.0']), 1);
-        expect(committable(), after);
-        expect(world.said.last, refusal());
-      });
-
-      test('is refused where its dart_craft does not resolve', () async {
-        final after = await releasedPlugin();
-        world.hostedCoreMissing = true;
-        expect(await world.update(['--release', '0.1.0']), 1);
-        expect(committable(), after);
-        expect(
-          world.said,
-          contains(
-            'gate: demo_plugin: its dependencies do not resolve as '
-            'pubspec.lock names them',
-          ),
-        );
-        expect(world.said.last, refusal());
-      });
-
-      test(
-        'takes the core\'s places when the command line names them',
-        () async {
-          await releasedPlugin();
-          const maven = 'file:///elsewhere/maven';
-          const swift = 'file:///elsewhere/SwiftEffects';
-          world.releaseCore(maven: maven, swift: swift);
-          expect(
-            await world.update([
-              '--release',
-              '0.1.0',
-              '--maven',
-              maven,
-              '--swift',
-              swift,
-            ]),
-            0,
-          );
-          final release = Parent.read(world.repo.root).release;
-          expect(release?.maven, maven);
-          expect(release?.swift, swift);
-          expect(world.said.last, 'update: released at 0.1.0.');
-        },
-      );
-    });
-
-    group('takes the places of the released dart_craft', () {
-      test('where the command line names none', () async {
-        plugin();
-        world.releaseCore(
-          maven: 'file:///stand-in/maven',
-          swift: 'file:///stand-in/SwiftEffects',
-        );
-        expect(await world.update(['--release', '0.1.0']), 0);
-        final release = Parent.read(world.repo.root).release;
-        expect(release?.maven, 'file:///stand-in/maven');
-        expect(release?.swift, 'file:///stand-in/SwiftEffects');
-      });
-
-      test('and refuses another, with the tree as it was', () async {
-        plugin();
-        world.releaseCore(maven: 'central', swift: _standInSwift);
-        final before = committable();
-        expect(
-          await world.update([
-            '--release',
-            '0.1.0',
-            '--swift',
-            'file:///elsewhere/SwiftEffects',
-          ]),
-          1,
-        );
-        expect(
-          world.said,
-          contains(
-            'update: ${p.join(world.cores.path, world.hostedCore, parentFile)} '
-            'takes the parent from central and file:///stand-in/SwiftEffects, and '
-            'this release names central and file:///elsewhere/SwiftEffects: one app '
-            'takes one copy of the parent, from where dart_craft takes it. '
-            '$putBackWords',
-          ),
-        );
-        expect(committable(), before);
-      });
-    });
-
     group('refuses, by name and with the tree as it was,', () {
-      test('a dart_craft that is on no host yet', () async {
-        plugin();
-        world.hostedCoreMissing = true;
-        final before = committable();
-        expect(await world.update(['--release', '0.1.0']), 1);
-        expect(
-          world.said,
-          contains(
-            'update: flutter pub get could not resolve the released dart_craft '
-            'at ^0.3.0: $order. $putBackWords',
-          ),
-        );
-        expect(committable(), before);
-      });
-
-      test('a hosted dart_craft that names no release', () async {
-        plugin();
-        final before = committable();
-        expect(await world.update(['--release', '0.1.0']), 1);
-        expect(
-          world.said,
-          contains(
-            'update: ${p.join(world.cores.path, world.dartcraftOld, parentFile)}'
-            ', of the dart_craft pub resolved, names no release: $order. '
-            '$putBackWords',
-          ),
-        );
-        expect(committable(), before);
-      });
-
       test(
         'a pin that cannot be written, putting back what went before it',
         () async {
-          plugin();
-          world.releaseCore();
+          core();
           final before = committable();
           // What the writer writes beside the pin cannot be made.
           Directory(path('$parentFile.update')).createSync();
-          expect(await world.update(['--release', '0.1.0']), 1);
+          expect(await world.update(releasing), 1);
           expect(
             world.said,
             anyElement(startsWith('update: ${path(parentFile)} could not be')),
@@ -1458,164 +1011,6 @@ void main() {
           expect(committable(), before);
         },
       );
-    });
-
-    test('refuses a resolved core whose pin disagrees, before writing', () async {
-      plugin();
-      final before = world.tree;
-      world.resolveTo = world.dartcraftStray;
-      expect(await world.update(['--release', '0.1.0']), 1);
-      expect(world.said, [
-        'update: ${p.join(world.cores.path, world.dartcraftStray, parentFile)}, '
-            'of the dart_craft pub resolved, names ${world.later} at 0.2.0, '
-            'and ${path(parentFile)} names ${world.old} at 0.1.0: a repository '
-            'is built against the parent of the dart_craft it takes.',
-      ]);
-      // That first resolution writes no lock file.
-      expect(_changed(before, world.tree), {'.dart_tool/package_config.json'});
-    });
-
-    test('refuses an override file that does not parse, naming it', () async {
-      plugin();
-      world.repo
-        ..write(
-          'pubspec_overrides.yaml',
-          'dependency_overrides:\n'
-              '  dart_craft:\n'
-              '    git:\n'
-              '      url: ${world.dartcraft.root.path}\n'
-              '      ref: "${world.dartcraftOld}"\n'
-              '      path: .\n'
-              '  craft_gate:\n'
-              '    git:\n'
-              '      url: *url\n'
-              '      ref: *dartcraft\n'
-              '      path: tool/craft_gate\n',
-        )
-        ..commit();
-      final before = world.tree;
-      expect(await world.update(['--release', '0.1.0']), 1);
-      expect(
-        world.said.single,
-        startsWith('update: ${path('pubspec_overrides.yaml')} does not parse:'),
-      );
-      expect(world.tree, before);
-      expect(world.events, isEmpty);
-    });
-
-    group('carries the anchors of the entry that goes', () {
-      Future<String> released(String Function() overrides) async {
-        plugin();
-        world.releaseCore();
-        world.repo
-          ..write('pubspec_overrides.yaml', overrides())
-          ..commit();
-        expect(await world.update(['--release', '0.1.0']), 0);
-        return world.repo.textOf('pubspec_overrides.yaml');
-      }
-
-      String core0() =>
-          '  dart_craft:\n'
-          '    git:\n'
-          '      url: &url ${world.dartcraft.root.path}\n'
-          '      ref: &dartcraft "${world.dartcraftOld}"\n';
-
-      test('to the first alias, leaving a later one an alias', () async {
-        final text = await released(
-          () =>
-              'dependency_overrides:\n'
-              '${core0()}'
-              '  craft_gate:\n'
-              '    git:\n'
-              '      url: *url\n'
-              '      ref: *dartcraft\n'
-              '      path: tool/craft_gate\n'
-              '  a_third:\n'
-              '    git:\n'
-              '      url: *url\n'
-              '      ref: *dartcraft\n',
-        );
-        expect(
-          text,
-          'dependency_overrides:\n'
-          '  craft_gate:\n'
-          '    git:\n'
-          '      url: &url ${world.dartcraft.root.path}\n'
-          '      ref: &dartcraft "${world.dartcraftOld}"\n'
-          '      path: tool/craft_gate\n'
-          '  a_third:\n'
-          '    git:\n'
-          '      url: *url\n'
-          '      ref: *dartcraft\n',
-        );
-      });
-
-      test('and keeps the comment that heads the entry after it', () async {
-        final text = await released(
-          () =>
-              'dependency_overrides:\n'
-              '${core0()}'
-              '  # The gate, which stays: it takes *url by its alias.\n'
-              '  craft_gate:\n'
-              '    git:\n'
-              '      url: *url\n'
-              '      ref: *dartcraft\n'
-              '      path: tool/craft_gate\n',
-        );
-        expect(
-          text,
-          'dependency_overrides:\n'
-          '  # The gate, which stays: it takes *url by its alias.\n'
-          '  craft_gate:\n'
-          '    git:\n'
-          '      url: &url ${world.dartcraft.root.path}\n'
-          '      ref: &dartcraft "${world.dartcraftOld}"\n'
-          '      path: tool/craft_gate\n',
-        );
-      });
-
-      test('in a file written with CRLF line ends, which stay', () async {
-        final text = await released(
-          () =>
-              ('dependency_overrides:\n'
-                      '${core0()}'
-                      '  craft_gate:\n'
-                      '    git:\n'
-                      '      url: *url\n'
-                      '      ref: *dartcraft\n'
-                      '      path: tool/craft_gate\n')
-                  .replaceAll('\n', '\r\n'),
-        );
-        expect(
-          text,
-          ('dependency_overrides:\n'
-                  '  craft_gate:\n'
-                  '    git:\n'
-                  '      url: &url ${world.dartcraft.root.path}\n'
-                  '      ref: &dartcraft "${world.dartcraftOld}"\n'
-                  '      path: tool/craft_gate\n')
-              .replaceAll('\n', '\r\n'),
-        );
-      });
-
-      test('and touches no word that only looks like an alias', () async {
-        final text = await released(
-          () =>
-              '# The second entry names *url by its alias.\n'
-              'dependency_overrides:\n'
-              '${core0()}'
-              '  craft_gate:\n'
-              '    git:\n'
-              '      # Not *dartcraft itself.\n'
-              '      url: *url\n'
-              '      ref: *dartcraft\n'
-              '      path: tool/craft_gate\n',
-        );
-        expect(text, contains('# The second entry names *url by its alias.'));
-        expect(text, contains('# Not *dartcraft itself.'));
-        expect(text, contains('url: &url '));
-        expect(text, contains('ref: &dartcraft "'));
-      });
     });
 
     group('and a move of a repository that stands released', () {
@@ -1633,17 +1028,6 @@ void main() {
         expect(world.tree, after);
       });
 
-      test('of a plugin repository is refused the same', () async {
-        plugin();
-        world.releaseCore();
-        expect(await world.update(['--release', '0.1.0']), 0);
-        world.repo.commit();
-        final after = world.tree;
-        expect(await world.update([world.next]), 1);
-        expect(world.said.single, contains('stands released at 0.1.0'));
-        expect(world.tree, after);
-      });
-
       test('to its own pin changes nothing', () async {
         core();
         expect(await world.update(releasing), 0);
@@ -1655,31 +1039,6 @@ void main() {
         ]);
         expect(world.tree, after);
       });
-    });
-
-    test('a move of a plugin onto a released DartCraft is refused by name, '
-        'before anything is written', () async {
-      plugin();
-      // DartCraft's main stands released at the next CraftBridge commit.
-      world.dartcraft
-        ..write(
-          parentFile,
-          '${world.dartcraft.textOf(parentFile)}'
-          '${releaseBlock(_standInMaven, _standInSwift)}',
-        )
-        ..commit();
-      final head = _commitOf(world.dartcraft.root);
-      final before = world.tree;
-      expect(await world.update([world.next]), 1);
-      expect(world.said.last, startsWith('update: DartCraft $head stands '));
-      expect(
-        world.said.last,
-        endsWith(
-          'Take the released dart_craft with dart run craft_gate:update '
-          '--release 0.2.0: nothing changed.',
-        ),
-      );
-      expect(world.tree, before);
     });
   });
 
@@ -1843,7 +1202,7 @@ void main() {
       );
       expect(
         world.tree['pubspec.yaml'],
-        'name: demo_core\nversion: $_newPackageVersion\n'
+        'name: dart_craft\nversion: $_newPackageVersion\n'
         'environment:\n  sdk: ^3.14.0\n',
       );
       expect(
@@ -2124,7 +1483,7 @@ void main() {
         ..write('.gitignore', 'build/\n')
         ..write(
           'pubspec.yaml',
-          'name: demo_core\nversion: $_oldPackageVersion\n'
+          'name: dart_craft\nversion: $_oldPackageVersion\n'
               'environment:\n  sdk: ^3.14.0\n'
               'dependencies:\n  flutter:\n    sdk: flutter\n'
               'flutter:\n  plugin:\n    platforms:\n'
@@ -2477,7 +1836,7 @@ void main() {
       test('a package whose version cannot be raised', () async {
         world.repo.write(
           'pubspec.yaml',
-          'name: demo_core\nversion: 1.0.0-dev\n',
+          'name: dart_craft\nversion: 1.0.0-dev\n',
         );
         await refuses([
           world.next,
@@ -2498,7 +1857,7 @@ void main() {
           'in place', () async {
         world.repo.write(
           'pubspec.yaml',
-          'name: demo_core\nversion: "0.\\x35.0"\n',
+          'name: dart_craft\nversion: "0.\\x35.0"\n',
         );
         await refuses([
           world.next,
@@ -2596,366 +1955,103 @@ void main() {
     });
   });
 
-  group('in a repository that takes CraftBridge through dart_craft', () {
+  group('in a repository that is the core and a plugin together', () {
     setUp(plugin);
 
-    /// The move to the next CraftBridge commit, by the commit alone.
-    Future<int> move() => world.update([world.next]);
-
-    for (final (how, arguments) in [
-      ('the pin alone', (_World world) => [world.old]),
-      (
-        'the pin and the commit taken',
-        (_World world) => [world.old, '--dartcraft', world.dartcraftOld],
-      ),
-    ]) {
-      test('changes nothing and says so given $how', () async {
-        final before = world.tree;
-        expect(await world.update(arguments(world)), 0);
-        expect(world.said, [
-          'update: ${world.old} is the pin already: nothing changed.',
-        ]);
-        expect(world.tree, before);
-        expect(world.events, isEmpty);
-      });
-    }
-
-    test("takes the head of DartCraft's main as text into the one anchor, "
-        'resolves, and moves the pin, the generated files, the versions and '
-        'the changelog alone', () async {
+    test('moves both published packages at once: the pin, the generated '
+        'files, the two versions, the two changelogs and the constraint on '
+        'the core, and nothing else', () async {
       final before = world.tree;
-      expect(await move(), 0);
+      expect(await world.update([world.next]), 0);
       expect(_changed(before, world.tree), {
-        'pubspec_overrides.yaml',
-        'pubspec.lock',
-        '.dart_tool/package_config.json',
         parentFile,
         'lib/generated/pin.dart',
         'pubspec.yaml',
         'CHANGELOG.md',
+        'packages/demo_plugin/pubspec.yaml',
+        'packages/demo_plugin/CHANGELOG.md',
       });
       expect(
-        world.tree['pubspec_overrides.yaml'],
-        before['pubspec_overrides.yaml']!.replaceFirst(
-          world.dartcraftOld,
-          world.dartcraftNew,
-        ),
-        reason: 'one value changes and the rest of the file is as it was',
-      );
-      expect(world.events, [
-        'cargo: build --package craftbridge-effects-codegen in '
-            '${p.join(world.clone.path, 'rust')}',
-        'surface',
-        'pub get: ${world.dartcraftNew}',
-        'generate',
-        'pub get: ${world.dartcraftNew}',
-        'gate: pin=true changelog=true version=true',
-      ]);
-      expect(
         world.tree['pubspec.yaml'],
-        'name: demo_plugin\nversion: $_newPackageVersion\n'
-        'dependencies:\n  flutter:\n    sdk: flutter\n  dart_craft: ^0.4.0\n',
-      );
-      final pin = Parent.read(world.repo.root);
-      expect((pin.commit, pin.version), (world.next, '0.2.0'));
-      expect(
-        world.tree['CHANGELOG.md'],
-        contains(
-          '- Takes DartCraft `${world.dartcraftNew.substring(0, 12)}`, built '
-          'against CraftBridge `${world.next.substring(0, 12)}`, moved from '
-          '`${world.old.substring(0, 12)}`. The API surface is unchanged.\n',
-        ),
+        'name: dart_craft\nversion: $_newPackageVersion\n'
+        'environment:\n  sdk: ^3.14.0\n'
+        'workspace:\n  - packages/demo_plugin\n',
       );
       expect(
-        world.shell.ran.map((each) => each.command),
-        contains('flutter pub get'),
+        world.tree['packages/demo_plugin/pubspec.yaml'],
+        'name: demo_plugin\n'
+        'version: $_newPackageVersion\n'
+        'dependencies:\n'
+        '  dart_craft: ^$_newPackageVersion\n',
       );
+      for (final changelog in [
+        'CHANGELOG.md',
+        'packages/demo_plugin/CHANGELOG.md',
+      ]) {
+        expect(
+          world.tree[changelog],
+          '# Changelog\n\n'
+          '## $_newPackageVersion\n\n'
+          '- Built against CraftBridge `${world.next.substring(0, 12)}`, '
+          'moved from `${world.old.substring(0, 12)}`. The API surface is '
+          'unchanged.\n\n'
+          '## $_oldPackageVersion\n\nPre-release.\n\n'
+          '- Built against CraftBridge `${world.old.substring(0, 12)}`.\n',
+          reason: changelog,
+        );
+      }
     });
 
-    test('takes the commit abbreviated, as the pin of the DartCraft it takes '
-        'names it in full', () async {
-      expect(await world.update([world.next.substring(0, 9)]), 0);
-      expect(Parent.read(world.repo.root).commit, world.next);
-    });
-
-    test('takes a merged DartCraft commit that is not the head of its main, '
-        'named with --dartcraft', () async {
-      expect(
-        await world.update([world.next, '--dartcraft', world.dartcraftMerged]),
-        0,
-      );
-      expect(
-        world.tree['pubspec_overrides.yaml'],
-        contains('"${world.dartcraftMerged}"'),
-      );
-      expect(
-        world.tree['CHANGELOG.md'],
-        contains(
-          '- Takes DartCraft `${world.dartcraftMerged.substring(0, 12)}`',
-        ),
-      );
-    });
-
-    test('names the version of the old package nowhere else', () async {
-      expect(await move(), 0);
+    test('names the old versions nowhere else in the tree', () async {
+      expect(await world.update([world.next]), 0);
       final naming = [
         for (final MapEntry(:key, :value) in world.tree.entries)
           if (value.contains(_oldPackageVersion)) key,
       ];
-      expect(naming, ['CHANGELOG.md']);
+      expect(naming, ['CHANGELOG.md', 'packages/demo_plugin/CHANGELOG.md']);
     });
 
-    test('asks the gate what it needs of the machine before the override is '
-        'written', () async {
-      world.stages = [
-        _refusingStage('gate: native: the machine names no simulator'),
-      ];
-      world.built(world.later);
-      final before = world.tree;
+    test('finishes a move that stopped after the plugin was raised and '
+        'before the core was: the plugin is raised once, and each package '
+        'has one entry', () async {
+      // The core's version cannot be written, as when the process ends just
+      // before the last file a move edits: the plugin, its entry and the
+      // core's entry stand.
+      final block = Directory(
+        p.join(world.repo.root.path, 'pubspec.yaml.update'),
+      )..createSync();
       expect(await world.update([world.next]), 1);
-      expect(world.said, [
-        'gate: native: the machine names no simulator',
-        _gateRefusesMachine,
-      ]);
-      expect(world.tree, before);
-      expect(world.events, isEmpty);
-    });
-
-    group('refuses, before anything is written,', () {
-      Future<void> refuses(List<String> arguments, String line) async {
-        world.built(world.later);
-        final before = world.tree;
-        expect(await world.update(arguments), 1);
-        expect(world.said.last, line);
-        expect(world.tree, before);
-        expect(world.events, isEmpty);
-      }
-
-      test("the head of DartCraft's main built against another CraftBridge "
-          'commit', () async {
-        await refuses(
-          [world.later],
-          "update: the head of DartCraft's main, ${world.dartcraftNew}, is "
-          'built against CraftBridge ${world.next}, not ${world.later}: a '
-          'plugin repository moves to the parent of the DartCraft it takes. '
-          'Move DartCraft to ${world.later} first, or name with --dartcraft a '
-          'merged DartCraft commit built against it.',
-        );
-      });
-
-      test('a DartCraft commit named that is built against another', () async {
-        await refuses(
-          [world.later, '--dartcraft', world.dartcraftMerged],
-          'update: DartCraft ${world.dartcraftMerged} is built against '
-          'CraftBridge ${world.next}, not ${world.later}: a plugin repository '
-          'moves to the parent of the DartCraft it takes. Move DartCraft to '
-          '${world.later} first, or name with --dartcraft a merged DartCraft '
-          'commit built against it.',
-        );
-      });
-
-      test("a DartCraft commit DartCraft's main does not reach", () async {
-        await refuses(
-          [world.next, '--dartcraft', world.dartcraftBeside],
-          "update: DartCraft's main at ${world.dartcraft.root.path} does not "
-          'reach ${world.dartcraftBeside}: a plugin repository takes a merged '
-          'DartCraft commit, one main reaches.',
-        );
-      });
-
-      test('a DartCraft that cannot be fetched', () async {
-        Directory(p.join(world.dartcraft.root.path, '.git'))
-            .renameSync(p.join(world.dartcraft.root.path, 'away'));
-        await refuses(
-          [world.next],
-          "update: DartCraft's main could not be fetched from "
-          '${world.dartcraft.root.path}, the repository pubspec_overrides.yaml '
-          'takes DartCraft from: nothing changed.',
-        );
-      });
-    });
-
-    test('refuses a resolution whose dart_craft is built against another '
-        'commit, putting the override and the lock back', () async {
-      world.resolveTo = world.dartcraftStray;
-      final before = world.tree;
-      expect(await move(), 1);
       expect(
-        world.said.last,
-        'update: ${p.join(world.repo.root.path, parentFile)} would name '
-        'CraftBridge ${world.next} at 0.2.0, but '
-        '${p.join(world.cores.path, world.dartcraftStray, parentFile)}, the '
-        'dart_craft DartCraft ${world.dartcraftNew} resolves to, names '
-        '${world.later} at 0.2.0: a repository is built against the parent '
-        'of the dart_craft it takes. The override file and the lock file are '
-        'put back.',
+        world.tree['packages/demo_plugin/pubspec.yaml'],
+        contains('version: $_newPackageVersion\n'),
       );
       expect(
-        world.tree['pubspec_overrides.yaml'],
-        before['pubspec_overrides.yaml'],
+        world.tree['pubspec.yaml'],
+        contains('version: $_oldPackageVersion\n'),
       );
-      expect(world.tree['pubspec.lock'], before['pubspec.lock']);
-      expect(world.tree['pubspec.yaml'], before['pubspec.yaml']);
-      expect(world.tree['CHANGELOG.md'], before['CHANGELOG.md']);
-      expect(world.tree[parentFile], before[parentFile]);
-      expect(world.events.where((event) => event.startsWith('pub get')), [
-        'pub get: ${world.dartcraftStray}',
-        'pub get: ${world.dartcraftOld}',
-      ], reason: 'the resolution is made again for the tree as it was');
-    });
-
-    test('refuses when pub get fails, with the tree as it was', () async {
-      final failing = RecordingShell(
-        real: const {'git', 'rsync', 'chmod'},
-        captureOf: world.shell.captureOf,
-        exitCodeOf: (executable, arguments, directory) =>
-            executable == 'flutter' && arguments.first == 'pub'
-            ? 1
-            : world.shell.exitCodeOf!(executable, arguments, directory),
-      );
-      final before = world.tree;
-      world.said.clear();
+      block.deleteSync();
+      expect(await world.update([world.next]), 0);
       expect(
-        await runUpdate(
-          [world.next],
-          root: world.repo.root,
-          shell: failing,
-          say: world.said.add,
-          environment: world.environment,
-          stages: world.stages,
-        ),
-        1,
+        world.tree['packages/demo_plugin/pubspec.yaml'],
+        'name: demo_plugin\n'
+        'version: $_newPackageVersion\n'
+        'dependencies:\n'
+        '  dart_craft: ^$_newPackageVersion\n',
       );
       expect(
-        world.said,
-        contains(
-          'update: flutter pub get failed with DartCraft ${world.dartcraftNew}: '
-          'the override file and the lock file are put back.',
-        ),
+        world.tree['pubspec.yaml'],
+        contains('version: $_newPackageVersion\n'),
       );
-      expect(
-        world.tree['pubspec_overrides.yaml'],
-        before['pubspec_overrides.yaml'],
-      );
-      expect(world.tree[parentFile], before[parentFile]);
-    });
-
-    test('refuses a DartCraft that moves while the parent does not', () async {
-      final before = world.tree;
-      expect(
-        await world.update([world.old, '--dartcraft', world.dartcraftNew]),
-        1,
-      );
-      expect(world.said, [
-        'update: DartCraft ${world.dartcraftNew} is not the commit taken, '
-            '${world.dartcraftOld}, but the CraftBridge commit is the pin: '
-            'DartCraft moves with a move of the parent, so name the '
-            'CraftBridge commit of that DartCraft.',
-      ]);
-      expect(world.tree, before);
-    });
-
-    test(
-      'refuses a parent that is not built before touching the override',
-      () async {
-        Process.runSync('chmod', ['-R', 'u+w', world.builtOf(world.next).path]);
-        world.builtOf(world.next).deleteSync(recursive: true);
-        final before = world.tree;
-        expect(await move(), 1);
-        expect(
-          world.said,
-          [
-            'no built CraftBridge parent for the pinned commit ${world.next} '
-                'in ${world.builtOf(world.next).path}; build that commit with '
-                'dart run craft_gate:parent build',
-          ].map((line) => 'update: $line'),
-        );
-        expect(world.tree, before);
-        expect(world.events, isEmpty);
-      },
-    );
-
-    test('names a gate that fails and still writes the version and the '
-        'constraint', () async {
-      world.stages = [Stage('lint', 'a stand-in stage', (_) async => false)];
-      expect(await move(), 1);
-      expect(world.said.last, startsWith('update: FAILED: gate lint.'));
-      expect(world.tree['pubspec.yaml'], contains('dart_craft: ^0.4.0'));
-    });
-
-    test('finishes a move that stopped after its pin by a run on its pin, '
-        'the constraint following the dart_craft taken', () async {
-      final before = world.tree;
-      world.generatorKilled = StateError('killed');
-      await expectLater(move(), throwsStateError);
-      world.generatorKilled = null;
-      world.events.clear();
-      expect(await move(), 0);
-      expect(
-        world.said,
-        contains(
-          'update: the move from ${world.old.substring(0, 12)} to '
-          '${world.next.substring(0, 12)} stopped before its end: its pin is '
-          'written, and the version $_oldPackageVersion is the last '
-          "commit's. Finishing it.",
-        ),
-      );
-      expect(
-        world.events.where((event) => event.startsWith('pub get')),
-        ['pub get: ${world.dartcraftNew}'],
-        reason:
-            'the override and the lock were taken before the pin, and only '
-            'the manifest the version is raised in is resolved again',
-      );
-      expect(_changed(before, world.tree), {
-        'pubspec_overrides.yaml',
-        'pubspec.lock',
-        '.dart_tool/package_config.json',
-        parentFile,
-        'lib/generated/pin.dart',
-        'pubspec.yaml',
+      for (final changelog in [
         'CHANGELOG.md',
-      });
-      expect(world.tree['pubspec.yaml'], contains('dart_craft: ^0.4.0'));
-      expect(
-        world.tree['CHANGELOG.md'],
-        contains('- Takes DartCraft `${world.dartcraftNew.substring(0, 12)}`'),
-      );
-    });
-
-    test(
-      'names the gate to a run on a pin whose move stands uncommitted',
-      () async {
-        expect(await move(), 0);
-        world.events.clear();
-        expect(await move(), 0);
-        expect(world.said, [
-          'update: ${world.next} is the pin already: nothing changed.',
-          _ungated(world.old),
-        ]);
-        expect(world.events, isEmpty);
-      },
-    );
-
-    test('refuses a move to another commit while one stopped before its end, '
-        'and never says to commit it', () async {
-      world.generatorKilled = StateError('killed');
-      await expectLater(move(), throwsStateError);
-      world.generatorKilled = null;
-      world.built(world.later);
-      final before = world.tree;
-      expect(await world.update([world.later]), 1);
-      expect(world.said.last, _stoppedRefusal(world, world.next));
-      expect(world.tree, before);
-    });
-
-    test('refuses a second move while one stands uncommitted', () async {
-      expect(await move(), 0);
-      world.built(world.later);
-      final before = world.tree;
-      expect(await world.update([world.later]), 1);
-      expect(world.said.last, _standingRefusal(world, world.next));
-      expect(world.tree, before);
+        'packages/demo_plugin/CHANGELOG.md',
+      ]) {
+        expect(
+          world.tree[changelog]!.split('## $_newPackageVersion\n'),
+          hasLength(2),
+          reason: changelog,
+        );
+      }
     });
   });
 

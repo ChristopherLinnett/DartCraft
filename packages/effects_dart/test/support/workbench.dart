@@ -5,14 +5,21 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:craft_gate/craft_gate.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 
 import '../../tool/generator/plan.dart';
 import '../../tool/generator/scope.dart';
 
-/// The root of the repository the tests run in.
+/// The package folder the tests run in: pub starts a package's tests there.
 Directory get repositoryRoot => Directory.current;
+
+/// The workspace root, where the one pin and pub's one lock file sit: the
+/// pin reaches every package of the repository from there.
+Directory get workspaceRoot =>
+    pinRepositoryFrom(Directory.current) ??
+    (throw StateError('no parent.yaml above ${Directory.current.path}'));
 
 /// The Dart SDK of the Flutter the tests run on: the analyzer cannot find it from the test runner, which
 /// is not the Dart VM.
@@ -159,7 +166,7 @@ Set<String> sourceClosure(List<String> from) {
 
 void _writePackageConfig(Directory directory) {
   final File real = File(
-    p.join(repositoryRoot.path, '.dart_tool', 'package_config.json'),
+    p.join(workspaceRoot.path, '.dart_tool', 'package_config.json'),
   );
   final Map<String, Object?> config =
       jsonDecode(real.readAsStringSync()) as Map<String, Object?>;

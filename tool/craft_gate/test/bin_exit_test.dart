@@ -175,6 +175,19 @@ void main() {
       'answer', () async {
     final tree = TestTree()
       ..write(parentFile, _pin)
+      ..write(
+        'pubspec.yaml',
+        'name: craft_workspace\npublish_to: none\n'
+            'workspace:\n  - packages/dart_craft\n',
+      )
+      ..write(
+        'packages/dart_craft/pubspec.yaml',
+        'name: dart_craft\nversion: 0.1.0\nresolution: workspace\n',
+      )
+      ..write(
+        'packages/dart_craft/CHANGELOG.md',
+        '# Changelog\n\n## 0.1.0\n\nPre-release.\n',
+      )
       ..commit();
     final stand = Directory(p.join(tree.root.path, 'stand-ins'))..createSync();
     final git = (Process.runSync('which', ['git']).stdout as String).trim();
@@ -190,7 +203,7 @@ void main() {
     final program = await Process.start(
       Platform.resolvedExecutable,
       [
-        '--packages=${p.join(Directory.current.path, '.dart_tool', 'package_config.json')}',
+        '--packages=${packageConfigFile()}',
         p.join(Directory.current.path, 'bin', 'update.dart'),
         '--release',
         '0.1.0',
@@ -287,7 +300,7 @@ void main() {
     final program = await Process.start(
       Platform.resolvedExecutable,
       [
-        '--packages=${p.join(Directory.current.path, '.dart_tool', 'package_config.json')}',
+        '--packages=${packageConfigFile()}',
         p.join(Directory.current.path, 'bin', 'parent.dart'),
         'build',
         '0' * 40,

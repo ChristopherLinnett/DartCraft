@@ -14,12 +14,9 @@ const flutterReleaseVariable = 'FLUTTER_VERSION';
 /// The Flutter release the hosted gate runs on, with the workflow [File] that
 /// names it, or the words that say why there is none to read.
 ///
-/// The release is written once, in the workflow of the hosted run, which is
-/// DartCraft's for every Craft Dart repository: a plugin repository's own
-/// workflow only calls it. That workflow is a file of the repository the
-/// gate's package comes from, so it is found beside the [gatePackage] pub
-/// resolved for the repository at [root], the same file in DartCraft itself
-/// and in a repository that takes the gate from it.
+/// The release is written once, in the workflow of the hosted run. That
+/// workflow is a file of the repository the gate's package lies in, so it is
+/// found beside the [gatePackage] pub resolved for the repository at [root].
 Future<({File? file, String? release, String? problem})> hostedFlutterRelease(
   Directory root,
 ) async {

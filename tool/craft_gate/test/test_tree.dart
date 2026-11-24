@@ -4,18 +4,35 @@ import 'package:craft_gate/craft_gate.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-/// The repository these tests are in, which is the core's: the folder above
-/// them whose manifest names dart_craft.
-Directory coreRepository() {
-  var repo = Directory.current.absolute;
-  while (!File(p.join(repo.path, Package.manifest)).existsSync() ||
-      Package.read(repo).name != 'dart_craft') {
-    if (repo.parent.path == repo.path) {
-      throw StateError('no dart_craft repository holds these tests');
-    }
-    repo = repo.parent;
+/// The repository these tests are in, as the gate's one finder of the root
+/// finds it: the folder above them that holds `parent.yaml`, which is the
+/// root of the one workspace.
+Directory coreRepository() =>
+    pinRepositoryFrom(Directory.current.absolute) ??
+    (throw StateError('no repository holds these tests'));
+
+/// The core package of the repository these tests are in.
+Directory corePackageDirectory() =>
+    Directory(p.join(coreRepository().path, 'packages', 'dart_craft'));
+
+/// The package configuration pub wrote for the workspace these tests run in,
+/// which is the one thing that resolves `package:craft_gate` for a program a
+/// test starts. A member of a workspace holds no configuration of its own.
+String packageConfigFile() {
+  for (
+    var folder = Directory.current.absolute;
+    folder.parent.path != folder.path;
+    folder = folder.parent
+  ) {
+    final config = File(
+      p.join(folder.path, '.dart_tool', 'package_config.json'),
+    );
+    if (config.existsSync()) return config.path;
   }
-  return repo;
+  throw StateError(
+    'no package configuration resolves these tests: resolve the workspace '
+    'first (flutter pub get in its root)',
+  );
 }
 
 /// The commit the tests' pins name.

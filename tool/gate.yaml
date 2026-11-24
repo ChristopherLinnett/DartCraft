@@ -13,38 +13,74 @@
 
 # Points pana loses, per package, named as pana's own report names them: its
 # section id, and the name of the point within the section, each with why the
-# package cannot earn the point yet. None today: dart_craft earns every point
-# pana scores without dartdoc.
+# package cannot earn the point yet.
 pana:
   dart_craft: []
+  effects_dart:
+    - section: platform
+      point: Platform support detection failed
+      reason: >-
+        pana cannot resolve the package while dart_craft is not on pub.dev, and
+        it reads the supported platforms from a resolved package.
+    - section: analysis
+      point: code has no errors, warnings, lints, or formatting issues
+      reason: >-
+        pana cannot resolve the package while dart_craft is not on pub.dev, so
+        it analyses nothing. The gate's analyze stage holds the same code to
+        stricter rules, every rule pana analyses under among them, and its
+        format stage to the same formatter.
+    - section: dependency
+      point: All of the package dependencies are supported in the latest version
+      reason: >-
+        pana asks pub.dev for the latest version of each dependency, and
+        dart_craft is not on pub.dev yet.
+    - section: dependency
+      point: Compatible with dependency constraint lower bounds
+      reason: >-
+        pana downgrades the dependencies from pub.dev to test their lower
+        bounds, and dart_craft is not on pub.dev yet.
 
 # Hints the dry run may give, per package, named by the first line pub prints
-# for the hint; a `*` in a name matches any text within that line. None
-# today: the dry run gives the packages here no hints.
+# for the hint; a `*` in a name matches any text within that line.
 publish:
   dart_craft: []
+  effects_dart: []
 
-# The generators of this repository: each owns what it writes, and `dart run craft_gate:generate` is the one thing
-# that writes any of it. The gate's `generated` stage regenerates every one and compares it with the tree.
-#
-# None says `needs: parent`: the two pin files are written from `parent.yaml` alone, as its one reader gives it,
-# and Pigeon's three from the definition, so none reads a file of the built parent. A run with no built parent,
-# as the hosted one is, regenerates and compares all five.
+# The generators of this repository: each owns what it writes, and `dart run
+# craft_gate:generate` is the one thing that writes any of it. The gate runs
+# each command in the repository's own root and hands it the place to write,
+# which every package of this repository names by its path from that root.
 generators:
+  # ---- dart_craft ----
   # What a plugin takes from its parent: the Kotlin side reads the properties, the Swift side is the manifest itself.
   - name: craftbridge-properties
-    folder: android/generated
+    folder: packages/dart_craft/android/generated
     command: [dart, run, craft_gate:craftbridge_properties, --name, craftbridge-properties, --modules, core]
   - name: swift-package
-    file: ios/dart_craft/Package.swift
+    file: packages/dart_craft/ios/dart_craft/Package.swift
     command: [dart, run, craft_gate:swift_package, --name, swift-package, --package, dart_craft, --modules, core, --pigeon-swift]
   # The bridge: one Pigeon definition, written once for each language.
   - name: pigeon-dart
-    folder: lib/src/generated
-    command: [dart, run, craft_gate:pigeon, --name, pigeon-dart, --language, dart, --input, pigeons/bridge.dart, --file, bridge.g.dart]
+    folder: packages/dart_craft/lib/src/generated
+    command: [dart, run, craft_gate:pigeon, --name, pigeon-dart, --language, dart, --input, packages/dart_craft/pigeons/bridge.dart, --file, bridge.g.dart]
   - name: pigeon-kotlin
-    folder: android/src/main/kotlin/io/github/christopherlinnett/dartcraft/generated
-    command: [dart, run, craft_gate:pigeon, --name, pigeon-kotlin, --language, kotlin, --input, pigeons/bridge.dart, --file, Bridge.g.kt]
+    folder: packages/dart_craft/android/src/main/kotlin/io/github/christopherlinnett/dartcraft/generated
+    command: [dart, run, craft_gate:pigeon, --name, pigeon-kotlin, --language, kotlin, --input, packages/dart_craft/pigeons/bridge.dart, --file, Bridge.g.kt]
   - name: pigeon-swift
-    folder: ios/dart_craft/Sources/dart_craft/generated
-    command: [dart, run, craft_gate:pigeon, --name, pigeon-swift, --language, swift, --input, pigeons/bridge.dart, --file, Bridge.g.swift]
+    folder: packages/dart_craft/ios/dart_craft/Sources/dart_craft/generated
+    command: [dart, run, craft_gate:pigeon, --name, pigeon-swift, --language, swift, --input, packages/dart_craft/pigeons/bridge.dart, --file, Bridge.g.swift]
+  # ---- effects_dart ----
+  # The typed command facade, written from the parent's models at the pinned commit, so the gate hands the built parent before the place to write.
+  - name: effects-facade
+    folder: packages/effects_dart/lib/src/generated
+    command: [dart, run, packages/effects_dart/tool/generate.dart]
+    needs: parent
+  - name: effects-properties
+    folder: packages/effects_dart/android/generated
+    command: [dart, run, craft_gate:craftbridge_properties, --name, effects-properties, --modules, "core,effects"]
+  - name: effects-swift-package
+    file: packages/effects_dart/ios/effects_dart/Package.swift
+    command: [dart, run, craft_gate:swift_package, --name, effects-swift-package, --package, effects_dart, --modules, "core,effects", --core-plugin, dart_craft]
+  - name: recorded-reads
+    folder: packages/effects_dart/example/integration_test/generated
+    command: [dart, run, packages/effects_dart/tool/recorded_reads.dart]

@@ -219,6 +219,99 @@ void main() {
     });
   });
 
+  group('the folder pub resolved a package to', () {
+    String config() => p.join(root.path, '.dart_tool', 'package_config.json');
+    void configure(String text) {
+      File(config())
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(text);
+    }
+
+    String naming(String rootUri) => jsonEncode({
+      'configVersion': 2,
+      'packages': [
+        {'name': 'craft_gate', 'rootUri': rootUri, 'packageUri': 'lib/'},
+      ],
+    });
+
+    test('is read for a folder of the package configuration, relative or '
+        'absolute, as pub writes one for a path, a git and a hosted '
+        'package', () async {
+      final elsewhere = Directory(p.join(root.path, 'elsewhere'))..createSync();
+      for (final rootUri in ['../tool/helper', elsewhere.uri.toString()]) {
+        configure(naming(rootUri));
+        final (:folder, :problem) = await resolvedFolderOf(root, 'craft_gate');
+        expect(problem, isNull, reason: rootUri);
+        expect(
+          p.canonicalize(folder!.path),
+          p.canonicalize(
+            rootUri.startsWith('..')
+                ? p.join(root.path, 'tool', 'helper')
+                : elsewhere.path,
+          ),
+          reason: rootUri,
+        );
+      }
+    });
+
+    test('asks for pub get where pub has made no configuration, and takes no '
+        'configuration of a folder above for its own', () async {
+      configure(naming('../tool/helper'));
+      final nested = Directory(p.join(root.path, 'nested'))..createSync();
+      for (final at in [nested, root]) {
+        if (at == root) File(config()).deleteSync();
+        final (:folder, :problem) = await resolvedFolderOf(at, 'craft_gate');
+        expect(folder, isNull);
+        expect(
+          problem,
+          '${at.path}: pub has made no package configuration here: run pub '
+          'get',
+        );
+      }
+    });
+
+    test('names a configuration that resolves no such package', () async {
+      configure(jsonEncode({'configVersion': 2, 'packages': <Object>[]}));
+      final (:folder, :problem) = await resolvedFolderOf(root, 'craft_gate');
+      expect(folder, isNull);
+      expect(problem, '${config()}: pub resolved no craft_gate');
+    });
+
+    test('names a resolved package that names no folder', () async {
+      configure(naming('https://pub.dev/craft_gate/'));
+      final (:folder, :problem) = await resolvedFolderOf(root, 'craft_gate');
+      expect(folder, isNull);
+      expect(
+        problem,
+        '${config()}: the resolved craft_gate names no folder: '
+        'https://pub.dev/craft_gate/',
+      );
+    });
+
+    test('names a configuration the Dart tools cannot read, in their '
+        'words', () async {
+      for (final (text, words) in [
+        ('no json', 'Unexpected character'),
+        ('{"configVersion": 2}', 'Missing packages list'),
+        (
+          '{"configVersion": 9, "packages": []}',
+          'Invalid argument (configVersion): Configuration version 9: Must be '
+              '2: 9',
+        ),
+      ]) {
+        configure(text);
+        final (:folder, :problem) = await resolvedFolderOf(root, 'craft_gate');
+        expect(folder, isNull, reason: text);
+        expect(
+          problem,
+          '${root.path}: pub wrote no package configuration the Dart tools '
+          'can read: $words',
+          reason: text,
+        );
+      }
+    });
+  });
+
   group('the machine\'s own tools', () {
     final shell = SystemShell();
 

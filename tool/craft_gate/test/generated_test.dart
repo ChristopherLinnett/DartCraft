@@ -118,7 +118,7 @@ const _manifest = 'ios/my_plugin/Package.swift';
 /// A repository of the tests' own: a git repository holding the generator above
 /// and whatever registry a test writes into it. Every rule is proven against a
 /// repository of this kind because the registry is read from the repository the
-/// gate runs in, which is what lets a plugin repository register its own.
+/// gate runs in, which is what lets each repository register its own.
 final class _Repository extends TestTree {
   _Repository() : super.bare() {
     write('tool/fake.dart', _script);

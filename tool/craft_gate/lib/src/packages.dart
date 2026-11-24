@@ -246,8 +246,8 @@ Future<List<Package>> packagesOf(Directory root, Shell shell) async {
 }
 
 /// The gate's own package, as pub names it. It lives in DartCraft's repository,
-/// two folders below its root, beside what every Craft Dart repository shares
-/// with it: the core package and the workflow of the hosted run.
+/// two folders below its root, beside the packages it gates and the workflow
+/// of the hosted run.
 const gatePackage = 'craft_gate';
 
 /// The folder pub resolved the package called [name] to for the package at
