@@ -12,15 +12,24 @@ import os
 /// every body.
 ///
 /// A host ends the engines it started when it is `detach`ed, and no others: the engines of another Flutter engine
-/// in the same process are theirs.
+/// in the same process are theirs. An engine that has ended is remembered only as `EndedEngines` says: a second shut
+/// down of it succeeds and its `recovery` answers, and every other call of its handle is refused as not started.
 ///
 /// A job's progress goes to Dart through the sender the host is given, and a frame's bytes into its memory; a test
 /// watches both. Its previews are a `PreviewHost`'s, which a host with no texture registry, as a unit test's is,
 /// registers none of.
 final class CraftBridgeHost: CraftBridgeApi, Sendable {
+    private struct Held: Sendable {
+        let noun: String
+        let engine: any BridgeEngine
+        /// What the engine's `recovery` answered at its start, kept for after its end.
+        let recovery: Result<EngineRecovery, any Error>
+    }
+
     private struct State {
-        var engines: [Int64: (noun: String, engine: any BridgeEngine)] = [:]
+        var engines: [Int64: Held] = [:]
         var detached = false
+        var ended = EndedEngines()
     }
 
     /// One count for the process, so a handle is never two engines' even across Flutter engines.
@@ -61,12 +70,15 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
             let folders = options.folders.map(Folders.init) ?? self.defaultFolders()
             let gpu: EngineGpu = options.gpu == .cpuOnly ? .cpuOnly : .preferred
             let engine = try await starter(folders, gpu)
+            // The parent's report never changes, so it is read once, here: a shut down then asks nothing of an engine
+            // but its end, and an engine that is failing or slow to answer cannot hold the end up.
+            let started = Held(noun: noun, engine: engine, recovery: Result { try engine.recovery() })
             let handle = Self.nextHandle.withLock { next -> Int64 in
                 next += 1
                 return next
             }
             let detached = self.state.withLock { held -> Bool in
-                if !held.detached { held.engines[handle] = (noun, engine) }
+                if !held.detached { held.engines[handle] = started }
                 return held.detached
             }
             if detached {
@@ -114,7 +126,10 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
 
     func recovery(handle: Int64) async throws -> RecoveryMessage {
         try await bridged {
-            let report = try self.engine(handle).recovery()
+            // The parent's engine answers `recovery` after its end, with what it answered at its start, so an engine
+            // this host ended answers it from what the host kept.
+            let (live, ended) = self.state.withLock { ($0.engines[handle]?.engine, $0.ended.recovery(of: handle)) }
+            guard let report = try live?.recovery() ?? ended?.get() else { throw notStarted(handle) }
             func notes(_ notes: [EngineRecoveryNote]) -> [RecoveryNoteMessage] {
                 notes.map { RecoveryNoteMessage(path: $0.path, reason: $0.reason) }
             }
@@ -128,12 +143,25 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
     func shutDown(handle: Int64) async throws {
         try await bridged {
             // Taken out first, so a call made while the engine ends is refused as not started rather than waiting on an
-            // engine that is going.
-            let held = self.state.withLock { $0.engines.removeValue(forKey: handle) }
-            guard let held else { throw notStarted(handle) }
-            self.jobs.engineEnded(handle)
-            self.previews.engineEnded(handle)
-            try await held.engine.shutDown()
+            // engine that is going, and remembered in the same step, so a second shut down always finds it in the one
+            // place or the other. Whichever call takes it out is the one that ends it.
+            let end = self.state.withLock { held -> Task<Void, any Error>? in
+                guard let taken = held.engines.removeValue(forKey: handle) else { return nil }
+                let engine = taken.engine
+                let end = Task<Void, any Error> {
+                    self.jobs.engineEnded(handle)
+                    self.previews.engineEnded(handle)
+                    try await engine.shutDown()
+                }
+                held.ended.remember(handle, recovery: taken.recovery, end: end)
+                return end
+            }
+            if let end { return try await end.value }
+            // The parent's engine answers a second shut down with success once the engine has stopped, so an app that
+            // starts another over the same folders after either call finds nothing of this one running. A handle the
+            // bridge never started, or has forgotten, is refused.
+            guard let first = self.state.withLock({ $0.ended.end(of: handle) }) else { throw notStarted(handle) }
+            _ = await first.result
         }
     }
 
@@ -226,14 +254,15 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
         try await bridged { try await self.previews.end(preview) }
     }
 
-    /// Ends every preview this host made, at once, and every engine it started, and refuses new starts. Answers the
-    /// task that ends the engines, which a caller that wants them gone awaits; the Flutter engine's own thread, the
-    /// main one, which this is called on, never waits for an engine.
+    /// Ends every preview this host made, at once, and every engine it started, and refuses new starts; a second call
+    /// finds nothing left to end. Answers the task that ends the engines, which a caller that wants them gone awaits;
+    /// the Flutter engine's own thread, the main one, which this is called on, never waits for an engine.
     @discardableResult
     func detach() -> Task<Void, Never> {
         previews.detach()
         let ending = state.withLock { held -> [any BridgeEngine] in
             held.detached = true
+            held.ended.clear()
             defer { held.engines.removeAll() }
             return held.engines.values.map(\.engine)
         }

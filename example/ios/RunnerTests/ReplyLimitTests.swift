@@ -250,6 +250,49 @@ import Testing
         }
     }
 
+    @Test func theHostHoldsARecoveryReportToTheLimitAfterTheEngineHasEnded() async throws {
+        EngineRegistry.register("long-recovery-ended") { _, _ in LongRecovery() }
+        let host = host()
+        // The report over the limit fails neither the start, nor the end, nor a second shut down of the engine.
+        let handle = try await host.startEngine(noun: "long-recovery-ended", options: options)
+        try await host.shutDown(handle: handle)
+        try await host.shutDown(handle: handle)
+        // The report the host remembers is held to the limit as what a live engine answers is.
+        for _ in 0..<2 {
+            let error = await failure { _ = try await host.recovery(handle: handle) }
+            #expect(error?.code == "reply-too-large")
+            #expect(error?.message == words(maxReplyBytes + 1))
+        }
+    }
+
+    @Test func aRecoveryThatFailedAnswersTheSameCutFailureAfterTheEnd() async throws {
+        let long = String(repeating: "é", count: maxFailureTextBytes)
+        EngineRegistry.register("long-recovery-fails") { _, _ in LongRecovery(failure: CraftError.Io(detail: long)) }
+        let host = host()
+        // The failure is held at the start and told, cut to the limit, while the engine runs; the end of the engine
+        // is clean, as the report is no failure of it; and the words the host remembers answer as the same bytes,
+        // of the same kind, however often they are asked.
+        let handle = try await host.startEngine(noun: "long-recovery-fails", options: options)
+        let before = await failure { _ = try await host.recovery(handle: handle) }
+        try await host.shutDown(handle: handle)
+        try await host.shutDown(handle: handle)
+        let after = await failure { _ = try await host.recovery(handle: handle) }
+        let again = await failure { _ = try await host.recovery(handle: handle) }
+        #expect(before?.code == "io")
+        for error in [before, after, again] {
+            #expect(error?.code == "io")
+            #expect(error?.message?.hasSuffix(cut) == true)
+            #expect((error?.message?.utf8.count ?? .max) <= maxFailureTextBytes)
+        }
+        // The host keeps the failure whole and cuts it each time it crosses, to the same bytes each time.
+        #expect(after?.message == before?.message && again?.message == before?.message)
+        let beforeDetail = (before?.details as? [String: any Sendable])?["detail"] as? String
+        let afterDetail = (after?.details as? [String: any Sendable])?["detail"] as? String
+        let againDetail = (again?.details as? [String: any Sendable])?["detail"] as? String
+        #expect(beforeDetail?.hasSuffix(cut) == true)
+        #expect(afterDetail == beforeDetail && againDetail == beforeDetail)
+    }
+
     // MARK: a frame is no reply
 
     @Test func aFrameLargerThanAReplyMayBeCrossesBecauseOnlyItsAddressDoes() async throws {
@@ -263,15 +306,20 @@ import Testing
     }
 }
 
-/// An engine whose recovery report is one byte over the limit, in two long texts and a short one.
+/// An engine whose recovery report is one byte over the limit, in two long texts and a short one, or whose `recovery`
+/// fails with `failure` when it is given one.
 private final class LongRecovery: BridgeEngine {
     private let inner = FirstFourOnly()
+    private let failure: CraftError?
+
+    init(failure: CraftError? = nil) { self.failure = failure }
 
     func request(_ method: String, params: String) async throws -> String {
         try await inner.request(method, params: params)
     }
     func mcp(_ line: String) async throws -> String? { try await inner.mcp(line) }
     func recovery() throws -> EngineRecovery {
+        if let failure { throw failure }
         let line = String(repeating: "x", count: maxReplyBytes / 2)
         return EngineRecovery(removed: [line, line, "x"], untouched: [], refused: [], failed: [], journal: [])
     }

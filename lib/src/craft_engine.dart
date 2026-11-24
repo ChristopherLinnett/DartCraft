@@ -30,6 +30,19 @@ import 'recovery.dart';
 /// hot restart) finds its engines again with [running] and keeps calling them. A Flutter engine's detach ends the
 /// engines it started.
 ///
+/// **What ends an engine, and what a call after the end is told.** [shutDown], and the detach of the Flutter engine
+/// that started it, end an engine; a hot restart does not, and no object being collected does. After the end every
+/// call on the engine is an [InternalErrorException] whose message begins `not-started`, the same refusal a handle
+/// that never started gets, except the two the parent's own engine answers after its end: a second [shutDown]
+/// succeeds once the engine has stopped and does nothing, and [recovery] answers what it answered before the end. The
+/// native side remembers that much of its sixty-four most recently ended engines, and of none once the Flutter engine
+/// has detached; a handle it has forgotten is refused as one that never started, by [shutDown] and [recovery] too.
+///
+/// What the engine was doing ends with it. A job running at the end fails its [CraftJob.result] with a
+/// [CancelledException], and a job started after the end with the `not-started` refusal. A preview's status becomes
+/// [PreviewState.unavailable] and its play ends: its `show` and `play` are refused as `not-started`, while its last
+/// frame, its size and its `dispose` still answer, and it holds its texture until it is disposed.
+///
 /// The calls are made on the engine's own thread and encoded off the platform thread, so a slow call never holds
 /// the UI up or another engine's call back. A reply larger than [replyInlineLimit] bytes is decoded on another
 /// isolate.
@@ -159,7 +172,9 @@ final class CraftEngine {
   /// for: no start fails by it, since the limit is held where the report is asked for and not where the engine is
   /// started.
   ///
-  /// Throws a [CraftException] when the engine cannot answer.
+  /// It answers the same at any time, after [shutDown] too, as the parent's own engine does. Throws a
+  /// [CraftException] when the engine cannot answer, and an [InternalErrorException] whose message begins
+  /// `not-started` for an engine the native side no longer remembers (see the class's note on the end).
   Future<Recovery> recovery() async {
     final report = await _bridge._crossing(() => _bridge._api.recovery(handle));
     RecoveryNote note(RecoveryNoteMessage message) =>
@@ -174,9 +189,22 @@ final class CraftEngine {
   }
 
   /// Ends the engine: its thread finishes, and every later call on it is an [InternalErrorException] whose
-  /// message begins `not-started`.
+  /// message begins `not-started`, but for [recovery], which answers as before.
   ///
-  /// Throws a [CraftException] when the engine could not be ended.
+  /// A second shut down of an engine this Flutter engine has ended succeeds and does nothing, so an app that shuts
+  /// an engine down in two places (a widget's dispose and an app-level teardown) meets no error. Two at once end
+  /// the engine once, and each answers only when the engine has stopped, so another can be started over the same
+  /// folders after either; only the call that ended it is told if the end failed.
+  ///
+  /// The wait is as long as the engine takes to stop: it finishes the calls it had already accepted, and an export
+  /// among them stops at its next progress report. An engine whose call never returns never answers this, as the
+  /// parent's own shut down does not. No time limit is set here, since an answer before the stop would say the
+  /// engine's folders are free while it still runs. An app that must go on meanwhile puts a `timeout` on this future:
+  /// the engine goes on ending, takes no more calls, and a later shut down answers once it has stopped.
+  ///
+  /// Throws a [CraftException] when the engine did not end cleanly: it has ended all the same, nothing is left to
+  /// retry, and a later shut down succeeds. Throws an [InternalErrorException] whose message begins `not-started`
+  /// for a handle that never started or that the native side no longer remembers.
   Future<void> shutDown() =>
       _bridge._crossing(() => _bridge._api.shutDown(handle));
 

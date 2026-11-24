@@ -76,9 +76,11 @@ final class CountedBlocks {
   }
 
   /// Starts counting for the block at [address], which something else allocated with the C library's `malloc`
-  /// and which holds at least four bytes.
-  void watch(int address) {
-    _firstWords[address] = Pointer<Uint32>.fromAddress(address).value;
+  /// and which holds at least four bytes. [firstWord] is what the block's first word held before anything was
+  /// counted, for a block that another isolate counted for and that has been counted for since.
+  void watch(int address, {int? firstWord}) {
+    _firstWords[address] =
+        firstWord ?? Pointer<Uint32>.fromAddress(address).value;
   }
 
   /// The addresses of every block, in the order they were first seen.

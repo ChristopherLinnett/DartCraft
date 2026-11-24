@@ -407,6 +407,48 @@ void main() {
     expect(host.calls.last.$2, [7]);
   });
 
+  group('the end', () {
+    test('a second shut down is asked of the native side, which answers it, '
+        'and a recovery after the first is asked as well', () async {
+      final engine = await started();
+      host.handlers['shutDown'] = (arguments) => [null];
+      host.handlers['recovery'] = (arguments) => [
+        RecoveryMessage(
+          removed: ['a'],
+          untouched: [],
+          refused: [],
+          failed: [],
+          journal: [],
+        ),
+      ];
+      await engine.shutDown();
+      await engine.shutDown();
+      expect((await engine.recovery()).removed, ['a']);
+      expect(
+        [for (final call in host.calls) call.$1]
+            .where((name) => name != 'startEngine'),
+        ['shutDown', 'shutDown', 'recovery'],
+      );
+    });
+
+    test('a shut down of a handle the native side does not know is '
+        'not-started, in its words', () async {
+      final engine = await started();
+      host.handlers['shutDown'] = (arguments) =>
+          _failure('not-started', 'no engine is running under handle 7');
+      await expectLater(
+        engine.shutDown(),
+        throwsA(
+          isA<InternalErrorException>().having(
+            (error) => error.message,
+            'message',
+            'not-started: no engine is running under handle 7',
+          ),
+        ),
+      );
+    });
+  });
+
   group('running', () {
     test(
       'finds the engines again from a bridge made after a restart',

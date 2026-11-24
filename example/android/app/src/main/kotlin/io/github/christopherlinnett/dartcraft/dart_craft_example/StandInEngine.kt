@@ -179,7 +179,13 @@ class StandInEngine :
         )
     }
 
+    private val shutDowns = AtomicInteger()
+
+    /** How many times the engine was asked to end: a host that ends an engine twice would show here. */
+    val shutDownCalls: Int get() = shutDowns.get()
+
     override suspend fun shutDown() {
+        shutDowns.incrementAndGet()
         enteredSuspending()
         ending = true
         onEngineThread { isShutDown = true }

@@ -4,6 +4,7 @@ import android.content.Context
 import io.github.christopherlinnett.craftbridge.core.Folders
 import io.github.christopherlinnett.craftbridge.ffi.core.GpuChoice
 import io.github.christopherlinnett.craftbridge.ffi.core.PixelFormat
+import io.github.christopherlinnett.craftbridge.ffi.core.Recovery
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,7 +22,8 @@ import java.util.concurrent.atomic.AtomicLong
  * encoded there, or on the platform thread, would be such work, so a body does none of it before the hop.
  *
  * A host ends the engines it started when it is [detach]ed, and no others: the engines of another Flutter engine
- * in the same process are theirs.
+ * in the same process are theirs. An engine that has ended is remembered only as [EndedEngines] says: a second shut
+ * down of it succeeds and its `recovery` answers, and every other call of its handle is refused as not started.
  *
  * A job's progress goes to Dart through [events], and a frame's bytes into [memory]; a test watches both. Its
  * previews are a [PreviewHost]'s, which a host with no texture registry, as a unit test's is, can make none of.
@@ -35,6 +37,10 @@ class CraftBridgeHost(
     private val previews: PreviewHost = PreviewHost(),
 ) : CraftBridgeApi {
     private val engines = ConcurrentHashMap<Long, Held>()
+
+    /** Guards every move of an engine into or out of [engines] with what [ended] remembers of it. */
+    private val table = Any()
+    private val ended = EndedEngines()
     private val jobs = HostJobs(events, ::engineFor)
 
     @Volatile private var detached = false
@@ -43,6 +49,8 @@ class CraftBridgeHost(
         val noun: String,
         val engine: BridgeEngine,
         val gpu: GpuChoice,
+        /** What the engine's `recovery` answered at its start, kept for after its end. */
+        val recovery: Result<Recovery>,
     )
 
     override suspend fun startEngine(
@@ -58,12 +66,18 @@ class CraftBridgeHost(
                     GpuChoiceMessage.CPU_ONLY -> GpuChoice.CPU_ONLY
                 }
             val engine = starter.start(context, folders, gpu)
+            // The parent's report never changes, so it is read once, here: a shut down then asks nothing of an engine
+            // but its end, and an engine that is failing or slow to answer cannot hold the end up.
+            val started = Held(noun, engine, gpu, runCatching { engine.recovery() })
             val handle = nextHandle.incrementAndGet()
-            engines[handle] = Held(noun, engine, gpu)
-            if (detached) {
+            val refused =
+                synchronized(table) {
+                    if (!detached) engines[handle] = started
+                    detached
+                }
+            if (refused) {
                 // The Flutter engine went while this start ran: nothing is left to call the engine, and nothing
                 // would end it.
-                engines.remove(handle)
                 engine.shutDown()
                 throw FlutterError("not-started", "the Flutter engine this engine was started for has detached", null)
             }
@@ -97,7 +111,11 @@ class CraftBridgeHost(
 
     override suspend fun recovery(handle: Long): RecoveryMessage =
         onIo {
-            val report = engineFor(handle).recovery()
+            // The parent's engine answers `recovery` after its end, with what it answered at its start, so an engine
+            // this host ended answers it from what the host kept.
+            val report =
+                engines[handle]?.engine?.recovery()
+                    ?: (synchronized(table) { ended.recoveryOf(handle) } ?: throw notStarted(handle)).getOrThrow()
             RecoveryMessage(
                 removed = report.removed,
                 untouched = report.untouched,
@@ -109,12 +127,25 @@ class CraftBridgeHost(
 
     override suspend fun shutDown(handle: Long) {
         onIo {
+            val end = Job()
             // Taken out first, so a call made while the engine ends is refused as not started rather than waiting
-            // on an engine that is going.
-            val held = engines.remove(handle) ?: throw notStarted(handle)
-            jobs.engineEnded(handle)
-            previews.engineEnded(handle)
-            held.engine.shutDown()
+            // on an engine that is going, and remembered in the same step, so a second shut down always finds it in
+            // the one place or the other. Whichever call takes it out is the one that ends it.
+            val held = synchronized(table) { engines.remove(handle)?.also { ended.remember(handle, it.recovery, end) } }
+            if (held == null) {
+                // The parent's engine answers a second shut down with success once the engine has stopped, so an app
+                // that starts another over the same folders after either call finds nothing of this one running. A
+                // handle the bridge never started, or has forgotten, is refused.
+                (synchronized(table) { ended.endOf(handle) } ?: throw notStarted(handle)).join()
+                return@onIo
+            }
+            try {
+                jobs.engineEnded(handle)
+                previews.engineEnded(handle)
+                held.engine.shutDown()
+            } finally {
+                end.complete()
+            }
         }
     }
 
@@ -215,9 +246,13 @@ class CraftBridgeHost(
      * main one, which this is called on, never waits for an engine.
      */
     fun detach(): Job {
-        detached = true
+        val ending =
+            synchronized(table) {
+                detached = true
+                ended.clear()
+                engines.keys.toList().mapNotNull { engines.remove(it) }
+            }
         previews.detach()
-        val ending = engines.keys.toList().mapNotNull { engines.remove(it) }
         return CoroutineScope(Dispatchers.IO).launch {
             for (held in ending) {
                 // One engine that cannot end must not leave the others running.

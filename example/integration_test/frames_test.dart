@@ -221,11 +221,11 @@ void main() {
       expect(await (await engine.startJob('echo', {'a': 1})).result, {'a': 1});
       await engine.frameBytes(_sized(5, 3));
       // A test on a device cannot watch the bridge's threads, so the stand-in tells what it saw, as it does for
-      // the bridge's other calls: the thread it was made on, and the thread each of its three calls was entered
-      // on, this one included; and what dispatched each of them.
+      // the bridge's other calls: the thread it was made on, the `recovery` its start reads, and the thread each of
+      // its three calls was entered on, this one included; and what dispatched each of them.
       final threads =
           (await engine.request('threads', {}))! as Map<String, Object?>;
-      expect(threads['seen'], hasLength(4));
+      expect(threads['seen'], hasLength(5));
       expect(threads['offIo'], isEmpty);
       await engine.shutDown();
     },

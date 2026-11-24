@@ -1,10 +1,15 @@
 import 'dart:io';
 
 import 'package:dart_craft/dart_craft.dart';
+import 'package:dart_craft_example/counted_frames.dart';
 import 'package:dart_craft_example/main.dart';
 import 'package:dart_craft_example/second_engine.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+
+// The package's own test support, which counts frees by address: one definition of it.
+import '../../test/support/native_blocks.dart';
 
 /// The bridge on a device, against the stand-in engine the example's native side registers: every call here crosses
 /// the real channel, the real task queue and the real native threads.
@@ -224,6 +229,12 @@ void main() {
     'one',
     () async {
       final engine = await start();
+      if (Platform.isIOS) {
+        // The `recovery` the start reads is the only one yet: it must not have run on the main thread.
+        final atStart =
+            (await engine.request('threads', {}))! as Map<String, Object?>;
+        expect(atStart['recoveryOnMain'], isFalse);
+      }
       await engine.request('echo', {});
       await engine.mcp('line');
       await engine.recovery();
@@ -233,11 +244,11 @@ void main() {
       final threads =
           (await engine.request('threads', {}))! as Map<String, Object?>;
       if (Platform.isAndroid) {
-        // The thread it was made on, which is the start's, and the thread each call of it was entered on, this
-        // one included; and what dispatched each call that can suspend. A body with no hop enters on the
-        // channel's queue, and one sent to the main thread on that: either way the reply would be produced where
-        // the rule forbids.
-        expect(threads['seen'], hasLength(5));
+        // The thread it was made on, which is the start's, the `recovery` its start reads, and the thread each call
+        // of it was entered on, this one included; and what dispatched each call that can suspend. A body with no
+        // hop enters on the channel's queue, and one sent to the main thread on that: either way the reply would be
+        // produced where the rule forbids.
+        expect(threads['seen'], hasLength(6));
         expect(threads['offIo'], isEmpty);
       } else {
         // A Swift body's thread shows in one place only, where it calls the engine without suspending, which is
@@ -249,43 +260,115 @@ void main() {
     },
   );
 
-  test(
-    'a second Flutter engine of the process has engines of its own, and its '
-    'detach ends only those',
-    () async {
-      Future<int> ended() async => (await enginesChannel
-          .invokeMapMethod<String, int>('standIns'))!['ended']!;
-      final mine = await start();
-      final endedBefore = await ended();
-      final second = (await enginesChannel.invokeMapMethod<String, Object?>(
-        'spawn',
-      ))!;
-      final theirs = second['handle']! as int;
-      expect(theirs, isNot(mine.handle));
-      expect(second['echoed'], {'from': 'second'});
-      // Each Flutter engine sees the engines it started, and no other's.
-      expect(second['running'], [theirs]);
-      expect([
-        for (final engine in await CraftEngine.running()) engine.handle,
-      ], isNot(contains(theirs)));
+  Future<int> ended() async => (await enginesChannel
+      .invokeMapMethod<String, int>('standIns'))!['ended']!;
 
-      await enginesChannel.invokeMethod<void>('destroy');
-      // The detach ends the second Flutter engine's engine on a thread of its own, so it shows a moment later.
-      final waited = Stopwatch()..start();
-      while (await ended() == endedBefore && waited.elapsed.inSeconds < 10) {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      }
-      expect(await ended(), endedBefore + 1);
-      // The first Flutter engine's engine runs on, and the registry kept its starter.
-      expect(await mine.request('echo', {'still': true}), {'still': true});
-      final after = await start();
-      await after.shutDown();
-      await mine.shutDown();
-    },
-    skip: Platform.isAndroid
-        ? null
-        : 'only the Android example starts a second Flutter engine',
-  );
+  // On iOS the plugin hears its detach as the Flutter engine deallocates, which must still happen: a plugin that kept
+  // the Flutter engine alive would never hear it.
+  Future<void> deallocated(Stopwatch waited) async {
+    while (Platform.isIOS &&
+        (await enginesChannel.invokeMethod<bool>('secondAlive'))! &&
+        waited.elapsed.inSeconds < 10) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    if (Platform.isIOS) {
+      expect(await enginesChannel.invokeMethod<bool>('secondAlive'), isFalse);
+    }
+  }
+
+  test('a second Flutter engine of the process has engines of its own, and its '
+      'detach ends only those', () async {
+    final mine = await start();
+    final endedBefore = await ended();
+    final second = (await enginesChannel.invokeMapMethod<String, Object?>(
+      'spawn',
+    ))!;
+    final theirs = second['handle']! as int;
+    final blocks = CountedBlocks();
+    for (final address in second['frames']! as List<Object?>) {
+      blocks.watch(address! as int, firstWord: standInFirstWord);
+    }
+    expect(blocks.addresses, hasLength(5));
+    expect(theirs, isNot(mine.handle));
+    expect(second['echoed'], {'from': 'second'});
+    // Each Flutter engine sees the engines it started, and no other's.
+    expect(second['running'], [theirs]);
+    expect([
+      for (final engine in await CraftEngine.running()) engine.handle,
+    ], isNot(contains(theirs)));
+
+    final waited = Stopwatch()..start();
+    await enginesChannel.invokeMethod<void>('destroy');
+    // The detach ends the second Flutter engine's engine on a thread of its own, so it shows a moment later.
+    while (await ended() == endedBefore && waited.elapsed.inSeconds < 10) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(await ended(), endedBefore + 1);
+    await deallocated(waited);
+    // The frames its Dart held as bytes are freed by their finalizers as its isolate group ends, each block once.
+    await collectUntil(
+      () => !blocks.counts.contains(0),
+      timeout: const Duration(seconds: 10),
+    );
+    await collectHard();
+    expect(
+      [for (final address in blocks.addresses) blocks.frees(address)],
+      [1, 1, 1, 1, 1],
+    );
+    // The play the second Flutter engine left running went with it, and its pacer's thread ends a moment later.
+    const probe = MethodChannel('dart_craft_example/probe');
+    while (await probe.invokeMethod<int>('pacerThreads') != 0 &&
+        waited.elapsed.inSeconds < 10) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(await probe.invokeMethod<int>('pacerThreads'), 0);
+    // The next Flutter engine's plugin instance, as the next activity's is, finds none of the engine that went.
+    final next = (await enginesChannel.invokeMapMethod<String, Object?>(
+      'spawn',
+    ))!;
+    expect(next['running'], [next['handle']]);
+    expect(next['handle'], isNot(theirs));
+    // An app lets go of a Flutter engine without destroying its context as well, and the plugin hears its detach
+    // the same.
+    await enginesChannel.invokeMethod<void>('destroy', {
+      'destroyContext': false,
+    });
+    while (await ended() == endedBefore + 1 && waited.elapsed.inSeconds < 20) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(await ended(), endedBefore + 2);
+    await deallocated(waited);
+    // The first Flutter engine's engine runs on, and the registry kept its starter.
+    expect(await mine.request('echo', {'still': true}), {'still': true});
+    final after = await start();
+    await after.shutDown();
+    await mine.shutDown();
+  });
+
+  test('a Flutter engine whose context is destroyed while the app keeps the object '
+      'ends its engines, sends nothing more and never runs again', () async {
+    final mine = await start();
+    final endedBefore = await ended();
+    // Its job reports every 10 ms and its preview plays, so a send is on its way when the context goes.
+    await enginesChannel.invokeMapMethod<String, Object?>('spawn');
+    expect(
+      await enginesChannel.invokeMethod<bool>('destroyContextKept'),
+      isFalse,
+    );
+    final waited = Stopwatch()..start();
+    while (await ended() == endedBefore && waited.elapsed.inSeconds < 10) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(await ended(), endedBefore + 1);
+    // What was under way when the context went has had time to reach the object that is still held.
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(await enginesChannel.invokeMethod<bool>('secondAlive'), isTrue);
+    await enginesChannel.invokeMethod<void>('destroy');
+    await deallocated(waited);
+    expect(await ended(), endedBefore + 1);
+    expect(await mine.request('echo', {'still': true}), {'still': true});
+    await mine.shutDown();
+  }, skip: Platform.isIOS ? false : 'iOS alone has a context to destroy');
 
   test(
     'a reply over the limit and one under it decode to the same tree',

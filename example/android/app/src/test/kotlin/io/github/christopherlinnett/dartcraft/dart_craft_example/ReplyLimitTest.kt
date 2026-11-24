@@ -1,5 +1,6 @@
 package io.github.christopherlinnett.dartcraft.dart_craft_example
 
+import io.github.christopherlinnett.craftbridge.core.IoException
 import io.github.christopherlinnett.craftbridge.core.NotFoundException
 import io.github.christopherlinnett.craftbridge.ffi.core.Recovery
 import io.github.christopherlinnett.craftbridge.ffi.core.RecoveryNote
@@ -238,9 +239,10 @@ class ReplyLimitTest : HostTesting() {
         }
     }
 
-    @Test fun `the host holds a recovery report to the limit`() {
+    /** Registers under [noun] an engine whose recovery report is one byte over the limit. */
+    private fun registerLongRecovery(noun: String) {
         val line = "x".repeat(MAX_REPLY_BYTES / 2)
-        EngineRegistry.register("long-recovery") { _, _, _ ->
+        EngineRegistry.register(noun) { _, _, _ ->
             object : BridgeEngine by FirstFourOnly() {
                 override fun recovery() =
                     Recovery(
@@ -252,6 +254,10 @@ class ReplyLimitTest : HostTesting() {
                     )
             }
         }
+    }
+
+    @Test fun `the host holds a recovery report to the limit`() {
+        registerLongRecovery("long-recovery")
         val host = host()
         // The start succeeded, and the refusal is made again each time the report is asked for.
         val handle = pigeon { host.startEngine("long-recovery", options) }
@@ -260,6 +266,49 @@ class ReplyLimitTest : HostTesting() {
             assertEquals("reply-too-large", error.code)
             assertEquals(words(MAX_REPLY_BYTES + 1), error.message)
         }
+    }
+
+    @Test fun `the host holds a recovery report to the limit after the engine has ended`() {
+        registerLongRecovery("long-recovery-ended")
+        val host = host()
+        // The report over the limit fails neither the start, nor the end, nor a second shut down of the engine.
+        val handle = pigeon { host.startEngine("long-recovery-ended", options) }
+        pigeon { host.shutDown(handle) }
+        pigeon { host.shutDown(handle) }
+        // The report the host remembers is held to the limit as what a live engine answers is.
+        repeat(2) {
+            val error = failure { host.recovery(handle) }
+            assertEquals("reply-too-large", error.code)
+            assertEquals(words(MAX_REPLY_BYTES + 1), error.message)
+        }
+    }
+
+    @Test fun `a recovery that failed answers the same cut failure after the end`() {
+        val long = "é".repeat(MAX_FAILURE_TEXT_BYTES)
+        EngineRegistry.register("long-recovery-fails") { _, _, _ ->
+            object : BridgeEngine by FirstFourOnly() {
+                override fun recovery(): Recovery = throw IoException(long, long)
+            }
+        }
+        val host = host()
+        // The failure is held at the start and told, cut to the limit, while the engine runs; the end of the engine
+        // is clean, as the report is no failure of it; and the words the host remembers answer as the same bytes,
+        // of the same kind, however often they are asked.
+        val handle = pigeon { host.startEngine("long-recovery-fails", options) }
+        val before = failure { host.recovery(handle) }
+        pigeon { host.shutDown(handle) }
+        pigeon { host.shutDown(handle) }
+        val after = failure { host.recovery(handle) }
+        val again = failure { host.recovery(handle) }
+        for (error in listOf(before, after, again)) {
+            assertEquals("io", error.code)
+            assertTrue(error.message!!.endsWith(cut))
+            assertTrue(error.message!!.utf8Length() <= MAX_FAILURE_TEXT_BYTES)
+        }
+        // The host keeps the failure whole and cuts it each time it crosses, to the same bytes each time.
+        assertEquals(before.message, after.message)
+        assertEquals(before.message, again.message)
+        assertEquals(before.details, again.details)
     }
 
     // ---- counting the bytes

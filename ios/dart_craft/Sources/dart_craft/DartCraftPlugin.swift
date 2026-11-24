@@ -9,8 +9,9 @@ public final class DartCraftPlugin: NSObject, FlutterPlugin {
     private let previewSender: PreviewEventSender
     private let previews: PreviewHost
     private let host: CraftBridgeHost
-    private var jobEvents: JobEventsEventChannel?
-    private var previewEvents: PreviewEventsEventChannel?
+
+    /// The channel whose handler lives exactly as long as the Flutter engine's context. Nothing is ever sent on it.
+    private static let contextChannel = "dart_craft/flutter_engine_context"
 
     init(textures: any FlutterTextureRegistry) {
         let jobSender = JobEventSender()
@@ -24,21 +25,53 @@ public final class DartCraftPlugin: NSObject, FlutterPlugin {
     /// Flutter's entry to a plugin, once for each Flutter engine: from here on the bridge's calls on that engine's
     /// messenger are answered.
     public static func register(with registrar: FlutterPluginRegistrar) {
+        let messenger = registrar.messenger()
         let plugin = DartCraftPlugin(textures: registrar.textures())
-        CraftBridgeApiSetup.setUp(binaryMessenger: registrar.messenger(), api: plugin.host)
-        plugin.jobEvents = JobEventsStreamHandler.register(with: registrar.messenger(), streamHandler: plugin.jobSender)
-        plugin.previewEvents = PreviewEventsStreamHandler.register(
-            with: registrar.messenger(), streamHandler: plugin.previewSender)
+        CraftBridgeApiSetup.setUp(binaryMessenger: messenger, api: plugin.host)
+        JobEventsStreamHandler.register(with: messenger, streamHandler: plugin.jobSender)
+        PreviewEventsStreamHandler.register(with: messenger, streamHandler: plugin.previewSender)
+        plugin.watchContext(on: messenger)
         plugin.previews.followApp()
         registrar.publish(plugin)
     }
 
-    /// Flutter's word that the Flutter engine is going: its calls are answered no more, and the engines started for
-    /// it are ended.
+    /// Hears the Flutter engine's context go, which Flutter tells a plugin of only when the object is deallocated. An
+    /// app's `destroyContext`, or the view controller of a Flutter engine that may not run headless going, ends the
+    /// context while the object lives on, and from then on a message sent to it brings the app down. Flutter has no
+    /// signal for this, and its header promises only that `destroyContext` releases the object's resources. The table
+    /// of channel handlers is one of them, so a handler on a channel nobody calls holds what says so: the senders stop
+    /// before `destroyContext` returns, so before a send queued on the main thread can run, and the engines end once
+    /// Flutter's teardown has returned. That release is the embedder's behaviour rather than its contract, so
+    /// `flutterLetsGoOfAChannelHandlerBeforeDestroyContextReturns` fails by name on a Flutter that changes it.
+    private func watchContext(on messenger: any FlutterBinaryMessenger) {
+        let (jobSender, previewSender, host) = (self.jobSender, self.previewSender, self.host)
+        let watch = ContextWatch {
+            jobSender.onCancel(withArguments: nil)
+            previewSender.onCancel(withArguments: nil)
+            mainQueue(0) { host.detach() }
+        }
+        messenger.setMessageHandlerOnChannel(Self.contextChannel) { [watch] _, reply in
+            _ = watch
+            reply(nil)
+        }
+    }
+
+    /// Flutter's word that the Flutter engine is going, which it says while that engine is deallocated. Its handlers
+    /// are not taken down: by then the registrar answers no messenger, whatever its type promises, so it is not
+    /// asked, and the one it gave at `register` answers nothing either (a call on it only logs), so no
+    /// call could reach a handler. What is left to do is end the engines started for the Flutter engine.
     public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
-        CraftBridgeApiSetup.setUp(binaryMessenger: registrar.messenger(), api: nil)
-        jobEvents?.setStreamHandler(nil)
-        previewEvents?.setStreamHandler(nil)
         host.detach()
     }
+}
+
+/// Says that it was let go of, which is how the plugin hears the channel handler holding it go.
+private final class ContextWatch: Sendable {
+    private let released: @Sendable () -> Void
+
+    init(released: @escaping @Sendable () -> Void) {
+        self.released = released
+    }
+
+    deinit { released() }
 }
