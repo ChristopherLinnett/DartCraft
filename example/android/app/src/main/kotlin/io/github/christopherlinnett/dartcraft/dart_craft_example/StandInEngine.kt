@@ -31,10 +31,14 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -99,10 +103,13 @@ val ioWorkerName: String by lazy {
  *   the texture holds.
  * - anything else: refuses with the `notFound` kind.
  *
- * As a job, `count` (`beats`, `ms`, `hold`, `fail`) reports `beats` times, pausing `ms` before each report and
- * reading its cancel only there, as the parent's engine reads its own at a progress beat; it then holds the thread
- * `hold` ms more, refuses as `fail` says (a `fail` request's parameters) or answers how many it counted. Any other
- * method runs as a job just as it runs as a request, and reports nothing.
+ * As a job, `count` (`beats`, `ms`, `hold`, `latch`, `fail`) reports `beats` times, pausing `ms` before each report
+ * and reading its cancel only there, as the parent's engine reads its own at a progress beat; it then holds the
+ * thread `hold` ms more, refuses as `fail` says (a `fail` request's parameters) or answers how many it counted.
+ * With `latch`, the pausing is the test's instead: the job waits at each report, and once more before it ends,
+ * until a test opens the gate of that name to that step, so a test of a job waits on the job and not on a clock.
+ * The `openLatch` request, answered before the engine's thread because the job is holding it, opens a gate from Dart.
+ * Any other method runs as a job just as it runs as a request, and reports nothing.
  *
  * Its frame is `width` by `height` pixels of premultiplied BGRA: the pixel at x, y is blue `7x + 1`, green
  * `13y + 2`, red `x + y + 3`, each the low byte, and opaque; the first pixel alone is translucent, the straight
@@ -167,6 +174,12 @@ class StandInEngine :
         method: String,
         params: String,
     ): String {
+        // A test opening a gate, answered here and not on the engine's thread: a job waiting at a gate holds that thread.
+        if (method == "openLatch") {
+            val opening = JSONObject(params)
+            latch(opening.getString("name")).open(opening.getInt("to"))
+            return "{}"
+        }
         enteredSuspending()
         return onEngineThread { answer(method, JSONObject(params), params) }
     }
@@ -309,12 +322,15 @@ class StandInEngine :
         if (isShutDown) throw InternalErrorException("the engine has been shut down", "the engine has been shut down")
         val beats = params.optInt("beats")
         val pause = params.optLong("ms")
+        val gate = params.optString("latch").takeIf { it.isNotEmpty() }?.let(::latch)
         for (beat in 1..beats) {
-            if (pause > 0) Thread.sleep(pause)
+            if (gate != null) gate.pass(beat) { stop.get() || ending }
+            else if (pause > 0) Thread.sleep(pause)
             if (stop.get() || ending) throw CancelledException("cancelled")
             onProgress(beat.toULong(), beats.toULong(), if (beat == 1) null else (beats - beat) * pause / MILLIS_IN_A_SECOND)
         }
-        params.optLong("hold").takeIf { it > 0 }?.let(Thread::sleep)
+        if (gate != null) gate.pass(beats + 1) { stop.get() || ending }
+        else params.optLong("hold").takeIf { it > 0 }?.let(Thread::sleep)
         params.optJSONObject("fail")?.let { throw refusal(it) }
         return """{"counted":$beats}"""
     }
@@ -489,6 +505,12 @@ class StandInEngine :
     }
 
     companion object {
+        /** The gates a test has named, under the name it gave them: asking twice asks for the same gate. */
+        private val latches = ConcurrentHashMap<String, JobLatch>()
+
+        /** The gate called `name`, made if it is new: the test that named a gate in a job's parameters opens the gate that job waits at. */
+        fun latch(name: String): JobLatch = latches.computeIfAbsent(name) { JobLatch() }
+
         /**
          * A JSON string of [length] letters. It is made from bytes, as a reply read from the engine's native memory
          * is, so that a reply of a size is held in memory once: the text of `repeat` is built in two copies of two
@@ -558,5 +580,41 @@ class StandInEngine :
                 StandInEngine().also { newest = it }
             }
         }
+    }
+}
+
+/**
+ * A gate a test opens: a job waiting at a gate waits until the test lets it take its next step. A step once opened
+ * stays open, so a test hands over the next step and never has to race the engine for the one after it.
+ */
+class JobLatch internal constructor() {
+    private val door = ReentrantLock()
+    private val woke = door.newCondition()
+    private var steps = 0
+
+    /** Opens the gate to [to]: what waits at this step or an earlier one goes on, and what comes to those steps later waits for nothing. */
+    fun open(to: Int) {
+        door.withLock {
+            steps = maxOf(steps, to)
+            woke.signalAll()
+        }
+    }
+
+    /**
+     * Waits for the gate to open to [step], or until [stopped] says the engine was cancelled or is ending: a gate
+     * that never opens must not hold the engine's thread away from the cancel that would end its job. The wake-up
+     * stands ready for a stop set without a word to this gate, which is what a cancel and an engine's end are.
+     */
+    internal fun pass(
+        step: Int,
+        stopped: () -> Boolean,
+    ) {
+        door.withLock {
+            while (steps < step && !stopped()) woke.await(POLL_MILLIS, TimeUnit.MILLISECONDS)
+        }
+    }
+
+    private companion object {
+        const val POLL_MILLIS = 20L
     }
 }

@@ -35,10 +35,12 @@ const int mcpLineInlineLimit = 22000;
 /// never made: on a Xiaomi 17 Pro Max, whose heap may grow to 256 MiB, a reply at the limit ended the app with 192 MiB
 /// of it held before that, and now comes back with 216 MiB held. One copy remains in the Android heap, the engine's
 /// own text, because the parent's engine answers a `String`: with 224 MiB held its allocation fails, a typed
-/// [InternalErrorException] with the app going on, so a reply is not safe on a heap with less room than its own text
-/// takes. An iPhone 12 Pro has far more room: walking up the sizes it carried 384 MB, and the next, 448 MB, never
-/// answered. A frame is no reply, and carries no such limit: its pixels are memory Dart is handed, and only their
-/// address crosses.
+/// [InternalErrorException] with the app going on, as a failure of the host's own allocations is, so a reply is not
+/// safe on a heap with less room than its own text takes. An iPhone 12 Pro, which lets an app use about 3.2 GB, has
+/// far more room: walking up the sizes it carried 384 MB at a peak of 2.2 GB, and the next, 448 MB, never answered,
+/// with the app's Dart stopped and no error to read. So the number is the one the Android heap needs, which leaves an
+/// iPhone room for an app that holds much of its own. A frame is no reply, and carries no such limit: its pixels are
+/// memory Dart is handed, and only their address crosses.
 const int maxReplyBytes = 16 * 1024 * 1024;
 
 /// The size, in bytes, above which a reply crosses as the address of native memory, as a frame does, and up to which

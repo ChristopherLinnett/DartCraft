@@ -33,10 +33,13 @@ let standInNoun = "stand-in"
 ///   texture holds.
 /// - anything else: refuses with the `notFound` kind.
 ///
-/// As a job, `count` (`beats`, `ms`, `hold`, `fail`) reports `beats` times, pausing `ms` before each report and
-/// reading its cancel only there, as the parent's engine reads its own at a progress beat; it then holds the queue
-/// `hold` ms more, refuses as `fail` says (a `fail` request's parameters) or answers how many it counted. Any other
-/// method runs as a job just as it runs as a request, and reports nothing.
+/// As a job, `count` (`beats`, `ms`, `hold`, `latch`, `fail`) reports `beats` times, pausing `ms` before each report
+/// and reading its cancel only there, as the parent's engine reads its own at a progress beat; it then holds the
+/// queue `hold` ms more, refuses as `fail` says (a `fail` request's parameters) or answers how many it counted.
+/// With `latch`, the pausing is the test's instead: the job waits at each report, and once more before it ends,
+/// until a test opens the gate of that name to that step, so a test of a job waits on the job and not on a clock.
+/// The `openLatch` request, answered before the engine's queue because the job is holding it, opens a gate from Dart.
+/// Any other method runs as a job just as it runs as a request, and reports nothing.
 ///
 /// Its frame is `width` by `height` pixels of premultiplied BGRA: the pixel at x, y is blue `7x + 1`, green
 /// `13y + 2`, red `x + y + 3`, each the low byte, and opaque; the first pixel alone is translucent, the straight
@@ -76,7 +79,16 @@ final class StandInEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
     var recoveryRanOnMain: Bool? { recovered.withLock { onMain } }
 
     func request(_ method: String, params: String) async throws -> String {
-        try await onEngineQueue { try self.answer(method, params) }
+        // A test opening a gate, answered here and not on the engine's queue: a job waiting at a gate holds that queue.
+        if method == "openLatch" {
+            let opening = try object(params)
+            guard let name = opening["name"] as? String, let to = opening["to"] as? Int else {
+                throw CraftError.InvalidParams(detail: "a gate has a name and a step")
+            }
+            Self.latch(name).open(to: to)
+            return "{}"
+        }
+        return try await onEngineQueue { try self.answer(method, params) }
     }
 
     func mcp(_ line: String) async throws -> String? {
@@ -171,12 +183,21 @@ final class StandInEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
         let params = try object(text)
         let beats = params["beats"] as? Int ?? 0
         let pause = params["ms"] as? Int ?? 0
+        let gate = (params["latch"] as? String).map(Self.latch)
         for beat in stride(from: 1, through: beats, by: 1) {
-            if pause > 0 { Thread.sleep(forTimeInterval: Double(pause) / 1000) }
+            if let gate {
+                gate.pass(beat, stopped: { stop.isSet || ending.isSet })
+            } else if pause > 0 {
+                Thread.sleep(forTimeInterval: Double(pause) / 1000)
+            }
             if stop.isSet || ending.isSet { throw CraftError.Cancelled }
             progress(UInt64(beat), UInt64(beats), beat == 1 ? nil : Double((beats - beat) * pause) / 1000)
         }
-        if let hold = params["hold"] as? Int, hold > 0 { Thread.sleep(forTimeInterval: Double(hold) / 1000) }
+        if let gate {
+            gate.pass(beats + 1, stopped: { stop.isSet || ending.isSet })
+        } else if let hold = params["hold"] as? Int, hold > 0 {
+            Thread.sleep(forTimeInterval: Double(hold) / 1000)
+        }
         if let fail = params["fail"] as? [String: Any] { throw refusal(fail) }
         return "{\"counted\":\(beats)}"
     }
@@ -346,6 +367,12 @@ final class StandInEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
     /// How many of them have been shut down.
     static let ended = Counter()
 
+    /// The gates a test has named, under the name it gave them: asking twice asks for the same gate.
+    static let latches = Latches()
+
+    /// The gate called `name`, made if it is new: the test that named a gate in a job's parameters opens the gate that job waits at.
+    static func latch(_ name: String) -> JobLatch { latches.named(name) }
+
     /// Registers the stand-in under its noun: the one thing an app's engine plugin does at attach.
     static func register() {
         EngineRegistry.register(standInNoun) { _, _ in
@@ -377,4 +404,47 @@ final class Flag: @unchecked Sendable {
 
     /// Whether the flag has been set.
     var isSet: Bool { lock.withLock { value } }
+}
+
+/// A gate a test opens: a job waiting at a gate waits until the test lets it take its next step. A step once opened
+/// stays open, so a test hands over the next step and never has to race the engine for the one after it.
+final class JobLatch: @unchecked Sendable {
+    private let door = NSCondition()
+    private var steps = 0
+
+    /// Opens the gate to `to`: what waits at this step or an earlier one goes on, and what comes to those steps later waits for nothing.
+    func open(to: Int) {
+        door.lock()
+        steps = max(steps, to)
+        door.broadcast()
+        door.unlock()
+    }
+
+    /// Waits for the gate to open to `step`, or until `stopped` says the engine was cancelled or is ending: a gate
+    /// that never opens must not hold the engine's queue away from the cancel that would end its job. The wait wakes
+    /// on its own often enough to see a stop set without a word to this gate, which is what a cancel and an engine's
+    /// end are.
+    func pass(_ step: Int, stopped: () -> Bool) {
+        door.lock()
+        while steps < step && !stopped() {
+            door.wait(until: Date(timeIntervalSinceNow: 0.02))
+        }
+        door.unlock()
+    }
+}
+
+/// The gates a test has named, kept by name: the same name always asks for the same gate.
+final class Latches: @unchecked Sendable {
+    private let lock = NSLock()
+    private var gates: [String: JobLatch] = [:]
+
+    /// The gate called `name`, made if it is new.
+    func named(_ name: String) -> JobLatch {
+        lock.withLock {
+            if let gate = gates[name] { return gate }
+            let gate = JobLatch()
+            gates[name] = gate
+            return gate
+        }
+    }
 }

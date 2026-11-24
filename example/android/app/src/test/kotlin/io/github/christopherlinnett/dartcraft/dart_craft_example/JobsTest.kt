@@ -73,8 +73,17 @@ class JobsTest : HostTesting() {
     @Test fun `a job reports its progress under its id, in order, and answers the engine's reply`() {
         val host = host(sender)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        // The job holds a moment after its last report: a report still on its way when the job ends is dropped.
-        val (job, call) = start(host, handle, "count", """{"beats":3,"ms":30,"hold":100}""")
+        // The test opens each report, and waits for it to arrive before opening the next, so no report is overtaken
+        // and the job is open while its last report is still on its way.
+        val gate = StandInEngine.latch("progress")
+        val (job, call) = start(host, handle, "count", """{"beats":3,"ms":30,"latch":"progress"}""")
+        gate.open(1)
+        heard.awaitEvents { it.size >= 1 }
+        gate.open(2)
+        heard.awaitEvents { it.size >= 2 }
+        gate.open(3)
+        heard.awaitEvents { it.size >= 3 }
+        gate.open(4)
         assertEquals("""{"counted":3}""", text(runBlocking { call.await() }))
         main.settle()
         assertEquals(
@@ -97,7 +106,11 @@ class JobsTest : HostTesting() {
     @Test fun `a job that fails answers with the engine's refusal, after its progress`() {
         val host = host(sender)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val (_, call) = start(host, handle, "count", """{"beats":1,"hold":100,"fail":{"kind":"io","detail":"the disk is full"}}""")
+        val gate = StandInEngine.latch("refused")
+        val (_, call) = start(host, handle, "count", """{"beats":1,"latch":"refused","fail":{"kind":"io","detail":"the disk is full"}}""")
+        gate.open(1)
+        heard.awaitEvents { it.isNotEmpty() }
+        gate.open(2)
         val error = failure { call.await() }
         assertEquals("io", error.code)
         assertEquals("io: the disk is full", error.message)
@@ -137,8 +150,10 @@ class JobsTest : HostTesting() {
         val never = failure { host.runJob(handle, 987_654, "count", json("{}")) }
         assertEquals("unknown-job", never.code)
         assertEquals("no job is reserved under id 987654", never.message)
-        val (job, call) = start(host, handle, "count", """{"beats":1,"ms":100}""")
+        val (job, call) = start(host, handle, "count", """{"beats":1,"latch":"taken"}""")
+        // The job waits at its gate: its id is kept from a second call until the test lets the job end.
         assertEquals("no job is reserved under id $job", failure { host.runJob(handle, job, "count", json("{}")) }.message)
+        StandInEngine.latch("taken").open(2)
         runBlocking { call.await() }
     }
 
@@ -152,20 +167,23 @@ class JobsTest : HostTesting() {
     @Test fun `a cancelled job stops in the engine and answers as cancelled, in the engine's words`() {
         val host = host(sender)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val (job, call) = start(host, handle, "count", """{"beats":1000,"ms":10}""")
+        val gate = StandInEngine.latch("stops")
+        val (job, call) = start(host, handle, "count", """{"beats":1000,"latch":"stops"}""")
+        gate.open(1)
         heard.awaitEvents { it.isNotEmpty() }
+        // The engine waits at the next gate: the cancel wakes it there, as the next beat would have.
         pigeon { host.cancelJob(job) }
         val error = failure { call.await() }
         assertEquals("cancelled", error.code)
         assertEquals("cancelled", error.message)
         assertEquals(emptyMap<String, Any>(), error.details)
-        assertTrue("the job ran on to ${heard.events.size} reports", heard.events.size < 500)
     }
 
     @Test fun `a job cancelled before its first report ends as cancelled, having reported nothing`() {
         val host = host(sender)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val (job, call) = start(host, handle, "count", """{"beats":5,"ms":150}""")
+        val (job, call) = start(host, handle, "count", """{"beats":5,"latch":"early"}""")
+        // The engine waits at the first gate: the cancel finds the job before any report and wakes it there.
         pigeon { host.cancelJob(job) }
         assertEquals("cancelled", failure { call.await() }.code)
         main.settle()
@@ -197,8 +215,13 @@ class JobsTest : HostTesting() {
     @Test fun `a job cancelled after its last report ends as cancelled, in the bridge's words`() {
         val host = host(sender)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val (job, call) = start(host, handle, "count", """{"beats":2,"ms":5,"hold":200}""")
+        val gate = StandInEngine.latch("lastreport")
+        val (job, call) = start(host, handle, "count", """{"beats":2,"latch":"lastreport"}""")
+        gate.open(1)
+        heard.awaitEvents { events -> events.any { it.done == 1L } }
+        gate.open(2)
         heard.awaitEvents { events -> events.any { it.done == 2L } }
+        // The engine waits once more before its answer: the cancel comes to a job that has reported everything and has not answered yet.
         pigeon { host.cancelJob(job) }
         val error = failure { call.await() }
         // The engine reads its cancel at a report, so this job ran to its end; the cancelled coroutine has no
@@ -264,12 +287,14 @@ class JobsTest : HostTesting() {
     @Test fun `a running job is listed, and a call that joins it gets its answer too`() {
         val host = host(sender)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val (job, call) = start(host, handle, "count", """{"beats":4,"ms":40}""")
+        val (job, call) = start(host, handle, "count", """{"beats":4,"latch":"listed"}""")
         // A hot restart replaces Dart's objects, not the host: the next Dart asks what is held, and joins it.
+        // The job waits at its gate, so it is a running job when the test lists it.
         val listed = pigeon { host.listJobs() }.single()
         assertEquals(job, listed.job)
         assertEquals(handle, listed.handle)
         assertEquals("count", listed.method)
+        StandInEngine.latch("listed").open(5)
         assertEquals("""{"counted":4}""", text(pigeon { host.awaitJob(job) }))
         assertEquals("""{"counted":4}""", text(runBlocking { call.await() }))
     }
@@ -299,9 +324,11 @@ class JobsTest : HostTesting() {
     @Test fun `a job still running is not let go of when Dart says it heard it`() {
         val host = host(sender)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val (job, call) = start(host, handle, "count", """{"beats":3,"ms":40}""")
+        val (job, call) = start(host, handle, "count", """{"beats":3,"latch":"letgo"}""")
+        // The job waits at its gate, so it is still running when Dart says it heard an answer it has not given.
         pigeon { host.forgetJob(job) }
         assertEquals(listOf(job), pigeon { host.listJobs() }.map { it.job })
+        StandInEngine.latch("letgo").open(4)
         assertEquals("""{"counted":3}""", text(pigeon { host.awaitJob(job) }))
         runBlocking { call.join() }
     }
@@ -329,7 +356,8 @@ class JobsTest : HostTesting() {
         runBlocking { call.join() }
         runBlocking { keptCall.join() }
         // A job the shutdown itself ends is not held either: its engine is gone when it ends.
-        val (running, stopped) = start(host, handle, "count", """{"beats":1000,"ms":10}""")
+        val (running, stopped) = start(host, handle, "count", """{"beats":1000,"latch":"ending"}""")
+        // The engine waits at a gate: ending the engine wakes it there, as an end between beats does.
         pigeon { host.shutDown(handle) }
         assertEquals("cancelled", failure { stopped.await() }.code)
         assertEquals(listOf(kept), pigeon { host.listJobs() }.map { it.job })
@@ -346,20 +374,30 @@ class JobsTest : HostTesting() {
     @Test fun `a job that fails answers every call that joined it with the same refusal`() {
         val host = host(sender)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val (job, call) = start(host, handle, "count", """{"beats":2,"ms":40,"fail":{"kind":"gpu"}}""")
-        assertEquals("gpu", failure { host.awaitJob(job) }.code)
+        val gate = StandInEngine.latch("joinedfail")
+        val (job, call) = start(host, handle, "count", """{"beats":2,"latch":"joinedfail","fail":{"kind":"gpu"}}""")
+        // The job waits at its gate: the joined call finds it running, and every caller is told the same refusal.
+        val joined = join(host, job)
+        gate.open(3)
+        assertEquals("gpu", failure { joined.await() }.code)
         assertEquals("gpu", failure { call.await() }.code)
     }
 
     @Test fun `a job goes on reporting to the sink a restarted Dart listens with`() {
         val host = host(sender)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val (_, call) = start(host, handle, "count", """{"beats":6,"ms":30}""")
+        val gate = StandInEngine.latch("restarted")
+        val (_, call) = start(host, handle, "count", """{"beats":6,"latch":"restarted"}""")
+        gate.open(1)
         heard.awaitEvents { it.isNotEmpty() }
         // Nobody listens while Dart restarts; then the new Dart does.
         sender.onCancel(null)
         val again = RecordingSink()
         sender.onListen(null, again.sink)
+        // The reports that come after the restart are the new sink's, each opened by the test and waited for.
+        gate.open(2)
+        again.awaitEvents { it.isNotEmpty() }
+        gate.open(7)
         runBlocking { call.await() }
         main.settle()
         assertTrue("the new sink heard nothing", again.events.isNotEmpty())
@@ -372,7 +410,14 @@ class JobsTest : HostTesting() {
     @Test fun `every event is sent on the main thread, whichever thread the engine reports on`() {
         val host = host(sender)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val (_, call) = start(host, handle, "count", """{"beats":5,"ms":20,"hold":100}""")
+        val gate = StandInEngine.latch("threads")
+        val (_, call) = start(host, handle, "count", """{"beats":5,"latch":"threads"}""")
+        // Each report has its event sent, on the main thread, before the test opens the next one: all five arrive.
+        for (beat in 1..5) {
+            gate.open(beat)
+            heard.awaitEvents { it.size >= beat }
+        }
+        gate.open(6)
         runBlocking { call.await() }
         main.settle()
         assertEquals(5, heard.events.size)
@@ -680,11 +725,14 @@ class JobsTest : HostTesting() {
         assertEquals(emptyList<Long>(), time.delays)
         assertEquals(emptyList<JobEventMessage>(), heard.events)
         // Nothing of it is left behind either: the next job's first report waits for nothing.
-        val (next, nextCall) = start(host, handle, "count", """{"beats":1,"hold":200}""")
+        val (next, nextCall) = start(host, handle, "count", """{"beats":1,"latch":"fresh"}""")
+        StandInEngine.latch("fresh").open(1)
         time.awaitPosts(1)
         time.advance()
         assertEquals(listOf(JobEventMessage(next, 1, 1, null)), heard.events)
         assertEquals(listOf(0L), time.delays)
+        // The job waits at its gate until the test has read the event it just sent.
+        StandInEngine.latch("fresh").open(2)
         runBlocking { nextCall.await() }
     }
 
