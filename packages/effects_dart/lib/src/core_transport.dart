@@ -2,6 +2,8 @@
 // lives in a library the package does not export, so an app never makes one: the start of an
 // engine and the start of a document do.
 
+import 'dart:ui' as ui;
+
 import 'package:dart_craft/dart_craft.dart';
 
 import 'engine_job.dart';
@@ -82,6 +84,14 @@ final class CoreTransport implements EngineTransport {
     String method,
     Map<String, Object?> params,
   ) async => _CoreJob(await _engine.startJob(method, params));
+
+  @override
+  Future<FrameData> frameBytes(Map<String, Object?> params) =>
+      _engine.frameBytes(params);
+
+  @override
+  Future<ui.Image> frameImage(Map<String, Object?> params) =>
+      _engine.frameImage(params);
 
   @override
   Future<Recovery> recovery() => _engine.recovery();

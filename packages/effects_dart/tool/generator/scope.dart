@@ -29,6 +29,7 @@ Future<GenerationScope> readScope(Directory root, {String? sdkPath}) async {
     includedPaths: <String>[root.absolute.path],
     sdkPath: sdkPath,
   );
+  final Map<String, Set<String>> calls = _writtenCalls(root);
   final Set<String> imported = <String>{};
   Set<String>? engine;
   Set<String>? object;
@@ -51,7 +52,9 @@ Future<GenerationScope> readScope(Directory root, {String? sdkPath}) async {
       ]);
     final ClassElement? found = library.getClass(engineClass);
     if (found != null) {
-      engine = _instanceMembers(found);
+      // The calls written by hand as extensions of the engine are members an app calls on it as any
+      // other, so a namespace of the same name would be shadowed by one of them without a word.
+      engine = <String>{..._instanceMembers(found), ...?calls[engineClass]};
       object = _instanceMembers(found.allSupertypes.last.element);
     }
   }
@@ -64,7 +67,7 @@ Future<GenerationScope> readScope(Directory root, {String? sdkPath}) async {
     engineMembers: engine,
     objectMembers: object,
     importedNames: imported,
-    writtenCalls: _writtenCalls(root),
+    writtenCalls: calls,
   );
 }
 

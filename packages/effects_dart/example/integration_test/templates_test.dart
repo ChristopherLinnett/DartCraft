@@ -921,11 +921,11 @@ void main() {
       final TemplateInstance card = await engine.templates.open(
         folders.template.path,
       );
-      final EngineJob export = await engine.export(<String, Object?>{
-        'comp': card.comp,
-        'output': '${folders.out.path}/export.mp4',
-        'format': 'h264',
-      });
+      final EngineJob export = await engine.export(
+        comp: card.comp,
+        output: '${folders.out.path}/export.mp4',
+        format: RenderQueueAddFormat.h264,
+      );
       final EngineJob render = await engine.templates.render(
         folders.template.path,
         output: <String, Object?>{

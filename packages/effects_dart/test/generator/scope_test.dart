@@ -90,6 +90,33 @@ void main() {
       expect(scope.engineMembers, isNot(contains('exec')));
     });
 
+    test('holds the calls written as extensions of the engine among its '
+        'members, since an app calls them on it as any other', () async {
+      final Directory root = Directory.systemTemp.createTempSync('scope-');
+      addTearDown(() => root.deleteSync(recursive: true));
+      void write(String name, String text) =>
+          File(p.join(root.path, 'lib', 'src', name))
+            ..parent.createSync(recursive: true)
+            ..writeAsStringSync(text);
+      write('effects_engine.dart', 'class EffectsEngine { void zap() {} }');
+      write('command_entry.dart', 'class GeneratedCommandEntry {}');
+      write('item_reference.dart', 'class ItemReference {}');
+      write(
+        'beside.dart',
+        'extension A on EffectsEngine { void export() {} void _hidden() {} }',
+      );
+      File(p.join(root.path, 'pubspec.yaml'))
+          .writeAsStringSync('name: probe\n');
+      File(p.join(root.path, '.dart_tool', 'package_config.json'))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(
+          '{"configVersion":2,"packages":[{"name":"probe","rootUri":"../","packageUri":"lib/","languageVersion":"3.14"}]}',
+        );
+      final GenerationScope scope = await readScope(root, sdkPath: dartSdkPath);
+      expect(scope.engineMembers, containsAll(<String>['zap', 'export']));
+      expect(scope.engineMembers, isNot(contains('_hidden')));
+    });
+
     test('finds the public calls written as extensions of a class, in any '
         'folder of the sources, and none in the generated one', () async {
       final Directory root = Directory.systemTemp.createTempSync('scope-');

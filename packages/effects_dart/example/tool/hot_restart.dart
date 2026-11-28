@@ -34,8 +34,9 @@ import '../integration_test/state_engine_test.dart'
         expectEverySliceEquals,
         makeScene;
 import '../integration_test/state_jobs_test.dart'
-    show WatchedExport, filesStarting, framesOf, makeComposition;
-import '../integration_test/support.dart' show foldersIn;
+    show WatchedExport, filesStarting;
+import '../integration_test/support.dart'
+    show foldersIn, framesOf, makeSolidComposition;
 import 'hot_restart_lines.dart';
 
 /// Which proof this run makes.
@@ -131,12 +132,12 @@ Future<void> beforeTheRestart() async {
   final CraftEngine core = (await CraftEngine.running(noun: effectsNoun))
       .single;
   final Scene scene = await Scene.read(core);
-  final int exported = flavor == endedFlavor
+  final ItemReference exported = flavor == endedFlavor
       // The `ended` flavor's export must end within seconds of its last report: small and short,
       // and how long it renders is the rate the reports measure, not a guess at the device.
-      ? await makeComposition(document, endedSeconds)
-      : await makeComposition(
-          document,
+      ? await makeSolidComposition(document.engine, endedSeconds)
+      : await makeSolidComposition(
+          document.engine,
           exportSeconds,
           width: 1920,
           height: 1080,
@@ -160,19 +161,19 @@ Future<void> beforeTheRestart() async {
   expect(<String>[
     for (final HistoryStep step in document.history.value!.steps) step.label,
   ], isNot(contains(exportStep)));
-  final EngineJob export = await document.engine.export(<String, Object?>{
-    'comp': exported,
-    'output': '${outputFolder().path}/$outputBase.png',
-    'format': 'png',
-  });
+  final EngineJob export = await document.engine.export(
+    comp: exported,
+    output: '${outputFolder().path}/$outputBase.png',
+    format: RenderQueueAddFormat.png,
+  );
   // The engine renders one export at a time, so this one waits behind the first, across the
   // restart, with nothing to report.
   final EngineJob? queued = flavor == succeedFlavor
-      ? await document.engine.export(<String, Object?>{
-          'comp': scene.beta,
-          'output': '${outputFolder().path}/$queuedBase.png',
-          'format': 'png',
-        })
+      ? await document.engine.export(
+          comp: ItemReference.id(scene.beta),
+          output: '${outputFolder().path}/$queuedBase.png',
+          format: RenderQueueAddFormat.png,
+        )
       : null;
   final Progress under = flavor == endedFlavor
       ? await lastSecondsOf(export)

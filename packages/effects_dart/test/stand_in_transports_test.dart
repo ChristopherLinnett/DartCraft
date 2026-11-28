@@ -1,6 +1,7 @@
 // Every stand-in transport answers a message handed over as JSON the one way: through the helper
 // the tests share, which is held here to what `EngineTransport.mcpJson` promises. It answers what
-// its engine's start did, and ends its engine, the one way too: through the helpers of those two.
+// its engine's start did, ends its engine, starts a job and renders a frame the one way too: through
+// the helpers of those.
 
 import 'dart:async';
 import 'dart:io';
@@ -36,6 +37,8 @@ const Map<String, String> helpers = <String, String>{
   'recovery': 'answerRecovery',
   'shutDown': 'answerShutDown',
   'startJob': 'answerStartJob',
+  'frameBytes': 'answerFrameBytes',
+  'frameImage': 'answerFrameImage',
 };
 
 /// The stand-in transports [source] declares, each by its name with how it answers [member],
@@ -167,10 +170,16 @@ void main() {
       });
     });
 
-    for (final String member in <String>['recovery', 'shutDown', 'startJob']) {
+    for (final String member in <String>[
+      'recovery',
+      'shutDown',
+      'startJob',
+      'frameBytes',
+      'frameImage',
+    ]) {
       test('answers $member through the one helper, or by throwing where it '
           'is asked for none or breaks the contract: none has an engine\'s '
-          'start, end or job of its own', () {
+          'start, end, job or frame of its own', () {
         final Map<String, Answers> answers = everyStandIn(member);
         expect(answers.keys, standIns.keys);
         expect(answers.keys, containsAll(known));

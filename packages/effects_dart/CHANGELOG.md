@@ -4,6 +4,8 @@
 
 - Built against CraftBridge `b4d84897331f`, moved from `52ff5519d7c6`. The API surface is unchanged.
 - On iOS the plugin hands the parent's `requestJSON`, `frameJSON` and `jobJSON` to the core's adapter, so a reply of a call reaches Dart as the engine wrote it, as on Android: a number written `2.0` is a `double`, and the keys are in the engine's order. The integration test of a real engine holds it.
+- `EffectsEngine.frameBytes` and `EffectsEngine.frameImage`: the typed frame call over the core's frames, as data and as an image. They take `comp`, `time` in seconds or `frame`, `maxSide` or `scale`, and `transparent`, under the keys the parent's SDKs send. `EngineTransport` gains `frameBytes` and `frameImage`, which a transport of an app's own answers too; a document reads no round after a frame.
+- `EffectsEngine.export` is typed: `comp`, the `output` file, and the `format` as the generated `RenderQueueAddFormat` the parent's SDKs name, with the request's other keys in `extra`, which never replace a typed one. It was `export(Map request)`.
 
 ## 0.3.0
 

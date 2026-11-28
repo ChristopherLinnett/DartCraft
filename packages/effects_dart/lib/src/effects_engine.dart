@@ -1,12 +1,15 @@
 // The engine's door: its start, the calls of the engine's method table that need only a way to
 // send a method and read its reply, and its end.
 
+import 'dart:ui' as ui;
+
 import 'package:dart_craft/dart_craft.dart';
 
 import 'core_transport.dart';
 import 'engine_job.dart';
 import 'engine_methods.dart';
 import 'engine_transport.dart';
+import 'request_fields.dart';
 import 'item_reference.dart';
 import 'reply_shape.dart';
 import 'run_step.dart';
@@ -210,28 +213,89 @@ final class EffectsEngine {
         'keepGoing': keepGoing,
       });
 
-  /// Starts an export of the render request [request] as a job, and answers the job once it is
-  /// under way: [EngineJob.progress] reports how far it has got, [EngineJob.result] is the engine's
-  /// answer or the failure it ended with, and [EngineJob.cancel] stops it, which fails the result
-  /// with a [CancelledException].
+  /// Renders one frame of [comp], the active composition when left out, and answers its pixels as
+  /// data: rows of four-byte pixels, blue, green, red and alpha, each colour already multiplied by
+  /// its alpha, as [FrameData] says, and the cost and the lifetime of its memory with it. An app
+  /// that only draws the frame asks for [frameImage], which holds less and lets go at once.
   ///
-  /// [request] is the engine's render request: which composition, which format, where the files go.
-  /// The engine writes only inside the folders it was started in, so an output elsewhere fails the
-  /// job's result, in the engine's words. It renders one export at a time: of two started
-  /// together it takes either first, and the other reports nothing until it begins. The job's
-  /// answer overtakes the reports sent just before it, so the last report heard need not count
-  /// every frame done. The export makes an undo step, a cancelled one too.
+  /// ```dart
+  /// final FrameData frame = await engine.frameBytes(comp: card.comp, time: 1.5, maxSide: 540);
+  /// ```
   ///
-  /// An engine of a document's holds the export in the document's `jobs` slice from now to its
-  /// end, and the document reads again when it ends.
+  /// The frame is at [time] in seconds, or at [frame], a frame number the composition's frame rate
+  /// turns into seconds, and at the active composition's current time with neither. Its size is the
+  /// composition's, bounded by [maxSide], the pixels across its longest side, or by [scale], a
+  /// fraction of it: the engine renders full size with neither. With [transparent] the frame keeps
+  /// the composition's own alpha instead of being composited over its background colour. The
+  /// engine checks every key, and reads a request that names both of a pair as it words it.
   ///
-  /// Throws an [InvalidParamsException] that names where [request] holds something that is not
-  /// JSON, before anything is started. What the engine refuses the export with is the failure of
-  /// the job's result.
-  Future<EngineJob> export(Map<String, Object?> request) async {
-    checkJson(request, path: 'request');
-    return _transport.startJob(EngineMethods.export, request);
-  }
+  /// A frame changes nothing in the engine's document, so a document that holds the engine does
+  /// not read again after one. It waits its turn behind a running export, as every call does.
+  ///
+  /// Throws a [CraftException] for whatever the engine refuses the frame with.
+  Future<FrameData> frameBytes({
+    ItemReference? comp,
+    double? time,
+    int? frame,
+    int? maxSide,
+    double? scale,
+    bool? transparent,
+  }) => _frame(
+    _transport.frameBytes,
+    comp: comp,
+    time: time,
+    frame: frame,
+    maxSide: maxSide,
+    scale: scale,
+    transparent: transparent,
+  );
+
+  /// Renders one frame of [comp] as [frameBytes] does, and answers it as an image Flutter draws on a
+  /// canvas or in a `RawImage`, with the arguments of [frameBytes].
+  ///
+  /// The app disposes the image when it is done with it, which gives its memory back at once. An
+  /// image is read back (`toByteData`) only after it has been drawn once; an app that wants the
+  /// pixels asks for [frameBytes].
+  ///
+  /// Throws a [CraftException] for whatever the engine refuses the frame with, and for a frame that
+  /// cannot be decoded.
+  Future<ui.Image> frameImage({
+    ItemReference? comp,
+    double? time,
+    int? frame,
+    int? maxSide,
+    double? scale,
+    bool? transparent,
+  }) => _frame(
+    _transport.frameImage,
+    comp: comp,
+    time: time,
+    frame: frame,
+    maxSide: maxSide,
+    scale: scale,
+    transparent: transparent,
+  );
+
+  /// Sends the frame request the six arguments make through [send], each checked to be JSON under
+  /// its own key: the one place a frame's keys are written, whichever form is asked for.
+  Future<T> _frame<T>(
+    Future<T> Function(Map<String, Object?> params) send, {
+    required ItemReference? comp,
+    required double? time,
+    required int? frame,
+    required int? maxSide,
+    required double? scale,
+    required bool? transparent,
+  }) async => send(
+    requestFields(<String, Object?>{
+      'comp': comp,
+      'time': time,
+      'frame': frame,
+      'maxSide': maxSide,
+      'scale': scale,
+      'transparent': transparent,
+    }),
+  );
 
   /// Sends [method] of the engine's method table with [params], and answers its reply as the
   /// engine wrote it.
@@ -253,7 +317,7 @@ final class EffectsEngine {
   }
 
   /// Starts [method] of the engine's method table with [params] as a job, and answers the job once
-  /// it is under way, as [export] does for its own method.
+  /// it is under way, as [ExportCalls.export] does for its own method.
   ///
   /// This is the generic door for a method that reports progress, as [request] is for one that
   /// answers at once: an app prefers the typed call, such as `engine.templates.render`. The engine
@@ -323,16 +387,8 @@ final class EffectsEngine {
   Future<Map<String, Object?>> _askForObject(
     String method,
     Map<String, Object?> fields,
-  ) async {
-    final Map<String, Object?> params = <String, Object?>{
-      for (final MapEntry<String, Object?> field in fields.entries)
-        if (field.value != null) field.key: field.value,
-    };
-    for (final MapEntry<String, Object?> field in params.entries) {
-      checkJson(field.value, path: field.key);
-    }
-    return _object(method, await _transport.request(method, params));
-  }
+  ) async =>
+      _object(method, await _transport.request(method, requestFields(fields)));
 }
 
 /// [reply] of [method] as a JSON object, or an [InternalErrorException] naming what came instead.

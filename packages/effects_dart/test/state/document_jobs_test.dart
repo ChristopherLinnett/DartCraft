@@ -427,17 +427,27 @@ void main() {
       'output': 'out.png',
     };
 
+    /// Starts the export [request] holds through [engine], to [output] when one is named.
+    Future<EngineJob> startExport(
+      EffectsEngine engine, {
+      String output = 'out.png',
+    }) => engine.export(
+      comp: const ItemReference.id(1),
+      output: output,
+      format: RenderQueueAddFormat.png,
+    );
+
     StandInJob jobOf(int index) => h.transport.life.jobs[index];
 
     test('is shown from its start, through each report of its progress, to '
         'its end, and the document reads again when it ends', () async {
       expect(jobs.value!.exports, isEmpty);
       final int roundsBefore = h.transport.lines.length;
-      final EngineJob job = await h.document.engine.export(request);
+      final EngineJob job = await startExport(h.document.engine);
       await settle();
       expect(job, same(jobOf(0)));
       expect(jobOf(0).method, 'export');
-      expect(jobOf(0).params, request);
+      expect(jsonDecode(jsonEncode(jobOf(0).params)), request);
       expect(
         h.transport.lines.length,
         roundsBefore + 1,
@@ -503,7 +513,7 @@ void main() {
 
     test('a cancelled export is shown as cancelled, with the progress it had, '
         'and the document reads again', () async {
-      final EngineJob job = await h.document.engine.export(request);
+      final EngineJob job = await startExport(h.document.engine);
       await settle();
       jobOf(0).report(5, 30);
       final int lines = h.transport.lines.length;
@@ -528,7 +538,7 @@ void main() {
 
     test('an export the engine fails is shown as failed, in the failure\'s '
         'words', () async {
-      await h.document.engine.export(request);
+      await startExport(h.document.engine);
       await settle();
       jobOf(0).fail(const IoException('out.png', message: 'the disk is full'));
       await settle();
@@ -540,7 +550,7 @@ void main() {
 
     test('an export that fails with what is no CraftException is shown as '
         'failed, in words that say what it was', () async {
-      await h.document.engine.export(request);
+      await startExport(h.document.engine);
       await settle();
       jobOf(0).fail(StateError('boom'));
       await settle();
@@ -559,7 +569,7 @@ void main() {
         'no composition 9',
         message: 'no composition 9',
       );
-      final EngineJob job = await h.document.engine.export(request);
+      final EngineJob job = await startExport(h.document.engine);
       await settle();
       h.transport.failure = null;
       await expectLater(job.result, throwsA(isA<NotFoundException>()));
@@ -568,11 +578,11 @@ void main() {
     });
 
     test('exports run side by side, each by its own job', () async {
-      final EngineJob one = await h.document.engine.export(request);
-      final EngineJob two = await h.document.engine.export(<String, Object?>{
-        ...request,
-        'output': 'two.png',
-      });
+      final EngineJob one = await startExport(h.document.engine);
+      final EngineJob two = await startExport(
+        h.document.engine,
+        output: 'two.png',
+      );
       await settle();
       jobOf(1).report(3, 10);
       jobOf(0).finish(null);
@@ -589,11 +599,11 @@ void main() {
 
     test('of two exports running, each shows only its own job\'s reports, '
         'whichever the engine began first', () async {
-      final EngineJob one = await h.document.engine.export(request);
-      final EngineJob two = await h.document.engine.export(<String, Object?>{
-        ...request,
-        'output': 'two.png',
-      });
+      final EngineJob one = await startExport(h.document.engine);
+      final EngineJob two = await startExport(
+        h.document.engine,
+        output: 'two.png',
+      );
       await settle();
       jobOf(1).report(3, 10);
       await settle();
@@ -624,11 +634,11 @@ void main() {
     test('exports run side by side whichever of the two channels crosses '
         "first: the first's answer may be told before the second's first "
         "report, as the engine's answer runs on a line of its own", () async {
-      final EngineJob one = await h.document.engine.export(request);
-      final EngineJob two = await h.document.engine.export(<String, Object?>{
-        ...request,
-        'output': 'two.png',
-      });
+      final EngineJob one = await startExport(h.document.engine);
+      final EngineJob two = await startExport(
+        h.document.engine,
+        output: 'two.png',
+      );
       await settle();
       jobOf(0).finish(null);
       jobOf(1).report(3, 10);
@@ -650,7 +660,7 @@ void main() {
         expect(JobsState.keptExports, 50);
         final List<int> ids = <int>[];
         for (int index = 0; index < 55; index++) {
-          ids.add((await h.document.engine.export(request)).id);
+          ids.add((await startExport(h.document.engine)).id);
           jobOf(index).finish(null);
           await settle();
           expect(
@@ -659,7 +669,7 @@ void main() {
             reason: 'never more ended exports than are kept, export $index',
           );
         }
-        final EngineJob running = await h.document.engine.export(request);
+        final EngineJob running = await startExport(h.document.engine);
         await settle();
         final List<ExportState> exports = jobs.value!.exports;
         expect(exports, hasLength(51));
@@ -674,12 +684,15 @@ void main() {
     test('a request that is not JSON is refused by its place, and nothing is '
         'started', () async {
       await expectLater(
-        h.document.engine.export(<String, Object?>{'comp': Object()}),
+        h.document.engine.export(
+          output: 'out.png',
+          extra: <String, Object?>{'start': Object()},
+        ),
         throwsA(
           isA<InvalidParamsException>().having(
             (InvalidParamsException e) => e.message,
             'message',
-            contains('request.comp'),
+            contains('extra.start'),
           ),
         ),
       );
@@ -689,7 +702,7 @@ void main() {
 
     test('the call is counted as one that changes the document, and reaches '
         'the transport as a job, not as a request', () async {
-      await h.document.engine.export(request);
+      await startExport(h.document.engine);
       await settle();
       expect(h.transport.requests, isEmpty);
       expect(jobOf(0).method, 'export');
@@ -697,7 +710,7 @@ void main() {
 
     test('once the document ended, nothing is told: a report and an end that '
         'come after are dropped', () async {
-      await h.document.engine.export(request);
+      await startExport(h.document.engine);
       await settle();
       final int count = told.count;
       final int lines = h.transport.lines.length;
@@ -711,7 +724,7 @@ void main() {
 
     test('a document over a transport leaves an export to its job when it '
         'ends: the job is not stopped, and runs on to its end', () async {
-      final EngineJob job = await h.document.engine.export(request);
+      final EngineJob job = await startExport(h.document.engine);
       await settle();
       await h.document.dispose();
       expect(jobOf(0).cancels, 0);
@@ -724,7 +737,7 @@ void main() {
       'a job started through a document that has ended is not followed',
       () async {
         await h.document.dispose();
-        final EngineJob job = await h.document.engine.export(request);
+        final EngineJob job = await startExport(h.document.engine);
         await settle();
         expect(jobs.value!.exports, isEmpty);
         expect((job as StandInJob).isListened, isFalse);
@@ -733,12 +746,12 @@ void main() {
 
     test('an export that ends, or a document that ends, lets go of the '
         'job\'s progress', () async {
-      final EngineJob job = await h.document.engine.export(request);
+      final EngineJob job = await startExport(h.document.engine);
       expect((job as StandInJob).isListened, isTrue);
       job.finish(null);
       await settle();
       expect(job.isListened, isFalse);
-      final EngineJob running = await h.document.engine.export(request);
+      final EngineJob running = await startExport(h.document.engine);
       expect((running as StandInJob).isListened, isTrue);
       await h.document.dispose();
       expect(running.isListened, isFalse);
@@ -747,11 +760,11 @@ void main() {
     test('an engine with no document starts one as well, and hands the job '
         'over', () async {
       final RecordingTransport transport = RecordingTransport();
-      final EngineJob job = await EffectsEngine(transport).export(request);
+      final EngineJob job = await startExport(EffectsEngine(transport));
       expect(job, same(transport.life.jobs.single));
       expect(
-        jsonEncode(transport.life.jobs.single.params),
-        jsonEncode(request),
+        jsonDecode(jsonEncode(transport.life.jobs.single.params)),
+        request,
       );
     });
   });
