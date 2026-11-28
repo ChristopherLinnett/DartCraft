@@ -36,10 +36,10 @@ final class ReplyValue {
 
   /// The value as a whole number, whether the reply holds it as `2` or as `2.0`.
   ///
-  /// A reply of a call, as opposed to a line of the MCP transport, holds the number the engine
-  /// wrote `2.0` as the `int` `2` on iOS and as the `double` `2.0` on Android, so such a number is
-  /// read as a `num` and never cast: one that is not whole, or not finite, is refused as any other
-  /// value of the wrong shape is.
+  /// The engine writes a whole number with a point (`2.0`) in some replies and without in others,
+  /// and Dart holds the one as a `double` and the other as an `int`, so such a number is read as a
+  /// `num` and never cast: one that is not whole, or not finite, is refused as any other value of
+  /// the wrong shape is.
   int get wholeNumber => switch (value) {
     final int number => number,
     final double number

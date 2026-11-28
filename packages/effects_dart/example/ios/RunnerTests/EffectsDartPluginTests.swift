@@ -3,9 +3,19 @@ import Foundation
 import Testing
 
 /// The plugin's Swift is a registration and nothing else. What it does is read from what the compiler made of it,
-/// the object file of its one source, through the toolchain's own `nm` and `swift-demangle`, so the rule holds
-/// whatever the source is written as. Where the object is found is read from where this test bundle was built.
+/// the object file of its one source, through the toolchain's own `nm`, `objdump` and `swift-demangle`, so the rule
+/// holds whatever the source is written as. Where the object is found is read from where this test bundle was built.
 @Suite struct EffectsDartPluginTests {
+    /// The starter the plugin registers, as Swift names the closure and every piece it cuts the closure into.
+    private static let starter = "closure #1 @Sendable (CraftBridgeFFI.Folders, dart_craft.EngineGpu)"
+
+    /// The function `symbol` is part of: the pieces Swift cuts an async function into, and the forwarder of a closure,
+    /// are named after it.
+    private static func wholeFunction(_ symbol: String) -> String {
+        symbol.replacing(
+            #/^(\(\d+\) (await|suspend) resume partial function for )?(partial apply forwarder for )?/#, with: "")
+    }
+
     /// What the plugin's object refers to outside itself, each as the demangled name of what it is, up to its
     /// signature: a call, an accessor, a type.
     private func referencesOfThePlugin() throws -> Set<String> {
@@ -34,10 +44,10 @@ import Testing
                 "dart_craft.ParentEngineDoor.asBridgeEngine",
                 // The parent: its start, and the six calls of its generic door.
                 "CraftBridgeEffects.EffectsEngine.start",
-                "CraftBridgeEffects.EffectsEngine.request",
+                "CraftBridgeEffects.EffectsEngine.requestJSON",
                 "CraftBridgeEffects.EffectsEngine.mcp",
-                "CraftBridgeEffects.EffectsEngine.frame",
-                "CraftBridgeEffects.EffectsEngine.job",
+                "CraftBridgeEffects.EffectsEngine.frameJSON",
+                "CraftBridgeEffects.EffectsEngine.jobJSON",
                 "CraftBridgeEffects.EffectsEngine.recovery",
                 "CraftBridgeEffects.EffectsEngine.shutDown",
                 // What the start's own default arguments and the engine's type need.
@@ -59,11 +69,22 @@ import Testing
             defined.filter { $0.contains("one-time initialization") || $0.contains("unsafeMutableAddressor") }.isEmpty)
         // The starter keeps nothing: a closure that captured anything would be made with a context, which Swift
         // writes as a forwarder of its own.
+        #expect(defined.filter { $0.hasPrefix("partial apply forwarder for " + Self.starter) }.isEmpty)
+        #expect(defined.contains { $0.hasPrefix(Self.starter) })
+    }
+
+    @Test func theStarterCallsTheParentForItsStartAloneAndHandsTheDoorOverUncalled() throws {
+        // A method handed over by its name is called from the implicit closure Swift writes for it, which is no piece
+        // of the starter, so a request the starter made itself, or a reply it read, would be a call here.
+        let called = try referencesOfTheStarter()
         #expect(
-            defined.filter { $0.hasPrefix("partial apply forwarder for closure #1 @Sendable (CraftBridgeFFI.Folders") }
-                .isEmpty)
-        #expect(
-            defined.contains { $0.hasPrefix("closure #1 @Sendable (CraftBridgeFFI.Folders, dart_craft.EngineGpu)") })
+            called == [
+                "dart_craft.EngineGpu.parentChoice.getter",
+                "dart_craft.ParentEngineDoor.init",
+                "dart_craft.ParentEngineDoor.asBridgeEngine",
+                "CraftBridgeEffects.EffectsEngine.start",
+                "type metadata accessor for CraftBridgeEffects.EffectsEngine",
+            ])
     }
 
     @Test func theCompiledPluginHoldsNoCodeButItsRegistrationAndTheMethodsItHandsOver() throws {
@@ -74,7 +95,7 @@ import Testing
             "implicit closure #", "outlined ", "merged ", "ltmp", "default argument 2 of static CraftBridgeEffects",
         ]
         let own = [
-            "closure #1 @Sendable (CraftBridgeFFI.Folders, dart_craft.EngineGpu)",
+            Self.starter,
             "static effects_dart.EffectsDartPlugin.register(",
             "@objc static effects_dart.EffectsDartPlugin.register(",
             "effects_dart.EffectsDartPlugin.init()",
@@ -88,15 +109,34 @@ import Testing
         #expect(code.filter { name in !(made + own).contains { name.hasPrefix($0) } } == [])
     }
 
-    /// What the plugin's object defines as code, each as the function it is part of: the pieces Swift cuts an async
-    /// function into, and the forwarder of a closure, are named after it.
+    /// What the plugin's object defines as code, each as the function it is part of.
     private func codeSymbols() throws -> [String] {
-        let pieces = #/^(\(\d+\) (await|suspend) resume partial function for )?(partial apply forwarder for )?/#
-        return try symbolLines("-U").compactMap { line in
+        try symbolLines("-U").compactMap { line in
             let words = line.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
             guard words.count == 3, words[1] == "t" || words[1] == "T" else { return nil }
-            return String(words[2]).replacing(pieces, with: "")
+            return Self.wholeFunction(String(words[2]))
         }
+    }
+
+    /// What the starter's own code refers to in the core and the parent, each as `owned` names it: the target of every
+    /// relocation `objdump` lists within the starter and its pieces. An async call refers to the function and to its
+    /// async function pointer, which name the same call.
+    private func referencesOfTheStarter() throws -> Set<String> {
+        let object = try pluginObject()
+        let command =
+            "/usr/bin/xcrun objdump --disassemble --reloc --no-show-raw-insn '\(object)' | /usr/bin/xcrun swift-demangle"
+        let pointer = "async function pointer to "
+        var inStarter = false
+        var found = Set<String>()
+        for line in try run(command).split(separator: "\n").map(String.init) {
+            if let function = line.wholeMatch(of: #/[0-9a-f]+ <(.+)>:/#)?.1 {
+                inStarter = Self.wholeFunction(String(function)).hasPrefix(Self.starter)
+            } else if inStarter, line.contains("_RELOC_"), let target = line.split(separator: "\t").last {
+                let called = target.hasPrefix(pointer) ? String(target.dropFirst(pointer.count)) : String(target)
+                if let owned = Self.owned(called) { found.insert(owned) }
+            }
+        }
+        return found
     }
 
     /// The demangled symbols `nm` gives for the plugin's object with `option`: `-u` the ones it needs, `-U` the
