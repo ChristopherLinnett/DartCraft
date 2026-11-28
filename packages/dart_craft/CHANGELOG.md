@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+
+- Built against CraftBridge `b4d84897331f`, moved from `52ff5519d7c6`. The API surface is unchanged.
+
 ## 0.3.0
 
 - The package now lives in the DartCraft repository, under `packages/dart_craft`, beside the plugin packages built on it.
