@@ -2,6 +2,7 @@
 // recovers. Nothing a round meets reaches an app as anything but a `CraftException`.
 
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/state/document_core.dart';
@@ -36,6 +37,14 @@ final class BrokenTransport implements EngineTransport {
   @override
   Future<EngineJob> startJob(String method, Map<String, Object?> params) =>
       answerStartJob(_life, method, params);
+
+  @override
+  Future<FrameData> frameBytes(Map<String, Object?> params) =>
+      answerFrameBytes(_life, params);
+
+  @override
+  Future<ui.Image> frameImage(Map<String, Object?> params) =>
+      answerFrameImage(_life, params);
 
   @override
   Future<Recovery> recovery() => answerRecovery(_life);

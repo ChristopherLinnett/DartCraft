@@ -1,8 +1,10 @@
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/engine_life.dart';
 import 'support/expectations.dart';
 import 'support/mcp_json.dart';
 import 'support/recording_transport.dart';
@@ -69,6 +71,8 @@ final Map<String, Future<Object?> Function(EffectsEngine)> everyCall =
       'request': (EffectsEngine e) => e.request('a.method'),
       'mcp': (EffectsEngine e) => e.mcp('l'),
       'mcpJson': (EffectsEngine e) => e.mcpJson(<String, Object?>{'id': 1}),
+      'frameBytes': (EffectsEngine e) => e.frameBytes(),
+      'frameImage': (EffectsEngine e) => e.frameImage(),
       'recovery': (EffectsEngine e) => e.recovery(),
       'shutDown': (EffectsEngine e) => e.shutDown(),
     };
@@ -99,10 +103,51 @@ final class ThrowingTransport implements EngineTransport {
       throw failure;
 
   @override
+  Future<FrameData> frameBytes(Map<String, Object?> params) => throw failure;
+
+  @override
+  Future<ui.Image> frameImage(Map<String, Object?> params) => throw failure;
+
+  @override
   Future<Recovery> recovery() => throw failure;
 
   @override
   Future<void> shutDown() => throw failure;
+}
+
+/// [params] as the JSON a transport writes of them: a typed value is its own JSON.
+Map<String, Object?> written(Map<String, Object?> params) =>
+    jsonDecode(jsonEncode(params)) as Map<String, Object?>;
+
+/// The arguments of a frame, as a test hands them to either form of the call.
+final class FrameArguments {
+  /// A frame asked for with these arguments, those not given left out.
+  const FrameArguments({
+    this.comp,
+    this.time,
+    this.frame,
+    this.maxSide,
+    this.scale,
+    this.transparent,
+  });
+
+  /// The composition.
+  final ItemReference? comp;
+
+  /// The time in seconds.
+  final double? time;
+
+  /// The frame number.
+  final int? frame;
+
+  /// The longest side in pixels.
+  final int? maxSide;
+
+  /// The fraction of the size.
+  final double? scale;
+
+  /// Whether the composition's alpha is kept.
+  final bool? transparent;
 }
 
 void main() {
@@ -649,6 +694,193 @@ void main() {
       expect(transport.life.recoveries, 0);
       expect(transport.requests, isEmpty);
       expect(transport.lines, isEmpty);
+    });
+  });
+
+  group('frames', () {
+    /// Both forms of the one call, each asked for with the same arguments.
+    final Map<String, Future<Object?> Function(EffectsEngine, FrameArguments)>
+    forms = <String, Future<Object?> Function(EffectsEngine, FrameArguments)>{
+      'bytes': (EffectsEngine e, FrameArguments a) => e.frameBytes(
+        comp: a.comp,
+        time: a.time,
+        frame: a.frame,
+        maxSide: a.maxSide,
+        scale: a.scale,
+        transparent: a.transparent,
+      ),
+      'image': (EffectsEngine e, FrameArguments a) async {
+        final ui.Image image = await e.frameImage(
+          comp: a.comp,
+          time: a.time,
+          frame: a.frame,
+          maxSide: a.maxSide,
+          scale: a.scale,
+          transparent: a.transparent,
+        );
+        image.dispose();
+        return null;
+      },
+    };
+
+    for (final MapEntry<
+          String,
+          Future<Object?> Function(EffectsEngine, FrameArguments)
+        >
+        form
+        in forms.entries) {
+      group('as ${form.key}', () {
+        test('sends every key it is given, under the name the parent\'s '
+            'SDKs send it by', () async {
+          final RecordingTransport transport = RecordingTransport();
+          await form.value(
+            EffectsEngine(transport),
+            const FrameArguments(
+              comp: ItemReference.name('Title'),
+              time: 1.5,
+              frame: 45,
+              maxSide: 540,
+              scale: 0.5,
+              transparent: true,
+            ),
+          );
+          expect(written(transport.life.frames.single), <String, Object?>{
+            'comp': 'Title',
+            'time': 1.5,
+            'frame': 45,
+            'maxSide': 540,
+            'scale': 0.5,
+            'transparent': true,
+          });
+          expect(transport.requests, isEmpty, reason: 'a frame is no request');
+        });
+
+        test('leaves out every key it is not given', () async {
+          final RecordingTransport transport = RecordingTransport();
+          await form.value(EffectsEngine(transport), const FrameArguments());
+          expect(written(transport.life.frames.single), <String, Object?>{});
+        });
+
+        test('sends a transparent of false, which the caller named, and a '
+            'time of zero', () async {
+          final RecordingTransport transport = RecordingTransport();
+          await form.value(
+            EffectsEngine(transport),
+            const FrameArguments(time: 0, transparent: false),
+          );
+          expect(written(transport.life.frames.single), <String, Object?>{
+            'time': 0.0,
+            'transparent': false,
+          });
+        });
+      });
+    }
+
+    test(
+      'answers the frame the transport rendered, as the bytes it has',
+      () async {
+        final RecordingTransport transport = RecordingTransport();
+        final FrameData frame = await EffectsEngine(transport).frameBytes();
+        expect(frame, same(transport.life.frame));
+      },
+    );
+
+    test('answers an image of the size the transport rendered', () async {
+      final RecordingTransport transport = RecordingTransport();
+      final ui.Image image = await EffectsEngine(transport).frameImage();
+      addTearDown(image.dispose);
+      expect((image.width, image.height), (1, 1));
+    });
+  });
+
+  group('export', () {
+    Future<StandInJob> started(
+      Future<EngineJob> Function(EffectsEngine engine) start,
+    ) async {
+      final RecordingTransport transport = RecordingTransport();
+      final EngineJob job = await start(EffectsEngine(transport));
+      expect(job, same(transport.life.jobs.single));
+      expect(job.method, 'export');
+      expect(transport.requests, isEmpty, reason: 'an export is a job');
+      return job as StandInJob;
+    }
+
+    test('sends the composition, the file and the format\'s word', () async {
+      final StandInJob job = await started(
+        (EffectsEngine e) => e.export(
+          comp: const ItemReference.id(3),
+          output: '/c/out.mp4',
+          format: RenderQueueAddFormat.h264,
+        ),
+      );
+      expect(written(job.params), <String, Object?>{
+        'comp': 3,
+        'output': '/c/out.mp4',
+        'format': 'h264',
+      });
+    });
+
+    test('leaves out the composition and the format it is not given', () async {
+      final StandInJob job = await started(
+        (EffectsEngine e) => e.export(output: '/c/out.mov'),
+      );
+      expect(written(job.params), <String, Object?>{'output': '/c/out.mov'});
+    });
+
+    test('carries the request\'s other keys, which never replace a typed one '
+        'and are not lost to a typed one left out', () async {
+      final StandInJob job = await started(
+        (EffectsEngine e) => e.export(
+          output: '/c/typed.mp4',
+          extra: <String, Object?>{
+            'output': '/c/stray.mp4',
+            'comp': 7,
+            'start': 1.5,
+            'bitrate': 4000000,
+          },
+        ),
+      );
+      expect(written(job.params), <String, Object?>{
+        'output': '/c/typed.mp4',
+        'comp': 7,
+        'start': 1.5,
+        'bitrate': 4000000,
+      });
+    });
+
+    test('refuses a value that is not JSON, naming its place, and starts '
+        'nothing', () async {
+      final RecordingTransport transport = RecordingTransport();
+      await expectLater(
+        EffectsEngine(transport).export(
+          output: '/c/out.mp4',
+          extra: <String, Object?>{'start': Object()},
+        ),
+        throwsA(refusedArgument('extra.start is not JSON: Object')),
+      );
+      expect(transport.life.jobs, isEmpty);
+    });
+
+    test('is answered by the engine\'s own typed failure, and its progress and '
+        'cancel are the job\'s', () async {
+      final StandInJob job = await started(
+        (EffectsEngine e) => e.export(output: '/c/out.mp4'),
+      );
+      final List<Progress> heard = <Progress>[];
+      job.progress.listen(heard.add);
+      job.report(1, 2);
+      expect(heard, const <Progress>[Progress(done: 1, total: 2)]);
+      const CommandFailedException failure = CommandFailedException(
+        'export',
+        'no such composition',
+        message: 'export: no such composition',
+      );
+      job.fail(failure);
+      await expectLater(job.result, throwsA(same(failure)));
+      final EngineJob cancelled = await EffectsEngine(RecordingTransport())
+          .export(output: '/c/b.mp4');
+      await cancelled.cancel();
+      await expectLater(cancelled.result, throwsA(isA<CancelledException>()));
     });
   });
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -179,6 +180,14 @@ final class RecordingTransport implements EngineTransport {
   @override
   Future<EngineJob> startJob(String method, Map<String, Object?> params) =>
       answerStartJob(life, method, params, failure: failure);
+
+  @override
+  Future<FrameData> frameBytes(Map<String, Object?> params) =>
+      answerFrameBytes(life, params, failure: failure);
+
+  @override
+  Future<ui.Image> frameImage(Map<String, Object?> params) =>
+      answerFrameImage(life, params, failure: failure);
 
   @override
   Future<Recovery> recovery() => answerRecovery(life, failure: failure);

@@ -14,6 +14,7 @@ export 'src/controllers/inspector_controller.dart' show InspectorController;
 export 'src/controllers/inspector_values.dart';
 export 'src/controllers/timeline_controller.dart' show TimelineController;
 export 'src/effects_engine.dart' show EffectsEngine;
+export 'src/export_calls.dart' show ExportCalls;
 export 'src/engine_job.dart' show EngineJob;
 export 'src/engine_transport.dart' show EngineTransport;
 export 'src/generated/facade.dart';

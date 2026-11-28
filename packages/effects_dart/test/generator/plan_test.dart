@@ -462,6 +462,8 @@ void main() {
         'timings',
         'replay',
         'mcp',
+        'frameBytes',
+        'frameImage',
         'hashCode',
         'toString',
         'runtimeType',

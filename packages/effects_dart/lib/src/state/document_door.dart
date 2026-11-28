@@ -2,6 +2,8 @@
 // makes, and it is the one way in for a call that does not go through the transport. It lives in a
 // library the package does not export, so an app never sees it.
 
+import 'dart:ui' as ui;
+
 import 'package:dart_craft/dart_craft.dart';
 
 import '../engine_job.dart';
@@ -156,6 +158,26 @@ final class DocumentDoor implements EngineTransport {
         _onJob(job);
         return job;
       });
+
+  // A frame is rendered and handed over, and changes nothing in the document: the document does
+  // not read again.
+  @override
+  Future<FrameData> frameBytes(Map<String, Object?> params) async {
+    try {
+      return await _transport.frameBytes(params);
+    } finally {
+      readAnswered();
+    }
+  }
+
+  @override
+  Future<ui.Image> frameImage(Map<String, Object?> params) async {
+    try {
+      return await _transport.frameImage(params);
+    } finally {
+      readAnswered();
+    }
+  }
 
   // What the engine's start did is told back, and changes nothing.
   @override

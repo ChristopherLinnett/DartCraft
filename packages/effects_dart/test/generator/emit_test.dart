@@ -113,6 +113,7 @@ final class _NamedTypes extends RecursiveAstVisitor<void> {
 /// `test/` folder, so it names the package's files by their paths from there.
 const String driver = r'''
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:dart_craft/dart_craft.dart';
 
@@ -142,9 +143,17 @@ final class Recording implements EngineTransport {
     Object? Function(Object? reply)? thenParse,
   }) async => null;
 
-  // A command of the facade is a request: nothing here asks for these three.
+  // A command of the facade is a request: nothing here asks for a job, a frame or an end.
   @override
   Future<EngineJob> startJob(String method, Map<String, Object?> params) =>
+      throw UnimplementedError();
+
+  @override
+  Future<FrameData> frameBytes(Map<String, Object?> params) =>
+      throw UnimplementedError();
+
+  @override
+  Future<ui.Image> frameImage(Map<String, Object?> params) =>
       throw UnimplementedError();
 
   @override

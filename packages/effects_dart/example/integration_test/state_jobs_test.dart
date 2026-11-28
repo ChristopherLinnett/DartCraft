@@ -1,41 +1,18 @@
 // An export on a device, through the document: a real engine, a real export of a short
 // composition, the jobs slice from the start of the export through its progress to its end, the
-// history's own step for it afterwards, an export that is cancelled, two started together, and one
-// whose document ends while it runs. Nothing in this file asks which platform it runs on.
+// history's own step for it afterwards, an export that is cancelled, one that fails part way, two
+// started together, and one whose document ends while it runs. Nothing in this file asks which
+// platform it runs on.
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 import 'support.dart';
-
-/// The frames a composition of [seconds] seconds has at the 30 frames a second it is made with.
-int framesOf(int seconds) => seconds * 30;
-
-/// Makes a composition of [seconds] seconds, [width] by [height], with a solid layer in it, in
-/// [document]'s engine, and answers its id.
-Future<int> makeComposition(
-  EffectsDocument document,
-  int seconds, {
-  int width = 640,
-  int height = 360,
-}) async {
-  final Object? made = await document.engine.comp.new_(
-    name: 'Export',
-    width: width,
-    height: height,
-    frameRate: 30,
-    duration: seconds,
-  );
-  await document.engine.layer.newSolid(
-    name: 'Fill',
-    color: const RgbColor(0.2, 0.4, 0.6),
-  );
-  return ((made! as Map<String, Object?>)['comp']! as num).toInt();
-}
 
 /// The names of the files [folder] holds that start with [prefix].
 List<String> filesStarting(Directory folder, String prefix) => <String>[
@@ -105,7 +82,7 @@ void main() {
     final Directory out = Directory('$container/out')
       ..createSync(recursive: true);
     const int seconds = 10;
-    await makeComposition(document, seconds);
+    await makeSolidComposition(document.engine, seconds);
     await document.refresh();
     expect(document.jobs.value!.exports, isEmpty);
     final List<String> labelsBefore = <String>[
@@ -115,10 +92,10 @@ void main() {
     final int stepsBefore = labelsBefore.length;
 
     final WatchedExport watched = WatchedExport(document.jobs);
-    final EngineJob job = await document.engine.export(<String, Object?>{
-      'output': '${out.path}/shot.png',
-      'format': 'png',
-    });
+    final EngineJob job = await document.engine.export(
+      output: '${out.path}/shot.png',
+      format: RenderQueueAddFormat.png,
+    );
     expect(job.method, 'export');
     final ExportState ended = await watched.until(
       (ExportState state) => !state.isRunning,
@@ -181,14 +158,14 @@ void main() {
     // The engine writes only inside the container it was started in.
     final Directory out = Directory('$container/out')
       ..createSync(recursive: true);
-    await makeComposition(document, 40);
+    await makeSolidComposition(document.engine, 40);
     await document.refresh();
 
     final WatchedExport watched = WatchedExport(document.jobs);
-    final EngineJob job = await document.engine.export(<String, Object?>{
-      'output': '${out.path}/stopped.png',
-      'format': 'png',
-    });
+    final EngineJob job = await document.engine.export(
+      output: '${out.path}/stopped.png',
+      format: RenderQueueAddFormat.png,
+    );
     // Only a report that counts frames already written says the render is under way.
     await watched.until(
       (ExportState state) =>
@@ -235,7 +212,7 @@ void main() {
     // speed, is still under way at its first report: a fast engine, as iOS's, renders 300 frames
     // in less than two of those.
     const int seconds = 60;
-    await makeComposition(document, seconds);
+    await makeSolidComposition(document.engine, seconds);
     await document.refresh();
 
     final List<List<ExportState>> seen = <List<ExportState>>[];
@@ -245,15 +222,15 @@ void main() {
     final Map<int, Set<Progress>> reportsOf = <int, Set<Progress>>{};
     void hearReportsOf(EngineJob job) =>
         job.progress.listen((reportsOf[job.id] = Set<Progress>.identity()).add);
-    final EngineJob first = await document.engine.export(<String, Object?>{
-      'output': '${out.path}/first.png',
-      'format': 'png',
-    });
+    final EngineJob first = await document.engine.export(
+      output: '${out.path}/first.png',
+      format: RenderQueueAddFormat.png,
+    );
     hearReportsOf(first);
-    final EngineJob second = await document.engine.export(<String, Object?>{
-      'output': '${out.path}/second.png',
-      'format': 'png',
-    });
+    final EngineJob second = await document.engine.export(
+      output: '${out.path}/second.png',
+      format: RenderQueueAddFormat.png,
+    );
     hearReportsOf(second);
     expect(second.id, isNot(first.id));
     await first.result;
@@ -328,6 +305,164 @@ void main() {
     expect(filesStarting(out, 'second_'), hasLength(framesOf(seconds)));
   });
 
+  test('a movie exported through the typed call completes with a file the '
+      'engine itself plays, and reports progress on the way', () async {
+    final Directory scratch = Directory.systemTemp.createTempSync('movie-');
+    addTearDown(() => scratch.deleteSync(recursive: true));
+    final String container = '${scratch.path}/container';
+    final EffectsEngine engine = await EffectsEngine.start(
+      folders: foldersIn(container),
+      gpu: GpuChoice.cpuOnly,
+    );
+    addTearDown(engine.shutDown);
+    final Directory out = Directory('$container/out')
+      ..createSync(recursive: true);
+    const int seconds = 4;
+    final ItemReference comp = await makeSolidComposition(engine, seconds);
+    final File movie = File('${out.path}/movie.mp4');
+
+    final EngineJob job = await engine.export(
+      comp: comp,
+      output: movie.path,
+      format: RenderQueueAddFormat.h264,
+    );
+    final List<Progress> heard = <Progress>[];
+    job.progress.listen(heard.add);
+    expect(await job.result.timeout(patience), isA<Map<Object?, Object?>>());
+
+    expect(heard, isNotEmpty, reason: 'the engine pushed progress');
+    expect(heard.last.done, lessThanOrEqualTo(framesOf(seconds)));
+    expect(movie.existsSync(), isTrue);
+    final Uint8List head = movie.readAsBytesSync();
+    expect(head.length, greaterThan(1000));
+    // An MP4 file's first box is its `ftyp`.
+    expect(String.fromCharCodes(head.sublist(4, 8)), 'ftyp');
+    // The engine imports it as footage of the composition's own size and length.
+    final Object? imported = await engine.file.import_(
+      paths: <String>[movie.path],
+    );
+    final Object? item =
+        ((imported! as Map<String, Object?>)['items']! as List<Object?>).single;
+    final Map<String, Object?> probed =
+        (await engine.item.metadata(
+              item: ItemReference.id((item! as num).toInt()),
+            ))!
+            as Map<String, Object?>;
+    final Map<String, Object?> footage =
+        probed['item']! as Map<String, Object?>;
+    expect(footage, containsPair('hasVideo', true));
+    expect(footage, containsPair('missing', false));
+    expect(footage, containsPair('width', 640));
+    expect(footage, containsPair('height', 360));
+    expect(footage, containsPair('frames', framesOf(seconds)));
+    expect(footage['codec'], startsWith('H.264'));
+  });
+
+  test('a movie exported through the typed call and cancelled leaves no file '
+      'at the output', () async {
+    final Directory scratch = Directory.systemTemp.createTempSync('stopped-');
+    addTearDown(() => scratch.deleteSync(recursive: true));
+    final String container = '${scratch.path}/container';
+    final EffectsDocument document = await EffectsDocument.start(
+      folders: foldersIn(container),
+      gpu: GpuChoice.cpuOnly,
+    );
+    addTearDown(document.dispose);
+    final Directory out = Directory('$container/out')
+      ..createSync(recursive: true);
+    final ItemReference comp = await makeSolidComposition(document.engine, 60);
+    await document.refresh();
+
+    final WatchedExport watched = WatchedExport(document.jobs);
+    final EngineJob job = await document.engine.export(
+      comp: comp,
+      output: '${out.path}/stopped.mp4',
+      format: RenderQueueAddFormat.h264,
+    );
+    await watched.until(
+      (ExportState state) =>
+          state.progress != null &&
+          state.progress!.total > 0 &&
+          state.progress!.done > 0,
+    );
+    await job.cancel();
+    await expectLater(job.result, throwsA(isA<CancelledException>()));
+    expect(
+      filesStarting(out, 'stopped'),
+      isEmpty,
+      reason: 'the engine leaves no file of a stopped export',
+    );
+  });
+
+  test('an export that fails part way is the engine\'s typed failure, and '
+      'leaves none of the pictures it wrote', () async {
+    final Directory scratch = Directory.systemTemp.createTempSync('failed-');
+    addTearDown(() => scratch.deleteSync(recursive: true));
+    final String container = '${scratch.path}/container';
+    final EffectsEngine engine = await EffectsEngine.start(
+      folders: foldersIn(container),
+      gpu: GpuChoice.cpuOnly,
+    );
+    addTearDown(engine.shutDown);
+    final Directory out = Directory('$container/out')
+      ..createSync(recursive: true);
+    List<String> names() => <String>[
+      for (final FileSystemEntity entity in out.listSync())
+        entity.uri.pathSegments.lastWhere((String part) => part.isNotEmpty),
+    ]..sort();
+    // Large enough that the render still writes when the engine reports, so its pictures are seen.
+    final ItemReference comp = await makeSolidComposition(
+      engine,
+      20,
+      width: 1280,
+      height: 720,
+    );
+    // The engine lists every file the export may write before it renders the first, and refuses
+    // the export there, with nothing written, when a folder stands at one of their names. It
+    // reports before it lists, so only a report that counts frames written comes after the
+    // listing. The folder is put then, at a picture halfway through what is left: writing that
+    // picture fails after the render wrote the pictures before it.
+    String? blocked;
+    final EngineJob job = await engine.export(
+      comp: comp,
+      output: '${out.path}/frame.png',
+      format: RenderQueueAddFormat.png,
+    );
+    final Set<String> seen = <String>{};
+    job.progress.listen((Progress progress) {
+      if (blocked == null && progress.done > 0) {
+        final int at = progress.done + (progress.total - progress.done) ~/ 2;
+        blocked = 'frame_${'$at'.padLeft(5, '0')}.png';
+        Directory('${out.path}/$blocked').createSync();
+      }
+      seen.addAll(names());
+    });
+    await expectLater(
+      job.result.timeout(patience),
+      throwsA(isA<CommandFailedException>()),
+    );
+    expect(
+      blocked,
+      isNotNull,
+      reason: 'the export ended before it reported a frame written',
+    );
+    expect(
+      seen.difference(<String>{blocked!}),
+      isNotEmpty,
+      reason:
+          'the render had written nothing before it failed, so this proves '
+          'nothing about what a failure leaves',
+    );
+    expect(names(), <String>[
+      blocked!,
+    ], reason: 'the failed export left a picture of its own');
+    expect(
+      (await engine.frameBytes(comp: comp, maxSide: 16)).width,
+      16,
+      reason: 'the engine answers after the failed export',
+    );
+  });
+
   for (final (String how, Future<void> Function(EffectsDocument) end)
       in <(String, Future<void> Function(EffectsDocument))>[
         ('its dispose', (EffectsDocument document) => document.dispose()),
@@ -348,14 +483,14 @@ void main() {
       addTearDown(document.dispose);
       final Directory out = Directory('$container/out')
         ..createSync(recursive: true);
-      await makeComposition(document, 40);
+      await makeSolidComposition(document.engine, 40);
       await document.refresh();
 
       final WatchedExport watched = WatchedExport(document.jobs);
-      final EngineJob job = await document.engine.export(<String, Object?>{
-        'output': '${out.path}/ended.png',
-        'format': 'png',
-      });
+      final EngineJob job = await document.engine.export(
+        output: '${out.path}/ended.png',
+        format: RenderQueueAddFormat.png,
+      );
       await watched.until(
         (ExportState state) =>
             state.progress != null && state.progress!.done > 0,

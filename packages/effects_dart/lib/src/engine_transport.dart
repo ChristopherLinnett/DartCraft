@@ -1,13 +1,15 @@
 // The one seam between this package and whatever carries a request to the engine.
 
+import 'dart:ui' as ui;
+
 import 'package:dart_craft/dart_craft.dart';
 
 import 'engine_job.dart';
 
 /// How an `EffectsEngine` reaches the engine: it sends a method of the engine's method table with
 /// its JSON parameters and gets the JSON reply, it sends one line of the MCP transport and gets
-/// the line the engine answers with, as text or as JSON, and it asks what the engine's start did
-/// and ends the engine.
+/// the line the engine answers with, as text or as JSON, it starts a job, it renders a frame as
+/// bytes or as an image, and it asks what the engine's start did and ends the engine.
 ///
 /// `dart_craft`'s engine is adapted to this interface; an app's own tests, and a UI library built
 /// on `effects_dart`, stand in a transport of their own to run an `EffectsEngine` with no engine.
@@ -64,6 +66,17 @@ abstract interface class EngineTransport {
   /// before anything is started. Whatever the engine refuses the job with, a transport whose engine
   /// has ended included, is the failure of the job's [EngineJob.result], and not of this call.
   Future<EngineJob> startJob(String method, Map<String, Object?> params);
+
+  /// Renders one frame and answers its pixels as data: the core's `frameBytes`, whose [params] are
+  /// the frame's request as the engine words it.
+  ///
+  /// [params] holds JSON and values that are [JsonRepresentable], as the `params` of [request] do.
+  /// A frame changes nothing in the engine's document.
+  Future<FrameData> frameBytes(Map<String, Object?> params);
+
+  /// Renders one frame and answers it as an image Flutter draws: the core's `frameImage`, for the
+  /// same request as [frameBytes]. The caller disposes the image.
+  Future<ui.Image> frameImage(Map<String, Object?> params);
 
   /// Answers what the engine's start did about the files an export left behind when the system
   /// killed the app. The start has done all of it by the time an engine is in hand: this only tells

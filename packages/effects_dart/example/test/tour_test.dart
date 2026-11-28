@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart_example/tour.dart';
@@ -61,6 +62,14 @@ final class TourEngine implements EngineTransport {
 
   @override
   Future<EngineJob> startJob(String method, Map<String, Object?> params) =>
+      throw UnimplementedError();
+
+  @override
+  Future<FrameData> frameBytes(Map<String, Object?> params) =>
+      throw UnimplementedError();
+
+  @override
+  Future<ui.Image> frameImage(Map<String, Object?> params) =>
       throw UnimplementedError();
 
   @override

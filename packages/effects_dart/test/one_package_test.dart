@@ -1,6 +1,8 @@
 // An app adds `effects_dart` alone, so this file imports nothing of `dart_craft`'s: it compiles only
 // while `effects_dart.dart` hands an app every `dart_craft` type a call takes or throws.
 
+import 'dart:ui' as ui;
+
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -32,6 +34,14 @@ final class MissingLayer implements EngineTransport {
   @override
   Future<EngineJob> startJob(String method, Map<String, Object?> params) =>
       answerStartJob(_life, method, params);
+
+  @override
+  Future<FrameData> frameBytes(Map<String, Object?> params) =>
+      answerFrameBytes(_life, params);
+
+  @override
+  Future<ui.Image> frameImage(Map<String, Object?> params) =>
+      answerFrameImage(_life, params);
 
   @override
   Future<Recovery> recovery() => answerRecovery(_life);

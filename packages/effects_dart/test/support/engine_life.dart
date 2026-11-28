@@ -1,8 +1,11 @@
 // How every stand-in transport of the tests answers the calls of an engine's start and of its
-// end, and the start of a job: written once, so that no stand-in has a reading of
-// `EngineTransport.recovery`, `EngineTransport.shutDown` or `EngineTransport.startJob` of its own.
+// end, the start of a job and a frame: written once, so that no stand-in has a reading of
+// `EngineTransport.recovery`, `EngineTransport.shutDown`, `EngineTransport.startJob`,
+// `EngineTransport.frameBytes` or `EngineTransport.frameImage` of its own.
 
 import 'dart:async';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
 
@@ -42,6 +45,18 @@ final class EngineLife {
 
   /// The jobs the engine was asked to start, in order: a test moves each by hand.
   final List<StandInJob> jobs = <StandInJob>[];
+
+  /// The frame requests the engine was asked for, in order, each as the parameters the transport
+  /// was given.
+  final List<Map<String, Object?>> frames = <Map<String, Object?>>[];
+
+  /// The frame every request of a frame is answered with: a single orange pixel, blue, green, red
+  /// and alpha, whose colour is a test's to compare.
+  FrameData frame = FrameData(
+    width: 1,
+    height: 1,
+    bytes: Uint8List.fromList(const <int>[0x20, 0x80, 0xE0, 0xFF]),
+  );
 
   /// What a shut down waits for before it ends the engine or fails, when set: how a test holds one
   /// in flight, as a real engine's is while its thread winds down.
@@ -178,4 +193,43 @@ Future<EngineJob> answerStartJob(
     job.fail(error);
   }
   return job;
+}
+
+/// Answers `EngineTransport.frameBytes` for a stand-in whose engine is [life]: the request is kept
+/// in [EngineLife.frames] and the answer is [EngineLife.frame], or the refusal the stand-in is made
+/// to fail with, or that its engine was shut down.
+Future<FrameData> answerFrameBytes(
+  EngineLife life,
+  Map<String, Object?> params, {
+  CraftException? failure,
+}) async {
+  life.frames.add(params);
+  final CraftException? error = failure ?? life.refusal;
+  if (error != null) {
+    throw error;
+  }
+  return life.frame;
+}
+
+/// Answers `EngineTransport.frameImage` as [answerFrameBytes] answers the bytes, with the image
+/// those pixels make. The caller disposes it.
+Future<ui.Image> answerFrameImage(
+  EngineLife life,
+  Map<String, Object?> params, {
+  CraftException? failure,
+}) async {
+  final FrameData frame = await answerFrameBytes(
+    life,
+    params,
+    failure: failure,
+  );
+  final Completer<ui.Image> decoded = Completer<ui.Image>();
+  ui.decodeImageFromPixels(
+    frame.bytes,
+    frame.width,
+    frame.height,
+    ui.PixelFormat.bgra8888,
+    decoded.complete,
+  );
+  return decoded.future;
 }

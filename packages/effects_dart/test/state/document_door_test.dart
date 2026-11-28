@@ -132,6 +132,34 @@ void main() {
       });
     });
 
+    final Map<String, Future<Object?> Function(EffectsEngine)> frames =
+        <String, Future<Object?> Function(EffectsEngine)>{
+          'frameBytes': (EffectsEngine e) => e.frameBytes(),
+          'frameImage': (EffectsEngine e) async =>
+              (await e.frameImage()).dispose(),
+        };
+    frames.forEach((
+      String name,
+      Future<Object?> Function(EffectsEngine) frame,
+    ) {
+      test('$name, a frame the engine renders and leaves the document as it '
+          'was, failed or not', () async {
+        await frame(h.document.engine);
+        await settle();
+        expect(h.transport.life.frames, hasLength(1));
+        expect(h.transport.requests, isEmpty);
+        expect(h.transport.lines, isEmpty);
+        h.transport.failure = const InternalErrorException('d', message: 'm');
+        await expectLater(
+          frame(h.document.engine),
+          throwsA(isA<InternalErrorException>()),
+        );
+        await settle();
+        expect(h.transport.life.frames, hasLength(2));
+        expect(h.transport.lines, isEmpty);
+      });
+    });
+
     test('the way in, told of a call that changes nothing', () async {
       DocumentDoor.of(h.document).readAnswered();
       await settle();
