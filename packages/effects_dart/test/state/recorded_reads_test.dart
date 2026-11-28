@@ -129,16 +129,45 @@ void main() {
     }
   });
 
-  test('the recordings were made by the engine at the pin: a pin that brings '
-      'another engine fails here until every recipe is run again', () {
+  test('every field a read reads is held by a recorded session, as the parser '
+      'reads it there, so that a move of the pin to another engine, which '
+      'records the sessions again and leaves the single replies as they were, '
+      'fails here by the name of a field that engine renamed', () {
+    final Map<String, Map<String, ReadField>> bySessions = recordedReads(
+      only: (RecordedReply reply) => reply.inSession,
+    );
+    final List<String> unheld = <String>[];
+    for (final MapEntry<String, Map<String, ReadField>> read in reads.entries) {
+      for (final MapEntry<String, ReadField> field in read.value.entries) {
+        final ReadField? held = bySessions[read.key]?[field.key];
+        if (held == null || held.required != field.value.required) {
+          unheld.add('${read.key} ${field.key}');
+        }
+      }
+    }
+    expect(
+      unheld,
+      isEmpty,
+      reason:
+          'only a single reply holds these as the parser reads them, and a '
+          'move records the sessions again and not the single replies: a '
+          "session's recipe must reach them",
+    );
+  });
+
+  test('the sessions were recorded by the engine at the pin: a pin that '
+      "brings another engine fails here until every session's recipe is run "
+      'again', () {
     expect(
       (recordingsIndex()! as Map<String, Object?>)['engine'],
       FacadeCounts.pin,
       reason:
-          'the pin brings another engine than the one test/fixtures was '
-          'recorded from: run every recipe again with its command line, as '
-          'index.json says under `sessions_about`, and write its commit under '
-          '`engine`',
+          'the pin brings another engine than the one the sessions of '
+          'test/fixtures were recorded from: `dart run craft_gate:update` '
+          'makes the sessions '
+          'again when it moves the pin, and by hand it is `dart run '
+          'tool/record_sessions.dart <built parent> test/fixtures`, which '
+          'writes the engine commit under `engine`',
     );
   });
 

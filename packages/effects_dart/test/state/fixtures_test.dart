@@ -7,17 +7,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../tool/record_sessions.dart' show crc32Of;
 import '../support/recorded_engine.dart';
-
-/// The CRC-32 of [bytes], as the gzip format's own trailer holds it.
-int crc32(List<int> bytes) {
-  final List<int> zipped = gzip.encode(bytes);
-  final int end = zipped.length;
-  return zipped[end - 8] |
-      zipped[end - 7] << 8 |
-      zipped[end - 6] << 16 |
-      zipped[end - 5] << 24;
-}
 
 void main() {
   final Object? index = jsonDecode(
@@ -61,7 +52,7 @@ void main() {
       final String name = entry['file']! as String;
       final List<int> bytes = File('$fixtures/$name').readAsBytesSync();
       expect(bytes, hasLength(entry['bytes']! as int), reason: name);
-      expect(crc32(bytes), entry['crc32'], reason: name);
+      expect(crc32Of(bytes), entry['crc32'], reason: name);
       expect(entry['recording'], isA<String>(), reason: name);
       expect(entry['line'], isA<int>(), reason: name);
       expect(entry['call'], isA<Map<String, Object?>>(), reason: name);
@@ -109,7 +100,7 @@ void main() {
           expect(name, '${session['name']}.$part.jsonl');
           final List<int> bytes = File('$fixtures/$name').readAsBytesSync();
           expect(bytes, hasLength(entry['bytes']! as int), reason: name);
-          expect(crc32(bytes), entry['crc32'], reason: name);
+          expect(crc32Of(bytes), entry['crc32'], reason: name);
           expect(
             linesOf(session, part),
             hasLength(entry['lines']! as int),

@@ -670,6 +670,40 @@ void main() {
     });
   });
 
+  group('the recordings a move of the pin makes again', () {
+    setUp(() => writeWorkspace());
+
+    test('registered soundly, pass in silence', () async {
+      write(
+        gateFile,
+        'recordings:\n'
+        '  - name: sessions\n'
+        '    folder: packages/plugin_one/test/fixtures\n'
+        '    command: [dart, run, packages/plugin_one/tool/record.dart]\n',
+      );
+      expect(await runPins(packages: workspacePackages()), isTrue);
+      expect(said, isEmpty);
+    });
+
+    test('registered so that a move could not run them, fail naming each '
+        'problem, as the move would refuse them', () async {
+      write(
+        gateFile,
+        'recordings:\n'
+        '  - name: sessions\n'
+        '    folder: ../fixtures\n'
+        '    command: dart run tool/record.dart\n',
+      );
+      expect(await runPins(packages: workspacePackages()), isFalse);
+      expect(said, [
+        "gate: pins: $gateFile $recordingsSection: sessions: its folder "
+            "`../fixtures` climbs out of the repository's root",
+        'gate: pins: $gateFile $recordingsSection: sessions: its command is '
+            'no list of the words to run',
+      ]);
+    });
+  });
+
   group('no package takes a sibling', () {
     setUp(() => writeWorkspace());
 

@@ -21,6 +21,7 @@ dev_dependencies:
   analyzer: ^14.7.0
   code_builder: ^4.13.0
   craft_gate: any
+  crypto: ^3.0.6
   dart_style: ^3.1.14
   flutter_test:
     sdk: flutter

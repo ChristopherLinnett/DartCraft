@@ -21,11 +21,13 @@ import 'recorded_session.dart';
 const String sceneSession = 'st4.scene';
 
 /// One reply the recordings hold of a read: [where] it is, the [read] that answers it, the JSON it
-/// holds, and whether it is of the session a real engine is sent again.
+/// holds, whether a recorded session holds it, which a move of the pin to another engine records
+/// again, and whether it is of the session a real engine is sent again.
 typedef RecordedReply = ({
   String where,
   DocumentRead<Object> read,
   Object? json,
+  bool inSession,
   bool inScene,
 });
 
@@ -63,6 +65,7 @@ List<RecordedReply> recordedReplies() {
             where: file,
             read: read,
             json: jsonDecode(textOf(text)),
+            inSession: false,
             inScene: false,
           ));
         }
@@ -76,6 +79,7 @@ List<RecordedReply> recordedReplies() {
             where: file,
             read: read,
             json: jsonDecode(text),
+            inSession: false,
             inScene: false,
           ));
         }
@@ -101,6 +105,7 @@ List<RecordedReply> recordedReplies() {
             where: '$name.replies.jsonl, line ${line.number}',
             read: read,
             json: jsonDecode(line.text),
+            inSession: true,
             inScene: name == sceneSession,
           ));
         }
@@ -159,15 +164,19 @@ Map<String, ReadField> fieldsRead(DocumentRead<Object> read, Object? json) {
   return fields;
 }
 
-/// The fields each read reads, by the read's name, of every recorded reply: what every recording
-/// of a read holds, together, each marked when the recording of the scene holds it. A reply whose
-/// shape another reply of the read had is not asked again.
-Map<String, Map<String, ReadField>> recordedReads() {
+/// The fields each read reads, by the read's name, of every recorded reply, or of those [only]
+/// takes: what every recording of a read holds, together, each marked when the recording of the
+/// scene holds it. A reply whose shape another reply of the read had is not asked again.
+Map<String, Map<String, ReadField>> recordedReads({
+  bool Function(RecordedReply reply)? only,
+}) {
   final Map<String, Map<String, ReadField>> reads =
       <String, Map<String, ReadField>>{};
   final Set<String> seen = <String>{};
   final Map<String, Set<String>> inScene = <String, Set<String>>{};
-  for (final RecordedReply reply in recordedReplies()) {
+  for (final RecordedReply reply in recordedReplies().where(
+    only ?? (RecordedReply _) => true,
+  )) {
     final String name = readName(reply.read);
     final Map<String, Set<String>> shape = shapeOf(reply.json);
     if (reply.inScene) {

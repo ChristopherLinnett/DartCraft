@@ -5,14 +5,15 @@ import 'package:yaml/yaml.dart';
 
 import 'allowances.dart';
 import 'generators.dart';
+import 'recordings.dart';
 
 /// The one file a repository configures its gate in, by its path from the
 /// root.
 ///
 /// It is one mapping, and each of its top-level keys is the section of one
 /// part of the gate, which reads its own section and leaves every other to the
-/// part that owns it: [generatorsSection], [panaSection] and
-/// [publishSection] are the sections there are, and a key that is none of
+/// part that owns it: [generatorsSection], [panaSection], [publishSection]
+/// and [recordingsSection] are the sections there are, and a key that is none of
 /// them is refused, so a misspelt section fails the gate and is never ignored
 /// as a section of some part not yet written. A repository without the file
 /// configures nothing, so its gate holds every stage to its strictest. It
@@ -23,7 +24,12 @@ const gateFile = 'tool/gate.yaml';
 /// Every section the [gateFile] may hold, each named by the constant of the
 /// part of the gate that reads it: the one list, so a part that adds a section
 /// adds it here, and a key outside it is a mistake.
-const gateSections = [generatorsSection, panaSection, publishSection];
+const gateSections = [
+  generatorsSection,
+  panaSection,
+  publishSection,
+  recordingsSection,
+];
 
 /// What a repository's [gateFile] holds, read the one way every part of the
 /// gate reads it.

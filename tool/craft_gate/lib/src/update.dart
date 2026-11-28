@@ -12,6 +12,7 @@ import 'parent.dart';
 import 'parent_build.dart';
 import 'pin_files.dart';
 import 'pins.dart';
+import 'recordings.dart';
 import 'shell.dart';
 import 'stages.dart';
 
@@ -338,7 +339,12 @@ Future<({Parent pin, Map<String, String?> versions})?> _committedIn(
 ///    own code, and the parent's own program says what changed in its API
 ///    surface ([surfaceProgram]), never this code;
 /// 4. `parent.yaml` gets the commit and the version the parent gives at it;
-/// 5. every generator runs ([runGenerate]);
+/// 5. where the move brings another engine commit than the one before it,
+///    every set of recordings the repository registers
+///    ([recordingsSection]) is made again from the new parent's command line,
+///    which a parent built before it held one is refused for, by name, before
+///    anything is written; then every generator runs ([runGenerate]), after
+///    the recordings, since a generator may read them;
 /// 6. every published package's changelog gets its entry, and then its
 ///    version its leftmost non-zero digit raised, the core package last and
 ///    every constraint on the core following its new version, and pub
@@ -557,6 +563,18 @@ Future<int> runUpdate(
     return 1;
   }
 
+  // The recordings a plugin registers are made again where the engine changes,
+  // and a registry that cannot be run is refused with the tree as it was, as
+  // a file that cannot be edited is.
+  final recordings = RecordingRegistry.read(root);
+  if (!recordings.isSound) {
+    for (final problem in recordings.problems) {
+      say('update: $problem');
+    }
+    say('update: nothing changed.');
+    return 1;
+  }
+
   // The text of every file the move edits is read, and its edit made in
   // memory, before any file changes: a file that cannot be edited is a
   // refusal with the tree as it was.
@@ -677,6 +695,9 @@ Future<int> runUpdate(
         shell: shell,
         say: say,
         environment: surroundings,
+        // A parent built before it held every part is moved to as it stands:
+        // a move asks for a part only where it uses one.
+        addMissingParts: false,
       ) !=
       0) {
     say('update: the parent was not built: nothing changed.');
@@ -696,6 +717,25 @@ Future<int> runUpdate(
   if (surface == null) {
     say('update: the API surface could not be compared: nothing changed.');
     return 1;
+  }
+
+  // A plugin's recordings are the engine's own replies, so they are made
+  // again from the new parent's command line when the engine the surface names
+  // is another one, and the command line is asked for by name before anything
+  // is written: a parent that holds none is a refusal with the tree as it was.
+  Directory? recordWith;
+  if (recordings.recordings.isNotEmpty) {
+    try {
+      final builtFrom = from.built(surroundings);
+      final builtTo = moved.built(surroundings);
+      if (engineCommitIn(builtFrom) != engineCommitIn(builtTo)) {
+        moved.madePart(builtTo, builtParentCommandLine);
+        recordWith = builtTo;
+      }
+    } on PinRefusal catch (refusal) {
+      say('update: ${refusal.message}: nothing changed.');
+      return 1;
+    }
   }
 
   say(
@@ -724,7 +764,23 @@ Future<int> runUpdate(
   say('update: wrote ${pin.file.path}');
   final failed = <String>[];
 
-  // Step 5.
+  // Step 5. The recordings are made before the generators run, since a
+  // generator may read them, as one that hands a device what the recordings
+  // hold does, and a recording is made from the new parent alone.
+  if (recordWith != null) {
+    for (final recording in recordings.recordings) {
+      say('update: making ${recording.name} again from the new engine');
+      final failure = await recording.record(
+        root: root,
+        shell: shell,
+        parent: recordWith,
+      );
+      if (failure != null) {
+        say('update: ${recording.name}: $failure');
+        failed.add('record ${recording.name}');
+      }
+    }
+  }
   if (await runGenerate(
         arguments: const [],
         root: root,

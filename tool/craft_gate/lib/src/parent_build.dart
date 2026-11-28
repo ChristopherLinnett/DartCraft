@@ -41,11 +41,35 @@ File builtApiSurface(Directory builtParent) => File(
   p.join(builtParent.path, builtParentModels, p.basename(apiSurfaceModel.path)),
 );
 
+/// The commit of the engine the built parent in [builtParent] is of: the
+/// `pin` of its API surface, which the facade and a plugin's recordings are
+/// held to. Throws a [PinRefusal] naming the file when it names none.
+String engineCommitIn(Directory builtParent) {
+  final file = builtApiSurface(builtParent);
+  try {
+    if (jsonDecode(file.readAsStringSync()) case {'pin': final String pin}
+        when pin.isNotEmpty) {
+      return pin;
+    }
+  } on FormatException {
+    // Not JSON: it names no engine.
+  } on FileSystemException {
+    // Not there: it names no engine.
+  }
+  throw PinRefusal('${file.path} names no engine commit under `pin`');
+}
+
 /// The name a build in progress holds the built parent of [commit] under,
 /// beside its final one in the folder of built parents [parents]: only a
 /// finished parent stands under the name [builtParentIn] gives.
 Directory temporaryParentIn(String parents, String commit) =>
     Directory(p.join(parents, '.${shortCommitOf(commit)}.tmp'));
+
+/// The name the parts a build adds to the standing built parent of [commit]
+/// are made under, beside it in the folder of built parents [parents]: a
+/// built parent is read-only, so they are made apart and moved in whole.
+Directory temporaryPartsIn(String parents, String commit) =>
+    Directory(p.join(parents, '.${shortCommitOf(commit)}.parts.tmp'));
 
 /// The lock a build holds for as long as it works in the folder of built
 /// parents [parents]. There is one for the folder, not one for each commit:
@@ -118,6 +142,16 @@ String _partIn(Directory folder, String part) =>
 /// or a tool of it is still at work and what to remove. No build takes a
 /// held lock over, since a tool a killed build started can outlive it.
 ///
+/// A built parent holds, beside its libraries and models, what the parent's
+/// own scripts make: the Birthday Card by `tools/birthday-card.sh` and the
+/// engine's command line by `tools/oracle.sh` ([builtParentMadeParts]). A
+/// commit whose checkout lacks either script is refused before anything is
+/// built. A parent that stands without one of them, built before the command
+/// made it, is not left so: the command makes what it lacks in a folder of its
+/// own and moves it in whole, the one change a built parent ever takes. With
+/// [addMissingParts] false it leaves such a parent as it is, which a move of a
+/// pin asks for, since a move needs those parts only where it uses them.
+///
 /// Every refusal names what is wrong and the fix, and comes before anything
 /// is built. Answers the exit code: 0 when the parent stands built, or stood
 /// built already, 1 on a refusal or a failed step, and [usageError] on a
@@ -130,6 +164,7 @@ Future<int> runParentBuild(
   Map<String, String>? environment,
   Stream<void>? interrupts,
   Stream<void>? terminations,
+  bool addMissingParts = true,
 }) async {
   if (arguments.isEmpty) {
     say('parent: no word says what to do: $parentUsage');
@@ -193,9 +228,17 @@ Future<int> runParentBuild(
   final parents = p.normalize(Directory(named).absolute.path);
   final built = builtParentIn(parents, commit);
 
-  /// Whether the parent stands built, saying so when it does.
+  /// The parts of [builtParentMadeParts] the parent standing in [built] lacks.
+  List<String> lacking() => [
+    for (final made in builtParentMadeParts)
+      if (!File(_partIn(built, made.part)).existsSync()) made.part,
+  ];
+
+  /// Whether the parent stands built with nothing for this run to add, saying
+  /// so when it does.
   bool standsBuilt() {
     if (!built.existsSync()) return false;
+    if (addMissingParts && lacking().isNotEmpty) return false;
     say(
       'parent: ${built.path} is built already: a built parent never changes, '
       'so nothing is done.',
@@ -207,19 +250,32 @@ Future<int> runParentBuild(
   // no JDK, no Android SDK, and no folder it may write in.
   if (standsBuilt()) return 0;
 
-  final (jdk, noJdk) = await findParentJdk(shell, directory: root);
-  if (jdk == null) {
-    say('parent: $noJdk');
-    return 1;
-  }
-  final (sdk, noSdk) = await findAndroidSdk(
-    shell,
-    environment: surroundings,
-    directory: root,
-  );
-  if (sdk == null) {
-    say('parent: $noSdk');
-    return 1;
+  // A parent that stands lacking a part is only added to, and no library is
+  // built again: the scripts that make the parts need neither a JDK nor an
+  // Android SDK.
+  final adding = built.existsSync();
+  final String? jdk;
+  final String? sdk;
+  if (adding) {
+    jdk = null;
+    sdk = null;
+  } else {
+    final (foundJdk, noJdk) = await findParentJdk(shell, directory: root);
+    if (foundJdk == null) {
+      say('parent: $noJdk');
+      return 1;
+    }
+    final (foundSdk, noSdk) = await findAndroidSdk(
+      shell,
+      environment: surroundings,
+      directory: root,
+    );
+    if (foundSdk == null) {
+      say('parent: $noSdk');
+      return 1;
+    }
+    jdk = foundJdk.path;
+    sdk = foundSdk;
   }
 
   final build = _Build(
@@ -229,7 +285,7 @@ Future<int> runParentBuild(
     commit: commit,
     pinned: commit == pin.commit,
     parents: parents,
-    tools: {'JAVA_HOME': jdk.path, 'ANDROID_HOME': sdk},
+    tools: {'JAVA_HOME': ?jdk, 'ANDROID_HOME': ?sdk},
   );
   // Where the build works: the caller's checkout, by a path that means the
   // same place wherever a tool runs, or the command's own clone.
@@ -250,7 +306,10 @@ Future<int> runParentBuild(
         // have ended, and given the lock back, since the question was first
         // asked.
         if (standsBuilt()) return 0;
-        return build.run(checkout, own: namedCheckout == null);
+        final own = namedCheckout == null;
+        return built.existsSync()
+            ? build.addParts(checkout, lacking(), own: own)
+            : build.run(checkout, own: own);
       },
       keptFor: () => build.lockHeldFor,
       failed: (error) {
@@ -711,6 +770,8 @@ final class _Build {
       }
     }
 
+    if (!_scriptsPresent(checkout)) return 1;
+
     final temporary = temporaryParentIn(parents, commit);
     if (temporary.existsSync()) {
       say(
@@ -816,6 +877,14 @@ final class _Build {
     );
     if (modelsCopied != null) return stop(modelsCopied);
 
+    // What the parent's own scripts make beside the libraries.
+    final madeFailure = await _makeParts(checkout, temporary, [
+      for (final made in builtParentMadeParts) made.part,
+    ]);
+    if (madeFailure != null) {
+      return stop(madeFailure, _interrupted ? '' : doctor);
+    }
+
     // Complete: the name it keeps, and nothing may change under it again.
     final built = builtParentIn(parents, commit);
     temporary.renameSync(built.path);
@@ -838,6 +907,210 @@ final class _Build {
     }
     say('parent: built ${built.path}');
     return 0;
+  }
+
+  /// Adds [parts], those of [builtParentMadeParts] the standing built parent
+  /// of the commit lacks, built before the command made them: they are made
+  /// in a folder of their own beside it, and only once whole are they moved
+  /// in, the one change a built parent takes, with the parent made writable
+  /// for that alone and read-only again however the move ends. Answers the
+  /// command's exit code.
+  Future<int> addParts(
+    Directory checkout,
+    List<String> parts, {
+    required bool own,
+  }) async {
+    final fit = own
+        ? await _ownCheckout(checkout)
+        : await _namedCheckout(checkout);
+    if (!fit || !_scriptsPresent(checkout)) return 1;
+    final built = builtParentIn(parents, commit);
+    final scratch = temporaryPartsIn(parents, commit);
+    if (scratch.existsSync()) {
+      say(
+        'parent: removing the folder of parts a killed run left behind: '
+        '${scratch.path}',
+      );
+      scratch.deleteSync(recursive: true);
+    }
+    scratch.createSync(recursive: true);
+    say(
+      'parent: ${built.path} was built before the command made '
+      '${parts.join(' and ')}: adding it',
+    );
+    final failure = await _makeParts(checkout, scratch, parts);
+    if (failure != null) {
+      final fate = _toolLeft is ToolGone
+          ? _removedParts(scratch)
+          : 'the folder of parts is left, as a tool that did not end may '
+                'still write in it';
+      say(
+        'parent: $failure: $fate; ${built.path} is as it was.'
+        '${_interrupted ? '' : _doctorWords(checkout)}',
+      );
+      return 1;
+    }
+    // The parent is writable only while the parts go in, and sealed again
+    // whatever happens, as a build seals the parent it completes.
+    final unsealed = await _tool(
+      'chmod',
+      'chmod',
+      ['-R', 'u+w', built.path],
+      saying: 'making ${built.path} writable to add ${parts.join(' and ')}',
+      directory: Directory(parents),
+      always: true,
+    );
+    String? moved;
+    if (unsealed == null) {
+      moved = await _tool(
+        'the copy of the parts',
+        'rsync',
+        ['-a', '${scratch.path}${p.separator}', '${built.path}${p.separator}'],
+        saying: 'copying ${parts.join(' and ')} into ${built.path}',
+        directory: Directory(parents),
+        always: true,
+      );
+    }
+    final sealed = await _tool(
+      'chmod',
+      'chmod',
+      ['-R', 'a-w', built.path],
+      saying: 'making ${built.path} read-only again',
+      directory: Directory(parents),
+      always: true,
+    );
+    final problem = unsealed ?? moved;
+    if (problem != null || sealed != null) {
+      say(
+        'parent: ${problem ?? sealed}: ${built.path} may hold only some of '
+        '${parts.join(' and ')}; run the command again, and make it '
+        'read-only by hand if it is not: chmod -R a-w "${built.path}"',
+      );
+      return 1;
+    }
+    say('parent: ${_removedParts(scratch)}.');
+    say('parent: added ${parts.join(' and ')} to ${built.path}');
+    return 0;
+  }
+
+  /// Removes [scratch], the folder the parts were made in, and says what
+  /// became of it.
+  String _removedParts(Directory scratch) {
+    try {
+      if (scratch.existsSync()) scratch.deleteSync(recursive: true);
+      return 'the folder of parts is removed';
+    } on FileSystemException catch (error) {
+      return 'the folder of parts could not be removed (${_wordsOf(error)}) '
+          'and is left for the next run to remove';
+    }
+  }
+
+  /// Whether [checkout] holds the two scripts that make the parts of a built
+  /// parent beside its libraries, the refusal said when one is missing: a
+  /// commit that has none is no commit to build from, and it is found before
+  /// anything is built.
+  bool _scriptsPresent(Directory checkout) {
+    for (final script in _partScripts) {
+      if (!File(p.join(checkout.path, 'tools', script)).existsSync()) {
+        say(
+          'parent: the checkout at $commit has no tools/$script: '
+          '${checkout.path} gives no way to make a part a built parent '
+          'holds; name a commit that has it.',
+        );
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Makes [parts] of a built parent in [into], laid out as a built parent is,
+  /// by the parent's own scripts: the Birthday Card by
+  /// `tools/birthday-card.sh`, and the engine's command line by the program
+  /// `tools/oracle.sh` prints the path of, copied with its mode. Answers
+  /// nothing when each stands, or the words that say how one did not.
+  Future<String?> _makeParts(
+    Directory checkout,
+    Directory into,
+    List<String> parts,
+  ) async {
+    if (parts.contains(builtParentBirthdayCard)) {
+      final card = File(_partIn(into, builtParentBirthdayCard));
+      final failure = await _tool(
+        'tools/$_birthdayCardScript',
+        p.join(checkout.path, 'tools', _birthdayCardScript),
+        [card.parent.path],
+        saying:
+            'running tools/$_birthdayCardScript ${card.parent.path} in '
+            '${checkout.path}',
+        directory: checkout,
+      );
+      if (failure != null) return failure;
+      if (!card.existsSync()) {
+        return 'tools/$_birthdayCardScript wrote no $builtParentBirthdayCard';
+      }
+    }
+    if (parts.contains(builtParentCommandLine)) {
+      final printed = await _toolPrinting(
+        'tools/$_oracleScript',
+        p.join(checkout.path, 'tools', _oracleScript),
+        saying: 'running tools/$_oracleScript in ${checkout.path}',
+        directory: checkout,
+      );
+      if (printed.failure != null) return printed.failure;
+      final named = printed.output.trim().split('\n').last.trim();
+      final program = File(named);
+      if (named.isEmpty || !program.existsSync()) {
+        return 'tools/$_oracleScript printed no program that stands: '
+            '${named.isEmpty ? 'nothing' : named}';
+      }
+      final target = File(_partIn(into, builtParentCommandLine));
+      if (p.basename(program.path) != p.basename(target.path)) {
+        return 'tools/$_oracleScript built ${p.basename(program.path)}, '
+            'where a built parent holds ${p.basename(target.path)}';
+      }
+      target.parent.createSync(recursive: true);
+      final copied = await _tool(
+        'the copy of the engine\'s command line',
+        'rsync',
+        ['-a', program.path, '${target.parent.path}${p.separator}'],
+        saying: 'copying ${program.path} into ${target.parent.path}',
+        directory: checkout,
+      );
+      if (copied != null) return copied;
+    }
+    return null;
+  }
+
+  /// Runs [executable] in [directory] as [_tool] does, but holds what it
+  /// prints apart, since the parent's script that finds the engine's command
+  /// line answers by printing where it is. [failure] is null when it
+  /// succeeded.
+  Future<({String? failure, String output})> _toolPrinting(
+    String what,
+    String executable, {
+    required String saying,
+    required Directory directory,
+  }) async {
+    if (_interrupted) {
+      return (failure: '$_stopped before $what started', output: '');
+    }
+    say('parent: $saying');
+    final RunResult result;
+    try {
+      result = await shell.capture(executable, const [], directory: directory);
+    } on ProcessException catch (error) {
+      await _ending;
+      return (failure: '$what could not start: ${error.message}', output: '');
+    }
+    await _ending;
+    if (_interrupted) return (failure: '$_stopped while $what ran', output: '');
+    if (result.exitCode != 0) {
+      for (final line in result.stderr.trim().split('\n')) {
+        say('parent:   $line');
+      }
+      return (failure: '$what failed with exit ${result.exitCode}', output: '');
+    }
+    return (failure: null, output: result.stdout);
   }
 
   /// What the parent's own tools need of a machine is the parent's to name:
@@ -1179,6 +1452,14 @@ String? _executableOf(String messages, String name) {
   }
   return null;
 }
+
+/// The parent's script that makes the Birthday Card, and the one that builds
+/// the engine's command line and prints where it is.
+const _birthdayCardScript = 'birthday-card.sh';
+const _oracleScript = 'oracle.sh';
+
+/// The scripts a checkout must hold to make [builtParentMadeParts].
+const _partScripts = [_birthdayCardScript, _oracleScript];
 
 /// The branch of the parent a pin moves along: a pin names only a commit it
 /// reaches.

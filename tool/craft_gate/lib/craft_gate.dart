@@ -14,6 +14,7 @@ export 'src/parent.dart';
 export 'src/parent_build.dart';
 export 'src/pin_files.dart';
 export 'src/pins.dart';
+export 'src/recordings.dart';
 export 'src/shell.dart';
 export 'src/stages.dart';
 export 'src/toolchain.dart';

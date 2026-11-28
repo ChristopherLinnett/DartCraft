@@ -11,6 +11,7 @@ import 'gate.dart';
 import 'gate_file.dart';
 import 'packages.dart';
 import 'parent.dart';
+import 'registry_section.dart';
 import 'shell.dart';
 
 /// The section of the [gateFile] a repository registers its generators in. A
@@ -357,76 +358,44 @@ final class GeneratorRegistry {
   /// the part of the gate that owns it. A repository whose gate file names no
   /// generators registers none, and nothing against it.
   factory GeneratorRegistry.read(Directory root) {
-    final gate = GateFile.read(root);
-    if (gate.problem case final problem?) {
-      return GeneratorRegistry(problems: [problem]);
-    }
-    final Object? entries = gate[generatorsSection];
-    if (entries == null) return const GeneratorRegistry();
-    if (entries is! YamlList) {
-      return const GeneratorRegistry(
-        problems: ['$_where holds no list of generators'],
-      );
-    }
     final generators = <Generator>[];
-    final problems = <String>[];
-    for (var place = 0; place < entries.length; place++) {
-      final Object? entry = entries[place];
-      final Object? named = entry is YamlMap ? entry['name'] : null;
-      final name = named is String && named.isNotEmpty ? named : null;
-      final label = name ?? 'generator ${place + 1}';
-      if (entry is! YamlMap) {
-        problems.add(
-          '$label: it is no generator of a name, what it owns and a command',
-        );
-        continue;
-      }
-      if (name == null) problems.add('$label: it names no name');
-      for (final Object? key in entry.keys) {
-        if (key is! String || !_keys.contains(key)) {
-          problems.add('$label: no key of a generator is called `$key`');
+    final problems = readRegistrySection(
+      root,
+      section: generatorsSection,
+      kind: 'generator',
+      shape: 'a name, what it owns and a command',
+      keys: _keys,
+      verb: 'writes',
+      each: (entry, problems) {
+        final owned = _ownedBy(entry.label, entry.fields, root, problems);
+        final command = entry.command(problems);
+        final Object? needs = entry.fields['needs'];
+        if (entry.fields.containsKey('needs') && needs != parentNeed) {
+          problems.add(
+            '${entry.label}: it needs `$needs`, and the one thing the gate '
+            'hands a generator is `$parentNeed`',
+          );
         }
-      }
-      final owned = _ownedBy(label, entry, root, problems);
-      final Object? namedCommand = entry['command'];
-      final command = _commandOf(namedCommand);
-      if (command == null) {
-        problems.add(
-          namedCommand == null
-              ? '$label: it names no command that writes it'
-              : '$label: its command is no list of the words to run',
-        );
-      }
-      final Object? needs = entry['needs'];
-      if (entry.containsKey('needs') && needs != parentNeed) {
-        problems.add(
-          '$label: it needs `$needs`, and the one thing the gate hands a '
-          'generator is `$parentNeed`',
-        );
-      }
-      if (name != null && owned != null && command != null) {
-        generators.add(
-          Generator(
-            name: name,
-            path: owned.path,
-            ownsFile: owned.isFile,
-            command: command,
-            needsParent: needs == parentNeed,
-          ),
-        );
-      }
-    }
-    for (var place = 0; place < generators.length; place++) {
-      problems.addAll(_clashes(generators, place));
-    }
-    return GeneratorRegistry(
-      generators: generators,
-      problems: [for (final problem in problems) '$_where $problem'],
+        if (entry.name case final name? when owned != null && command != null) {
+          generators.add(
+            Generator(
+              name: name,
+              path: owned.path,
+              ownsFile: owned.isFile,
+              command: command,
+              needsParent: needs == parentNeed,
+            ),
+          );
+        }
+      },
+      after: (problems) {
+        for (var place = 0; place < generators.length; place++) {
+          problems.addAll(_clashes(generators, place));
+        }
+      },
     );
+    return GeneratorRegistry(generators: generators, problems: problems);
   }
-
-  /// How every line about the registry's entries names where they are.
-  static const _where = '$gateFile $generatorsSection:';
 
   /// The keys one entry of the registry holds.
   static const _keys = {'name', 'folder', 'file', 'command', 'needs'};
@@ -495,7 +464,7 @@ final class GeneratorRegistry {
     return null;
   }
   if (folder != null) {
-    final (:path, :wrong) = _placeOf(folder, root);
+    final (:path, :wrong) = placeOf(folder, root);
     if (path != null && p.posix.basename(path) == generatedFolder) {
       return (path: path, isFile: false);
     }
@@ -506,12 +475,12 @@ final class GeneratorRegistry {
     return null;
   }
   if (file != null) {
-    final (:path, :wrong) = _placeOf(file, root);
+    final (:path, :wrong) = placeOf(file, root);
     if (path == null) {
       problems.add('$label: its file `$file` $wrong');
       return null;
     }
-    if (_inGeneratedFolder(path)) {
+    if (inGeneratedFolder(path)) {
       problems.add(
         '$label: its file `$file` lies in a folder named `$generatedFolder`, '
         'which only a generator of the whole folder writes',
@@ -534,9 +503,10 @@ final class GeneratorRegistry {
 /// is refused: in another checkout it would lead elsewhere. It lies outside
 /// git's own `.git`, which no commit holds, and neither it nor any folder on
 /// its way is a symbolic link: git holds nothing beyond a link, and a run
-/// replaces what a generator owns wherever the link leads, out of the
-/// repository included.
-({String? path, String? wrong}) _placeOf(Object? named, Directory root) {
+/// replaces what a generator owns, and a re-recording writes what a plugin
+/// keeps its recordings in, wherever the link leads, out of the repository
+/// included. The registry of recordings names its places the same way.
+({String? path, String? wrong}) placeOf(Object? named, Directory root) {
   if (named is! String || named.isEmpty || p.posix.isAbsolute(named)) {
     return (path: null, wrong: "is no path from the repository's root");
   }
@@ -572,21 +542,9 @@ final class GeneratorRegistry {
 /// Whether [file], a path from the repository's root, lies in a folder named
 /// [generatedFolder], in any case: a disk that folds case holds `Generated`
 /// and `generated` as one folder, so no spelling hides a file from the rules.
-bool _inGeneratedFolder(String file) => p.posix
+bool inGeneratedFolder(String file) => p.posix
     .split(p.posix.dirname(file))
     .any((folder) => folder.toLowerCase() == generatedFolder);
-
-/// The command an entry names, when it names a list of the words to run. One
-/// string is refused, however it would be read: nothing the gate runs goes
-/// through a shell.
-List<String>? _commandOf(Object? named) {
-  if (named is! YamlList ||
-      named.isEmpty ||
-      !named.every((Object? word) => word is String && word.isNotEmpty)) {
-    return null;
-  }
-  return [for (final Object? word in named) word as String];
-}
 
 /// The work behind `dart run craft_gate:generate`: run every generator the
 /// repository at [root] registers, each into a scratch folder, and put what
@@ -840,7 +798,7 @@ List<String> _noGeneratorWrites(
   List<Generator> generators,
 ) => [
   for (final file in held)
-    if (_inGeneratedFolder(file) &&
+    if (inGeneratedFolder(file) &&
         !generators.any((generator) => generator.owns(file)))
       '$file: no generator in $gateFile writes here, so nothing regenerates it',
 ];

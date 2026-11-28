@@ -8,5 +8,5 @@ const String cardFolder = 'assets/templates';
 /// The template's file, as the parent names it.
 const String cardTemplate = 'Birthday Card.ectemplate';
 
-/// The file beside it that names the engine commit it was put there for.
-const String cardStamp = 'Birthday Card.engine';
+/// The file beside it that names the parent it was put there for.
+const String cardStamp = 'Birthday Card.parent';

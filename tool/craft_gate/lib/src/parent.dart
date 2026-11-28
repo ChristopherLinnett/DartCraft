@@ -80,6 +80,26 @@ const builtParentSwiftPackage = 'ios/sdk';
 /// its own file name: see [builtParentMaven].
 const builtParentModels = 'model';
 
+/// The parent's Birthday Card in a built parent, the template its running
+/// example opens: made by the parent's own `tools/birthday-card.sh` with the
+/// engine's command line at the commit, so it is the recipe's and nothing
+/// else's. See [builtParentMaven].
+const builtParentBirthdayCard = 'template/Birthday Card.ectemplate';
+
+/// The engine's own command line in a built parent, the program the parent's
+/// `tools/oracle.sh` builds at the engine commit its API surface names: what
+/// a plugin's recordings are made with. See [builtParentMaven].
+const builtParentCommandLine = 'command-line/effectcraft-cli';
+
+/// What a built parent holds that its own scripts make beyond its libraries
+/// and models: each by its path in the built parent, with the words a refusal
+/// calls it. A parent built before one of them was added lacks it, and the
+/// command that builds a parent adds it.
+const builtParentMadeParts = [
+  (part: builtParentBirthdayCard, what: 'Birthday Card template'),
+  (part: builtParentCommandLine, what: "engine's command line"),
+];
+
 /// The version the libraries of the build of [commit] are published under
 /// until the parent has a release, where [version] is the parent's own at
 /// that commit. It names the commit, so the build of one commit is never
@@ -256,6 +276,24 @@ final class Parent {
   String notBuiltIn(String folder) =>
       'no built CraftBridge parent for the pinned commit $commit in $folder; '
       'build that commit with $parentBuildCommand';
+
+  /// The file [part], one of [builtParentMadeParts], of the built parent of
+  /// this pin in [built], or a refusal naming what the parent lacks and the
+  /// command that adds it: a parent built before the command made the part
+  /// holds none, and is never read as if it did. The one wording of that
+  /// refusal, for every reader of a part.
+  File madePart(Directory built, String part) {
+    final file = File(p.joinAll([built.path, ...part.split('/')]));
+    if (file.existsSync()) return file;
+    final what = builtParentMadeParts
+        .firstWhere((made) => made.part == part)
+        .what;
+    throw PinRefusal(
+      'the built parent in ${built.path} holds no $what ($part): it was '
+      'built before the command made one, and the command adds it to a '
+      'parent built before: $parentBuildCommand $commit',
+    );
+  }
 
   /// The folder of the built parent of this pin, on the machine whose
   /// environment is [environment]: where every file of the parent at the

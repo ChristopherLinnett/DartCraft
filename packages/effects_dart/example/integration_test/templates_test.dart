@@ -10,7 +10,6 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
-import 'package:effects_dart/src/generated/facade_counts.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,19 +17,21 @@ import 'package:integration_test/integration_test.dart';
 
 import 'card.dart';
 import 'card_files.dart';
+import 'generated/recorded_reads.dart' show pinnedParent;
 import 'support.dart';
 
 /// Where the template is among the example's assets.
 const String cardAsset = '$cardFolder/$cardTemplate';
 
-/// The file beside it that names the engine commit it was put there for.
+/// The file beside it that names the parent it was put there for.
 const String stampAsset = '$cardFolder/$cardStamp';
 
 /// What makes the template and puts it where the app reads it, which a failure names.
 const String cardCommand =
-    "make it with CraftBridge's tools/birthday-card.sh <folder> at the pin, "
-    'run `dart run tool/birthday_card.dart <folder>` in the repository, and '
-    'build the example again';
+    'run `dart run tool/birthday_card.dart` in packages/effects_dart, which '
+    'takes the template from the built parent of the pin (`dart run '
+    'craft_gate:parent build` adds it to a parent built before it held one), '
+    'and build the example again';
 
 /// The frames the card has: 6 seconds at 30 frames a second.
 const int cardFrames = 180;
@@ -53,10 +54,10 @@ final class CardFolders {
     } on FlutterError {
       fail('the app holds no $cardAsset and $stampAsset: $cardCommand');
     }
-    if (stamp.trim() != FacadeCounts.pin) {
+    if (stamp.trim() != pinnedParent) {
       fail(
-        '$cardAsset was put there for the engine ${stamp.trim()}, and the '
-        'package is generated for ${FacadeCounts.pin}: $cardCommand',
+        '$cardAsset was put there for the parent ${stamp.trim()}, and the '
+        'repository pins $pinnedParent: $cardCommand',
       );
     }
     final File template =
