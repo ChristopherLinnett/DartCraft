@@ -208,9 +208,8 @@ void main() {
 
     test('leave the history and the state as they were', () => run());
 
-    test('are compared as values: `2` and `2.0` are one number, as a reply '
-        'through `request` holds it on iOS, and `2` and `2.5` are two, in any '
-        'order of the keys', () async {
+    test('are compared as values: `2` and `2.0` are one number, and `2` and '
+        '`2.5` are two, in any order of the keys', () async {
       Future<void> compare(Object? before, Object? after) async {
         final List<Object?> answers = <Object?>[before, after];
         int asked = 0;

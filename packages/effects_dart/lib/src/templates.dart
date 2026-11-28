@@ -284,8 +284,8 @@ final class TemplateControl {
   final bool overridden;
 
   /// The control's value as the engine wrote it: text for a text control, a list of numbers for a
-  /// colour, the id of the imported item for a media control (a `num`: it reads `2` or `2.0` by
-  /// platform), or `null` for a control that holds none.
+  /// colour, the id of the imported item for a media control (a `num`, whether the engine wrote it
+  /// `2` or `2.0`), or `null` for a control that holds none.
   final Object? value;
 
   @override

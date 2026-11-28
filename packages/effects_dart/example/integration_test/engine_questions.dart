@@ -40,8 +40,8 @@ Future<Object?> askTool(
 /// state as [history] and [state] answer them before any ran.
 ///
 /// The answers are compared as values with `equals`, which compares numbers as numbers: a whole
-/// number and the same number written with a decimal point are one, as a reply through `request`
-/// holds `2` on iOS where the engine wrote `2.0`.
+/// number and the same number written with a decimal point are one, as the engine writes a whole
+/// number either way.
 Future<void> expectReadsChangeNothing({
   required Map<String, Future<void> Function()> reads,
   required Future<Object?> Function() history,

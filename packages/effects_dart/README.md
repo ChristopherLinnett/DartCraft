@@ -55,8 +55,6 @@ EXCLUDED_ARCHS[sdk=iphonesimulator*]=x86_64
 
 The example app in [`example/`](example) is a new Flutter app set up exactly so, and a test holds each line above to its files. The simulator does not run on an Intel Mac. To build the example itself from a copy that `dart pub unpack` made, first rename its folder from `effects_dart-<version>` to `effects_dart`: in a folder named with its version, Flutter does not resolve the example of a plugin with a Swift package (`unable to override package`). An app that depends on the package is not affected.
 
-The reply of a call (a line of the MCP transport, which the document's own reads use, passes as the engine wrote it) differs on iOS until the parent's Swift engine carries JSON as text (craftbridge#450) and `dart_craft` passes it through (DartCraft#46). A whole number the engine wrote as `2.0` reaches Dart as the `int` `2` where Android gives a `double`, so read a number of a reply as a `num`. An object's keys come in an order that changes with every process where Android gives the engine's sorted order, so read a reply by its keys. `dart_craft`'s README lists all four differences.
-
 Before CraftBridge has a release, the plugin finds the Swift package of the pinned CraftBridge commit in the folder named by the environment variable `CRAFTBRIDGE_PARENTS`, which must be set in the shell that starts `flutter` and Xcode (an IDE sees it only when started from such a shell); a build without it is refused in words that say so.
 
 ## Using it

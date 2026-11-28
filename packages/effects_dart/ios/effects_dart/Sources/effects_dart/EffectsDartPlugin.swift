@@ -18,8 +18,8 @@ public final class EffectsDartPlugin: NSObject, FlutterPlugin {
             // The parent's own start, awaited: it proves it can write where the folders point.
             let engine = try await EffectsEngine.start(folders: folders, gpu: gpu.parentChoice)
             return ParentEngineDoor(
-                request: engine.request, mcp: engine.mcp, frame: engine.frame(params:format:), job: engine.job,
-                recovery: engine.recovery, shutDown: engine.shutDown
+                request: engine.requestJSON, mcp: engine.mcp, frame: engine.frameJSON(params:format:),
+                job: engine.jobJSON, recovery: engine.recovery, shutDown: engine.shutDown
             ).asBridgeEngine()
         }
     }

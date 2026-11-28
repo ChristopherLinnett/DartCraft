@@ -8,8 +8,7 @@
 // package, so that both can read it.
 
 /// The kind of [value]: the word a shape holds for it. A whole number and a fraction are both a
-/// `number`, since a reply through the platform's `request` holds `2` where the engine wrote
-/// `2.0` on iOS.
+/// `number`: a shape says what a reply is made of, never how the engine wrote a number of it.
 String kindOf(Object? value) => switch (value) {
   null => 'null',
   bool() => 'bool',

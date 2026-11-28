@@ -262,8 +262,8 @@ void main() {
               valueIn<int>(own, 'width'),
               valueIn<int>(own, 'height'),
             ),
-            // A number of a reply is a `num`: iOS hands a whole one to Dart as
-            // an `int`, where Android hands it as the engine wrote it.
+            // The engine writes a duration and a rate as the numbers they are,
+            // so they are read as a `num`.
             duration: valueIn<num>(own, 'duration').toDouble(),
             frameRate: valueIn<num>(own, 'frameRate').toDouble(),
             layerCount: valueIn<List<Object?>>(own, 'layers').length,
@@ -669,6 +669,31 @@ void main() {
     final Object? history = await engine.edit.history(steps: 2.0);
     expect(valueIn<List<Object?>>(history, 'redo'), hasLength(2));
     expect(await compositionsOf(engine), <String>['One']);
+    await engine.shutDown();
+  });
+
+  test('a reply reaches Dart as the engine wrote it: a number written with a '
+      'point is a double, and the keys are in the engine\'s order', () async {
+    final EffectsEngine engine = await EffectsEngine.start();
+    final int comp = valueIn<int>(
+      await engine.comp.new_(name: 'As written', width: 640, height: 360),
+      'comp',
+    );
+    final Map<String, Object?> info =
+        (await engine.comp.info(comp: comp))! as Map<String, Object?>;
+    // The engine writes a new composition's background as `[0.0,0.0,0.0]` and
+    // its work area as `[0.0,10.01]`, whole numbers among the fractions.
+    expect(
+      valueIn<List<Object?>>(info, 'background'),
+      everyElement(isA<double>()),
+    );
+    expect(valueIn<List<Object?>>(info, 'workArea').first, isA<double>());
+    // A whole number written without one stays an `int`.
+    expect(valueIn<Object>(info, 'width'), isA<int>());
+    // The engine writes an object's keys sorted, and Dart reads them in the
+    // order they were written.
+    expect(info.keys.toList(), orderedEquals(info.keys.toList()..sort()));
+    expect(info.keys, containsAll(<String>['background', 'workArea']));
     await engine.shutDown();
   });
 
