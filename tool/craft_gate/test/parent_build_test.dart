@@ -43,6 +43,10 @@ void main() {
   late String jdk;
   late Map<String, String> environment;
 
+  /// The stand-in of the engine's command line the parent's `oracle.sh` builds
+  /// and prints the path of: an executable file of the sandbox.
+  late File commandLine;
+
   /// What the stand-in machine's Flutter answers, and what each JDK's java
   /// does.
   late Map<String, String> reads;
@@ -59,10 +63,14 @@ void main() {
     String? cargo = '[workspace.package]\nversion = "0.1.0"\n',
     bool facade = true,
     bool surface = true,
+    bool cardScript = true,
+    bool oracleScript = true,
   }) {
     final checkout = TestTree.bare();
     trees.add(checkout);
     if (cargo != null) checkout.write('rust/Cargo.toml', cargo);
+    if (cardScript) checkout.write('tools/birthday-card.sh', '#!/bin/sh\n');
+    if (oracleScript) checkout.write('tools/oracle.sh', '#!/bin/sh\n');
     checkout
       ..write('tools/build-android.sh', '#!/bin/sh\n')
       ..write('tools/build-xcframework.sh', '#!/bin/sh\n')
@@ -86,6 +94,15 @@ void main() {
 
   String headOf(TestTree checkout) => headIn(checkout.root);
 
+  /// A checkout like [makeCheckout]'s, made when called, that lacks the
+  /// script that makes the Birthday Card ([card]) or the one that builds the
+  /// engine's command line ([oracle]).
+  TestTree Function() makeCheckoutWithout({
+    bool card = false,
+    bool oracle = false,
+  }) =>
+      () => makeCheckout(cardScript: !card, oracleScript: !oracle);
+
   void pin({
     required String commit,
     String repository = 'https://example.invalid/craftbridge',
@@ -106,11 +123,16 @@ void main() {
   /// answers of `flutter config --machine` are the last things the command
   /// asks before it takes its lock. [system], when given, runs the tools
   /// named in [real].
+  ///
+  /// The parent's script that makes the Birthday Card writes the file into the
+  /// folder it is given, and the one that builds the engine's command line
+  /// prints [oraclePrints], by default the stand-in program of the sandbox.
   RecordingShell machine({
     int? Function(String executable, List<String> arguments)? tool,
     Set<String> real = const {'git', 'rsync', 'chmod'},
     void Function(String command)? heard,
     SystemShell? system,
+    RunResult Function(String executable)? oraclePrints,
   }) => RecordingShell(
     real: real,
     system: system,
@@ -119,12 +141,22 @@ void main() {
       heard?.call(command);
       return reads[command];
     },
-    captureOf: (executable, arguments, _) =>
-        javas[executable] ??
-        (throw ProcessException(executable, arguments, 'No such file', 2)),
+    captureOf: (executable, arguments, _) {
+      if (executable.endsWith('oracle.sh')) {
+        return oraclePrints?.call(executable) ??
+            RunResult(0, 'compiling the engine\n${commandLine.path}\n', '');
+      }
+      return javas[executable] ??
+          (throw ProcessException(executable, arguments, 'No such file', 2));
+    },
     exitCodeOf: (executable, arguments, _) {
       final scripted = tool?.call(executable, arguments);
       if (scripted != null) return scripted;
+      if (executable.endsWith('birthday-card.sh')) {
+        File(p.join(arguments.single, 'Birthday Card.ectemplate'))
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync('<card>');
+      }
       for (final argument in arguments) {
         const key = '-Pcraftbridge.localRepo=';
         if (argument.startsWith(key)) {
@@ -142,6 +174,7 @@ void main() {
     Map<String, String>? machineEnvironment,
     Stream<void>? interrupts,
     Stream<void>? terminations,
+    bool addMissingParts = true,
   }) {
     said = [];
     return runParentBuild(
@@ -152,6 +185,7 @@ void main() {
       say: said.add,
       interrupts: interrupts,
       terminations: terminations,
+      addMissingParts: addMissingParts,
     );
   }
 
@@ -182,6 +216,10 @@ void main() {
     sdk = Directory(p.join(sandbox.path, 'android-sdk'))..createSync();
     jdk = p.join(sandbox.path, 'jdk 21');
     environment = {parentsVariable: parents.path};
+    commandLine = File(p.join(sandbox.path, 'engine', 'effectcraft-cli'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync('#!/bin/sh\n# the engine\n');
+    Process.runSync('chmod', ['755', commandLine.path]);
     reads = {
       'flutter config --machine': jsonEncode({
         'jdk-dir': jdk,
@@ -299,6 +337,24 @@ void main() {
       ]);
       expectNothingBuilt(commit);
     });
+
+    for (final (script, bare) in [
+      ('birthday-card.sh', makeCheckoutWithout(card: true)),
+      ('oracle.sh', makeCheckoutWithout(oracle: true)),
+    ]) {
+      test('a checkout with no tools/$script, which makes a part of the '
+          'parent', () async {
+        final bareCheckout = bare();
+        pin(commit: headOf(bareCheckout));
+        expect(await build(['--checkout', bareCheckout.root.path]), 1);
+        expect(said, [
+          'parent: the checkout at ${headOf(bareCheckout)} has no '
+              'tools/$script: ${bareCheckout.root.path} gives no way to make '
+              'a part a built parent holds; name a commit that has it.',
+        ]);
+        expectNothingBuilt(headOf(bareCheckout));
+      });
+    }
 
     const jdkFix =
         'install a JDK 21 and point Flutter at it: flutter config --jdk-dir '
@@ -961,6 +1017,11 @@ void main() {
         'parent: copying $here/ios/sdk/ into ${temporary.path}/ios/sdk/ '
             'without its build state',
         'parent: copying the generated models into ${temporary.path}/model/',
+        'parent: running tools/birthday-card.sh ${temporary.path}/template in '
+            '$here',
+        'parent: running tools/oracle.sh in $here',
+        'parent: copying ${commandLine.path} into '
+            '${temporary.path}/command-line',
         'parent: renamed ${temporary.path} to ${finished.path}, and making '
             'it read-only',
         'parent: built ${finished.path}',
@@ -984,16 +1045,24 @@ void main() {
           'rsync -a $here/$_facade $here/$_surface ${temporary.path}/model/',
           here,
         ),
+        ('$here/tools/birthday-card.sh ${temporary.path}/template', here),
+        ('rsync -a ${commandLine.path} ${temporary.path}/command-line/', here),
         ('chmod -R a-w ${finished.path}', parents.path),
       ]);
+      // The script that builds the engine's command line answers by printing
+      // where it is, so it is asked for what it prints.
+      expect(
+        shell.captured
+            .map((each) => each.command)
+            .where((command) => command.contains('oracle.sh')),
+        ['$here/tools/oracle.sh '],
+      );
       // The parent's tools are handed the JDK and the SDK Flutter builds
       // with; the machine's own tools are handed nothing.
       expect(shell.ran.map((each) => each.environment), [
         for (var count = 0; count < 3; count++)
           {'JAVA_HOME': jdk, 'ANDROID_HOME': sdk.path},
-        null,
-        null,
-        null,
+        for (var count = 0; count < 5; count++) null,
       ]);
       expect(
         lockSaid,
@@ -1005,6 +1074,17 @@ void main() {
 
       String at(String file) => p.join(finished.path, file);
       expect(File(at('maven/io/core.pom')).readAsStringSync(), '<pom/>');
+      expect(File(at(builtParentBirthdayCard)).readAsStringSync(), '<card>');
+      expect(
+        File(at(builtParentCommandLine)).readAsBytesSync(),
+        commandLine.readAsBytesSync(),
+        reason: 'the command line is carried byte for byte',
+      );
+      expect(
+        File(at(builtParentCommandLine)).statSync().mode & 0x40,
+        isNot(0),
+        reason: 'and stays a program',
+      );
       expect(File(at('ios/sdk/Package.swift')).existsSync(), isTrue);
       expect(Directory(at('ios/sdk/.build')).existsSync(), isFalse);
       expect(Directory(at('ios/sdk/.swiftpm')).existsSync(), isFalse);
@@ -1020,7 +1100,7 @@ void main() {
       }
       expect(
         Directory(finished.path).listSync().map((e) => p.basename(e.path)),
-        unorderedEquals(['maven', 'ios', 'model']),
+        unorderedEquals(['maven', 'ios', 'model', 'template', 'command-line']),
       );
       expectReadOnly(finished);
       expect(parents.listSync().map((e) => p.basename(e.path)), [short]);
@@ -1077,6 +1157,7 @@ void main() {
             theirs
               ..parent.createSync(recursive: true)
               ..writeAsStringSync('built by the other');
+            holdEveryPart(finished);
           }
         },
       );
@@ -1628,6 +1709,391 @@ void main() {
       expect(built(), isEmpty);
       expect(finished.existsSync(), isFalse);
       expect(buildLockIn(parents.path).existsSync(), isFalse);
+    });
+  });
+
+  group('a parent built before it held every part its own scripts make,', () {
+    late TestTree checkout;
+    late String commit;
+    late Directory finished;
+    late Directory scratch;
+    late String here;
+    late String both;
+
+    /// Makes the built parent as an older build left it, holding [parts] of
+    /// the parts the command makes, and read-only.
+    void builtBefore([List<String> parts = const []]) {
+      File(p.join(finished.path, 'maven', 'io', 'core.pom'))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('<pom/>');
+      File(p.join(finished.path, 'model', 'api-surface.json'))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('{"pin": "e"}');
+      for (final part in parts) {
+        File(p.joinAll([finished.path, ...part.split('/')]))
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync('the older part');
+      }
+      Process.runSync('chmod', ['-R', 'a-w', finished.path]);
+    }
+
+    void expectUntouched() {
+      expectReadOnly(finished);
+      expect(scratch.existsSync(), isFalse);
+      expect(buildLockIn(parents.path).existsSync(), isFalse);
+    }
+
+    setUp(() {
+      checkout = makeCheckout();
+      commit = headOf(checkout);
+      pin(commit: commit);
+      finished = builtParentIn(parents.path, commit);
+      scratch = temporaryPartsIn(parents.path, commit);
+      here = checkout.root.path;
+      both = '$builtParentBirthdayCard and $builtParentCommandLine';
+    });
+
+    test('is added to, by the parent\'s own scripts, in a folder of its own '
+        'moved in whole, and is read-only again, with no library built '
+        'and no JDK or SDK asked for', () async {
+      builtBefore();
+      expect(await build(['--checkout', here]), 0, reason: said.join('\n'));
+      expect(said, [
+        'parent: ${finished.path} was built before the command made $both: '
+            'adding it',
+        'parent: running tools/birthday-card.sh ${scratch.path}/template in '
+            '$here',
+        'parent: running tools/oracle.sh in $here',
+        'parent: copying ${commandLine.path} into ${scratch.path}/command-line',
+        'parent: making ${finished.path} writable to add $both',
+        'parent: copying $both into ${finished.path}',
+        'parent: making ${finished.path} read-only again',
+        'parent: the folder of parts is removed.',
+        'parent: added $both to ${finished.path}',
+      ]);
+      expect(shell.ran.map((each) => (each.command, each.directory.path)), [
+        ('$here/tools/birthday-card.sh ${scratch.path}/template', here),
+        ('rsync -a ${commandLine.path} ${scratch.path}/command-line/', here),
+        ('chmod -R u+w ${finished.path}', parents.path),
+        ('rsync -a ${scratch.path}/ ${finished.path}/', parents.path),
+        ('chmod -R a-w ${finished.path}', parents.path),
+      ]);
+      expect(
+        shell.asked.where((each) => each.command.startsWith('flutter')),
+        isEmpty,
+        reason: 'no JDK and no SDK are looked for',
+      );
+      expect(
+        shell.captured.where((each) => each.command.endsWith('java -version')),
+        isEmpty,
+      );
+      String at(String part) =>
+          File(p.joinAll([finished.path, ...part.split('/')]))
+              .readAsStringSync();
+      expect(at(builtParentBirthdayCard), '<card>');
+      expect(at(builtParentCommandLine), commandLine.readAsStringSync());
+      expect(
+        File(p.join(finished.path, 'maven', 'io', 'core.pom'))
+            .readAsStringSync(),
+        '<pom/>',
+        reason: 'what the parent held is as it was',
+      );
+      expect(
+        finished.listSync().map((each) => p.basename(each.path)),
+        unorderedEquals(['maven', 'model', 'template', 'command-line']),
+      );
+      expectUntouched();
+      expect(parents.listSync().map((e) => p.basename(e.path)), [
+        commit.substring(0, 12),
+      ]);
+    });
+
+    test('adds only the part it lacks, and leaves the part it holds as it '
+        'is', () async {
+      builtBefore([builtParentBirthdayCard]);
+      expect(await build(['--checkout', here]), 0, reason: said.join('\n'));
+      expect(
+        said.first,
+        'parent: ${finished.path} was built before the command made '
+        '$builtParentCommandLine: adding it',
+      );
+      expect(
+        shell.ran.map((each) => each.command),
+        isNot(contains(contains('birthday-card.sh'))),
+      );
+      expect(
+        File(p.join(finished.path, builtParentBirthdayCard)).readAsStringSync(),
+        'the older part',
+      );
+      expect(
+        File(p.join(finished.path, builtParentCommandLine)).existsSync(),
+        isTrue,
+      );
+      expectUntouched();
+    });
+
+    test('is left as it is when the run is asked to add nothing, as a move of '
+        'a pin asks', () async {
+      builtBefore();
+      expect(await build(['--checkout', here], addMissingParts: false), 0);
+      expect(said, [
+        'parent: ${finished.path} is built already: a built parent never '
+            'changes, so nothing is done.',
+      ]);
+      expect(shell.ran, isEmpty);
+      expect(
+        File(p.join(finished.path, builtParentBirthdayCard)).existsSync(),
+        isFalse,
+      );
+      expectUntouched();
+    });
+
+    test('is left as it is when a script fails, and the folder of parts goes, '
+        'pointing at the parent\'s own doctor', () async {
+      builtBefore();
+      shell = machine(
+        tool: (executable, _) =>
+            executable.endsWith('birthday-card.sh') ? 3 : null,
+      );
+      expect(await build(['--checkout', here]), 1);
+      expect(
+        said.last,
+        'parent: tools/birthday-card.sh failed with exit 3: the folder of '
+        'parts is removed; ${finished.path} is as it was. What the parent\'s '
+        'build needs of a machine, its own doctor names with each fix: '
+        '"$here/tools/doctor.sh"',
+      );
+      expect(
+        File(p.join(finished.path, builtParentCommandLine)).existsSync(),
+        isFalse,
+      );
+      expect(shell.ran.map((each) => each.command), [
+        '$here/tools/birthday-card.sh ${scratch.path}/template',
+      ]);
+      expectUntouched();
+    });
+
+    for (final (what, prints, failure) in [
+      (
+        'a path that stands for no file',
+        RunResult(0, '/nowhere/effectcraft-cli\n', ''),
+        'tools/oracle.sh printed no program that stands: '
+            '/nowhere/effectcraft-cli',
+      ),
+      (
+        'nothing',
+        RunResult(0, '\n', ''),
+        'tools/oracle.sh printed no program that stands: nothing',
+      ),
+      (
+        'a failure',
+        RunResult(1, '', 'could not compile\nthe engine\n'),
+        'tools/oracle.sh failed with exit 1',
+      ),
+    ]) {
+      test('is left as it is when the script that builds the engine\'s '
+          'command line prints $what', () async {
+        builtBefore();
+        shell = machine(oraclePrints: (_) => prints);
+        expect(await build(['--checkout', here]), 1);
+        expect(said, contains(startsWith('parent: $failure: ')));
+        if (prints.exitCode != 0) {
+          expect(
+            said,
+            containsAllInOrder([
+              'parent:   could not compile',
+              'parent:   the engine',
+            ]),
+            reason: 'what the script said of its failure is said',
+          );
+        }
+        expect(
+          File(p.join(finished.path, builtParentCommandLine)).existsSync(),
+          isFalse,
+        );
+        expectUntouched();
+      });
+    }
+
+    test('is left as it is when the program it prints is not the one a built '
+        'parent holds', () async {
+      builtBefore();
+      final other = File(p.join(sandbox.path, 'engine', 'other-cli'))
+        ..writeAsStringSync('x');
+      shell = machine(oraclePrints: (_) => RunResult(0, '${other.path}\n', ''));
+      expect(await build(['--checkout', here]), 1);
+      expect(
+        said,
+        contains(
+          startsWith(
+            'parent: tools/oracle.sh built other-cli, where a built parent '
+            'holds effectcraft-cli: ',
+          ),
+        ),
+      );
+      expectUntouched();
+    });
+
+    test('seals the parent again, and says what may be missing, when the '
+        'copy in fails', () async {
+      builtBefore();
+      shell = machine(
+        real: const {'git', 'chmod'},
+        tool: (executable, arguments) =>
+            executable == 'rsync' &&
+                arguments.last.endsWith('/${p.basename(finished.path)}/')
+            ? 23
+            : null,
+      );
+      expect(await build(['--checkout', here]), 1);
+      expect(
+        said.last,
+        'parent: the copy of the parts failed with exit 23: ${finished.path} '
+        'may hold only some of $both; run the command again, and make it '
+        'read-only by hand if it is not: chmod -R a-w "${finished.path}"',
+      );
+      expect(shell.ran.last.command, 'chmod -R a-w ${finished.path}');
+      expectReadOnly(finished);
+      expect(buildLockIn(parents.path).existsSync(), isFalse);
+    });
+
+    test('removes the folder of parts a killed run left, before it makes '
+        'them', () async {
+      builtBefore();
+      File(p.join(scratch.path, 'template', 'stale'))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('half');
+      expect(await build(['--checkout', here]), 0, reason: said.join('\n'));
+      expect(
+        said.first,
+        'parent: removing the folder of parts a killed run left behind: '
+        '${scratch.path}',
+      );
+      expect(
+        File(p.join(finished.path, 'template', 'stale')).existsSync(),
+        isFalse,
+      );
+    });
+
+    test('is added to only once: a parent that holds every part is built '
+        'already', () async {
+      builtBefore();
+      expect(await build(['--checkout', here]), 0, reason: said.join('\n'));
+      shell = machine();
+      expect(await build(['--checkout', here]), 0);
+      expect(said, [
+        'parent: ${finished.path} is built already: a built parent never '
+            'changes, so nothing is done.',
+      ]);
+      expect(shell.ran, isEmpty);
+    });
+
+    test('is refused, naming the script, when the commit\'s checkout has '
+        'none of the scripts that make the parts, and stays as it is', () async {
+      final bare = makeCheckout(cardScript: false);
+      pin(commit: headOf(bare));
+      final bareFinished = builtParentIn(parents.path, headOf(bare));
+      File(p.join(bareFinished.path, 'maven', 'io', 'core.pom'))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('<pom/>');
+      Process.runSync('chmod', ['-R', 'a-w', bareFinished.path]);
+      expect(await build(['--checkout', bare.root.path]), 1);
+      expect(said, [
+        'parent: the checkout at ${headOf(bare)} has no tools/birthday-card.sh: '
+            '${bare.root.path} gives no way to make a part a built parent '
+            'holds; name a commit that has it.',
+      ]);
+      expect(shell.ran, isEmpty);
+      expectReadOnly(bareFinished);
+    });
+  });
+
+  group('what a built parent holds that its own scripts make', () {
+    test('is named once, by the path each has in the built parent', () {
+      expect(builtParentMadeParts, [
+        (
+          part: 'template/Birthday Card.ectemplate',
+          what: 'Birthday Card template',
+        ),
+        (part: 'command-line/effectcraft-cli', what: "engine's command line"),
+      ]);
+    });
+
+    test('is asked of a built parent through the pin, which refuses one built '
+        'before the part was made, by name and with the command that adds '
+        'it', () {
+      final built = Directory.systemTemp.createTempSync('built-');
+      addTearDown(() => built.deleteSync(recursive: true));
+      const commit = 'b4d84897331f4d8628e674c1a1e644924f28862a';
+      final pinned = Parent(
+        file: File('parent.yaml'),
+        repository: 'r',
+        commit: commit,
+        version: '0.1.0',
+      );
+      final refused = throwsA(
+        isA<PinRefusal>().having(
+          (refusal) => refusal.message,
+          'message',
+          'the built parent in ${built.path} holds no engine\'s command line '
+              '(command-line/effectcraft-cli): it was built before the '
+              'command made one, and the command adds it to a parent built '
+              'before: dart run craft_gate:parent build $commit',
+        ),
+      );
+      expect(() => pinned.madePart(built, builtParentCommandLine), refused);
+      // A folder of the part's name is no part: the file is what is read.
+      Directory(p.dirname(p.join(built.path, builtParentCommandLine)))
+          .createSync(recursive: true);
+      expect(() => pinned.madePart(built, builtParentCommandLine), refused);
+      File(p.join(built.path, builtParentCommandLine))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('x');
+      expect(
+        pinned.madePart(built, builtParentCommandLine).path,
+        p.join(built.path, 'command-line', 'effectcraft-cli'),
+      );
+    });
+
+    group('the engine commit of a built parent', () {
+      late Directory built;
+      setUp(() {
+        built = Directory.systemTemp.createTempSync('built-');
+        Directory(p.join(built.path, builtParentModels)).createSync();
+      });
+      tearDown(() => built.deleteSync(recursive: true));
+      File surface() =>
+          File(p.join(built.path, builtParentModels, 'api-surface.json'));
+
+      test('is the pin of its API surface', () {
+        surface().writeAsStringSync('{"pin": "feedface", "other": 1}');
+        expect(engineCommitIn(built), 'feedface');
+      });
+
+      for (final (what, text) in [
+        ('no pin', '{"other": 1}'),
+        ('an empty pin', '{"pin": ""}'),
+        ('a pin that is no text', '{"pin": 4}'),
+        ('no JSON', 'pin'),
+      ]) {
+        test('is refused, naming the file, for $what', () {
+          surface().writeAsStringSync(text);
+          expect(
+            () => engineCommitIn(built),
+            throwsA(
+              isA<PinRefusal>().having(
+                (refusal) => refusal.message,
+                'message',
+                '${surface().path} names no engine commit under `pin`',
+              ),
+            ),
+          );
+        });
+      }
+
+      test('is refused, naming the file, for a surface that is not there', () {
+        expect(() => engineCommitIn(built), throwsA(isA<PinRefusal>()));
+      });
     });
   });
 
@@ -2241,6 +2707,8 @@ Future<void> main() async {
       trees.add(checkout);
       checkout
         ..write('rust/Cargo.toml', '[workspace.package]\nversion = "0.1.0"\n')
+        ..write('tools/birthday-card.sh', '#!/bin/sh\n')
+        ..write('tools/oracle.sh', '#!/bin/sh\n')
         ..write(
           'tools/build-android.sh',
           step == 'native build' ? blocked : '#!/bin/sh\n',
@@ -2323,8 +2791,19 @@ Future<void> main() async {
   });
 }
 
+/// Makes [built] hold every part its own scripts make, as a parent built by
+/// the command does.
+void holdEveryPart(Directory built) {
+  for (final made in builtParentMadeParts) {
+    File(p.joinAll([built.path, ...made.part.split('/')]))
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync('the part');
+  }
+}
+
 /// Expects [folder] and everything in it to carry no write bit: 0x92 is the
 /// three of them, octal 222.
+
 void expectReadOnly(Directory folder) {
   for (final entity in [folder, ...folder.listSync(recursive: true)]) {
     expect(

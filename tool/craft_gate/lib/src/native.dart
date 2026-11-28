@@ -1165,6 +1165,7 @@ Future<bool> iosStage(Gate gate) async {
   final udid = await _namedSimulator(gate);
   if (udid == null) return false;
   final environment = _withParents(parent);
+  final pinned = Parent.read(gate.root).shortCommit;
   var builtAll = true;
   for (final app in apps) {
     final added = [
@@ -1200,6 +1201,8 @@ Future<bool> iosStage(Gate gate) async {
                   'Runner',
                   '-destination',
                   'platform=iOS Simulator,id=$udid',
+                  '-derivedDataPath',
+                  _derivedData(app, pinned).path,
                   '-parallel-testing-enabled',
                   'NO',
                   '-resultBundlePath',
@@ -1229,6 +1232,27 @@ Future<bool> iosStage(Gate gate) async {
   }
   return passed;
 }
+
+/// Where `xcodebuild test` builds [app] for the parent of the commit
+/// [shortCommit], the first twelve characters of the pin: one folder of the
+/// app's ignored build folder for each pin, so a build of one parent never
+/// reads what another parent's build left. Xcode's default derived data is
+/// one folder for the app wherever it is built, holding the Clang modules made
+/// from the headers of the parent a build had, which a build against another
+/// parent finds changed and refuses; a folder for each pin has nothing from
+/// another, and the stage removes nothing to get there. So the folders add
+/// up, one for each pin the checkout has built, until someone removes the
+/// app's build folder. The result bundle and Flutter's own build output are
+/// in the same build folder.
+Directory _derivedData(Package app, String shortCommit) => Directory(
+  p.join(
+    app.directory.absolute.path,
+    'build',
+    _ios,
+    'derived-data',
+    shortCommit,
+  ),
+);
 
 /// Where `xcodebuild test` keeps the result bundle of [app]'s run: in the
 /// app's ignored build folder, beside what Flutter builds for iOS.

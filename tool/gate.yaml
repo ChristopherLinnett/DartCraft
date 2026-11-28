@@ -1,9 +1,9 @@
 # How this repository configures its gate. The file is one mapping, and each
-# top-level key is the section of one part of the gate: `generators`, `pana`
-# and `publish`. A part reads only its own section and leaves the others to
-# their owners, and a key that is none of the three is refused by every stage
-# that reads the file, so a misspelt section fails the gate and is never
-# ignored.
+# top-level key is the section of one part of the gate: `generators`, `pana`,
+# `publish` and `recordings`. A part reads only its own section and leaves the
+# others to their owners, and a key that is none of the four is refused by
+# every stage that reads the file, so a misspelt section fails the gate and is
+# never ignored.
 #
 # `pana` and `publish` name what those stages may let pass, and why. A point
 # pana loses, or a hint `pub publish --dry-run` gives, passes its stage only
@@ -84,3 +84,13 @@ generators:
   - name: recorded-reads
     folder: packages/effects_dart/example/integration_test/generated
     command: [dart, run, packages/effects_dart/tool/recorded_reads.dart]
+
+# How the plugin's recordings of the engine are made again. A move of the pin
+# that changes the engine commit runs each command in the repository's root,
+# before the generators, which may read the recordings, and the gate, with the
+# built parent of the new pin and then the folder to write as its last two
+# arguments; a move that keeps the engine runs none.
+recordings:
+  - name: engine-sessions
+    folder: packages/effects_dart/test/fixtures
+    command: [dart, run, packages/effects_dart/tool/record_sessions.dart]

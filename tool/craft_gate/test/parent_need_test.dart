@@ -497,7 +497,7 @@ void main() {
         said,
         contains(
           'gate: generated: tool/gate.yaml holds no section called '
-          '$noParentSetting: its sections are generators, pana, publish',
+          '$noParentSetting: its sections are generators, pana, publish, recordings',
         ),
       );
       // A key of the generator's own entry.

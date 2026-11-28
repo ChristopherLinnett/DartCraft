@@ -1023,9 +1023,21 @@ void main() {
   });
 
   group('the ios stage', () {
+    /// Where the app is built for the parent whose commit begins [short]:
+    /// one folder of the app's ignored build folder for each pin.
+    String derivedData(String short) => p.join(
+      repo.root.path,
+      'example',
+      'build',
+      'ios',
+      'derived-data',
+      short,
+    );
+
     String xcodebuild(String udid) =>
         'xcodebuild test -workspace Runner.xcworkspace -scheme Runner '
         '-destination platform=iOS Simulator,id=$udid '
+        '-derivedDataPath ${derivedData(pinnedShort)} '
         '-parallel-testing-enabled NO -resultBundlePath '
         '${p.join(repo.root.path, 'example', 'build', 'ios', 'craft-gate-tests.xcresult')} '
         '-hideShellScriptEnvironment CODE_SIGNING_ALLOWED=NO';
@@ -1670,6 +1682,117 @@ void main() {
       )..createSync(recursive: true);
       expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 0);
       expect(before.parent.existsSync(), isFalse);
+    });
+
+    group('the derived data of a build, which a parent\'s headers leave '
+        'modules in,', () {
+      const otherCommit = '1e718c5a566d0123456789abcdef0123456789ab';
+      const otherShort = '1e718c5a566d';
+
+      /// Points the repository at the parent of [commit], built.
+      void movePin(String commit) {
+        repo.write(
+          parentFile,
+          'craftbridge:\n'
+          '  repository: https://github.com/ChristopherLinnett/craftbridge\n'
+          '  commit: $commit\n'
+          '  version: 0.1.0\n',
+        );
+        Directory(p.join(repo.parents.path, commit.substring(0, 12)))
+            .createSync(recursive: true);
+      }
+
+      /// The folder `xcodebuild test` of the last run was told to build in.
+      String builtIn() {
+        final words = shell.ran
+            .firstWhere((each) => each.command.startsWith('xcodebuild test'))
+            .command
+            .split(' ');
+        return words[words.indexOf('-derivedDataPath') + 1];
+      }
+
+      /// A file in the folder Xcode builds in for [short], as the build of
+      /// that pin left it: a module cache the other pin must never read.
+      File module(String short) =>
+          File(p.join(derivedData(short), 'ModuleCache.noindex', 'FFI.pcm'));
+
+      test('are one folder of the app\'s build folder for each pin, named by '
+          'the first twelve characters of its commit', () async {
+        repo.build();
+        expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 0);
+        expect(builtIn(), derivedData(pinnedShort));
+        expect(
+          p.isWithin(p.join(repo.root.path, 'example', 'build'), builtIn()),
+          isTrue,
+          reason: 'it is among the folders the repository ignores',
+        );
+        movePin(otherCommit);
+        expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 0);
+        expect(builtIn(), derivedData(otherShort));
+        expect(builtIn(), isNot(derivedData(pinnedShort)));
+      });
+
+      test('keep what the build of one pin made out of the build of another, '
+          'which a move of the pin and a move back leave as it was', () async {
+        repo.build();
+        module(pinnedShort)
+          ..createSync(recursive: true)
+          ..writeAsStringSync('built from the headers of the first parent');
+        movePin(otherCommit);
+        expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 0);
+        expect(
+          module(otherShort).existsSync(),
+          isFalse,
+          reason: 'the second pin starts from nothing of the first',
+        );
+        module(otherShort)
+          ..createSync(recursive: true)
+          ..writeAsStringSync('built from the headers of the second parent');
+        movePin(pinnedCommit);
+        expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 0);
+        expect(
+          module(pinnedShort).readAsStringSync(),
+          'built from the headers of the first parent',
+        );
+        expect(
+          module(otherShort).readAsStringSync(),
+          'built from the headers of the second parent',
+        );
+      });
+
+      test('are taken out by nothing the stage does, and nothing outside the '
+          'app\'s build folder goes: every file of the tree and of a folder '
+          'beside it that is no build folder is as it was', () async {
+        repo.build();
+        final beside = Directory.systemTemp.createTempSync(
+          'craft-gate-beside-',
+        );
+        addTearDown(() => beside.deleteSync(recursive: true));
+        File(p.join(beside.path, 'DerivedData', 'Runner-x', 'Info.plist'))
+          ..createSync(recursive: true)
+          ..writeAsStringSync('another checkout\'s');
+        module(otherShort)
+          ..createSync(recursive: true)
+          ..writeAsStringSync('another pin\'s');
+
+        /// Every file of the tree and of the folder beside it that lies in
+        /// no build folder and outside git's own, with its bytes.
+        Map<String, String> outsideBuildFolders() => {
+          for (final root in [repo.root, beside])
+            for (final entity in root.listSync(
+              recursive: true,
+              followLinks: false,
+            ))
+              if (entity is File &&
+                  !p.split(entity.path).contains('build') &&
+                  !p.split(entity.path).contains('.git'))
+                entity.path: entity.readAsBytesSync().toString(),
+        };
+        final outside = outsideBuildFolders();
+        expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 0);
+        expect(outsideBuildFolders(), outside);
+        expect(module(otherShort).existsSync(), isTrue);
+      });
     });
 
     group('what Xcode records of the packages it resolved', () {

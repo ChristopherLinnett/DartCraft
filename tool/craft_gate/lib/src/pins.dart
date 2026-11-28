@@ -6,6 +6,7 @@ import 'package:yaml/yaml.dart';
 import 'gate.dart';
 import 'packages.dart';
 import 'parent.dart';
+import 'recordings.dart';
 
 /// The core every plugin is built on, as pub names it. It is one package under
 /// [packagesFolder], and the only package under it that another may depend
@@ -24,9 +25,10 @@ const packagesFolder = 'packages';
 const overridesFile = 'pubspec_overrides.yaml';
 
 /// The `pins` stage. The repository has one `parent.yaml`, at its root, and it
-/// is well formed; no `pubspec_overrides.yaml` lies anywhere in the tree; and
+/// is well formed; no `pubspec_overrides.yaml` lies anywhere in the tree;
 /// every edge between the packages under [packagesFolder] obeys the rule in
-/// [packagesFolder]'s words above.
+/// [packagesFolder]'s words above; and the recordings a move of the pin makes
+/// again are registered soundly.
 Future<bool> pinsStage(Gate gate) async {
   try {
     Parent.read(gate.root);
@@ -39,7 +41,20 @@ Future<bool> pinsStage(Gate gate) async {
   if (!_pinsTheRootHolds(gate, files)) passed = false;
   if (!_noOverrideFiles(gate, files)) passed = false;
   if (!_siblingEdges(gate)) passed = false;
+  if (!_recordingsSound(gate)) passed = false;
   return passed;
+}
+
+/// Whether the registry of the recordings a move of the pin makes again
+/// ([recordingsSection]) can be run. A move refuses one that cannot, with
+/// nothing changed, so a registry held by no stage would be found only by
+/// the next move, which could then not be made in one command.
+bool _recordingsSound(Gate gate) {
+  final registry = RecordingRegistry.read(gate.root);
+  for (final problem in registry.problems) {
+    gate.say('gate: pins: $problem');
+  }
+  return registry.isSound;
 }
 
 /// Whether every `parent.yaml` of the tree is the root's: the repository is

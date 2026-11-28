@@ -11,14 +11,19 @@ void main() {
   tearDown(() => tree.root.deleteSync(recursive: true));
 
   test('the sections there are are those each part of the gate names', () {
-    expect(gateSections, [generatorsSection, panaSection, publishSection]);
-    expect(gateSections, ['generators', 'pana', 'publish']);
+    expect(gateSections, [
+      generatorsSection,
+      panaSection,
+      publishSection,
+      recordingsSection,
+    ]);
+    expect(gateSections, ['generators', 'pana', 'publish', 'recordings']);
   });
 
   test('a file of the sections there are is read, each from its own key', () {
     tree.write(
       gateFile,
-      'generators: []\npana:\n  top: []\npublish:\n  top: []\n',
+      'generators: []\npana:\n  top: []\npublish:\n  top: []\nrecordings: []\n',
     );
     final file = GateFile.read(tree.root);
     expect(file.problem, isNull);
@@ -33,7 +38,7 @@ void main() {
     expect(
       GateFile.read(tree.root).problem,
       'tool/gate.yaml holds no section called panna: its sections are '
-      'generators, pana, publish',
+      'generators, pana, publish, recordings',
     );
   });
 
@@ -43,7 +48,7 @@ void main() {
     expect(
       GateFile.read(tree.root).problem,
       'tool/gate.yaml holds no section called Pana: its sections are '
-      'generators, pana, publish',
+      'generators, pana, publish, recordings',
     );
   });
 
@@ -76,7 +81,7 @@ void main() {
         // between the stage's own first and last lines.
         expect(said.sublist(1), [
           'gate: $stage: tool/gate.yaml holds no section called panna: its '
-              'sections are generators, pana, publish',
+              'sections are generators, pana, publish, recordings',
           'gate: $stage: FAILED',
           'gate: failed: $stage',
         ]);
