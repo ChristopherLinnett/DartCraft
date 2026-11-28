@@ -3,7 +3,7 @@ description: >-
   EffectCraft's motion-graphics engine for Flutter: every engine command as a
   typed Dart call, live preview, export, and document state for building a
   video editor. Pre-release.
-version: 0.3.0
+version: 0.4.0
 repository: https://github.com/ChristopherLinnett/DartCraft
 
 resolution: workspace
@@ -13,7 +13,7 @@ environment:
   flutter: ">=3.50.0"
 
 dependencies:
-  dart_craft: ^0.3.0
+  dart_craft: ^0.4.0
   flutter:
     sdk: flutter
 
