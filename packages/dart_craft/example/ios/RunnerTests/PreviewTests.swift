@@ -2,6 +2,7 @@ import CoreVideo
 import Flutter
 import Foundation
 import Testing
+import UIKit
 
 @testable import Runner
 @testable import dart_craft
@@ -13,12 +14,14 @@ import Testing
 @Suite(.timeLimit(.minutes(1))) struct PreviewTests {
     private let textures = FakeTextures()
     private let pacers = ManualPacers()
+    private let draws = HeldDraws()
     private let main = HeldMain()
     private let clock = Shared<Int64>(1_000_000)
     private let notes = Shared<[String]>([])
     private let told = Shared<[PreviewEventMessage]>([])
     private let sendsOffMain = Shared(0)
     private let tokens = Shared<Int64>(0)
+    private let newest = Shared<Int64>(-1)
     private let engine = WatchedEngine()
     private let sender: PreviewEventSender
     private let previews: PreviewHost
@@ -29,7 +32,7 @@ import Testing
     private static let t0: Int64 = 5_000_000
 
     init() async throws {
-        let (clock, notes, told, sendsOffMain, engine) = (clock, notes, told, sendsOffMain, engine)
+        let (clock, notes, told, sendsOffMain, engine, draws) = (clock, notes, told, sendsOffMain, engine, draws)
         sender = PreviewEventSender(main: main.post)
         sender.onListen(
             withArguments: nil,
@@ -39,7 +42,7 @@ import Testing
             }))
         previews = PreviewHost(
             textures: textures, events: sender, main: main.post, pacers: pacers, now: { clock.value },
-            trace: { _, what in notes.change { $0.append(what) } })
+            trace: { _, what in notes.change { $0.append(what) } }, draws: draws.begin)
         host = CraftBridgeHost(previews: previews)
         handle = try await Self.started(engine, on: host)
     }
@@ -54,8 +57,15 @@ import Testing
     private func created(_ width: Int64 = 540, _ height: Int64 = 960, of engine: Int64? = nil, session: Int64 = session)
         async throws -> PreviewMessage
     {
-        try await host.createPreview(
+        let made = try await host.createPreview(
             session: session, handle: engine ?? handle, size: PreviewSizeMessage(width: width, height: height))
+        newest.value = made.preview
+        return made
+    }
+
+    /// How many frames the preview made last has taken as drawn, which a draw tells a moment after it sets its buffer.
+    private func taken() async throws -> Int64 {
+        try await host.shownPreview(preview: newest.value)?.drawn ?? 0
     }
 
     /// A stand-in source: what it draws is `width` by `height` pixels.
@@ -136,12 +146,14 @@ import Testing
     /// Ticks the play's pacer at `micros` and waits for the frame it chose to be put into the texture.
     @discardableResult
     private func vsync(_ micros: Int64, drawsFrame: Bool = true) async throws -> Bool {
-        let before = engine.frames.value
-        let drawn = drawnCount()
+        let before = try await taken()
         let more = pacers.vsync(micros)
         if drawsFrame {
-            try await eventually("the frame chosen at \(micros) is drawn") {
-                engine.frames.value > before && self.drawnCount() > drawn
+            var asks = 4000
+            while try await taken() == before {
+                asks -= 1
+                if asks == 0 { throw Never_("the frame chosen at \(micros) is drawn") }
+                try await Task.sleep(for: .milliseconds(2))
             }
             // What the frame told is sent before the next one is chosen, so no two of them share a send.
             await main.settle()
@@ -275,6 +287,50 @@ import Testing
         #expect(try await show(preview, 5)?.seconds == 5)
     }
 
+    /// A preview whose texture is the widest CoreVideo can be asked for, which makes its pool and refuses a buffer by
+    /// its size alone, taking no memory. The refusal is asked for first, where nothing is written: a system that gave
+    /// the buffer would have the preview's own draw clear eight gigabytes of it.
+    private func unservable(of engine: Int64) async throws -> PreviewMessage {
+        let width = Int32.max
+        _ = try #require(throws: PreviewBufferFailure.self) {
+            var buffers = PreviewBuffers()
+            _ = try buffers.take(PixelSize(width: Int(width), height: 1))
+        }
+        return try await created(Int64(width), 1, of: engine)
+    }
+
+    @Test func aPoolThatCannotMakeABufferLosesThePreviewWithTheTypedErrorAndTheNextFrameDrawnClearsIt() async throws {
+        let made = try await unservable(of: try await Self.started(ScriptedEngine(), on: host))
+        let error = await failure { _ = try await show(made, 0) }
+        let words = "the native side failed: the pool gave no buffer (CoreVideo answered -6662)"
+        #expect(error?.code == "internal" && error?.message == words)
+        #expect(textures.buffer(made.textureId) == nil)
+        let told = await events().compactMap(\.status).last
+        #expect(told?.state == .lost && told?.failure?.kind == "internal" && told?.failure?.message == words)
+        // A size the pool can serve is drawn, and the status is ready again with no error.
+        _ = try await host.sizePreview(preview: made.preview, size: PreviewSizeMessage(width: 540, height: 960))
+        _ = try await show(made, 1)
+        let after = await events().compactMap(\.status).last
+        #expect(after?.state == .ready && after?.failure == nil)
+        #expect(textures.buffer(made.textureId) != nil)
+    }
+
+    @Test func aBufferFailureAfterTheEnginesEndTellsNothingMore() async throws {
+        var scripted = ScriptedEngine()
+        let rendering = Gate()
+        scripted.rendering = rendering
+        let running = try await Self.started(scripted, on: host)
+        let made = try await unservable(of: running)
+        let asked = showing(made, 0)
+        await rendering.arrival()
+        try await host.shutDown(handle: running)
+        rendering.open()
+        _ = try? await asked.value
+        // The frame's buffer cannot be had, and the preview of an engine that has ended stays as it is.
+        let told = await states()
+        #expect(told.last == .unavailable && !told.contains(.lost))
+    }
+
     @Test func whatTheEngineOrThePluginGetsWrongFailsInWords() async throws {
         let preview = try await created()
         let refused = await failure { _ = try await show(preview, 0, source: source(fail: "notFound")) }
@@ -365,6 +421,152 @@ import Testing
         #expect(await states() == [.lost, .ready])
         #expect(
             notes.value.contains("the app left the screen") && notes.value.contains("the app is back on the screen"))
+    }
+
+    @Test func aDrawThatBeginsOnceTheAppHasLeftAgainDrawsNothingAndTheNextReturnDrawsItAndTellsDart() async throws {
+        let preview = try await created()
+        _ = try await show(preview, 1.5)
+        await MainActor.run { previews.leftScreen() }
+        // The app comes back, and leaves again before the picture it draws again has begun.
+        draws.hold()
+        await MainActor.run { previews.backOnScreen() }
+        await MainActor.run { previews.leftScreen() }
+        draws.release()
+        try await eventually("the draw has ended") { self.draws.ended.value == 2 }
+        #expect(drawnCount() == 1)
+        #expect(await states().last == .lost)
+        clock.value = Self.t0 + 9_000_000
+        await MainActor.run { previews.backOnScreen() }
+        try await eventually("the picture is drawn again") { self.draws.ended.value == 3 && self.drawnCount() == 2 }
+        #expect(await states().last == .ready)
+        #expect(await events().compactMap(\.shown).last?.presentedMicros == Self.t0 + 9_000_000)
+    }
+
+    @Test func aDrawThatBeginsAsTheAppLeavesLeavesTheNextReturnToDrawThePictureAndTellDart() async throws {
+        let preview = try await created()
+        _ = try await show(preview, 1.5)
+        await MainActor.run { previews.leftScreen() }
+        draws.hold()
+        await MainActor.run { previews.backOnScreen() }
+        // Either may come first, and a draw that does draws what it may: what both orders owe is the return's picture.
+        let begun = Shared(false)
+        let leaving = Task { @MainActor in
+            begun.value = true
+            previews.leftScreen()
+        }
+        try await eventually("the app is leaving") { begun.value }
+        draws.release()
+        await leaving.value
+        try await eventually("the draw has ended") { self.draws.ended.value == 2 }
+        await main.settle()
+        let before = drawnCount()
+        clock.value = Self.t0 + 9_000_000
+        await MainActor.run { previews.backOnScreen() }
+        try await eventually("the picture is drawn again") {
+            self.draws.ended.value == 3 && self.drawnCount() == before + 1
+        }
+        #expect(await states().last == .ready)
+        #expect(await events().compactMap(\.shown).last?.presentedMicros == Self.t0 + 9_000_000)
+    }
+
+    @Test func aDrawStillBuildingItsFrameAsTheAppLeavesDrawsNothingAndTheReturnDrawsIt() async throws {
+        let preview = try await created()
+        let building = Gate()
+        engine.requestGate.value = building
+        let asked = showing(preview, 1)
+        await building.arrival()
+        await MainActor.run { previews.leftScreen() }
+        engine.requestGate.value = nil
+        building.open()
+        try await eventually("the draw has ended") { self.draws.ended.value == 1 }
+        // The engine's frame is asked for as soon as the request is built, so one that was not asked for was not begun.
+        #expect(engine.frames.value == 0 && textures.buffer(preview.textureId) == nil)
+        await MainActor.run { previews.backOnScreen() }
+        #expect(try await asked.value?.seconds == 1)
+        #expect(engine.frames.value == 1 && textures.buffer(preview.textureId) != nil)
+    }
+
+    @Test func aFrameAPlayChoseAsTheAppLeftDisplacesNoRequestThatWaitsAndIsNotDrawnOnTheReturn() async throws {
+        let preview = try await created()
+        _ = try await played(preview)
+        try await vsync(Self.t0)
+        // The pacer chooses its next frame on its own thread a moment before the app leaves the screen.
+        let choosing = Task.detached { [pacers] in pacers.vsync(Self.t0 + 100_000) }
+        try await Task.sleep(for: .milliseconds(20))
+        await MainActor.run { previews.leftScreen() }
+        let asked = showing(preview, 3)
+        _ = await choosing.value
+        try await Task.sleep(for: .milliseconds(100))
+        await main.settle()
+        let before = drawnCount()
+        await MainActor.run { previews.backOnScreen() }
+        #expect(try await asked.value?.seconds == 3)
+        await main.settle()
+        #expect(drawnCount() == before + 1 && pixels(preview)?.seconds(x: 100, y: 5) == 3)
+    }
+
+    @Test func aFrameAPlayChoseBeforeATripThatBeginsAfterItIsNotDrawnAndTheReturnDrawsThePicture() async throws {
+        let preview = try await created()
+        _ = try await played(preview)
+        try await vsync(Self.t0)
+        draws.hold()
+        pacers.vsync(Self.t0 + 100_000)
+        await MainActor.run { previews.leftScreen() }
+        clock.value = Self.t0 + 9_000_000
+        await MainActor.run { previews.backOnScreen() }
+        draws.release()
+        try await eventually("a frame is drawn on the return") {
+            self.draws.ended.value == 2 && self.drawnCount() == 2
+        }
+        #expect(pixels(preview)?.seconds(x: 100, y: 5) == 0)
+        let told = await events().compactMap(\.shown).last
+        #expect(told?.seconds == 0 && told?.presentedMicros == Self.t0 + 9_000_000)
+        #expect(await states().last == .ready)
+    }
+
+    @Test func aFrameAPlayChoseAndThatBeginsAfterItsStopOrAfterANewerPlayIsNotDrawn() async throws {
+        let preview = try await created()
+        _ = try await played(preview)
+        try await vsync(Self.t0)
+        draws.hold()
+        pacers.vsync(Self.t0 + 100_000)
+        let token = nextToken()
+        let stopping = Task { try await host.stopPreview(preview: preview.preview, token: token) }
+        try await eventually("the play has ended") { self.pacers.started.value[0].stopped.value }
+        draws.release()
+        #expect(try await stopping.value?.seconds == 0)
+        #expect(drawnCount() == 1)
+        _ = try await played(preview, play(from: 2))
+        try await vsync(Self.t0)
+        draws.hold()
+        pacers.vsync(Self.t0 + 100_000)
+        _ = try await played(preview, play(from: 4))
+        pacers.vsync(Self.t0)
+        draws.release()
+        try await eventually("the newer play's first frame is drawn") {
+            self.pixels(preview)?.seconds(x: 100, y: 5) == 4 && self.drawnCount() >= 3
+        }
+        #expect(drawnCount() == 3)
+    }
+
+    @Test func theAppEnteringTheBackgroundAndComingBackIsHeardFromTheSystemAndStopsBeingHeardAtTheDetach() async throws
+    {
+        let preview = try await created()
+        _ = try await show(preview, 1.5)
+        await MainActor.run { previews.followApp() }
+        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        try await eventually("the app is known to have left") { self.notes.value.contains("the app left the screen") }
+        #expect(await states().suffix(1) == [.lost])
+        NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        try await eventually("the picture is drawn again") { self.draws.ended.value == 2 && self.drawnCount() == 2 }
+        #expect(await states().suffix(2) == [.lost, .ready])
+        await MainActor.run { previews.detach() }
+        // The detach ends every preview, so only one the host makes afterwards shows whether it still follows the app.
+        _ = try await show(try await created(), 1.5)
+        let told = await events().count
+        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(await events().count == told)
     }
 
     @Test func aTextureThatComesBackIsDrawnAgainAsItWasAndOneNeverDrawnIsAsItWasMade() async throws {

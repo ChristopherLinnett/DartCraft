@@ -31,9 +31,11 @@ enum PreviewState {
   /// surface's return: the preview can draw again, and the next frame drawn clears the error.
   ready,
 
-  /// The platform took the app off the screen, or the feed lost its surface or device without notice (the
-  /// status's error says which). The last request is drawn again by itself when the platform hands the surface
-  /// back; a new request draws when it can. A play ends here.
+  /// The platform took the app off the screen, which has no error, or the feed lost its surface or device without
+  /// notice, which carries the typed error it lost them with. The last request is drawn again by itself when the
+  /// platform hands the surface back, with no call from Dart; a new request draws when it can. A play ends here
+  /// and is the app's to start again. Nothing is told while the app is suspended, so an app may hear `lost` and
+  /// `ready` together on its return.
   lost,
 
   /// The engine this preview draws from has ended.
@@ -51,8 +53,8 @@ final class PreviewStatus {
   /// Where the preview stands.
   final PreviewState state;
 
-  /// What caused the state, or `null` when nothing failed; on [PreviewState.ready], the refusal that ended a play
-  /// that was under way, or of the picture drawn again.
+  /// What caused the state, or `null` when nothing failed, as when the platform took the app off the screen; on
+  /// [PreviewState.ready], the refusal that ended a play that was under way, or of the picture drawn again.
   final CraftException? error;
 
   @override

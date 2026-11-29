@@ -39,6 +39,12 @@ final class Answer<Value: Sendable>: @unchecked Sendable {
 /// fault from.
 typealias PreviewTrace = @Sendable (_ preview: Int64, _ what: String) -> Void
 
+/// Where a preview's draws begin: a task on no actor, or a test's own, which holds a draw back from beginning.
+typealias PreviewDraws = @Sendable (_ draw: @escaping @Sendable () async -> Void) -> Void
+
+/// A task on no actor, at the priority of work the user waits to see.
+let detachedDraws: PreviewDraws = { draw in Task.detached(priority: .userInitiated) { await draw() } }
+
 /// One preview: a texture, the frame feed that fills it, and what Dart asked to see in it.
 ///
 /// **Requests** are drawn one at a time, the newest wins: a request that comes while another is drawing waits, a
@@ -139,6 +145,7 @@ final class Preview: @unchecked Sendable {
     private let pacers: any PreviewPacers
     private let now: @Sendable () -> Int64
     private let trace: PreviewTrace
+    private let draws: PreviewDraws
     private let texture = PreviewTexture()
 
     /// Guards everything below.
@@ -178,7 +185,8 @@ final class Preview: @unchecked Sendable {
     init(
         id: Int64, engineHandle: Int64, engine: any BridgeEngine, requests: any PreviewRequests,
         textures: any PreviewTextures, asked: PixelSize, events: PreviewEventSender, main: @escaping MainThread,
-        pacers: any PreviewPacers, now: @escaping @Sendable () -> Int64, trace: @escaping PreviewTrace
+        pacers: any PreviewPacers, now: @escaping @Sendable () -> Int64, trace: @escaping PreviewTrace,
+        draws: @escaping PreviewDraws
     ) {
         self.id = id
         self.engineHandle = engineHandle
@@ -192,6 +200,7 @@ final class Preview: @unchecked Sendable {
         self.pacers = pacers
         self.now = now
         self.trace = trace
+        self.draws = draws
     }
 
     /// Registers the texture. Called on the main thread, before anything is drawn.
@@ -353,32 +362,35 @@ final class Preview: @unchecked Sendable {
     // MARK: requests
 
     private func submit(_ ask: Ask) {
-        let start = state.withLock { () -> Bool in
-            if ended {
-                leave(ask, nil)
-                return false
-            }
-            if engineGone {
-                leave(ask, notStarted(engineHandle))
-                return false
-            }
-            if ask.play == nil {
-                // A request that arrives after a newer one was overtaken on the way: the newer one stands.
-                if ask.token < newestToken {
-                    replace(ask)
-                    return false
-                }
-                newestToken = ask.token
-            }
-            if inFlight != nil || offScreen {
-                if let overtaken = waiting { replace(overtaken) }
-                waiting = ask
-                return false
-            }
-            inFlight = ask
-            return true
+        if state.withLock({ queue(ask) }) { draw(from: ask) }
+    }
+
+    /// Takes `ask` in, and answers whether it is to be drawn now: otherwise it waits, or is replaced or answered.
+    /// Called under `state`.
+    private func queue(_ ask: Ask) -> Bool {
+        if ended {
+            leave(ask, nil)
+            return false
         }
-        if start { draw(from: ask) }
+        if engineGone {
+            leave(ask, notStarted(engineHandle))
+            return false
+        }
+        if ask.play == nil {
+            // A request that arrives after a newer one was overtaken on the way: the newer one stands.
+            if ask.token < newestToken {
+                replace(ask)
+                return false
+            }
+            newestToken = ask.token
+        }
+        if inFlight != nil || offScreen {
+            if let overtaken = waiting { replace(overtaken) }
+            waiting = ask
+            return false
+        }
+        inFlight = ask
+        return true
     }
 
     /// Draws what waits, or what the texture held if it has changed since, when nothing is being drawn.
@@ -404,7 +416,7 @@ final class Preview: @unchecked Sendable {
 
     /// Draws `first` and whatever follows it, in a task that is on no actor.
     private func draw(from first: Ask) {
-        Task.detached(priority: .userInitiated) { [self] in
+        draws { [self] in
             var ask: Ask? = first
             while let drawing = ask {
                 let outcome: Outcome
@@ -417,7 +429,15 @@ final class Preview: @unchecked Sendable {
 
     private func draw(_ ask: Ask) async throws -> Outcome {
         let began = now()
-        let (seen, fitting) = state.withLock { (generation, asked) }
+        // A draw begins a moment after it was chosen, on another thread: read with whether the app is on the screen,
+        // under the lock leaving it moves the generation under, so one that begins once the app has left draws
+        // nothing and waits for its return, where it would otherwise take the moved generation for its own. The app can
+        // have left and come back by then, which only a play's frame must not outlive: its play is over.
+        let begun = state.withLock {
+            offScreen || ended || ask.play?.over == true ? nil : (generation, asked)
+        }
+        guard let begun else { return .skipped }
+        let (seen, fitting) = begun
         let request = try await requests.previewParams(
             source: ask.source, seconds: ask.seconds, width: fitting.width, height: fitting.height)
         guard request.contentWidth > 0, request.contentHeight > 0 else {
@@ -580,14 +600,14 @@ final class Preview: @unchecked Sendable {
             let more = !playing.clock.stays(at: frame)
             if frame == playing.lastFrame { return (nil, more) }
             playing.lastFrame = frame
-            return (
-                Ask(
-                    token: playing.token, source: playing.source, seconds: playing.clock.seconds(of: frame),
-                    play: playing,
-                    chosenAtMicros: micros), more
-            )
+            // Chosen and queued under one hold of the lock: a play that ends between the two would have its frame take
+            // the place of a request that waits.
+            let chosen = Ask(
+                token: playing.token, source: playing.source, seconds: playing.clock.seconds(of: frame), play: playing,
+                chosenAtMicros: micros)
+            return (queue(chosen) ? chosen : nil, more)
         }
-        if let ask { submit(ask) }
+        if let ask { draw(from: ask) }
         return more
     }
 
