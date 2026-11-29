@@ -11,26 +11,6 @@ import '../support/reads.dart';
 import '../support/recorded_engine.dart';
 import '../support/reply_changes.dart';
 
-/// Fails unless what [make] makes is equal, with the same hash, each time it is made, and unequal
-/// to each of [others], which each differ from it in one thing, with another hash.
-///
-/// Two values may share a hash and be right, so the last is more than a hash owes. It is asked
-/// here because it is how a field left out of a `hashCode` shows: `Object.hash` mixes each field
-/// in by steps that lose nothing, so two values that differ in one field differ in their hash.
-void expectValue(Object Function() make, List<Object> others) {
-  expect(make(), make());
-  expect(make().hashCode, make().hashCode);
-  for (int index = 0; index < others.length; index++) {
-    expect(others[index], isNot(make()), reason: 'the difference $index');
-    expect(make(), isNot(others[index]), reason: 'the difference $index');
-    expect(
-      others[index].hashCode,
-      isNot(make().hashCode),
-      reason: 'the hash of the difference $index',
-    );
-  }
-}
-
 void main() {
   group('the engine\'s ticks', () {
     test('are 254,016,000,000 a second', () {

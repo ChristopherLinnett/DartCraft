@@ -3,6 +3,7 @@
 ## 0.5.0
 
 - Built against CraftBridge `9c2801979dac`, moved from `b4d84897331f`. The API surface is unchanged.
+- `ExportController`, the calls an export screen is built from: `start` an export of a composition to a file in a `RenderQueueAddFormat`, `cancel` it, and follow it in `status`, an `ExportStatus` that goes from `starting` through `running`, with the engine's progress, to `done` with the engine's answer, `failed` with its typed failure, or `cancelled`. `start` answers that end, and throws only for a call made while an export starts or runs, or after `dispose`. It holds one export at a time and deletes no file: a failed or cancelled export leaves none, unless the cancel found it finished, and then an app that does not want the file removes it. `DocumentController` gains `isDisposed`, for a controller of an app's own.
 
 ## 0.4.0
 

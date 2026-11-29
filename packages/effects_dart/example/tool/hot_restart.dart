@@ -33,10 +33,9 @@ import '../integration_test/state_engine_test.dart'
         eventually,
         expectEverySliceEquals,
         makeScene;
-import '../integration_test/state_jobs_test.dart'
-    show WatchedExport, filesStarting;
+import '../integration_test/state_jobs_test.dart' show WatchedExport;
 import '../integration_test/support.dart'
-    show foldersIn, framesOf, makeSolidComposition;
+    show filesStarting, foldersIn, framesOf, makeSolidComposition;
 import 'hot_restart_lines.dart';
 
 /// Which proof this run makes.
