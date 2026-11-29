@@ -67,7 +67,12 @@ const allStages = [
     'every Dart file is formatted as `dart format` writes it',
     _format,
   ),
-  Stage('analyze', 'the analyzer finds nothing, an info included', _analyze),
+  Stage(
+    'analyze',
+    'the analyzer finds nothing, an info included, and no code reaches a '
+        'process it did not start',
+    _analyze,
+  ),
   Stage(
     'pins',
     'one well formed parent.yaml at the root, no override file anywhere, '
@@ -108,8 +113,10 @@ const allStages = [
   Stage(
     'ios',
     "every plugin's Swift is formatted and linted as the parent's and builds "
-        "against the parent at the pin, each app's tests run and pass, and "
-        'what a person wrote holds in Swift 6 mode',
+        "against the parent at the pin, each app's project reaches its plugin's "
+        "sibling packages and builds every test file written, each app's tests "
+        'run and pass with every suite reported, and what a person wrote holds '
+        'in Swift 6 mode',
     iosStage,
     missing: iosMissing,
     beforehand: iosBeforehand,
@@ -141,13 +148,24 @@ Future<bool> _format(Gate gate) async {
   return passed;
 }
 
+/// The analyzer over the whole tree, and the process rule over every Dart file
+/// of it, which a program of the gate's own holds, whatever the analysis
+/// options of a package say. Both run, so one run names every fault.
 Future<bool> _analyze(Gate gate) async {
   for (final package in gate.packages) {
     if (!await gate.resolve(package)) return false;
   }
   // One run from the top reads every package below it, each by its own rules.
-  return await gate.shell.run('dart', analyzeArguments, directory: gate.root) ==
-      0;
+  final analyzed = await gate.shell.run(
+    'dart',
+    analyzeArguments,
+    directory: gate.root,
+  );
+  final reached = await gate.shell.run('dart', [
+    'run',
+    'craft_gate:foreign_processes',
+  ], directory: gate.root);
+  return analyzed == 0 && reached == 0;
 }
 
 /// The rules of AGENTS.md §3, over the whole tree: every generated file is what

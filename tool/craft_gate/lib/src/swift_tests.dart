@@ -1,0 +1,267 @@
+/// The tests a Swift file declares and the tests a run made, so the `ios`
+/// stage can say which was written and never ran.
+///
+/// What a file declares is what Apple's Swift language server, which Xcode
+/// ships, answers of it (`textDocument/tests`, the request an editor lists a
+/// file's tests by): it reads Swift Testing and XCTest alike, what a condition
+/// leaves out of one build included, and needs no module the file imports.
+/// What a run made is what `xcresulttool` reads of its result bundle. Both
+/// name a test by one identifier, so nothing here reads Swift, or works out
+/// what a run calls a suite.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:path/path.dart' as p;
+
+import 'shell.dart';
+
+/// The tests a file declares in one suite, the suite named as a run names it
+/// (`Outer/Inner`), each test by its own identifier in it
+/// (`Outer/Inner/aTest()`). A test in no suite stands alone, under its own
+/// name.
+typedef DeclaredSuite = ({String name, Set<String> tests});
+
+/// What [testsDeclaredIn] answers: what each file declares, in the order they
+/// were asked, or why it is not known.
+typedef DeclaredTests = ({List<List<DeclaredSuite>>? files, String? problem});
+
+/// The request a language server lists the tests of a file by, under which it
+/// also names the version of its answers.
+const _testsRequest = 'textDocument/tests';
+
+/// The version of those answers this reading is written for. A server of
+/// another version, or with none, is refused by name, where an answer of
+/// another shape would be read as a file that declares no test.
+const _testsVersion = 2;
+
+/// How long the server has to answer for every file: it reads each by its
+/// syntax alone, in less than a second.
+const _answerWithin = Duration(minutes: 2);
+
+/// What the Swift of each of [files] declares of tests, asked of one language
+/// server started in [directory].
+///
+/// The server is handed the text of each file, under a name that is no place
+/// on the disk, so it looks for no package around it, builds no index and
+/// writes nothing.
+Future<DeclaredTests> testsDeclaredIn(
+  Shell shell,
+  List<File> files,
+  Directory directory,
+) async {
+  DeclaredTests unknown(String problem) => (files: null, problem: problem);
+  try {
+    return await shell.converse(
+      'xcrun',
+      const ['sourcekit-lsp'],
+      directory: directory,
+      timeout: _answerWithin,
+      talk: (printed, say) async {
+        final server = _LanguageServer(printed, say);
+        try {
+          return await _declaredIn(server, files);
+        } finally {
+          await server.end();
+        }
+      },
+    );
+  } on ProcessException catch (error) {
+    return unknown('xcrun sourcekit-lsp did not start: ${error.message}');
+  } on FileSystemException catch (error) {
+    return unknown('${error.path} could not be read: ${error.message}');
+  } on FormatException catch (error) {
+    return unknown(
+      'xcrun sourcekit-lsp said what no language server says: ${error.message}',
+    );
+  } on ToolTimedOut catch (error) {
+    return unknown(
+      'xcrun sourcekit-lsp did not answer and end within '
+      '${error.duration?.inSeconds} seconds'
+      '${switch (error.left) {
+        ToolNotEnded(:final process) => ', and process $process may still be at work',
+        _ => '',
+      }}',
+    );
+  }
+}
+
+Future<DeclaredTests> _declaredIn(
+  _LanguageServer server,
+  List<File> files,
+) async {
+  final capabilities = await server.ask('initialize', {
+    'processId': null,
+    'rootUri': null,
+    'capabilities': <String, Object?>{},
+  });
+  if (capabilities case {
+    'capabilities': {
+      'experimental': {_testsRequest: {'version': _testsVersion}},
+    },
+  }) {
+    server.tell('initialized', const {});
+    final declared = <List<DeclaredSuite>>[];
+    for (final (at, file) in files.indexed) {
+      final uri = Uri(
+        scheme: 'file',
+        host: '',
+        pathSegments: ['craft-gate', '$at', p.basename(file.path)],
+      ).toString();
+      server.tell('textDocument/didOpen', {
+        'textDocument': {
+          'uri': uri,
+          'languageId': 'swift',
+          'version': 1,
+          'text': file.readAsStringSync(),
+        },
+      });
+      final answer = await server.ask(_testsRequest, {
+        'textDocument': {'uri': uri},
+      });
+      final suites = <DeclaredSuite>[];
+      if (!_collect(answer, null, suites)) {
+        throw FormatException(
+          'its $_testsRequest of ${p.basename(file.path)} answered no list of '
+          'tests',
+        );
+      }
+      declared.add(suites);
+    }
+    await server.ask('shutdown', null);
+    server.tell('exit', null);
+    return (files: declared, problem: null);
+  }
+  return (
+    files: null,
+    problem:
+        'xcrun sourcekit-lsp does not offer $_testsRequest version '
+        '$_testsVersion, which is what the gate reads',
+  );
+}
+
+/// Adds to [suites] what the server's [items] declare, inside the suite named
+/// [within] where they are in one, and answers whether [items] are a list the
+/// server writes. A test's identifier ends with its parameter list, and a
+/// suite's never does.
+bool _collect(Object? items, String? within, List<DeclaredSuite> suites) {
+  if (items is! List<Object?>) return false;
+  final tests = <String>{};
+  for (final item in items) {
+    if (item case {'id': final String id, 'children': final Object? children}) {
+      if (!id.endsWith(')')) {
+        if (!_collect(children, id, suites)) return false;
+      } else if (within == null) {
+        suites.add((name: id, tests: {id}));
+      } else {
+        tests.add(id);
+      }
+    } else {
+      return false;
+    }
+  }
+  if (within != null && tests.isNotEmpty) {
+    suites.add((name: within, tests: tests));
+  }
+  return true;
+}
+
+/// The tests that ran, by their identifiers, in what
+/// `xcresulttool get test-results tests` read of a result bundle, decoded: a
+/// test the run skipped, or tells no outcome of, did not run. Null where
+/// [tests] is no such reading.
+Set<String>? testsThatRan(Object? tests) {
+  if (tests case {'testNodes': final List<Object?> nodes}) {
+    final ran = <String>{};
+    void collect(List<Object?> nodes) {
+      for (final node in nodes) {
+        if (node case {
+          'nodeType': 'Test Case',
+          'nodeIdentifier': final String identifier,
+          'result': 'Passed' || 'Failed' || 'Expected Failure',
+        }) {
+          ran.add(identifier);
+        }
+        if (node case {'children': final List<Object?> children}) {
+          collect(children);
+        }
+      }
+    }
+
+    collect(nodes);
+    return ran;
+  }
+  return null;
+}
+
+/// A conversation with a language server over its input and its output, as
+/// the Language Server Protocol frames one: each message is JSON, after a
+/// header that gives its length.
+final class _LanguageServer {
+  _LanguageServer(Stream<List<int>> printed, this._say)
+    : _printed = StreamIterator(printed);
+
+  final StreamIterator<List<int>> _printed;
+  final void Function(List<int> bytes) _say;
+  var _held = Uint8List(0);
+  var _asked = 0;
+
+  /// Asks [method] of the server, and answers what it answers, whatever else
+  /// it says meanwhile.
+  Future<Object?> ask(String method, Object? parameters) async {
+    final id = ++_asked;
+    _send({'id': id, 'method': method, 'params': ?parameters});
+    while (true) {
+      switch (await _next()) {
+        case {'id': final Object? answered, 'error': final Object? error}
+            when answered == id:
+          throw FormatException('$method answered $error');
+        case {'id': final Object? answered, 'result': final Object? result}
+            when answered == id:
+          return result;
+      }
+    }
+  }
+
+  /// Tells the server [method], which answers nothing.
+  void tell(String method, Object? parameters) =>
+      _send({'method': method, 'params': ?parameters});
+
+  void _send(Map<String, Object?> message) {
+    final bytes = utf8.encode(jsonEncode({'jsonrpc': '2.0', ...message}));
+    _say([
+      ...ascii.encode('Content-Length: ${bytes.length}\r\n\r\n'),
+      ...bytes,
+    ]);
+  }
+
+  Future<Object?> _next() async {
+    final header = StringBuffer();
+    while (!header.toString().endsWith('\r\n\r\n')) {
+      header.writeCharCode((await _take(1)).single);
+    }
+    for (final line in const LineSplitter().convert(header.toString())) {
+      if (line.toLowerCase().split(':') case ['content-length', final length]) {
+        return jsonDecode(utf8.decode(await _take(int.parse(length.trim()))));
+      }
+    }
+    throw FormatException('a message with no length: $header');
+  }
+
+  Future<Uint8List> _take(int count) async {
+    while (_held.length < count) {
+      if (!await _printed.moveNext()) {
+        throw const FormatException('it ended before it had answered');
+      }
+      _held = Uint8List.fromList([..._held, ..._printed.current]);
+    }
+    final taken = Uint8List.sublistView(_held, 0, count);
+    _held = Uint8List.sublistView(_held, count);
+    return taken;
+  }
+
+  Future<void> end() => _printed.cancel();
+}

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
@@ -269,4 +270,151 @@ void main() {
     // [_readBound] or a stand-in's life, which the default half a minute does
     // not leave room for.
   }, timeout: const Timeout(Duration(minutes: 2)));
+
+  group('a conversation', () {
+    late Directory folder;
+    setUp(
+      () => folder = Directory.systemTemp.createTempSync('craft-gate-shell'),
+    );
+    tearDown(() => folder.deleteSync(recursive: true));
+
+    /// Says two lines to [script], run by `sh`, one once the other is answered,
+    /// and answers what came back.
+    Future<List<String>> talk(
+      String script, {
+      required Duration timeout,
+      SystemShell? shell,
+    }) => (shell ?? SystemShell()).converse(
+      'sh',
+      ['-c', script],
+      directory: folder,
+      timeout: timeout,
+      talk: (printed, say) async {
+        final lines = StreamIterator(
+          printed.transform(utf8.decoder).transform(const LineSplitter()),
+        );
+        final answers = <String>[];
+        for (final word in ['one', 'two']) {
+          say(utf8.encode('$word\n'));
+          if (!await lines.moveNext()) break;
+          answers.add(lines.current);
+        }
+        await lines.cancel();
+        return answers;
+      },
+    );
+
+    test('is made of what the tool answers to each thing said, in the folder '
+        'asked for, and ends the tool by closing its input', () async {
+      final recorded = _Recorded();
+      expect(
+        await talk(
+          r'while read -r w; do echo "got $w" | tee -a heard; done; '
+          'echo closed >> heard; echo fault >&2',
+          timeout: const Duration(seconds: 20),
+          shell: SystemShell(starter: recorded.start),
+        ),
+        ['got one', 'got two'],
+      );
+      expect(File(p.join(folder.path, 'heard')).readAsLinesSync(), [
+        'got one',
+        'got two',
+        'closed',
+      ]);
+      expect(await recorded.processes.single.exitCode, 0);
+    });
+
+    test('with a tool that ends at once is over, whatever was said', () async {
+      expect(
+        await talk('exit 3', timeout: const Duration(seconds: 20)),
+        isEmpty,
+      );
+    });
+
+    test('with a tool that answers nothing, or goes on once its input is '
+        'closed, ends the tool through its handle at the limit', () async {
+      for (final script in [
+        'exec sleep 30',
+        'read -r a; echo a; read -r b; echo b; exec sleep 30',
+      ]) {
+        final recorded = _Recorded();
+        await expectLater(
+          talk(
+            script,
+            timeout: const Duration(seconds: 2),
+            shell: SystemShell(starter: recorded.start),
+          ),
+          throwsA(_endedAtTheLimit('sh', const Duration(seconds: 2))),
+        );
+        expect(await recorded.processes.single.exitCode, -15);
+      }
+    });
+
+    test('throws what the talk throws, once the tool has ended', () async {
+      final recorded = _Recorded();
+      await expectLater(
+        SystemShell(starter: recorded.start).converse<void>(
+          'sh',
+          ['-c', 'read -r a; echo gone > gone'],
+          directory: folder,
+          timeout: const Duration(seconds: 20),
+          talk: (printed, say) async => throw const FormatException('no'),
+        ),
+        throwsFormatException,
+      );
+      expect(File(p.join(folder.path, 'gone')).existsSync(), isTrue);
+    });
+
+    test('names a tool that will not end, at the limit and when the run is '
+        'stopped, and waits for it no longer', () async {
+      for (final stopped in [false, true]) {
+        final stuck = StuckProcess();
+        final shell = SystemShell(
+          endingWait: const Duration(milliseconds: 200),
+          starter: startsAs((_) async => stuck),
+        );
+        final talking = expectLater(
+          talk(
+            '',
+            timeout: Duration(seconds: stopped ? 60 : 1),
+            shell: shell,
+          ),
+          throwsA(
+            isA<ToolTimedOut>()
+                .having((e) => e.message, 'message', 'sh did not end')
+                .having((e) => e.left, 'left', notEnded(stuck)),
+          ),
+        );
+        if (stopped) expect(await shell.endRunning(), notEnded(stuck));
+        await talking.timeout(const Duration(seconds: 20));
+        expect(stuck.signals, [ProcessSignal.sigterm, ProcessSignal.sigkill]);
+      }
+    });
+
+    test('with a tool that is not on the machine does not start', () async {
+      await expectLater(
+        SystemShell().converse<void>(
+          p.join(folder.path, 'no-such-tool'),
+          const [],
+          directory: folder,
+          timeout: const Duration(seconds: 20),
+          talk: (printed, say) async {},
+        ),
+        throwsA(isA<ProcessException>()),
+      );
+    });
+
+    test('is one of the things a stopped run ends', () async {
+      final recorded = _Recorded();
+      final shell = SystemShell(starter: recorded.start);
+      final talking = talk(
+        'exec sleep 30',
+        timeout: const Duration(seconds: 25),
+        shell: shell,
+      );
+      expect(await _eventually(() => recorded.processes.isNotEmpty), isTrue);
+      expect(await shell.endRunning(), isA<ToolGone>());
+      expect(await talking, isEmpty);
+    });
+  });
 }

@@ -77,6 +77,25 @@ final class _Refusing implements Shell {
   );
 
   @override
+  Future<T> converse<T>(
+    String executable,
+    List<String> arguments, {
+    required Directory directory,
+    required Duration timeout,
+    required Future<T> Function(
+      Stream<List<int>> printed,
+      void Function(List<int> words) say,
+    )
+    talk,
+  }) => shell.converse(
+    executable,
+    arguments,
+    directory: directory,
+    timeout: timeout,
+    talk: talk,
+  );
+
+  @override
   Future<ToolEnding> endRunning() => shell.endRunning();
 }
 
@@ -1107,7 +1126,8 @@ void main() {
     });
 
     test(
-      'analyze resolves every package by its lock file, then fails on an info',
+      'analyze resolves every package by its lock file, then fails on an info '
+      'and holds the code to the process rule',
       () async {
         final (code, shell) = await run('analyze');
         expect(code, 0);
@@ -1115,9 +1135,32 @@ void main() {
           'flutter pub get --enforce-lockfile',
           'dart pub get --enforce-lockfile',
           'dart analyze --fatal-infos',
+          'dart run craft_gate:foreign_processes',
         ]);
       },
     );
+
+    test('analyze fails where the analyzer finds something and where code '
+        'reaches a process it did not start, having run both', () async {
+      for (final failing in [
+        'analyze --fatal-infos',
+        'run craft_gate:foreign_processes',
+      ]) {
+        final (code, shell) = await run(
+          'analyze',
+          exitCodeOf: (executable, arguments, _) =>
+              arguments.join(' ') == failing ? 1 : 0,
+        );
+        expect(code, 1, reason: failing);
+        expect(
+          shell.ran.map((each) => each.command),
+          containsAll([
+            'dart analyze --fatal-infos',
+            'dart run craft_gate:foreign_processes',
+          ]),
+        );
+      }
+    });
 
     test('analyze fails when a package does not resolve as locked', () async {
       final (code, shell) = await run(

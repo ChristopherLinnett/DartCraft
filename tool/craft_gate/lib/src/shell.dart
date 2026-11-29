@@ -62,17 +62,36 @@ abstract interface class Shell {
     Map<String, String>? environment,
   });
 
-  /// Ends the tool this shell started with [run] or [capture] that has not
-  /// ended, through its own handle: asked to end, then killed, and a tool
-  /// started from here on goes the same way. A tool whose start is under way
-  /// is waited for and ended as soon as it stands. A run stopped by a signal
-  /// ends its tool with itself, so it goes on writing no longer than the lock
-  /// is held. Answers what became of it; the [run] or [capture] of a tool that
-  /// is not [ToolGone] stops waiting for it and answers a failure. A start
-  /// that answers after it was given up on is ended through the handle it
-  /// gives, and nothing more is started. Nothing the tool started in turn is
-  /// looked for or signalled: that is the tool's to end. A shell that stands
-  /// in for tools ends nothing.
+  /// Starts [executable] with [arguments] in [directory] and answers what
+  /// [talk] makes of a conversation with it: [talk] is handed what the process
+  /// prints as it prints it, and what says words to the process's input. The
+  /// input is closed once [talk] has answered, and a process that has not
+  /// ended within [timeout], the conversation and the end together, is ended
+  /// through its own handle, as [endRunning] ends a tool, and the conversation
+  /// throws a [ToolTimedOut] that says what became of it.
+  Future<T> converse<T>(
+    String executable,
+    List<String> arguments, {
+    required Directory directory,
+    required Duration timeout,
+    required Future<T> Function(
+      Stream<List<int>> printed,
+      void Function(List<int> words) say,
+    )
+    talk,
+  });
+
+  /// Ends the tool this shell started with [run], [capture] or [converse] that
+  /// has not ended, through its own handle: asked to end, then killed, and a
+  /// tool started from here on goes the same way. A tool whose start is under
+  /// way is waited for and ended as soon as it stands. A run stopped by a
+  /// signal ends its tool with itself, so it goes on writing no longer than
+  /// the lock is held. Answers what became of it; the [run] or [capture] of a
+  /// tool that is not [ToolGone] stops waiting for it and answers a failure,
+  /// and the [converse] of one throws. A start that answers after it was given
+  /// up on is ended through the handle it gives, and nothing more is started.
+  /// Nothing the tool started in turn is looked for or signalled: that is the
+  /// tool's to end. A shell that stands in for tools ends nothing.
   Future<ToolEnding> endRunning();
 }
 
@@ -107,8 +126,9 @@ final class ToolStartUnanswered extends ToolEnding {
   const ToolStartUnanswered();
 }
 
-/// What a [Shell.run] with a limit throws when its tool was still running at
-/// the limit, once the tool has been ended as [Shell.endRunning] ends one.
+/// What a [Shell.run] with a limit, or a [Shell.converse], throws when its tool
+/// was still running at the limit, once the tool has been ended as
+/// [Shell.endRunning] ends one.
 final class ToolTimedOut extends TimeoutException {
   /// The run of [executable] that outlived [limit] and left [left].
   ToolTimedOut(String executable, Duration limit, this.left)
@@ -266,6 +286,58 @@ final class SystemShell implements Shell {
           ? await words.timeout(endingWait, onTimeout: () => const ['', ''])
           : await words;
       return RunResult(exitCode, printed, warned);
+    },
+  );
+
+  @override
+  Future<T> converse<T>(
+    String executable,
+    List<String> arguments, {
+    required Directory directory,
+    required Duration timeout,
+    required Future<T> Function(
+      Stream<List<int>> printed,
+      void Function(List<int> words) say,
+    )
+    talk,
+  }) => _whileRunning(
+    executable,
+    arguments,
+    directory,
+    null,
+    mode: ProcessStartMode.normal,
+    until: (tool) async {
+      final words = tool.process.stdin;
+      // A tool that has gone breaks the pipe, which its silence says already.
+      unawaited(words.done.then<void>((_) {}, onError: (_) {}));
+      unawaited(tool.process.stderr.drain<void>());
+      Future<T> conversation() async {
+        try {
+          return await talk(tool.process.stdout, words.add);
+        } finally {
+          unawaited(words.close().then<void>((_) {}, onError: (_) {}));
+        }
+      }
+
+      // The tool may outlive what is made of it, however that went, and one a
+      // stopped run could not end may never answer.
+      final ended = Future.any([
+        conversation().whenComplete(() => tool.ended),
+        tool._givenUp.future.then<T>(
+          (_) => throw ToolTimedOut(
+            executable,
+            timeout,
+            ToolNotEnded(tool.process.pid),
+          ),
+        ),
+      ]);
+      try {
+        return await ended.timeout(timeout);
+      } on ToolTimedOut {
+        rethrow;
+      } on TimeoutException {
+        throw ToolTimedOut(executable, timeout, await _ended(tool));
+      }
     },
   );
 

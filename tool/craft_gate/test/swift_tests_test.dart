@@ -1,0 +1,368 @@
+// What a Swift file declares of tests, as Apple's Swift language server lists
+// them, and which tests a run made, as `xcresulttool` lists them. The server
+// is a Mac's, so the tests that ask it are skipped elsewhere, by name; the
+// reading of what it answers and of the run's list is held on every system.
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:craft_gate/craft_gate.dart';
+import 'package:path/path.dart' as p;
+import 'package:test/test.dart';
+
+import 'language_server.dart';
+import 'recording_shell.dart';
+import 'test_tree.dart';
+
+/// Tests in every shape Swift gives one: what a trait says, a condition of the
+/// build, a type in a type or in an extension of one, a suite's shown name, a
+/// name that is no word, a test in no suite, XCTest's own, and what is none.
+const _source = '''
+import Testing
+import XCTest
+
+@Suite(.disabled("a trait's text is no name")) struct Trait { @Test func a() {} }
+@Suite("Shown", .serialized) struct Named { @Test("so is this") func a() {} }
+@Suite(.enabled(if: false)) struct Conditional { @Test func a() {} }
+struct Outer { @Suite struct Inner { @Test func a() {} } }
+extension Outer.Inner { @Test func b() {} }
+extension Outer { struct Added { @Test func a() {} } }
+@Testing.Suite struct Qualified { @Testing.Test func a() {} }
+#if os(iOS)
+@Suite struct OnIOS { @Test func a() {} }
+#else
+@Suite struct Elsewhere { @Test func a() {} }
+#endif
+@Suite struct `a name of words` { @Test func `and another`() {} }
+@Suite struct Arguments { @Test(arguments: [1]) func each(_ one: Int, of: Int) {} }
+@MainActor @Suite final class OnMain { @Test func a() {} }
+@Suite struct Empty {}
+@Test func free() {}
+final class OldTests: XCTestCase { func testOne() {} }
+final class AsyncTests: OldBase { func testTwo() async throws {} }
+class OldBase: XCTestCase {}
+final class Word { func testLooksLikeOne() {} }
+struct Double {}
+''';
+
+/// What [_source] declares, each under the name a run of it reports.
+const _declared = {
+  'Trait': {'Trait/a()'},
+  'Named': {'Named/a()'},
+  'Conditional': {'Conditional/a()'},
+  'Outer/Inner': {'Outer/Inner/a()', 'Outer/Inner/b()'},
+  'Outer/Added': {'Outer/Added/a()'},
+  'Qualified': {'Qualified/a()'},
+  'OnIOS': {'OnIOS/a()'},
+  'Elsewhere': {'Elsewhere/a()'},
+  '`a name of words`': {'`a name of words`/`and another`()'},
+  'Arguments': {'Arguments/each(_:of:)'},
+  'OnMain': {'OnMain/a()'},
+  'free()': {'free()'},
+  'OldTests': {'OldTests/testOne()'},
+  'AsyncTests': {'AsyncTests/testTwo()'},
+};
+
+void main() {
+  final onMac = Platform.isMacOS
+      ? null
+      : 'the Swift language server this asks is a Mac\'s';
+  late Directory scratch;
+  setUp(() => scratch = Directory.systemTemp.createTempSync('swift-tests-'));
+  tearDown(() => scratch.deleteSync(recursive: true));
+
+  File swift(String name, String text) =>
+      File(p.join(scratch.path, name))..writeAsStringSync(text);
+
+  Map<String, Set<String>> named(List<DeclaredSuite> suites) => {
+    for (final (:name, :tests) in suites) name: tests,
+  };
+
+  group('what the language server answers,', () {
+    /// What is read of one file where the server prints [answers] to what is
+    /// said to it.
+    Future<DeclaredTests> read(
+      Stream<List<int>> Function(Stream<List<int>> said) answers,
+    ) => testsDeclaredIn(
+      RecordingShell(converseOf: (_, _, said) => answers(said)),
+      [swift('T.swift', '')],
+      scratch,
+    );
+
+    test('is the suites of each file in the order the files are asked, each '
+        'with its own tests', () async {
+      final shell = RecordingShell(
+        converseOf: (_, _, said) => languageServer(
+          said,
+          (file) => file == 'One.swift'
+              ? [
+                  listedSuite('One'),
+                  {
+                    'id': 'Outer',
+                    'children': [listedSuite('Outer/Inner')],
+                  },
+                  {'id': 'free()', 'children': <Object?>[]},
+                  {'id': 'Empty', 'children': <Object?>[]},
+                ]
+              : <Object?>[],
+        ),
+      );
+      final (:files, :problem) = await testsDeclaredIn(shell, [
+        swift('One.swift', ''),
+        swift('None.swift', ''),
+      ], scratch);
+      expect(problem, isNull);
+      expect(files!.map(named), [
+        {
+          'One': {'One/aTest()'},
+          'Outer/Inner': {'Outer/Inner/aTest()'},
+          'free()': {'free()'},
+        },
+        <String, Set<String>>{},
+      ]);
+      expect(shell.asked.single.command, 'xcrun sourcekit-lsp');
+    });
+
+    test('is not known where it offers no list of tests, or one of a version '
+        'the gate does not read', () async {
+      for (final version in [null, 1, 3]) {
+        final (:files, :problem) = await read(
+          (said) => languageServer(said, (_) => <Object?>[], version: version),
+        );
+        expect(files, isNull);
+        expect(
+          problem,
+          'xcrun sourcekit-lsp does not offer textDocument/tests version 2, '
+          'which is what the gate reads',
+        );
+      }
+    });
+
+    test('is not known where its list is no list of tests', () async {
+      for (final answer in [
+        null,
+        'tests',
+        ['T'],
+        [
+          {'id': 'T'},
+        ],
+        [
+          {'id': 7, 'children': <Object?>[]},
+        ],
+        [
+          {'id': 'T', 'children': 'none'},
+        ],
+      ]) {
+        final (:files, :problem) = await read(
+          (said) => languageServer(said, (_) => answer),
+        );
+        expect(files, isNull, reason: '$answer');
+        expect(
+          problem,
+          'xcrun sourcekit-lsp said what no language server says: its '
+          'textDocument/tests of T.swift answered no list of tests',
+        );
+      }
+    });
+
+    test('is not known where it ends early, refuses a request or prints what '
+        'is no message', () async {
+      const said = 'xcrun sourcekit-lsp said what no language server says: ';
+      for (final (Stream<List<int>> Function(Stream<List<int>>) answers, why)
+          in [
+            (
+              (_) => const Stream.empty(),
+              '${said}it ended before it had answered',
+            ),
+            (
+              (_) => Stream.value(
+                framed({
+                  'id': 1,
+                  'error': {'code': -32600},
+                }),
+              ),
+              '${said}initialize answered {code: -32600}',
+            ),
+            (
+              (_) => Stream.value(ascii.encode('Content-Type: x\r\n\r\n{}')),
+              '${said}a message with no length: Content-Type: x\r\n\r\n',
+            ),
+          ]) {
+        final (:files, :problem) = await read(answers);
+        expect(files, isNull);
+        expect(problem, why);
+      }
+    });
+
+    test('is read whole however it is cut up on its way', () async {
+      final (:files, :problem) = await read(
+        (said) =>
+            languageServer(said, (_) => [listedSuite('Größe')]).asyncExpand(
+              (message) => Stream.fromIterable([
+                for (final byte in message) [byte],
+              ]),
+            ),
+      );
+      expect(problem, isNull);
+      expect(named(files!.single), {
+        'Größe': {'Größe/aTest()'},
+      });
+    });
+
+    test('is not known of a file that is not there, which is named', () async {
+      final none = File(p.join(scratch.path, 'None.swift'));
+      final (:files, :problem) = await testsDeclaredIn(
+        RecordingShell(
+          converseOf: (_, _, said) => languageServer(said, (_) => <Object?>[]),
+        ),
+        [none],
+        scratch,
+      );
+      expect(files, isNull);
+      expect(problem, startsWith('${none.path} could not be read: '));
+    });
+
+    test('is not known where the server does not start', () async {
+      final (:files, :problem) = await testsDeclaredIn(
+        SystemShell(
+          starter:
+              (
+                executable,
+                arguments, {
+                workingDirectory,
+                environment,
+                mode = ProcessStartMode.normal,
+              }) async =>
+                  throw ProcessException(executable, arguments, 'no such tool'),
+        ),
+        [swift('T.swift', '')],
+        scratch,
+      );
+      expect(files, isNull);
+      expect(problem, 'xcrun sourcekit-lsp did not start: no such tool');
+    });
+  });
+
+  group('Apple\'s language server', skip: onMac, () {
+    Future<List<Map<String, Set<String>>>> declared(List<File> files) async {
+      final (files: read, :problem) = await testsDeclaredIn(
+        SystemShell(),
+        files,
+        scratch,
+      );
+      expect(problem, isNull);
+      return [for (final suites in read!) named(suites)];
+    }
+
+    test('lists every shape of suite and test a file declares, under the '
+        'name a run reports it by, and nothing else', () async {
+      expect((await declared([swift('T.swift', _source)])).single, _declared);
+    });
+
+    test('tells the files of one run apart, a file of support among '
+        'them', () async {
+      expect(
+        await declared([
+          swift('One.swift', 'private struct T { @Test func a() {} }\n'),
+          swift('Two.swift', 'private struct T { @Test func b() {} }\n'),
+          swift('Three.swift', 'final class Shared<Value> { var v: Value? }\n'),
+        ]),
+        [
+          {
+            'T': {'T/a()'},
+          },
+          {
+            'T': {'T/b()'},
+          },
+          <String, Set<String>>{},
+        ],
+      );
+    });
+
+    test('finds the tests of the examples, and none in what they share, and '
+        'leaves nothing beside them', () async {
+      final folder = Directory(
+        p.join(corePackageDirectory().path, 'example', 'ios', 'RunnerTests'),
+      );
+      Set<String> held() => {
+        for (final file in folder.listSync(recursive: true)) file.path,
+      };
+      final before = held();
+      final [tests, shared] = await declared([
+        File(p.join(folder.path, 'PreviewTests.swift')),
+        File(p.join(folder.path, 'HostTesting.swift')),
+      ]);
+      expect(tests.keys, ['PreviewTests']);
+      expect(shared, isEmpty);
+      expect(held(), before);
+    });
+  });
+
+  group('the tests a run made', () {
+    Map<String, Object?> node(
+      String type,
+      String name, {
+      String? result,
+      List<Object?> children = const [],
+    }) => {
+      'nodeType': type,
+      'name': name,
+      if (type == 'Test Case') 'nodeIdentifier': name,
+      'result': ?result,
+      'children': children,
+    };
+
+    test('are the test cases with an outcome, at any depth, and none it '
+        'skipped or tells no outcome of', () {
+      final tests = {
+        'testNodes': [
+          node(
+            'Test Plan',
+            'Runner',
+            children: [
+              node(
+                'Unit test bundle',
+                'RunnerTests',
+                children: [
+                  node('Test Case', 'free()', result: 'Passed'),
+                  node(
+                    'Test Suite',
+                    'Outer',
+                    children: [
+                      node('Test Case', 'Outer/failed()', result: 'Failed'),
+                      node('Test Case', 'Outer/skipped()', result: 'Skipped'),
+                      node('Test Case', 'Outer/unknown()', result: 'unknown'),
+                      node('Test Case', 'Outer/silent()'),
+                      node(
+                        'Test Suite',
+                        'Inner',
+                        children: [
+                          node(
+                            'Test Case',
+                            'Outer/Inner/a()',
+                            result: 'Expected Failure',
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      };
+      expect(testsThatRan(tests), {
+        'free()',
+        'Outer/failed()',
+        'Outer/Inner/a()',
+      });
+    });
+
+    test('are not known from what is no list of tests', () {
+      expect(testsThatRan(null), isNull);
+      expect(testsThatRan(<Object>[]), isNull);
+      expect(testsThatRan({'testNodes': 'none'}), isNull);
+    });
+  });
+}
