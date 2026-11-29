@@ -298,6 +298,52 @@ void main() {
       );
     });
 
+    test('says what the engine complained of when it ends early, though a program it started says it after the engine\'s end', () async {
+      final File engine = engineFile(
+        '#!/bin/sh\nread -r line\nexec 1>&-\n(sleep 0.3; echo "no room" >&2) &\n',
+      );
+      await expectLater(
+        () => replay(engine, <String>[call(1), call(2)], pause: noPause),
+        throwsA(
+          isA<RecordingFailure>().having(
+            (RecordingFailure failure) => failure.message,
+            'message',
+            'the engine ended after 0 of 2 lines: no room',
+          ),
+        ),
+      );
+    });
+
+    test('ends, through its own handle, an engine whose answers ended and that did not', () async {
+      final File engine = engineFile(
+        '#!/bin/bash\n'
+        'trap \'echo ended > "\$0.ended"; exit 3\' TERM\n'
+        'read -r line\n'
+        'exec 1>&-\n'
+        'sleep 5 >&- 2>&- & wait\n',
+      );
+      final File ended = File('${engine.path}.ended');
+      await expectLater(
+        () => replay(
+          engine,
+          <String>[call(1), call(2)],
+          pause: noPause,
+          wait: const Duration(milliseconds: 700),
+        ),
+        throwsA(
+          isA<RecordingFailure>().having(
+            (RecordingFailure failure) => failure.message,
+            'message',
+            'the engine ended after 0 of 2 lines',
+          ),
+        ),
+      );
+      for (int tries = 0; tries < 50 && !ended.existsSync(); tries++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      expect(ended.existsSync(), isTrue, reason: 'the engine was asked to end');
+    });
+
     test('fails, naming the line, when the engine says nothing in the time it is given, and ends '
         'it through its own handle', () async {
       final File silent = File(p.join(engineFile().parent.path, 'silent'))
