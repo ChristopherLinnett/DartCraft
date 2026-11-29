@@ -177,6 +177,10 @@ final class StandInJob implements EngineJob {
 
   /// Stops the job: its result fails with a [CancelledException], unless it has ended. It fails
   /// with [cancelFailure] instead, and stops nothing, when that is set.
+  ///
+  /// The job ends once the call that asked has returned, never within it, as the core's does, whose
+  /// answer crosses the bridge first: so a listener of the job's own progress may ask, as an app's
+  /// does, while the report that decided it is still being delivered.
   @override
   Future<void> cancel() async {
     cancels++;
@@ -184,6 +188,7 @@ final class StandInJob implements EngineJob {
     if (untold != null) {
       throw untold;
     }
+    await null;
     fail(const CancelledException(message: 'the stand-in stopped the job'));
   }
 }

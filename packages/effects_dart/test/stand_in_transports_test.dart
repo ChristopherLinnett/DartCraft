@@ -419,6 +419,29 @@ final class E implements EngineTransport {}
       expect(await ended.result, 7);
     });
 
+    test(
+      'a listener of its progress may cancel it from the report it hears, and '
+      'every listener has heard the report before the job ends',
+      () async {
+        final StandInJob job = StandInJob(1, 'export', <String, Object?>{});
+        final List<String> told = <String>[];
+        final StreamSubscription<Progress> first = job.progress.listen(
+          (Progress report) => unawaited(job.cancel()),
+          onDone: () => told.add('done'),
+        );
+        final StreamSubscription<Progress> second = job.progress.listen(
+          (Progress report) => told.add('report'),
+        );
+        addTearDown(first.cancel);
+        addTearDown(second.cancel);
+        job.report(1, 2);
+        expect(job.hasEnded, isFalse);
+        await expectLater(job.result, throwsA(isA<CancelledException>()));
+        await pumpEventQueue();
+        expect(told, <String>['report', 'done']);
+      },
+    );
+
     test('a start a test holds in flight starts the job only once what holds '
         'it has completed', () async {
       final EngineLife life = EngineLife();

@@ -18,6 +18,7 @@ dev_dependencies:
     sdk: flutter
   # Reads the notification's screen, which the proof of a cancel from the notification taps.
   xml: ^7.1.0
+  toml: ^0.18.0
 
 flutter:
   uses-material-design: true
@@ -27,3 +28,5 @@ flutter:
     - assets/media/sample_video.mp4
     - assets/media/sample_image.png
     - assets/media/sample_audio.wav
+    - assets/conformance/
+    - assets/conformance/fixtures/

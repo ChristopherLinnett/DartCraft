@@ -1,0 +1,525 @@
+// Runs the plug-in's side of a corpus scenario through Dart: each step's calls made on an engine
+// `EffectsEngine.start` makes over the scenario's own folder, and what the corpus says of the
+// result checked, as the parent's Swift and Kotlin runners do on a phone. The oracle, the
+// EffectCraft command line, is a program of the desktop, so what the corpus holds the two sides to
+// each other for (`same`, and the comparisons of files) is the desktop runner's; here a
+// comparison's file must be there and hold something. Nothing here asks which platform it runs on.
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:effects_dart/effects_dart.dart';
+
+import '../support.dart' show namesIn;
+import 'corpus.dart';
+
+/// Where the scenario's folder goes in a text of the corpus: the engine takes absolute paths, and
+/// the folder is not known until the scenario runs.
+const String containerMarker = '<container>';
+
+/// A failure of the runner, not of the plug-in: the scenario cannot be judged.
+final class RunnerFailure implements Exception {
+  /// A failure that says [message].
+  const RunnerFailure(this.message);
+
+  /// Why the scenario cannot be judged.
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// What one scenario came to: the failures it found, every one, and how much it ran and checked.
+final class Outcome {
+  /// What the scenario found wrong, each in a sentence that names the step and the value.
+  final List<String> failures = <String>[];
+
+  /// The steps that ran.
+  int steps = 0;
+
+  /// The expectations and folder rules made, and the files a comparison names that were there.
+  int checks = 0;
+
+  /// The comparisons with the oracle's output or files, which the desktop runner makes.
+  int withheld = 0;
+}
+
+/// Starts the engine of one step in [folders], asking for a GPU as [gpu] says.
+typedef StartEngine = Future<EffectsEngine> Function(
+  Folders folders,
+  GpuChoice gpu,
+);
+
+/// The bytes of a file of the corpus, by its path from the corpus file's folder.
+typedef ReadCorpusFile = Future<List<int>> Function(String path);
+
+/// Why this runner makes no part of [scenario], or null when it can make every call: a frame is
+/// written as a file in a form `EffectsEngine` does not answer, its requests take an object and
+/// nothing else, and a step that asks for the GPU is held to the CPU's render, which this runner does
+/// not make.
+String? unrunnableBy(Scenario scenario) {
+  for (final Step step in scenario.steps) {
+    if (step.host?.gpu ?? false) return 'asks for the GPU';
+    for (final Call call in step.calls) {
+      switch (call) {
+        case FrameCall():
+          return 'makes a frame call';
+        case RequestCall(:final String method, :final Object? params)
+            when params is! Map<Object?, Object?>:
+          return 'sends `$method` parameters that are no object';
+        case RequestCall() || McpCall():
+          break;
+      }
+    }
+  }
+  return null;
+}
+
+/// The folders of an engine whose container is [container]: the working folders sit inside it, each
+/// hidden from a listing of it by a leading dot, and the plug-in folder is [plugins], relative to
+/// it, when the step names one. The bundle is the container too, since iOS loads plug-ins only from
+/// the bundle.
+Folders engineFolders(String container, {String? plugins}) {
+  String hidden(String name) => '$container/.$name';
+  return Folders(
+    container: container,
+    bundle: container,
+    config: hidden('config'),
+    cache: hidden('cache'),
+    models: hidden('models'),
+    staged: hidden('staged'),
+    plugins: plugins == null ? null : '$container/$plugins',
+    fonts: const <String>[],
+  );
+}
+
+/// The kind of [error], as the plug-in's callers tell failures apart and the corpus's expectations
+/// name them. Exhaustive, so a kind the core gains is named here before this builds.
+String kindOf(CraftException error) => switch (error) {
+  InvalidParamsException() => 'InvalidParams',
+  CommandFailedException() => 'CommandFailed',
+  NotFoundException() => 'NotFound',
+  UnsupportedException() => 'Unsupported',
+  CancelledException() => 'Cancelled',
+  IoException() => 'Io',
+  GpuException() => 'Gpu',
+  ReplyTooLargeException() => 'ReplyTooLarge',
+  InternalErrorException() => 'Internal',
+};
+
+/// A call that failed, as the document its step prints: a failure is an answer a scenario can
+/// check, as the desktop's is.
+Map<String, Object?> documentOf(CraftException error) => <String, Object?>{
+  'error': error.message,
+  'kind': kindOf(error),
+};
+
+/// An index into an array as RFC 6901 writes one: decimal digits with no leading zero, where Dart's
+/// own reading of a number also takes a sign, spaces and a `0x`.
+final RegExp _index = RegExp(r'^(0|[1-9][0-9]*)$');
+
+/// The value at [pointer] (RFC 6901) in [document], with [found] false when it holds none.
+({bool found, Object? value}) valueAt(Object? document, String pointer) {
+  if (pointer.isNotEmpty && !pointer.startsWith('/')) {
+    return (found: false, value: null);
+  }
+  Object? value = document;
+  for (final String token
+      in pointer.isEmpty ? const <String>[] : pointer.substring(1).split('/')) {
+    final String key = token.replaceAll('~1', '/').replaceAll('~0', '~');
+    switch (value) {
+      case final Map<Object?, Object?> fields when fields.containsKey(key):
+        value = fields[key];
+      case final List<Object?> items when _index.hasMatch(key):
+        final int? at = int.tryParse(key);
+        if (at == null || at >= items.length) {
+          return (found: false, value: null);
+        }
+        value = items[at];
+      default:
+        return (found: false, value: null);
+    }
+  }
+  return (found: true, value: value);
+}
+
+/// Whether two JSON values are the same: numbers by value, so `90` is `90.0`.
+bool sameJson(Object? left, Object? right) => switch ((left, right)) {
+  (final num a, final num b) => a == b,
+  (final List<Object?> a, final List<Object?> b) =>
+    a.length == b.length &&
+        Iterable<int>.generate(a.length)
+            .every((int index) => sameJson(a[index], b[index])),
+  (final Map<Object?, Object?> a, final Map<Object?, Object?> b) =>
+    a.length == b.length &&
+        a.keys.every(
+          (Object? key) => b.containsKey(key) && sameJson(a[key], b[key]),
+        ),
+  _ => left == right,
+};
+
+/// [value] with [replacement] written wherever a string of it holds [target].
+Object? replacing(Object? value, String target, String replacement) =>
+    switch (value) {
+      final String text => text.replaceAll(target, replacement),
+      final List<Object?> items => <Object?>[
+        for (final Object? item in items) replacing(item, target, replacement),
+      ],
+      final Map<Object?, Object?> fields => <Object?, Object?>{
+        for (final MapEntry<Object?, Object?> entry in fields.entries)
+          entry.key: replacing(entry.value, target, replacement),
+      },
+      _ => value,
+    };
+
+/// [value] as the JSON text a failure names it by.
+String shown(Object? value) => jsonEncode(value);
+
+/// [names] as a failure lists them, each quoted, as the parent's runners list them.
+String listed(List<String> names) =>
+    '[${names.map((String name) => '"$name"').join(', ')}]';
+
+/// The plug-in side of the corpus, run over scenario folders made in [root], through the engines
+/// [start] makes and the corpus's files [read] reads.
+final class ScenarioRunner {
+  /// A runner whose scenarios' folders are made in [root], which the caller removes when it is done
+  /// with them: the engine of a scenario ends on its own thread a moment after the scenario does.
+  ScenarioRunner({required this.root, required this.start, required this.read});
+
+  /// The folder each scenario's own folder is made in.
+  final Directory root;
+
+  /// How the engine of a step starts.
+  final StartEngine start;
+
+  /// How a file of the corpus is read.
+  final ReadCorpusFile read;
+
+  /// Runs every step of [scenario] in a folder of its own in [root], and checks what the corpus
+  /// says of the outputs and the folder. Every failure is found, not only the first: a step that
+  /// cannot run ends the scenario, since what it should have written is not there to check.
+  Future<Outcome> run(Scenario scenario) async {
+    final Outcome outcome = Outcome();
+    final String? unrunnable = unrunnableBy(scenario);
+    if (unrunnable != null) {
+      outcome.failures.add(
+        '${scenario.id} $unrunnable, which this runner cannot make: it is left out, with its '
+        'reason, or it fails',
+      );
+      return outcome;
+    }
+    final Directory folder = Directory('${root.path}/${scenario.id}')
+      ..createSync(recursive: true);
+    // The engine refuses a folder it reaches through a link, and an Android app's data folder has one.
+    final String container = folder.resolveSymbolicLinksSync();
+    try {
+      for (final Fixture fixture in scenario.fixtures) {
+        await _place(fixture, container);
+      }
+      final List<List<Object?>> outputs = <List<Object?>>[];
+      for (final (int index, Step step) in scenario.steps.indexed) {
+        final _Printed printed = await _step(step, index, container, outcome);
+        outputs.add(printed.documents);
+        outcome.steps = outputs.length;
+        final bool judgesKind = scenario.expects.any(
+          (Expect expect) => expect.step == index && expect.pointer == '/kind',
+        );
+        if (printed.failed case final CraftException failed when !judgesKind) {
+          outcome.failures.add(
+            'step $index: the plug-in failed: ${failed.message}',
+          );
+        }
+      }
+      for (final Expect expect in scenario.expects) {
+        final String? failure = failureOf(expect, outputs);
+        if (failure != null) outcome.failures.add(failure);
+      }
+      for (final Folder rule in scenario.folders) {
+        final String? failure = folderFailure(rule, container);
+        if (failure != null) outcome.failures.add(failure);
+      }
+      for (final Compare compare in scenario.compares) {
+        final String? failure = compareFailure(compare, container);
+        if (failure != null) outcome.failures.add(failure);
+      }
+      outcome.checks =
+          scenario.expects.length +
+          scenario.folders.length +
+          scenario.compares.length;
+      outcome.withheld = scenario.sames.length + scenario.compares.length;
+    } on RunnerFailure catch (failure) {
+      outcome.failures.add(failure.message);
+    }
+    return outcome;
+  }
+
+  /// Copies [fixture] from the corpus's folder into [container], with the folder's path written
+  /// wherever the file's text says `<container>` when the fixture says it names one.
+  Future<void> _place(Fixture fixture, String container) async {
+    final List<int> bytes = await read(fixture.from);
+    final File placed = File('$container/${fixture.to}')
+      ..parent.createSync(recursive: true);
+    if (fixture.namesContainer) {
+      placed.writeAsStringSync(
+        utf8.decode(bytes).replaceAll(containerMarker, container),
+      );
+    } else {
+      placed.writeAsBytesSync(bytes);
+    }
+  }
+
+  /// One step: an engine started afresh over the scenario's folder, the step's calls made on it in
+  /// order, and the documents of the last call's answer, or of the first failure, which ends the
+  /// step. The engine ends with the step, and one that does not end cleanly is a failure [outcome]
+  /// is told of. Throws a [RunnerFailure] that names the step when it cannot be judged.
+  Future<_Printed> _step(
+    Step step,
+    int index,
+    String container,
+    Outcome outcome,
+  ) async {
+    final EffectsEngine engine;
+    try {
+      engine = await start(
+        engineFolders(container, plugins: step.host?.plugins),
+        GpuChoice.cpuOnly,
+      );
+    } on CraftException catch (error) {
+      return (documents: <Object?>[documentOf(error)], failed: error);
+    }
+    try {
+      List<Object?> documents = const <Object?>[];
+      for (final Call call in step.calls) {
+        documents = await _make(call, engine, container, step.stdin);
+      }
+      return (documents: documents, failed: null);
+    } on CraftException catch (error) {
+      return (documents: <Object?>[documentOf(error)], failed: error);
+    } on RunnerFailure catch (failure) {
+      throw RunnerFailure('step $index: ${failure.message}');
+    } finally {
+      try {
+        await engine.shutDown();
+      } on CraftException catch (error) {
+        outcome.failures.add(
+          'step $index: the engine did not end cleanly: ${error.message}',
+        );
+      }
+    }
+  }
+
+  /// One call's answer as the documents its step prints.
+  Future<List<Object?>> _make(
+    Call call,
+    EffectsEngine engine,
+    String container,
+    List<String> input,
+  ) async {
+    switch (call) {
+      case RequestCall(:final String method, :final Stop? progress):
+        final Map<String, Object?> sent = _parameters(call, container);
+        if (progress == null) {
+          return <Object?>[await engine.request(method, sent)];
+        }
+        return <Object?>[await _listened(engine, method, sent, progress)];
+      case McpCall():
+        return <Object?>[
+          for (final String line in input)
+            if (await engine.mcp(line.replaceAll(containerMarker, container))
+                case final String reply)
+              _replyOf(reply),
+        ];
+      case FrameCall():
+        throw const RunnerFailure(
+          'a frame call is one this runner cannot make',
+        );
+    }
+  }
+
+  /// The document [reply], a line `mcp` answered, holds.
+  static Object? _replyOf(String reply) {
+    try {
+      return jsonDecode(reply);
+    } on FormatException {
+      throw RunnerFailure('`mcp` answered a line that is no JSON: $reply');
+    }
+  }
+
+  /// The parameters [call] is sent with from the scenario's folder [container]: its `params` with
+  /// the folder's path written wherever they say `<container>`, and under each key of its `files`
+  /// the text of the file that key names. A file that does not read fails the call as the plug-in's
+  /// own refusal of one would, as it does in the parent's runners.
+  Map<String, Object?> _parameters(RequestCall call, String container) {
+    final Map<String, Object?> sent = <String, Object?>{
+      if (replacing(call.params, containerMarker, container)
+          case final Map<Object?, Object?> fields)
+        for (final MapEntry<Object?, Object?> entry in fields.entries)
+          '${entry.key}': entry.value,
+    };
+    for (final MapEntry<String, String> file in call.files.entries) {
+      try {
+        sent[file.key] = File('$container/${file.value}').readAsStringSync();
+      } on FileSystemException catch (error) {
+        final String detail = 'cannot read ${file.value}: ${error.message}';
+        throw IoException(detail, message: detail);
+      }
+    }
+    return sent;
+  }
+
+  /// The answer of [method] sent as a job with [params], the listener asking the job to stop once
+  /// the fraction of its frames [stop] names is done. A call that stops at a fraction is answered
+  /// only when its export met the stop, which the render queue's record judges: its answer and its
+  /// folder cannot tell a stop the export met from one that came after its last frame.
+  Future<Object?> _listened(
+    EffectsEngine engine,
+    String method,
+    Map<String, Object?> params,
+    Stop stop,
+  ) async {
+    final EngineJob job = await engine.job(method, params);
+    Progress? stoppedAt;
+    Future<void>? stopped;
+    final StreamSubscription<Progress> hearing = job.progress.listen((
+      Progress report,
+    ) {
+      if (stoppedAt == null &&
+          stop.stops(done: report.done, total: report.total)) {
+        stoppedAt = report;
+        // Awaited once the call has answered, so a failure of it is nobody's until then.
+        stopped = job.cancel()..ignore();
+      }
+    });
+    Object? answer;
+    CraftException? failure;
+    try {
+      answer = await job.result;
+    } on CraftException catch (error) {
+      failure = error;
+    } finally {
+      await hearing.cancel();
+    }
+    try {
+      await stopped;
+    } on CraftException catch (error) {
+      throw RunnerFailure(
+        'the job could not be told to stop: ${error.message}',
+      );
+    }
+    final Progress? at = stoppedAt;
+    final List<Object?> statuses = at == null
+        ? const <Object?>[]
+        : await _statuses(engine);
+    if (at != null) {
+      // ignore: avoid_print
+      print(
+        'stopped at ${at.done} of ${at.total} frames: the render queue says ${shown(statuses)}',
+      );
+    }
+    final String? why = _judged(stop, at, statuses);
+    if (why != null) throw RunnerFailure(why);
+    if (failure != null) throw failure;
+    return answer;
+  }
+
+  /// The status of each item of the engine's render queue, as `renderQueue.list` gives it.
+  Future<List<Object?>> _statuses(EffectsEngine engine) async {
+    final Object? list = await engine.renderQueue.list();
+    final (:bool found, :Object? value) = valueAt(list, '/items');
+    if (!found || value is! List<Object?>) {
+      throw RunnerFailure('the render queue lists no items: ${shown(list)}');
+    }
+    return <Object?>[
+      for (final Object? item in value) valueAt(item, '/status').value,
+    ];
+  }
+
+  /// Why a call the scenario stops at a fraction proves nothing about the stop, or null when it
+  /// does, given the report the listener stopped it at and the statuses of the render queue's items
+  /// once it answered: the call must have been stopped there, and an export of it must have met the
+  /// stop, which the queue records as `UserStopped`.
+  static String? _judged(
+    Stop stop,
+    Progress? stoppedAt,
+    List<Object?> statuses,
+  ) {
+    final double? cancelAt = stop.cancelAt;
+    if (cancelAt == null) return null;
+    const String race =
+        'the export won the race, which the SDK has no way to hold';
+    if (stoppedAt == null) {
+      return 'the call answered before its export reached ${shown(cancelAt)} of its frames, so no '
+          'stop reached it: $race';
+    }
+    if (!statuses.contains('UserStopped')) {
+      return 'the stop came at ${stoppedAt.done} of ${stoppedAt.total} frames, and the render '
+          'queue says ${shown(statuses)}, with no export "UserStopped": every frame was rendered '
+          'before the stop reached the export, so $race';
+    }
+    return null;
+  }
+
+  /// The failure of one expectation, if it does not hold.
+  static String? failureOf(Expect expect, List<List<Object?>> outputs) {
+    final String at = 'step ${expect.step} ${expect.pointer}';
+    if (expect.step < 0 || expect.step >= outputs.length) {
+      return '$at: the step did not run';
+    }
+    final List<Object?> documents = outputs[expect.step];
+    if (expect.output < 0 || expect.output >= documents.length) {
+      return '$at: the step printed ${documents.length} documents, none at ${expect.output}';
+    }
+    final (:bool found, :Object? value) = valueAt(
+      documents[expect.output],
+      expect.pointer,
+    );
+    if (!found) return '$at: the output has no such value';
+    final int? length = expect.length;
+    if (length != null) {
+      final int? held = switch (value) {
+        final List<Object?> items => items.length,
+        final Map<Object?, Object?> fields => fields.length,
+        _ => null,
+      };
+      if (held == null) {
+        return '$at: found ${shown(value)}, which holds no items';
+      }
+      return held == length ? null : '$at: holds $held items, expected $length';
+    }
+    return sameJson(value, expect.equals)
+        ? null
+        : '$at: found ${shown(value)}, expected ${shown(expect.equals)}';
+  }
+
+  /// The failure of one folder rule, if the folder does not hold exactly the names it says: the
+  /// entries not starting with a dot, which are the engine's own working files.
+  static String? folderFailure(Folder rule, String container) {
+    final Directory at = Directory('$container/${rule.path}');
+    if (!at.existsSync()) return '${rule.path}: cannot read the folder';
+    final List<String> names = <String>[
+      for (final String name in namesIn(at))
+        if (!name.startsWith('.')) name,
+    ];
+    final List<String> expected = List<String>.of(rule.holds)..sort();
+    return sameJson(names, expected)
+        ? null
+        : '${rule.path} holds ${listed(names)}, expected ${listed(expected)}';
+  }
+
+  /// The failure of one comparison of files, as far as a phone makes it: the plug-in's file is there
+  /// and holds something. What else it is held against is the oracle's, which only the desktop has.
+  static String? compareFailure(Compare compare, String container) {
+    final String path = '$container/${compare.actual}';
+    final int? held = switch (FileSystemEntity.typeSync(path)) {
+      FileSystemEntityType.directory => Directory(path).listSync().length,
+      FileSystemEntityType.file => File(path).lengthSync(),
+      _ => null,
+    };
+    if (held == null) return '${compare.actual}: the step wrote no such file';
+    return held > 0 ? null : '${compare.actual}: is empty';
+  }
+}
+
+/// What one step printed: its documents, and the failure of the plug-in that ended it if one did.
+typedef _Printed = ({List<Object?> documents, CraftException? failed});
