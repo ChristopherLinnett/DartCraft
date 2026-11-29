@@ -5,8 +5,10 @@ import 'package:craft_gate/craft_gate.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
+import 'language_server.dart';
 import 'recording_shell.dart';
 import 'test_tree.dart';
+import 'xcode_fixture.dart';
 
 /// A JUnit result as Gradle writes one for a test class: its `testsuite`
 /// counts [tests], of which [skipped] were skipped, each with its `testcase`.
@@ -37,8 +39,10 @@ const _android =
 
 const _ios =
     "gate: ios: every plugin's Swift is formatted and linted as the parent's "
-    "and builds against the parent at the pin, each app's tests run and pass, "
-    'and what a person wrote holds in Swift 6 mode';
+    "and builds against the parent at the pin, each app's project reaches its "
+    "plugin's sibling packages and builds every test file written, each app's "
+    'tests run and pass with every suite reported, and what a person wrote '
+    'holds in Swift 6 mode';
 
 /// What the `android` stage says of the fixture's one app when its results
 /// count no test that ran.
@@ -87,6 +91,12 @@ const _noXcodeOnLinux =
     'Xcode, which builds and tests Swift for iOS, runs on macOS alone, and '
     'this machine runs linux: a toolchain this machine cannot have, which '
     'skips the stage and never fails it';
+
+/// What the stage says of a language server whose list of a file's tests it
+/// cannot read.
+const _noListing =
+    'xcrun sourcekit-lsp does not offer textDocument/tests version 2, which '
+    'is what the gate reads';
 
 /// A plugin repository in the shape Flutter gives one: the plugin at the
 /// root, for both platforms, an example app that hosts it, written Swift in
@@ -224,7 +234,14 @@ final class _Machine {
       final modes = p.split(folder).contains('swift-6')
           ? scratchLanguageModes
           : pluginLanguageModes;
-      return RunResult(0, jsonEncode({'swiftLanguageVersions': modes}), '');
+      return RunResult(
+        0,
+        jsonEncode({
+          'swiftLanguageVersions': modes,
+          'dependencies': ?manifestDependencies,
+        }),
+        '',
+      );
     }
     if (executable == 'xcodebuild' &&
         arguments.contains('-clonedSourcePackagesDirPath')) {
@@ -240,6 +257,33 @@ final class _Machine {
 
   /// Whether SwiftPM can read a manifest at all.
   bool swiftPmAnswers = true;
+
+  /// The dependencies SwiftPM reads in a manifest, as `dump-package` lists
+  /// them.
+  List<Object?>? manifestDependencies = [];
+
+  /// The project `plutil` reads of an app's Xcode project, as the JSON it
+  /// writes, or null for one it cannot read.
+  Object? project = xcodeProject();
+
+  /// The suites the language server lists in a Swift file, by the file's name,
+  /// each with the one test it holds. A file that is not named here declares
+  /// none.
+  Map<String, List<String>> declaredSuites = {};
+
+  /// What the language server lists in a file beside [declaredSuites], by the
+  /// file's name, and the version of its answers, null where it offers none.
+  Map<String, Object?> listed = {};
+  int? listingVersion = 2;
+
+  /// The suites the run reports a test that ran of, and the suites it
+  /// reports only skipped tests of; null where `xcresulttool` reads no list
+  /// of tests.
+  List<String>? ranSuites = [];
+  List<String> skippedSuites = [];
+
+  /// The tests in no suite that the run reports.
+  List<String> ranTests = [];
 
   /// What the Swift 6 build's result bundle records: each diagnostic, by its
   /// file from the package's folder, and how a compile ended where it is not
@@ -276,6 +320,9 @@ final class _Machine {
       return null;
     }
     if (arguments[2] == 'test-results') {
+      if (arguments[3] == 'tests') {
+        return ranSuites == null ? null : testNodes();
+      }
       return arguments[3] != 'summary' || swiftTests == null
           ? null
           : jsonEncode({
@@ -328,6 +375,51 @@ final class _Machine {
               'commandInvocationDetails': {'exitCode': 0},
               'subsections': <Object>[],
             },
+      ],
+    });
+  }
+
+  /// What `xcresulttool get test-results tests` answers: a test plan, its
+  /// test bundle, and a node for each suite of [ranSuites] and
+  /// [skippedSuites], with the one test each holds.
+  String testNodes() {
+    Map<String, Object?> suite(String name, String result) => {
+      'nodeType': 'Test Suite',
+      'name': name,
+      'children': [
+        {
+          'nodeType': 'Test Case',
+          'name': 'aTest()',
+          'nodeIdentifier': '$name/aTest()',
+          'result': result,
+        },
+      ],
+    };
+    return jsonEncode({
+      'devices': <Object>[],
+      'testPlanConfigurations': <Object>[],
+      'testNodes': [
+        {
+          'nodeType': 'Test Plan',
+          'name': 'Runner',
+          'children': [
+            {
+              'nodeType': 'Unit test bundle',
+              'name': 'RunnerTests',
+              'children': [
+                for (final name in ranTests)
+                  {
+                    'nodeType': 'Test Case',
+                    'name': name,
+                    'nodeIdentifier': name,
+                    'result': 'Passed',
+                  },
+                for (final name in ranSuites!) suite(name, 'Passed'),
+                for (final name in skippedSuites) suite(name, 'Skipped'),
+              ],
+            },
+          ],
+        },
       ],
     });
   }
@@ -443,6 +535,22 @@ final class _Machine {
     },
   });
 
+  /// What the language server answers of each file it is asked of.
+  Stream<List<int>> converse(
+    String executable,
+    List<String> arguments,
+    Stream<List<int>> said,
+  ) => languageServer(
+    said,
+    (file) =>
+        listed[file] ??
+        [
+          for (final suite in declaredSuites[file] ?? const <String>[])
+            listedSuite(suite),
+        ],
+    version: listingVersion,
+  );
+
   String? read(String executable, List<String> arguments, Directory _) =>
       switch ('$executable ${arguments.join(' ')}') {
         final asked when asked.startsWith('xcrun xcresulttool get ') =>
@@ -456,6 +564,8 @@ final class _Machine {
                       'android-studio-dir': '/machine/studio',
                       'jdk-dir': ?jdk,
                     }),
+        final asked when asked.startsWith('/usr/bin/plutil -convert json ') =>
+          project == null ? null : jsonEncode(project),
         'xcodebuild -version' => xcode ? 'Xcode 26.6\n' : null,
         'xcodebuild -showsdks -json' => jsonEncode([
           {'platform': 'macosx', 'canonicalName': 'macOS 26.5'},
@@ -500,6 +610,7 @@ void main() {
     said = [];
     shell = RecordingShell(
       readOf: machine.read,
+      converseOf: machine.converse,
       real: const {'git'},
       exitCodeOf: (executable, arguments, directory) {
         if (arguments.firstOrNull == 'tool/package.dart') {
@@ -546,6 +657,7 @@ void main() {
     said = [];
     shell = RecordingShell(
       readOf: machine.read,
+      converseOf: machine.converse,
       captureOf: (executable, arguments, _) =>
           machine.capture(executable, arguments) ?? const RunResult(0, '', ''),
       real: const {'git'},
@@ -1178,15 +1290,26 @@ void main() {
       expect(said, [_ios, 'gate: ios: passed', 'gate: passed']);
       expect(ran().where((command) => command.startsWith('xcrun')), isEmpty);
       expect(shell.captured, isEmpty);
+      final project = p.join(
+        repo.root.path,
+        'example',
+        'ios',
+        'Runner.xcodeproj',
+        'project.pbxproj',
+      );
       expect(questions(), [
         'xcodebuild -version',
         'xcodebuild -showsdks -json',
+        // The app's project, read before the build for what it references and
+        // builds, and again for the suites its tests declare.
+        '/usr/bin/plutil -convert json -o - $project',
         'xcrun simctl list --json',
         'flutter config --machine',
         // What the tests' run counts, read of its result bundle.
         'xcrun xcresulttool get test-results summary --schema-version 0.1.0 '
             '--path ${p.join(repo.root.path, 'example', 'build', 'ios', 'craft-gate-tests.xcresult')} '
             '--compact',
+        '/usr/bin/plutil -convert json -o - $project',
       ]);
       expect(builtAndTested().last, xcodebuild('UDID-AIR'));
     });
@@ -1682,6 +1805,673 @@ void main() {
       )..createSync(recursive: true);
       expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 0);
       expect(before.parent.existsSync(), isFalse);
+    });
+
+    group('holds the Xcode project of each app, which Xcode reads without a '
+        'word of fault when a merge breaks it,', () {
+      const project = 'example/ios/Runner.xcodeproj/project.pbxproj';
+
+      /// The tests' folder in the tree, with [files] in it.
+      void testsOnDisk(List<String> files) {
+        for (final file in files) {
+          repo.write('example/ios/RunnerTests/$file', 'import Testing\n');
+        }
+      }
+
+      /// A failed run of the stage: it names [lines], in this order, before
+      /// its own.
+      Future<void> fails(List<String> lines) async {
+        expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 1);
+        expect(said, [
+          _ios,
+          ...lines,
+          'gate: ios: FAILED',
+          'gate: failed: ios',
+        ]);
+      }
+
+      group('as to its tests:', () {
+        /// What the stage says of the id [id], which the project lists
+        /// twice: [kept] is what Xcode kept for it, and [dropped] what that
+        /// leaves in no target.
+        String twice(String id, String kept, {String? dropped}) =>
+            'gate: ios: craft_plugin_example: $project lists the id $id '
+            'twice, as two declarations of one id leave it: Xcode keeps one, '
+            '$kept, and drops the other, '
+            '${dropped == null ? 'of which nothing is left to name' : 'so no target builds $dropped'}'
+            ': give each an id of its own';
+
+        test('an id that stands twice in a list of the project fails the '
+            'stage naming the id and the two files it stands for, the one '
+            'Xcode kept and the one it dropped from every target', () async {
+          repo.build();
+          testsOnDisk(['Kept.swift', 'Dropped.swift', 'In/Deep.swift']);
+          machine.project = xcodeProject(
+            tests: ['Kept.swift'],
+            listedTwice: ['Kept.swift'],
+          );
+          machine.declaredSuites['Kept.swift'] = ['KeptTests'];
+          machine.ranSuites = ['KeptTests'];
+          await fails([
+            for (final id in ['F_Kept.swift', 'B_Kept.swift'])
+              twice(
+                id,
+                'example/ios/RunnerTests/Kept.swift',
+                dropped: 'example/ios/RunnerTests/Dropped.swift',
+              ),
+          ]);
+        });
+
+        test('an id that stands once in each of two lists fails it too, '
+            'naming the file it dropped from the folder of the other '
+            'list', () async {
+          repo.build();
+          testsOnDisk(['Kept.swift', 'Support.swift']);
+          repo
+            ..write('example/ios/Runner/Dropped.swift', 'import UIKit\n')
+            ..write('example/ios/Other/Loose.swift', 'import UIKit\n');
+          machine.project = xcodeProject(
+            tests: ['Kept.swift', 'Support.swift'],
+            listedInRunner: ['Kept.swift'],
+          );
+          await fails([
+            twice(
+              'F_Kept.swift',
+              'example/ios/RunnerTests/Kept.swift',
+              dropped: 'example/ios/Runner/Dropped.swift',
+            ),
+          ]);
+        });
+
+        test('an id listed twice with no file beside the one it keeps that '
+            'no target builds names every such file there is', () async {
+          repo.build();
+          testsOnDisk(['Kept.swift']);
+          repo
+            ..write('example/ios/Other/Loose.swift', 'import UIKit\n')
+            ..write('example/ios/Other/Second.swift', 'import UIKit\n');
+          machine.project = xcodeProject(
+            tests: ['Kept.swift'],
+            listedInRunner: ['Kept.swift'],
+          );
+          await fails([
+            twice(
+              'F_Kept.swift',
+              'example/ios/RunnerTests/Kept.swift',
+              dropped:
+                  'example/ios/Other/Loose.swift or '
+                  'example/ios/Other/Second.swift',
+            ),
+          ]);
+        });
+
+        test('an id listed twice with no file on disk that no target builds '
+            'fails it all the same', () async {
+          repo.build();
+          testsOnDisk(['Kept.swift']);
+          machine.project = xcodeProject(
+            tests: ['Kept.swift'],
+            listedInRunner: ['Kept.swift'],
+          );
+          await fails([
+            twice('F_Kept.swift', 'example/ios/RunnerTests/Kept.swift'),
+          ]);
+        });
+
+        test('an id of no file that stands twice fails it, under what the '
+            'project calls it', () async {
+          repo.build();
+          final project = xcodeProject();
+          (project['objects']! as Map<String, Object?>)['ROOT'] = {
+            'isa': 'PBXProject',
+            'mainGroup': 'MAIN',
+            'targets': ['T_Runner', 'T_Runner'],
+          };
+          machine.project = project;
+          await fails([twice('T_Runner', 'Runner')]);
+        });
+
+        /// What the stage says of the file named [file], which holds tests
+        /// no test target builds.
+        String unbuilt(String file) =>
+            'gate: ios: craft_plugin_example: example/ios/RunnerTests/$file '
+            'holds tests and is built by no test target of $project, so no '
+            'run of them is made: add it to the test target';
+
+        test('a Swift file under a test target\'s folder that holds tests and '
+            'no target builds fails the stage naming the file, and a support '
+            'file that holds none does not', () async {
+          repo.build();
+          testsOnDisk(['Built.swift', 'Missing.swift', 'Support.swift']);
+          machine.project = xcodeProject(tests: ['Built.swift']);
+          machine.declaredSuites['Built.swift'] = ['BuiltTests'];
+          machine.declaredSuites['Missing.swift'] = ['MissingTests'];
+          machine.ranSuites = ['BuiltTests'];
+          await fails([unbuilt('Missing.swift')]);
+        });
+
+        test('a file the project lists and no target builds is no more '
+            'built than one it does not list', () async {
+          repo.build();
+          testsOnDisk(['Built.swift', 'Listed.swift']);
+          machine.project = xcodeProject(
+            tests: ['Built.swift'],
+            unbuilt: ['Listed.swift'],
+          );
+          machine.declaredSuites['Built.swift'] = ['BuiltTests'];
+          machine.declaredSuites['Listed.swift'] = ['ListedTests'];
+          machine.ranSuites = ['BuiltTests'];
+          await fails([unbuilt('Listed.swift')]);
+        });
+
+        test('a file with tests in a folder of the test target\'s folder, '
+            'and one only the app\'s own target builds, are built by no test '
+            'target', () async {
+          repo.build();
+          testsOnDisk(['Built.swift', 'In/Deep.swift', 'InApp.swift']);
+          machine.project = xcodeProject(
+            tests: ['Built.swift'],
+            builtByApp: ['InApp.swift'],
+          );
+          machine.declaredSuites = {
+            'Built.swift': ['BuiltTests'],
+            'Deep.swift': ['DeepTests'],
+            'InApp.swift': ['InAppTests'],
+          };
+          machine.ranSuites = ['BuiltTests'];
+          await fails([unbuilt('In/Deep.swift'), unbuilt('InApp.swift')]);
+        });
+
+        test('the one test file of a target that has dropped out of it is '
+            'named, by the group of the target\'s name', () async {
+          repo.build();
+          testsOnDisk(['Only.swift']);
+          machine.project = xcodeProject(testTarget: true);
+          machine.declaredSuites['Only.swift'] = ['OnlyTests'];
+          await fails([unbuilt('Only.swift')]);
+        });
+
+        test('a Swift file outside every test target\'s folder is none of '
+            'theirs', () async {
+          repo.build();
+          repo.write('example/ios/Other/Loose.swift', 'import Testing\n');
+          testsOnDisk(['Built.swift']);
+          machine.project = xcodeProject(tests: ['Built.swift']);
+          machine.declaredSuites['Loose.swift'] = ['LooseTests'];
+          expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 0);
+        });
+
+        test('a test that stands in no suite, in a file no target builds, is '
+            'a test', () async {
+          repo.build();
+          testsOnDisk(['Built.swift', 'Free.swift']);
+          machine.project = xcodeProject(tests: ['Built.swift']);
+          machine.listed['Free.swift'] = [
+            {'id': 'free()', 'children': <Object?>[]},
+          ];
+          await fails([unbuilt('Free.swift')]);
+        });
+
+        /// What the stage says of the [kind] named [name], which [file]
+        /// declares and the run did not report.
+        String notRun(String kind, String name, String file) =>
+            'gate: ios: craft_plugin_example: the $kind $name, declared in '
+            'example/ios/RunnerTests/$file and built by a test target, did '
+            'not run: the run reports no test of it that ran';
+
+        test('a suite a test target builds and the run did not report fails '
+            'the stage naming the suite and the file, whether the run left '
+            'it out or only skipped its tests', () async {
+          for (final skipped in [false, true]) {
+            said.clear();
+            repo.build();
+            testsOnDisk(['Ran.swift', 'Left.swift']);
+            machine
+              ..project = xcodeProject(tests: ['Ran.swift', 'Left.swift'])
+              ..declaredSuites = {
+                'Ran.swift': ['RanTests'],
+                'Left.swift': ['LeftTests'],
+              }
+              ..ranSuites = ['RanTests']
+              ..skippedSuites = [if (skipped) 'LeftTests'];
+            await fails([notRun('suite', 'LeftTests', 'Left.swift')]);
+          }
+        });
+
+        test('a suite in another, one of a name another has too, and a test '
+            'in no suite are each held by the name a run has for it', () async {
+          repo.build();
+          testsOnDisk(['One.swift', 'Two.swift']);
+          Object? item(String id, [List<Object?> children = const []]) => {
+            'id': id,
+            'children': children,
+          };
+          machine
+            ..project = xcodeProject(tests: ['One.swift', 'Two.swift'])
+            ..listed = {
+              'One.swift': [
+                item('Outer', [
+                  item('Outer/Inner', [item('Outer/Inner/aTest()')]),
+                ]),
+                item('Shared', [item('Shared/aTest()')]),
+                item('ran()'),
+              ],
+              'Two.swift': [
+                item('Other', [
+                  item('Other/Inner', [item('Other/Inner/aTest()')]),
+                ]),
+                // A suite of the same name, private to its file, or the part
+                // of it that another file adds.
+                item('Shared', [item('Shared/anotherTest(of:)')]),
+                item('free()'),
+                item('Empty'),
+              ],
+            }
+            ..ranSuites = ['Outer/Inner', 'Shared']
+            ..ranTests = ['ran()'];
+          await fails([
+            notRun('suite', 'Other/Inner', 'Two.swift'),
+            notRun('suite', 'Shared', 'Two.swift'),
+            notRun('test', 'free()', 'Two.swift'),
+          ]);
+        });
+
+        test('a suite of a folder the target takes whole is held as one of a '
+            'file it lists, and a file it leaves out of the folder is built '
+            'by no target', () async {
+          repo.build();
+          testsOnDisk(['Whole.swift', 'Out.swift']);
+          final project = xcodeProject(testTarget: true);
+          (project['objects']! as Map<String, Object?>)
+            ..['G_RunnerTests'] = {
+              'isa': 'PBXFileSystemSynchronizedRootGroup',
+              'path': 'RunnerTests',
+              'sourceTree': '<group>',
+              'exceptions': ['E_Tests'],
+            }
+            ..['E_Tests'] = {
+              'isa': 'PBXFileSystemSynchronizedBuildFileExceptionSet',
+              'membershipExceptions': ['Out.swift'],
+              'target': 'T_Tests',
+            }
+            ..['T_Tests'] = {
+              'isa': 'PBXNativeTarget',
+              'name': 'RunnerTests',
+              'productType': 'com.apple.product-type.bundle.unit-test',
+              'buildPhases': ['P_Tests'],
+              'fileSystemSynchronizedGroups': ['G_RunnerTests'],
+            };
+          machine
+            ..project = project
+            ..declaredSuites = {
+              'Whole.swift': ['WholeTests'],
+              'Out.swift': ['OutTests'],
+            };
+          await fails([
+            unbuilt('Out.swift'),
+            notRun('suite', 'WholeTests', 'Whole.swift'),
+          ]);
+        });
+
+        test('a run that reports every suite the tests declare passes, and '
+            'asks xcresulttool for the tests', () async {
+          repo.build();
+          testsOnDisk(['Ran.swift', 'Support.swift']);
+          machine
+            ..project = xcodeProject(tests: ['Ran.swift', 'Support.swift'])
+            ..declaredSuites = {
+              'Ran.swift': ['RanTests'],
+            }
+            ..ranSuites = ['RanTests'];
+          expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 0);
+          expect(
+            questions(),
+            contains(
+              'xcrun xcresulttool get test-results tests --schema-version '
+              '0.1.0 --path ${p.join(repo.root.path, 'example', 'build', 'ios', 'craft-gate-tests.xcresult')} '
+              '--compact',
+            ),
+          );
+        });
+
+        test('a result bundle that lists no tests xcresulttool can read and '
+            'a project plutil cannot read each fail the stage by name, never '
+            'pass', () async {
+          repo.build();
+          testsOnDisk(['Ran.swift']);
+          machine
+            ..project = xcodeProject(tests: ['Ran.swift'])
+            ..declaredSuites = {
+              'Ran.swift': ['RanTests'],
+            }
+            ..ranSuites = null;
+          await fails([
+            'gate: ios: craft_plugin_example: its result bundle holds no list '
+                'of tests xcresulttool can read, so which suites ran is not '
+                'known',
+          ]);
+          said.clear();
+          machine.project = null;
+          await fails([
+            'gate: ios: craft_plugin_example: plutil cannot read $project, so '
+                'which files its targets build and which packages it '
+                'references are not known',
+            'gate: ios: craft_plugin_example: plutil cannot read $project, so '
+                'the suites its test targets build are not known',
+          ]);
+        });
+
+        test('a file that no target builds, and one that a test target '
+            'builds, whose tests the language server does not list each fail '
+            'the stage by name', () async {
+          const unlisted =
+              'xcrun sourcekit-lsp said what no language server says: its '
+              'textDocument/tests of';
+          repo.build();
+          testsOnDisk(['Built.swift', 'Missing.swift']);
+          machine
+            ..project = xcodeProject(tests: ['Built.swift'])
+            ..listed = {'Missing.swift': 'none'};
+          await fails([
+            'gate: ios: craft_plugin_example: no test target builds '
+                'example/ios/RunnerTests/Missing.swift, and whether any holds '
+                'tests is not known: $unlisted Missing.swift answered no list '
+                'of tests',
+          ]);
+          said.clear();
+          machine.listed = {'Built.swift': 'none'};
+          await fails([
+            'gate: ios: craft_plugin_example: the suites its test targets '
+                'build are not known: $unlisted Built.swift answered no list '
+                'of tests',
+          ]);
+        });
+
+        test('a project plutil cannot read once the app has been built holds '
+            'no suite', () async {
+          repo.build();
+          machine.project = null;
+          final gate = await asked(repo.withParents);
+          final app = gate.packages.singleWhere(
+            (package) => package.name == 'craft_plugin_example',
+          );
+          expect(await suitesRan(gate, app, () async => null), isFalse);
+          expect(said, [
+            'gate: ios: craft_plugin_example: plutil cannot read $project, so '
+                'the suites its test targets build are not known',
+          ]);
+        });
+
+        test('a language server that offers no list of a file\'s tests, or '
+            'one the gate does not read, fails the stage by name, as to the '
+            'files no target builds and as to the suites built', () async {
+          for (final version in [null, 3]) {
+            said.clear();
+            repo.build();
+            testsOnDisk(['Built.swift', 'Missing.swift', 'Other.swift']);
+            machine
+              ..project = xcodeProject(tests: ['Built.swift'])
+              ..ranSuites = []
+              ..listingVersion = version;
+            await fails([
+              'gate: ios: craft_plugin_example: no test target builds '
+                  'example/ios/RunnerTests/Missing.swift, '
+                  'example/ios/RunnerTests/Other.swift, and whether any holds '
+                  'tests is not known: $_noListing',
+              'gate: ios: craft_plugin_example: the suites its test targets '
+                  'build are not known: $_noListing',
+            ]);
+          }
+        });
+      });
+
+      group('as to the packages beside a plugin, which its example reaches '
+          'through the project\'s own references:', () {
+        const linked = 'Flutter/ephemeral/Packages/.packages';
+
+        /// Makes the example the example of the plugin, whose manifest names
+        /// [siblings] beside its folder, and holds [packages].
+        void exampleOfPlugin(
+          List<String> siblings,
+          List<LinkedPackage> packages,
+        ) {
+          repo.write(
+            'example/pubspec.yaml',
+            'name: craft_plugin_example\n'
+                'publish_to: none\n'
+                'dependencies:\n'
+                '  flutter:\n'
+                '    sdk: flutter\n'
+                '  craft_plugin:\n'
+                '    path: ../\n',
+          );
+          machine.manifestDependencies = [
+            for (final sibling in siblings)
+              {
+                'fileSystem': [
+                  {'path': p.join(repo.root.path, 'ios', sibling)},
+                ],
+              },
+          ];
+          machine.project = xcodeProject(packages: packages);
+        }
+
+        String missing(String name, String fault) =>
+            'gate: ios: craft_plugin_example: $project $fault for $name, a '
+            'package the manifest of craft_plugin names beside its own '
+            'folder: Flutter writes the plugin\'s own package into the '
+            'example\'s project at ../../ios/craft_plugin, so read from '
+            'there ../$name is a folder that does not exist, and Xcode '
+            'needs the folder at $linked/$name as a local package of its own';
+
+        test('an example whose project references each sibling, in the '
+            'main group, as a folder no build phase takes in, passes, and '
+            'SwiftPM is asked for the manifest, with the built parents in '
+            'its environment', () async {
+          repo.build();
+          exampleOfPlugin(
+            ['dart_craft', 'FlutterFramework'],
+            [LinkedPackage('dart_craft'), LinkedPackage('FlutterFramework')],
+          );
+          expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 0);
+          final read = shell.captured.firstWhere(
+            (each) => each.command.startsWith(
+              'swift package --package-path ${p.join(repo.root.path, 'ios', 'craft_plugin')} ',
+            ),
+          );
+          expect(read.environment, repo.withParents);
+          // What SwiftPM keeps of the read is in the app's build folder, and
+          // gone again.
+          final scratch = p.join(
+            repo.root.path,
+            'example',
+            'build',
+            'ios',
+            'siblings',
+          );
+          expect(
+            read.command,
+            contains(
+              ' --scratch-path ${p.join(scratch, 'craft_plugin', 'manifest')} ',
+            ),
+          );
+          expect(Directory(scratch).existsSync(), isFalse);
+        });
+
+        test('a sibling the project has no reference to fails the stage '
+            'naming the app and the sibling', () async {
+          repo.build();
+          exampleOfPlugin(
+            ['dart_craft', 'FlutterFramework'],
+            [LinkedPackage('FlutterFramework')],
+          );
+          await fails([
+            missing(
+              'dart_craft',
+              'has no reference that its groups place at $linked/dart_craft',
+            ),
+          ]);
+        });
+
+        test('a reference in the wrong group, one at the wrong path, one that '
+            'is no folder and one a build phase takes in each fail the '
+            'stage', () async {
+          for (final (package, fault) in [
+            (
+              LinkedPackage('dart_craft', group: 'Other'),
+              'has no reference that its groups place at $linked/dart_craft '
+                  '(it places references named dart_craft at '
+                  'Other/$linked/dart_craft)',
+            ),
+            (
+              LinkedPackage('dart_craft', path: '../dart_craft'),
+              'has no reference that its groups place at $linked/dart_craft '
+                  '(it places references named dart_craft at ../dart_craft)',
+            ),
+            (
+              LinkedPackage('dart_craft', type: 'folder'),
+              'holds a reference at $linked/dart_craft that is no folder '
+                  'reference (a folder is a reference of the file type '
+                  'wrapper)',
+            ),
+            (
+              LinkedPackage('dart_craft', inPhase: true),
+              'holds a folder reference at $linked/dart_craft that a build '
+                  'phase takes in as a file',
+            ),
+          ]) {
+            said.clear();
+            repo.build();
+            exampleOfPlugin(['dart_craft'], [package]);
+            await fails([missing('dart_craft', fault)]);
+          }
+        });
+
+        test('a second reference that a build phase takes in fails the stage '
+            'beside one it does not', () async {
+          repo.build();
+          exampleOfPlugin(
+            ['dart_craft'],
+            [
+              LinkedPackage('dart_craft', id: 'One'),
+              LinkedPackage('dart_craft', id: 'Two', inPhase: true),
+            ],
+          );
+          await fails([
+            missing(
+              'dart_craft',
+              'holds a folder reference at $linked/dart_craft that a build '
+                  'phase takes in as a file',
+            ),
+          ]);
+        });
+
+        test(
+          'an app that is no plugin\'s example, and a plugin with no '
+          'sibling, pass untouched: no manifest is read for the first',
+          () async {
+            repo.build();
+            machine.project = xcodeProject();
+            machine.manifestDependencies = [
+              {
+                'fileSystem': [
+                  {'path': p.join(repo.root.path, 'ios', 'dart_craft')},
+                ],
+              },
+            ];
+            expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 0);
+            expect([
+              for (final each in shell.captured)
+                if (each.command.contains(
+                  p.join('example', 'build', 'ios', 'siblings'),
+                ))
+                  each.command,
+            ], isEmpty);
+            said.clear();
+            exampleOfPlugin([], []);
+            machine.manifestDependencies = [
+              {
+                'fileSystem': [
+                  {'path': p.join(repo.root.path, 'elsewhere', 'package')},
+                ],
+              },
+              {'sourceControl': <Object>[]},
+            ];
+            expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 0);
+          },
+        );
+
+        test(
+          'an app is a plugin\'s example where Flutter takes it for one: in '
+          'a folder whose name ends in example, directly inside the plugin, '
+          'which has a folder named example, and taking the plugin',
+          () async {
+            void app(String folder, {bool takesPlugin = true}) {
+              repo.app(folder);
+              if (takesPlugin) {
+                File(p.join(repo.root.path, folder, 'pubspec.yaml'))
+                    .writeAsStringSync(
+                      '  craft_plugin:\n    path: ../\n',
+                      mode: FileMode.append,
+                    );
+              }
+            }
+
+            Future<Set<String>> examples() async {
+              final gate = await asked(repo.withParents);
+              return {
+                for (final package in gate.packages)
+                  if (pluginExampleOf(gate, package) != null)
+                    p.relative(package.directory.path, from: repo.root.path),
+              };
+            }
+
+            app('example');
+            app('second_example');
+            app('bench');
+            app('plain_example', takesPlugin: false);
+            app('nested/example');
+            expect(await examples(), {'example', 'second_example'});
+            Directory(p.join(repo.root.path, 'example'))
+                .renameSync(p.join(repo.root.path, 'renamed'));
+            expect(await examples(), isEmpty);
+          },
+        );
+
+        test('a manifest SwiftPM cannot read fails the stage by name, and '
+            'never passes', () async {
+          repo.build();
+          exampleOfPlugin(['dart_craft'], [LinkedPackage('dart_craft')]);
+          machine.swiftPmAnswers = false;
+          expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 1);
+          expect(
+            said,
+            contains(
+              'gate: ios: craft_plugin_example: SwiftPM could not read the '
+              'manifest of ios/craft_plugin, so the packages beside it that '
+              'the example must reference are not known: swift package '
+              'dump-package names why',
+            ),
+          );
+        });
+
+        test('a manifest that lists no dependencies, which SwiftPM always '
+            'does, fails the stage by name', () async {
+          repo.build();
+          exampleOfPlugin([], []);
+          machine.manifestDependencies = null;
+          expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 1);
+          expect(
+            said,
+            contains(
+              'gate: ios: craft_plugin_example: SwiftPM could not read the '
+              'manifest of ios/craft_plugin, so the packages beside it that '
+              'the example must reference are not known: swift package '
+              'dump-package names why',
+            ),
+          );
+        });
+      });
     });
 
     group('the derived data of a build, which a parent\'s headers leave '

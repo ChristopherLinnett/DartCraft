@@ -22,10 +22,10 @@ import 'package:xml/xml.dart';
 
 import 'gate.dart';
 import 'generators.dart';
+import 'ios_projects.dart';
 import 'packages.dart';
 import 'parent.dart';
 import 'pin_files.dart';
-import 'shell.dart';
 import 'toolchain.dart';
 
 /// The platforms a plugin has a native side for, each by the one word Flutter
@@ -766,25 +766,10 @@ Future<bool> _swiftSixHeld(
       );
       passed = false;
     } finally {
-      _removeSwiftSixScratch(scratch);
+      removeScratch(scratch);
     }
   }
   return passed;
-}
-
-/// Takes [scratch] out, and the folder that holds the scratch of each package
-/// once it is empty. A build folder is ignored, so what cannot be removed is
-/// left for the next run, which starts by removing it.
-void _removeSwiftSixScratch(Directory scratch) {
-  try {
-    if (scratch.existsSync()) scratch.deleteSync(recursive: true);
-    final resting = scratch.parent;
-    if (resting.existsSync() && resting.listSync().isEmpty) {
-      resting.deleteSync();
-    }
-  } on FileSystemException {
-    // Nothing reads what is left: the next run removes it before it builds.
-  }
 }
 
 /// Whether the manifest in [folder] keeps its package in a language mode
@@ -797,43 +782,22 @@ Future<bool?> _keepsOlderMode(
   String folder,
   Directory scratch,
 ) async {
-  final RunResult read;
-  try {
-    read = await gate.shell.capture(
-      'swift',
-      [
-        'package',
-        '--package-path',
-        folder,
-        '--scratch-path',
-        p.join(scratch.path, 'manifest'),
-        'dump-package',
-      ],
-      directory: gate.root,
-      environment: _withParents(parent),
-    );
-  } on ProcessException {
-    return null;
-  }
-  if (read.exitCode != 0) {
-    echoRun(gate, read);
-    return null;
-  }
-  try {
-    if (jsonDecode(read.stdout) case final Map<String, Object?> dumped
-        when dumped.containsKey(_languageModesKey)) {
-      return switch (dumped[_languageModesKey]) {
-        null => false,
-        final List<Object?> modes =>
-          modes.isNotEmpty &&
-              modes.every(
-                (mode) => (int.tryParse('$mode'.split('.').first) ?? 0) < 6,
-              ),
-        _ => null,
-      };
-    }
-  } on FormatException {
-    // No JSON: SwiftPM has answered nothing that says a mode.
+  final dumped = await dumpedManifest(
+    gate,
+    folder,
+    scratch,
+    _withParents(parent),
+  );
+  if (dumped != null && dumped.containsKey(_languageModesKey)) {
+    return switch (dumped[_languageModesKey]) {
+      null => false,
+      final List<Object?> modes =>
+        modes.isNotEmpty &&
+            modes.every(
+              (mode) => (int.tryParse('$mode'.split('.').first) ?? 0) < 6,
+            ),
+      _ => null,
+    };
   }
   return null;
 }
@@ -1128,6 +1092,12 @@ void _readCompiles(
 /// whose every test is skipped, so a suite emptied or disabled would
 /// otherwise pass having held nothing.
 ///
+/// Before the build the stage holds each app's Xcode project to what Xcode
+/// takes without a word ([projectsHeld]): an id that stands twice, a test file
+/// no test target builds, a sibling package a plugin's example does not
+/// reference. And once the app's tests have passed it holds the run to every
+/// suite its test targets build ([suitesRan]).
+///
 /// The tests run in the one simulator [simulatorVariable] names, with
 /// parallel testing off: with it on, Xcode runs them in clones of that
 /// simulator, which it makes for the run, and not in the one named.
@@ -1160,11 +1130,12 @@ Future<bool> iosStage(Gate gate) async {
       '(${askedOf(iosPlatformTool)}): ${iosPlatformTool.fix}')}',
     );
   }
+  final environment = _withParents(parent);
   var passed = await _swiftHeld(gate, parent);
+  passed = await projectsHeld(gate, environment, apps) && passed;
   if (!hasPlatform) return false;
   final udid = await _namedSimulator(gate);
   if (udid == null) return false;
-  final environment = _withParents(parent);
   final pinned = Parent.read(gate.root).shortCommit;
   var builtAll = true;
   for (final app in apps) {
@@ -1217,7 +1188,12 @@ Future<bool> iosStage(Gate gate) async {
         gate.say('gate: $_ios: ${app.name} failed');
         passed = false;
         builtAll = false;
-      } else if (!await _ranSwiftTests(gate, app, bundle)) {
+      } else if (!await _ranSwiftTests(gate, app, bundle) ||
+          !await suitesRan(
+            gate,
+            app,
+            () => _resultOf(gate, bundle.path, const ['test-results', 'tests']),
+          )) {
         passed = false;
       }
     } finally {

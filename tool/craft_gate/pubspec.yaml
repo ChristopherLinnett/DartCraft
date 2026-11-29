@@ -7,6 +7,8 @@ resolution: workspace
 environment:
   sdk: ^3.14.0
 dependencies:
+  # What the analyze stage reads the code with for the process rule.
+  analyzer: ^14.7.0
   args: ^2.7.0
   flutter_lints: ^6.0.0
   package_config: ^3.0.0
@@ -19,7 +21,6 @@ dependencies:
   xml: ^7.1.0
   yaml: ^3.1.4
 dev_dependencies:
-  analyzer: ^14.7.0
   # A workspace member's dev dependencies join the shared resolution, where
   # flutter_test pins test_api to the SDK's own; every test above 1.33.x
   # wants a newer test_api than the Flutter SDK pins.

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:craft_gate/craft_gate.dart';
@@ -23,6 +24,7 @@ final class RecordingShell implements Shell {
     this.exitCodeOf,
     this.captureOf,
     this.readOf,
+    this.converseOf,
     this.real = const {},
     this.scriptedToo,
     SystemShell? system,
@@ -53,6 +55,15 @@ final class RecordingShell implements Shell {
     Directory directory,
   )?
   readOf;
+
+  /// What the tool of a [Shell.converse] prints in answer to what is said to
+  /// it. A conversation is the machine's own where a test gives none.
+  final Stream<List<int>> Function(
+    String executable,
+    List<String> arguments,
+    Stream<List<int>> said,
+  )?
+  converseOf;
 
   /// The executables that run as the machine's own.
   final Set<String> real;
@@ -152,6 +163,40 @@ final class RecordingShell implements Shell {
     ));
     return captureOf?.call(executable, arguments, directory) ??
         const RunResult(0, '', '');
+  }
+
+  @override
+  Future<T> converse<T>(
+    String executable,
+    List<String> arguments, {
+    required Directory directory,
+    required Duration timeout,
+    required Future<T> Function(
+      Stream<List<int>> printed,
+      void Function(List<int> words) say,
+    )
+    talk,
+  }) async {
+    asked.add((
+      command: '$executable ${arguments.join(' ')}',
+      directory: directory,
+    ));
+    final scripted = converseOf;
+    if (scripted == null) {
+      return _machine.converse(
+        executable,
+        arguments,
+        directory: directory,
+        timeout: timeout,
+        talk: talk,
+      );
+    }
+    final said = StreamController<List<int>>();
+    try {
+      return await talk(scripted(executable, arguments, said.stream), said.add);
+    } finally {
+      unawaited(said.close());
+    }
   }
 
   @override
