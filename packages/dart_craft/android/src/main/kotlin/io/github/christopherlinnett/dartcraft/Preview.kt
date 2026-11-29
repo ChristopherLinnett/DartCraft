@@ -216,7 +216,10 @@ internal class Preview(
                         (content?.let { sizeInUse(size, it) } ?: size).also { inUse = it }
                     }
                 // A surface nothing has drawn into yet is sized by its first draw, once the content's size is known.
-                if (surfaceSize != null) size(target)
+                if (surfaceSize != null && surfaceSize != target) {
+                    size(target)
+                    generation.incrementAndGet()
+                }
                 target
             }
         redrawIfStale()
@@ -227,8 +230,10 @@ internal class Preview(
 
     override fun onSurfaceCleanup() {
         val began = now()
-        generation.incrementAndGet()
         synchronized(state) {
+            // Moved under the lock the surface's state is read under: a draw that begins after this finds the surface
+            // gone, and one that began before finds the generation moved when it comes to write.
+            generation.incrementAndGet()
             if (ended) return
             surfaceGone = true
             play?.let { end(it, "the platform took the surface") }
@@ -296,22 +301,28 @@ internal class Preview(
     // ---- requests
 
     private fun submit(ask: Ask) {
-        synchronized(state) {
-            if (ended) return leave(ask, null)
-            if (engineGone) return leave(ask, notStarted(engineHandle))
-            if (ask.play == null) {
-                // A request that arrives after a newer one was overtaken on the way: the newer one stands.
-                if (ask.token < newestToken) return replace(ask)
-                newestToken = ask.token
-            }
-            if (inFlight != null || surfaceGone) {
-                waiting?.let { replace(it) }
-                waiting = ask
-                return
-            }
-            inFlight = ask
+        if (synchronized(state) { queue(ask) }) scope.launch { drawFrom(ask) }
+    }
+
+    /**
+     * Takes [ask] in, and answers whether it is to be drawn now: otherwise it waits, or is replaced or answered. Called
+     * under [state].
+     */
+    private fun queue(ask: Ask): Boolean {
+        if (ended) return false.also { leave(ask, null) }
+        if (engineGone) return false.also { leave(ask, notStarted(engineHandle)) }
+        if (ask.play == null) {
+            // A request that arrives after a newer one was overtaken on the way: the newer one stands.
+            if (ask.token < newestToken) return false.also { replace(ask) }
+            newestToken = ask.token
         }
-        scope.launch { drawFrom(ask) }
+        if (inFlight != null || surfaceGone) {
+            waiting?.let { replace(it) }
+            waiting = ask
+            return false
+        }
+        inFlight = ask
+        return true
     }
 
     /** Draws what waits, or what the texture held if its surface has changed since, when nothing is being drawn. */
@@ -350,8 +361,14 @@ internal class Preview(
 
     private suspend fun draw(ask: Ask): Outcome {
         val began = now()
-        val seen = generation.get()
-        val fitting = synchronized(state) { asked }
+        // A draw begins a moment after it was chosen, on another thread: read with the surface's state, under the lock a
+        // cleanup moves the generation under, so one that begins once the surface is gone writes nothing and waits for
+        // the surface to come back, where it would otherwise take the moved generation for its own. The surface can have
+        // gone and come back by then, which only a play's frame must not outlive: its play is over.
+        val (seen, fitting) =
+            synchronized(state) {
+                if (surfaceGone || ended || ask.play?.over == true) null else generation.get() to asked
+            } ?: return skipped()
         val request = requests.previewParams(ask.source, ask.seconds, fitting.width, fitting.height)
         if (request.contentWidth <= 0 || request.contentHeight <= 0) {
             val words = "the plugin answered a preview's content as ${request.contentWidth} x ${request.contentHeight} pixels"
@@ -364,7 +381,11 @@ internal class Preview(
             feed.locked {
                 // A request built for a size that is no longer asked is drawn again for the one that is.
                 if (generation.get() != seen || synchronized(state) { asked } != fitting) return@locked null
-                if (surfaceSize != target) size(target) else seen
+                if (surfaceSize == target) return@locked seen
+                size(target)
+                // A cleanup takes no feed lock to move the generation, so it can come while the surface is being sized:
+                // the move made here is then refused, where adding to it would take the cleanup's as this draw's own.
+                (seen + 1).takeIf { generation.compareAndSet(seen, it) }
             } ?: return skipped()
         synchronized(state) {
             this.content = content
@@ -390,12 +411,10 @@ internal class Preview(
         return Outcome.Skipped
     }
 
-    /** Sizes the surface to [target] and moves the generation on. Called under the feed's lock. */
-    private fun size(target: PixelSize): Int {
-        if (surfaceSize == target) return generation.get()
+    /** Sizes the surface to [target]; whoever does moves the generation on. Called under the feed's lock. */
+    private fun size(target: PixelSize) {
         surface.setSize(target)
         surfaceSize = target
-        return generation.incrementAndGet()
     }
 
     /** Takes [outcome] as what became of [ask], and answers what to draw next. */
@@ -513,9 +532,13 @@ internal class Preview(
                 val more = !playing.clock.staysAt(frame)
                 if (frame == playing.lastFrame) return more
                 playing.lastFrame = frame
-                Ask(playing.token, playing.source, playing.clock.secondsOf(frame), play = playing, chosenAtMicros = micros) to more
+                // Chosen and queued under one hold of the lock: a play that ends between the two would have its frame
+                // take the place of a request that waits.
+                val chosen =
+                    Ask(playing.token, playing.source, playing.clock.secondsOf(frame), play = playing, chosenAtMicros = micros)
+                chosen.takeIf { queue(it) } to more
             }
-        submit(ask)
+        ask?.let { scope.launch { drawFrom(it) } }
         return more
     }
 

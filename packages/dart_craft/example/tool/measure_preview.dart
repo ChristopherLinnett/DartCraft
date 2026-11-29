@@ -38,6 +38,13 @@
 // - `awaitTrip` (`seconds`, `scrub`): waits for the app to leave the screen and come back, asking a frame every
 //   20 ms all the while when `scrub` is 1.
 // - `probe` (`what`): asks the example's own native side, where it has something to tell.
+// - `trips` (`id`, `n`, `play`, `memory`): `n` trips off the screen and back through the example's own native side,
+//   with a play running over each when `play` is 1, and what each trip came to: whether the preview was lost and
+//   ready again, how long the return took to draw the last request again, what the native side had drawn and
+//   Dart been told of each trip that was not drawn again, and the app's memory every `memory` trips.
+//   `memoryRunsShort` (`id`, `settle`, `level`): the app told what the platform tells it when memory runs short, on
+//   Android at trim `level` (`runShortOfMemory`'s when left out), with the app's memory before, and `settle`
+//   seconds after.
 
 // The rows are this program's output.
 // ignore_for_file: avoid_print
@@ -50,6 +57,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:dart_craft/dart_craft.dart';
+import 'package:dart_craft_example/app_trip.dart';
 import 'package:dart_craft_example/main.dart' show standInNoun;
 import 'package:dart_craft_example/preview_box.dart';
 import 'package:dart_craft_example/stand_in.dart';
@@ -416,6 +424,10 @@ Future<Object?> _run(String command, Map<String, String> query) async {
       };
     case 'shot':
       return _shot();
+    case 'trips':
+      return _trips(_held(query), query);
+    case 'memoryRunsShort':
+      return _memoryRunsShort(query);
     case 'probe':
       final answer = await _probe.invokeMethod<Object?>(
         query['what'] ?? 'state',
@@ -705,6 +717,124 @@ Future<Map<String, Object?>> _askToFrame(
   };
 }
 
+/// What the app holds in memory as the example's native side counts it, in kilobytes: Android's PSS, graphics
+/// memory, Java heap and native heap, and iOS's physical footprint.
+Future<Map<String, Object?>> _memory() async {
+  if (Platform.isAndroid) {
+    return {...?(await _probe.invokeMapMethod<String, Object?>('memory'))};
+  }
+  final bytes = await _probe.invokeMethod<int>('footprint');
+  return {'footprintKb': (bytes ?? 0) ~/ 1024};
+}
+
+/// Whether [done] holds within [within] seconds, looked at [every] so often.
+Future<bool> _reached(
+  bool Function() done, {
+  required int within,
+  Duration every = const Duration(milliseconds: 20),
+}) async {
+  final limit = Stopwatch()..start();
+  while (!done()) {
+    if (limit.elapsed.inSeconds >= within) {
+      return false;
+    }
+    await Future<void>.delayed(every);
+  }
+  return true;
+}
+
+/// Sends the app off the screen and back [query]'s `n` times, one trip after the other.
+Future<Map<String, Object?>> _trips(
+  _Held held,
+  Map<String, String> query,
+) async {
+  final count = _whole(query, 'n', 10);
+  final every = _whole(query, 'memory', 10);
+  final playing = _whole(query, 'play', 0) == 1;
+  final handle = held.controller.handle;
+  // Looked at every 5 ms: how long the return takes to draw is one of the figures.
+  Future<bool> until(bool Function() done) =>
+      _reached(done, within: 20, every: const Duration(milliseconds: 5));
+
+  final backMicros = <int>[];
+  final memory = <Map<String, Object?>>[];
+  var lostEach = 0;
+  var readyEach = 0;
+  var withError = 0;
+  var playOver = 0;
+  final notDrawn = <Map<String, Object?>>[];
+  for (var trip = 0; trip < count; trip++) {
+    if (every > 0 && trip % every == 0) {
+      memory.add({'trip': trip, ...await _memory()});
+    }
+    if (playing) {
+      await held.controller.play(held.source, from: 0, framesPerSecond: 30);
+    }
+    await leaveScreen();
+    if (await until(() => handle.status.value.state == PreviewState.lost)) {
+      lostEach++;
+    }
+    if (handle.status.value.error != null) {
+      withError++;
+    }
+    // Read once the preview is lost: a play reports its frames up to then, and none of them is the return's.
+    final before = handle.shown.value?.presentedMicros ?? 0;
+    final returned = Timeline.now;
+    await returnToScreen();
+    final drawn = await until(
+      () =>
+          handle.status.value.state == PreviewState.ready &&
+          (handle.shown.value?.presentedMicros ?? 0) > before,
+    );
+    if (drawn) {
+      readyEach++;
+      backMicros.add(Timeline.now - returned);
+    } else {
+      // What the native side last drew, beside what Dart was told: a picture drawn and never told is another
+      // miss than one never drawn.
+      final native = await held.controller.currentShown();
+      notDrawn.add({
+        'trip': trip,
+        'status': handle.status.value.state.name,
+        'error': handle.status.value.error?.toString(),
+        'toldSeconds': handle.shown.value?.seconds,
+        'drawnSeconds': native?.seconds,
+        'drawnSinceLost': (native?.presentedMicros ?? 0) > before,
+      });
+    }
+    // A play that the trip did not end would report frames to the end of this wait.
+    final reported = handle.shown.value?.presentedMicros;
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    if (handle.shown.value?.presentedMicros == reported) {
+      playOver++;
+    }
+  }
+  memory.add({'trip': count, ...await _memory()});
+  return {
+    'trips': count,
+    'lostEach': lostEach,
+    'readyAndDrawnEach': readyEach,
+    'tripsNotDrawn': notDrawn,
+    'tripsWithAnError': withError,
+    'playOverAfterReturn': playOver,
+    'returnToDrawnMicros': _spread(backMicros),
+    'memory': memory,
+    'status': handle.status.value.state.name,
+  };
+}
+
+/// Tells the app what the platform tells it when memory runs short, and reads what it holds before and after.
+Future<Map<String, Object?>> _memoryRunsShort(Map<String, String> query) async {
+  final before = await _memory();
+  await runShortOfMemory(androidLevel: int.tryParse(query['level'] ?? ''));
+  final at = <String, Map<String, Object?>>{};
+  for (final seconds in [0, _whole(query, 'settle', 5)]) {
+    await Future<void>.delayed(Duration(seconds: seconds));
+    at['after$seconds'] = await _memory();
+  }
+  return {'before': before, ...at};
+}
+
 /// Waits for the app to leave the screen and come back, for no longer than [seconds] each way.
 Future<Map<String, Object?>> _awaitTrip(int seconds, {_Held? scrubbing}) async {
   final binding = WidgetsBinding.instance;
@@ -730,16 +860,8 @@ Future<Map<String, Object?>> _awaitTrip(int seconds, {_Held? scrubbing}) async {
       }
     }());
   }
-  Future<bool> until(bool Function(AppLifecycleState? state) reached) async {
-    final limit = Stopwatch()..start();
-    while (!reached(binding.lifecycleState)) {
-      if (limit.elapsed.inSeconds >= seconds) {
-        return false;
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    }
-    return true;
-  }
+  Future<bool> until(bool Function(AppLifecycleState? state) reached) =>
+      _reached(() => reached(binding.lifecycleState), within: seconds);
 
   // An app not yet resumed when this starts is still arriving, which is no departure.
   await until((state) => state == AppLifecycleState.resumed);

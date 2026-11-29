@@ -32,16 +32,19 @@ final class PreviewHost: @unchecked Sendable {
     private let pacers: any PreviewPacers
     private let now: @Sendable () -> Int64
     private let trace: PreviewTrace
+    private let draws: PreviewDraws
     private var observers: [any NSObjectProtocol] = []
 
     /// A host whose previews register in `textures`, report through `events`, do their main-thread work on `main`,
-    /// pace their plays with `pacers`, read the time from `now` and note what happens to them in `trace`.
+    /// pace their plays with `pacers`, read the time from `now`, note what happens to them in `trace` and begin
+    /// their draws through `draws`.
     init(
         textures: (any PreviewTextures)? = nil, events: PreviewEventSender = PreviewEventSender(),
         main: @escaping MainThread = mainQueue,
         pacers: any PreviewPacers = DisplayLinkPacers(), now: @escaping @Sendable () -> Int64 = monotonicMicros,
         // The system's log, which a console attached to the app shows too.
-        trace: @escaping PreviewTrace = { preview, what in NSLog("dart_craft preview %lld: %@", preview, what) }
+        trace: @escaping PreviewTrace = { preview, what in NSLog("dart_craft preview %lld: %@", preview, what) },
+        draws: @escaping PreviewDraws = detachedDraws
     ) {
         self.textures = textures
         self.events = events
@@ -49,6 +52,7 @@ final class PreviewHost: @unchecked Sendable {
         self.pacers = pacers
         self.now = now
         self.trace = trace
+        self.draws = draws
     }
 
     /// Follows the app off the screen and back. Called once, on the main thread, by the plugin.
@@ -106,7 +110,7 @@ final class PreviewHost: @unchecked Sendable {
         }
         let preview = Preview(
             id: id, engineHandle: handle, engine: engine, requests: requests, textures: textures, asked: asked,
-            events: events, main: main, pacers: pacers, now: now, trace: trace)
+            events: events, main: main, pacers: pacers, now: now, trace: trace, draws: draws)
         await onMain { preview.register() }
         // The session moved on while this preview was being made: it belongs to an isolate that is gone.
         let current = state.withLock { held -> Bool in

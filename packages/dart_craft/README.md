@@ -152,10 +152,26 @@ await preview.dispose();
   requests. An app watches `handle.stats` and lowers its asked size when `replaced` or `late` rise; on a `gpu`
   feed `renderMillis` ends when the engine's `present` answers, which is once the frame is submitted, so the GPU's own
   drawing shows later in what Flutter composites.
-- **Lost and back:** when the platform takes the app off the screen the status is `lost` and a play ends. The last
-  request is drawn again by itself when the app returns, and a play is the app's to start again. A `gpu` feed whose
-  surface or device goes without notice, or whose engine does not answer a frame within 30 seconds, is `lost` too,
-  with a typed error, and the next frame drawn clears it.
+- **Lost and back:** when the platform takes the app off the screen the status is `lost` with no error, and a play
+  ends. The native side then draws nothing, and keeps the last request: when the platform hands the surface back it
+  draws that request again by itself, with no call from Dart, and the status returns to `ready`. A play is the app's
+  to start again, and the redraw never restarts it. A `gpu` feed whose surface or device goes without notice, or
+  whose engine does not answer a frame within 30 seconds, is `lost` too, with a typed error, and the next frame
+  drawn clears it; a feed whose engine gave its GPU up stays `lost` until a device and a surface are back, and
+  never falls back to the frame feed. What an app is told is the newest of each kind and cannot reach Dart while the
+  app is suspended, so on its return an app may hear `lost` and `ready` together. A request made while the app is off
+  the screen waits, and is drawn and answered once it is back.
+- **Android** takes the surface when the activity stops, and again for every memory trim while the app is in the
+  background, with no return between: the answer is the same each time, and is made before Dart hears `lost`.
+  **iOS** goes `lost` at `didEnterBackground` and redraws at `willEnterForeground`; the display link of a play is
+  stopped when the play ends. The frame feed needs no GPU, so the parent's own `BackgroundController`, which gives
+  the GPU up and takes it back for an engine, is neither used nor fought. A rotation fires no callback of the
+  platform's: the texture changes only through the new size the app asks for, and the next frame is drawn at it.
+- **A frozen app:** Android freezes a cached app's process, and then no call of an app's, in either direction, makes
+  progress; no library can prevent that. A call in flight when the process is frozen is answered once it is
+  thawed, because nothing in the bridge gives up on it by a clock, and so the next call is. The one bound that
+  can lapse while the process is frozen is the `gpu` feed's 30 seconds for the engine's answer: a frame asked
+  across a freeze that long fails as the typed `lost` error that bound names, and the next frame draws.
 - **A refused frame ends a play:** when the engine refuses a frame of a play that was under way, the play ends and
   `handle.status` stays `ready` with the typed error the engine refused with; the next frame drawn clears it, and a
   listener of the status hears both however close together they come. `PreviewPlayback` is the play's clock and says

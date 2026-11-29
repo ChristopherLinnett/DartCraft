@@ -56,6 +56,45 @@ final class FakeTextures: PreviewTextures, @unchecked Sendable {
     }
 }
 
+/// Where the previews' draws begin in a test: on a task of no actor's, as on a device, or held back from beginning
+/// until the test lets them, as a busy device holds one back for a moment.
+final class HeldDraws: @unchecked Sendable {
+    private let lock = NSLock()
+    private var holding = false
+    private var held: [@Sendable () async -> Void] = []
+
+    /// How many have ended, with nothing left to draw: what a test waits for before it says a draw did nothing.
+    let ended = Shared(0)
+
+    /// What the host begins its draws through.
+    var begin: PreviewDraws {
+        { [self] work in
+            let draw: @Sendable () async -> Void = { [ended] in
+                await work()
+                ended.change { $0 += 1 }
+            }
+            let now = lock.withLock { () -> Bool in
+                if holding { held.append(draw) }
+                return !holding
+            }
+            if now { detachedDraws(draw) }
+        }
+    }
+
+    /// Holds back every draw that would begin from now on.
+    func hold() { lock.withLock { holding = true } }
+
+    /// Lets every draw held back begin, and every later one at once.
+    func release() {
+        let due = lock.withLock { () -> [@Sendable () async -> Void] in
+            holding = false
+            defer { held = [] }
+            return held
+        }
+        for draw in due { detachedDraws(draw) }
+    }
+}
+
 /// Pacers the test ticks by hand.
 final class ManualPacers: PreviewPacers, @unchecked Sendable {
     final class Started: PreviewPacer, @unchecked Sendable {
@@ -153,10 +192,12 @@ final class Gate: @unchecked Sendable {
     func open() { opened.give(.success(())) }
 }
 
-/// The stand-in engine, which a test can hold while it renders a frame, and whose every frame it counts.
+/// The stand-in engine, which a test can hold while it builds a frame's request or renders the frame, and whose every
+/// frame it counts.
 final class WatchedEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
     let inner = StandInEngine()
     let gate = Shared<Gate?>(nil)
+    let requestGate = Shared<Gate?>(nil)
     let frames = Shared(0)
     let requests = Shared(0)
 
@@ -176,7 +217,9 @@ final class WatchedEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
 
     func previewParams(source: Data, seconds: Double, width: Int, height: Int) async throws -> PreviewParams {
         requests.change { $0 += 1 }
-        return try await inner.previewParams(source: source, seconds: seconds, width: width, height: height)
+        let built = try await inner.previewParams(source: source, seconds: seconds, width: width, height: height)
+        await requestGate.value?.pass()
+        return built
     }
 }
 
@@ -184,12 +227,17 @@ final class WatchedEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
 struct ScriptedEngine: BridgeEngine, PreviewRequests {
     var params = PreviewParams(params: "{}", contentWidth: 2, contentHeight: 2)
     var picture = EngineFrame(width: 2, height: 2, format: .bgra8Premultiplied, data: Data(count: 16))
+    /// Held at when set: a frame the engine has begun and not answered, until the test lets it through.
+    var rendering: Gate?
 
     func request(_ method: String, params: String) async throws -> String { "{}" }
     func mcp(_ line: String) async throws -> String? { nil }
     func recovery() throws -> EngineRecovery { EngineRecovery() }
     func shutDown() async throws {}
-    func frame(params: String, format: EngineFrameFormat) async throws -> EngineFrame { picture }
+    func frame(params: String, format: EngineFrameFormat) async throws -> EngineFrame {
+        await rendering?.pass()
+        return picture
+    }
     func previewParams(source: Data, seconds: Double, width: Int, height: Int) async throws -> PreviewParams { params }
 }
 

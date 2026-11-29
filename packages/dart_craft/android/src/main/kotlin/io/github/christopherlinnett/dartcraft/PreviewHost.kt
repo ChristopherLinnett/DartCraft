@@ -1,5 +1,6 @@
 package io.github.christopherlinnett.dartcraft
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -25,6 +26,8 @@ import kotlin.coroutines.resumeWithException
  * **A session** is one Dart isolate's previews. A preview asked under a session this host has not seen ends every
  * preview of the one before: a Dart that restarted holds none of them any more, and their textures, plays and
  * pacer threads would otherwise outlive it.
+ *
+ * Every draw runs on [drawing]: the IO dispatcher, or a test's own, which holds a draw back from beginning.
  */
 @Suppress("LongParameterList")
 class PreviewHost(
@@ -35,9 +38,10 @@ class PreviewHost(
     private val gpu: GpuFeeds? = null,
     private val now: () -> Long = { microsNow() },
     private val trace: PreviewTrace = LogTrace,
+    drawing: CoroutineDispatcher = Dispatchers.IO,
 ) {
     /** Where every draw runs: off the main thread, and off the engine's own once its frame has answered. */
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + drawing)
     private val previews = ConcurrentHashMap<Long, Preview>()
 
     /** The session the previews held belong to. Guarded by itself. */

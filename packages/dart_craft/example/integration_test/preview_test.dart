@@ -3,99 +3,28 @@ import 'dart:io';
 import 'package:dart_craft/dart_craft.dart';
 import 'package:dart_craft/src/craft_engine.dart' show CraftBridge;
 import 'package:dart_craft_example/main.dart';
-import 'package:dart_craft_example/preview_box.dart';
 import 'package:dart_craft_example/stand_in.dart';
 import 'package:dart_craft_example/texture_check.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+
+import 'preview_rig.dart';
 
 /// The preview on a device, against the stand-in engine: a real texture, the real feed and its threads, and
 /// Flutter's own `Texture` in a widget this test builds, read back as Flutter composited it.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  const boundary = Key('preview');
   const tan = 0xD2B48C;
   const blue = 0x2D4BFF;
 
-  late CraftEngine engine;
-  final controllers = <PreviewController>[];
-
-  setUp(() async => engine = await CraftEngine.start(standInNoun));
-
-  tearDown(() async {
-    for (final controller in controllers) {
-      await controller.dispose();
-    }
-    controllers.clear();
-    await engine.shutDown();
-  });
-
-  Future<PreviewController> preview(int width, int height) async {
-    final controller = await PreviewController.create(
-      engine,
-      pixelSize: Size(width.toDouble(), height.toDouble()),
-    );
-    controllers.add(controller);
-    return controller;
-  }
-
-  /// Lays the preview out pixel for pixel from the screen's top left corner, over [behind] when there is one,
-  /// however large it is.
-  Future<void> mount(
-    WidgetTester tester,
-    PreviewController controller, {
-    Widget? behind,
-  }) => tester.pumpWidget(
-    Directionality(
-      textDirection: TextDirection.ltr,
-      child: OverflowBox(
-        alignment: Alignment.topLeft,
-        minWidth: 0,
-        minHeight: 0,
-        maxWidth: double.infinity,
-        maxHeight: double.infinity,
-        child: RepaintBoundary(
-          key: boundary,
-          child: PreviewBox(handle: controller.handle, behind: behind),
-        ),
-      ),
-    ),
-  );
-
-  /// What the screen shows of the preview once a frame put into the texture has had time to reach it: a frame
-  /// is in the texture when its call answers, and Flutter takes it up a moment later, on its own thread.
-  Future<Picture> shownIn(WidgetTester tester) async {
-    await tester.pump(const Duration(milliseconds: 150));
-    return readBack(
-      tester.renderObject<RenderRepaintBoundary>(find.byKey(boundary)),
-      tester.view.devicePixelRatio,
-    );
-  }
-
-  /// What the texture should show: the stand-in's frame of [frameWidth] by [frameHeight] at [seconds], in the
-  /// middle of a texture of [width] by [height].
-  Picture expected({
-    required int frameWidth,
-    required int frameHeight,
-    required double seconds,
-    int? width,
-    int? height,
-    int Function(int x)? behind,
-  }) => composited(
-    frame: standInPicture(frameWidth, frameHeight, seconds),
-    frameWidth: frameWidth,
-    frameHeight: frameHeight,
-    width: width ?? frameWidth,
-    height: height ?? frameHeight,
-    behind: behind,
-  );
-
-  Matcher isThePicture = isA<PictureDifference>()
-      .having((off) => off.mean, 'mean', lessThan(0.01))
-      .having((off) => off.greatest, 'greatest', lessThanOrEqualTo(2));
+  final rig = PreviewRig()..useHooks();
+  final preview = rig.preview;
+  final mount = rig.mount;
+  final shownIn = rig.shownIn;
+  final expected = rig.expected;
+  final isThePicture = PreviewRig.isThePicture;
 
   testWidgets('a frame the stand-in drew shows in a Texture the app builds '
       'itself, alpha and all, and the handle says what fills it', (
@@ -139,7 +68,7 @@ void main() {
       await mount(tester, controller);
       final inUse = controller.handle.pixelSize.value;
       final frame = await standInFrameOf(
-        engine,
+        rig.engine,
         source,
         seconds: 1.5,
         width: inUse.width.round(),
@@ -476,7 +405,7 @@ void main() {
       final controller = await preview(270, 480);
       await controller.show(standInSource(), seconds: 1);
       final threads =
-          (await engine.request('threads', {}))! as Map<String, Object?>;
+          (await rig.engine.request('threads', {}))! as Map<String, Object?>;
       // The thread the engine was made on, and each call of it entered on: the `recovery` its start reads, the
       // preview's request and frame, and this one.
       expect(threads['seen'], hasLength(5));
@@ -541,7 +470,7 @@ void main() {
       other,
       pixelSize: const Size(270, 480),
     );
-    controllers.add(controller);
+    rig.controllers.add(controller);
     await controller.show(standInSource(), seconds: 1);
     await other.shutDown();
     await tester.pump(const Duration(milliseconds: 200));
@@ -597,7 +526,7 @@ void main() {
     await first.dispose();
     await second.dispose();
     // The earlier isolate's controller was ended natively; its own dispose finds nothing to end.
-    controllers.remove(earlier);
+    rig.controllers.remove(earlier);
     await expectLater(
       earlier.dispose(),
       throwsA(isA<InternalErrorException>()),

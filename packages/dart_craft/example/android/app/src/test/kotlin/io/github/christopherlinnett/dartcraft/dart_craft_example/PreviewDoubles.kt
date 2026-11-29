@@ -21,6 +21,7 @@ import io.github.christopherlinnett.dartcraft.PreviewSurfaces
 import io.github.christopherlinnett.dartcraft.PreviewTrace
 import io.github.christopherlinnett.dartcraft.PreviewWindow
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withContext
@@ -32,6 +33,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.CoroutineContext
 
 /** The name of the thread that stands in for the main thread in the preview's tests. */
 const val PREVIEW_MAIN = "preview-main-stand-in"
@@ -136,7 +138,9 @@ class FakeSurface(
 
     @Volatile var released = false
 
-    /** Held at, when set: the render's side of a draw, and the write itself. */
+    /** Held at, when set: the sizing of the surface, the render's side of a draw, and the write itself. */
+    @Volatile var sizeGate: Gate? = null
+
     @Volatile var loadGate: Gate? = null
 
     @Volatile var postGate: Gate? = null
@@ -166,6 +170,7 @@ class FakeSurface(
     }
 
     override fun setSize(size: PixelSize) {
+        sizeGate?.pass()
         calls.add("size")
         sizes.add(size)
         if (this.size != size) window = StandInWindow("window ${replaced.incrementAndGet()} of texture $textureId")
@@ -230,6 +235,42 @@ class FakeSurfaces : PreviewSurfaces {
 
     companion object {
         const val FIRST_TEXTURE = 41L
+    }
+}
+
+/**
+ * Where a host's draws run in a test: threads of the test's own, on which a draw can be held back from beginning until
+ * the test lets it, as a busy device's IO dispatcher holds one back for a moment.
+ */
+class HeldDraws : CoroutineDispatcher() {
+    private val threads = Executors.newCachedThreadPool { work -> Thread(work, "preview-draw-stand-in").apply { isDaemon = true } }
+    private val held = ArrayList<Runnable>()
+    private var holding = false
+
+    override fun dispatch(
+        context: CoroutineContext,
+        block: Runnable,
+    ) {
+        synchronized(held) {
+            if (holding) {
+                held.add(block)
+                return
+            }
+        }
+        threads.execute(block)
+    }
+
+    /** Holds back every draw that would begin from now on. */
+    fun hold() = synchronized(held) { holding = true }
+
+    /** Lets every draw held back begin, and every later one at once. */
+    fun release() {
+        val due =
+            synchronized(held) {
+                holding = false
+                held.toList().also { held.clear() }
+            }
+        due.forEach(threads::execute)
     }
 }
 
