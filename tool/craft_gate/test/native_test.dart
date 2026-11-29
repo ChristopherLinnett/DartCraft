@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -19,6 +20,10 @@ String junitResult({required int tests, required int skipped}) =>
     '  <properties/>\n'
     '${[for (var i = 0; i < tests; i++) '  <testcase name="case $i" classname="ExampleTest"${i < skipped ? '>\n    <skipped/>\n  </testcase>' : '/>'}\n'].join()}'
     '</testsuite>\n';
+
+/// The commands of `simctl` that boot the simulator, wait for it, and shut it
+/// down.
+final _bootsOrShutsDown = RegExp(r'^xcrun simctl (boot|bootstatus|shutdown) ');
 
 /// What the run that cannot reach the parent says of a native stage in place
 /// of running it.
@@ -308,6 +313,28 @@ final class _Machine {
   /// result of one test class, its text as Gradle writes it, or none.
   String? kotlinResult = junitResult(tests: 2, skipped: 0);
 
+  /// The error the simulator answered when the last test run asked it to
+  /// launch the app, as the result bundle of that run records it, or null for
+  /// a run it did not refuse. [launchReason] is the sentence Xcode puts round
+  /// the error, which a toolchain may word otherwise.
+  ({String domain, int code})? launchRefusal;
+  String launchReason =
+      'The request was denied by service delegate (SBMainWorkspace) for '
+      'reason: Busy ("Application failed preflight checks").';
+
+  /// How many failures outside any test the run that was refused lists: one
+  /// for each launch of the app that failed, whatever it failed for.
+  int launchFailures = 1;
+
+  /// Whether the log tells the refusal as what the app printed while it ran,
+  /// and not as what Xcode reports of a launch, and whether the launch it is
+  /// reported of failed.
+  bool refusalPrinted = false;
+  bool refusedLaunchFailed = true;
+
+  /// Whether `xcresulttool` reads an action log of the run at all.
+  bool actionLogRead = true;
+
   /// What `xcresulttool` answers instead of the shape the stage reads, as
   /// another version of Xcode might: valid JSON that names no diagnostic and
   /// no compile in the words the stage knows.
@@ -318,6 +345,9 @@ final class _Machine {
     // The format is asked for by its version, as Xcode refuses one it lacks.
     if (!arguments.join(' ').contains('--schema-version 0.1.0 --path')) {
       return null;
+    }
+    if (arguments[2] == 'log' && arguments.contains('action')) {
+      return actionLogRead ? actionLog() : null;
     }
     if (arguments[2] == 'test-results') {
       if (arguments[3] == 'tests') {
@@ -379,6 +409,56 @@ final class _Machine {
     });
   }
 
+  /// What `xcresulttool get log --type action` answers: the log of the run,
+  /// in which a launch the simulator refused is a section that failed, with
+  /// the description of each error of the chain that refused it, as Xcode
+  /// writes it, and what the app printed is a field of a section that did not.
+  String actionLog() {
+    final refusal = launchRefusal;
+    final report = refusal == null
+        ? ''
+        : 'Simulator device failed to launch the app.\n'
+              'Domain: FBSOpenApplicationServiceErrorDomain\n'
+              'Code: 1\nFailure Reason: $launchReason\n'
+              'User Info: {\n    BSErrorCodeDescription = RequestDenied;\n}\n'
+              '--\n'
+              'The operation could not be completed.\n'
+              'Domain: ${refusal.domain}\nCode: ${refusal.code}\n'
+              'Failure Reason: $launchReason\n'
+              'User Info: {\n    BSErrorCodeDescription = Busy;\n}\n--\n';
+    final printed = refusalPrinted ? report : '';
+    final reported = refusalPrinted ? '' : report;
+    final failed = reported.isNotEmpty && refusedLaunchFailed;
+    return jsonEncode({
+      'title': 'Test Runner',
+      'result': 'succeeded',
+      'subsections': [
+        {
+          'title': 'Launch actions',
+          'result': 'succeeded',
+          'subsections': [
+            {
+              'title': 'Launch RunnerTests',
+              'result': failed ? 'failed' : 'succeeded',
+              'commandInvocationDetails': {
+                'commandDetails': reported,
+                'emittedOutput': printed,
+                'exitCode': failed ? 1 : 0,
+              },
+              'subsections': <Object>[],
+            },
+          ],
+        },
+        {
+          'title': 'Test target RunnerTests',
+          'result': 'succeeded',
+          'testDetails': {'emittedOutput': printed},
+          'subsections': <Object>[],
+        },
+      ],
+    });
+  }
+
   /// What `xcresulttool get test-results tests` answers: a test plan, its
   /// test bundle, and a node for each suite of [ranSuites] and
   /// [skippedSuites], with the one test each holds.
@@ -391,6 +471,7 @@ final class _Machine {
           'nodeType': 'Test Case',
           'name': 'aTest()',
           'nodeIdentifier': '$name/aTest()',
+          'nodeIdentifierURL': 'test://com.apple.xcode/Runner/$name/aTest()',
           'result': result,
         },
       ],
@@ -412,7 +493,23 @@ final class _Machine {
                     'nodeType': 'Test Case',
                     'name': name,
                     'nodeIdentifier': name,
+                    'nodeIdentifierURL': 'test://com.apple.xcode/Runner/$name',
                     'result': 'Passed',
+                  },
+                if (launchRefusal != null)
+                  {
+                    'nodeType': 'Test Suite',
+                    'name': 'System Failures',
+                    'result': 'Failed',
+                    'children': [
+                      for (var i = 0; i < launchFailures; i++)
+                        {
+                          'nodeType': 'Test Case',
+                          'name': 'Runner encountered an error',
+                          'nodeIdentifier': 'Runner encountered an error',
+                          'result': 'Failed',
+                        },
+                    ],
                   },
                 for (final name in ranSuites!) suite(name, 'Passed'),
                 for (final name in skippedSuites) suite(name, 'Skipped'),
@@ -487,11 +584,39 @@ final class _Machine {
   /// What simctl prints, when a test wants it other than [_simctl].
   String? simctl;
 
+  /// How many of the next listings simctl does not answer, as one that Ctrl-C
+  /// ended does not.
+  int lostListings = 0;
+
+  /// The state of the simulator UDID-AIR, and how often it has been booted.
+  String airState = 'Booted';
+  int airBoots = 1;
+
+  /// Boots UDID-AIR, whoever asks for it.
+  void bootAir() {
+    airState = 'Booted';
+    airBoots++;
+  }
+
+  /// What a command of simctl answers that boots or shuts down UDID-AIR, or
+  /// waits for it: 149 is its refusal, of a state it cannot do so in.
+  int simulator(String command) {
+    switch (command) {
+      case 'boot' when airState == 'Shutdown':
+        bootAir();
+      case 'shutdown' when airState != 'Shutdown':
+        airState = 'Shutdown';
+      case 'boot' || 'shutdown':
+        return 149;
+    }
+    return 0;
+  }
+
   /// What simctl lists on a machine with three iOS simulators it can boot,
   /// one of them running and two of one name, beside everything that is no
   /// such simulator: a device that cannot be booted, a watch's, and one
   /// whose runtime is gone.
-  static final _simctl = jsonEncode({
+  String get _simctl => jsonEncode({
     'devicetypes': <Object>[],
     'runtimes': [
       for (final (identifier, name, platform, available) in [
@@ -512,7 +637,8 @@ final class _Machine {
         {
           'udid': 'UDID-AIR',
           'name': 'iPhone Air',
-          'state': 'Booted',
+          'state': airState,
+          'lastBootedAt': '2026-11-29T18:24:${airBoots + 10}Z',
           'isAvailable': true,
         },
         {
@@ -580,7 +706,8 @@ final class _Machine {
         'xcrun --find swift-format' =>
           swiftFormat ? '/machine/swift-format\n' : null,
         'swiftlint version' => swiftLint ? '0.65.1\n' : null,
-        'xcrun simctl list --json' => simctlAnswers ? simctl ?? _simctl : null,
+        'xcrun simctl list --json' =>
+          !simctlAnswers || lostListings-- > 0 ? null : simctl ?? _simctl,
         final other => throw StateError('no test scripts a read of: $other'),
       };
 }
@@ -600,12 +727,16 @@ void main() {
   late List<String> said;
 
   /// A run of [stages] in [environment], on [machine], whose builds end as
-  /// [exitCodeOf] scripts and whose SwiftLint answers [lint].
+  /// [exitCodeOf] scripts and whose SwiftLint answers [lint]. A command of
+  /// simctl answers as [simctl] scripts it, and as the machine's simulator
+  /// does where it scripts none.
   Future<int> run(
     List<String> stages,
     Map<String, String> environment, {
     int Function(String executable, List<String> arguments)? exitCodeOf,
     RunResult lint = const RunResult(0, '', ''),
+    int? Function(String command)? simctl,
+    Stream<void>? interrupts,
   }) {
     said = [];
     shell = RecordingShell(
@@ -615,6 +746,9 @@ void main() {
       exitCodeOf: (executable, arguments, directory) {
         if (arguments.firstOrNull == 'tool/package.dart') {
           File(arguments.last).writeAsStringSync('// the manifest\n');
+        }
+        if (executable == 'xcrun' && arguments.first == 'simctl') {
+          return simctl?.call(arguments[1]) ?? machine.simulator(arguments[1]);
         }
         final code = exitCodeOf?.call(executable, arguments) ?? 0;
         // A Gradle run that passes has run the app's unit tests, and Gradle
@@ -648,6 +782,7 @@ void main() {
       say: said.add,
       environment: environment,
       operatingSystem: machine.system,
+      interrupts: interrupts,
     );
   }
 
@@ -676,10 +811,14 @@ void main() {
   List<String> ran() => [for (final each in shell.ran) each.command];
 
   /// Every command the run ran but the manifest's generator, which the
-  /// Swift 6 check runs after the app's own build and tests.
+  /// Swift 6 check runs after the app's own build and tests, and the commands
+  /// that boot and shut down the simulator, which are held where the
+  /// simulator's own tests are.
   List<String> builtAndTested() => [
     for (final command in ran())
-      if (!command.startsWith('dart tool/package.dart')) command,
+      if (!command.startsWith('dart tool/package.dart') &&
+          !_bootsOrShutsDown.hasMatch(command))
+        command,
   ];
 
   /// Every question the run asked of the machine, git's own left out.
@@ -1225,6 +1364,7 @@ void main() {
         [for (final each in shell.ran) (folderOf(each), each.command)],
         [
           ('.', swiftFormatLint()),
+          ('.', 'xcrun simctl bootstatus UDID-AIR'),
           ('example', 'flutter pub get --enforce-lockfile'),
           ('example', flutterBuild),
           (p.join('example', 'ios'), xcodebuild('UDID-AIR')),
@@ -1246,7 +1386,11 @@ void main() {
           (swiftSixFolder(), swiftSixBuild('UDID-AIR')),
         ],
       );
-      for (final build in shell.ran.skip(2).take(2)) {
+      for (final build in shell.ran.where(
+        (each) =>
+            each.command == flutterBuild ||
+            each.command.startsWith('xcodebuild'),
+      )) {
         expect(build.environment, {
           parentsVariable: repo.parents.path,
         }, reason: build.command);
@@ -1288,7 +1432,10 @@ void main() {
         ..swiftLint = false;
       expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 0);
       expect(said, [_ios, 'gate: ios: passed', 'gate: passed']);
-      expect(ran().where((command) => command.startsWith('xcrun')), isEmpty);
+      expect(
+        builtAndTested().where((command) => command.startsWith('xcrun')),
+        isEmpty,
+      );
       expect(shell.captured, isEmpty);
       final project = p.join(
         repo.root.path,
@@ -1303,6 +1450,8 @@ void main() {
         // The app's project, read before the build for what it references and
         // builds, and again for the suites its tests declare.
         '/usr/bin/plutil -convert json -o - $project',
+        // The simulator the run names, and then whether it is running.
+        'xcrun simctl list --json',
         'xcrun simctl list --json',
         'flutter config --machine',
         // What the tests' run counts, read of its result bundle.
@@ -1805,6 +1954,897 @@ void main() {
       )..createSync(recursive: true);
       expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 0);
       expect(before.parent.existsSync(), isFalse);
+    });
+
+    group('when the simulator refuses to launch the app,', () {
+      const busy = (domain: 'FBSOpenApplicationErrorDomain', code: 6);
+      const boot = 'xcrun simctl boot UDID-AIR';
+      const bootstatus = 'xcrun simctl bootstatus UDID-AIR';
+      const shutdown = 'xcrun simctl shutdown UDID-AIR';
+
+      String refusedOnce([String app = 'craft_plugin_example']) =>
+          'gate: ios: $app: the simulator refused to launch the app before '
+          'any test ran (FBSOpenApplicationErrorDomain, code 6: Busy): its '
+          'tests run again, once, when the simulator has booted';
+
+      String passedAgain([String app = 'craft_plugin_example']) =>
+          'gate: ios: $app: its tests passed on the second run, the simulator '
+          'having refused to launch the app on the first';
+
+      const failed = [
+        'gate: ios: craft_plugin_example failed',
+        'gate: ios: FAILED',
+        'gate: failed: ios',
+      ];
+
+      const stopping =
+          'gate: ios: interrupted: stopping as soon as the tool that is '
+          'running has ended, and shutting down the simulator if the stage '
+          'booted it';
+
+      const stopped = [
+        _ios,
+        stopping,
+        'gate: ios: FAILED',
+        'gate: failed: ios',
+      ];
+
+      setUp(() => machine.airState = 'Shutdown');
+
+      /// A run of the stage in which the runs of `xcodebuild test` that
+      /// [refused] counts, the first being 1, end as [refusal] says the
+      /// simulator answered, and the others pass. A refusal leaves a result
+      /// bundle, which the stage must take out before the run after it. Every
+      /// run of `xcodebuild` is recorded in [bundlesFound] by whether a
+      /// bundle stood where it was to write one. [onRun] is told which run it
+      /// is, as it ends.
+      Future<int> refusing(
+        Set<int> refused, {
+        ({String domain, int code}) refusal = busy,
+        List<bool>? bundlesFound,
+        int? Function(String command)? simctl,
+        void Function(int run)? onRun,
+        Stream<void>? interrupts,
+      }) {
+        var runs = 0;
+        return run(
+          ['ios'],
+          repo.withSimulator('UDID-AIR'),
+          simctl: simctl,
+          interrupts: interrupts,
+          exitCodeOf: (executable, arguments) {
+            if (executable != 'xcodebuild' || arguments.first != 'test') {
+              return 0;
+            }
+            final bundle = Directory(
+              arguments[arguments.indexOf('-resultBundlePath') + 1],
+            );
+            bundlesFound?.add(bundle.existsSync());
+            final refuse = refused.contains(++runs);
+            machine.launchRefusal = refuse ? refusal : null;
+            bundle.createSync(recursive: true);
+            onRun?.call(runs);
+            return refuse ? 65 : 0;
+          },
+        );
+      }
+
+      /// The runs of `xcodebuild test` and of `simctl`, in order.
+      List<String> launches() => [
+        for (final command in ran())
+          if (command.startsWith('xcodebuild test'))
+            'xcodebuild test'
+          else if (command.startsWith('xcrun simctl '))
+            command,
+      ];
+
+      test('boots the simulator before the first run, waits until it has '
+          'booted, runs the tests again, once, says so before and after, and '
+          'shuts it down after the last', () async {
+        repo.build();
+        final found = <bool>[];
+        expect(await refusing({1}, bundlesFound: found), 0);
+        expect(said, [
+          _ios,
+          refusedOnce(),
+          passedAgain(),
+          'gate: ios: passed',
+          'gate: passed',
+        ]);
+        expect(launches(), [
+          boot,
+          bootstatus,
+          'xcodebuild test',
+          bootstatus,
+          'xcodebuild test',
+          shutdown,
+        ]);
+        expect(found, [false, false], reason: 'the bundle of a run is gone');
+        expect(
+          {
+            for (final command in [boot, bootstatus, shutdown])
+              command: shell.timeouts[command],
+          },
+          {
+            for (final command in [boot, bootstatus, shutdown])
+              command: const Duration(minutes: 1),
+          },
+          reason: 'every wait for the simulator has a bound',
+        );
+      });
+
+      test('boots the simulator once before the first run, which uses it as it '
+          'stands, and shuts it down after the last', () async {
+        repo.build();
+        expect(await refusing({}), 0);
+        expect(launches(), [boot, bootstatus, 'xcodebuild test', shutdown]);
+        expect(said, [_ios, 'gate: ios: passed', 'gate: passed']);
+      });
+
+      test('boots the simulator before the build and the pub get of the '
+          'first app, which load the machine, and shuts it down before the '
+          'Swift 6 build', () async {
+        repo.build();
+        expect(await refusing({}), 0);
+        final commands = ran();
+        int at(String command) =>
+            commands.indexWhere((each) => each.startsWith(command));
+        expect(at(bootstatus), lessThan(at('flutter pub get')));
+        expect(at(shutdown), lessThan(at('dart tool/package.dart')));
+      });
+
+      test(
+        'boots no simulator on a run that is refused its simulator',
+        () async {
+          repo.build();
+          expect(await run(['ios'], repo.withSimulator('NO-SUCH')), 1);
+          expect(ran(), isNot(contains(boot)));
+        },
+      );
+
+      test('leaves a simulator that was running as it was, and does not ask '
+          'simctl to boot it, which it would call an error', () async {
+        repo.build();
+        machine.airState = 'Booted';
+        expect(await refusing({1}), 0);
+        expect(launches(), [
+          bootstatus,
+          'xcodebuild test',
+          bootstatus,
+          'xcodebuild test',
+        ]);
+        expect(said, contains(passedAgain()));
+        expect(await refusing({}), 0);
+        expect(launches(), [bootstatus, 'xcodebuild test']);
+      });
+
+      test('leaves a simulator that someone else was booting as it was: simctl '
+          'refuses to boot it', () async {
+        repo.build();
+        machine.airState = 'Booting';
+        expect(await refusing({}), 0);
+        expect(launches(), [boot, bootstatus, 'xcodebuild test']);
+      });
+
+      test('boots a simulator that is shutting down, which simctl waits '
+          'for', () async {
+        repo.build();
+        machine.airState = 'Shutting Down';
+        expect(
+          await refusing(
+            {},
+            simctl: (command) {
+              if (machine.airState != 'Shutting Down') return null;
+              machine.bootAir();
+              return 0;
+            },
+          ),
+          0,
+        );
+        expect(launches(), [boot, bootstatus, 'xcodebuild test', shutdown]);
+      });
+
+      test('boots the simulator again before a second run where it has been '
+          'shut down meanwhile', () async {
+        repo.build();
+        expect(
+          await refusing({
+            1,
+          }, onRun: (run) => run == 1 ? machine.airState = 'Shutdown' : null),
+          0,
+        );
+        expect(launches(), [
+          boot,
+          bootstatus,
+          'xcodebuild test',
+          boot,
+          bootstatus,
+          'xcodebuild test',
+          shutdown,
+        ]);
+      });
+
+      test('leaves a simulator that someone else has shut down, and says '
+          'nothing of it', () async {
+        repo.build();
+        expect(
+          await refusing({}, onRun: (_) => machine.airState = 'Shutdown'),
+          0,
+        );
+        expect(launches(), [boot, bootstatus, 'xcodebuild test']);
+        expect(said, [_ios, 'gate: ios: passed', 'gate: passed']);
+      });
+
+      test('leaves a simulator that someone else has shut down and booted '
+          'again: that boot is not the stage\'s', () async {
+        repo.build();
+        expect(
+          await refusing(
+            {},
+            onRun: (_) => machine
+              ..airState = 'Shutdown'
+              ..bootAir(),
+          ),
+          0,
+        );
+        expect(launches(), [boot, bootstatus, 'xcodebuild test']);
+      });
+
+      test('leaves a simulator someone else booted between the runs of an app '
+          'that was refused', () async {
+        repo.build();
+        expect(
+          await refusing(
+            {1},
+            onRun: (run) => run == 1 ? machine.airState = 'Shutdown' : null,
+            simctl: (command) {
+              if (command == 'boot' && machine.airBoots == 2) {
+                machine.bootAir();
+                return 149;
+              }
+              return null;
+            },
+          ),
+          0,
+        );
+        expect(launches(), [
+          boot,
+          bootstatus,
+          'xcodebuild test',
+          boot,
+          bootstatus,
+          'xcodebuild test',
+        ]);
+      });
+
+      for (final (what, lose) in <(String, void Function(_Machine))>[
+        ('once it has booted', (machine) => machine.lostListings = 2),
+        ('when it has to shut down', (_) {}),
+      ]) {
+        test('shuts down the simulator it booted when simctl lists nothing '
+            '$what', () async {
+          repo.build();
+          expect(
+            await refusing(
+              {},
+              simctl: (command) {
+                if (command == 'boot') lose(machine);
+                return null;
+              },
+              onRun: (_) =>
+                  what.startsWith('when') ? machine.lostListings = 2 : null,
+            ),
+            0,
+          );
+          expect(launches(), [boot, bootstatus, 'xcodebuild test', shutdown]);
+        });
+      }
+
+      test('runs the tests of each app that was refused again once, and shuts '
+          'the simulator down when the last has ended', () async {
+        repo
+          ..build()
+          ..app('second')
+          ..commit();
+        expect(await refusing({1, 3}), 0);
+        expect(launches(), [
+          boot,
+          bootstatus,
+          'xcodebuild test',
+          bootstatus,
+          'xcodebuild test',
+          'xcodebuild test',
+          bootstatus,
+          'xcodebuild test',
+          shutdown,
+        ]);
+        expect(said.sublist(1, 5), [
+          refusedOnce(),
+          passedAgain(),
+          refusedOnce('craft_plugin_second'),
+          passedAgain('craft_plugin_second'),
+        ]);
+      });
+
+      test('shuts the simulator down when the run ends in an error '
+          'too', () async {
+        repo.build();
+        await expectLater(
+          run(
+            ['ios'],
+            repo.withSimulator('UDID-AIR'),
+            exitCodeOf: (executable, _) => executable == 'xcodebuild'
+                ? throw const ProcessException('xcodebuild', [], 'not started')
+                : 0,
+          ),
+          throwsA(isA<ProcessException>()),
+        );
+        expect(launches(), [boot, bootstatus, 'xcodebuild test', shutdown]);
+      });
+
+      test('shuts the simulator down after a run that fails, as after one '
+          'that passes', () async {
+        repo.build();
+        expect(
+          await run(
+            ['ios'],
+            repo.withSimulator('UDID-AIR'),
+            exitCodeOf: (executable, _) => executable == 'xcodebuild' ? 65 : 0,
+          ),
+          1,
+        );
+        expect(launches(), [boot, bootstatus, 'xcodebuild test', shutdown]);
+      });
+
+      test('goes on without a simulator that will not boot, says so, and '
+          'asks for it once, however many apps it refuses', () async {
+        repo
+          ..build()
+          ..app('second')
+          ..commit();
+        expect(await refusing({1, 2}, simctl: (_) => 1), 1);
+        expect(launches(), [
+          boot,
+          bootstatus,
+          'xcodebuild test',
+          'xcodebuild test',
+        ]);
+        expect(said, [
+          _ios,
+          'gate: ios: $bootstatus ended with exit 1: the tests run without it, '
+              'and Xcode boots the simulator itself',
+          for (final app in [
+            'craft_plugin_example',
+            'craft_plugin_second',
+          ]) ...[
+            refusedOnce(app),
+            'gate: ios: $app: $bootstatus ended with exit 1, so the tests are '
+                'not run again',
+            'gate: ios: $app failed',
+          ],
+          'gate: ios: FAILED',
+          'gate: failed: ios',
+        ]);
+      });
+
+      test('reads the error and not the sentence round it: a reworded '
+          'reason is still the busy simulator', () async {
+        repo.build();
+        machine.launchReason = 'Springboard was not ready.';
+        expect(await refusing({1}), 0);
+        expect(said, contains(passedAgain()));
+      });
+
+      test('fails by name when the second run is refused too, and runs no '
+          'third', () async {
+        repo.build();
+        expect(await refusing({1, 2, 3}), 1);
+        expect(said, [
+          _ios,
+          refusedOnce(),
+          'gate: ios: craft_plugin_example: the simulator refused to launch '
+              'the app again on the second run, which is the last',
+          ...failed,
+        ]);
+        expect(launches(), [
+          boot,
+          bootstatus,
+          'xcodebuild test',
+          bootstatus,
+          'xcodebuild test',
+          shutdown,
+        ]);
+      });
+
+      test('says nothing of a refusal when the second run fails for another '
+          'cause, and runs no third', () async {
+        repo.build();
+        var runs = 0;
+        expect(
+          await run(
+            ['ios'],
+            repo.withSimulator('UDID-AIR'),
+            exitCodeOf: (executable, arguments) {
+              if (executable != 'xcodebuild') return 0;
+              machine.launchRefusal = ++runs == 1 ? busy : null;
+              machine.ranSuites = runs == 1 ? [] : ['SomeTests'];
+              return 65;
+            },
+          ),
+          1,
+        );
+        expect(said, [_ios, refusedOnce(), ...failed]);
+        expect(launches().where((each) => each.startsWith('xcodebuild')), [
+          'xcodebuild test',
+          'xcodebuild test',
+        ]);
+      });
+
+      // Each a run that differs in one thing from one that runs again. The
+      // words that say the simulator is busy stand in every one of them.
+      final otherwise = <(String, ({String domain, int code}), void Function())>[
+        ('a refusal of another code', (domain: busy.domain, code: 60), () {}),
+        (
+          'a refusal of another domain',
+          (domain: 'FBSOpenApplicationServiceErrorDomain', code: 6),
+          () {},
+        ),
+        (
+          'a test of a suite that ran before the refusal',
+          busy,
+          () => machine.ranSuites = ['SomeTests'],
+        ),
+        (
+          'a test in no suite that ran before the refusal',
+          busy,
+          () => machine.ranTests = ['aloneTest()'],
+        ),
+        (
+          'a test that was skipped before the refusal',
+          busy,
+          () => machine.skippedSuites = ['SomeTests'],
+        ),
+        (
+          'a second failure beside the refusal',
+          busy,
+          () => machine.launchFailures = 2,
+        ),
+        (
+          'a refusal the list of tests does not hold',
+          busy,
+          () => machine.launchFailures = 0,
+        ),
+        (
+          "a refusal's words in what the app printed",
+          busy,
+          () => machine.refusalPrinted = true,
+        ),
+        (
+          "a refusal's words at the end of a sentence",
+          (domain: 'FBSOpenApplicationServiceErrorDomain', code: 1),
+          () => machine.launchReason =
+              'Xcode has a Domain: FBSOpenApplicationErrorDomain\nCode: 6\n',
+        ),
+        (
+          'a launch that did not fail',
+          busy,
+          () => machine.refusedLaunchFailed = false,
+        ),
+        (
+          'an action log xcresulttool cannot read',
+          busy,
+          () => machine.actionLogRead = false,
+        ),
+        (
+          'a list of tests xcresulttool cannot read',
+          busy,
+          () => machine.ranSuites = null,
+        ),
+        (
+          'one case that is a test of the project',
+          busy,
+          () => machine
+            ..launchFailures = 0
+            ..ranTests = ['aloneTest()'],
+        ),
+      ];
+      for (final (what, refusal, plant) in otherwise) {
+        test('does not run the tests again for $what', () async {
+          repo.build();
+          plant();
+          expect(await refusing({1}, refusal: refusal), 1);
+          expect(said, [_ios, ...failed]);
+          expect(launches(), [boot, bootstatus, 'xcodebuild test', shutdown]);
+        });
+      }
+
+      for (final (what, left, atWork) in <(String, ToolEnding, String)>[
+        ('has gone', const ToolGone(), ''),
+        (
+          'could not be ended',
+          const ToolNotEnded(4242),
+          ', and process 4242 may still be at work',
+        ),
+      ]) {
+        /// `simctl` that answers each of its commands, and throws the
+        /// time-out of `bootstatus` at its [call]th.
+        int? Function(String) timingOutAt(int call) =>
+            (command) =>
+                command == 'bootstatus' &&
+                    ran().where((each) => each == bootstatus).length == call
+                ? throw ToolTimedOut('xcrun', const Duration(minutes: 1), left)
+                : null;
+
+        test(
+          'fails by name, and runs no more, when the simulator has not '
+          'booted at the bound for the second run and simctl $what',
+          () async {
+            repo.build();
+            expect(await refusing({1}, simctl: timingOutAt(2)), 1);
+            expect(said, [
+              _ios,
+              refusedOnce(),
+              'gate: ios: craft_plugin_example: $bootstatus did not end within '
+                  '60 seconds$atWork, so the tests are not run again',
+              ...failed,
+            ]);
+            expect(launches(), [
+              boot,
+              bootstatus,
+              'xcodebuild test',
+              bootstatus,
+              shutdown,
+            ]);
+          },
+        );
+
+        test('goes on, saying so, when the simulator has not booted at the '
+            'bound before the first run and simctl $what', () async {
+          repo.build();
+          expect(await refusing({}, simctl: timingOutAt(1)), 0);
+          expect(said, [
+            _ios,
+            'gate: ios: $bootstatus did not end within 60 seconds$atWork: the '
+                'tests run without it, and Xcode boots the simulator itself',
+            'gate: ios: passed',
+            'gate: passed',
+          ]);
+          expect(launches(), [boot, bootstatus, 'xcodebuild test', shutdown]);
+        });
+      }
+
+      test('does not ask again for a simulator that did not boot before the '
+          'first run, and says it did not boot where it is refused', () async {
+        repo.build();
+        expect(await refusing({1}, simctl: (_) => 1), 1);
+        expect(said, [
+          _ios,
+          'gate: ios: $bootstatus ended with exit 1: the tests run without it, '
+              'and Xcode boots the simulator itself',
+          refusedOnce(),
+          'gate: ios: craft_plugin_example: $bootstatus ended with exit 1, so '
+              'the tests are not run again',
+          ...failed,
+        ]);
+        expect(launches(), [boot, bootstatus, 'xcodebuild test']);
+      });
+
+      group('on Ctrl-C,', () {
+        late StreamController<void> interrupts;
+        setUp(() => interrupts = StreamController<void>.broadcast(sync: true));
+        tearDown(() => unawaited(interrupts.close()));
+
+        /// A run in which Ctrl-C comes while a command runs that starts with
+        /// [during], at its [call]th. The tool ends with [code], null being
+        /// what it would have ended with, and [does] is what it did before.
+        Future<int> interrupted(
+          String during, {
+          int call = 1,
+          int? code,
+          void Function()? does,
+        }) {
+          int? hear(String command) {
+            if (!command.startsWith(during) ||
+                ran().where((each) => each.startsWith(during)).length != call) {
+              return null;
+            }
+            interrupts.add(null);
+            does?.call();
+            return code;
+          }
+
+          return run(
+            ['ios'],
+            repo.withSimulator('UDID-AIR'),
+            interrupts: interrupts.stream,
+            simctl: (_) => hear(ran().last),
+            exitCodeOf: (_, _) => hear(ran().last) ?? 0,
+          );
+        }
+
+        /// Every command after the first that starts with [tool].
+        List<String> after(String tool) => [
+          ...ran().skipWhile((each) => !each.startsWith(tool)).skip(1),
+        ];
+
+        test('stops after the tool that is running, says so, shuts the '
+            'simulator the stage booted down, and builds no more', () async {
+          repo
+            ..build()
+            ..app('second')
+            ..commit();
+          expect(await interrupted('xcodebuild test', code: 75), 1);
+          expect(said, stopped);
+          expect(after('xcodebuild test'), [shutdown]);
+          expect(interrupts.hasListener, isFalse, reason: 'the watch is ended');
+        });
+
+        // A tool may end well although Ctrl-C came: it reached the gate alone,
+        // or as the tool was done.
+        for (final tool in [
+          'flutter pub get',
+          'flutter build ios',
+          'xcodebuild test',
+        ]) {
+          test('starts nothing after $tool, which ended well', () async {
+            repo.build();
+            expect(await interrupted(tool), 1);
+            expect(said, stopped);
+            expect(after(tool), [shutdown]);
+            expect(
+              questions().where((each) => each.contains('test-results')),
+              isEmpty,
+            );
+          });
+        }
+
+        test('does not run the tests again after a run that was refused as it '
+            'came', () async {
+          repo.build();
+          machine.launchRefusal = busy;
+          expect(await interrupted('xcodebuild test', code: 65), 1);
+          expect(said, stopped);
+          expect(launches(), [boot, bootstatus, 'xcodebuild test', shutdown]);
+        });
+
+        test('does not run the tests again when it comes as the simulator is '
+            'waited for', () async {
+          repo.build();
+          expect(
+            await refusing(
+              {1},
+              interrupts: interrupts.stream,
+              simctl: (command) {
+                if (command != 'bootstatus' || ran().last != bootstatus) {
+                  return null;
+                }
+                if (ran().where((each) => each == bootstatus).length == 2) {
+                  interrupts.add(null);
+                  return -2;
+                }
+                return null;
+              },
+            ),
+            1,
+          );
+          expect(said, [_ios, refusedOnce(), ...stopped.skip(1)]);
+          expect(launches(), [
+            boot,
+            bootstatus,
+            'xcodebuild test',
+            bootstatus,
+            shutdown,
+          ]);
+        });
+
+        test('shuts down a simulator that it was waiting for, and does not say '
+            'that the tests run', () async {
+          repo.build();
+          expect(await interrupted(bootstatus, code: -2), 1);
+          expect(said, stopped);
+          expect(launches(), [boot, bootstatus, shutdown]);
+          expect(ran().last, shutdown);
+        });
+
+        test('shuts down a simulator whose boot was asked for before simctl '
+            'ended, and waits for nothing', () async {
+          repo.build();
+          for (final state in ['Booted', 'Booting']) {
+            machine.airState = 'Shutdown';
+            expect(
+              await interrupted(
+                boot,
+                code: -2,
+                does: () => machine
+                  ..bootAir()
+                  ..airState = state,
+              ),
+              1,
+            );
+            expect(said, stopped);
+            expect(launches(), [boot, shutdown], reason: state);
+            expect(machine.airState, 'Shutdown');
+          }
+        });
+
+        test('asks again for a listing that it ended', () async {
+          repo.build();
+          expect(
+            await interrupted(
+              boot,
+              code: -2,
+              does: () => machine
+                ..bootAir()
+                ..lostListings = 1,
+            ),
+            1,
+          );
+          expect(launches(), [boot, shutdown]);
+        });
+
+        test('shuts down nothing where simctl ended before it had asked, or '
+            'does not say what became of it', () async {
+          repo.build();
+          expect(await interrupted(boot, code: -2), 1);
+          expect(launches(), [boot]);
+          machine.airState = 'Booting';
+          expect(await interrupted(boot, code: -2), 1);
+          expect(launches(), [boot], reason: 'someone else was booting it');
+          machine.airState = 'Shutdown';
+          expect(
+            await interrupted(
+              boot,
+              code: -2,
+              does: () => machine
+                ..bootAir()
+                ..lostListings = 2,
+            ),
+            1,
+          );
+          expect(launches(), [boot], reason: 'simctl lists nothing');
+          expect(said, stopped);
+        });
+
+        test('does not touch a simulator that was running', () async {
+          repo.build();
+          machine.airState = 'Booted';
+          expect(await interrupted('xcodebuild test', code: 75), 1);
+          expect(launches(), [bootstatus, 'xcodebuild test']);
+        });
+
+        test('says so once, however often it is typed, and makes a shutdown '
+            'that it ended once more', () async {
+          repo.build();
+          var typed = 0;
+          Future<int> typing({required bool asked, bool always = false}) => run(
+            ['ios'],
+            repo.withSimulator('UDID-AIR'),
+            interrupts: interrupts.stream,
+            exitCodeOf: (executable, _) {
+              if (executable == 'xcodebuild') interrupts.add(null);
+              return 0;
+            },
+            simctl: (command) {
+              if (command != 'shutdown' || typed > 0 && !always) return null;
+              typed++;
+              interrupts.add(null);
+              if (asked) machine.airState = 'Shutting Down';
+              return -2;
+            },
+          );
+
+          expect(await typing(asked: false), 1);
+          expect(said, stopped);
+          final test = [boot, bootstatus, 'xcodebuild test'];
+          expect(launches(), [...test, shutdown, shutdown]);
+
+          typed = 0;
+          expect(await typing(asked: true), 1);
+          expect(said, stopped);
+          expect(launches(), [...test, shutdown], reason: 'it had asked');
+
+          typed = 0;
+          machine.airState = 'Shutdown';
+          expect(await typing(asked: false, always: true), 1);
+          expect(said, [
+            ...stopped.take(2),
+            'gate: ios: $shutdown ended with exit -2: the stage booted that '
+                'simulator, which may still be running',
+            ...stopped.skip(2),
+          ]);
+          expect(launches(), [...test, shutdown, shutdown]);
+        });
+
+        test('is no longer watched when the stage ends in an error, even one '
+            'of the shutdown', () async {
+          repo.build();
+          await expectLater(
+            refusing(
+              {},
+              interrupts: interrupts.stream,
+              simctl: (command) => command == 'shutdown'
+                  ? throw const ProcessException('xcrun', [], 'not started')
+                  : null,
+            ),
+            throwsA(isA<ProcessException>()),
+          );
+          expect(interrupts.hasListener, isFalse);
+        });
+
+        test('is not watched by a run that does not reach the stage\'s '
+            'simulator, nor before it boots it', () async {
+          repo.build();
+          await run(
+            ['ios'],
+            repo.withSimulator('NO-SUCH'),
+            interrupts: interrupts.stream,
+          );
+          expect(interrupts.hasListener, isFalse);
+          final watched = <String, bool>{};
+          await run(
+            ['ios'],
+            repo.withSimulator('UDID-AIR'),
+            interrupts: interrupts.stream,
+            simctl: (command) {
+              watched[command] = interrupts.hasListener;
+              return null;
+            },
+            exitCodeOf: (executable, arguments) {
+              watched[arguments.first] = interrupts.hasListener;
+              return 0;
+            },
+          );
+          expect(watched, {
+            'swift-format': false,
+            'boot': true,
+            'bootstatus': true,
+            'pub': true,
+            'build': true,
+            'test': true,
+            'shutdown': true,
+            'tool/package.dart': false,
+          });
+        });
+      });
+
+      test('shuts down, when the last app\'s tests have ended, a simulator '
+          'whose boot simctl did not answer in time and made all the '
+          'same', () async {
+        repo.build();
+        expect(
+          await refusing(
+            {},
+            simctl: (command) {
+              if (command != 'boot') return null;
+              machine.bootAir();
+              throw ToolTimedOut(
+                'xcrun',
+                const Duration(minutes: 1),
+                const ToolGone(),
+              );
+            },
+          ),
+          0,
+        );
+        expect(launches(), [boot, bootstatus, 'xcodebuild test', shutdown]);
+      });
+
+      test('names a simulator it booted and could not shut down, which fails '
+          'nothing and is not asked for again', () async {
+        repo.build();
+        expect(
+          await refusing({}, simctl: (each) => each == 'shutdown' ? 1 : null),
+          0,
+        );
+        expect(
+          said,
+          contains(
+            'gate: ios: $shutdown ended with exit 1: the stage booted that '
+            'simulator, which may still be running',
+          ),
+        );
+        expect(launches().where((each) => each == shutdown), hasLength(1));
+      });
     });
 
     group('holds the Xcode project of each app, which Xcode reads without a '
@@ -3031,7 +4071,10 @@ void main() {
         'gate: ios: FAILED',
         'gate: failed: ios',
       ]);
-      expect(ran().where((command) => command.startsWith('xcrun')), isEmpty);
+      expect(
+        builtAndTested().where((command) => command.startsWith('xcrun')),
+        isEmpty,
+      );
       expect(shell.captured.first.command, swiftLintLint());
       expect(builtAndTested().last, xcodebuild('UDID-AIR'));
     });

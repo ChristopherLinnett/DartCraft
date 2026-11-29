@@ -627,6 +627,7 @@ final class _World {
     List<String> arguments, {
     Map<String, String>? env,
     String? operatingSystem,
+    Stream<void>? interrupts,
   }) {
     said.clear();
     return runUpdate(
@@ -637,6 +638,7 @@ final class _World {
       environment: env ?? environment,
       operatingSystem: operatingSystem,
       stages: stages,
+      interrupts: interrupts,
     );
   }
 
@@ -938,6 +940,26 @@ void main() {
       ]);
       expect(world.tree, before);
       expect(world.shell.ran, isEmpty);
+    });
+
+    test('hands the gate the Ctrl-C it is given, as a move does: a stage has '
+        'a simulator to give back however the gate is run', () async {
+      for (final (kind, arguments) in [
+        (core, (_World world) => releasing),
+        (plugin, (_World world) => [world.next]),
+      ]) {
+        kind();
+        const interrupts = Stream<void>.empty();
+        final handed = <Stream<void>?>[];
+        world.stages = [
+          Stage('probe', 'a stand-in stage', (gate) async {
+            handed.add(gate.interrupts);
+            return true;
+          }),
+        ];
+        expect(await world.update(arguments(world), interrupts: interrupts), 0);
+        expect(handed, [same(interrupts)]);
+      }
     });
 
     test('a second release, which takes the places from the pin\'s block, '

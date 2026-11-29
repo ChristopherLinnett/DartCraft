@@ -298,6 +298,28 @@ void main() {
     });
   });
 
+  test('a server that did not end in time is named, and its process where it '
+      'may still be at work', () async {
+    for (final (left, atWork) in [
+      (const ToolGone(), ''),
+      (const ToolNotEnded(4242), ', and process 4242 may still be at work'),
+    ]) {
+      final (:files, :problem) = await testsDeclaredIn(
+        RecordingShell(
+          converseOf: (executable, _, _) =>
+              throw ToolTimedOut(executable, const Duration(minutes: 2), left),
+        ),
+        const [],
+        Directory.current,
+      );
+      expect(files, isNull);
+      expect(
+        problem,
+        'xcrun sourcekit-lsp did not answer and end within 120 seconds$atWork',
+      );
+    }
+  });
+
   group('the tests a run made', () {
     Map<String, Object?> node(
       String type,
