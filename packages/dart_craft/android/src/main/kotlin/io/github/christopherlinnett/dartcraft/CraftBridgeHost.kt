@@ -308,10 +308,6 @@ class CraftBridgeHost(
 /** The refusal of a call that names an engine this host does not hold: one that has ended, or never started. */
 internal fun notStarted(handle: Long) = FlutterError("not-started", "no engine is running under handle $handle", null)
 
-/** A size as it crossed, as whole pixels no smaller than one a side and no larger than an `Int` holds. */
-private fun PreviewSizeMessage.pixels() =
-    PixelSize(width.coerceIn(1, Int.MAX_VALUE.toLong()).toInt(), height.coerceIn(1, Int.MAX_VALUE.toLong()).toInt())
-
 /**
  * Runs [body] on the IO dispatcher, whatever thread called, and answers what it answers, with any failure as the
  * [FlutterError] Dart reads. This is the hop every body takes first: nothing of a call runs before it.

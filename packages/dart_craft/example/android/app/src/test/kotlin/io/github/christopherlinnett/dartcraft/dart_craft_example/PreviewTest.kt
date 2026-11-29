@@ -14,6 +14,8 @@ import io.github.christopherlinnett.dartcraft.FlutterError
 import io.github.christopherlinnett.dartcraft.GpuChoiceMessage
 import io.github.christopherlinnett.dartcraft.GpuFeeds
 import io.github.christopherlinnett.dartcraft.MAX_FAILURE_TEXT_BYTES
+import io.github.christopherlinnett.dartcraft.MAX_PREVIEW_PIXELS
+import io.github.christopherlinnett.dartcraft.MAX_PREVIEW_SIDE
 import io.github.christopherlinnett.dartcraft.MainThread
 import io.github.christopherlinnett.dartcraft.ParentGpuFeeds
 import io.github.christopherlinnett.dartcraft.PixelSize
@@ -31,8 +33,11 @@ import io.github.christopherlinnett.dartcraft.PreviewRequests
 import io.github.christopherlinnett.dartcraft.PreviewSurface
 import io.github.christopherlinnett.dartcraft.StartMessage
 import io.github.christopherlinnett.dartcraft.utf8Length
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
@@ -265,7 +270,7 @@ class PreviewTest : HostTesting() {
                 listOf(4000 to 1000, 1920 to 1080, 4000 to 1000, 1778 to 1000),
                 listOf(8000 to 9000, 1920 to 1080, 1920 to 2160, 1920 to 1080),
                 listOf(1 to 1, 1080 to 1920, 1 to 1, 1 to 1),
-                listOf(16_777_216 to 16_777_216, 1080 to 1920, 1920 to 1920, 1080 to 1920),
+                listOf(30_000 to 17_895, 1080 to 1920, 3219 to 1920, 1080 to 1920),
             )
         for ((asked, content, inUse, frame) in cases) {
             val preview = created(asked.first, asked.second)
@@ -279,6 +284,67 @@ class PreviewTest : HostTesting() {
             val sizes = events().filter { it.preview == preview.preview }.mapNotNull { it.size }
             assertEquals("$asked for $content", if (inUse == asked) emptyList() else listOf(size(inUse.first, inUse.second)), sizes)
         }
+    }
+
+    /** What a preview refused for its size says: the size asked, and both limits, by their numbers. */
+    private fun tooLarge(
+        width: Int,
+        height: Int,
+    ) = "a preview of $width x $height pixels is refused: no side may be over 30000 pixels and no preview over 536870912 pixels in all"
+
+    @Test fun `a size over the limit in a side or in all is refused by name before a surface is asked for`() {
+        for ((width, height) in
+            listOf(
+                30_001 to 1,
+                1 to 30_001,
+                Int.MAX_VALUE to 1,
+                (1 shl 30) to 1,
+                16_777_216 to 256,
+                30_000 to 17_896,
+                23_171 to 23_171,
+                30_000 to 30_000,
+            )) {
+            val refused = failure { host.createPreview(SESSION, engine, size(width, height)) }
+            assertEquals("$width x $height", "invalidParams", refused.code)
+            assertEquals(tooLarge(width, height), refused.message)
+            assertEquals(mapOf("detail" to tooLarge(width, height)), refused.details)
+            // No texture was made for it, so nothing was sized or written.
+            assertTrue("$width x $height", surfaces.made.isEmpty())
+        }
+        // A preview that has its surface is refused a new size the same way, and keeps the size it had.
+        val preview = created(540, 960)
+        show(preview, 1.0)
+        val before = surface.calls.toList()
+        for ((width, height) in listOf(30_001 to 1, 30_000 to 17_896, Int.MAX_VALUE to Int.MAX_VALUE)) {
+            val refused = failure { host.sizePreview(preview.preview, size(width, height)) }
+            assertEquals("invalidParams", refused.code)
+            assertEquals(tooLarge(width, height), refused.message)
+        }
+        assertEquals(before, surface.calls.toList())
+        show(preview, 2.0)
+        assertEquals(listOf(PixelSize(540, 960)), surface.sizes)
+    }
+
+    @Test fun `the largest frames the engine renders are taken and not refused`() {
+        for ((asked, inUse) in
+            listOf(
+                (30_000 to 17_895) to (3219 to 1920),
+                (23_170 to 23_170) to (1920 to 1920),
+                (30_000 to 1) to (30_000 to 1),
+                (1 to 30_000) to (1 to 30_000),
+            )) {
+            val preview = created(asked.first, asked.second)
+            assertEquals(size(asked.first, asked.second), preview.size)
+            show(preview, 1.0)
+            assertEquals("$asked", PixelSize(inUse.first, inUse.second), surfaces.made.last().sizes.single())
+            // Taken again at a new size, the largest in a side and in all.
+            assertEquals(size(3219, 1920), pigeon { host.sizePreview(preview.preview, size(30_000, 17_895)) })
+        }
+    }
+
+    @Test fun `the limit is the one Dart states`() {
+        assertEquals(30_000, MAX_PREVIEW_SIDE)
+        assertEquals(1 shl 29, MAX_PREVIEW_PIXELS)
     }
 
     @Test fun `a content that changes size moves the size in use behind the same texture`() {
@@ -1352,10 +1418,11 @@ class PreviewTest : HostTesting() {
     private fun gpuDoor(
         door: BridgeEngine,
         answerMillis: Long = TEN_SECONDS,
+        detaching: CoroutineDispatcher = Dispatchers.IO,
     ): Pair<CraftBridgeHost, String> {
         val noun = "gpu-door-${doorNouns.incrementAndGet()}"
         EngineRegistry.register(noun) { _, _, _ -> door }
-        return host(previews = PreviewHost(surfaces, sender, main, pacers, ParentGpuFeeds(trace, answerMillis), { clock.get() }, trace)) to noun
+        return host(previews = PreviewHost(surfaces, sender, main, pacers, ParentGpuFeeds(trace, answerMillis, detaching), { clock.get() }, trace)) to noun
     }
 
     @Test fun `an engine that answers preview calls has the GPU feed, and draws by present alone`() {
@@ -1399,14 +1466,16 @@ class PreviewTest : HostTesting() {
         val preview = created(of = pigeon { asking.startEngine(noun, options) }, on = asking)
         pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }
         main.call { surface.watching!!.onSurfaceCleanup() }
-        // The cleanup let go of the engine's preview before answering, off the main thread that waited for it; the show is
-        // lost meanwhile.
-        assertEquals(1, door.detaches.get())
+        // The cleanup waits at most SETTLE_MILLIS for the engine's preview to be let go, off the main thread that waits,
+        // so a slow detach is seen when it lands; the show is lost meanwhile.
+        eventually("the engine's preview was let go") { door.detaches.get() == 1 }
         assertEquals(PreviewStateMessage.LOST, states().last())
         main.call { surface.watching!!.onSurfaceAvailable() }
-        eventually("the surface's return drew the last shown frame again") { door.presents.size == 2 }
-        assertEquals(3, door.attaches.size)
+        // The stand-in counts a present before the preview is told of the draw, so the return is waited for through the
+        // preview's own word, and the present is read after it: the draw is told once it has been made.
         eventually("the return is told") { states().last() == PreviewStateMessage.READY }
+        assertEquals(2, door.presents.size)
+        assertEquals(3, door.attaches.size)
         assertEquals(0, door.frames.get())
     }
 
@@ -1758,6 +1827,45 @@ class PreviewTest : HostTesting() {
         assertEquals(begun + 1, answered)
         assertTrue(order[answered + 1], order[answered + 1].startsWith("attach"))
         assertEquals(PreviewStateMessage.READY, events().filter { it.preview == preview.preview }.mapNotNull { it.status?.state }.last())
+    }
+
+    @Test fun `with no worker free a cleanup's detach reaches the engine before an attach made after it, and the cleanup waits its limit and no longer`() {
+        val door = GpuStandIn()
+        val workers = HeldDispatcher()
+        val (asking, noun) = gpuDoor(door, detaching = workers)
+        val preview = created(of = pigeon { asking.startEngine(noun, options) }, on = asking)
+        pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }
+        val taken = surface
+        lateinit var drawing: CompletableFuture<PreviewShownMessage?>
+        try {
+            val began = System.nanoTime()
+            main.begin { taken.watching!!.onSurfaceCleanup() }.get(WAIT_SECONDS, TimeUnit.SECONDS)
+            val millis = (System.nanoTime() - began) / NANOS_IN_A_MILLI
+            // The detach waits for a worker, which none is: the cleanup gives it up after its limit, and not after the
+            // engine's thirty seconds.
+            assertTrue("$millis ms", millis < MAIN_THREAD_BOUND_MILLIS)
+            assertEquals(1, workers.waiting)
+            assertEquals(0, door.detaches.get())
+            assertTrue(trace.notes.any { "left to the engine" in it })
+            // The surface is back and the picture is drawn again before any worker is: its attach is the first thing the
+            // engine could be asked after the cleanup.
+            main.call { taken.watching!!.onSurfaceAvailable() }
+            drawing = CompletableFuture.supplyAsync { pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) } }
+            assertFalse(drawing.isDone)
+            Thread.sleep(SETTLE_MILLIS)
+            assertFalse("detach" in door.taken)
+            assertEquals(1, door.presents.size)
+        } finally {
+            workers.release()
+        }
+        // The frame Dart asked for is drawn after the picture the return drew again, or in its place.
+        assertNotNull(drawing.answer())
+        val order = door.taken.toList()
+        val begun = order.indexOf("detach")
+        assertEquals(order.toString(), begun + 1, order.indexOf("detached"))
+        assertTrue(order.toString(), order.subList(begun + 2, order.size).first().startsWith("attach"))
+        assertTrue(order.toString(), order.take(begun).none { it == "detached" })
+        assertNotEquals(MAIN_STAND_IN, door.detachThreads.single())
     }
 
     @Test fun `a preview ended while its engine has not let its surface go lets its texture go, and the detach that answers after asks nothing of it`() {

@@ -56,6 +56,25 @@ final class FakeTextures: PreviewTextures, @unchecked Sendable {
     }
 }
 
+/// The pools the previews ask for, as a test watches them: each size a pool was asked for, and a size whose pool is
+/// made at another size instead, as CoreVideo makes it for a size it then refuses a buffer of.
+final class WatchedPools: @unchecked Sendable {
+    let asked = Shared<[PixelSize]>([])
+    private let instead = Shared<[(of: PixelSize, made: PixelSize)]>([])
+
+    /// Makes the pool of `size` as one of `made` pixels from now on.
+    func make(_ size: PixelSize, as made: PixelSize) { instead.change { $0.append((size, made)) } }
+
+    /// What the host makes its pools through.
+    var pools: PoolMaker {
+        { [self] size in
+            asked.change { $0.append(size) }
+            let made = instead.value.first { $0.of == size }?.made ?? size
+            return corePools(made)
+        }
+    }
+}
+
 /// Where the previews' draws begin in a test: on a task of no actor's, as on a device, or held back from beginning
 /// until the test lets them, as a busy device holds one back for a moment.
 final class HeldDraws: @unchecked Sendable {
