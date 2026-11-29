@@ -7,6 +7,8 @@ import io.github.christopherlinnett.dartcraft.CraftBridgeHost
 import io.github.christopherlinnett.dartcraft.EngineRegistry
 import io.github.christopherlinnett.dartcraft.FlutterError
 import io.github.christopherlinnett.dartcraft.FrameFormatMessage
+import io.github.christopherlinnett.dartcraft.MAX_FAILURE_TEXT_BYTES
+import io.github.christopherlinnett.dartcraft.MAX_REPLY_BYTES
 import io.github.christopherlinnett.dartcraft.PreviewSizeMessage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -351,6 +353,255 @@ class EndedEnginesTest : HostTesting() {
         assertEquals("{}", pigeon { host.request(second, "echo", json("{}")) }.text())
     }
 
+    /**
+     * The engines of a noun, each with a report whose texts are together the bytes the test says, and weak references
+     * to what each made, so that a test can see what the host let go of.
+     */
+    private class Reports {
+        /** The journal of each report read, which is all its text. */
+        val texts = CopyOnWriteArrayList<WeakReference<String>>()
+
+        fun engine(bytes: Int): BridgeEngine =
+            object : BridgeEngine by StandInEngine() {
+                override fun recovery(): Recovery {
+                    val text = "j".repeat(bytes)
+                    texts.add(WeakReference(text))
+                    return Recovery(emptyList(), emptyList(), emptyList(), emptyList(), listOf(text))
+                }
+            }
+    }
+
+    /** Starts an engine of this host whose report's text is [bytes] long, and answers its handle. */
+    private fun CraftBridgeHost.reporting(
+        bytes: Int,
+        reports: Reports = Reports(),
+    ): Long {
+        val noun = "reports-${nouns.incrementAndGet()}"
+        EngineRegistry.register(noun) { _, _, _ -> reports.engine(bytes) }
+        return pigeon { startEngine(noun, options) }
+    }
+
+    /** Ends an engine of this host whose report's text is [bytes] long, and answers its handle. */
+    private fun CraftBridgeHost.ended(
+        bytes: Int,
+        reports: Reports = Reports(),
+    ): Long = reporting(bytes, reports).also { pigeon { shutDown(it) } }
+
+    /** Whether the host still has the report of the ended engine under [handle]: a later shut down answers either way. */
+    private fun CraftBridgeHost.remembers(handle: Long): Boolean {
+        pigeon { shutDown(handle) }
+        hostMemory.blocks.clear()
+        return runCatching { pigeon { recovery(handle) } }.fold({ true }) { refused ->
+            assertEquals("not-started", (refused as FlutterError).code)
+            assertEquals("no engine is running under handle $handle", refused.message)
+            false
+        }
+    }
+
+    @Test fun `a report too large to carry is refused after the end as before it, and never fails a start or an end`() {
+        val reports = Reports()
+        val host = host()
+        val handle = host.reporting(MAX_REPLY_BYTES + 1, reports)
+        val before = failure { host.recovery(handle) }
+        pigeon { host.shutDown(handle) }
+        pigeon { host.shutDown(handle) }
+        val after = failure { host.recovery(handle) }
+        assertEquals("reply-too-large", after.code)
+        assertEquals("the reply is ${MAX_REPLY_BYTES + 1} bytes, over the $MAX_REPLY_BYTES bytes the bridge carries", after.message)
+        assertEquals(mapOf("size" to MAX_REPLY_BYTES + 1L, "limit" to MAX_REPLY_BYTES.toLong()), after.details)
+        assertEquals(listOf(before.code, before.message, before.details), listOf(after.code, after.message, after.details))
+        assertEquals("not-started", failure { host.request(handle, "echo", json("{}")) }.code)
+        // The refusal holds two numbers and none of the report.
+        assertTrue("the host keeps a report it cannot carry", collected(reports.texts))
+    }
+
+    @Test fun `a report of exactly the bound is kept, and answers after the end what it answered before`() {
+        // The text is at the limit and the JSON it crosses as is over it, so the carry refuses it, at both times.
+        val host = host()
+        val handle = host.reporting(MAX_REPLY_BYTES)
+        val before = failure { host.recovery(handle) }
+        assertEquals("reply-too-large", before.code)
+        assertTrue("a report the size of the limit is not refused for its text", (before.details as Map<*, *>)["size"] as Long > MAX_REPLY_BYTES)
+        pigeon { host.shutDown(handle) }
+        pigeon { host.shutDown(handle) }
+        val after = failure { host.recovery(handle) }
+        assertEquals(listOf(before.code, before.message, before.details), listOf(after.code, after.message, after.details))
+    }
+
+    @Test fun `a big report crosses after the end as it crossed before`() {
+        // Under the limit by more than the JSON a report crosses as adds to its text.
+        val host = host()
+        val handle = host.reporting(MAX_REPLY_BYTES - 1024)
+        val before = checkNotNull(pigeon { host.recovery(handle) }.carried).text()
+        pigeon { host.shutDown(handle) }
+        val after = checkNotNull(pigeon { host.recovery(handle) }.carried).text()
+        assertTrue("the report is not the one before the end", before == after)
+    }
+
+    @Test fun `the reports kept are together within the bound, the oldest let go, and a second shut down still succeeds`() {
+        val reports = Reports()
+        val host = host()
+        val handles = ArrayList<Long>()
+        repeat(6) { handles.add(host.ended(MAX_REPLY_BYTES / 2, reports)) }
+        // Two fill the bound exactly, so whatever was ended before the newest two is let go, and no more than that.
+        assertTrue("the host keeps more than the bound", collected(reports.texts.take(4)))
+        assertEquals(List(4) { false } + List(2) { true }, handles.map { host.remembers(it) })
+        // One byte more than the room two halves leave takes the room of one.
+        val small = host.ended(1, reports)
+        assertEquals(listOf(false, true, true), (handles.takeLast(2) + small).map { host.remembers(it) })
+        // A report of the whole bound takes all the room there is, and the next one all of that.
+        val whole = host.ended(MAX_REPLY_BYTES, reports)
+        assertEquals(List(7) { false }, (handles + small).map { host.remembers(it) })
+        assertEquals("reply-too-large", failure { host.recovery(whole) }.code)
+        val next = host.ended(1, reports)
+        assertEquals(listOf(false, true), listOf(whole, next).map { host.remembers(it) })
+    }
+
+    @Test fun `an engine forgotten for the count gives its report's room back`() {
+        val host = host()
+        val oldest = host.ended(MAX_REPLY_BYTES / 2)
+        val half = host.ended(MAX_REPLY_BYTES / 2)
+        repeat(REMEMBERED - 1) { host.ended(0) }
+        assertEquals("not-started", failure { host.shutDown(oldest) }.code)
+        val newest = host.ended(MAX_REPLY_BYTES / 2 - 1)
+        assertEquals("not-started", failure { host.shutDown(half) }.code)
+        val last = host.ended(MAX_REPLY_BYTES / 2)
+        assertEquals(listOf(true, true), listOf(newest, last).map { host.remembers(it) })
+    }
+
+    @Test fun `a report that takes no room is not let go for one that does`() {
+        EngineRegistry.register("recovery-fails") { _, _, _ ->
+            object : BridgeEngine by StandInEngine() {
+                override fun recovery(): Recovery = throw IoException("a path that is no text", "a path that is no text")
+            }
+        }
+        val host = host()
+        val tooLarge = host.ended(MAX_REPLY_BYTES + 1)
+        val fails = pigeon { host.startEngine("recovery-fails", options) }
+        pigeon { host.shutDown(fails) }
+        val empty = host.ended(0)
+        repeat(3) { host.ended(MAX_REPLY_BYTES) }
+        assertEquals("reply-too-large", failure { host.recovery(tooLarge) }.code)
+        assertEquals("io", failure { host.recovery(fails) }.code)
+        assertEquals(listOf(""), pigeon { host.recovery(empty) }.journal)
+        listOf(tooLarge, fails, empty).forEach { pigeon { host.shutDown(it) } }
+    }
+
+    @Test fun `a failure is kept as the report of it that crosses, and nothing of what the engine threw`() {
+        val thrown = CopyOnWriteArrayList<WeakReference<Throwable>>()
+        EngineRegistry.register("throws-much") { _, _, _ ->
+            object : BridgeEngine by StandInEngine() {
+                override fun recovery(): Recovery {
+                    val words = "w".repeat(MAX_FAILURE_TEXT_BYTES + 1)
+                    throw IoException(words, words).also { thrown.add(WeakReference(it)) }
+                }
+            }
+        }
+        val host = host()
+        val handle = pigeon { host.startEngine("throws-much", options) }
+        pigeon { host.shutDown(handle) }
+        assertTrue("the host keeps what the engine threw", collected(thrown))
+        val kept = failure { host.recovery(handle) }
+        assertEquals("io", kept.code)
+        assertEquals(MAX_FAILURE_TEXT_BYTES, kept.message?.length)
+    }
+
+    @Test fun `a shut down reads nothing of the report, whose size it was told at the start`() {
+        val reads = AtomicInteger()
+        val journal =
+            object : AbstractList<String>() {
+                override val size: Int
+                    get() = 1.also { reads.incrementAndGet() }
+
+                override fun get(index: Int): String = "journal".also { reads.incrementAndGet() }
+            }
+        EngineRegistry.register("counted-reads") { _, _, _ ->
+            object : BridgeEngine by StandInEngine() {
+                override fun recovery() = Recovery(emptyList(), emptyList(), emptyList(), emptyList(), journal)
+            }
+        }
+        val host = host()
+        // Each end makes room beside those before it, so it needs the size of each.
+        val handles = List(3) { pigeon { host.startEngine("counted-reads", options) } }
+        val atStart = reads.get()
+        assertTrue("the report is weighed at the start", atStart > 0)
+        handles.forEach { pigeon { host.shutDown(it) } }
+        assertEquals(atStart, reads.get())
+    }
+
+    @Test fun `engines that end at once, while their reports are read, leave the bound's worth of them`() {
+        val host = host()
+        val handles = List(AT_ONCE) { host.reporting(MAX_REPLY_BYTES / 2) }
+        runBlocking(Dispatchers.IO) {
+            val reading =
+                handles.map { handle ->
+                    async {
+                        val refused = runCatching { host.recovery(handle) }.exceptionOrNull() as FlutterError?
+                        assertTrue("$refused", refused == null || refused.code == "not-started")
+                    }
+                }
+            handles.flatMap { handle -> List(2) { async { host.shutDown(handle) } } }.awaitAll()
+            reading.awaitAll()
+        }
+        assertEquals(2, handles.count { host.remembers(it) })
+    }
+
+    @Test fun `engines ended, read and shut down again from many threads, with a detach in the middle, keep the bound and answer only what is lawful`() {
+        val host = host()
+        val sizes = listOf(0, 1, 1 shl 20, MAX_REPLY_BYTES / 8, MAX_REPLY_BYTES / 4, MAX_REPLY_BYTES + 1)
+        val bytesOf = HashMap<Long, Int>()
+        repeat(STRESS_ENGINES) { bytesOf[host.reporting(sizes[it % sizes.size])] = sizes[it % sizes.size] }
+        val handles = bytesOf.keys.sorted()
+        val unlawful = CopyOnWriteArrayList<String>()
+        val lawful = setOf("not-started", "reply-too-large")
+
+        suspend fun tolerating(call: suspend () -> Unit) {
+            try {
+                call()
+            } catch (refused: FlutterError) {
+                if (refused.code !in lawful) unlawful.add(refused.toString())
+            } catch (other: Throwable) {
+                unlawful.add(other.toString())
+            }
+        }
+        runBlocking(Dispatchers.IO) {
+            List(STRESS_THREADS) { thread ->
+                async {
+                    repeat(STRESS_ROUNDS) { round ->
+                        for (handle in handles.shuffled()) {
+                            when ((thread + round + handle.toInt()) % 3) {
+                                0 -> tolerating { host.shutDown(handle) }
+                                1 -> tolerating { host.recovery(handle) }
+                                else -> tolerating { host.shutDown(handle); host.recovery(handle) }
+                            }
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
+        assertEquals(emptyList<String>(), unlawful.toList())
+        hostMemory.blocks.clear()
+        val kept =
+            handles.filter { handle ->
+                pigeon { host.shutDown(handle) }
+                hostMemory.blocks.clear()
+                runCatching { pigeon { host.recovery(handle) } }.fold({ true }) { refused -> (refused as FlutterError).code != "not-started" }
+            }
+        val weight = kept.sumOf { handle -> bytesOf.getValue(handle).let { if (it > MAX_REPLY_BYTES) 0L else it.toLong() } }
+        assertTrue("the reports kept weigh $weight", weight <= MAX_REPLY_BYTES)
+        // The detach races what is left, and afterwards nothing of it is remembered.
+        runBlocking(Dispatchers.IO) {
+            val calls =
+                List(STRESS_THREADS) {
+                    async { for (handle in handles) tolerating { host.shutDown(handle); host.recovery(handle) } }
+                }
+            val detaching = async { host.detach().join() }
+            (calls + detaching).awaitAll()
+        }
+        assertEquals(emptyList<String>(), unlawful.toList())
+        for (handle in handles) assertEquals("not-started", failure { host.shutDown(handle) }.code)
+    }
+
     /** Whether every one of [references] is cleared once the collector has run, which it is asked to for a while. */
     private fun collected(references: List<WeakReference<*>>): Boolean {
         val until = System.nanoTime() + COLLECT_NANOS
@@ -367,6 +618,17 @@ class EndedEnginesTest : HostTesting() {
         const val REMEMBERED = 64
         const val ENGINES = 1000
         const val RACES = 50
+
+        /** One noun for each engine of a report's size: a noun is its first starter's for the process. */
+        val nouns = AtomicInteger()
+
+        /** Engines ended at once: more than the bound keeps the reports of, and few enough for a test's heap. */
+        const val AT_ONCE = 6
+
+        /** The stress's engines, the threads that call them at once, and how many times each goes over them. */
+        const val STRESS_ENGINES = 18
+        const val STRESS_THREADS = 4
+        const val STRESS_ROUNDS = 10
 
         /** More than the IO dispatcher has threads, so a shut down that held one while it waited would starve it. */
         const val WAITERS = 200

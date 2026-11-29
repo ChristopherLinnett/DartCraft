@@ -23,7 +23,7 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
         let noun: String
         let engine: any BridgeEngine
         /// What the engine's `recovery` answered at its start, kept for after its end.
-        let recovery: Result<EngineRecovery, any Error>
+        let recovery: KeptRecovery
     }
 
     private struct State {
@@ -72,7 +72,7 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
             let engine = try await starter(folders, gpu)
             // The parent's report never changes, so it is read once, here: a shut down then asks nothing of an engine
             // but its end, and an engine that is failing or slow to answer cannot hold the end up.
-            let started = Held(noun: noun, engine: engine, recovery: Result { try engine.recovery() })
+            let started = Held(noun: noun, engine: engine, recovery: KeptRecovery { try engine.recovery() })
             let handle = Self.nextHandle.withLock { next -> Int64 in
                 next += 1
                 return next
@@ -136,7 +136,8 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
             removed: [], untouched: [], refused: [], failed: [], journal: [], carried: carried.message)
     }
 
-    private static func message(of report: EngineRecovery) -> RecoveryMessage {
+    /// This report of an engine's, as the message it crosses in.
+    static func message(of report: EngineRecovery) -> RecoveryMessage {
         func notes(_ notes: [EngineRecoveryNote]) -> [RecoveryNoteMessage] {
             notes.map { RecoveryNoteMessage(path: $0.path, reason: $0.reason) }
         }

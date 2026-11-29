@@ -70,9 +70,10 @@ await job.cancel();             // from anywhere: a job it stops ends with a Can
 
 The native side runs the job, so it outlives the Dart code that started it: after a hot restart `engine.jobs()` finds
 the jobs still running, each with its progress, its result and its cancel, and the jobs that ended while the code
-restarted, each with its result. A job's progress stream closes when its result arrives. A cancel that reaches a job
-before it has ended always ends it without an answer, on both platforms: as cancelled, or with what its engine had
-already failed it with.
+restarted, each with its result. A job found there is found again until its result has reached something that listens,
+so an app whose listing of another engine failed finds the end of every export on its next. A job's progress stream
+closes when its result arrives. A cancel that reaches a job before it has ended always ends it without an answer, on
+both platforms: as cancelled, or with what its engine had already failed it with.
 
 ### What ends what
 
@@ -94,8 +95,10 @@ Every call on an ended engine, and a job started on one, is an `InternalErrorExc
 `shutDown()` succeeds once the engine has stopped and does nothing, so an app that shuts down in a widget's `dispose`
 and in an app-level teardown meets no error, and `recovery()` after the end answers what it answered before. The native
 side remembers that much of the sixty-four engines it ended last, and nothing once the Flutter engine has detached; an
-engine it has forgotten is refused as `not-started`, by those two calls as well. A `shutDown()` that throws says the
-engine did not end cleanly: it has ended all the same, and nothing is left to retry.
+engine it has forgotten is refused as `not-started`, by those two calls as well. The reports it keeps for `recovery()`
+are at most `maxReplyBytes` together: where a newer engine's report leaves an older one no room, the older engine's
+`recovery()` is `not-started`, and its second `shutDown()` still succeeds. A `shutDown()` that throws says the engine
+did not end cleanly: it has ended all the same, and nothing is left to retry.
 
 A preview of an ended engine refuses `show` and `play` as `not-started`; its last frame, its size and its `dispose`
 still answer. Every call on a preview that has been disposed is refused with a message that begins `disposed`, but a
