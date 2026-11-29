@@ -1,10 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../common/editor_part.dart';
-import '../common/pane_placeholder.dart';
 import '../common/project_session.dart';
+import 'inspector_pane.dart';
 
-/// The Inspector part: a place the layout holds until the part is built.
+/// The Inspector part: the properties of the layers that are selected, with their values and their
+/// keyframes, and the effects on them.
 const EditorPart inspectorPart = EditorPart(
   title: 'Inspector',
   pane: EditorPane(
@@ -15,7 +16,4 @@ const EditorPart inspectorPart = EditorPart(
 );
 
 Widget _build(BuildContext context, ProjectSession session) =>
-    const PanePlaceholder(
-      title: 'Inspector',
-      coming: 'The values of what is selected',
-    );
+    InspectorPane(session: session);

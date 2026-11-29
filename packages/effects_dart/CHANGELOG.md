@@ -4,6 +4,7 @@
 
 - Built against CraftBridge `11d2396c18b8`, moved from `9c2801979dac`. The API surface is unchanged.
 - The typed preview of a composition: `EffectsEngine.startPreview` answers `dart_craft`'s `PreviewController`, `compositionSource` is the source of a preview of a composition (the active one when none is named), and `CompositionPreviews.showComp` and `playComp` draw it, with `playComp` taking the frame rate, and for a loop the end, from the composition's own figures. Every composition time is a `double` in seconds. A transport of an app's own offers a preview by being a `PreviewingTransport`, and one that is none is refused as `UnsupportedException`. The plugin registers `asPreviewingBridgeEngine()`: the frame request each frame draws is the engine's own, and the plugin builds none.
+- The example's editor has its inspector: the properties of the selected layers with their values, changed by a drag, by typing or by a menu, and with what their expressions give; keyframes added at the playhead, moved by a drag and removed; and effects added from the engine's list, moved up and down and removed. What the engine refuses is told in its own words. It builds the properties that changed and nothing else.
 
 ## 0.5.0
 
