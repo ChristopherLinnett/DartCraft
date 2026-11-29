@@ -13,17 +13,29 @@ void main() {
 
   Future<CraftEngine> start() => CraftEngine.start(standInNoun);
 
-  /// An engine for a test that carries a reply of the limit, or `null`, with the test marked skipped, on an Android
-  /// whose app heap cannot hold one: the stand-in engine makes the reply's text in that heap, in more than one copy
-  /// of its own, so its allocation runs out there, and a heap of 48 MB (an API 29 emulator's) is such a device.
-  Future<CraftEngine?> startForTheLimit() async {
+  /// The largest reply the tests ask the stand-in for, whose size is chosen here alone: over the limit, and as far
+  /// over it as the smallest heap the tests run on has room for. That is an emulator's 192 MiB, which has to hold the
+  /// reply twice while the stand-in makes it (the bytes it makes the text from, and the text) with [heldBeside] beside
+  /// them: five times the limit would leave nothing for the app.
+  const farOverTheLimit = 4 * maxReplyBytes;
+
+  /// What an Android app's heap holds meanwhile, as an app that holds much of its own does: a stand-in that takes more
+  /// than those two copies runs out on that heap and fails the test, rather than passing it in the last of the room.
+  const heldBeside = 2 * maxReplyBytes;
+
+  /// An engine for a test that asks for a reply of the limit or over it, or `null`, with the test marked skipped, on
+  /// an Android whose app heap is under the [needed] bytes: the stand-in engine makes the reply's text in that heap,
+  /// in more than one copy of its own, so its allocation runs out there, and a heap of 48 MB (an API 29 emulator's)
+  /// is such a device.
+  Future<CraftEngine?> startForTheLimit({
+    int needed = 4 * maxReplyBytes,
+  }) async {
     final engine = await start();
     final memory = await engine.request('memory', {}) as Map?;
     final heap = memory?['heapMax'];
-    if (heap is int && heap < 4 * maxReplyBytes) {
+    if (heap is int && heap < needed) {
       markTestSkipped(
-        'the app heap is $heap bytes, under the ${4 * maxReplyBytes} a reply '
-        'of the limit needs',
+        'the app heap is $heap bytes, under the $needed the test needs',
       );
       await engine.shutDown();
       return null;
@@ -57,16 +69,24 @@ void main() {
   test(
     'a reply over the limit is a typed error, and the next call answers',
     () async {
-      final engine = await startForTheLimit();
+      final engine = await startForTheLimit(
+        needed: 2 * farOverTheLimit + heldBeside,
+      );
       if (engine == null) return;
-      await expectLater(
-        engine.request('big', replyOf(maxReplyBytes + 1)),
-        refusedAsTooLarge(maxReplyBytes + 1),
-      );
-      await expectLater(
-        engine.request('big', replyOf(maxReplyBytes * 4)),
-        refusedAsTooLarge(maxReplyBytes * 4),
-      );
+      if (Platform.isAndroid) {
+        await engine.request('hold', {'bytes': heldBeside});
+      }
+      for (final size in [
+        maxReplyBytes + 1,
+        farOverTheLimit,
+        // Another as large: the stand-in has let go of the one before it.
+        farOverTheLimit + 1,
+      ]) {
+        await expectLater(
+          engine.request('big', replyOf(size)),
+          refusedAsTooLarge(size),
+        );
+      }
       expect(await engine.request('echo', {'next': true}), {'next': true});
       await engine.shutDown();
     },

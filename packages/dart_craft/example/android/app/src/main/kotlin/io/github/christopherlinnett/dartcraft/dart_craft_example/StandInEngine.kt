@@ -76,8 +76,8 @@ val ioWorkerName: String by lazy {
  *   again costs the engine nothing, and a program that walks the sizes up never has the smaller ones in memory beside
  *   the one it measures.
  * - `hold` (`bytes`): keeps that many bytes of the engine's Java heap in use until another size is asked, so a program
- *   that measures large replies measures them on a heap that has little room, as an app that holds much of its own
- *   has. It answers the bytes held.
+ *   that measures large replies, or a test of one, has them made on a heap that has little room, as an app that holds
+ *   much of its own has. It answers the bytes held.
  * - `edit` (`bytes`): changes the engine's document, which is a count of the edits made, and answers as `big` does. A
  *   reply the bridge refuses shows the change was made all the same.
  * - `edits`: answers the count of the document's edits, under `edits`.
@@ -133,7 +133,10 @@ class StandInEngine :
         Executors.newSingleThreadExecutor { work ->
             Thread(work, STAND_IN_THREAD).apply { isDaemon = true }
         }
-    private var big: Pair<Int, String>? = null
+
+    /** The size `big` was last asked for, and what it answered. */
+    private var bigBytes: Int? = null
+    private var bigText = ""
 
     /** What `hold` keeps, in chunks, so no one array has to be larger than a heap with little room can give. */
     private var held: List<ByteArray> = emptyList()
@@ -141,8 +144,18 @@ class StandInEngine :
     /** How many `edit` calls the engine has run: the stand-in's document, which a refused reply leaves changed. */
     private var edits = 0
 
-    private fun bigReply(bytes: Int): String =
-        big?.takeIf { it.first == bytes }?.second ?: bigString(bytes).also { big = bytes to it }
+    private fun bigReply(bytes: Int): String {
+        if (bytes != bigBytes) {
+            // Let go of before the next is made, so that the two are never held together, and not read into a variable
+            // here, which a debug build would hold it by for as long as this function runs.
+            bigBytes = null
+            bigText = ""
+            bigText = bigString(bytes)
+            bigBytes = bytes
+        }
+        return bigText
+    }
+
     private val frames = HashMap<Pair<Int, Int>, ByteArray>()
     private val pictures = HashMap<Triple<Int, Int, String?>, ByteArray>()
 
@@ -513,14 +526,18 @@ class StandInEngine :
 
         /**
          * A JSON string of [length] letters. It is made from bytes, as a reply read from the engine's native memory
-         * is, so that a reply of a size is held in memory once: the text of `repeat` is built in two copies of two
-         * bytes a letter, which would measure the stand-in's own memory and not the bridge's.
+         * is, so that a reply of a size takes that size twice while it is made, the bytes and the text, and once from
+         * then on: the text of `repeat` is built in two copies of two bytes a letter, which would measure the
+         * stand-in's own memory and not the bridge's. The constructor of one byte a letter, deprecated for what it
+         * makes of text that is not ASCII, makes the text straight from the bytes. One that names a character set may
+         * decode them into an array of two bytes a letter first, as API 31's does for ISO 8859-1.
          */
+        @Suppress("DEPRECATION", "PLATFORM_CLASS_MAPPED_TO_KOTLIN")
         private fun bigString(length: Int): String {
             val letters = ByteArray(length + 2) { 'x'.code.toByte() }
             letters[0] = '"'.code.toByte()
             letters[length + 1] = '"'.code.toByte()
-            return String(letters, Charsets.ISO_8859_1)
+            return java.lang.String(letters, 0) as String
         }
 
         /**

@@ -311,7 +311,16 @@ final class StandInEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
 
     private func bigReply(_ bytes: Int) -> String {
         if let kept = big, kept.bytes == bytes { return kept.text }
-        let made = "\"" + String(repeating: "x", count: bytes) + "\""
+        // Let go of before the next is made, so that the two are never held together.
+        big = nil
+        // Written in place, so that making a reply takes the reply's own size: a text joined from parts is copied as
+        // it is joined, which would measure the stand-in's own memory and not the bridge's.
+        let made = String(unsafeUninitializedCapacity: bytes + 2) { buffer in
+            buffer.initialize(repeating: UInt8(ascii: "x"))
+            buffer[0] = UInt8(ascii: "\"")
+            buffer[bytes + 1] = UInt8(ascii: "\"")
+            return bytes + 2
+        }
         big = (bytes, made)
         return made
     }
