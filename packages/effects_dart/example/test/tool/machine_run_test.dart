@@ -71,6 +71,41 @@ void main() {
     ]);
   });
 
+  test(
+    'what a run printed last is heard though the run has ended by itself, and '
+    'its last line ends the proof as it says',
+    () async {
+      final List<String> heard = <String>[];
+      expect(
+        await prove(
+          // The line comes after the run itself has ended, from a program that still holds its output.
+          '$started\n(sleep 0.3; ${said('last')}) &\nexit 0',
+          onLog: (String log, MachineRun run) {
+            heard.add(log);
+            run.end(log == 'last');
+          },
+        ),
+        isTrue,
+      );
+      expect(heard, <String>['last']);
+    },
+  );
+
+  test(
+    'a run that has ended is not waited for past the bound by a program that '
+    'holds its output',
+    () async {
+      final Stopwatch waited = Stopwatch()..start();
+      expect(await prove('$started\nsleep 15 &\nexit 0'), isFalse);
+      expect(
+        waited.elapsed,
+        lessThan(drainLimit + const Duration(seconds: 6)),
+        reason: 'the wait for what the run printed is bounded',
+      );
+      expect(waited.elapsed, greaterThanOrEqualTo(drainLimit));
+    },
+  );
+
   test('a run ends as its proof says, once, and one that ends by itself before '
       'that did not hold', () async {
     for (final bool says in <bool>[true, false]) {
