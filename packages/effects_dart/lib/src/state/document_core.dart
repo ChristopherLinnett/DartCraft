@@ -10,6 +10,7 @@ import '../effects_engine.dart';
 import '../engine_job.dart';
 import '../engine_methods.dart';
 import '../engine_transport.dart';
+import '../export_ending.dart';
 import '../own_words.dart';
 import '../reply_shape.dart';
 import 'composition_values.dart';
@@ -778,15 +779,12 @@ final class DocumentCore {
     unawaited(
       job.result.then<void>(
         (Object? _) => _endExport(export, ExportPhase.succeeded),
-        onError: (Object failure) => failure is CancelledException
-            ? _endExport(export, ExportPhase.cancelled)
-            : _endExport(
-                export,
-                ExportPhase.failed,
-                failure: failure is CraftException
-                    ? failure
-                    : failedUntyped('an export', failure),
-              ),
+        onError: (Object failure) {
+          final (ExportPhase phase, CraftException? why) = exportEnding(
+            failure,
+          );
+          _endExport(export, phase, failure: why);
+        },
       ),
     );
     _publishJobs();

@@ -14,13 +14,6 @@ import 'package:integration_test/integration_test.dart';
 
 import 'support.dart';
 
-/// The names of the files [folder] holds that start with [prefix].
-List<String> filesStarting(Directory folder, String prefix) => <String>[
-  for (final FileSystemEntity entity in folder.listSync())
-    if (entity is File && entity.uri.pathSegments.last.startsWith(prefix))
-      entity.uri.pathSegments.last,
-]..sort();
-
 /// What a test watches of [document]'s jobs: every state of the one export the document runs.
 final class WatchedExport {
   /// Watches [jobs] from now on: the export [id], or the last one when no id is given.
@@ -406,10 +399,7 @@ void main() {
     addTearDown(engine.shutDown);
     final Directory out = Directory('$container/out')
       ..createSync(recursive: true);
-    List<String> names() => <String>[
-      for (final FileSystemEntity entity in out.listSync())
-        entity.uri.pathSegments.lastWhere((String part) => part.isNotEmpty),
-    ]..sort();
+    List<String> names() => filesStarting(out, '');
     // Large enough that the render still writes when the engine reports, so its pictures are seen.
     final ItemReference comp = await makeSolidComposition(
       engine,

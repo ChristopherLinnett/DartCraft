@@ -20,6 +20,7 @@ void main() {
         '$controllersFolder/inspector_controller.dart',
         '$controllersFolder/document_gesture.dart',
         '$controllersFolder/frame_pacer.dart',
+        '$controllersFolder/export_controller.dart',
       ]),
     );
     expect(
@@ -68,6 +69,7 @@ void main() {
         'DocumentController',
         'DocumentGesture',
         'FramePacer',
+        'ExportController',
       ]),
     );
     expect(await viewsExportedFrom(controllersFolder), isEmpty);

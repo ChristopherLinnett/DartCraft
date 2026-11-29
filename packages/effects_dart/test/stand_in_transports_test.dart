@@ -419,6 +419,31 @@ final class E implements EngineTransport {}
       expect(await ended.result, 7);
     });
 
+    test('a start a test holds in flight starts the job only once what holds '
+        'it has completed', () async {
+      final EngineLife life = EngineLife();
+      final Completer<void> starts = Completer<void>();
+      life.startsWhen = starts.future;
+      final Future<EngineJob> job = answerStartJob(
+        life,
+        'export',
+        <String, Object?>{},
+      );
+      await pumpEventQueue();
+      expect(life.jobs, isEmpty);
+      starts.complete();
+      expect(await job, same(life.jobs.single));
+    });
+
+    test('a cancel it is made to fail stops nothing', () async {
+      const IoException untold = IoException('x', message: 'cannot be told');
+      final StandInJob job = StandInJob(1, 'export', <String, Object?>{})
+        ..cancelFailure = untold;
+      await expectLater(job.cancel(), throwsA(same(untold)));
+      expect(job.cancels, 1);
+      expect(job.hasEnded, isFalse);
+    });
+
     test('a stand-in made to fail, and one whose engine ended, answer a job '
         'whose result fails, and the call does not', () async {
       const NotFoundException failure = NotFoundException('d', message: 'm');

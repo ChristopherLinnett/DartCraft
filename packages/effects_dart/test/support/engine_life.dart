@@ -46,6 +46,10 @@ final class EngineLife {
   /// The jobs the engine was asked to start, in order: a test moves each by hand.
   final List<StandInJob> jobs = <StandInJob>[];
 
+  /// What the start of a job waits for before it is answered, when set: how a test holds one in
+  /// flight, as a real engine's is while the bridge reserves the job.
+  Future<void>? startsWhen;
+
   /// The frame requests the engine was asked for, in order, each as the parameters the transport
   /// was given.
   final List<Map<String, Object?>> frames = <Map<String, Object?>>[];
@@ -130,6 +134,9 @@ final class StandInJob implements EngineJob {
   /// How many times the job was asked to stop.
   int cancels = 0;
 
+  /// What a cancel fails with, when set: the engine could not be told, so the job goes on.
+  CraftException? cancelFailure;
+
   @override
   Stream<Progress> get progress => _progress.stream;
 
@@ -168,16 +175,22 @@ final class StandInJob implements EngineJob {
     }
   }
 
-  /// Stops the job: its result fails with a [CancelledException], unless it has ended.
+  /// Stops the job: its result fails with a [CancelledException], unless it has ended. It fails
+  /// with [cancelFailure] instead, and stops nothing, when that is set.
   @override
   Future<void> cancel() async {
     cancels++;
+    final CraftException? untold = cancelFailure;
+    if (untold != null) {
+      throw untold;
+    }
     fail(const CancelledException(message: 'the stand-in stopped the job'));
   }
 }
 
 /// Answers `EngineTransport.startJob` for a stand-in whose engine is [life]: the job is under way
-/// at once and kept in [EngineLife.jobs]. A stand-in made to fail with [failure], and one whose
+/// at once, or once [EngineLife.startsWhen] has completed when that is set, and kept in
+/// [EngineLife.jobs]. A stand-in made to fail with [failure], and one whose
 /// engine was shut down, answer a job whose result fails with it, as the engine's transport
 /// answers a job it cannot run.
 Future<EngineJob> answerStartJob(
@@ -186,6 +199,10 @@ Future<EngineJob> answerStartJob(
   Map<String, Object?> params, {
   CraftException? failure,
 }) async {
+  final Future<void>? held = life.startsWhen;
+  if (held != null) {
+    await held;
+  }
   final StandInJob job = StandInJob(life.jobs.length + 1, method, params);
   life.jobs.add(job);
   final CraftException? error = failure ?? life.refusal;

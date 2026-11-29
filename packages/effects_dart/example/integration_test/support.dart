@@ -1,8 +1,9 @@
 // What the integration tests of the example share: how long a test waits, how it waits for a
-// listenable, the folders an engine is started in, and the composition of one solid that a test
-// renders, exports or measures.
+// listenable, the folders an engine is started in, the files an export left in a folder, and the
+// composition of one solid that a test renders, exports or measures.
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/foundation.dart';
@@ -34,6 +35,14 @@ Folders foldersIn(String container, {String? config}) => Folders(
   staged: '$container/staged',
   fonts: const <String>[],
 );
+
+/// The names of what [folder] holds, a folder as well as a file, that start with [prefix].
+List<String> filesStarting(Directory folder, String prefix) => <String>[
+  for (final FileSystemEntity entity in folder.listSync())
+    if (entity.uri.pathSegments.lastWhere((String part) => part.isNotEmpty)
+        case final String name when name.startsWith(prefix))
+      name,
+]..sort();
 
 /// The frames a composition of [seconds] seconds has at the 30 frames a second [makeSolidComposition]
 /// makes it with.

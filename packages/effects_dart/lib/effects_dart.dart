@@ -9,6 +9,8 @@ export 'package:dart_craft/dart_craft.dart';
 
 export 'src/controllers/document_controller.dart' show DocumentController;
 export 'src/controllers/document_gesture.dart' show DocumentGesture;
+export 'src/controllers/export_controller.dart' show ExportController;
+export 'src/controllers/export_values.dart';
 export 'src/controllers/frame_pacer.dart' show FramePacer;
 export 'src/controllers/inspector_controller.dart' show InspectorController;
 export 'src/controllers/inspector_values.dart';

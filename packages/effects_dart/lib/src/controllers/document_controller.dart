@@ -14,11 +14,12 @@ import 'frame_pacer.dart';
 /// A controller holds no UI and is no widget. It turns what a view is told (a drop, a drag, a
 /// value typed) into calls of the document's engine, and the document's slices then say what the
 /// engine holds. What a call answers is what the engine answered, and what it is refused with is
-/// the engine's typed error, thrown from the call's future.
+/// the engine's typed error, thrown from the call's future. An export alone answers its end as a
+/// value that holds the error it failed with.
 ///
-/// `TimelineController` and `InspectorController` are the two this package gives. A controller of
-/// an app's own extends this class and makes its gestures with [beginGesture], so that they end
-/// with it.
+/// `TimelineController`, `InspectorController` and `ExportController` are the three this package
+/// gives. A controller of an app's own extends this class and makes its gestures with
+/// [beginGesture], so that they end with it.
 abstract base class DocumentController {
   /// A controller of [document], whose gestures are paced by [frames]: Flutter's scheduler
   /// unless a test, or an app that paces its own, gives another.
@@ -77,9 +78,14 @@ abstract base class DocumentController {
     return gesture;
   }
 
+  /// Whether [dispose] has ended the controller.
+  @protected
+  bool get isDisposed => _disposed;
+
   /// Ends the controller: every gesture of it that has not ended is disposed of, which ends its
   /// burst, and a gesture begun afterwards is born ended. The calls that are no gesture still
-  /// reach the engine: a controller holds nothing else open.
+  /// reach the engine: this class holds nothing else open, and a controller that does, as an
+  /// `ExportController` holds the export it follows, lets go of it in a `dispose` of its own.
   @mustCallSuper
   void dispose() {
     _disposed = true;
