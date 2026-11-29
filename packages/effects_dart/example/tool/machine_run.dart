@@ -13,6 +13,10 @@ import 'dart:io';
 /// How long a run that was asked to stop is given before it is killed.
 const Duration stopLimit = Duration(seconds: 30);
 
+/// How long what a run that has ended still printed is waited for. A run's exit is told before the last of its
+/// output has been read, and a program it started may hold the pipe open for as long as it runs.
+const Duration drainLimit = Duration(seconds: 5);
+
 /// What a proof's reader of the app's lines can ask of the run it reads.
 abstract interface class MachineRun {
   /// Asks for the full restart of the app.
@@ -75,6 +79,7 @@ Future<bool> proveOnDevice({
     }),
   );
 
+  final Completer<void> read = Completer<void>();
   final StreamSubscription<String> out = run.stdout
       .transform(utf8.decoder)
       .transform(const LineSplitter())
@@ -107,13 +112,15 @@ Future<bool> proveOnDevice({
               }
           }
         }
-      });
+      }, onDone: read.complete);
   final StreamSubscription<String> errors = run.stderr
       .transform(utf8.decoder)
       .transform(const LineSplitter())
       .listen(stderr.writeln);
   unawaited(
-    run.exitCode.then((int _) {
+    run.exitCode.then((int _) async {
+      // What the run printed last is heard before its end is: it may be what says how the proof ended.
+      await read.future.timeout(drainLimit, onTimeout: () {});
       if (!stopTold) {
         control.end(false);
       }
