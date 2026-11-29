@@ -379,6 +379,18 @@ private let notJSON = ["", "{", "not json", #"{"a":}"#, "{'a':1}", "NaN", "[1,]"
         #expect(calls.total == 6)
     }
 
+    @Test func anEngineAnsweredAsAPreviewingOneAsksItsOwnMethodForARequest() async throws {
+        let reply = #"{"requestText":"the request text","contentWidth":3,"contentHeight":4}"#
+        let engine = door(calls, request: { _, _ in reply }).asPreviewingBridgeEngine()
+        let requests = try #require(engine as? any PreviewRequests)
+        let asked = try await requests.previewParams(source: Data("{}".utf8), seconds: 0.5, width: 10, height: 20)
+        #expect(asked.params == "the request text" && asked.contentWidth == 3 && asked.contentHeight == 4)
+        #expect(
+            calls.requests == [.init(method: "previewRequest", params: #"{"time":0.5,"width":10,"height":20}"#)])
+        #expect(try await engine.request("exec", params: "{}") == reply)
+        #expect(calls.total == 2)
+    }
+
     @Test func theGPUChoiceIsTheParentsOwnName() {
         #expect(EngineGpu.preferred.parentChoice == .preferred)
         #expect(EngineGpu.cpuOnly.parentChoice == .cpuOnly)

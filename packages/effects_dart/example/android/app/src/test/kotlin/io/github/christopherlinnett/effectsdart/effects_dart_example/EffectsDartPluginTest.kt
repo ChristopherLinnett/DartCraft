@@ -34,7 +34,7 @@ class EffectsDartPluginTest {
     @Test fun `the plugin asks the parent for a start and the engine's core, and the core for its registry and its adapter`() {
         val calls = compiledPlugin().flatMap(::callsOf)
         assertEquals(setOf("start", "getCore"), calls.madeOf(PARENT))
-        assertEquals(setOf("register", "asBridgeEngine"), calls.madeOf(CORE))
+        assertEquals(setOf("register", "asPreviewingBridgeEngine"), calls.madeOf(CORE))
     }
 
     @Test fun `no class of the plugin answers the core as an engine - a started engine is the parent's own`() {

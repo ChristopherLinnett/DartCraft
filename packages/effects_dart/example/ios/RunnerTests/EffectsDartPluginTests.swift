@@ -41,7 +41,7 @@ import Testing
                 "dart_craft.EngineRegistry.register",
                 "dart_craft.EngineGpu.parentChoice.getter",
                 "dart_craft.ParentEngineDoor.init",
-                "dart_craft.ParentEngineDoor.asBridgeEngine",
+                "dart_craft.ParentEngineDoor.asPreviewingBridgeEngine",
                 // The parent: its start, and the six calls of its generic door.
                 "CraftBridgeEffects.EffectsEngine.start",
                 "CraftBridgeEffects.EffectsEngine.requestJSON",
@@ -81,7 +81,7 @@ import Testing
             called == [
                 "dart_craft.EngineGpu.parentChoice.getter",
                 "dart_craft.ParentEngineDoor.init",
-                "dart_craft.ParentEngineDoor.asBridgeEngine",
+                "dart_craft.ParentEngineDoor.asPreviewingBridgeEngine",
                 "CraftBridgeEffects.EffectsEngine.start",
                 "type metadata accessor for CraftBridgeEffects.EffectsEngine",
             ])

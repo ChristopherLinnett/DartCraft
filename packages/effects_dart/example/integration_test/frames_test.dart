@@ -2,7 +2,6 @@
 // both forms, with the composition's alpha kept when asked, at the size, the time and the
 // composition that were named. Nothing in this file asks which platform it runs on.
 
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
@@ -20,48 +19,6 @@ const HexColor blue = HexColor('#2060c0');
 
 /// The colour of the second composition's solid.
 const HexColor green = HexColor('#20c060');
-
-/// One pixel as the frame answers it: blue, green, red and alpha, each colour multiplied by its alpha.
-typedef Pixel = ({int b, int g, int r, int a});
-
-/// The pixel at [x], [y] of [frame].
-Pixel pixelOf(FrameData frame, int x, int y) {
-  final int at = (y * frame.width + x) * FrameData.bytesPerPixel;
-  return (
-    b: frame.bytes[at],
-    g: frame.bytes[at + 1],
-    r: frame.bytes[at + 2],
-    a: frame.bytes[at + 3],
-  );
-}
-
-/// The pixels of [image] as the frame's own layout, read back after drawing it once: an image
-/// reaches the GPU when it is first drawn, and a read before that fails.
-Future<FrameData> readBack(ui.Image image) async {
-  final ui.PictureRecorder recorder = ui.PictureRecorder();
-  ui.Canvas(recorder).drawImage(image, ui.Offset.zero, ui.Paint());
-  final ui.Image drawn = await recorder.endRecording().toImage(
-    image.width,
-    image.height,
-  );
-  try {
-    final ByteData rgba = (await drawn.toByteData(
-      format: ui.ImageByteFormat.rawStraightRgba,
-    ))!;
-    // The pixels are premultiplied in the frame, and straight in the read back: a pixel whose alpha
-    // is 0 or 255 is the same in both.
-    final Uint8List bgra = Uint8List(rgba.lengthInBytes);
-    for (int at = 0; at < bgra.length; at += FrameData.bytesPerPixel) {
-      bgra[at] = rgba.getUint8(at + 2);
-      bgra[at + 1] = rgba.getUint8(at + 1);
-      bgra[at + 2] = rgba.getUint8(at);
-      bgra[at + 3] = rgba.getUint8(at + 3);
-    }
-    return FrameData(width: image.width, height: image.height, bytes: bgra);
-  } finally {
-    drawn.dispose();
-  }
-}
 
 /// Both forms of the frame call, asked for with the same arguments, each answering the frame's
 /// pixels as the one layout.

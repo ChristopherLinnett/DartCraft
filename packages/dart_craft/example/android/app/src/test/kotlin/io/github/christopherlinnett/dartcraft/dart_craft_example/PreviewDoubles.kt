@@ -351,12 +351,18 @@ class NoPreviewEngine : BridgeEngine {
     ): FrameBytes = inner.frame(params, format)
 }
 
-/** An engine whose preview answers are the test's own, and which fails the test if anything else is asked of it. */
+/**
+ * An engine whose preview answers are the test's own, which keeps the time of each request, and which fails the test if
+ * anything else is asked of it.
+ */
 class ScriptedEngine(
     private val params: suspend () -> PreviewParams = { PreviewParams("{}", 2, 2) },
     private val picture: suspend () -> FrameBytes = { FrameBytes(2u, 2u, PixelFormat.BGRA8_PREMULTIPLIED, ByteArray(BYTES_OF_TWO_BY_TWO)) },
 ) : BridgeEngine,
     PreviewRequests {
+    /** The time each request was asked for, in order. */
+    val seconds = CopyOnWriteArrayList<Double>()
+
     override suspend fun request(
         method: String,
         params: String,
@@ -378,7 +384,10 @@ class ScriptedEngine(
         seconds: Double,
         width: Int,
         height: Int,
-    ): PreviewParams = params()
+    ): PreviewParams {
+        this.seconds.add(seconds)
+        return params()
+    }
 
     private companion object {
         const val BYTES_OF_TWO_BY_TWO = 16

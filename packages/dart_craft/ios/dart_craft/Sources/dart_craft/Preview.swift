@@ -440,7 +440,9 @@ final class Preview: @unchecked Sendable {
         let (seen, fitting) = begun
         let request = try await requests.previewParams(
             source: ask.source, seconds: ask.seconds, width: fitting.width, height: fitting.height)
-        guard request.contentWidth > 0, request.contentHeight > 0 else {
+        // A side past a texture's own limit would be past a whole number's too once it is multiplied to fit it.
+        let sides = 1...Int(Int32.max)
+        guard sides.contains(request.contentWidth), sides.contains(request.contentHeight) else {
             let words =
                 "the plugin answered a preview's content as \(request.contentWidth) x \(request.contentHeight) pixels"
             throw PigeonError(code: "internal", message: words, details: ["detail": words])
@@ -464,9 +466,7 @@ final class Preview: @unchecked Sendable {
         }
         guard let holding else { return .skipped }
         let frame = try await engine.frame(params: request.params, format: .bgra8Premultiplied)
-        guard frame.format == .bgra8Premultiplied, frame.width > 0, frame.height > 0,
-            frame.data.count == frame.width * frame.height * PreviewBuffers.bytesPerPixel
-        else {
+        guard frame.format == .bgra8Premultiplied, frame.holdsPixelRows else {
             let words =
                 "the engine answered a preview frame that is not \(frame.width) x \(frame.height) pixels of "
                 + "premultiplied BGRA: \(frame.data.count) bytes of \(frame.format)"
