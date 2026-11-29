@@ -46,8 +46,8 @@ extension EngineFrameFormat {
 extension EngineFrame {
     private static let bytesPerPixel = 4
 
-    /// Whether the bytes are exactly `height` rows of `width` pixels of four bytes, which is what a premultiplied BGRA
-    /// frame is. Divided, never multiplied, so that no size the engine names can overflow the check.
+    /// Whether the bytes are exactly `height` rows of `width` pixels of four bytes, which is what a frame of either pixel
+    /// layout is. Divided, never multiplied, so that no size the engine names can overflow the check.
     var holdsPixelRows: Bool {
         guard width > 0, height > 0, !data.isEmpty, data.count % Self.bytesPerPixel == 0 else { return false }
         let pixels = data.count / Self.bytesPerPixel
@@ -64,7 +64,7 @@ extension EngineFrame {
     /// size, before anything is allocated, `no-memory` when the C library has none, and `not-started` for a Flutter
     /// engine that has detached.
     func copied(to memory: any FrameMemory, asked: EngineFrameFormat, attached: () -> Bool) throws -> FrameMessage {
-        let sized = asked == .bgra8Premultiplied ? holdsPixelRows : width > 0 && height > 0 && !data.isEmpty
+        let sized = asked == .png ? width > 0 && height > 0 && !data.isEmpty : holdsPixelRows
         guard format == asked, sized else {
             throw PigeonError(
                 code: "bad-frame",

@@ -1,7 +1,7 @@
 // How every stand-in transport of the tests answers the calls of an engine's start and of its
 // end, the start of a job and a frame: written once, so that no stand-in has a reading of
 // `EngineTransport.recovery`, `EngineTransport.shutDown`, `EngineTransport.startJob`,
-// `EngineTransport.frameBytes` or `EngineTransport.frameImage` of its own.
+// `EngineTransport.frame` or `EngineTransport.frameImage` of its own.
 
 import 'dart:async';
 import 'dart:typed_data';
@@ -54,13 +54,21 @@ final class EngineLife {
   /// was given.
   final List<Map<String, Object?>> frames = <Map<String, Object?>>[];
 
+  /// The layout each request of [frames] asked for, in the same order: an image is asked for as
+  /// premultiplied pixels, as the core does.
+  final List<FrameLayout> frameLayouts = <FrameLayout>[];
+
   /// The frame every request of a frame is answered with: a single orange pixel, blue, green, red
-  /// and alpha, whose colour is a test's to compare.
+  /// and alpha, whose colour is a test's to compare. A request for another layout is answered with
+  /// the same bytes under that layout's name.
   FrameData frame = FrameData(
     width: 1,
     height: 1,
     bytes: Uint8List.fromList(const <int>[0x20, 0x80, 0xE0, 0xFF]),
   );
+
+  /// What a request of a frame in a layout is answered with in place of [frame], when set.
+  FrameData Function(FrameLayout layout)? frameIn;
 
   /// What a shut down waits for before it ends the engine or fails, when set: how a test holds one
   /// in flight, as a real engine's is while its thread winds down.
@@ -217,32 +225,47 @@ Future<EngineJob> answerStartJob(
   return job;
 }
 
-/// Answers `EngineTransport.frameBytes` for a stand-in whose engine is [life]: the request is kept
-/// in [EngineLife.frames] and the answer is [EngineLife.frame], or the refusal the stand-in is made
-/// to fail with, or that its engine was shut down.
-Future<FrameData> answerFrameBytes(
+/// Answers `EngineTransport.frame` for a stand-in whose engine is [life]: the request and its
+/// layout are kept in [EngineLife.frames] and [EngineLife.frameLayouts] and the answer is
+/// [EngineLife.frame] in that layout, or the refusal the stand-in is made to fail with, or that its
+/// engine was shut down.
+Future<FrameData> answerFrame(
   EngineLife life,
-  Map<String, Object?> params, {
+  Map<String, Object?> params,
+  FrameLayout layout, {
   CraftException? failure,
 }) async {
   life.frames.add(params);
+  life.frameLayouts.add(layout);
   final CraftException? error = failure ?? life.refusal;
   if (error != null) {
     throw error;
   }
-  return life.frame;
+  final FrameData Function(FrameLayout layout)? frameIn = life.frameIn;
+  if (frameIn != null) {
+    return frameIn(layout);
+  }
+  return layout == life.frame.layout
+      ? life.frame
+      : FrameData(
+          width: life.frame.width,
+          height: life.frame.height,
+          bytes: life.frame.bytes,
+          layout: layout,
+        );
 }
 
-/// Answers `EngineTransport.frameImage` as [answerFrameBytes] answers the bytes, with the image
+/// Answers `EngineTransport.frameImage` as [answerFrame] answers the bytes, with the image
 /// those pixels make. The caller disposes it.
 Future<ui.Image> answerFrameImage(
   EngineLife life,
   Map<String, Object?> params, {
   CraftException? failure,
 }) async {
-  final FrameData frame = await answerFrameBytes(
+  final FrameData frame = await answerFrame(
     life,
     params,
+    FrameLayout.bgra8Premultiplied,
     failure: failure,
   );
   final Completer<ui.Image> decoded = Completer<ui.Image>();

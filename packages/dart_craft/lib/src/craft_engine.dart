@@ -52,7 +52,8 @@ import 'replies.dart';
 ///
 /// A call that runs for a while, such as an export, is started as a job with [startJob], which reports its
 /// progress and can be stopped. One rendered frame is asked for in the form the app will use it in: [frameBytes]
-/// for its pixels as data, [frameImage] for an image Flutter draws, [framePng] for a PNG file's bytes. The pixels
+/// for its premultiplied pixels as data, [frameRgba] for them straight, [frameImage] for an image Flutter draws,
+/// [framePng] for a PNG file's bytes, and [frame] for any of the layouts but the image by the one call. The pixels
 /// never cross the channel in any of them.
 final class CraftEngine {
   CraftEngine._(this._bridge, this.noun, this.handle);
@@ -255,8 +256,26 @@ final class CraftEngine {
   /// Throws a [CraftException] when the native side cannot answer.
   Future<List<CraftJob>> jobs() => _bridge._jobs.running(handle);
 
+  /// Renders one frame as [layout] and answers its bytes with their size: the one call that [frameBytes], [frameRgba]
+  /// and [framePng] each make for a layout of theirs.
+  ///
+  /// [params] is the frame's request as the engine's plugin words it, and must be JSON: which composition, which
+  /// moment, how large. Nothing here names a field of it. Which layout holds what is [FrameLayout]'s to say.
+  ///
+  /// The bytes are a view of the memory the native side rendered into, not a copy, and are freed when the
+  /// collector takes them: there is nothing to release, and no way to. [FrameData] says what that costs and how an
+  /// app bounds it.
+  ///
+  /// Throws an [InvalidParamsException] naming where [params] holds something that is not JSON, and a
+  /// [CraftException] for whatever the engine refuses the frame with.
+  Future<FrameData> frame(
+    Map<String, Object?> params,
+    FrameLayout layout,
+  ) async =>
+      _bridge.frames.data(await _frame(params, bridgeFormatOf(layout)), layout);
+
   /// Renders one frame and answers its pixels as data: rows of four-byte pixels, blue, green, red and alpha,
-  /// premultiplied, with their size.
+  /// premultiplied, with their size. It is [frame] as [FrameLayout.bgra8Premultiplied].
   ///
   /// [params] is the frame's request as the engine's plugin words it, and must be JSON: which composition, which
   /// moment, how large. Nothing here names a field of it.
@@ -268,9 +287,20 @@ final class CraftEngine {
   ///
   /// Throws an [InvalidParamsException] naming where [params] holds something that is not JSON, and a
   /// [CraftException] for whatever the engine refuses the frame with.
-  Future<FrameData> frameBytes(Map<String, Object?> params) async => _bridge
-      .frames
-      .data(await _frame(params, FrameFormatMessage.bgra8Premultiplied));
+  Future<FrameData> frameBytes(Map<String, Object?> params) =>
+      frame(params, FrameLayout.bgra8Premultiplied);
+
+  /// Renders one frame and answers its pixels as the engine's core makes them straight: rows of four-byte pixels,
+  /// red, green, blue and alpha, the colours not multiplied by the alpha. It is [frame] as
+  /// [FrameLayout.rgba8Straight], for an app that reads a pixel's own colour, or writes the frame where
+  /// premultiplied pixels are not wanted. [params] is the frame's request, as in [frameBytes].
+  ///
+  /// The bytes are a view of native memory that is freed when the collector takes them, as [frameBytes]' are.
+  ///
+  /// Throws an [InvalidParamsException] naming where [params] holds something that is not JSON, and a
+  /// [CraftException] for whatever the engine refuses the frame with.
+  Future<FrameData> frameRgba(Map<String, Object?> params) =>
+      frame(params, FrameLayout.rgba8Straight);
 
   /// Renders one frame and answers it as an image Flutter draws: on a canvas, in a `RawImage`, or wherever an
   /// app's own widgets want one. [params] is the frame's request, as in [frameBytes].
@@ -290,14 +320,15 @@ final class CraftEngine {
       .image(await _frame(params, FrameFormatMessage.bgra8Premultiplied));
 
   /// Renders one frame and answers it as the bytes of a PNG file, to write to a file or send somewhere. [params]
-  /// is the frame's request, as in [frameBytes].
+  /// is the frame's request, as in [frameBytes]. It is the bytes of [frame] as [FrameLayout.png], which also say the
+  /// picture's size.
   ///
   /// The bytes are a view of native memory that is freed when the collector takes them, as [frameBytes]' are.
   ///
   /// Throws an [InvalidParamsException] naming where [params] holds something that is not JSON, and a
   /// [CraftException] for whatever the engine refuses the frame with.
   Future<Uint8List> framePng(Map<String, Object?> params) async =>
-      _bridge.frames.encoded(await _frame(params, FrameFormatMessage.png));
+      (await frame(params, FrameLayout.png)).bytes;
 
   /// Asks the engine for the frame [params] names, as [format], and answers where the native side put it. The
   /// memory it names is this isolate's from here on, so whoever calls this hands it to one of the frame's forms at

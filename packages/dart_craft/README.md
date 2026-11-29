@@ -110,7 +110,9 @@ answers where they are, and Dart takes that memory over.
 ```dart
 final image = await engine.frameImage(request); // a ui.Image, to draw; dispose it when done
 final frame = await engine.frameBytes(request); // FrameData: width, height, rowBytes and the premultiplied BGRA bytes
+final straight = await engine.frameRgba(request); // FrameData with the pixels straight: RGBA, the colours not multiplied by the alpha
 final png = await engine.framePng(request);     // a PNG file's bytes
+final same = await engine.frame(request, FrameLayout.png); // any of the layouts by one call, with the size
 ```
 
 `request` is the frame's request as the Craft app's plugin words it; nothing here names a field of it. The bytes are a

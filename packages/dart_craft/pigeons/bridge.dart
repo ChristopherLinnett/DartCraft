@@ -134,6 +134,9 @@ enum FrameFormatMessage {
   /// Rows of pixels, four bytes each in the order blue, green, red, alpha, the colours multiplied by the alpha.
   bgra8Premultiplied,
 
+  /// Rows of pixels, four bytes each in the order red, green, blue, alpha, the colours not multiplied by the alpha.
+  rgba8Straight,
+
   /// One PNG file.
   png,
 }

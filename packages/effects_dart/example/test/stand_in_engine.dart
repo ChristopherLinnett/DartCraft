@@ -44,7 +44,7 @@ final class StandInEngine implements EngineTransport {
       throw UnimplementedError();
 
   @override
-  Future<FrameData> frameBytes(Map<String, Object?> params) =>
+  Future<FrameData> frame(Map<String, Object?> params, FrameLayout layout) =>
       throw UnimplementedError();
 
   @override

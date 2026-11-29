@@ -59,7 +59,7 @@ class FramesTest : HostTesting() {
         assertEquals(emptyMap<Long, Int>(), memory.frees)
     }
 
-    @Test fun `the engine is asked for premultiplied BGRA, or for a PNG, as Dart asked`() {
+    @Test fun `the engine is asked for premultiplied BGRA, for straight RGBA, or for a PNG, as Dart asked`() {
         val asked = CopyOnWriteArrayList<PixelFormat>()
         EngineRegistry.register("watched-frames") { _, _, _ ->
             val inner = StandInEngine()
@@ -76,8 +76,22 @@ class FramesTest : HostTesting() {
         val host = host(memory = memory)
         val handle = pigeon { host.startEngine("watched-frames", options) }
         pigeon { host.frame(handle, json("""{"width":2,"height":2}"""), pixels) }
+        pigeon { host.frame(handle, json("""{"width":2,"height":2}"""), FrameFormatMessage.RGBA8STRAIGHT) }
         pigeon { host.frame(handle, json("""{"width":2,"height":2}"""), FrameFormatMessage.PNG) }
-        assertEquals(listOf(PixelFormat.BGRA8_PREMULTIPLIED, PixelFormat.PNG), asked)
+        assertEquals(listOf(PixelFormat.BGRA8_PREMULTIPLIED, PixelFormat.RGBA8_STRAIGHT, PixelFormat.PNG), asked)
+    }
+
+    @Test fun `a straight RGBA frame is copied as it is, with the size the engine gave`() {
+        val host = host(memory = memory)
+        val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
+        val frame = pigeon { host.frame(handle, json("""{"width":5,"height":3}"""), FrameFormatMessage.RGBA8STRAIGHT) }
+        assertEquals(5L, frame.width)
+        assertEquals(3L, frame.height)
+        assertEquals(60L, frame.byteLength)
+        // Nothing is converted on the way: the bytes are the ones the engine answered.
+        assertArrayEquals(pattern(5, 3), memory.blocks.getValue(frame.address))
+        assertEquals(1, memory.blocks.size)
+        assertEquals(emptyMap<Long, Int>(), memory.frees)
     }
 
     @Test fun `a PNG is copied as it is, with the size the engine gave`() {
@@ -236,6 +250,18 @@ class FramesTest : HostTesting() {
             val error = failure { host.frame(handle, json(params), pixels) }
             assertEquals(params, "bad-frame", error.code)
             assertEquals(params, "the engine answered $words was asked for", error.message)
+        }
+        for ((params, words) in listOf(
+            """{"width":5,"height":3,"drop":4}""" to "a 5 by 3 frame of straight RGBA in 56 bytes",
+            """{"width":5,"height":3,"drop":1}""" to "a 5 by 3 frame of straight RGBA in 59 bytes",
+            """{"width":5,"height":3,"claimWidth":6}""" to "a 6 by 3 frame of straight RGBA in 60 bytes",
+            """{"width":5,"height":3,"claimHeight":0}""" to "a 5 by 0 frame of straight RGBA in 60 bytes",
+            """{"width":5,"height":3,"answerAs":"bgra8Premultiplied"}""" to "a 5 by 3 frame of premultiplied BGRA in 60 bytes",
+            """{"width":5,"height":3,"answerAs":"png"}""" to "a 5 by 3 frame of PNG in 60 bytes",
+        )) {
+            val error = failure { host.frame(handle, json(params), FrameFormatMessage.RGBA8STRAIGHT) }
+            assertEquals(params, "bad-frame", error.code)
+            assertEquals(params, "the engine answered $words where straight RGBA was asked for", error.message)
         }
         val png = failure { host.frame(handle, json("""{"width":5,"height":3,"answerAs":"bgra8Premultiplied"}"""), FrameFormatMessage.PNG) }
         assertEquals("the engine answered a 5 by 3 frame of premultiplied BGRA in 16 bytes where PNG was asked for", png.message)

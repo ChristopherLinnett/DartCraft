@@ -183,6 +183,7 @@ class CraftBridgeHost(
             val asked =
                 when (format) {
                     FrameFormatMessage.BGRA8PREMULTIPLIED -> PixelFormat.BGRA8_PREMULTIPLIED
+                    FrameFormatMessage.RGBA8STRAIGHT -> PixelFormat.RGBA8_STRAIGHT
                     FrameFormatMessage.PNG -> PixelFormat.PNG
                 }
             engineFor(handle).frame(String(params, Charsets.UTF_8), asked).copiedTo(memory, asked, block)

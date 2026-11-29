@@ -86,9 +86,10 @@ typedef McpCall = ({int handle, String line});
 /// text that crossed.
 typedef JobCall = ({int handle, int id, String method, String params});
 
-/// A frame asked of the engine `handle`: its `params` as the JSON text that crossed, and whether it was asked for as a
-/// PNG file's bytes ([CraftEngine.framePng]) rather than as pixels.
-typedef FrameCall = ({int handle, String params, bool asPng});
+/// A frame asked of the engine `handle`: its `params` as the JSON text that crossed, and the `layout` it was asked for
+/// in ([CraftEngine.frameBytes] asks for premultiplied pixels, [CraftEngine.frameRgba] for straight ones,
+/// [CraftEngine.framePng] for a PNG file).
+typedef FrameCall = ({int handle, String params, FrameLayout layout});
 
 /// An engine the native side holds, as [CraftEngine.running] lists it: its `handle` and its `noun`.
 typedef HeldEngine = ({int handle, String noun});
@@ -321,12 +322,13 @@ final class StandInHost {
     );
   }
 
-  /// Says what a frame answers. [CraftEngine.frameBytes] and [CraftEngine.frameImage] take its pixels, and
-  /// [CraftEngine.framePng] its bytes as they are, with whatever size the frame says.
+  /// Says what a frame answers. [CraftEngine.frameBytes], [CraftEngine.frameRgba] and [CraftEngine.frameImage] take
+  /// its pixels, and [CraftEngine.framePng] its bytes as they are, with whatever size the frame says.
   ///
   /// The bytes cross as a real frame's do, as native memory the engine's side of Dart gives back. Pixels are four bytes
   /// each, and a frame whose size does not agree with its bytes fails the call. A real host renders the frame it was
-  /// asked for; here the size and the pixels are the script's.
+  /// asked for; here the size and the pixels are the script's, and they cross as the layout that was asked for, whatever
+  /// [FrameData.layout] the script's frame says.
   void onFrame(FutureOr<FrameData> Function(FrameCall frame) answer) =>
       _on('frame', (arguments) async {
         final frame = await answer(_frame(arguments));
@@ -473,7 +475,7 @@ int _held(List<Object?> arguments) => arguments[0]! as int;
 FrameCall _frame(List<Object?> arguments) => (
   handle: arguments[0]! as int,
   params: _text(arguments[1]),
-  asPng: arguments[2]! as FrameFormatMessage == FrameFormatMessage.png,
+  layout: layoutOfBridgeFormat(arguments[2]! as FrameFormatMessage),
 );
 
 String _text(Object? carried) => utf8.decode(carried! as Uint8List);

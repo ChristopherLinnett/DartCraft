@@ -4,6 +4,8 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,7 +21,7 @@ typedef Answer = Object? Function(String method, Map<String, Object?> params);
 
 /// What a run of the runner is given, and what it started.
 final class Rig {
-  Rig({this.answer, this.line, Map<String, List<int>>? files})
+  Rig({this.answer, this.line, this.frameIn, Map<String, List<int>>? files})
     : files = files ?? <String, List<int>>{} {
     root = Directory.systemTemp.createTempSync('conformance-runner-');
     addTearDown(() => root.deleteSync(recursive: true));
@@ -27,6 +29,9 @@ final class Rig {
 
   final Answer? answer;
   final String? Function(String line)? line;
+
+  /// What the engine answers a frame with, by its layout.
+  final FrameData Function(FrameLayout layout)? frameIn;
   final Map<String, List<int>> files;
   late final Directory root;
 
@@ -45,6 +50,7 @@ final class Rig {
           (String method, Map<String, Object?> params) => <String, Object?>{},
       answerLine: line,
     );
+    transport.life.frameIn = frameIn;
     transports.add(transport);
     return EffectsEngine(transport);
   }
@@ -605,6 +611,178 @@ reference = "seq/frame.png"
     });
   });
 
+  group('a frame call', () {
+    String frameOf(String format, {String out = 'frame.png'}) =>
+        '''
+[[scenario.step]]
+[[scenario.step.call]]
+kind = "frame"
+params = { time = 2, path = "<container>/in.ecproj" }
+format = "$format"
+out = "$out"
+[[scenario.expect]]
+step = 0
+pointer = "/width"
+equals = 2
+''';
+
+    /// A half transparent pixel of no grey and one that is opaque, straight: what a straight pixel is
+    /// and what a premultiplied one is differ in the first alone.
+    const List<int> straight = <int>[255, 128, 64, 128, 10, 20, 30, 255];
+
+    /// The engine's PNG of [straight], which no encoder of `dart:ui` makes: it takes premultiplied
+    /// pixels, and a straight colour does not come back whole from one.
+    final Uint8List png = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR42mP43+DQwCUi9x8AESADezeaFJsAAAAASUVORK5CYII=',
+    );
+
+    /// A frame of [bytes] in [layout], two pixels side by side.
+    FrameData frame(FrameLayout layout, List<int> bytes) => FrameData(
+      width: 2,
+      height: 1,
+      bytes: Uint8List.fromList(bytes),
+      layout: layout,
+    );
+
+    /// The engine whose straight pixels are [rgba] and whose PNG is [file].
+    FrameData Function(FrameLayout layout) answering({
+      List<int> rgba = straight,
+      List<int>? file,
+    }) =>
+        (FrameLayout layout) => frame(
+          layout,
+          layout == FrameLayout.rgba8Straight ? rgba : file ?? png,
+        );
+
+    test('asks the engine for the frame with the folder written into its '
+        'parameters, in the layout of its format, and writes the engine\'s own '
+        'PNG as it is', () async {
+      final Rig rig = Rig(frameIn: answering());
+      final Outcome outcome = await rig.run(scenario(frameOf('png')));
+      expect(outcome.failures, isEmpty);
+      final EngineLife life = rig.transports.single.life;
+      final String container = Directory('${rig.root.path}/T1')
+          .resolveSymbolicLinksSync();
+      final Map<String, Object?> sent = <String, Object?>{
+        'time': 2,
+        'path': '$container/in.ecproj',
+      };
+      // The second is the other layout, which the frame is held to.
+      expect(life.frames, <Map<String, Object?>>[sent, sent]);
+      expect(life.frameLayouts, <FrameLayout>[
+        FrameLayout.png,
+        FrameLayout.rgba8Straight,
+      ]);
+      expect(File('$container/frame.png').readAsBytesSync(), png);
+      expect(outcome.checks, 1);
+    });
+
+    test('asks for straight pixels for a format of straight RGBA, and writes a '
+        'PNG of them that holds their colours and their alpha', () async {
+      final Rig rig = Rig(frameIn: answering());
+      final Outcome outcome = await rig.run(scenario(frameOf('rgba8')));
+      expect(outcome.failures, isEmpty);
+      final String container = Directory('${rig.root.path}/T1')
+          .resolveSymbolicLinksSync();
+      expect(rig.transports.single.life.frameLayouts, <FrameLayout>[
+        FrameLayout.rgba8Straight,
+        FrameLayout.png,
+      ]);
+      final ui.Codec codec = await ui.instantiateImageCodec(
+        File('$container/frame.png').readAsBytesSync(),
+      );
+      addTearDown(codec.dispose);
+      final ui.Image image = (await codec.getNextFrame()).image;
+      addTearDown(image.dispose);
+      final ByteData? written = await image.toByteData(
+        format: ui.ImageByteFormat.rawStraightRgba,
+      );
+      expect(Uint8List.sublistView(written!), <Matcher>[
+        for (final int byte in straight) closeTo(byte, 1),
+      ]);
+    });
+
+    final Map<String, (FrameData Function(FrameLayout), String)> wrongAnswers =
+        <String, (FrameData Function(FrameLayout), String)>{
+          'premultiplied pixels for straight ones': (
+            answering(rgba: <int>[128, 64, 32, 128, 10, 20, 30, 255]),
+            'the pixel at 0, 0 is ',
+          ),
+          'straight pixels in the other order': (
+            answering(rgba: <int>[64, 128, 255, 128, 30, 20, 10, 255]),
+            'the pixel at 0, 0 is ',
+          ),
+          'a pixel two levels off': (
+            answering(rgba: <int>[255, 128, 64, 128, 10, 22, 30, 255]),
+            'the pixel at 1, 0 is ',
+          ),
+        };
+    wrongAnswers.forEach((
+      String name,
+      (FrameData Function(FrameLayout), String) wrong,
+    ) {
+      for (final (String format, String asked, String other)
+          in <(String, String, String)>[
+            ('png', 'png', 'rgba8Straight'),
+            ('rgba8', 'rgba8Straight', 'png'),
+          ]) {
+        test('answered with $name fails the step of a $format by name, and '
+            'writes nothing', () async {
+          final Rig rig = Rig(frameIn: wrong.$1);
+          final Outcome outcome = await rig.run(scenario(frameOf(format)));
+          expect(
+            outcome.failures.single,
+            startsWith(
+              'step 0: the frame as $asked is not the frame as $other: ${wrong.$2}',
+            ),
+          );
+          expect(File('${rig.root.path}/T1/frame.png').existsSync(), isFalse);
+        });
+      }
+    });
+
+    test('answered with a PNG that does not read, or one of another size than '
+        'the frame says, fails the step by name', () async {
+      expect(
+        (await Rig(frameIn: answering(file: <int>[1, 2, 3]))
+                .run(scenario(frameOf('png'))))
+            .failures
+            .single,
+        startsWith('step 0: cannot read the png: '),
+      );
+      expect(
+        (await Rig(
+          frameIn: (FrameLayout layout) =>
+              FrameData(width: 2, height: 2, bytes: png, layout: layout),
+        ).run(scenario(frameOf('png')))).failures.single,
+        'step 0: the png is 2 by 1, and the frame says 2 by 2',
+      );
+    });
+
+    test('whose file cannot be written is the plug-in\'s `Io` failure, in the '
+        'words the parents\' runners use, a folder that is not there '
+        'too', () async {
+      for (final String out in <String>['frame.png', 'none/frame.png']) {
+        final Rig rig = Rig(frameIn: answering());
+        // A folder where the file goes.
+        Directory('${rig.root.path}/T1/frame.png').createSync(recursive: true);
+        final Outcome outcome = await rig.run(
+          scenario(frameOf('png', out: out)),
+        );
+        expect(outcome.failures, hasLength(2));
+        expect(
+          outcome.failures.first,
+          startsWith('step 0: the plug-in failed: cannot write $out: '),
+        );
+        // What a step that failed printed is no frame's size.
+        expect(
+          outcome.failures.last,
+          'step 0 /width: the output has no such value',
+        );
+      }
+    });
+  });
+
   group('a call that reports progress', () {
     const String export = '''
 [[scenario.step]]
@@ -724,25 +902,24 @@ $more''');
   });
 
   group('a scenario the runner cannot make', () {
-    test(
-      'a frame call fails by the scenario\'s id and sends nothing',
-      () async {
-        final Rig rig = Rig();
-        final Outcome outcome = await rig.run(
-          scenario('''
+    test('a frame call whose parameters are no object fails by the scenario\'s id and '
+        'sends nothing', () async {
+      final Rig rig = Rig();
+      final Outcome outcome = await rig.run(
+        scenario('''
 [[scenario.step]]
 [[scenario.step.call]]
 kind = "frame"
+params = [1]
 format = "png"
 out = "frame.png"'''),
-        );
-        expect(outcome.failures, <String>[
-          'T1 makes a frame call, which this runner cannot make: it is left out, with its '
-              'reason, or it fails',
-        ]);
-        expect(rig.starts, isEmpty);
-      },
-    );
+      );
+      expect(outcome.failures, <String>[
+        'T1 sends frame parameters that are no object, which this runner cannot make: it is '
+            'left out, with its reason, or it fails',
+      ]);
+      expect(rig.starts, isEmpty);
+    });
 
     test('a request whose parameters are no object fails by the scenario\'s id and '
         'sends nothing', () async {

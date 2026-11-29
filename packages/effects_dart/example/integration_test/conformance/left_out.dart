@@ -7,24 +7,10 @@ import 'corpus.dart';
 import 'scenario_runner.dart';
 
 /// The scenarios left out, by id, each with why the Dart door cannot make what it asks.
-///
-/// Every one asks for a frame as a file. `EffectsEngine.frameBytes` answers premultiplied BGRA
-/// pixels and `frameImage` an image, so Dart has neither the engine's PNG nor a straight-alpha
-/// form, and a call it cannot make is no call to hold to the native SDKs' answers.
 const Map<String, String> scenariosLeftOut = <String, String>{
-  'T6':
-      'its frame is written as the engine\'s PNG, which no frame call of EffectsEngine answers '
-      '(frameBytes is premultiplied BGRA, frameImage an image)',
-  'T7':
-      'its frame is straight RGBA, which no frame call of EffectsEngine answers (frameBytes is '
-      'premultiplied BGRA)',
   'T8':
-      'its frame is written as the engine\'s PNG, as T6\'s, and its step asks for the GPU, which '
-      'this runner never holds to the CPU\'s render',
-  'T17':
-      'its frame is a template\'s (`template`, `values` and `frame` keys), which the six '
-      'arguments of frameBytes cannot name, written as the engine\'s PNG',
-  'T26': 'its frames are written as the engine\'s PNG, which no frame call of EffectsEngine answers',
+      'its step asks for the GPU, and this runner never holds a render on the GPU to the CPU\'s, '
+      'which is all that is asked of it',
 };
 
 /// What the runner makes of a corpus: the scenarios the plug-in runs, in the corpus's order, and the

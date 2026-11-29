@@ -8,6 +8,7 @@
 - On iOS a preview whose content a plugin answers as more than 2,147,483,647 pixels on a side is refused as one with no pixels is: the arithmetic of the fit ended the app.
 - A preview frame whose width and height, multiplied, are more than a whole number holds is refused by the same words as one of other bytes, on both platforms: on iOS the product ended the app, and on Android it wrapped, and could equal the bytes' count.
 - On Android a play's `from` or `until` a last bit short of half a frame is the frame before it, as it is to `PreviewPlayback.timeAt` and on iOS: the pacer took it for the next.
+- Frames in a layout of the app's choosing: `CraftEngine.frameRgba` answers the pixels straight (red, green, blue, alpha, the colours not multiplied by the alpha, as the engine's core makes them), and `CraftEngine.frame(params, layout)` answers any `FrameLayout` with the picture's size, a PNG's among them. `FrameData` says its `layout`; `frameBytes` and `framePng` are the calls they were, and the bridge's `FrameFormatMessage` gains `rgba8Straight`, which both native sides ask the engine for and check as the premultiplied one. A change for a test: `FrameCall` of the test host names the `layout` where `asPng` said whether a PNG was asked for.
 
 ## 0.5.0
 

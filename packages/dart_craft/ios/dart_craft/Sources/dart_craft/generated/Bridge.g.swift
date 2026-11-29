@@ -197,8 +197,10 @@ enum GpuChoiceMessage: Int, CaseIterable {
 enum FrameFormatMessage: Int, CaseIterable {
   /// Rows of pixels, four bytes each in the order blue, green, red, alpha, the colours multiplied by the alpha.
   case bgra8Premultiplied = 0
+  /// Rows of pixels, four bytes each in the order red, green, blue, alpha, the colours not multiplied by the alpha.
+  case rgba8Straight = 1
   /// One PNG file.
-  case png = 1
+  case png = 2
 }
 
 /// What fills a preview's texture, as [PreviewFeed](package:dart_craft) names it.

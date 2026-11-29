@@ -212,6 +212,7 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
             let asked: EngineFrameFormat
             switch format {
             case .bgra8Premultiplied: asked = .bgra8Premultiplied
+            case .rgba8Straight: asked = .rgba8Straight
             case .png: asked = .png
             }
             return try await self.engine(handle).frame(params: String(decoding: bytes, as: UTF8.self), format: asked)
