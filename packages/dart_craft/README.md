@@ -181,6 +181,46 @@ A Craft plugin makes its engine previewable natively: its starter hands the adap
 `asBridgeEngine(previewRequests)` on both platforms. On Android that engine has the GPU feed, and a wrapper of it
 written with Kotlin's `by` keeps it. Nothing else is registered.
 
+## Testing on a host, with no engine
+
+`package:dart_craft/testing.dart` is a library for tests: a stand-in for the native side, `StandInHost`, so that a test
+of a plugin built on `dart_craft`, or of an app, starts an engine against it, says what each call answers and reads what
+crossed, with no device and no engine. A host test takes ten lines:
+
+```dart
+import 'package:dart_craft/dart_craft.dart';
+import 'package:dart_craft/testing.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('an export is asked for by the file it writes', () async {
+    final binding = TestWidgetsFlutterBinding.ensureInitialized();
+    final host = StandInHost()
+      ..install(binding.defaultBinaryMessenger.setMockMessageHandler)
+      ..onStart((start) => 7)
+      ..onRequest((request) => '{"frames":240}');
+    final engine = await CraftEngine.start('myapp');
+    expect(await engine.request('export', {'out': 'a.mp4'}), {'frames': 240});
+    expect(host.requests.single.params, '{"out":"a.mp4"}');
+  });
+}
+```
+
+- **Scripting.** `onStart`, `onRunning`, `onRequest`, `onMcp`, `onRecovery`, `onShutDown`, `onJob`, `onCancel`, `onJobs`,
+  `onHeldJob` and `onFrame` each take a closure that is handed the call and answers it, at once or from a future. A reply
+  is the engine's own JSON text. A `CraftException` the closure throws is the refusal the call fails with, such as
+  `throw const NotFoundException('layer 3', message: 'not found: layer 3')`. `reportProgress` reports how far a job has
+  got. A call with no script answers nothing, as in an app with no native side.
+- **Reading.** `starts`, `requests`, `mcpLines`, `jobs`, `frames`, `cancels`, `recoveries` and `shutDowns` hold every call
+  of their kind, in order: its parameters as the JSON text that crossed, its handle, its job.
+- **What a real host does that it does not** is told by `StandInHost` and by each of its members: above all, it refuses
+  nothing of its own (an engine that was shut down goes on answering its script), it answers calls on the test's own
+  isolate, and it makes no preview.
+
+The library depends on no test framework, so an app that depends on this package resolves none for it: a test hands the
+host the setter of its own binding's messenger. Install one host for each test, in `setUp` and before the test starts an
+engine. An app that depends on a plugin alone names `dart_craft` among its `dev_dependencies` to import the library.
+
 ## Working on it
 
 This package lives in the [DartCraft repository](https://github.com/ChristopherLinnett/DartCraft), under `packages/dart_craft`, beside the plugin packages built on it. Its gate, its generators and the one command that moves it to another CraftBridge commit are the repository's, told in the repository's README and `AGENTS.md`.

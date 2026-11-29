@@ -9,9 +9,10 @@ import 'package:dart_craft/src/craft_engine.dart';
 import 'package:dart_craft/src/frames.dart';
 import 'package:dart_craft/src/generated/bridge.g.dart';
 import 'package:dart_craft/src/native_blocks.dart';
+import 'package:dart_craft/src/testing/stand_in_host.dart' show failure;
+import 'package:dart_craft/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'support/fake_host.dart';
 import 'support/native_blocks.dart';
 
 /// A frame of [width] by [height] premultiplied BGRA pixels, no two alike in a row, whose first pixel is
@@ -64,11 +65,12 @@ void main() {
   const width = 5;
   const height = 3;
   final pattern = _pattern(width, height);
-  late FakeHost host;
+  late StandInHost host;
   late CountedBlocks blocks;
 
   setUp(() {
-    host = FakeHost()..install(binding.defaultBinaryMessenger);
+    host = StandInHost()
+      ..install(binding.defaultBinaryMessenger.setMockMessageHandler);
     host.handlers['startEngine'] = (arguments) => [7];
     blocks = CountedBlocks();
   });

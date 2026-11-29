@@ -5,7 +5,7 @@
 library;
 
 export 'src/craft_engine.dart' show CraftEngine;
-export 'src/craft_exception.dart';
+export 'src/craft_exception.dart' hide reportOf;
 export 'src/folders.dart';
 export 'src/frames.dart' show FrameData;
 export 'src/gpu_choice.dart';

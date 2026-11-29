@@ -5,9 +5,9 @@ import 'dart:ui' show Size;
 import 'package:dart_craft/dart_craft.dart';
 import 'package:dart_craft/src/craft_engine.dart';
 import 'package:dart_craft/src/generated/bridge.g.dart';
+import 'package:dart_craft/src/testing/stand_in_host.dart' show failure;
+import 'package:dart_craft/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'support/fake_host.dart';
 
 PreviewMessage _made({
   int preview = 3,
@@ -50,7 +50,7 @@ PreviewEventMessage _event({
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
-  late FakeHost host;
+  late StandInHost host;
   late StreamController<PreviewEventMessage> events;
   late int listens;
   late CraftBridge bridge;
@@ -59,7 +59,8 @@ void main() {
   final source = PreviewSource(Uint8List.fromList('{"comp":1}'.codeUnits));
 
   setUp(() async {
-    host = FakeHost()..install(binding.defaultBinaryMessenger);
+    host = StandInHost()
+      ..install(binding.defaultBinaryMessenger.setMockMessageHandler);
     events = StreamController<PreviewEventMessage>.broadcast(sync: true);
     listens = 0;
     bridge = CraftBridge(

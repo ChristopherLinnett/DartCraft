@@ -87,6 +87,14 @@ Set<DartType> typesNamedBy(InterfaceElement type) {
   return named;
 }
 
+/// Every library that [library], or a library of its own package that it reaches, imports or exports.
+Set<LibraryElement> reachedBy(LibraryElement library) => {
+  for (final own in ownLibraries(library)) ...[
+    ...own.exportedLibraries,
+    for (final fragment in own.fragments) ...fragment.importedLibraries,
+  ],
+};
+
 /// The libraries [library] is made of and reaches inside its own package, itself included: each one it exports
 /// or imports there, and each of theirs. A library that is in no package is itself alone.
 Set<LibraryElement> ownLibraries(LibraryElement library) {

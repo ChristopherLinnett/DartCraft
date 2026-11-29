@@ -6,11 +6,11 @@
 
 import 'dart:async';
 
+import 'package:dart_craft/testing.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/state/document_found.dart';
 import 'package:effects_dart/src/state/document_life.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/document_harness.dart';
@@ -416,21 +416,11 @@ void main() {
       () async {
         final TestWidgetsFlutterBinding binding =
             TestWidgetsFlutterBinding.ensureInitialized();
-        const String channel =
-            'dev.flutter.pigeon.dart_craft.CraftBridgeApi.startEngine';
         final Completer<int> handle = Completer<int>();
-        binding.defaultBinaryMessenger.setMockMessageHandler(
-          channel,
-          (ByteData? _) async => const StandardMessageCodec().encodeMessage(
-            <Object?>[await handle.future],
-          ),
-        );
-        addTearDown(
-          () => binding.defaultBinaryMessenger.setMockMessageHandler(
-            channel,
-            null,
-          ),
-        );
+        final StandInHost host = StandInHost()
+          ..install(binding.defaultBinaryMessenger.setMockMessageHandler)
+          ..onStart((_) => handle.future);
+        addTearDown(host.uninstall);
         final Future<EffectsDocument> started = EffectsDocument.start(
           heavyReadLength: 5,
         );
@@ -453,22 +443,14 @@ void main() {
         'makes, of the length that start asked for', () async {
       final TestWidgetsFlutterBinding binding =
           TestWidgetsFlutterBinding.ensureInitialized();
-      const String channel =
-          'dev.flutter.pigeon.dart_craft.CraftBridgeApi.startEngine';
       final Completer<int> first = Completer<int>();
       final Completer<int> second = Completer<int>();
       final List<Completer<int>> answers = <Completer<int>>[first, second];
       int asked = 0;
-      binding.defaultBinaryMessenger.setMockMessageHandler(
-        channel,
-        (ByteData? _) async => const StandardMessageCodec().encodeMessage(
-          <Object?>[await answers[asked++].future],
-        ),
-      );
-      addTearDown(
-        () =>
-            binding.defaultBinaryMessenger.setMockMessageHandler(channel, null),
-      );
+      final StandInHost host = StandInHost()
+        ..install(binding.defaultBinaryMessenger.setMockMessageHandler)
+        ..onStart((_) => answers[asked++].future);
+      addTearDown(host.uninstall);
       final Future<EffectsDocument> startedFirst = EffectsDocument.start(
         heavyReadLength: 11,
       );

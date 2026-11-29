@@ -4,10 +4,10 @@ import 'dart:convert';
 import 'package:dart_craft/dart_craft.dart';
 import 'package:dart_craft/src/craft_engine.dart';
 import 'package:dart_craft/src/generated/bridge.g.dart';
+import 'package:dart_craft/src/testing/stand_in_host.dart' show failure;
+import 'package:dart_craft/testing.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'support/fake_host.dart';
 
 Uint8List _bytes(String text) => Uint8List.fromList(utf8.encode(text));
 
@@ -17,7 +17,7 @@ Future<void> _settle() =>
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
-  late FakeHost host;
+  late StandInHost host;
   late StreamController<JobEventMessage> events;
   late List<bool> offIsolate;
   late int listened;
@@ -39,7 +39,8 @@ void main() {
   );
 
   setUp(() {
-    host = FakeHost()..install(binding.defaultBinaryMessenger);
+    host = StandInHost()
+      ..install(binding.defaultBinaryMessenger.setMockMessageHandler);
     // Synchronous, as the channel is: a report is handled whole, in the turn its message arrives in.
     events = StreamController<JobEventMessage>.broadcast(sync: true);
     offIsolate = [];
@@ -208,28 +209,13 @@ void main() {
     });
 
     test('comes over the event channel the native side sends on', () async {
-      const channel = EventChannel(
-        'dev.flutter.pigeon.dart_craft.CraftBridgeEvents.jobEvents',
-        pigeonMethodCodec,
-      );
-      MockStreamHandlerEventSink? sink;
-      binding.defaultBinaryMessenger.setMockStreamHandler(
-        channel,
-        MockStreamHandler.inline(
-          onListen: (arguments, events) => sink = events,
-        ),
-      );
-      addTearDown(
-        () =>
-            binding.defaultBinaryMessenger.setMockStreamHandler(channel, null),
-      );
       final real = CraftBridge(binaryMessenger: binding.defaultBinaryMessenger);
       final job = await (await real.startEngine('stand-in')).startJob('e', {});
       final said = heard(job);
       await _settle();
-      sink!.success(report(41, 3, left: 1.5));
-      await _settle();
-      expect(said, [const Progress(done: 3, total: 100, secondsLeft: 1.5)]);
+      const progress = Progress(done: 3, total: 100, secondsLeft: 1.5);
+      await host.reportProgress(41, progress);
+      expect(said, [progress]);
     });
   });
 

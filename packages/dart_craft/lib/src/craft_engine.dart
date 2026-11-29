@@ -5,7 +5,7 @@ import 'dart:convert';
 import 'dart:isolate';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show internal, visibleForTesting;
 import 'package:flutter/services.dart';
 
 import 'craft_exception.dart';
@@ -77,7 +77,7 @@ final class CraftEngine {
   static Future<List<CraftEngine>> running({String? noun}) =>
       _shared.runningEngines(noun: noun);
 
-  static final CraftBridge _shared = CraftBridge();
+  static CraftBridge _shared = CraftBridge();
 
   /// The noun of the Craft app this engine belongs to.
   final String noun;
@@ -307,6 +307,14 @@ final class CraftEngine {
   @override
   String toString() => 'CraftEngine($noun, handle: $handle)';
 }
+
+/// Puts a new bridge in the place of the one the engines of an app cross, as a Dart that has just started has one: for
+/// a stand-in host, which takes the native side's place once in each test. Without it a test would meet the jobs an
+/// earlier one left running, under ids its own host gives again, and would not hear how far its own have got: the
+/// bridge listens to the native side once, in the zone of the test that started the first job, and a zone of fake
+/// time hears nothing once its test has ended.
+@internal
+void startBridgeAnew() => CraftEngine._shared = CraftBridge();
 
 /// The previews of the bridge [engine] was started through: how a preview controller, which is no member of
 /// the engine, reaches the bridge its engine's calls cross.

@@ -4,14 +4,16 @@ import 'dart:typed_data';
 import 'package:dart_craft/dart_craft.dart';
 import 'package:dart_craft/src/craft_engine.dart';
 import 'package:dart_craft/src/generated/bridge.g.dart';
+import 'package:dart_craft/src/testing/stand_in_host.dart'
+    show channelPrefix, failure;
+import 'package:dart_craft/testing.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'support/fake_host.dart';
 import 'support/line_parses.dart';
 
 // The names this file's tests call the shared stand-in host by.
-typedef _Host = FakeHost;
+typedef _Host = StandInHost;
 const _prefix = channelPrefix;
 const _failure = failure;
 
@@ -22,7 +24,8 @@ void main() {
   late List<bool> offIsolate;
 
   setUp(() {
-    host = _Host()..install(binding.defaultBinaryMessenger);
+    host = _Host()
+      ..install(binding.defaultBinaryMessenger.setMockMessageHandler);
     offIsolate = [];
     bridge = CraftBridge(
       binaryMessenger: binding.defaultBinaryMessenger,
@@ -186,11 +189,7 @@ void main() {
       'an app without the plugin gets a typed failure, not a crash',
       () async {
         final engine = await started();
-        host.handlers.remove('request');
-        binding.defaultBinaryMessenger.setMockMessageHandler(
-          '${_prefix}request',
-          null,
-        );
+        host.uninstall();
         await expectLater(
           engine.request('m', {}),
           throwsA(

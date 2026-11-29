@@ -1,0 +1,494 @@
+// The stand-in host of the bridge: what a test says the native side answers, and what it was called with.
+//
+// It is the one definition of such a host. The core's own tests script it in the bridge's words, through its `handlers`
+// and `calls`, which nothing outside this package may name; a package built on `dart_craft` scripts it in the words of
+// `CraftEngine`, so a change of what a call carries across the bridge changes no test of that package's.
+//
+// It imports no test framework. A library of the package that imported one would make it a dependency of the package,
+// and every app that depends on the package would then resolve it and the exact versions it pins, whether the app
+// imports this library or not. So a test hands over the one thing of its framework a host needs.
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:ffi';
+import 'dart:ui' as ui;
+
+import 'package:flutter/services.dart';
+import 'package:meta/meta.dart';
+
+import '../craft_engine.dart';
+import '../craft_exception.dart';
+import '../folders.dart';
+import '../frames.dart';
+import '../generated/bridge.g.dart';
+import '../gpu_choice.dart';
+import '../jobs.dart';
+import '../json_decoding.dart';
+import '../native_blocks.dart';
+import '../progress.dart';
+import '../recovery.dart';
+
+const _codec = CraftBridgeApi.pigeonChannelCodec;
+
+/// What every host method's channel name begins with.
+const channelPrefix = 'dev.flutter.pigeon.dart_craft.CraftBridgeApi.';
+
+/// The channel the native side reports every job's progress on.
+const _jobEvents = 'dev.flutter.pigeon.dart_craft.CraftBridgeEvents.jobEvents';
+
+/// Every host method of the bridge, in the order its definition writes them.
+const hostMethods = [
+  'startEngine',
+  'runningEngines',
+  'request',
+  'mcp',
+  'recovery',
+  'shutDown',
+  'reserveJob',
+  'runJob',
+  'cancelJob',
+  'listJobs',
+  'awaitJob',
+  'forgetJob',
+  'frame',
+  'createPreview',
+  'showPreview',
+  'playPreview',
+  'stopPreview',
+  'shownPreview',
+  'sizePreview',
+  'endPreview',
+];
+
+/// The host methods whose answer is a reply: a test says it as the bytes, and the stand-in sends them as the
+/// [ReplyMessage] the real host sends below its size, so a test that holds a block says [ReplyMessage] itself.
+const replyMethods = {'request', 'mcp', 'runJob', 'awaitJob'};
+
+/// How a test binding's messenger is told what answers a channel: `setMockMessageHandler` of `flutter_test`'s
+/// `TestDefaultBinaryMessenger`, handed over as it is.
+typedef SetMockMessageHandler = void Function(
+  String channel,
+  MessageHandler? handler,
+);
+
+/// A start: the `noun` it names, the `folders` the engine is to start in, or `null` for the platform's own, and the
+/// `gpu` it asks for.
+typedef StartCall = ({String noun, Folders? folders, GpuChoice gpu});
+
+/// A request made of the engine `handle`: its `method`, and its `params` as the JSON text that crossed.
+typedef RequestCall = ({int handle, String method, String params});
+
+/// A `line` of the MCP transport handed to the engine `handle`, as the text that crossed: the one
+/// [CraftEngine.mcp] was given, or the message [CraftEngine.mcpJson] wrote.
+typedef McpCall = ({int handle, String line});
+
+/// A job started on the engine `handle`: the `id` the stand-in gave it, its `method`, and its `params` as the JSON
+/// text that crossed.
+typedef JobCall = ({int handle, int id, String method, String params});
+
+/// A frame asked of the engine `handle`: its `params` as the JSON text that crossed, and whether it was asked for as a
+/// PNG file's bytes ([CraftEngine.framePng]) rather than as pixels.
+typedef FrameCall = ({int handle, String params, bool asPng});
+
+/// An engine the native side holds, as [CraftEngine.running] lists it: its `handle` and its `noun`.
+typedef HeldEngine = ({int handle, String noun});
+
+/// A job the native side holds, as [CraftEngine.jobs] lists it: its `id`, the engine `handle` it runs on and its
+/// `method`.
+typedef HeldJob = ({int id, int handle, String method});
+
+/// A stand-in for the native side of the bridge, so that a test starts an engine, calls it and reads what crossed with
+/// no device and no engine.
+///
+/// ```dart
+/// final host = StandInHost()
+///   ..install(binding.defaultBinaryMessenger.setMockMessageHandler)
+///   ..onStart((start) => 7)
+///   ..onRequest((request) => '{"id":3}');
+/// final engine = await CraftEngine.start('myapp');
+/// ```
+///
+/// **Scripting a call.** Each member named `on…` says what one kind of call answers. Its closure is handed each call
+/// as it crossed, and what it answers is the answer, at once or when its future completes. Scripting a kind again
+/// replaces what it answered before. A [CraftException] the closure throws is a refusal: it crosses as the native
+/// side's refusals do, and the call fails with that type, message and fields. Anything else it throws is the test's own
+/// mistake and no answer of an engine: the call throws it as it is, and a job's result fails with it in its words. A
+/// kind that was never scripted answers nothing, as an app with no native side does: the call fails with an
+/// [InternalErrorException] whose message begins `channel-error`.
+///
+/// **Reading what was called.** [starts], [requests], [mcpLines], [jobs], [frames], [cancels], [recoveries] and
+/// [shutDowns] hold every call of their kind in the order it was made, scripted or not.
+///
+/// **What a real host does that this does not.** It refuses nothing of its own: the script is all there is.
+///
+/// - *Refusals.* A real host refuses a noun no plugin registered and a call of an engine that is not running, each with
+///   an [InternalErrorException] whose message begins `unknown-noun` or `not-started`, and a reply longer than
+///   [maxReplyBytes] with a [ReplyTooLargeException]. Here such a call is answered what its script answers, so a test
+///   of one of these throws it from the closure.
+/// - *Order and threads.* A real host answers calls on other threads, so two under way can be answered in either order.
+///   Here each closure runs on the test's own isolate, in the order the calls were made, and the answers come in the
+///   order the closures finish.
+/// - *Memory.* A real host sends a reply longer than [nativeReplyBytes] as native memory; here every reply crosses as
+///   bytes, and a frame alone as native memory, as a real one does.
+/// - *Previews.* A preview is a texture of a device, and its calls are not scripted here: they answer nothing.
+final class StandInHost {
+  /// The host that answers now, with what it was given the channels through: at most one has them.
+  static ({StandInHost host, SetMockMessageHandler setHandler})? _installed;
+
+  /// How many turns of the microtask queue a report is waited for. One that is heard is heard in three.
+  static const _turnsToHear = 100;
+
+  int _lastJob = 0;
+  bool _isListenedTo = false;
+
+  /// What each host method answers, by its name in the bridge: the arguments the call carried, and the list Pigeon's
+  /// reply carries, one value for a result and the three of [failure] for a refusal. A method with no handler
+  /// answers nothing, as a channel nobody listens on does.
+  ///
+  /// @nodoc
+  @internal
+  final Map<String, FutureOr<Object?> Function(List<Object?> arguments)>
+  handlers = {};
+
+  /// Every call made so far: the method's name in the bridge, and the arguments it carried.
+  ///
+  /// @nodoc
+  @internal
+  final List<(String, List<Object?>)> calls = [];
+
+  /// The calls made of [method] so far, by their arguments.
+  ///
+  /// @nodoc
+  @internal
+  List<List<Object?>> callsOf(String method) => [
+    for (final (name, arguments) in calls)
+      if (name == method) arguments,
+  ];
+
+  /// Puts this host in the native side's place: from here on every call that crosses is answered by its script.
+  /// [setMockMessageHandler] is the one of the test binding's messenger:
+  ///
+  /// ```dart
+  /// final binding = TestWidgetsFlutterBinding.ensureInitialized();
+  /// host.install(binding.defaultBinaryMessenger.setMockMessageHandler);
+  /// ```
+  ///
+  /// The host installed last is the one that answers: installing one takes away the one before, which is how a host a
+  /// failed test left is taken away too. A test installs its host before it starts an engine, in `setUp` and not in
+  /// `setUpAll`: what a job reports is heard in the zone of the test that started the host's first job, and that of a
+  /// test of a widget ends with it.
+  void install(SetMockMessageHandler setMockMessageHandler) {
+    _installed?.host.uninstall();
+    _installed = (host: this, setHandler: setMockMessageHandler);
+    startBridgeAnew();
+    for (final method in hostMethods) {
+      setMockMessageHandler('$channelPrefix$method', (message) async {
+        final arguments =
+            (_codec.decodeMessage(message) as List<Object?>?) ?? const [];
+        calls.add((method, arguments));
+        final handler = handlers[method];
+        if (handler == null) {
+          return null;
+        }
+        final answer = await handler(arguments);
+        return _codec.encodeMessage(
+          replyMethods.contains(method) ? _asReplies(answer) : answer,
+        );
+      });
+    }
+    setMockMessageHandler(_jobEvents, (message) async {
+      // Dart asks to hear the reports when it starts its first job, and to hear no more when nothing listens.
+      _isListenedTo =
+          pigeonMethodCodec.decodeMethodCall(message).method == 'listen';
+      return pigeonMethodCodec.encodeSuccessEnvelope(null);
+    });
+  }
+
+  /// Takes this host away again: every call answers nothing, as in an app with no native side, until a host is
+  /// installed. A host that is not the one that answers, because it never was installed or another has been since, has
+  /// nothing to take away.
+  void uninstall() {
+    final installed = _installed;
+    if (installed == null || !identical(installed.host, this)) {
+      return;
+    }
+    _installed = null;
+    _isListenedTo = false;
+    for (final method in hostMethods) {
+      installed.setHandler('$channelPrefix$method', null);
+    }
+    installed.setHandler(_jobEvents, null);
+  }
+
+  /// Says what a start answers: the handle the engine is held under.
+  ///
+  /// A real host gives each engine a handle no other engine of the process has had, so a test that starts two answers
+  /// two.
+  void onStart(FutureOr<int> Function(StartCall start) answer) =>
+      _on('startEngine', (arguments) => answer(_start(arguments)));
+
+  /// Says which engines the native side holds, of every noun: [CraftEngine.running] leaves out those of another than
+  /// the one it is asked for.
+  ///
+  /// A real host lists the engines that were started and have not ended, in the order they started; here the script
+  /// says which they are, and an engine started here is not listed by itself.
+  void onRunning(FutureOr<List<HeldEngine>> Function() answer) => _on(
+    'runningEngines',
+    (_) async => [
+      for (final engine in await answer())
+        RunningEngineMessage(handle: engine.handle, noun: engine.noun),
+    ],
+  );
+
+  /// Says what a request answers, as the engine's own JSON text.
+  ///
+  /// The text crosses as it is, and is read as a real engine's is: text that is not JSON fails the call.
+  void onRequest(FutureOr<String> Function(RequestCall request) answer) => _on(
+    'request',
+    (arguments) async => utf8.encode(await answer(_request(arguments))),
+  );
+
+  /// Says what a line of the MCP transport answers, which is the line the engine replies with, or `null` for a line
+  /// that needs no reply. It answers [CraftEngine.mcp] and [CraftEngine.mcpJson] alike: they cross as one call.
+  void onMcp(FutureOr<String?> Function(McpCall line) answer) =>
+      _on('mcp', (arguments) async {
+        final line = await answer(_mcp(arguments));
+        return line == null ? null : utf8.encode(line);
+      });
+
+  /// Says what [CraftEngine.recovery] answers of the engine it is asked of.
+  ///
+  /// A real host answers the same report at any time, after the engine's end too.
+  void onRecovery(FutureOr<Recovery> Function(int handle) answer) =>
+      _on('recovery', (arguments) async {
+        RecoveryNoteMessage note(RecoveryNote said) =>
+            RecoveryNoteMessage(path: said.path, reason: said.reason);
+        final report = await answer(_recovery(arguments));
+        return RecoveryMessage(
+          removed: report.removed,
+          untouched: report.untouched,
+          refused: [...report.refused.map(note)],
+          failed: [...report.failed.map(note)],
+          journal: report.journal,
+        );
+      });
+
+  /// Says how a shut down ends: when the closure's future completes, and with the refusal it throws.
+  ///
+  /// A real host ends the engine: its jobs are cancelled, and every later call on it is refused but another shut down
+  /// and [CraftEngine.recovery]. Here the engine's calls go on answering what their scripts answer.
+  void onShutDown(FutureOr<void> Function(int handle) answer) =>
+      _on('shutDown', (arguments) => answer(_shutDown(arguments)));
+
+  /// Says what a job ends with, as the engine's own JSON text: its [CraftJob.result] completes when the closure's
+  /// future does, or fails with the refusal it throws, so a job whose future has not completed is one still running.
+  ///
+  /// The stand-in gives the jobs of a test the ids 1, 2 and so on, where a real host gives each an id no other job of
+  /// the process has had.
+  void onJob(FutureOr<String> Function(JobCall job) answer) {
+    _on('reserveJob', (_) => ++_lastJob);
+    _on(
+      'runJob',
+      (arguments) async => utf8.encode(await answer(_job(arguments))),
+    );
+  }
+
+  /// Says how [CraftJob.cancel] answers the job it names: when the closure's future completes, or with the refusal it
+  /// throws.
+  ///
+  /// A real host ends the job, whose result then fails with a [CancelledException]; here the script of the job does,
+  /// by throwing one.
+  void onCancel(FutureOr<void> Function(int id) answer) =>
+      _on('cancelJob', (arguments) => answer(_cancelled(arguments)));
+
+  /// Says which jobs the native side holds, of every engine: [CraftEngine.jobs] answers those of its own engine, and
+  /// asks for the answer of each this Dart does not hold already, which [onHeldJob] gives.
+  ///
+  /// A real host lists a job until this Dart has heard its answer; here the script says when it is listed no more.
+  void onJobs(FutureOr<List<HeldJob>> Function() answer) => _on(
+    'listJobs',
+    (_) async => [
+      for (final job in await answer())
+        HeldJobMessage(job: job.id, handle: job.handle, method: job.method),
+    ],
+  );
+
+  /// Says what a job that [onJobs] listed ends with, by its id, as [onJob] does for a job started here.
+  void onHeldJob(FutureOr<String> Function(int id) answer) {
+    _on(
+      'awaitJob',
+      (arguments) async => utf8.encode(await answer(_held(arguments))),
+    );
+  }
+
+  /// Says what a frame answers. [CraftEngine.frameBytes] and [CraftEngine.frameImage] take its pixels, and
+  /// [CraftEngine.framePng] its bytes as they are, with whatever size the frame says.
+  ///
+  /// The bytes cross as a real frame's do, as native memory the engine's side of Dart gives back. Pixels are four bytes
+  /// each, and a frame whose size does not agree with its bytes fails the call. A real host renders the frame it was
+  /// asked for; here the size and the pixels are the script's.
+  void onFrame(FutureOr<FrameData> Function(FrameCall frame) answer) =>
+      _on('frame', (arguments) async {
+        final frame = await answer(_frame(arguments));
+        final block = cLibraryMalloc()(frame.bytes.length);
+        block
+            .cast<Uint8>()
+            .asTypedList(frame.bytes.length)
+            .setAll(0, frame.bytes);
+        return FrameMessage(
+          address: block.address,
+          byteLength: frame.bytes.length,
+          width: frame.width,
+          height: frame.height,
+        );
+      });
+
+  /// Reports how far the job [id] has got, as the native side does while a job runs, and completes once its
+  /// [CraftJob.progress] has heard it. A report of a job that is not running is dropped.
+  ///
+  /// A real host sends a job's reports at least 16 ms apart, the newest replacing one that waits, and the job's answer
+  /// overtakes those sent just before it. Here each is sent, and an answer overtakes none that was awaited.
+  ///
+  /// Throws a [StateError] when nothing that runs now can hear it: the host's first job was started in an earlier test
+  /// ([install]), or in a `runAsync` this call is outside of.
+  Future<void> reportProgress(int id, Progress progress) async {
+    if (!_isListenedTo) {
+      // No job has been started, and a message to nobody is kept until there is somebody.
+      return;
+    }
+    var isHeard = false;
+    ui.channelBuffers.push(
+      _jobEvents,
+      pigeonMethodCodec.encodeSuccessEnvelope(
+        JobEventMessage(
+          job: id,
+          done: progress.done,
+          total: progress.total,
+          secondsLeft: progress.secondsLeft,
+        ),
+      ),
+      (_) => isHeard = true,
+    );
+    // Whoever hears it answers in a zone of its own, and one whose test has ended answers never: the turns are counted
+    // here, since a timer would not run in the fake time of a widget test.
+    for (var turn = 0; turn < _turnsToHear && !isHeard; turn++) {
+      await Future<void>.value();
+    }
+    if (!isHeard) {
+      throw StateError(
+        'no job heard the report: reports are heard in the zone the first job over this host was started in. Install '
+        'a host in setUp and not in setUpAll, so each test has its own, and report where that job was started.',
+      );
+    }
+  }
+
+  /// The starts made so far.
+  List<StartCall> get starts => [...callsOf('startEngine').map(_start)];
+
+  /// The requests made so far.
+  List<RequestCall> get requests => [...callsOf('request').map(_request)];
+
+  /// The lines of the MCP transport handed over so far, those of [CraftEngine.mcpJson] among them.
+  List<McpCall> get mcpLines => [...callsOf('mcp').map(_mcp)];
+
+  /// The jobs started so far.
+  List<JobCall> get jobs => [...callsOf('runJob').map(_job)];
+
+  /// The frames asked for so far.
+  List<FrameCall> get frames => [...callsOf('frame').map(_frame)];
+
+  /// The jobs cancelled so far, by their ids, once for each cancel.
+  List<int> get cancels => [...callsOf('cancelJob').map(_cancelled)];
+
+  /// The engines whose recovery was asked for so far, by their handles, once for each time.
+  List<int> get recoveries => [...callsOf('recovery').map(_recovery)];
+
+  /// The engines shut down so far, by their handles, once for each shut down.
+  List<int> get shutDowns => [...callsOf('shutDown').map(_shutDown)];
+
+  /// Scripts [method] with the value [answer] gives, or with the refusal it throws.
+  void _on(
+    String method,
+    FutureOr<Object?> Function(List<Object?> arguments) answer,
+  ) => handlers[method] = (arguments) async {
+    try {
+      return [await answer(arguments)];
+    } on CraftException catch (refusal) {
+      final report = reportOf(refusal);
+      return failure(report.kind, report.message, report.details);
+    }
+  };
+}
+
+// What each call carried, read in one place for the script that answers it and for the list that holds it.
+
+StartCall _start(List<Object?> arguments) {
+  final options = arguments[1]! as StartMessage;
+  final folders = options.folders;
+  return (
+    noun: arguments[0]! as String,
+    folders: folders == null
+        ? null
+        : Folders(
+            container: folders.container,
+            bundle: folders.bundle,
+            config: folders.config,
+            cache: folders.cache,
+            models: folders.models,
+            staged: folders.staged,
+            plugins: folders.plugins,
+            fonts: folders.fonts,
+          ),
+    gpu: switch (options.gpu) {
+      GpuChoiceMessage.preferred => GpuChoice.preferred,
+      GpuChoiceMessage.cpuOnly => GpuChoice.cpuOnly,
+    },
+  );
+}
+
+RequestCall _request(List<Object?> arguments) => (
+  handle: arguments[0]! as int,
+  method: arguments[1]! as String,
+  params: _text(arguments[2]),
+);
+
+McpCall _mcp(List<Object?> arguments) =>
+    (handle: arguments[0]! as int, line: _text(arguments[1]));
+
+int _recovery(List<Object?> arguments) => arguments[0]! as int;
+
+int _shutDown(List<Object?> arguments) => arguments[0]! as int;
+
+JobCall _job(List<Object?> arguments) => (
+  handle: arguments[0]! as int,
+  id: arguments[1]! as int,
+  method: arguments[2]! as String,
+  params: _text(arguments[3]),
+);
+
+int _cancelled(List<Object?> arguments) => arguments[0]! as int;
+
+int _held(List<Object?> arguments) => arguments[0]! as int;
+
+FrameCall _frame(List<Object?> arguments) => (
+  handle: arguments[0]! as int,
+  params: _text(arguments[1]),
+  asPng: arguments[2]! as FrameFormatMessage == FrameFormatMessage.png,
+);
+
+String _text(Object? carried) => utf8.decode(carried! as Uint8List);
+
+/// The reply of a call the native side refuses with [code], [message] and [details].
+List<Object?> failure(String code, String message, [Object? details]) => [
+  code,
+  message,
+  details,
+];
+
+/// [answer], a host method's reply, with bytes where it carries a reply as a `Uint8List`.
+Object? _asReplies(Object? answer) {
+  if (answer case [final Uint8List bytes]) {
+    return [ReplyMessage(bytes: bytes, address: 0, byteLength: bytes.length)];
+  }
+  return answer;
+}

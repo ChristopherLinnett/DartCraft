@@ -6,9 +6,9 @@ import 'dart:typed_data';
 import 'package:dart_craft/dart_craft.dart';
 import 'package:dart_craft/src/craft_engine.dart';
 import 'package:dart_craft/src/generated/bridge.g.dart';
+import 'package:dart_craft/src/testing/stand_in_host.dart' show failure;
+import 'package:dart_craft/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'support/fake_host.dart';
 
 /// The number the one line `<declaration> = <a product of plain numbers>` of [source] holds, or `null` unless exactly
 /// one line reads so. The form is fixed so that any other way of writing the constant, a shift, a hexadecimal, a name,
@@ -34,11 +34,12 @@ const _swift = 'ios/dart_craft/Sources/dart_craft/ReplyLimit.swift';
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
-  late FakeHost host;
+  late StandInHost host;
   late CraftBridge bridge;
 
   setUp(() {
-    host = FakeHost()..install(binding.defaultBinaryMessenger);
+    host = StandInHost()
+      ..install(binding.defaultBinaryMessenger.setMockMessageHandler);
     bridge = CraftBridge(
       binaryMessenger: binding.defaultBinaryMessenger,
       runOffIsolate: <R>(R Function() computation) async => computation(),
