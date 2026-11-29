@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0
+
+- Built against CraftBridge `11d2396c18b8`, moved from `9c2801979dac`. The API surface is unchanged.
+
 ## 0.5.0
 
 - A library for tests, `package:dart_craft/testing.dart`: its `StandInHost` stands in for the native side, so a test of a plugin built on `dart_craft`, or of an app, starts an engine with no device, scripts what each call of the engine and of its jobs answers, refusals and a job's progress among them, and reads what crossed. The main library does not export it, and it depends on no test framework, so an app that depends on this package resolves none for it. Previews are not scripted.
