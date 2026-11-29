@@ -3,10 +3,10 @@ import 'dart:typed_data';
 
 import 'package:dart_craft/dart_craft.dart';
 import 'package:dart_craft/src/craft_engine.dart';
+import 'package:dart_craft/testing.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'support/fake_host.dart';
 import 'support/json_doubles.dart';
 
 /// [value] as the one writer writes it, read back as the text it is.
@@ -190,11 +190,12 @@ void main() {
 
   group('what crosses to an engine holds the null under its key', () {
     final binding = TestWidgetsFlutterBinding.ensureInitialized();
-    late FakeHost host;
+    late StandInHost host;
     late CraftBridge bridge;
 
     setUp(() {
-      host = FakeHost()..install(binding.defaultBinaryMessenger);
+      host = StandInHost()
+        ..install(binding.defaultBinaryMessenger.setMockMessageHandler);
       bridge = CraftBridge(binaryMessenger: binding.defaultBinaryMessenger);
       host.handlers['startEngine'] = (arguments) => [7];
       host.handlers['request'] = (arguments) => [

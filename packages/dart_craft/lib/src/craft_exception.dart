@@ -1,6 +1,8 @@
 // Why a call was refused: one exception type for each kind of refusal the parent SDK can answer
 // with, and the one function that makes the right one from what the bridge reports.
 
+import 'package:meta/meta.dart';
+
 import 'own_words.dart';
 
 /// Why a call across the bridge was refused: one type for each kind of refusal, and nothing else
@@ -106,6 +108,57 @@ sealed class CraftException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// The report [failure] crosses the bridge as, which [CraftException.fromReport] reads back as the
+/// same failure: how a stand-in for the native side refuses a call. It is here, beside the reader,
+/// so that each kind's word and parts are read and written in one file, and the switch names every
+/// kind, so one added has to be given its report.
+@internal
+({String kind, String message, Map<String, Object?> details}) reportOf(
+  CraftException failure,
+) {
+  final (String kind, Map<String, Object?> details) = switch (failure) {
+    InvalidParamsException(:final String detail) => (
+      'invalidParams',
+      <String, Object?>{'detail': detail},
+    ),
+    CommandFailedException(
+      :final String command,
+      :final String detail,
+      :final int? step,
+    ) =>
+      (
+        'commandFailed',
+        <String, Object?>{'command': command, 'detail': detail, 'step': ?step},
+      ),
+    NotFoundException(:final String detail) => (
+      'notFound',
+      <String, Object?>{'detail': detail},
+    ),
+    UnsupportedException(:final String detail) => (
+      'unsupported',
+      <String, Object?>{'detail': detail},
+    ),
+    CancelledException() => ('cancelled', const <String, Object?>{}),
+    IoException(:final String detail) => (
+      'io',
+      <String, Object?>{'detail': detail},
+    ),
+    GpuException(:final String detail) => (
+      'gpu',
+      <String, Object?>{'detail': detail},
+    ),
+    InternalErrorException(:final String detail) => (
+      'internal',
+      <String, Object?>{'detail': detail},
+    ),
+    ReplyTooLargeException(:final int size, :final int limit) => (
+      'reply-too-large',
+      <String, Object?>{'size': size, 'limit': limit},
+    ),
+  };
+  return (kind: kind, message: failure.message, details: details);
 }
 
 /// A failed command's exception from its report's [parts]: the command it names, and the step of

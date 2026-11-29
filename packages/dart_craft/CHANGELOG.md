@@ -2,6 +2,7 @@
 
 ## 0.5.0
 
+- A library for tests, `package:dart_craft/testing.dart`: its `StandInHost` stands in for the native side, so a test of a plugin built on `dart_craft`, or of an app, starts an engine with no device, scripts what each call of the engine and of its jobs answers, refusals and a job's progress among them, and reads what crossed. The main library does not export it, and it depends on no test framework, so an app that depends on this package resolves none for it. Previews are not scripted.
 - Built against CraftBridge `9c2801979dac`, moved from `b4d84897331f`. The API surface is unchanged.
 - A first release needs no hand edit of `tool/gate.yaml`: a `pana` allowance may say `unpublished: <package>` and then applies only while pub.dev holds no such package at the version its manifest gives (a retracted version is not held), so it stops applying by itself once the package is published; the package it names must be one the scored package takes. A released repository moves to a later released parent by the one update command again: the `release` block stays, and the commit must give a later version whose tag the block's Swift package holds. A release is refused while a move stands uncommitted, and a move while a release does. The repository's `.gitignore` names the `Package.resolved` files a person's own iOS build of a released tree writes, so pub packs none, and a test holds each package's files to it.
 

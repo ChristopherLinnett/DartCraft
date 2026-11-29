@@ -21,6 +21,31 @@ const _valueTypes = {'Map', 'Object', 'dynamic'};
 /// answered, and Dart frees it itself, so the bridge has no such method.
 const _releaseWords = ['release', 'free', 'dispose'];
 
+/// The bridge defined in the file at [path], as Pigeon's parser reads it.
+///
+/// Under `flutter test` that parser looks for the Dart SDK beside the test runner, where Flutter has none; the one
+/// Flutter ships is in its own folder.
+ParseResults _parsed(String path) => Pigeon.setup().parseFile(
+  path,
+  sdkPath: p.join(
+    Platform.environment['FLUTTER_ROOT']!,
+    'bin',
+    'cache',
+    'dart-sdk',
+  ),
+);
+
+/// The host methods of the bridge defined in the file at [path], in the order it writes them, each by its name with
+/// whether it answers an engine's reply.
+List<({String name, bool answersAReply})> hostMethodsOf(String path) => [
+  for (final api in _parsed(path).root.apis.whereType<AstHostApi>())
+    for (final method in api.methods)
+      (
+        name: method.name,
+        answersAReply: method.returnType.baseName == 'ReplyMessage',
+      ),
+];
+
 /// What is wrong with the bridge defined in the file at [path], one line for each problem, or nothing.
 ///
 /// - Every method is `@async` on the serial background task queue.
@@ -30,17 +55,7 @@ const _releaseWords = ['release', 'free', 'dispose'];
 /// - A method that answers a frame answers where it is, never its bytes as a `Uint8List`.
 /// - No method gives memory back: none is named for it, and none takes an address.
 List<String> bridgeProblems(String path) {
-  // Under `flutter test` Pigeon's parser looks for the Dart SDK beside the test runner, where Flutter has none; the one
-  // Flutter ships is in its own folder.
-  final results = Pigeon.setup().parseFile(
-    path,
-    sdkPath: p.join(
-      Platform.environment['FLUTTER_ROOT']!,
-      'bin',
-      'cache',
-      'dart-sdk',
-    ),
-  );
+  final results = _parsed(path);
   final problems = <String>[
     for (final error in results.errors)
       'the definition does not parse: ${error.message}',

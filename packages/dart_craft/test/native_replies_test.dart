@@ -11,9 +11,9 @@ import 'package:dart_craft/src/frames.dart';
 import 'package:dart_craft/src/generated/bridge.g.dart';
 import 'package:dart_craft/src/native_blocks.dart';
 import 'package:dart_craft/src/replies.dart';
+import 'package:dart_craft/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'support/fake_host.dart';
 import 'support/native_blocks.dart';
 
 /// What an isolate that asks for a decode is told: the reply's block and a word that holds the decode until the test
@@ -122,13 +122,14 @@ Future<void> _askAndNeverStart(_Asked asked) async {
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
-  late FakeHost host;
+  late StandInHost host;
   late CountedBlocks blocks;
   late CraftBridge bridge;
   late List<String> ranOff;
 
   setUp(() {
-    host = FakeHost()..install(binding.defaultBinaryMessenger);
+    host = StandInHost()
+      ..install(binding.defaultBinaryMessenger.setMockMessageHandler);
     host.handlers['startEngine'] = (arguments) => [7];
     blocks = CountedBlocks();
     ranOff = [];

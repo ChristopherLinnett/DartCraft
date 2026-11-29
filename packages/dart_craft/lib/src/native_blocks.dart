@@ -20,6 +20,14 @@ DynamicLibrary cLibrary() => Platform.isAndroid
 Pointer<NativeFinalizerFunction> cLibraryFree() =>
     cLibrary().lookup<NativeFinalizerFunction>('free');
 
+/// The C library's `malloc`, which the native side takes a block with: what stands in for that side takes one the same
+/// way, so that whoever is handed the block gives it back as they give back any.
+Pointer<Void> Function(int length) cLibraryMalloc() =>
+    cLibrary().lookupFunction<
+      Pointer<Void> Function(IntPtr),
+      Pointer<Void> Function(int)
+    >('malloc');
+
 /// The one `free` of the memory the native side allocates for Dart, found once: the function a list or a holder is
 /// finalized with and the call that frees at once are the same function, so every form frees the same way and a
 /// test counts all of them in one place.

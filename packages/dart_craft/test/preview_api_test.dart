@@ -122,11 +122,13 @@ List<String> _drawingIn(LibraryElement library) => [
 
 void main() {
   late LibraryElement library;
+  late LibraryElement testing;
   late Map<String, Element> api;
 
   // Resolved once and read after: the elements outlive the session that made them.
   setUpAll(() async {
     library = await resolvedLibrary('lib/dart_craft.dart', (found) => found);
+    testing = await resolvedLibrary('lib/testing.dart', (found) => found);
     api = library.exportNamespace.definedNames2;
   });
 
@@ -167,6 +169,7 @@ void main() {
   test('the package exports no widget and no platform view, and none of its '
       'libraries imports where Flutter keeps them', () {
     expect(_drawingIn(library), isEmpty);
+    expect(_drawingIn(testing), isEmpty);
   });
 
   test('a library with a widget of its own is found, by the widget and by '

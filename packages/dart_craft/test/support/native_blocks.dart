@@ -21,11 +21,7 @@ final Pointer<Void> Function(int, int) _calloc = _c
       Pointer<Void> Function(int, int)
     >('calloc');
 
-final Pointer<Void> Function(int) _malloc = _c
-    .lookupFunction<
-      Pointer<Void> Function(IntPtr),
-      Pointer<Void> Function(int)
-    >('malloc');
+final Pointer<Void> Function(int) _malloc = cLibraryMalloc();
 
 /// A block of [length] bytes from the C library's `malloc`, every byte of it [value], as the native side hands one
 /// over: whoever takes it frees it, with the C library's `free`.
