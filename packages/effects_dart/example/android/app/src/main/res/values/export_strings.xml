@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="export_channel">Export</string>
+    <string name="exporting_title">Exporting</string>
+    <string name="cancel_export">Cancel</string>
+</resources>

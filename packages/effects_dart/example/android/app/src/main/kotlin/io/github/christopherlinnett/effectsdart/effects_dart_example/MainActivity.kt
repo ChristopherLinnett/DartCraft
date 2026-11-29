@@ -5,6 +5,8 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var export: ExportChannel? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         // The app's own folders, which only the system can tell it: `AppFolders` in the editor asks.
@@ -18,5 +20,24 @@ class MainActivity : FlutterActivity() {
                     result.notImplemented()
                 }
             }
+        val channel = ExportChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        export = channel
+        flutterEngine.addEngineLifecycleListener(
+            object : FlutterEngine.EngineLifecycleListener {
+                // A hot restart takes away the Dart that reported the export and took its Cancel, and leaves the engine and
+                // its export running: the service has nobody left to end it.
+                override fun onPreEngineRestart() = channel.endService()
+
+                override fun onEngineWillDestroy() = Unit
+            },
+        )
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        // The plugin ends its engines with the Flutter engine that started them, and their exports with them, so the
+        // service has nothing left to keep alive.
+        export?.detach()
+        export = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 }

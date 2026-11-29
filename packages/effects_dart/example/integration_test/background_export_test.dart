@@ -1,0 +1,120 @@
+// An export started through `BackgroundExport` on a device, over a real engine: it completes with
+// the finished files, and one that is cancelled leaves none and fails with the cancel. Where the
+// platform has the example's foreground service the export runs under it, and a service that is
+// ended before Android has brought it to the foreground ends with the app running on; that the
+// export outlives the app's foreground, that Cancel in the notification stops it, and that the
+// service ends with the export, are what `tool/run_background_export.dart` proves, which needs the
+// app sent to the background and the notification tapped. Nothing in this file asks which platform
+// it runs on.
+
+import 'dart:io';
+
+import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart_example/background_export.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+
+import 'support.dart';
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  Future<(EffectsDocument, Directory)> started(
+    String prefix,
+    int seconds,
+  ) async {
+    final Directory scratch = Directory.systemTemp.createTempSync(prefix);
+    addTearDown(() => scratch.deleteSync(recursive: true));
+    final String container = '${scratch.path}/container';
+    final EffectsDocument document = await EffectsDocument.start(
+      folders: foldersIn(container),
+    );
+    addTearDown(document.dispose);
+    // The engine writes only inside the container it was started in.
+    final Directory out = Directory('$container/out')
+      ..createSync(recursive: true);
+    await makeSolidComposition(document.engine, seconds);
+    return (document, out);
+  }
+
+  test('an export started through the background export finishes with every '
+      'frame written, and reported its progress', () async {
+    const int seconds = 4;
+    final (EffectsDocument document, Directory out) = await started(
+      'background-',
+      seconds,
+    );
+    final List<Progress> reports = <Progress>[];
+    final BackgroundExport export = await BackgroundExport.start(() async {
+      final EngineJob job = await document.engine.export(
+        output: '${out.path}/shot.png',
+        format: RenderQueueAddFormat.png,
+      );
+      job.progress.listen(reports.add);
+      return job;
+    });
+    await export.result;
+    expect(filesStarting(out, 'shot_'), hasLength(framesOf(seconds)));
+    expect(reports, isNotEmpty);
+  });
+
+  test('a background export that is cancelled fails with the cancel and '
+      'leaves no file', () async {
+    final (EffectsDocument document, Directory out) = await started(
+      'background-cancel-',
+      40,
+    );
+    final BackgroundExport export = await BackgroundExport.start(
+      () => document.engine.export(
+        output: '${out.path}/stopped.png',
+        format: RenderQueueAddFormat.png,
+      ),
+    );
+    await export.job.progress.firstWhere(
+      (Progress report) => report.total > 0 && report.done > 0,
+    );
+    await export.job.cancel();
+    await expectLater(export.result, throwsA(isA<CancelledException>()));
+    expect(filesStarting(out, 'stopped_'), isEmpty);
+  });
+
+  // Android ends the process of an app that stops a foreground service it has asked for and not yet
+  // brought to the foreground, so a fault here ends the run itself, at the latest when the next
+  // export starts.
+  test('a service whose end is asked for while it starts ends, and the app '
+      'runs on', () async {
+    /// Asks the service for [method], which a platform that has no service does not have either.
+    Future<void> ask(String method) async {
+      try {
+        await exportServiceChannel.invokeMethod<void>(method);
+      } on MissingPluginException {
+        // Nothing to start, and nothing to end.
+      }
+    }
+
+    for (int round = 0; round < 5; round++) {
+      await Future.wait(<Future<void>>[ask('start'), ask('finish')]);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    // A start after an end that waits is a start of its own, and takes the end back.
+    await Future.wait(<Future<void>>[
+      ask('start'),
+      ask('finish'),
+      ask('start'),
+    ]);
+    await ask('finish');
+    final (EffectsDocument document, Directory out) = await started(
+      'background-after-',
+      1,
+    );
+    final BackgroundExport export = await BackgroundExport.start(
+      () => document.engine.export(
+        output: '${out.path}/after.png',
+        format: RenderQueueAddFormat.png,
+      ),
+    );
+    await export.result;
+    expect(filesStarting(out, 'after_'), hasLength(framesOf(1)));
+  });
+}
