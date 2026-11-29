@@ -1,19 +1,21 @@
 // The stand-in engine's replies are the recorded ones: each fixture is the file its index entry
 // describes, single replies and whole sessions alike, and what the stand-in and the named changes
-// write is what the engine wrote.
+// write is what the engine wrote. A single reply is one line of the answers to a recipe, the lines
+// of a session that keeps only those.
 
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
+import 'package:effects_dart/src/generated/engine_tools.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../../tool/record_sessions.dart' show crc32Of;
+import '../../tool/record_sessions.dart'
+    show crc32Of, picturesKey, refusedKey, tinyPicture;
 import '../support/recorded_engine.dart';
 
 void main() {
-  final Object? index = jsonDecode(
-    File('$fixtures/index.json').readAsStringSync(),
-  );
+  final Map<String, Object?> index = recordingsIndex();
   final List<Map<String, Object?>> entries = <Map<String, Object?>>[
     if (index case {'replies': final List<Object?> replies})
       for (final Object? entry in replies) entry! as Map<String, Object?>,
@@ -24,10 +26,47 @@ void main() {
     if (index case {'sessions': final List<Object?> sessions})
       for (final Object? session in sessions) session! as Map<String, Object?>,
   ];
+  // A recipe is the lines of a session and no file of its answers: only its single replies are kept.
+  final List<Map<String, Object?>> recipes = <Map<String, Object?>>[
+    if (index case {'recipes': final List<Object?> recipes})
+      for (final Object? recipe in recipes) recipe! as Map<String, Object?>,
+  ];
   Map<String, Object?> fileOf(Map<String, Object?> session, String part) =>
       session[part]! as Map<String, Object?>;
   List<String> linesOf(Map<String, Object?> session, String part) =>
       File('$fixtures/${fileOf(session, part)['file']}').readAsLinesSync();
+
+  // What every file of the lines a recipe or a session was sent holds: a mark, which only asks the
+  // engine to wait, or a call of a tool, whose id is its line's number (a batch's messages carry
+  // the numbers from it on), and no mark twice.
+  void expectSentLines(String name, List<String> steps) {
+    final Set<String> marks = <String>{};
+    for (int index = 0; index < steps.length; index++) {
+      final String where = '$name, line ${index + 1}';
+      final Object? sent = jsonDecode(steps[index]);
+      final List<Object?> messages = sent is List<Object?>
+          ? sent
+          : <Object?>[sent];
+      for (int message = 0; message < messages.length; message++) {
+        final Map<String, Object?> step =
+            messages[message]! as Map<String, Object?>;
+        if (step['id'] case final String mark) {
+          expect(sent, isA<Map<String, Object?>>(), reason: where);
+          expect(step['method'], 'ping', reason: where);
+          expect(
+            mark.startsWith('case: ') || mark.startsWith('setup: '),
+            isTrue,
+            reason: where,
+          );
+          expect(marks.add(mark), isTrue, reason: '$where: $mark twice');
+        } else {
+          expect(step['id'], index + 1 + message, reason: where);
+          expect(step['method'], 'tools/call', reason: where);
+        }
+      }
+    }
+    expect(marks, isNotEmpty, reason: name);
+  }
 
   test('the index lists every fixture, and each only once', () {
     final List<String> listed = <String>[
@@ -36,6 +75,8 @@ void main() {
       for (final Map<String, Object?> session in sessions)
         for (final String part in <String>['steps', 'replies'])
           fileOf(session, part)['file']! as String,
+      for (final Map<String, Object?> recipe in recipes)
+        fileOf(recipe, 'steps')['file']! as String,
     ]..sort();
     final List<String> present = <String>[
       for (final FileSystemEntity file in Directory(fixtures).listSync())
@@ -46,17 +87,88 @@ void main() {
     expect(listed.toSet(), hasLength(listed.length));
   });
 
-  test('every fixture is the recorded row its index entry describes: the same '
-      'number of bytes and the same checksum', () {
-    for (final Map<String, Object?> entry in entries) {
-      final String name = entry['file']! as String;
-      final List<int> bytes = File('$fixtures/$name').readAsBytesSync();
-      expect(bytes, hasLength(entry['bytes']! as int), reason: name);
-      expect(crc32Of(bytes), entry['crc32'], reason: name);
-      expect(entry['recording'], isA<String>(), reason: name);
-      expect(entry['line'], isA<int>(), reason: name);
-      expect(entry['call'], isA<Map<String, Object?>>(), reason: name);
-    }
+  test(
+    'every fixture is the recorded reply its index entry describes: the same '
+    'number of bytes and the same checksum',
+    () {
+      for (final Map<String, Object?> entry in entries) {
+        final String name = entry['file']! as String;
+        final List<int> bytes = File('$fixtures/$name').readAsBytesSync();
+        expect(bytes, hasLength(entry['bytes']! as int), reason: name);
+        expect(crc32Of(bytes), entry['crc32'], reason: name);
+        expect(sha256.convert(bytes).toString(), entry['sha256'], reason: name);
+      }
+    },
+  );
+
+  group('a single reply', () {
+    test('is the answer to one line of a recipe the index lists, and its file '
+        'is named by that line: the recipe, the case, the place among the '
+        "case's lines and the call", () {
+      const String caseMark = 'case: ';
+      for (final Map<String, Object?> entry in entries) {
+        final String name = entry['file']! as String;
+        final Map<String, Object?> recipe = recipes.singleWhere(
+          (Map<String, Object?> listed) => listed['name'] == entry['recipe'],
+        );
+        final List<String> lines = linesOf(recipe, 'steps');
+        final int line = entry['line']! as int;
+        expect(line, inInclusiveRange(1, lines.length), reason: name);
+        final List<Object?> sent = lines.map(jsonDecode).toList();
+        final int opened = sent.lastIndexWhere(
+          (Object? step) =>
+              step is Map<String, Object?> &&
+              '${step['id']}'.startsWith(caseMark),
+          line - 1,
+        );
+        expect(
+          opened,
+          inInclusiveRange(0, line - 2),
+          reason: '$name, its case',
+        );
+        final String opens =
+            (sent[opened]! as Map<String, Object?>)['id']! as String;
+        final String call = switch (sent[line - 1]) {
+          List<Object?>() => 'batch',
+          {
+            'params': {
+              'name': EngineTools.commandRun,
+              'arguments': {'id': final String command},
+            },
+          } =>
+            'exec-$command',
+          {'params': {'name': final String tool}} => tool,
+          _ => fail('$name answers no call'),
+        };
+        expect(
+          name,
+          '${recipe['name']}.${opens.substring(caseMark.length)}.'
+          '${line - opened - 2}.$call.json',
+        );
+        final Object? reply = jsonDecode(
+          File('$fixtures/$name').readAsStringSync(),
+        );
+        expect(
+          reply is List<Object?>,
+          sent[line - 1] is List<Object?>,
+          reason: '$name answers a line that is a batch if it is one',
+        );
+        List<Object?> idsOf(Object? message) => <Object?>[
+          for (final Object? one
+              in message is List<Object?> ? message : <Object?>[message])
+            (one! as Map<String, Object?>)['id'],
+        ];
+        expect(idsOf(reply), idsOf(sent[line - 1]), reason: name);
+        expect(
+          switch (reply) {
+            {'result': {'isError': true}} => true,
+            _ => false,
+          },
+          (recipe[refusedKey] as List<Object?>? ?? <Object?>[]).contains(line),
+          reason: '$name is a refusal if the index lists its line as one',
+        );
+      }
+    });
   });
 
   test('no fixture holds the path of a home folder', () {
@@ -66,6 +178,8 @@ void main() {
       for (final Map<String, Object?> session in sessions)
         for (final String part in <String>['steps', 'replies'])
           fileOf(session, part)['file']! as String,
+      for (final Map<String, Object?> recipe in recipes)
+        fileOf(recipe, 'steps')['file']! as String,
     ]) {
       final String text = File('$fixtures/$name').readAsStringSync();
       expect(text, isNot(contains('/Users/')), reason: name);
@@ -117,29 +231,24 @@ void main() {
         final List<String> steps = linesOf(session, 'steps');
         final List<String> replies = linesOf(session, 'replies');
         expect(replies, hasLength(steps.length), reason: name);
-        final Set<String> marks = <String>{};
+        expectSentLines(name, steps);
+        final List<int> refused = <int>[];
         for (int index = 0; index < steps.length; index++) {
-          final String where = '$name, line ${index + 1}';
           final Map<String, Object?> step =
               jsonDecode(steps[index]) as Map<String, Object?>;
           final Map<String, Object?> reply =
               jsonDecode(replies[index]) as Map<String, Object?>;
-          expect(reply['id'], step['id'], reason: where);
-          expect(reply.containsKey('error'), isFalse, reason: where);
-          if (step['id'] case final String mark) {
-            expect(step['method'], 'ping', reason: where);
-            expect(
-              mark.startsWith('case: ') || mark.startsWith('setup: '),
-              isTrue,
-              reason: where,
-            );
-            expect(marks.add(mark), isTrue, reason: '$where: $mark twice');
-          } else {
-            expect(step['id'], index + 1, reason: where);
-            expect(step['method'], 'tools/call', reason: where);
+          expect(reply['id'], step['id'], reason: '$name, line ${index + 1}');
+          if (reply case {'result': {'isError': true}}) {
+            refused.add(index + 1);
           }
+          expect(
+            reply.containsKey('error'),
+            isFalse,
+            reason: '$name, line ${index + 1}',
+          );
         }
-        expect(marks, isNotEmpty, reason: name);
+        expect(session[refusedKey] ?? <int>[], refused, reason: name);
       }
     });
 
@@ -154,6 +263,89 @@ void main() {
             reason: '${session['name']}, line ${index + 1}',
           );
         }
+      }
+    });
+  });
+
+  group('a recipe', () {
+    test('is listed: the scenes the single replies are read in, and no scene '
+        'that none is', () {
+      expect(
+        recipes.map((Map<String, Object?> recipe) => recipe['name']),
+        <String>['facts', 'facts2', 'b2facts', 'jobline', 'progress'],
+      );
+      expect(
+        <Object?>{
+          for (final Map<String, Object?> entry in entries) entry['recipe'],
+        },
+        <Object?>{
+          for (final Map<String, Object?> recipe in recipes) recipe['name'],
+        },
+      );
+    });
+
+    test('is the file its index entry describes: the same number of bytes, the '
+        'same checksum and the same number of lines', () {
+      for (final Map<String, Object?> recipe in recipes) {
+        final Map<String, Object?> entry = fileOf(recipe, 'steps');
+        final String name = entry['file']! as String;
+        expect(name, '${recipe['name']}.steps.jsonl');
+        final List<int> bytes = File('$fixtures/$name').readAsBytesSync();
+        expect(bytes, hasLength(entry['bytes']! as int), reason: name);
+        expect(crc32Of(bytes), entry['crc32'], reason: name);
+        expect(sha256.convert(bytes).toString(), entry['sha256'], reason: name);
+        expect(linesOf(recipe, 'steps'), hasLength(entry['lines']! as int));
+      }
+    });
+
+    test('sends a mark or a call of a tool in each line, the calls numbered by '
+        'their lines', () {
+      for (final Map<String, Object?> recipe in recipes) {
+        expectSentLines(recipe['name']! as String, linesOf(recipe, 'steps'));
+      }
+    });
+
+    test('lists as refused only calls of its own lines, each once and in the '
+        'order they are sent', () {
+      for (final Map<String, Object?> recipe in recipes) {
+        final List<String> steps = linesOf(recipe, 'steps');
+        final List<Object?> refused =
+            recipe[refusedKey] as List<Object?>? ?? <Object?>[];
+        expect(refused, <Object?>[
+          for (int line = 1; line <= steps.length; line++)
+            if (refused.contains(line))
+              if (jsonDecode(steps[line - 1]) case {'id': String _})
+                'line $line, a mark'
+              else
+                line,
+        ], reason: '${recipe['name']}');
+      }
+    });
+
+    test('lists the pictures its lines import, and no other', () {
+      // Every file a line of the recipe imports: the engine's commands name them under `paths`.
+      Iterable<String> imported(Object? sent) sync* {
+        switch (sent) {
+          case final Map<String, Object?> object:
+            if (object['paths'] case final List<Object?> paths) {
+              yield* paths.cast<String>();
+            }
+            yield* object.values.expand(imported);
+          case final List<Object?> list:
+            yield* list.expand(imported);
+          default:
+        }
+      }
+
+      for (final Map<String, Object?> recipe in recipes) {
+        expect(
+          <Object?>{
+            for (final String line in linesOf(recipe, 'steps'))
+              ...imported(jsonDecode(line)),
+          }..remove(tinyPicture),
+          <Object?>{...?recipe[picturesKey] as List<Object?>?},
+          reason: '${recipe['name']}',
+        );
       }
     });
   });
@@ -211,11 +403,8 @@ void main() {
       ..answers('get_comp', <String, Object?>{
         'comp': 'C0',
       }, recorded('facts.fields.2.get_comp'));
-    const String sent =
-        '[{"jsonrpc":"2.0","id":41,"method":"tools/call","params":{"name":"get_state","arguments":{}}},'
-        '{"jsonrpc":"2.0","id":42,"method":"tools/call","params":{"name":"history","arguments":{}}},'
-        '{"jsonrpc":"2.0","id":43,"method":"tools/call","params":{"name":"get_comp","arguments":{"comp":"C0"}}}]';
-    expect(engine.answer(sent), recorded('b2facts.rpc_batch.0.batch'));
+    const String batch = 'b2facts.rpc_batch.0.batch';
+    expect(engine.answer(sentTo(batch)), recorded(batch));
     expect(engine.unanswered, isEmpty);
   });
 }

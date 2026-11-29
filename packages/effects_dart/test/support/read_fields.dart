@@ -7,7 +7,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dart_craft/dart_craft.dart';
-import 'package:effects_dart/src/generated/engine_tools.dart';
 import 'package:effects_dart/src/state/document_reads.dart';
 import 'package:effects_dart/src/state/reply_value.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,8 +20,8 @@ import 'recorded_session.dart';
 const String sceneSession = 'st4.scene';
 
 /// One reply the recordings hold of a read: [where] it is, the [read] that answers it, the JSON it
-/// holds, whether a recorded session holds it, which a move of the pin to another engine records
-/// again, and whether it is of the session a real engine is sent again.
+/// holds, whether a recorded session holds it or it is a single reply, and whether it is of the
+/// session a real engine is sent again.
 typedef RecordedReply = ({
   String where,
   DocumentRead<Object> read,
@@ -31,31 +30,25 @@ typedef RecordedReply = ({
   bool inScene,
 });
 
-/// The index of the recordings, as JSON.
-Object? recordingsIndex() =>
-    jsonDecode(File('$fixtures/index.json').readAsStringSync());
-
 /// Every reply the recordings hold of a read the state layer makes: the single replies the index
 /// lists and every read of a recorded session, a refusal left out.
 List<RecordedReply> recordedReplies() {
   final List<RecordedReply> replies = <RecordedReply>[];
-  final Object? index = recordingsIndex();
-  for (final Object? entry
-      in (index! as Map<String, Object?>)['replies']! as List<Object?>) {
+  final Map<String, Object?> index = recordingsIndex();
+  for (final Object? entry in index['replies']! as List<Object?>) {
     final Map<String, Object?> fields = entry! as Map<String, Object?>;
     final String file = fields['file']! as String;
     final String text = File('$fixtures/$file').readAsStringSync();
-    switch (fields['call']) {
+    switch (jsonDecode(
+      sentTo(file.substring(0, file.length - '.json'.length)),
+    )) {
       case {
-        'mcp': {
+        'params': {
           'name': final String tool,
-          'arguments': final Object? arguments,
+          'arguments': final Map<String, Object?> arguments,
         },
       }:
-        final DocumentRead<Object>? read = readOf(
-          tool,
-          arguments is Map<String, Object?> ? arguments['id'] : null,
-        );
+        final DocumentRead<Object>? read = readOf(tool, arguments['id']);
         final bool refused = switch (jsonDecode(text)) {
           {'result': {'isError': true}} => true,
           _ => false,
@@ -69,25 +62,10 @@ List<RecordedReply> recordedReplies() {
             inScene: false,
           ));
         }
-      case {'exec': {'command': final String command}}:
-        final DocumentRead<Object>? read = readOf(
-          EngineTools.commandRun,
-          command,
-        );
-        if (read != null) {
-          replies.add((
-            where: file,
-            read: read,
-            json: jsonDecode(text),
-            inSession: false,
-            inScene: false,
-          ));
-        }
       default:
     }
   }
-  for (final Object? entry
-      in (index as Map<String, Object?>)['sessions']! as List<Object?>) {
+  for (final Object? entry in index['sessions']! as List<Object?>) {
     final String name = (entry! as Map<String, Object?>)['name']! as String;
     final RecordedSession session = RecordedSession(name);
     for (final String caseName in session.cases) {

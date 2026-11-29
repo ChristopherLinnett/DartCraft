@@ -1,1 +1,1 @@
-{"id":45,"jsonrpc":"2.0","result":{"content":[{"text":"{\"animated\":false,\"expression\":null,\"keys\":[],\"layer\":43,\"match\":\"opacity\",\"name\":\"Opacity\",\"time\":0.0,\"type\":\"scalar\",\"uid\":54,\"value\":77.0}","type":"text"}],"isError":false}}
+{"id":59,"jsonrpc":"2.0","result":{"content":[{"text":"{\"animated\":false,\"expression\":null,\"keys\":[],\"layer\":43,\"match\":\"opacity\",\"name\":\"Opacity\",\"time\":0.0,\"type\":\"scalar\",\"uid\":54,\"value\":77.0}","type":"text"}],"isError":false}}

@@ -89,7 +89,10 @@ void historyAndReads() {
       await settle();
       final int lines = h.transport.lines.length;
       final HistoryAnswer now = await DocumentLife.history(h.document);
-      expect((now.current, now.previous), ('s108433ad0', 's108433850'));
+      expect((
+        now.current,
+        now.previous,
+      ), historyStates(recorded('facts.fields.3.history')));
       await settle();
       expect(h.rounds.skip(lines), <List<String>>[
         <String>['history {}'],

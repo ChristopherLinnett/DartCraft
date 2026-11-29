@@ -1,0 +1,11 @@
+{"jsonrpc":"2.0","id":"setup: a composition nested in another","method":"ping"}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"comp.new","params":{"name":"Inner","width":640,"height":360,"frameRate":30,"duration":600}}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.newSolid","params":{"name":"S","color":"#3366cc"}}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"comp.new","params":{"name":"Outer","width":640,"height":360,"frameRate":30,"duration":600}}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.addItem","params":{"item":"Inner"}}}}
+{"jsonrpc":"2.0","id":"case: unknown","method":"ping"}
+{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.sceneEditDetection","params":{"layer":"#1"}}}}
+{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
+{"jsonrpc":"2.0","id":"case: known","method":"ping"}
+{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
+{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.cancel","params":{}}}}

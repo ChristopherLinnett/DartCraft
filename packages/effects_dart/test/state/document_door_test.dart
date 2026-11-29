@@ -364,7 +364,7 @@ void main() {
 
     test('is one line, and is followed by no round while it shows no task '
         'finished', () async {
-      h.engine.jobs(asToolResult(recorded('facts.job_list.6.exec-jobs.list')));
+      h.engine.jobs(recorded('facts.job_list.6.exec-jobs.list'));
       await DocumentJobs.readAlone(h.document);
       await settle();
       expect(h.transport.lines, <String>[jobsAloneLine]);

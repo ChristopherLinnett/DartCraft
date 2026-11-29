@@ -273,7 +273,7 @@ void main() {
             type: 'Image',
             label: 'Lavender',
             missing: false,
-            size: ItemSize(32, 32),
+            size: ItemSize(64, 48),
           ),
         );
         expect((projectCalls.count, compositionCalls.count), (5, 5));

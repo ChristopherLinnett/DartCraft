@@ -1004,12 +1004,12 @@ void main() {
       const ReadHistory read = ReadHistory();
       final String line = recorded('facts.fields.3.history');
       final HistoryAnswer answer = parse(read, line);
-      expect((answer.current, answer.previous), ('s108433ad0', 's108433850'));
-      final HistoryAnswer first = parse(
-        read,
-        recorded('facts.reopen.4.history'),
-      );
-      expect((first.current, first.previous), ('s108432950', null));
+      expect((answer.current, answer.previous), historyStates(line));
+      expect(answer.previous, isNotNull);
+      final String reopened = recorded('facts.reopen.4.history');
+      final HistoryAnswer first = parse(read, reopened);
+      expect((first.current, first.previous), historyStates(reopened));
+      expect(first.previous, isNull);
       expectReadByName(read, line, <List<Object>, String>{
         <Object>['current']: 'a whole number',
         <Object>['states', 32, 'id']: 'text',
@@ -1102,18 +1102,42 @@ void main() {
         1,
       );
       final String landed = recordedJobs('st35.jobs', 'the import has landed');
-      expect(parse(read, running).running, const <EngineTask>[
-        EngineTask(
-          id: 'task:1',
-          kind: 'import',
-          label: 'Importing tiny.png',
-          done: 0,
-          total: 1,
-          fraction: 0,
-          cancellable: true,
-          message: 'tiny.png (1 of 1)',
-        ),
-      ]);
+      // How far a task has got differs in every run, so it is read here from the reply itself; a
+      // task that has not counted its work has no fraction, and one that has holds three numbers
+      // that are not each other.
+      EngineTask taskOf(String line) {
+        final Map<String, Object?> task =
+            (jsonOf(line)['running']! as List<Object?>).single!
+                as Map<String, Object?>;
+        return EngineTask(
+          id: task['id']! as String,
+          kind: task['kind']! as String,
+          label: task['label']! as String,
+          done: task['done']! as int,
+          total: task['total']! as int,
+          fraction: (task['fraction'] as num?)?.toDouble(),
+          cancellable: task['cancellable']! as bool,
+          message: task['message']! as String,
+        );
+      }
+
+      final EngineTask importing = parse(read, running).running.single;
+      expect(importing, taskOf(running));
+      expect(
+        (importing.id, importing.kind, importing.label, importing.cancellable),
+        ('task:1', 'import', 'Importing tiny.png', true),
+      );
+      final String uncounted = recorded('progress.unknown.1.exec-jobs.list');
+      final EngineTask unknown = parse(read, uncounted).running.single;
+      expect(unknown, taskOf(uncounted));
+      expect((unknown.done, unknown.total, unknown.fraction), (0, 0, null));
+      final String counted = recorded('progress.known.0.exec-jobs.list');
+      final EngineTask known = parse(read, counted).running.single;
+      expect(known, taskOf(counted));
+      expect(known.kind, 'sceneDetect');
+      expect(known.done, greaterThan(1));
+      expect(known.total, greaterThan(known.done));
+      expect(known.fraction, closeTo(known.done / known.total, 1e-9));
       final FinishedTask finished = parse(read, landed).finished.single;
       expect(
         (
@@ -1149,14 +1173,6 @@ void main() {
         <Object>['finished', 0, 'seconds']: 'a number',
         <Object>['finished', 0, 'result']: 'a value',
       });
-      // A task that has no total yet answers no fraction, and that is no failure.
-      expect(
-        parse(
-          read,
-          withField(running, <Object>['running', 0, 'fraction'], null),
-        ).running.single.fraction,
-        isNull,
-      );
     });
 
     test('an import of a file that is not there ends as the engine says: done, '
@@ -1179,12 +1195,8 @@ void main() {
       'the jobs hold which tasks run and which have finished, read by name',
       () {
         const ReadJobs read = ReadJobs();
-        final String idle = asToolResult(
-          recorded('facts.job_list.0.exec-jobs.list'),
-        );
-        final String running = asToolResult(
-          recorded('facts.job_list.6.exec-jobs.list'),
-        );
+        final String idle = recorded('facts.job_list.0.exec-jobs.list');
+        final String running = recorded('facts.job_list.6.exec-jobs.list');
         final String finished = entryOf(
           recorded('jobline.line_first.2.batch'),
           0,
