@@ -1,0 +1,326 @@
+// The editor's history over a running EffectCraft engine: edits made through the editor's screens,
+// taken back, brought forward and jumped to by the bar and by the list, with the editor's other
+// parts following, and what the engine does with an undo while a drag runs and while an export
+// renders. Nothing in this file asks which platform it runs on.
+
+import 'dart:io';
+
+import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart_example/editor/common/editor_environment.dart';
+import 'package:effects_dart_example/editor/common/project_store.dart';
+import 'package:effects_dart_example/editor/editor_app.dart';
+import 'package:effects_dart_example/editor/history/history_pane.dart';
+import 'package:effects_dart_example/editor/media/bundled_samples.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'editor_steps.dart';
+import 'support.dart';
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  late Directory scratch;
+  setUp(() => scratch = Directory.systemTemp.createTempSync('history-'));
+  tearDown(() => scratch.deleteSync(recursive: true));
+
+  /// Starts the editor with its projects and its engine's folders in one container: the engine
+  /// reads and writes only inside the one it was started in.
+  Future<void> start(WidgetTester tester) async {
+    final String container = '${scratch.path}/container';
+    await tester.pumpWidget(
+      EditorApp(
+        environment: Future<EditorEnvironment>.value(
+          EditorEnvironment(
+            store: ProjectStore(Directory('$container/projects')),
+            startDocument: () =>
+                startOnlyDocument(folders: foldersIn(container)),
+            mediaSources: const <BundledSamples>[BundledSamples()],
+          ),
+        ),
+      ),
+    );
+    await until(tester, find.text('New project'));
+  }
+
+  /// Opens a new project called [name] and answers the document of its engine.
+  Future<EffectsDocument> openNew(WidgetTester tester, String name) async {
+    await start(tester);
+    await makeProject(tester, name);
+    return (await EffectsDocument.running()).single;
+  }
+
+  /// Shows the pane called [title], which stands under a tab where the screen is too narrow to
+  /// show every pane.
+  Future<void> showPane(WidgetTester tester, String title) async {
+    final Finder tab = find.widgetWithText(Tab, title);
+    if (tab.evaluate().isNotEmpty) {
+      await tester.ensureVisible(tab);
+      await tester.tap(tab);
+      await tester.pumpAndSettle();
+    }
+  }
+
+  /// The history's rows, in their order.
+  List<HistoryStep> rows(WidgetTester tester) => <HistoryStep>[
+    for (final HistoryRow row in tester.widgetList<HistoryRow>(
+      find.byType(HistoryRow),
+    ))
+      row.step,
+  ];
+
+  /// The labels of the history's rows, in their order.
+  List<String> labels(WidgetTester tester) => <String>[
+    for (final HistoryStep step in rows(tester)) step.label,
+  ];
+
+  /// The label of the row that stands for the state the document is in.
+  String current(WidgetTester tester) =>
+      rows(tester).singleWhere((HistoryStep step) => step.isCurrent).label;
+
+  /// What the message at the foot of the screen says, or `null` when there is none.
+  String? said(WidgetTester tester) {
+    final Finder bar = find.byType(SnackBar);
+    if (bar.evaluate().isEmpty) return null;
+    return tester
+        .widget<Text>(find.descendant(of: bar, matching: find.byType(Text)))
+        .data;
+  }
+
+  /// Takes away the message at the foot of the screen, so the next one is the next one's.
+  Future<void> clearSaid(WidgetTester tester) async {
+    tester
+        .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger).first)
+        .clearSnackBars();
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> untilSaid(WidgetTester tester, String words) =>
+      waitFor(tester, () => said(tester) == words, 'the message "$words"');
+
+  /// Presses [button] and waits until [words] is said.
+  Future<void> press(WidgetTester tester, Finder button, String words) async {
+    await clearSaid(tester);
+    await tester.tap(button);
+    await untilSaid(tester, words);
+    await tester.pumpAndSettle();
+  }
+
+  /// Taps the row [at] and waits until [words] is said.
+  Future<void> goTo(WidgetTester tester, Finder row, String words) async {
+    await clearSaid(tester);
+    await tester.tap(row);
+    await untilSaid(tester, words);
+    await tester.pumpAndSettle();
+  }
+
+  final Finder undo = find.widgetWithIcon(IconButton, Icons.undo);
+  final Finder redo = find.widgetWithIcon(IconButton, Icons.redo);
+  final Finder branchRow = find.byWidgetPredicate(
+    (Widget widget) => widget is HistoryRow && widget.step.depth > 0,
+  );
+
+  /// Draws frames while the engine answers, which takes no frame of its own.
+  Future<void> frames(WidgetTester tester, int count) async {
+    for (int frame = 0; frame < count; frame++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+  }
+
+  /// Makes a composition of [seconds] seconds with a solid in it, in [document]'s engine, and
+  /// answers its id.
+  Future<int> makeComposition(
+    WidgetTester tester,
+    EffectsDocument document,
+    int seconds,
+  ) async {
+    final Object? made = await tester.runAsync<Object?>(
+      () => document.engine.comp.new_(
+        name: 'Made',
+        width: 640,
+        height: 360,
+        frameRate: 30,
+        duration: seconds,
+      ),
+    );
+    await tester.runAsync(
+      () => document.engine.layer.newSolid(
+        name: 'Fill',
+        color: const RgbColor(0.2, 0.4, 0.6),
+      ),
+    );
+    return ((made! as Map<Object?, Object?>)['comp']! as num).toInt();
+  }
+
+  testWidgets('edits are undone, redone and jumped to by the bar and the list, '
+      'with the media and the Save button following, and an edit after an '
+      'undo leaves the undone one as a branch', (WidgetTester tester) async {
+    final EffectsDocument document = await openNew(tester, 'Steps');
+    await showPane(tester, 'History');
+    expect(labels(tester), <String>['Original']);
+    expect(find.byTooltip('Nothing to undo'), findsOneWidget);
+    expect(find.byTooltip('Nothing to redo'), findsOneWidget);
+    await press(
+      tester,
+      undo,
+      'edit.undo: command `edit.undo` is not available right now: nothing to undo',
+    );
+    await press(
+      tester,
+      redo,
+      'edit.redo: command `edit.redo` is not available right now: nothing to redo',
+    );
+
+    await showPane(tester, 'Media');
+    await importSample(tester, 'sample_image.png');
+    await importSample(tester, 'sample_audio.wav');
+    expect(canSave(tester), isTrue);
+    await showPane(tester, 'History');
+    // Every row is the engine's: one for each import, in the engine's own words.
+    expect(<String>[
+      for (final HistoryStep step in document.history.value!.steps) step.label,
+    ], labels(tester));
+    expect(labels(tester), hasLength(3));
+    final String imported = labels(tester).last;
+    expect(find.byTooltip('Undo $imported'), findsOneWidget);
+
+    // An undo takes back the step the bar names, and the media follows.
+    await press(tester, undo, 'Undone: $imported');
+    expect(current(tester), labels(tester)[1]);
+    expect(find.byTooltip('Redo $imported'), findsOneWidget);
+    await showPane(tester, 'Media');
+    expect(mediaRow('sample_image.png'), findsOneWidget);
+    expect(mediaRow('sample_audio.wav'), findsNothing);
+
+    await showPane(tester, 'History');
+    await press(tester, redo, 'Redone: $imported');
+    await showPane(tester, 'Media');
+    expect(mediaRow('sample_audio.wav'), findsOneWidget);
+
+    // A tap on the first state goes there: no media, as at the start.
+    await showPane(tester, 'History');
+    await goTo(tester, find.byType(HistoryRow).first, 'Went to: Original');
+    expect(current(tester), 'Original');
+    expect(find.byTooltip('Nothing to undo'), findsOneWidget);
+    expect(find.byTooltip('Redo $imported'), findsOneWidget);
+    await showPane(tester, 'Media');
+    expect(find.text('No media in this project yet'), findsOneWidget);
+
+    // And to the last one again, where both are back.
+    await showPane(tester, 'History');
+    await goTo(tester, find.byType(HistoryRow).last, 'Went to: $imported');
+    await showPane(tester, 'Media');
+    expect(mediaRow('sample_image.png'), findsOneWidget);
+    expect(mediaRow('sample_audio.wav'), findsOneWidget);
+
+    // An edit after an undo keeps the undone step as a branch, which no redo reaches and a tap on
+    // its row does.
+    await showPane(tester, 'History');
+    await press(tester, undo, 'Undone: $imported');
+    await showPane(tester, 'Media');
+    await importSample(tester, 'sample_video.mp4');
+    await showPane(tester, 'History');
+    expect(find.byTooltip('Nothing to redo'), findsOneWidget);
+    expect(document.history.value!.branches, 1);
+    expect(
+      find.descendant(of: branchRow, matching: find.text('on a branch')),
+      findsOneWidget,
+    );
+    await goTo(tester, branchRow, 'Went to: $imported');
+    await showPane(tester, 'Media');
+    expect(mediaRow('sample_audio.wav'), findsOneWidget);
+    expect(mediaRow('sample_video.mp4'), findsNothing);
+  });
+
+  testWidgets('an undo while a drag runs is the engine\'s: it takes back the '
+      'drag\'s step so far, and the drag goes on in a step of its own', (
+    WidgetTester tester,
+  ) async {
+    final EffectsDocument document = await openNew(tester, 'Drag');
+    final int comp = await makeComposition(tester, document, 4);
+    final CompositionSlices slices = document.composition(comp);
+    void listener() {}
+    slices.layers.addListener(listener);
+    addTearDown(() => slices.layers.removeListener(listener));
+    await tester.runAsync(document.refresh);
+    final int layer = slices.layers.value!.layers.single.id;
+    final TimelineController timeline = TimelineController(document);
+    addTearDown(timeline.dispose);
+    await showPane(tester, 'History');
+
+    final DocumentGesture<double> drag = timeline.beginMove(
+      composition: comp,
+      layers: <int>[layer],
+      frameRate: 30,
+    )..update(0.5);
+    await waitFor(
+      tester,
+      () => labels(tester).contains('Layer Timing'),
+      'the drag\'s step',
+    );
+    expect(current(tester), 'Layer Timing');
+
+    await press(tester, undo, 'Undone: Layer Timing');
+    expect(current(tester), 'New Solid');
+
+    // The drag goes on, and what it does after the undo is a step of its own.
+    drag.update(1);
+    await waitFor(
+      tester,
+      () =>
+          labels(tester)
+              .where((String name) => name == 'Layer Timing')
+              .length ==
+          2,
+      'the drag\'s next step',
+    );
+    await tester.runAsync(drag.end);
+    await frames(tester, 5);
+    expect(current(tester), 'Layer Timing');
+    expect(find.byTooltip('Nothing to redo'), findsOneWidget);
+    expect(
+      find.descendant(of: branchRow, matching: find.text('on a branch')),
+      findsOneWidget,
+      reason: 'the step the undo took back is left behind by the drag\'s own',
+    );
+  });
+
+  testWidgets(
+    'an undo while an export renders is the engine\'s: it is answered '
+    'once the export has ended, takes back the export\'s own step, and says '
+    'so',
+    (WidgetTester tester) async {
+      final EffectsDocument document = await openNew(tester, 'Render');
+      final int comp = await makeComposition(tester, document, 30);
+      await tester.runAsync(document.refresh);
+      await showPane(tester, 'History');
+      final Directory out = Directory('${scratch.path}/container/out')
+        ..createSync(recursive: true);
+
+      final EngineJob job = (await tester.runAsync(
+        () => document.engine.export(
+          comp: ItemReference.id(comp),
+          output: '${out.path}/shot.png',
+          format: RenderQueueAddFormat.png,
+        ),
+      ))!;
+      expect(document.jobs.value!.exports.single.isRunning, isTrue);
+      await clearSaid(tester);
+      await tester.tap(undo);
+      await untilSaid(
+        tester,
+        'Undone: Add to Render Queue, once the export ended',
+      );
+      await tester.runAsync(() => job.result);
+      expect(document.jobs.value!.exports.single.phase, ExportPhase.succeeded);
+      await tester.runAsync(document.refresh);
+      await frames(tester, 3);
+      expect(current(tester), 'New Solid');
+      expect(find.byTooltip('Redo Add to Render Queue'), findsOneWidget);
+    },
+  );
+}

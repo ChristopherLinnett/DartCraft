@@ -5,6 +5,7 @@
 - Built against CraftBridge `9c2801979dac`, moved from `b4d84897331f`. The API surface is unchanged.
 - `ExportController`, the calls an export screen is built from: `start` an export of a composition to a file in a `RenderQueueAddFormat`, `cancel` it, and follow it in `status`, an `ExportStatus` that goes from `starting` through `running`, with the engine's progress, to `done` with the engine's answer, `failed` with its typed failure, or `cancelled`. `start` answers that end, and throws only for a call made while an export starts or runs, or after `dispose`. It holds one export at a time and deletes no file: a failed or cancelled export leaves none, unless the cancel found it finished, and then an app that does not want the file removes it. `DocumentController` gains `isDisposed`, for a controller of an app's own.
 - The example holds the start of a video editor, built on the package's public API alone (`flutter run -t lib/editor_main.dart`): a project is made, saved and reopened, and takes video, images and audio. Its layout has a place for the preview, the timeline, the inspector, text and templates, and the history, and its bar one for export, each a folder of its own.
+- The example editor's History part: undo and redo in the bar, each named by the step the engine would take, and a list of every step the engine holds, the one the document is in marked, where a tap goes to a step. What the engine answers or refuses a call with is what the editor says, an undo asked while a drag runs or an export renders included.
 
 ## 0.4.0
 
