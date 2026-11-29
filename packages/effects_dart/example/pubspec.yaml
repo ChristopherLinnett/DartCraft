@@ -16,6 +16,8 @@ dev_dependencies:
     sdk: flutter
   integration_test:
     sdk: flutter
+  # Reads the notification's screen, which the proof of a cancel from the notification taps.
+  xml: ^7.1.0
 
 flutter:
   uses-material-design: true

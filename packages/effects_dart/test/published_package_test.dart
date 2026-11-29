@@ -79,13 +79,15 @@ void main() {
     );
   });
 
-  test('tool/, test/, and the example\'s integration tests and tools each '
-      'name everything in them as left out of the published package', () {
+  test('tool/, test/, and the example\'s integration tests, its tools and the '
+      'tests of them each name everything in them as left out of the '
+      'published package', () {
     for (final String folder in <String>[
       'tool',
       'test',
       'example/integration_test',
       'example/tool',
+      'example/test/tool',
     ]) {
       final File ignore = File(
         p.join(repositoryRoot.path, folder, '.pubignore'),
