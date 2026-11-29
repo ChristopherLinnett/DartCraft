@@ -30,6 +30,14 @@ interface FrameMemory {
  * block with the C library's `free`, so it must come from the C library's `malloc` and from nothing else.
  */
 object CLibraryMemory : FrameMemory {
+    private val freed = AtomicLong()
+
+    /**
+     * How many blocks the native side has given back since the process started. A program on a device, where the real
+     * `free` leaves no block to look at, tells by it that each block Dart did not take went back, and went back once.
+     */
+    val frees: Long get() = freed.get()
+
     override fun allocate(size: Long): Long = Native.malloc(size)
 
     override fun copy(
@@ -41,6 +49,7 @@ object CLibraryMemory : FrameMemory {
     }
 
     override fun free(address: Long) {
+        freed.incrementAndGet()
         Native.free(address)
     }
 }
@@ -73,7 +82,7 @@ private val PixelFormat.words: String
  * This frame, asked for as [asked], copied once into a block of [memory], as what tells Dart where it is.
  *
  * The block's address is put in [block] the moment it exists, so that whoever makes this call can give the block
- * back if the call ends any other way than by answering: the block is Dart's only once the answer is sent.
+ * back if the call ends any other way than by answering: the block is the call's until its answer is sent.
  *
  * Throws the bridge's own `bad-frame` for a frame that is not what was asked for, or whose bytes are not its size,
  * before anything is allocated, and `no-memory` when the C library has none.

@@ -152,10 +152,10 @@ import Testing
         EngineRegistry.register("closes") { _, _ in ClosedAfterEnd() }
         let host = host()
         let handle = try await host.startEngine(noun: "closes", options: options)
-        let before = try await host.recovery(handle: handle)
+        let before = try await host.recovery(session: theSession, handle: handle)
         try await host.shutDown(handle: handle)
-        let after = try await host.recovery(handle: handle)
-        let again = try await host.recovery(handle: handle)
+        let after = try await host.recovery(session: theSession, handle: handle)
+        let again = try await host.recovery(session: theSession, handle: handle)
         #expect(before.journal == ["journal"])
         #expect(after.journal == before.journal && after.removed == before.removed)
         #expect(after.untouched == before.untouched && after.refused.map(\.path) == before.refused.map(\.path))
@@ -166,9 +166,9 @@ import Testing
         EngineRegistry.register("recovery-fails") { _, _ in RecoveryFails() }
         let host = host()
         let handle = try await host.startEngine(noun: "recovery-fails", options: options)
-        let before = await failure { _ = try await host.recovery(handle: handle) }
+        let before = await failure { _ = try await host.recovery(session: theSession, handle: handle) }
         try await host.shutDown(handle: handle)
-        let after = await failure { _ = try await host.recovery(handle: handle) }
+        let after = await failure { _ = try await host.recovery(session: theSession, handle: handle) }
         #expect(before?.code == "io")
         #expect(after?.code == before?.code)
         #expect(after?.message == before?.message)
@@ -182,7 +182,7 @@ import Testing
         let handle = try await host.startEngine(noun: "read-once", options: options)
         #expect(engine.recoveries.value == 1)
         try await host.shutDown(handle: handle)
-        #expect(try await host.recovery(handle: handle).journal == ["journal"])
+        #expect(try await host.recovery(session: theSession, handle: handle).journal == ["journal"])
         #expect(engine.recoveries.value == 1)
     }
 
@@ -298,9 +298,11 @@ import Testing
         try await host.shutDown(handle: handle)
         #expect(holder.engine?.ends.value == 1)
         #expect(try await host.runningEngines().isEmpty)
-        let refused = await failure { _ = try await host.request(handle: handle, method: "echo", params: json("{}")) }
+        let refused = await failure {
+            _ = try await host.request(session: theSession, handle: handle, method: "echo", params: json("{}"))
+        }
         #expect(refused?.code == "not-started")
-        #expect(try await host.recovery(handle: handle).journal == ["journal"])
+        #expect(try await host.recovery(session: theSession, handle: handle).journal == ["journal"])
         holder.engine = nil
         #expect(ended == nil, "the host holds an engine whose end failed")
     }
@@ -352,7 +354,10 @@ import Testing
         #expect(await first.value == nil)
         #expect(engine.ends.value == 1)
         #expect(await failure { try await host.shutDown(handle: handle) }?.code == "not-started")
-        #expect(await failure { _ = try await host.recovery(handle: handle) }?.code == "not-started")
+        #expect(
+            await failure { _ = try await host.recovery(session: theSession, handle: handle) }?.code
+                == "not-started"
+        )
     }
 
     @Test func everyOtherCallOfAnEndedHandleIsNotStartedAsItIsForAHandleNeverStarted() async throws {
@@ -362,15 +367,19 @@ import Testing
         for named in [handle, Self.unknown] {
             var refused: [String: PigeonError?] = [:]
             refused["request"] = await failure {
-                _ = try await host.request(handle: named, method: "echo", params: json("{}"))
+                _ = try await host.request(session: theSession, handle: named, method: "echo", params: json("{}"))
             }
-            refused["mcp"] = await failure { _ = try await host.mcp(handle: named, line: json("line")) }
+            refused["mcp"] = await failure {
+                _ = try await host.mcp(session: theSession, handle: named, line: json("line"))
+            }
             refused["runJob"] = await failure {
                 _ = try await host.runJob(
-                    handle: named, job: try await host.reserveJob(), method: "echo", params: json("{}"))
+                    session: theSession, handle: named, job: try await host.reserveJob(), method: "echo",
+                    params: json("{}"))
             }
             refused["frame"] = await failure {
-                _ = try await host.frame(handle: named, params: json("{}"), format: .bgra8Premultiplied)
+                _ = try await host.frame(
+                    session: theSession, handle: named, params: json("{}"), format: .bgra8Premultiplied)
             }
             refused["createPreview"] = await failure {
                 _ = try await host.createPreview(
@@ -388,13 +397,18 @@ import Testing
     @Test func aHandleNeverStartedIsRefusedAShutDownAndARecoveryAsNotStarted() async throws {
         let host = host()
         #expect(await failure { try await host.shutDown(handle: Self.unknown) }?.code == "not-started")
-        #expect(await failure { _ = try await host.recovery(handle: Self.unknown) }?.code == "not-started")
+        #expect(
+            await failure { _ = try await host.recovery(session: theSession, handle: Self.unknown) }?.code
+                == "not-started"
+        )
         let other = self.host()
         let ofOther = try await other.startEngine(noun: standInNoun, options: options)
         try await other.shutDown(handle: ofOther)
         // Another Flutter engine's ended handle is no handle of this host's.
         #expect(await failure { try await host.shutDown(handle: ofOther) }?.code == "not-started")
-        #expect(await failure { _ = try await host.recovery(handle: ofOther) }?.code == "not-started")
+        #expect(
+            await failure { _ = try await host.recovery(session: theSession, handle: ofOther) }?.code == "not-started"
+        )
     }
 
     @Test func onlyTheNewestSixtyFourEndedEnginesAreRemembered() async throws {
@@ -406,11 +420,13 @@ import Testing
         for handle in handles { try await host.shutDown(handle: handle) }
         for forgotten in handles.prefix(6) {
             #expect(await failure { try await host.shutDown(handle: forgotten) }?.code == "not-started")
-            #expect(await failure { _ = try await host.recovery(handle: forgotten) }?.code == "not-started")
+            #expect(
+                await failure { _ = try await host.recovery(session: theSession, handle: forgotten) }?.code
+                    == "not-started")
         }
         for kept in handles.dropFirst(6) {
             try await host.shutDown(handle: kept)
-            #expect(try await host.recovery(handle: kept).journal == ["journal"])
+            #expect(try await host.recovery(session: theSession, handle: kept).journal == ["journal"])
         }
     }
 
@@ -421,7 +437,10 @@ import Testing
         try await host.shutDown(handle: handle)
         await host.detach().value
         #expect(await failure { try await host.shutDown(handle: handle) }?.code == "not-started")
-        #expect(await failure { _ = try await host.recovery(handle: handle) }?.code == "not-started")
+        #expect(
+            await failure { _ = try await host.recovery(session: theSession, handle: handle) }?.code
+                == "not-started"
+        )
     }
 
     @Test func aThousandEnginesStartedAndEndedLeaveNothingOfThemHeld() async throws {
@@ -445,7 +464,12 @@ import Testing
         let second = try await host.startEngine(noun: standInNoun, options: options)
         #expect(second != first)
         #expect(try await host.runningEngines().map(\.handle) == [second])
-        #expect(text(try await host.request(handle: second, method: "echo", params: json("{}"))) == "{}")
+        #expect(
+            text(
+                try await host.request(
+                    session: theSession, handle: second, method: "echo", params: json("{}")
+                )) == "{}"
+        )
     }
 
     /// An engine whose `recovery` is a journal of one text of `bytes` plain letters.
@@ -488,7 +512,7 @@ import Testing
 
     /// What `recovery` of the engine under `handle` was refused with, as it compares.
     private func refusal(_ host: CraftBridgeHost, _ handle: Int64) async -> [String] {
-        let refused = await failure { _ = try await host.recovery(handle: handle) }
+        let refused = await failure { _ = try await host.recovery(session: theSession, handle: handle) }
         return [refused?.code ?? "", refused?.message ?? "", "\(refused?.details ?? "")"]
     }
 
@@ -498,7 +522,7 @@ import Testing
         for handle in handles {
             try await host.shutDown(handle: handle)
             do {
-                let report = try await host.recovery(handle: handle)
+                let report = try await host.recovery(session: theSession, handle: handle)
                 if report.carried != nil { _ = try carried(report) }
                 kept.append(true)
             } catch let refused as PigeonError {
@@ -516,7 +540,7 @@ import Testing
         let before = await refusal(host, handle)
         try await host.shutDown(handle: handle)
         try await host.shutDown(handle: handle)
-        let after = await failure { _ = try await host.recovery(handle: handle) }
+        let after = await failure { _ = try await host.recovery(session: theSession, handle: handle) }
         #expect(after?.code == "reply-too-large")
         #expect(
             after?.message
@@ -525,7 +549,7 @@ import Testing
             after?.details as? [String: Int64] == ["size": Int64(maxReplyBytes + 1), "limit": Int64(maxReplyBytes)])
         #expect(await refusal(host, handle).prefix(2) == before.prefix(2))
         let other = await failure {
-            _ = try await host.request(handle: handle, method: "echo", params: json("{}"))
+            _ = try await host.request(session: theSession, handle: handle, method: "echo", params: json("{}"))
         }
         #expect(other?.code == "not-started")
     }
@@ -544,13 +568,13 @@ import Testing
         // The text is at the limit and the JSON it crosses as is over it, so the carry refuses it, at both times.
         let host = host()
         let handle = try await reporting(maxReplyBytes, on: host)
-        let before = await failure { _ = try await host.recovery(handle: handle) }
+        let before = await failure { _ = try await host.recovery(session: theSession, handle: handle) }
         #expect(before?.code == "reply-too-large")
         let size = (before?.details as? [String: Int64])?["size"] ?? 0
         #expect(size > Int64(maxReplyBytes), "a report the size of the limit is not refused for its text")
         try await host.shutDown(handle: handle)
         try await host.shutDown(handle: handle)
-        let after = await failure { _ = try await host.recovery(handle: handle) }
+        let after = await failure { _ = try await host.recovery(session: theSession, handle: handle) }
         #expect(after?.code == before?.code && after?.message == before?.message)
         #expect(after?.details as? [String: Int64] == before?.details as? [String: Int64])
     }
@@ -559,9 +583,9 @@ import Testing
         // Under the limit by more than the JSON a report crosses as adds to its text.
         let host = host()
         let handle = try await reporting(maxReplyBytes - 1024, on: host)
-        let before = try carried(try await host.recovery(handle: handle))
+        let before = try carried(try await host.recovery(session: theSession, handle: handle))
         try await host.shutDown(handle: handle)
-        let after = try carried(try await host.recovery(handle: handle))
+        let after = try carried(try await host.recovery(session: theSession, handle: handle))
         #expect(before == after, "the report is not the one before the end")
     }
 
@@ -604,7 +628,7 @@ import Testing
         for _ in 0..<3 { _ = try await ended(maxReplyBytes, on: host) }
         #expect(await refusal(host, tooLarge).first == "reply-too-large")
         #expect(await refusal(host, fails).first == "io")
-        #expect(try await host.recovery(handle: empty).journal == [""])
+        #expect(try await host.recovery(session: theSession, handle: empty).journal == [""])
         for handle in [tooLarge, fails, empty] { try await host.shutDown(handle: handle) }
     }
 
@@ -639,7 +663,7 @@ import Testing
             for handle in handles {
                 group.addTask {
                     do {
-                        let report = try await host.recovery(handle: handle)
+                        let report = try await host.recovery(session: theSession, handle: handle)
                         _ = try self.carried(report)
                     } catch let refused as PigeonError {
                         #expect(refused.code == "not-started")
@@ -678,7 +702,7 @@ import Testing
         let handles = bytesOf.keys.sorted()
 
         func read(_ handle: Int64) async throws {
-            let report = try await host.recovery(handle: handle)
+            let report = try await host.recovery(session: theSession, handle: handle)
             if report.carried != nil { _ = try carried(report) }
         }
         let unlawful = try await withThrowingTaskGroup(of: [String].self) { group in

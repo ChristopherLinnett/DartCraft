@@ -14,6 +14,13 @@
 // a file of the app's temporary folder, to `LC2 FRAMES STARTED`. The Dart that restarted must find each of them freed
 // exactly once, by the finalizers of the isolate group that held them, to `LC2 FRAMES DONE`.
 //
+// It is sent four large replies that it does not take, as a reply is that Flutter dropped, and says how many blocks the
+// native side has given back and how many bytes the allocator holds in a file of the same folder, to `CORE18 STARTED`.
+// From then on it asks another engine for large replies and frames without end, so some are on their way to it whenever
+// it is restarted. The Dart that restarted must find that the native side gave back the four, and none of them twice,
+// which would end the process, to `CORE18 DONE`. It says what the allocator holds more, which a restart that leaves
+// nothing adds to as well: 14 to 21 MiB either way on an Android emulator, and nothing on an iOS simulator.
+//
 // It also shuts down an engine twice while its end is held up for eight seconds, and is restarted meanwhile; the Dart
 // that restarted shuts that engine down a third time, which must answer only once the end is due, to `LC2 WAIT`.
 //
@@ -38,6 +45,7 @@ import 'package:dart_craft/src/generated/bridge.g.dart';
 import 'package:dart_craft/src/craft_engine.dart';
 import 'package:dart_craft_example/counted_frames.dart';
 import 'package:dart_craft_example/main.dart';
+import 'package:dart_craft_example/second_engine.dart';
 import 'package:dart_craft_example/stand_in.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -114,6 +122,7 @@ Future<void> _start() async {
     'heard and never said so ${untold.id}, running ${running.id}',
   );
   print('LC2 FRAMES STARTED held ${_held.length} frames as bytes');
+  await _leave();
   await _startEnding();
   print(
     'CORE56 STARTED previews with textures ${showing.handle.textureId} and '
@@ -123,6 +132,77 @@ Future<void> _start() async {
 }
 
 const _heldFrames = 5;
+
+/// How many replies the first Dart is sent and does not take.
+const _leftReplies = 4;
+
+/// Where the Dart that restarts is told what the native side had given back, and what the allocator held, before.
+final _leftFile = File('${Directory.systemTemp.path}/core18_left_replies.txt');
+
+Future<int> _nativeFrees() async =>
+    (await enginesChannel.invokeMethod<int>('nativeFrees'))!;
+
+Future<int> _nativeHeap() async =>
+    (await enginesChannel.invokeMethod<int>('nativeHeap'))!;
+
+/// Is sent the replies this Dart does not take, and from then on has answers on their way to it, of an engine of their
+/// own, since the running job holds the other's one thread. The Dart that restarts ends it.
+Future<void> _leave() async {
+  final asked = await CraftEngine.start(standInNoun);
+  final heap = await _nativeHeap();
+  final frees = await _nativeFrees();
+  await leaveReplies(asked.handle, _leftReplies);
+  final now = await _nativeFrees();
+  await _leftFile.writeAsString('$now $heap ${asked.handle}');
+  final line = 'x' * leftReplyBytes;
+  for (var asker = 0; asker < manyAnswers; asker++) {
+    _askWithoutEnd(asked, line).ignore();
+  }
+  print(
+    'CORE18 STARTED left $_leftReplies replies untaken; the native side gave '
+    'back ${now - frees} blocks meanwhile',
+  );
+}
+
+/// Asks [engine] for a large reply and a frame held as bytes, one after the other and without end. Neither is decoded
+/// on an isolate of its own: the tool that restarts this Dart ends every other isolate first, and one that comes and
+/// goes meanwhile may hold it up.
+Future<void> _askWithoutEnd(CraftEngine engine, String line) async {
+  for (;;) {
+    await engine.mcp(line);
+    await engine.frameBytes({'width': 1024, 'height': 1024});
+  }
+}
+
+/// What the native side gave back of what it sent the Dart before: the replies that Dart did not take at the least, and
+/// beside them the answers that were on their way to it.
+Future<void> _leftAfterRestart() async {
+  if (!_leftFile.existsSync()) {
+    print('CORE18 NONE: no earlier Dart left replies');
+    return;
+  }
+  final [frees, heap, handle] = _leftFile
+      .readAsStringSync()
+      .split(' ')
+      .map(int.parse)
+      .toList();
+  _leftFile.deleteSync();
+  await CraftBridgeApi().shutDown(handle);
+  final clock = Stopwatch()..start();
+  while (await _nativeFrees() - frees < _leftReplies &&
+      clock.elapsed < const Duration(seconds: 10)) {
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  await Future<void>.delayed(const Duration(milliseconds: 500));
+  final freed = await _nativeFrees() - frees;
+  final grew = await _nativeHeap() - heap;
+  print(
+    'CORE18 FOUND the native side gave back $freed blocks since: the '
+    '$_leftReplies left and ${freed - _leftReplies} of the answers on their '
+    'way; the allocator holds ${grew ~/ 1024} KiB more than before them',
+  );
+  print('CORE18 DONE');
+}
 
 /// Where the Dart that restarts is told which engine was ending when its predecessor went, and when that end is due.
 final _endingFile = File('${Directory.systemTemp.path}/lc2_ending_engine.txt');
@@ -304,6 +384,8 @@ Future<void> main() async {
   if (running.isEmpty) {
     await _start();
   } else {
-    await _find(running.last);
+    // The engine the Dart before asked without end is ended first, which leaves the one this Dart is to find.
+    await _leftAfterRestart();
+    await _find((await CraftEngine.running(noun: standInNoun)).last);
   }
 }

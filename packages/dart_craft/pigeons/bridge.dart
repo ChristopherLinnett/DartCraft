@@ -7,7 +7,8 @@
 //  - JSON an engine reads or writes crosses as UTF-8 bytes (`Uint8List`), never as a `String`, a `Map` or a `List`,
 //    which cost three to ten times as much to carry;
 //  - a frame crosses as the address of native memory, never as its pixels, and nothing here gives that memory
-//    back: it is Dart's from the moment the answer is sent;
+//    back: it is Dart's from the moment Dart takes it, which it does by a call into native code and by no message;
+//  - a call whose answer can carry such an address names the session of the Dart isolate it answers, first;
 //  - a reply crosses as a `ReplyMessage`, never as a bare `Uint8List`: small, as UTF-8 bytes, and above the size
 //    `nativeReplyBytes` names, as the address of native memory, as a frame does, because bytes the channel carries
 //    are held several times over on the way, on Android in a Java heap that may have little room.
@@ -139,7 +140,7 @@ enum FrameFormatMessage {
 }
 
 /// A frame in native memory: where its bytes are, how many there are, and its size in pixels. The memory came
-/// from the C library's `malloc` and belongs to Dart once this is sent.
+/// from the C library's `malloc` and is Dart's once Dart takes it.
 class FrameMessage {
   FrameMessage({
     required this.address,
@@ -156,7 +157,7 @@ class FrameMessage {
 
 /// An engine's reply, as UTF-8 JSON, in one of two forms: [bytes], which the channel carries, for a reply of at most
 /// `nativeReplyBytes`, and otherwise [address], [byteLength] bytes of native memory from the C library's `malloc`
-/// that belong to Dart once this is sent, as a frame's do. Exactly one is there: a reply in [bytes] has the address 0 and
+/// that are Dart's once Dart takes them, as a frame's are. Exactly one is there: a reply in [bytes] has the address 0 and
 /// its length in [byteLength].
 class ReplyMessage {
   ReplyMessage({
@@ -322,8 +323,37 @@ abstract class CraftBridgeEvents {
   PreviewEventMessage previewEvents();
 }
 
+/// A Dart isolate as the native side knows it: the number every call of it that can be answered with native memory
+/// names, and where the two C functions are that say what became of that memory.
+///
+/// They are functions and no methods because a message can be lost, late or overtaken by another, and whichever
+/// side then frees a block has to know that the other does not.
+class BlockSessionMessage {
+  BlockSessionMessage({
+    required this.session,
+    required this.take,
+    required this.end,
+  });
+
+  /// The session's number, which no other Dart isolate of the process has or has had.
+  int session;
+
+  /// Where `int32_t take(int64_t session, int64_t block)` is: it makes the block that a call of the session was
+  /// answered with Dart's, and answers 1, or 0 for a block that is not the session's to take.
+  int take;
+
+  /// Where `void end(void *session)` is, which a native finalizer calls when the session's isolate has ended: it
+  /// gives back every block the isolate was sent and did not take.
+  int end;
+}
+
 @HostApi()
 abstract class CraftBridgeApi {
+  /// Begins the session of the Dart isolate that asks, which its other calls name.
+  @async
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  BlockSessionMessage beginSession();
+
   /// Starts the engine of the Craft app registered under [noun] and answers the handle it is held under.
   @async
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
@@ -334,21 +364,27 @@ abstract class CraftBridgeApi {
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
   List<RunningEngineMessage> runningEngines();
 
-  /// Runs [method] on the engine under [handle]; [params] and the answer are UTF-8 JSON, the answer as a [ReplyMessage].
+  /// Runs [method] on the engine under [handle] for the Dart isolate of [session]; [params] and the answer are UTF-8
+  /// JSON, the answer as a [ReplyMessage].
   @async
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
-  ReplyMessage request(int handle, String method, Uint8List params);
+  ReplyMessage request(
+    int session,
+    int handle,
+    String method,
+    Uint8List params,
+  );
 
   /// Hands the engine one line of an MCP transport, as UTF-8; the answer is the one line it replies with, or `null`
   /// for a line that needs no reply.
   @async
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
-  ReplyMessage? mcp(int handle, Uint8List line);
+  ReplyMessage? mcp(int session, int handle, Uint8List line);
 
   /// What the engine's start did about the files a killed export left behind.
   @async
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
-  RecoveryMessage recovery(int handle);
+  RecoveryMessage recovery(int session, int handle);
 
   /// Ends the engine under [handle]; the handle is not running afterwards.
   @async
@@ -365,7 +401,13 @@ abstract class CraftBridgeApi {
   /// the job events meanwhile.
   @async
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
-  ReplyMessage runJob(int handle, int job, String method, Uint8List params);
+  ReplyMessage runJob(
+    int session,
+    int handle,
+    int job,
+    String method,
+    Uint8List params,
+  );
 
   /// Asks the engine to stop the job [job]. A job the cancel reaches while it runs ends without an answer: as
   /// cancelled, or with what its engine failed it with. A job that has ended is left alone.
@@ -383,7 +425,7 @@ abstract class CraftBridgeApi {
   /// once when it has ended.
   @async
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
-  ReplyMessage awaitJob(int job);
+  ReplyMessage awaitJob(int session, int job);
 
   /// Tells the native side that Dart has heard the answer of the job [job], which it keeps until then, so that a
   /// Dart that restarts as a job ends does not lose the answer. A job still running is left alone.
@@ -395,7 +437,12 @@ abstract class CraftBridgeApi {
   /// request as UTF-8 JSON, which only the engine reads.
   @async
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
-  FrameMessage frame(int handle, Uint8List params, FrameFormatMessage format);
+  FrameMessage frame(
+    int session,
+    int handle,
+    Uint8List params,
+    FrameFormatMessage format,
+  );
 
   /// Makes a preview of the engine under [handle], asking a texture of [size], and answers it. [session] names
   /// the Dart isolate that asks: a session the native side has not seen ends every preview of the one before.

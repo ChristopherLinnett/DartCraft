@@ -35,21 +35,21 @@ class BridgeHostTest : HostTesting() {
     @Test fun `any method crosses as UTF-8 JSON both ways`() {
         val host = host()
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val reply = pigeon { host.request(handle, "echo", json("""{"é":[1,"ü"]}""")) }
+        val reply = pigeon { host.request(SESSION, handle, "echo", json("""{"é":[1,"ü"]}""")) }
         assertEquals("""{"é":[1,"ü"]}""", reply.text())
     }
 
     @Test fun `an mcp line crosses as UTF-8 and a line with no answer is null`() {
         val host = host()
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        assertEquals("re:é", pigeon { host.mcp(handle, json("é")) }!!.text())
-        assertNull(pigeon { host.mcp(handle, json("")) })
+        assertEquals("re:é", pigeon { host.mcp(SESSION, handle, json("é")) }!!.text())
+        assertNull(pigeon { host.mcp(SESSION, handle, json("")) })
     }
 
     @Test fun `recovery carries every part of the report`() {
         val host = host()
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val report = pigeon { host.recovery(handle) }
+        val report = pigeon { host.recovery(SESSION, handle) }
         assertEquals(listOf("removed"), report.removed)
         assertEquals(listOf("untouched"), report.untouched)
         assertEquals("refused", report.refused.single().path)
@@ -65,12 +65,12 @@ class BridgeHostTest : HostTesting() {
         val host = host()
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
         for (kind in listOf("invalidParams", "notFound", "unsupported", "io", "gpu", "internal")) {
-            val error = failure { host.request(handle, "fail", json("""{"kind":"$kind","detail":"the detail"}""")) }
+            val error = failure { host.request(SESSION, handle, "fail", json("""{"kind":"$kind","detail":"the detail"}""")) }
             assertEquals(kind, error.code)
             assertEquals("$kind: the detail", error.message)
             assertEquals(mapOf("detail" to "the detail"), error.details)
         }
-        val cancelled = failure { host.request(handle, "fail", json("""{"kind":"cancelled"}""")) }
+        val cancelled = failure { host.request(SESSION, handle, "fail", json("""{"kind":"cancelled"}""")) }
         assertEquals("cancelled", cancelled.code)
         assertEquals("cancelled: the detail", cancelled.message)
         assertEquals(emptyMap<String, Any>(), cancelled.details)
@@ -79,17 +79,17 @@ class BridgeHostTest : HostTesting() {
     @Test fun `a failed command carries its command and its step`() {
         val host = host()
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val withStep = failure { host.request(handle, "fail", json("""{"kind":"commandFailed","command":"c.d","step":3}""")) }
+        val withStep = failure { host.request(SESSION, handle, "fail", json("""{"kind":"commandFailed","command":"c.d","step":3}""")) }
         assertEquals("commandFailed", withStep.code)
         assertEquals(mapOf("detail" to "the detail", "command" to "c.d", "step" to 3L), withStep.details)
-        val noStep = failure { host.request(handle, "fail", json("""{"kind":"commandFailed","command":"c.d"}""")) }
+        val noStep = failure { host.request(SESSION, handle, "fail", json("""{"kind":"commandFailed","command":"c.d"}""")) }
         assertEquals(mapOf("detail" to "the detail", "command" to "c.d"), noStep.details)
     }
 
     @Test fun `a failure that is no refusal of the parent is the internal kind in its own words`() {
         val host = host()
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val error = failure { host.request(handle, "fail", json("""{"kind":"nothing-like-it"}""")) }
+        val error = failure { host.request(SESSION, handle, "fail", json("""{"kind":"nothing-like-it"}""")) }
         assertEquals("internal", error.code)
         assertTrue(error.message!!.startsWith("the native side failed: "))
         assertEquals(mapOf("detail" to error.message), error.details)
@@ -124,12 +124,12 @@ class BridgeHostTest : HostTesting() {
 
     @Test fun `a call on a handle that is not running is not-started`() {
         val host = host()
-        val error = failure { host.request(404, "echo", json("{}")) }
+        val error = failure { host.request(SESSION, 404, "echo", json("{}")) }
         assertEquals("not-started", error.code)
         assertEquals("no engine is running under handle 404", error.message)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
         pigeon { host.shutDown(handle) }
-        assertEquals("not-started", failure { host.request(handle, "echo", json("{}")) }.code)
+        assertEquals("not-started", failure { host.request(SESSION, handle, "echo", json("{}")) }.code)
         // The parent's engine answers a second shut down with success, and so does the bridge for an engine it ended.
         pigeon { host.shutDown(handle) }
     }
@@ -141,7 +141,7 @@ class BridgeHostTest : HostTesting() {
         val found = pigeon { host.runningEngines() }.single()
         assertEquals(handle, found.handle)
         assertEquals(STAND_IN_NOUN, found.noun)
-        assertEquals("{}", pigeon { host.request(found.handle, "echo", json("{}")) }.text())
+        assertEquals("{}", pigeon { host.request(SESSION, found.handle, "echo", json("{}")) }.text())
     }
 
     @Test fun `two Flutter engines in one process each end only their own engines when they detach`() {
@@ -151,8 +151,8 @@ class BridgeHostTest : HostTesting() {
         val ofSecond = pigeon { second.startEngine(STAND_IN_NOUN, options) }
         assertNotEquals(ofFirst, ofSecond)
         runBlocking { first.detach().join() }
-        assertEquals("not-started", failure { first.request(ofFirst, "echo", json("{}")) }.code)
-        assertEquals("{}", pigeon { second.request(ofSecond, "echo", json("{}")) }.text())
+        assertEquals("not-started", failure { first.request(SESSION, ofFirst, "echo", json("{}")) }.code)
+        assertEquals("{}", pigeon { second.request(SESSION, ofSecond, "echo", json("{}")) }.text())
         // The registry is the process's: the detach took no starter, so the first Flutter engine's successor starts.
         assertNotNull(pigeon { host().startEngine(STAND_IN_NOUN, options) })
     }
@@ -235,19 +235,20 @@ class BridgeHostTest : HostTesting() {
                     answer
                 }.also { giveUp.cancel(false) }
             }
+            watched("beginSession") { host.beginSession() }
             val handle = watched("startEngine") { host.startEngine("threads", options) }
             watched("runningEngines") { host.runningEngines() }
-            watched("request") { host.request(handle, "echo", json("{}")) }
-            watched("mcp") { host.mcp(handle, json("line")) }
-            watched("recovery") { host.recovery(handle) }
+            watched("request") { host.request(SESSION, handle, "echo", json("{}")) }
+            watched("mcp") { host.mcp(SESSION, handle, json("line")) }
+            watched("recovery") { host.recovery(SESSION, handle) }
             // A job that reports nothing, so that nothing is posted to a main thread a JVM has none of.
             val job = watched("reserveJob") { host.reserveJob() }
-            watched("runJob") { host.runJob(handle, job, "echo", json("{}")) }
+            watched("runJob") { host.runJob(SESSION, handle, job, "echo", json("{}")) }
             watched("listJobs") { host.listJobs() }
-            watched("awaitJob") { host.awaitJob(job) }
+            watched("awaitJob") { host.awaitJob(SESSION, job) }
             watched("cancelJob") { host.cancelJob(job) }
             watched("forgetJob") { host.forgetJob(job) }
-            watched("frame") { host.frame(handle, json("""{"width":2,"height":2}"""), FrameFormatMessage.BGRA8PREMULTIPLIED) }
+            watched("frame") { host.frame(SESSION, handle, json("""{"width":2,"height":2}"""), FrameFormatMessage.BGRA8PREMULTIPLIED) }
             // A preview draws from an engine of its own, so that the calls above are counted exactly.
             val previewed = pigeon { host.startEngine("threads", options) }
             val preview = watched("createPreview") { host.createPreview(1, previewed, PreviewSizeMessage(2, 2)) }.preview
@@ -302,8 +303,8 @@ class BridgeHostTest : HostTesting() {
                 it.toByteArray(Charsets.UTF_8)
             }
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        pigeon { host.request(handle, "echo", json("{}")) }
-        pigeon { host.mcp(handle, json("line")) }
+        pigeon { host.request(SESSION, handle, "echo", json("{}")) }
+        pigeon { host.mcp(SESSION, handle, json("line")) }
         assertEquals(2, encodedOn.size)
         // Held by how an IO worker's name begins, as in the test above: the engine's thread and the caller's are
         // none.
@@ -323,13 +324,13 @@ class BridgeHostTest : HostTesting() {
             }
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
         // The 10 MB string is built on the engine's thread once, so what follows costs the engine nothing.
-        pigeon { host.request(handle, "big", json("""{"bytes":10000000}""")) }
+        pigeon { host.request(SESSION, handle, "big", json("""{"bytes":10000000}""")) }
         val small = json("""{"s":"${"y".repeat(1000)}"}""")
         var answeredIn = Long.MAX_VALUE
         repeat(5) {
             runBlocking(Dispatchers.Unconfined) {
-                val large = async(start = CoroutineStart.UNDISPATCHED) { host.request(handle, "big", json("""{"bytes":10000000}""")) }
-                val elapsed = measureTimeMillis { host.request(handle, "echo", small) }
+                val large = async(start = CoroutineStart.UNDISPATCHED) { host.request(SESSION, handle, "big", json("""{"bytes":10000000}""")) }
+                val elapsed = measureTimeMillis { host.request(SESSION, handle, "echo", small) }
                 answeredIn = minOf(answeredIn, elapsed)
                 large.await()
             }
@@ -345,7 +346,7 @@ class BridgeHostTest : HostTesting() {
             measureTimeMillis {
                 runBlocking(Dispatchers.Unconfined) {
                     listOf(first, second)
-                        .map { async(start = CoroutineStart.UNDISPATCHED) { host.request(it, "work", json("""{"ms":200}""")) } }
+                        .map { async(start = CoroutineStart.UNDISPATCHED) { host.request(SESSION, it, "work", json("""{"ms":200}""")) } }
                         .awaitAll()
                 }
             }

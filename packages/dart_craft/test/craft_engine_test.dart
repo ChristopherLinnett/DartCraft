@@ -50,8 +50,8 @@ void main() {
         final engine = await started('effects');
         expect(engine.noun, 'effects');
         expect(engine.handle, 7);
-        final options = host.calls.single.$2[1]! as StartMessage;
-        expect(host.calls.single.$2[0], 'effects');
+        final options = host.callsOf('startEngine').single[1]! as StartMessage;
+        expect(host.callsOf('startEngine').single[0], 'effects');
         expect(options.folders, isNull);
         expect(options.gpu, GpuChoiceMessage.preferred);
       },
@@ -73,7 +73,7 @@ void main() {
           fonts: ['/f'],
         ),
       );
-      final options = host.calls.single.$2[1]! as StartMessage;
+      final options = host.callsOf('startEngine').single[1]! as StartMessage;
       expect(options.gpu, GpuChoiceMessage.cpuOnly);
       final folders = options.folders!;
       expect(folders.container, '/c');
@@ -115,9 +115,10 @@ void main() {
         'echo': [1, 'é'],
       });
       final (_, arguments) = host.calls.last;
-      expect(arguments[0], 7);
-      expect(arguments[1], 'anything.at.all');
-      expect(utf8.decode(arguments[2]! as Uint8List), '{"a":[1,"é"]}');
+      expect(arguments[0], host.session);
+      expect(arguments[1], 7);
+      expect(arguments[2], 'anything.at.all');
+      expect(utf8.decode(arguments[3]! as Uint8List), '{"a":[1,"é"]}');
     });
 
     test('writes a whole number whole, whatever holds it', () async {
@@ -130,7 +131,7 @@ void main() {
         'index': 2,
       });
       expect(
-        utf8.decode(host.calls.last.$2[2]! as Uint8List),
+        utf8.decode(host.calls.last.$2[3]! as Uint8List),
         '{"steps":3,"at":[3,4],"scale":2.5,"index":2}',
       );
     });
@@ -246,7 +247,7 @@ void main() {
       final engine = await started();
       host.handlers['mcp'] = (arguments) => [bytes('{"id":1,"é":true}')];
       expect(await engine.mcp('{"id":1}'), '{"id":1,"é":true}');
-      expect(utf8.decode(host.calls.last.$2[1]! as Uint8List), '{"id":1}');
+      expect(utf8.decode(host.calls.last.$2[2]! as Uint8List), '{"id":1}');
     });
 
     test('a line that needs no reply answers null', () async {
@@ -290,7 +291,7 @@ void main() {
         },
       );
       expect(
-        utf8.decode(host.calls.last.$2[1]! as Uint8List),
+        utf8.decode(host.calls.last.$2[2]! as Uint8List),
         '{"id":1,"method":"tools/call","params":{"arguments":{"layer":2}}}',
       );
       expect(offIsolate, isEmpty);
@@ -425,7 +426,7 @@ void main() {
       expect((await engine.recovery()).removed, ['a']);
       expect(
         [for (final call in host.calls) call.$1]
-            .where((name) => name != 'startEngine'),
+            .where((name) => name != 'startEngine' && name != 'beginSession'),
         ['shutDown', 'shutDown', 'recovery'],
       );
     });

@@ -1,7 +1,7 @@
 // One frame an engine rendered, in the two forms Flutter takes image data in: its bytes, and an image.
 //
 // The native side renders the frame, copies it once into memory from the C library's `malloc`, and answers where
-// that memory is. No pixel crosses the channel. The memory is Dart's from the moment the answer is sent, and each
+// that memory is. No pixel crosses the channel. The memory is Dart's from the moment a form takes it, and each
 // form gives it back in its own way, exactly once: the bytes when the collector takes the list that views them,
 // the image as soon as its decode has copied them. No block ever gets both.
 
@@ -225,6 +225,9 @@ final class FrameForms {
   /// not agree is freed here, once, since nothing else will ever free it.
   Pointer<Void> _taken(FrameMessage frame, {required bool pixels}) {
     final block = Pointer<Void>.fromAddress(frame.address);
+    if (block != nullptr) {
+      blocks.take(block);
+    }
     final sized =
         frame.width > 0 &&
         frame.height > 0 &&

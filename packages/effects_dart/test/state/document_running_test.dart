@@ -613,7 +613,14 @@ void main() {
     test('where the platform answers it, the finding crosses to the native '
         'side, which this machine has none of: the bridge answers it as it '
         'answers a start here', () async {
-      TestWidgetsFlutterBinding.ensureInitialized();
+      // A host with no script answers what Dart says as it starts and leaves the listing unanswered, as this test means.
+      final StandInHost host = StandInHost()
+        ..install(
+          TestWidgetsFlutterBinding.ensureInitialized()
+              .defaultBinaryMessenger
+              .setMockMessageHandler,
+        );
+      addTearDown(host.uninstall);
       await expectLater(
         EffectsDocument.running(),
         throwsA(

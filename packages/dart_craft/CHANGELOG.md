@@ -8,6 +8,7 @@
 - On iOS a preview whose content a plugin answers as more than 2,147,483,647 pixels on a side is refused as one with no pixels is: the arithmetic of the fit ended the app.
 - A preview frame whose width and height, multiplied, are more than a whole number holds is refused by the same words as one of other bytes, on both platforms: on iOS the product ended the app, and on Android it wrapped, and could equal the bytes' count.
 - On Android a play's `from` or `until` a last bit short of half a frame is the frame before it, as it is to `PreviewPlayback.timeAt` and on iOS: the pacer took it for the next.
+- A large reply, or a frame, that never reaches its Dart isolate is given back, once: one Flutter dropped because the isolate ended first, by a hot restart, by the detach of its Flutter engine or by its own end, was never freed. An isolate takes each block by a call into native code before it reads it, and what it did not take is given back as it ends. An isolate that calls an engine beside the root one takes its own answers, whichever of the two begins or ends meanwhile. A start of an engine, and `CraftEngine.running()`, make one call more the first time an isolate makes either.
 
 ## 0.5.0
 

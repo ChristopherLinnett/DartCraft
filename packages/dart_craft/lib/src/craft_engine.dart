@@ -8,6 +8,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show internal, visibleForTesting;
 import 'package:flutter/services.dart';
 
+import 'block_session.dart';
 import 'craft_exception.dart';
 import 'folders.dart';
 import 'frames.dart';
@@ -106,7 +107,7 @@ final class CraftEngine {
     final written = encodeJson(params);
     _bridge.replies.ready();
     final reply = await _bridge._crossing(
-      () => _bridge._api.request(handle, method, written),
+      () => _bridge._api.request(_bridge.blockSession, handle, method, written),
     );
     return _bridge.replies.decoded(reply);
   }
@@ -121,7 +122,11 @@ final class CraftEngine {
   Future<String?> mcp(String line) async {
     _bridge.replies.ready();
     final reply = await _bridge._crossing(
-      () => _bridge._api.mcp(handle, Uint8List.fromList(utf8.encode(line))),
+      () => _bridge._api.mcp(
+        _bridge.blockSession,
+        handle,
+        Uint8List.fromList(utf8.encode(line)),
+      ),
     );
     if (reply == null) {
       return null;
@@ -162,7 +167,7 @@ final class CraftEngine {
     final written = encodeJson(message, path: 'message');
     _bridge.replies.ready();
     final reply = await _bridge._crossing(
-      () => _bridge._api.mcp(handle, written),
+      () => _bridge._api.mcp(_bridge.blockSession, handle, written),
     );
     if (reply == null) {
       return null;
@@ -184,7 +189,9 @@ final class CraftEngine {
   /// note on the end).
   Future<Recovery> recovery() async {
     _bridge.replies.ready();
-    final report = await _bridge._crossing(() => _bridge._api.recovery(handle));
+    final report = await _bridge._crossing(
+      () => _bridge._api.recovery(_bridge.blockSession, handle),
+    );
     final carried = report.carried;
     if (carried != null) {
       return carriedRecovery(report, await _bridge.replies.decoded(carried));
@@ -308,7 +315,9 @@ final class CraftEngine {
   ) {
     final written = encodeJson(params);
     _bridge.frames.ready();
-    return _bridge._crossing(() => _bridge._api.frame(handle, written, format));
+    return _bridge._crossing(
+      () => _bridge._api.frame(_bridge.blockSession, handle, written, format),
+    );
   }
 
   @override
@@ -316,10 +325,10 @@ final class CraftEngine {
 }
 
 /// Puts a new bridge in the place of the one the engines of an app cross, as a Dart that has just started has one: for
-/// a stand-in host, which takes the native side's place once in each test. Without it a test would meet the jobs an
-/// earlier one left running, under ids its own host gives again, and would not hear how far its own have got: the
-/// bridge listens to the native side once, in the zone of the test that started the first job, and a zone of fake
-/// time hears nothing once its test has ended.
+/// a stand-in host, as it takes the native side's place in a test and as it gives it back. Without it a test would meet
+/// the jobs an earlier one left running, under ids its own host gives again, and would not hear how far its own have
+/// got: the bridge listens to the native side once, in the zone of the test that started the first job, and a zone of
+/// fake time hears nothing once its test has ended. And its calls would name the session another native side began.
 @internal
 void startBridgeAnew() => CraftEngine._shared = CraftBridge();
 
@@ -355,6 +364,7 @@ final class CraftBridge {
       replies: replies,
       crossing: _crossing,
       events: events,
+      session: () => blockSession,
     );
     _previews = Previews(
       _api,
@@ -379,6 +389,28 @@ final class CraftBridge {
   late final Jobs _jobs;
   late final Previews _previews;
 
+  /// The number of this isolate's [BlockSession], which every call that can be answered with a block names.
+  int get blockSession => _session.number;
+
+  late BlockSession _session;
+  Future<void>? _beginning;
+
+  /// Begins this isolate's session, once, which is done before an app is answered its first engine: so every call of
+  /// an engine has a session to name, and none waits for one.
+  Future<void> _begun() => _beginning ??= _begin();
+
+  Future<void> _begin() async {
+    try {
+      frames.blocks.session = _session = BlockSession.begin(
+        await _api.beginSession(),
+      );
+    } on Object {
+      // The next start, or finding, of an engine asks again: a native side that does not answer now may then.
+      _beginning = null;
+      rethrow;
+    }
+  }
+
   /// Where a reply too large to decode in place goes.
   final OffIsolateRunner runOffIsolate;
 
@@ -394,6 +426,7 @@ final class CraftBridge {
     Folders? folders,
     GpuChoice gpu = GpuChoice.preferred,
   }) async {
+    await _crossing(_begun);
     final handle = await _crossing(
       () => _api.startEngine(
         noun,
@@ -411,6 +444,7 @@ final class CraftBridge {
 
   /// The engines still running; see [CraftEngine.running].
   Future<List<CraftEngine>> runningEngines({String? noun}) async {
+    await _crossing(_begun);
     final engines = await _crossing(_api.runningEngines);
     return [
       for (final engine in engines)
