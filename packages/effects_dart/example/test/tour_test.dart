@@ -1,26 +1,20 @@
 import 'dart:convert';
-import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart_example/tour.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'stand_in_engine.dart';
+
 /// The sentence the stand-in refuses `layer.addMask` with for a layer that is
 /// not there: the command, then words as an engine's own.
 const String noSuchLayer = 'layer.addMask: no layer $absentLayer';
 
-/// A stand-in for the engine the tour walks: it keeps what each call sends, as
-/// the text an encoder writes, and answers the replies the tour reads, with
-/// the ids an engine counts in a new document. It refuses a command on the
-/// layer the tour never makes, as an engine refuses one.
-final class TourEngine implements EngineTransport {
-  /// What each request sent, in order.
-  final List<String> sent = <String>[];
-
-  @override
-  Future<Object?> request(String method, Map<String, Object?> params) async {
-    sent.add('$method ${jsonEncode(params)}');
-    return switch (params) {
+/// What the engine the tour walks answers to [params]: the replies the tour
+/// reads, with the ids an engine counts in a new document. It refuses a
+/// command on the layer the tour never makes, as an engine refuses one.
+Object? answerTour(String method, Map<String, Object?> params) =>
+    switch (params) {
       {'params': {'layer': absentLayer}} => throw const NotFoundException(
         noSuchLayer,
         message: noSuchLayer,
@@ -45,46 +39,13 @@ final class TourEngine implements EngineTransport {
       },
       _ => <String, Object?>{'mask': 27},
     };
-  }
-
-  @override
-  Future<String?> mcp(String line) async => null;
-
-  // This stand-in answers no line, so it has none to decode. It is compiled in
-  // the example's own package, which the helpers the package's stand-ins
-  // answer through are no part of, and the tour asks it for neither what its
-  // start did nor its end.
-  @override
-  Future<Object?> mcpJson(
-    Object? message, {
-    Object? Function(Object? reply)? thenParse,
-  }) async => null;
-
-  @override
-  Future<EngineJob> startJob(String method, Map<String, Object?> params) =>
-      throw UnimplementedError();
-
-  @override
-  Future<FrameData> frameBytes(Map<String, Object?> params) =>
-      throw UnimplementedError();
-
-  @override
-  Future<ui.Image> frameImage(Map<String, Object?> params) =>
-      throw UnimplementedError();
-
-  @override
-  Future<Recovery> recovery() => throw UnimplementedError();
-
-  @override
-  Future<void> shutDown() => throw UnimplementedError();
-}
 
 void main() {
   // pub.dev shows the example as the package's first use, so the tour is held
   // here, with no engine and no device, to what its comments say each call
   // sends. The integration tests hold what it says against a running engine.
   test('the tour sends what it says it does, and says what it read', () async {
-    final TourEngine engine = TourEngine();
+    final StandInEngine engine = StandInEngine(answerTour);
     final List<String> said = <String>[];
     await tour(EffectsEngine(engine), said.add);
     expect(engine.sent, <String>[

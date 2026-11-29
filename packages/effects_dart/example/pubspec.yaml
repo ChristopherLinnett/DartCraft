@@ -1,5 +1,5 @@
 name: effects_dart_example
-description: The smallest app that uses effects_dart, and where its integration tests run.
+description: A first use of effects_dart, the start of a video editor built on it, and where its integration tests run.
 publish_to: none
 resolution: workspace
 environment:
@@ -21,3 +21,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/templates/
+    # Each sample is listed with its author, source and licence in assets/media/ASSETS.md.
+    - assets/media/sample_video.mp4
+    - assets/media/sample_image.png
+    - assets/media/sample_audio.wav

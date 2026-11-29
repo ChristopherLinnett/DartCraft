@@ -1,0 +1,71 @@
+import 'package:effects_dart/effects_dart.dart';
+
+import 'project_store.dart';
+
+/// Starts the document an editor works in, which holds its own engine.
+typedef DocumentStarter = Future<EffectsDocument> Function();
+
+/// A project that is open: its folder, and the document that holds it in an engine.
+///
+/// Every part of the editor reaches the engine through [document], so that each call that can
+/// change the project is followed by a read of it, which is what keeps what the panes show true.
+final class ProjectSession {
+  ProjectSession._(this.folder, this.document);
+
+  /// The project's folder.
+  final ProjectFolder folder;
+
+  /// The document of the engine the project is open in.
+  final EffectsDocument document;
+
+  /// Opens the project of [folder] in a document that [start] gives. A project that has no saved
+  /// document yet, as one just made, is made in it and saved, which names the file the later saves
+  /// go to; so a project whose first opening did not end is made at the next one.
+  ///
+  /// Throws what the engine refuses with, as a [CraftException]; no engine is left running then.
+  static Future<ProjectSession> begin(
+    ProjectFolder folder,
+    DocumentStarter start,
+  ) async {
+    final EffectsDocument document = await start();
+    var begun = false;
+    try {
+      final EffectsEngine engine = document.engine;
+      final String path = folder.projectFile.path;
+      if (await folder.projectFile.exists()) {
+        await engine.file.open(path: path);
+        // A saved project names its media by whole paths, and opening it looks for none of them.
+        // The check does: it says which files are gone, and finds the others again beside the
+        // project wherever its folder is now, as it is elsewhere once iOS has updated the app. The
+        // engine refuses to check a project with no items.
+        final bool isEmpty = switch (await engine.project.summary()) {
+          {'items': <Object?>[]} => true,
+          _ => false,
+        };
+        if (!isEmpty) await engine.footage.check(wait: true);
+      } else {
+        await engine.file.newProject();
+        await engine.file.saveAs(path: path);
+      }
+      begun = true;
+      return ProjectSession._(folder, document);
+    } finally {
+      if (!begun) await document.dispose();
+    }
+  }
+
+  /// Whether the project has changes it has not saved, as the engine has it now: what the
+  /// document's project shows, which something must listen to, may be of a moment before the last
+  /// call. A project the engine does not answer for may have them.
+  Future<bool> hasUnsavedChanges() async {
+    await document.refresh();
+    final DocumentSlice<ProjectState> project = document.project;
+    return project.error.value != null || (project.value?.dirty ?? true);
+  }
+
+  /// Saves the project where it was saved before.
+  Future<void> save() => document.engine.file.save();
+
+  /// Ends the document and its engine. What is not saved is lost.
+  Future<void> close() => document.dispose();
+}
