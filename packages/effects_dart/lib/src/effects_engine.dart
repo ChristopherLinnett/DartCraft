@@ -11,6 +11,7 @@ import 'engine_methods.dart';
 import 'engine_transport.dart';
 import 'request_fields.dart';
 import 'item_reference.dart';
+import 'preview_transport.dart';
 import 'reply_shape.dart';
 import 'run_step.dart';
 
@@ -358,6 +359,13 @@ final class EffectsEngine {
     checkJson(message, path: 'message');
     return _transport.mcpJson(message, thenParse: thenParse);
   }
+
+  /// A preview of this engine, asking [pixelSize] physical pixels: the controller `dart_craft` answers, whose handle
+  /// holds the texture an app shows with Flutter's own `Texture` widget. [CompositionPreviews] draws a composition
+  /// into it. A preview calls no command, so it adds nothing to the document's history and leaves its state as it
+  /// was. Throws an [UnsupportedException] for an engine of a transport that carries requests only.
+  Future<PreviewController> startPreview({required ui.Size pixelSize}) async =>
+      previewingOf(_transport).startPreview(pixelSize: pixelSize);
 
   /// What the engine's start did about the files an export left behind when the system killed the
   /// app: what it deleted, what it left as it was, and what it could not delete. The start has

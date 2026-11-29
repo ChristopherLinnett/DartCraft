@@ -103,6 +103,13 @@ public struct ParentEngineDoor: Sendable {
     public func asBridgeEngine(previewRequests: any PreviewRequests) -> any BridgeEngine {
         PreviewingDoorEngine(door: self, requests: previewRequests)
     }
+
+    /// The engine as `asBridgeEngine()` answers it, which also answers a preview's requests with the engine's own
+    /// `previewRequestMethod`: what a Craft plugin's starter answers for an engine whose method table has one, so the
+    /// plugin writes no request and the core passes the engine's on as it is.
+    public func asPreviewingBridgeEngine() -> any BridgeEngine {
+        asBridgeEngine(previewRequests: EnginePreviewRequests(ask: request))
+    }
 }
 
 extension EngineGpu {

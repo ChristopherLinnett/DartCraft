@@ -339,12 +339,21 @@ import UIKit
         #expect(await states().isEmpty)
         var noContent = ScriptedEngine()
         noContent.params = PreviewParams(params: "{}", contentWidth: 0, contentHeight: 9)
+        var endless = ScriptedEngine()
+        endless.params = PreviewParams(params: "{}", contentWidth: 9, contentHeight: .max)
         var short = ScriptedEngine()
         short.picture = EngineFrame(width: 2, height: 2, format: .bgra8Premultiplied, data: Data(count: 15))
         var straight = ScriptedEngine()
         straight.picture = EngineFrame(width: 2, height: 2, format: .rgba8Straight, data: Data(count: 16))
+        // Sizes whose product is past a whole number are no frame of the bytes, and end nothing.
+        var enormous = ScriptedEngine()
+        enormous.picture = EngineFrame(
+            width: Int(UInt32.max), height: Int(UInt32.max), format: .bgra8Premultiplied, data: Data(count: 16))
+        var boundless = ScriptedEngine()
+        boundless.picture = EngineFrame(width: .max, height: .max, format: .bgra8Premultiplied, data: Data())
         let wrong: [(ScriptedEngine, String)] = [
             (noContent, "the plugin answered a preview's content as 0 x 9 pixels"),
+            (endless, "the plugin answered a preview's content as 9 x 9223372036854775807 pixels"),
             (
                 short,
                 "the engine answered a preview frame that is not 2 x 2 pixels of premultiplied BGRA: 15 bytes of bgra8Premultiplied"
@@ -352,6 +361,14 @@ import UIKit
             (
                 straight,
                 "the engine answered a preview frame that is not 2 x 2 pixels of premultiplied BGRA: 16 bytes of rgba8Straight"
+            ),
+            (
+                enormous,
+                "the engine answered a preview frame that is not 4294967295 x 4294967295 pixels of premultiplied BGRA: 16 bytes of bgra8Premultiplied"
+            ),
+            (
+                boundless,
+                "the engine answered a preview frame that is not 9223372036854775807 x 9223372036854775807 pixels of premultiplied BGRA: 0 bytes of bgra8Premultiplied"
             ),
         ]
         for (scripted, words) in wrong {
@@ -676,6 +693,66 @@ import UIKit
         for after in play.moments { try await vsync(Self.t0 + after) }
         _ = try await started.value
         #expect(await events().compactMap { $0.shown?.seconds } == play.seconds)
+    }
+
+    @Test(arguments: [24_000.0 / 1001, 24, 30_000.0 / 1001, 30, 60])
+    func aPlayAsksForEachFrameAtThatFramesOwnTimeToTheLastBit(at fps: Double) async throws {
+        // How a play goes, then the frames of it that are ticked and the frame of the composition each chooses.
+        let hour = Int64(3600 * fps)
+        let looped = play(from: 7 / fps, fps: fps, until: 107 / fps, loop: true)
+        let plays: [(PreviewPlayMessage, [Int64], (Int64) -> Int64)] = [
+            (play(fps: fps), [0, 1, 2, 3, 7, 100, 1001, hour], { $0 }),
+            (play(from: 7 / fps, fps: fps), [0, 1, 1001, hour], { 7 + $0 }),
+            (play(fps: fps, rate: 2), [0, 1, 1001, hour], { $0 }),
+            (play(fps: fps, rate: 0.5), [0, 1, 1001, hour], { $0 }),
+            (play(from: 7 / fps, fps: fps, until: 107 / fps), [0, 99, 100], { 7 + $0 }),
+            (looped, [0, 99, 100, 250], { 7 + $0 % 100 }),
+        ]
+        for (how, ticked, chosen) in plays {
+            let preview = try await created()
+            _ = try await played(preview, how)
+            let before = engine.times.value.count
+            for frame in ticked {
+                // One microsecond into the frame, which no rounding of a clock moves out of it.
+                let into = Int64(Double(frame) * 1_000_000 / (fps * how.rate)) + 1
+                try await vsync(Self.t0 + (frame == 0 ? 0 : into))
+            }
+            #expect(Array(engine.times.value.dropFirst(before)) == ticked.map { Double(chosen($0)) / fps }, "\(how)")
+            try await host.endPreview(preview: preview.preview)
+        }
+    }
+
+    @Test func aPlayAtTheFurthestNumbersDartLetsThroughIsPacedAsAnyOther() async throws {
+        // How a play goes, then what it asks for at the start and, at a million frames a second, an hour later.
+        let looped = play(from: 1e12 - 1e9, fps: 1, rate: 1e6, until: 1e12, loop: true)
+        let plays: [(PreviewPlayMessage, [Double])] = [
+            (play(from: 1e12, fps: 1, rate: 1e6), [1e12, 1e12 + 3.6e9]),
+            (play(from: 1e12, fps: 1, rate: -1e6, until: -1e12), [1e12, 1e12 - 3.6e9]),
+            (looped, [1e12 - 1e9, 1e12 - 4e8]),
+            (play(from: -1e12, fps: 1, rate: 1e6, until: 1e12), [0]),
+        ]
+        for (how, seconds) in plays {
+            let preview = try await created()
+            _ = try await played(preview, how)
+            let before = engine.times.value.count
+            for hour in seconds.indices { try await vsync(Self.t0 + Int64(hour) * 3_600_000_000) }
+            #expect(Array(engine.times.value.dropFirst(before)) == seconds, "\(how)")
+            try await host.endPreview(preview: preview.preview)
+        }
+    }
+
+    @Test(arguments: [
+        (0.49999999999999994, 0.0), (0.5, 1), (1.5, 2), (2.5, 3), (999_999_999_999.5, 1e12), (-0.49999999999999994, 0),
+        (-0.5, -1), (-2.5, -3),
+    ])
+    func aStartOrAnEndBetweenTwoFramesIsTheNearerAndAHalfTheFurtherFromZero(at: Double, nearest: Double) {
+        // Ten seconds of a play of a frame a second.
+        func shown(from: Double = 0, rate: Double = 1, until: Double? = nil) -> Double {
+            let clock = PlayClock(from: from, framesPerSecond: 1, rate: rate, until: until, loop: false)
+            return clock.seconds(of: clock.frame(atMicros: 10_000_000))
+        }
+        #expect(shown(from: at) == nearest + 10)
+        #expect(shown(rate: nearest < 0 ? -1 : 1, until: at) == min(10, max(0, nearest)))
     }
 
     @Test func aPlayThatReachesAnEndItHoldsWantsNoMoreVsyncs() async throws {

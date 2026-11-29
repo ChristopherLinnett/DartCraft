@@ -3,6 +3,7 @@
 // the built parent's Swift package holds it; the Kotlin is compiled in the built parent, so its
 // effects library's classes are read with the JDK's own `javap`.
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:craft_gate/craft_gate.dart';
@@ -151,6 +152,46 @@ void main() {
     },
     skip: runWithoutParent(),
   );
+
+  /// The keys a preview's `previewRequest` carries to the engine: the source's, and the three the core adds to each
+  /// frame (`EnginePreviewRequests` in Kotlin and in Swift write them, and each is pinned there by its own test).
+  Set<String> previewRequestKeys() {
+    final Object? source = jsonDecode(
+      utf8.decode(compositionSource(const ItemReference.id(1)).params),
+    );
+    return <String>{
+      ...(source! as Map<String, Object?>).keys,
+      'time',
+      'width',
+      'height',
+    };
+  }
+
+  test(
+    'a preview names every key the parent\'s Swift `previewRequest` names, and '
+    'no other',
+    () {
+      expect(
+        previewRequestKeys(),
+        keysOfSwift(swift, r'public func previewRequest\('),
+      );
+    },
+    skip: runWithoutParent(),
+  );
+
+  test('a preview names every key the parent\'s Kotlin `previewRequest` names, and '
+      'no other', () async {
+    // The one other text the method loads is its own name: the method the core's `EnginePreviewRequests` asks.
+    expect(
+      <String>{...previewRequestKeys(), 'previewRequest'},
+      keysOfKotlin(
+        await parentKotlinClass(
+          'io.github.christopherlinnett.craftbridge.effects.EffectsEngine',
+        ),
+        r'previewRequest-\w+',
+      ),
+    );
+  }, skip: runWithoutParent());
 
   test(
     'an export names the keys the parent\'s `export` names, and no other',

@@ -313,6 +313,13 @@ class PreviewTest : HostTesting() {
                     "the engine answered a preview frame that is not 2 x 2 pixels of premultiplied BGRA: 15 bytes of BGRA8_PREMULTIPLIED",
                 ScriptedEngine(picture = { FrameBytes(2u, 2u, PixelFormat.RGBA8_STRAIGHT, ByteArray(16)) }) to
                     "the engine answered a preview frame that is not 2 x 2 pixels of premultiplied BGRA: 16 bytes of RGBA8_STRAIGHT",
+                // Sizes whose product wraps a 64-bit number to the bytes' own count are no frame of those bytes.
+                ScriptedEngine(picture = { FrameBytes(1u shl 31, 1u shl 31, PixelFormat.BGRA8_PREMULTIPLIED, ByteArray(0)) }) to
+                    "the engine answered a preview frame that is not 2147483648 x 2147483648 pixels of premultiplied BGRA: " +
+                    "0 bytes of BGRA8_PREMULTIPLIED",
+                ScriptedEngine(picture = { FrameBytes(UInt.MAX_VALUE, UInt.MAX_VALUE, PixelFormat.BGRA8_PREMULTIPLIED, ByteArray(0)) }) to
+                    "the engine answered a preview frame that is not 4294967295 x 4294967295 pixels of premultiplied BGRA: " +
+                    "0 bytes of BGRA8_PREMULTIPLIED",
             )
         for ((scripted, words) in answers) {
             val noun = "scripted-${nouns.incrementAndGet()}"
@@ -684,6 +691,94 @@ class PreviewTest : HostTesting() {
             // A frame says its time to the millisecond.
             assertEquals("$how", moments.map { Math.round(it.second * MILLIS_IN_A_SECOND) / MILLIS_IN_A_SECOND }, surface.posts.map { it.seconds })
             pigeon { host.endPreview(preview.preview) }
+        }
+    }
+
+    @Test fun `a play asks for each frame at that frame's own time to the last bit, at every rate a composition has`() {
+        val engine = ScriptedEngine()
+        EngineRegistry.register("timed") { _, _, _ -> engine }
+        val timed = pigeon { host.startEngine("timed", options) }
+        for (fps in listOf(24_000.0 / 1001, 24.0, 30_000.0 / 1001, 30.0, 60.0)) {
+            // One microsecond into the n-th frame of a play at a speed, which no rounding of a clock moves out of it.
+            fun into(
+                frame: Long,
+                speed: Double,
+            ) = (frame * MICROS_IN_A_SECOND / (fps * speed)).toLong() + 1
+            // How it plays, then the frames of the play that are ticked and the frame of the composition each chooses.
+            val hour = (3600 * fps).toLong()
+            val plays =
+                listOf(
+                    Triple(play(framesPerSecond = fps), listOf(0L, 1, 2, 3, 7, 100, 1001, hour)) { n: Long -> n },
+                    Triple(play(from = 7 / fps, framesPerSecond = fps), listOf(0L, 1, 1001, hour)) { n: Long -> 7 + n },
+                    Triple(play(framesPerSecond = fps, rate = 2.0), listOf(0L, 1, 1001, hour)) { n: Long -> n },
+                    Triple(play(framesPerSecond = fps, rate = 0.5), listOf(0L, 1, 1001, hour)) { n: Long -> n },
+                    Triple(play(from = 7 / fps, framesPerSecond = fps, until = 107 / fps), listOf(0L, 99, 100)) { n: Long -> 7 + n },
+                    Triple(play(from = 7 / fps, framesPerSecond = fps, until = 107 / fps, loop = true), listOf(0L, 99, 100, 250)) { n: Long ->
+                        7 + n % 100
+                    },
+                )
+            for ((how, ticked, chosen) in plays) {
+                val preview = created(of = timed)
+                played(preview, how)
+                val before = engine.seconds.size
+                for (n in ticked) vsync(T0 + if (n == 0L) 0 else into(n, how.rate))
+                assertEquals("$how", ticked.map { chosen(it) / fps }, engine.seconds.drop(before))
+                pigeon { host.endPreview(preview.preview) }
+            }
+        }
+    }
+
+    @Test fun `a play at the furthest numbers Dart lets through is paced as any other`() {
+        val engine = ScriptedEngine()
+        EngineRegistry.register("furthest") { _, _, _ -> engine }
+        val furthest = pigeon { host.startEngine("furthest", options) }
+        // How it plays, then what it asks for at the start and, at a million frames a second, an hour later.
+        val plays =
+            listOf(
+                play(from = 1e12, framesPerSecond = 1.0, rate = 1e6) to listOf(1e12, 1e12 + 3.6e9),
+                play(from = 1e12, framesPerSecond = 1.0, rate = -1e6, until = -1e12) to listOf(1e12, 1e12 - 3.6e9),
+                play(from = 1e12 - 1e9, framesPerSecond = 1.0, rate = 1e6, until = 1e12, loop = true) to listOf(1e12 - 1e9, 1e12 - 4e8),
+                play(from = -1e12, framesPerSecond = 1.0, rate = 1e6, until = 1e12) to listOf(0.0),
+            )
+        for ((how, seconds) in plays) {
+            val preview = created(of = furthest)
+            played(preview, how)
+            val before = engine.seconds.size
+            for (hour in seconds.indices) vsync(T0 + hour * 3_600_000_000L)
+            assertEquals("$how", seconds, engine.seconds.drop(before))
+            pigeon { host.endPreview(preview.preview) }
+        }
+    }
+
+    @Test fun `a start or an end between two frames is the nearer, and a half the further from zero, to the last bit`() {
+        val engine = ScriptedEngine()
+        EngineRegistry.register("halves") { _, _, _ -> engine }
+        val halves = pigeon { host.startEngine("halves", options) }
+        fun playedHalves(how: PreviewPlayMessage) = created(of = halves).also { played(it, how) }
+        for ((at, nearest) in listOf(
+            0.49999999999999994 to 0.0,
+            0.5 to 1.0,
+            1.5 to 2.0,
+            2.5 to 3.0,
+            999_999_999_999.5 to 1e12,
+            -0.49999999999999994 to 0.0,
+            -0.5 to -1.0,
+            -2.5 to -3.0,
+        )) {
+            // A play of a frame a second from there, and what it shows ten seconds later.
+            val from = playedHalves(play(from = at, framesPerSecond = 1.0))
+            vsync(T0)
+            vsync(T0 + 10_000_000)
+            assertEquals("from $at", nearest + 10, engine.seconds.last(), 0.0)
+            pigeon { host.endPreview(from.preview) }
+            // And one to there, which wants no more vsyncs where it is there already.
+            val until = playedHalves(play(framesPerSecond = 1.0, rate = if (nearest < 0) -1.0 else 1.0, until = at))
+            assertEquals("until $at", nearest > 0, vsync(T0))
+            if (nearest > 0) {
+                vsync(T0 + 10_000_000)
+                assertEquals("until $at", minOf(10.0, nearest), engine.seconds.last(), 0.0)
+            }
+            pigeon { host.endPreview(until.preview) }
         }
     }
 
@@ -1973,6 +2068,7 @@ class PreviewTest : HostTesting() {
         const val CYCLES = 100
         const val MILLIS_IN_A_SECOND = 1000.0
         const val MICROS_IN_A_MILLI = 1000L
+        const val MICROS_IN_A_SECOND = 1_000_000.0
         val nouns = AtomicInteger()
     }
 }
