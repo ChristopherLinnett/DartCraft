@@ -130,9 +130,7 @@ void main() {
   });
 
   test('every field a read reads is held by a recorded session, as the parser '
-      'reads it there, so that a move of the pin to another engine, which '
-      'records the sessions again and leaves the single replies as they were, '
-      'fails here by the name of a field that engine renamed', () {
+      'reads it there, so that none is held by a single reply alone', () {
     final Map<String, Map<String, ReadField>> bySessions = recordedReads(
       only: (RecordedReply reply) => reply.inSession,
     );
@@ -149,22 +147,21 @@ void main() {
       unheld,
       isEmpty,
       reason:
-          'only a single reply holds these as the parser reads them, and a '
-          'move records the sessions again and not the single replies: a '
+          'only a single reply holds these as the parser reads them: a '
           "session's recipe must reach them",
     );
   });
 
-  test('the sessions were recorded by the engine at the pin: a pin that '
-      "brings another engine fails here until every session's recipe is run "
-      'again', () {
+  test('the recordings were made by the engine at the pin: a pin that '
+      "brings another engine fails here until every session's and recipe's "
+      'lines are run again', () {
     expect(
-      (recordingsIndex()! as Map<String, Object?>)['engine'],
+      recordingsIndex()['engine'],
       FacadeCounts.pin,
       reason:
-          'the pin brings another engine than the one the sessions of '
-          'test/fixtures were recorded from: `dart run craft_gate:update` '
-          'makes the sessions '
+          'the pin brings another engine than the one the sessions and single '
+          'replies of test/fixtures were recorded from: `dart run '
+          'craft_gate:update` makes them '
           'again when it moves the pin, and by hand it is `dart run '
           'tool/record_sessions.dart <built parent> test/fixtures`, which '
           'writes the engine commit under `engine`',

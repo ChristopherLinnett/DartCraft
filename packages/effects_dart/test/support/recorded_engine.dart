@@ -10,6 +10,46 @@ const String fixtures = 'test/fixtures';
 /// engine sent it.
 String recorded(String name) => File('$fixtures/$name.json').readAsStringSync();
 
+/// The index of the recordings.
+Map<String, Object?> recordingsIndex() =>
+    jsonDecode(File('$fixtures/index.json').readAsStringSync())
+        as Map<String, Object?>;
+
+/// The line the recipe sent that the single reply [name] answers, without its `.json`, as the
+/// recipe holds it: the call whose reply that file is, with the id the recipe gave it.
+String sentTo(String name) {
+  final Map<String, Object?> index = recordingsIndex();
+  Map<String, Object?> listed(String list, String key, Object? value) =>
+      (index[list]! as List<Object?>).cast<Map<String, Object?>>().singleWhere(
+        (Map<String, Object?> entry) => entry[key] == value,
+      );
+  final Map<String, Object?> single = listed('replies', 'file', '$name.json');
+  final Map<String, Object?> recipe = listed(
+    'recipes',
+    'name',
+    single['recipe'],
+  );
+  final String steps =
+      (recipe['steps']! as Map<String, Object?>)['file']! as String;
+  return File('$fixtures/$steps')
+      .readAsLinesSync()[(single['line']! as int) - 1];
+}
+
+/// The ids of the state the history [line] stands at and of the one it was made from (`null` for
+/// the first), found by the indexes the history names them with: the engine writes them as
+/// addresses that differ in every run.
+(String, String?) historyStates(String line) {
+  final Map<String, Object?> history = jsonOf(line);
+  final List<Map<String, Object?>> states =
+      (history['states']! as List<Object?>).cast<Map<String, Object?>>();
+  final Map<String, Object?> current = states[history['current']! as int];
+  final Object? parent = current['parent'];
+  return (
+    current['id']! as String,
+    parent == null ? null : states[parent as int]['id']! as String,
+  );
+}
+
 /// The text a tool answered in [line], the reply line of one tool call.
 String textOf(String line) {
   final Object? reply = jsonDecode(line);

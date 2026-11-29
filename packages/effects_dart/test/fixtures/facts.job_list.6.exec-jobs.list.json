@@ -1,1 +1,1 @@
-{"finished":[],"running":[{"total":0,"kind":"import","label":"Importing photo.png","cancellable":true,"id":"task:1","running":true,"done":0,"fraction":null,"message":""}]}
+{"id":264,"jsonrpc":"2.0","result":{"content":[{"text":"{\"finished\":[],\"running\":[{\"cancellable\":true,\"done\":0,\"fraction\":0.0,\"id\":\"task:1\",\"kind\":\"import\",\"label\":\"Importing photo.png\",\"message\":\"photo.png (1 of 1)\",\"running\":true,\"total\":1}]}","type":"text"}],"isError":false}}
