@@ -56,6 +56,36 @@ void main() {
     flutter: standIn(script),
   );
 
+  test('a command line names the device and the proofs, each is made whatever '
+      'the ones before it came to, and all of them have to hold', () async {
+    for (final (String line, List<String> made, int code)
+        in <(String, List<String>, int)>[
+          ('-d one', <String>['one a', 'one b', 'one c'], 0),
+          ('c -d one a', <String>['one c', 'one a'], 0),
+          ('-d no', <String>['no a', 'no b', 'no c'], 1),
+          ('-d no b a', <String>['no b', 'no a'], 1),
+          ('-d no a', <String>['no a'], 0),
+          ('', <String>[], 64),
+          ('a b', <String>[], 64),
+          ('a -d', <String>[], 64),
+          ('-d one a d', <String>[], 64),
+        ]) {
+      final List<String> seen = <String>[];
+      final int answered = await proveEach(
+        line.split(' ').where((String word) => word.isNotEmpty).toList(),
+        program: 'tool/app.dart',
+        proofs: const <String>['a', 'b', 'c'],
+        word: 'PROOF',
+        prove: (String device, String proof) async {
+          seen.add('$device $proof');
+          return device == 'one' || proof != 'b';
+        },
+      );
+      expect(seen, made, reason: line);
+      expect(answered, code, reason: line);
+    }
+  });
+
   test('the run is told the device, the target and the defines, and what the '
       'app prints is heard, as an event or as a plain line', () async {
     final List<String> heard = <String>[];

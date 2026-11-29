@@ -17,6 +17,42 @@ const Duration stopLimit = Duration(seconds: 30);
 /// output has been read, and a program it started may hold the pipe open for as long as it runs.
 const Duration drainLimit = Duration(seconds: 5);
 
+/// Proves what the command line [arguments] asks [program] for: a device after `-d` and the names of some of
+/// [proofs], or of none, which is all of them, in their order. Each is made by [prove], whatever the ones before
+/// it came to, and the last line printed, which starts with [word], says whether all of them held. Answers the code
+/// the program is to end with: 0 when they did, 1 when one did not, and 64 for a command line that is no such.
+Future<int> proveEach(
+  List<String> arguments, {
+  required String program,
+  required List<String> proofs,
+  required String word,
+  required Future<bool> Function(String device, String proof) prove,
+}) async {
+  final int deviceFlag = arguments.indexOf('-d');
+  if (deviceFlag < 0 || deviceFlag + 1 >= arguments.length) {
+    stderr.writeln(
+      'usage: dart run $program -d <device> [${proofs.join('] [')}]',
+    );
+    return 64;
+  }
+  final String device = arguments[deviceFlag + 1];
+  final List<String> named = <String>[...arguments]
+    ..removeRange(deviceFlag, deviceFlag + 2);
+  final List<String> unknown = named
+      .where((String proof) => !proofs.contains(proof))
+      .toList();
+  if (unknown.isNotEmpty) {
+    stderr.writeln('no such proof: ${unknown.join(', ')}');
+    return 64;
+  }
+  bool held = true;
+  for (final String proof in named.isEmpty ? proofs : named) {
+    held = await prove(device, proof) && held;
+  }
+  print('$word ${held ? 'all held' : 'FAILED'}');
+  return held ? 0 : 1;
+}
+
 /// What a proof's reader of the app's lines can ask of the run it reads.
 abstract interface class MachineRun {
   /// Asks for the full restart of the app.
