@@ -36,13 +36,17 @@ Folders foldersIn(String container, {String? config}) => Folders(
   fonts: const <String>[],
 );
 
+/// The names of what [folder] holds, a folder as well as a file, in their order.
+List<String> namesIn(Directory folder) => <String>[
+  for (final FileSystemEntity entity in folder.listSync())
+    entity.uri.pathSegments.lastWhere((String part) => part.isNotEmpty),
+]..sort();
+
 /// The names of what [folder] holds, a folder as well as a file, that start with [prefix].
 List<String> filesStarting(Directory folder, String prefix) => <String>[
-  for (final FileSystemEntity entity in folder.listSync())
-    if (entity.uri.pathSegments.lastWhere((String part) => part.isNotEmpty)
-        case final String name when name.startsWith(prefix))
-      name,
-]..sort();
+  for (final String name in namesIn(folder))
+    if (name.startsWith(prefix)) name,
+];
 
 /// The frames a composition of [seconds] seconds has at the 30 frames a second [makeSolidComposition]
 /// makes it with.
