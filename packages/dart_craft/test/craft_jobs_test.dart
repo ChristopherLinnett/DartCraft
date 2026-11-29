@@ -502,6 +502,22 @@ void main() {
       ]);
     });
 
+    test('a joined job whose result is waited for before its answer arrives is '
+        'told of as it arrives', () async {
+      host.handlers['listJobs'] = (arguments) => [
+        [HeldJobMessage(job: 12, handle: 7, method: 'export')],
+      ];
+      final found = (await (await engine()).jobs()).single;
+      // Someone is already waiting when the answer arrives, so its arrival is the hearing.
+      final end = found.result.then((answer) => answer);
+      answers[12]!.complete([_bytes('{}')]);
+      expect(await end, <String, Object?>{});
+      await _settle();
+      expect(host.callsOf('forgetJob'), [
+        [12],
+      ]);
+    });
+
     test('a native side that cannot be told fails nobody', () async {
       host.handlers.remove('forgetJob');
       final job = await (await engine()).startJob('export', {});
@@ -553,6 +569,249 @@ void main() {
       expect(host.callsOf('awaitJob'), [
         [41],
       ]);
+    });
+  });
+
+  group('a joined answer waits to be heard, so a listing that fails partway '
+      'loses no end', () {
+    test('a job joined from the first engine still shows its end on the next '
+        'listing, and is heard not listed again', () async {
+      final dart = bridge();
+      final first = await dart.startEngine('stand-in');
+      host.handlers['startEngine'] = (arguments) => [8];
+      final second = await dart.startEngine('stand-in');
+      final held = [
+        HeldJobMessage(job: 12, handle: 7, method: 'export'),
+        HeldJobMessage(job: 13, handle: 8, method: 'export'),
+      ];
+      var listings = 0;
+      // The listing of the second engine is the one that fails, after the first's job was joined.
+      host.handlers['listJobs'] = (arguments) => ++listings == 2
+          ? failure('io', 'the engine would not answer', {
+              'detail': 'the engine would not answer',
+            })
+          : [held];
+      host.handlers['forgetJob'] = (arguments) {
+        held.removeWhere((job) => job.job == arguments[0]!);
+        return [null];
+      };
+      final found = await first.jobs();
+      expect([for (final job in found) job.id], [12]);
+      await expectLater(second.jobs(), throwsA(isA<IoException>()));
+      answers[12]!.complete([_bytes('{"frames":240}')]);
+      await _settle();
+      // Nothing has heard the end yet: the native side still holds it, told of nothing.
+      expect(host.callsOf('forgetJob'), isEmpty);
+      final again = await first.jobs();
+      expect(again.single, same(found.single));
+      expect(await again.single.result, {'frames': 240});
+      await _settle();
+      // The answer has reached a listener: only now is the native side told, and only now does it let go.
+      expect(host.callsOf('forgetJob'), [
+        [12],
+      ]);
+      expect(await first.jobs(), isEmpty);
+      expect(host.callsOf('awaitJob'), [
+        [12],
+      ]);
+    });
+
+    test('a joined job whose answer no one hears goes on being listed, as the '
+        'job it is', () async {
+      host.handlers['listJobs'] = (arguments) => [
+        [HeldJobMessage(job: 12, handle: 7, method: 'export')],
+      ];
+      final jobs = await engine();
+      final found = (await jobs.jobs()).single;
+      answers[12]!.complete([_bytes('{"frames":240}')]);
+      await _settle();
+      expect(host.callsOf('forgetJob'), isEmpty);
+      expect(await jobs.jobs(), [same(found)]);
+      expect(await jobs.jobs(), [same(found)]);
+      expect(await found.result, {'frames': 240});
+      await _settle();
+      expect(host.callsOf('forgetJob'), [
+        [12],
+      ]);
+      expect(host.callsOf('awaitJob'), [
+        [12],
+      ]);
+    });
+
+    group('while the native side holds one', () {
+      late List<HeldJobMessage> held;
+
+      setUp(() {
+        held = [HeldJobMessage(job: 12, handle: 7, method: 'export')];
+        host.handlers['listJobs'] = (arguments) => [
+          [...held],
+        ];
+        host.handlers['forgetJob'] = (arguments) {
+          held.removeWhere((job) => job.job == arguments[0]!);
+          return [null];
+        };
+      });
+
+      void answer([String json = '{"frames":240}']) =>
+          answers[12]!.complete([_bytes(json)]);
+
+      test('a wait that gave up before the answer came has not '
+          'heard it', () async {
+        final jobs = await engine();
+        final found = (await jobs.jobs()).single;
+        await expectLater(
+          found.result.timeout(const Duration(milliseconds: 5)),
+          throwsA(isA<TimeoutException>()),
+        );
+        await found.result.asStream().listen((_) {}).cancel();
+        answer();
+        await _settle();
+        expect(host.callsOf('forgetJob'), isEmpty);
+        expect(await jobs.jobs(), [same(found)]);
+        expect(await found.result, {'frames': 240});
+        await _settle();
+        expect(await jobs.jobs(), isEmpty);
+      });
+
+      test('it is told once, however many listeners the answer '
+          'reaches', () async {
+        final jobs = await engine();
+        final found = (await jobs.jobs()).single;
+        final ends = Future.wait([
+          found.result,
+          Future.any([found.result]),
+          found.result.then((value) => value),
+          found.result.asStream().single,
+        ]);
+        answer();
+        expect(await ends, List.filled(4, {'frames': 240}));
+        // One that listens once the job has been heard is answered all the same, and tells nothing again.
+        expect(await found.result, {'frames': 240});
+        await _settle();
+        expect(host.callsOf('forgetJob'), [
+          [12],
+        ]);
+      });
+
+      test('a failure nobody listens for fails nobody, and is answered to who '
+          'lists next', () async {
+        final jobs = await engine();
+        final found = (await jobs.jobs()).single;
+        answers[12]!.complete(
+          failure('io', 'the disk is full', {'detail': 'the disk is full'}),
+        );
+        // An error nobody handles would fail this test from its zone.
+        await _settle();
+        expect(host.callsOf('forgetJob'), isEmpty);
+        expect(await jobs.jobs(), [same(found)]);
+        await expectLater(found.result, throwsA(isA<IoException>()));
+        await _settle();
+        expect(await jobs.jobs(), isEmpty);
+      });
+
+      test('a native side that cannot be told of a joined job fails '
+          'nobody', () async {
+        final found = (await (await engine()).jobs()).single;
+        host.handlers.remove('forgetJob');
+        answer('"kept"');
+        expect(await found.result, 'kept');
+        await _settle();
+      });
+
+      test('a listing that fails at the first engine joins nothing, and the '
+          'next joins what it finds', () async {
+        final lists = host.handlers['listJobs']!;
+        host.handlers['listJobs'] = (arguments) =>
+            failure('io', 'no', {'detail': 'no'});
+        final jobs = await engine();
+        await expectLater(jobs.jobs(), throwsA(isA<IoException>()));
+        expect(host.callsOf('awaitJob'), isEmpty);
+        host.handlers['listJobs'] = lists;
+        final found = (await jobs.jobs()).single;
+        answer();
+        expect(await found.result, {'frames': 240});
+      });
+
+      test('a listing that names a job twice joins it once, and is answered '
+          'the one job for both', () async {
+        held.add(held.single);
+        final jobs = await engine();
+        final found = await jobs.jobs();
+        expect(found, [same(found.first), same(found.first)]);
+        answer();
+        await _settle();
+        expect(await jobs.jobs(), [same(found.first), same(found.first)]);
+        expect(host.callsOf('awaitJob'), [
+          [12],
+        ]);
+      });
+
+      test('a joined job heard while a listing is on its way is not listed '
+          'by it', () async {
+        final jobs = await engine();
+        final found = (await jobs.jobs()).single;
+        answer();
+        await _settle();
+        final listing = Completer<Object?>();
+        host.handlers['listJobs'] = (arguments) => listing.future;
+        final again = jobs.jobs();
+        await _settle();
+        final listed = [...held];
+        expect(await found.result, {'frames': 240});
+        await _settle();
+        // The native side listed the job before it was told that its answer had been heard.
+        listing.complete([listed]);
+        expect(await again, isEmpty);
+        expect(host.callsOf('awaitJob'), hasLength(1));
+      });
+
+      test('a joined job the native side holds no longer is let go of, its '
+          'answer unheard', () async {
+        final jobs = await engine();
+        final found = (await jobs.jobs()).single;
+        answer();
+        await _settle();
+        // Its engine ended, or newer answers nobody heard pushed it out.
+        final gone = held.removeLast();
+        expect(await jobs.jobs(), isEmpty);
+        // Nothing of it is held here: whoever kept it has its answer still, and a listing would join it anew.
+        expect(await found.result, {'frames': 240});
+        await _settle();
+        expect(host.callsOf('forgetJob'), isEmpty);
+        held.add(gone);
+        expect(await jobs.jobs(), [isNot(same(found))]);
+        expect(host.callsOf('awaitJob'), hasLength(2));
+      });
+
+      test('a listing made before the native side held a job lets nothing of '
+          'it go', () async {
+        final jobs = await engine();
+        final lists = host.handlers['listJobs']!;
+        final early = Completer<Object?>();
+        host.handlers['listJobs'] = (arguments) => early.future;
+        final listing = jobs.jobs();
+        await _settle();
+        host.handlers['listJobs'] = lists;
+        final found = (await jobs.jobs()).single;
+        answer();
+        await _settle();
+        early.complete([<HeldJobMessage>[]]);
+        expect(await listing, isEmpty);
+        expect(await jobs.jobs(), [same(found)]);
+      });
+
+      test('a Dart that restarts again finds the job nothing has heard, and '
+          'its answer', () async {
+        await (await engine()).jobs();
+        answer();
+        await _settle();
+        // The Dart that joined it is gone with what it held, and the native side still has the answer.
+        host.handlers['awaitJob'] = (arguments) => [_bytes('{"frames":240}')];
+        final found = (await (await engine()).jobs()).single;
+        expect(await found.result, {'frames': 240});
+        await _settle();
+        expect(held, isEmpty);
+      });
     });
   });
 }

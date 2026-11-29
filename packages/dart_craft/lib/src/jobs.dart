@@ -11,6 +11,7 @@ import 'package:meta/meta.dart';
 
 import 'craft_exception.dart';
 import 'generated/bridge.g.dart';
+import 'heard_future.dart';
 import 'own_words.dart';
 import 'progress.dart';
 import 'replies.dart';
@@ -27,7 +28,7 @@ import 'replies.dart';
 /// restart `CraftEngine.jobs` finds the jobs still running, each with its [progress], its [result] and its
 /// [cancel] as before, and the jobs that ended while the code restarted, each with its [result].
 final class CraftJob {
-  CraftJob._(this.id, this.method, this._stop);
+  CraftJob._(this.id, this.method, this._stop, this._onHeard);
 
   /// The number the native side holds this job under. It names the job for as long as it runs, even across a
   /// restart of the Dart code, and is not used again afterwards.
@@ -37,6 +38,10 @@ final class CraftJob {
   final String method;
 
   final Future<void> Function(int id) _stop;
+
+  /// What is told, by this job's id, that its answer has reached a listener: only a job a listing found has one. The
+  /// answer of a job this code started is heard as it arrives, whoever listens.
+  final void Function(int id)? _onHeard;
 
   /// Synchronous, so a report has reached every listener by the time the native side's message that carried it
   /// has been handled: nothing of it is left on its way when the job's answer closes the stream.
@@ -59,7 +64,17 @@ final class CraftJob {
   /// Fails with the [CraftException] the engine refused the job with, among them a [CancelledException] for a job
   /// that was stopped, and an [InternalErrorException] whose message begins `not-started` for an engine that has
   /// been shut down. A failure nobody listens for is not reported anywhere else.
-  Future<Object?> get result => _result.future;
+  ///
+  /// The answer of a job that `CraftEngine.jobs` found stays to be found until something has heard it: until it has
+  /// reached a listener of this future, a listing answers the job again, as this same object, with its answer ready.
+  /// A wait that gave up before the answer came has heard nothing: a `timeout` that passed, or a subscription of
+  /// `asStream` that was cancelled.
+  Future<Object?> get result => _answer;
+
+  late final Future<Object?> _answer = switch (_onHeard) {
+    null => _result.future,
+    final onHeard => HeardFuture(_result.future, () => onHeard(id)),
+  };
 
   /// Asks the engine to stop the job. The engine stops at its next report of progress, or before its first, and
   /// winds the job down, deleting what an export had half written.
@@ -106,6 +121,13 @@ final class Jobs {
 
   /// The jobs whose answer has not arrived, by id. A report for an id that is not here is dropped.
   final Map<int, CraftJob> _running = {};
+
+  /// The joined jobs whose answer has arrived here and which nothing has heard yet, by id, for the next listing to
+  /// answer: whoever asked for the listing that joined one may never have been given it, since an app that lists
+  /// the jobs of several engines is given none of them when one listing fails. The native side still holds each, and
+  /// a listing that finds it holds one no longer drops it from here too.
+  final Map<int, CraftJob> _unheard = {};
+
   StreamSubscription<JobEventMessage>? _listening;
 
   /// The jobs whose answer has arrived and which the native side is being told so, by id: it holds a job until it
@@ -132,10 +154,11 @@ final class Jobs {
   ///
   /// A job whose answer this isolate has is none of them, though the native side lists it until it has been told
   /// so: neither one answered before the listing was asked for and still being told of, nor one answered while the
-  /// listing was on its way.
+  /// listing was on its way. Only a joined job whose answer nothing has heard is one of them still.
   Future<List<CraftJob>> running(int handle) async {
     _replies.ready();
     final answered = {..._telling};
+    final unheard = {..._unheard.keys};
     _listings.add(answered);
     final List<HeldJobMessage> listed;
     try {
@@ -143,10 +166,15 @@ final class Jobs {
     } finally {
       _listings.remove(answered);
     }
+    // Only the jobs that were here before the listing was asked for: it may have been made before the native side
+    // held one that came here while it was on its way.
+    unheard
+        .difference({for (final held in listed) held.job})
+        .forEach(_unheard.remove);
     return [
       for (final held in listed)
         if (held.handle == handle)
-          if (_running[held.job] case final CraftJob job)
+          if (_running[held.job] ?? _unheard[held.job] case final CraftJob job)
             job
           else if (!answered.contains(held.job))
             _join(held.job, held.method),
@@ -154,24 +182,24 @@ final class Jobs {
   }
 
   CraftJob _join(int id, String method) {
-    final job = _open(id, method);
+    final job = _open(id, method, onHeard: _joinedHeard);
     _follow(job, () => _api.awaitJob(id));
     return job;
   }
 
-  CraftJob _open(int id, String method) {
+  CraftJob _open(int id, String method, {void Function(int id)? onHeard}) {
     _listening ??= _events().listen(
       _report,
       // A report that cannot be read names no job, so there is nobody to hand it to, and a job's answer never
       // depends on a report.
       onError: (Object error) {},
     );
-    return _running[id] = CraftJob._(id, method, _cancel);
+    return _running[id] = CraftJob._(id, method, _cancel, onHeard);
   }
 
   Future<void> _cancel(int id) => _crossing(() => _api.cancelJob(id));
 
-  /// Tells the native side that the answer of the job [id] has arrived here, so that it keeps it no longer.
+  /// Tells the native side that the answer of the job [id] has been heard here, so that it keeps it no longer.
   void _heard(int id) {
     for (final listing in _listings) {
       listing.add(id);
@@ -187,6 +215,11 @@ final class Jobs {
           )
           .whenComplete(() => _telling.remove(id)),
     );
+  }
+
+  /// The answer of the joined job [id] has reached a listener, which is told of once, however many listen.
+  void _joinedHeard(int id) {
+    if (_unheard.remove(id) != null) _heard(id);
   }
 
   void _report(JobEventMessage event) {
@@ -210,7 +243,12 @@ final class Jobs {
         // way finds no job to go to.
         _running.remove(job.id);
         unawaited(job._progress.close());
-        _heard(job.id);
+        // The answer of a job this code started is heard as it arrives, and a joined one once it reaches a listener.
+        if (job._onHeard == null) {
+          _heard(job.id);
+        } else {
+          _unheard[job.id] = job;
+        }
       }
       return _replies.decoded(reply);
     }

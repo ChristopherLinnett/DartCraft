@@ -349,7 +349,7 @@ void main() {
     expect(await found.result, {'counted': 2});
     await settle();
     expect(said, ['closed', 'result']);
-    // That Dart tells the native side it heard the answer as the answer arrives, and nothing answers the telling: the
+    // That Dart tells the native side it heard the answer as the answer reaches it, and nothing answers the telling: the
     // test asks the native side until it has let the job go, and a side that never does fails the test by its limit.
     while ((await CraftBridgeApi().listJobs()).any(
       (held) => held.job == started.id,
