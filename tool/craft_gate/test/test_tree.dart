@@ -82,8 +82,9 @@ class TestTree {
     commit();
   }
 
-  /// A fresh, empty git repository, for a test whose tree is its own.
-  TestTree.bare() : root = _newRoot() {
+  /// A fresh, empty git repository, for a test whose tree is its own, in the
+  /// empty folder [at] where a test needs it to have a name.
+  TestTree.bare({Directory? at}) : root = at ?? _newRoot() {
     git(['init', '--quiet']);
   }
 

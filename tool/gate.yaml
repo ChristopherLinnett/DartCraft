@@ -13,32 +13,41 @@
 
 # Points pana loses, per package, named as pana's own report names them: its
 # section id, and the name of the point within the section, each with why the
-# package cannot earn the point yet.
+# package cannot earn the point yet. An entry may also say `unpublished`, the
+# name of a package of this repository that the scored one takes: it then
+# applies only while pub.dev does not hold that package at the version its
+# manifest gives, so the gate stops allowing the point by itself once that is
+# published, and the release that publishes it edits nothing here.
 pana:
   dart_craft: []
   effects_dart:
     - section: platform
       point: Platform support detection failed
+      unpublished: dart_craft
       reason: >-
-        pana cannot resolve the package while dart_craft is not on pub.dev, and
-        it reads the supported platforms from a resolved package.
+        pana cannot resolve the package while pub.dev does not hold the
+        dart_craft it takes, and it reads the supported platforms from a
+        resolved package.
     - section: analysis
       point: code has no errors, warnings, lints, or formatting issues
+      unpublished: dart_craft
       reason: >-
-        pana cannot resolve the package while dart_craft is not on pub.dev, so
-        it analyses nothing. The gate's analyze stage holds the same code to
-        stricter rules, every rule pana analyses under among them, and its
-        format stage to the same formatter.
+        pana cannot resolve the package while pub.dev does not hold the
+        dart_craft it takes, so it analyses nothing. The gate's analyze stage
+        holds the same code to stricter rules, every rule pana analyses under
+        among them, and its format stage to the same formatter.
     - section: dependency
       point: All of the package dependencies are supported in the latest version
+      unpublished: dart_craft
       reason: >-
         pana asks pub.dev for the latest version of each dependency, and
-        dart_craft is not on pub.dev yet.
+        pub.dev does not hold the dart_craft the package takes.
     - section: dependency
       point: Compatible with dependency constraint lower bounds
+      unpublished: dart_craft
       reason: >-
         pana downgrades the dependencies from pub.dev to test their lower
-        bounds, and dart_craft is not on pub.dev yet.
+        bounds, and pub.dev does not hold the dart_craft the package takes.
 
 # Hints the dry run may give, per package, named by the first line pub prints
 # for the hint; a `*` in a name matches any text within that line.

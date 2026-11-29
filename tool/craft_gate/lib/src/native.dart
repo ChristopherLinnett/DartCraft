@@ -1120,7 +1120,7 @@ void _readCompiles(
 /// `Runner` scheme, Flutter's one name for an app's workspace and scheme. So
 /// a Swift file or a test added to the plugin or its example is held with no
 /// change here. What Xcode records of the packages it resolved goes again
-/// when the app's run ends, unless it stood there before ([_xcodeResolutions]).
+/// when the app's run ends, unless it stood there before ([xcodeResolutions]).
 /// The run keeps its result bundle in the app's ignored build folder
 /// ([_testResultBundle]), and an app that ran no test, as the summary
 /// `xcresulttool` reads of that bundle counts them, fails by name:
@@ -1169,7 +1169,7 @@ Future<bool> iosStage(Gate gate) async {
   var builtAll = true;
   for (final app in apps) {
     final added = [
-      for (final file in _xcodeResolutions(app))
+      for (final file in xcodeResolutions(app))
         if (!file.existsSync()) file,
     ];
     final bundle = _testResultBundle(app);
@@ -1316,7 +1316,7 @@ Future<bool> _ranSwiftTests(Gate gate, Package app, Directory bundle) async {
 /// option of `xcodebuild` keeps it from writing there, outside what git
 /// ignores. The manifest names that package at its exact version already, so
 /// they hold nothing a repository needs to keep.
-List<File> _xcodeResolutions(Package app) => [
+List<File> xcodeResolutions(Package app) => [
   for (final workspace in [
     'Runner.xcworkspace',
     p.join('Runner.xcodeproj', 'project.xcworkspace'),

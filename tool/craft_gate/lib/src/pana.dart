@@ -4,6 +4,7 @@ import 'allowances.dart';
 import 'copy.dart';
 import 'gate.dart';
 import 'gate_file.dart';
+import 'hosted.dart';
 
 /// A point pana lost, in pana's own words.
 final class _LostPoint {
@@ -56,6 +57,15 @@ final _point = RegExp(r'^### \[(.)\] (\d+)/(\d+) points: (.+)$');
 /// scores with, losing no point, or losing only points the gate file
 /// names with their reasons.
 ///
+/// An allowance may depend on a package of the repository not being on
+/// pub.dev yet ([PointAllowance.unpublished]), since pana cannot resolve a
+/// package whose dependency pub.dev does not hold. The stage asks pub.dev, or
+/// the stand-in of it the run names ([hostedStandIn]), whether it holds that
+/// package at the version its manifest gives ([hostedHolds]). Where it does,
+/// the allowance is none any more, so the point it named must be earned and
+/// nobody edits the gate file. Where it does not, the allowance applies as
+/// any other, and one that names no point pana loses is stale.
+///
 /// The pana run is the one the lock file pins, so a run scores as its
 /// neighbours score and a scoring change arrives as a lock-file change. It
 /// needs the network, and takes several times as long as the publish
@@ -89,13 +99,35 @@ Future<bool> panaStage(Gate gate) async {
   if (copy == null) return false;
   try {
     var passed = true;
+    final standIn = hostedStandIn(gate.environment);
+    if (standIn != null) {
+      gate.say(
+        'gate: pana: $standIn stands in for pub.dev on this run, as '
+        '$hostedUrlSetting names it.',
+      );
+    }
+    final onPubDev = <String, bool>{};
     for (final package in published) {
+      final applying = await _applying(
+        gate,
+        allowances.pointsOf(package.name),
+        package.name,
+        onPubDev,
+        hosted: standIn ?? 'pub.dev',
+      );
+      if (applying == null) {
+        passed = false;
+        continue;
+      }
       final folder = packageFolder(gate, copy, package);
       final run = await gate.shell.capture('dart', [
         'run',
         'pana',
         '--json',
         '--no-dartdoc',
+        // pana tells pub which hosted repository to take packages from, and
+        // that is pub.dev unless it is named here.
+        if (standIn != null) ...['--hosted-url', standIn],
         folder.path,
       ], directory: gate.root);
       if (run.exitCode != 0) {
@@ -121,7 +153,7 @@ Future<bool> panaStage(Gate gate) async {
       );
       final judged = judge(
         report.lost,
-        allowances.pointsOf(package.name),
+        applying,
         (lost, allowance) =>
             allowance.section == lost.section && allowance.point == lost.point,
       );
@@ -160,6 +192,66 @@ Future<bool> panaStage(Gate gate) async {
   } finally {
     await copy.delete(recursive: true);
   }
+}
+
+/// The [allowances] of the package [name] that apply now, or null after
+/// saying that pub.dev could not be asked what one of them depends on.
+///
+/// [onPubDev] holds each answer of this run, so that pub.dev is asked once
+/// for each package however many allowances name it. [hosted] is what the
+/// lines call the hosted repository that was asked.
+Future<List<PointAllowance>?> _applying(
+  Gate gate,
+  List<PointAllowance> allowances,
+  String name,
+  Map<String, bool> onPubDev, {
+  required String hosted,
+}) async {
+  final applying = <PointAllowance>[];
+  for (final allowance in allowances) {
+    final depends = allowance.unpublished;
+    if (depends == null) {
+      applying.add(allowance);
+      continue;
+    }
+    final version = gate.packages
+        .where((package) => package.name == depends)
+        .map((package) => package.version)
+        .firstOrNull;
+    if (version == null) {
+      gate.say(
+        'gate: pana: $name: the allowance for ${allowance.point} depends on '
+        '$depends being unpublished, and the manifest of $depends gives no '
+        'version to ask pub.dev for.',
+      );
+      return null;
+    }
+    if (!onPubDev.containsKey(depends)) {
+      try {
+        onPubDev[depends] = await hostedHolds(
+          depends,
+          version,
+          environment: gate.environment,
+        );
+      } on HostedUnanswered catch (unanswered) {
+        gate.say(
+          'gate: pana: $name: whether $depends $version is on $hosted is not '
+          'known, and the allowance for ${allowance.point} depends on it: '
+          '$unanswered.',
+        );
+        return null;
+      }
+    }
+    if (onPubDev[depends]!) {
+      gate.say(
+        'gate: pana: $name: $depends $version is on $hosted, so the '
+        'allowance for ${allowance.point} applies no longer.',
+      );
+    } else {
+      applying.add(allowance);
+    }
+  }
+  return applying;
 }
 
 /// What pana's [json] report says about [packageName].

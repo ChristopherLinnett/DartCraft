@@ -110,22 +110,32 @@ Stage _refusingStage(String refusal, {String? skipped}) => Stage(
   },
 );
 
-/// What the command says when a run to another commit finds the move to
-/// [pin] standing in [world]'s repository uncommitted.
-String _standingRefusal(_World world, String pin) =>
+/// What the command says when a run to another commit, or a release, finds
+/// the move to [pin] standing in [world]'s repository uncommitted; [before] is
+/// what the run meant to do.
+String _standingRefusal(
+  _World world,
+  String pin, [
+  String before = 'moving again',
+]) =>
     'update: ${p.join(world.repo.root.path, parentFile)} names $pin, and the '
     'last commit ${world.old}: the move to it is not committed. Commit it, or '
-    'put back what it wrote as the last commit holds it, before moving again: '
+    'put back what it wrote as the last commit holds it, before $before: '
     'each move is a commit of its own.';
 
-/// What the command says when a run to another commit finds the move to
-/// [pin] stopped before its end in [world]'s repository.
-String _stoppedRefusal(_World world, String pin) =>
+/// What the command says when a run to another commit, or a release, finds
+/// the move to [pin] stopped before its end in [world]'s repository;
+/// [before] is what the run meant to do.
+String _stoppedRefusal(
+  _World world,
+  String pin, [
+  String before = 'moving again',
+]) =>
     'update: ${p.join(world.repo.root.path, parentFile)} names $pin, and the '
     'last commit ${world.old}: the move to it stopped before its end. Finish '
-    'it with dart run craft_gate:update ${pin.substring(0, 12)} before moving '
-    'again, or put back what it wrote as the last commit holds it; committed '
-    'as it stands, it would pass for a move that was made.';
+    'it with dart run craft_gate:update ${pin.substring(0, 12)} before '
+    '$before, or put back what it wrote as the last commit holds it; '
+    'committed as it stands, it would pass for a move that was made.';
 
 /// What a run on the pin says of a move to it from [from] that stands
 /// uncommitted.
@@ -288,9 +298,62 @@ final class _World {
       // A release asks a Swift package's host for its tag, and no test reaches
       // a host: the places a test names are stand-ins on none.
       scriptedToo: (executable, arguments) =>
-          executable == 'git' && arguments.contains('ls-remote'),
+          !realSwiftTags &&
+          executable == 'git' &&
+          arguments.contains('ls-remote'),
     );
   }
+
+  /// Whether git is asked the tag of a Swift package for real, of the local
+  /// one [standInReleases] makes, instead of the stand-in's scripted answer.
+  bool realSwiftTags = false;
+
+  /// The two places of a parent's release, made for real and local: a file
+  /// Maven repository that holds a folder for each of [versions], and a git
+  /// Swift package, named as the parent's is, that tags each of them. Nothing
+  /// is reached beyond the sandbox, and git is asked for the tags as it is
+  /// asked of any host. [tagLater] tags one more version, as the parent's
+  /// next release does.
+  ({String maven, String swift}) standInReleases(List<String> versions) {
+    realSwiftTags = true;
+    final maven = Directory(p.join(sandbox.path, 'maven'))..createSync();
+    swiftPackage =
+        TestTree.bare(
+            at: Directory(p.join(sandbox.path, swiftParentPackage))
+              ..createSync(),
+          )
+          ..write('Package.swift', '// stand-in\n')
+          ..commit();
+    for (final version in versions) {
+      tagLater(version);
+    }
+    return (
+      maven: 'file://${maven.path}',
+      swift: 'file://${swiftPackage.root.path}',
+    );
+  }
+
+  /// Puts [version] at the stand-in places: its folder in the file Maven
+  /// repository, and its tag in the Swift package.
+  void tagLater(String version) {
+    File(p.join(sandbox.path, 'maven', version, 'core.pom'))
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync('<project/>\n');
+    swiftPackage.git(['tag', version]);
+  }
+
+  /// The parent's next release: a commit of CraftBridge's `main` that gives
+  /// [version], its built parent unless [built] is false, and [version] at
+  /// the stand-in places.
+  String releaseLater(String version, {bool built = true}) {
+    final commit = _craftbridgeCommit(version, version);
+    if (built) this.built(commit);
+    tagLater(version);
+    return commit;
+  }
+
+  /// The stand-in Swift package [standInReleases] makes.
+  late final TestTree swiftPackage;
 
   /// Whether the repository registers recordings, made again by a stand-in
   /// recorder that writes [recordedFile] from the engine of the parent it is
@@ -696,6 +759,26 @@ void main() {
     Map<String, String> committable() =>
         {...world.tree}..remove('.dart_tool/package_config.json');
 
+    /// Holds every command the tools were asked to run, whether run, captured
+    /// or read, to none that publishes, tags or pushes.
+    void expectNothingPublished() {
+      final commands = [
+        ...world.shell.ran.map((each) => each.command),
+        ...world.shell.captured.map((each) => each.command),
+        ...world.shell.asked.map((each) => each.command),
+      ];
+      expect(commands, isNotEmpty);
+      for (final command in commands) {
+        final words = command.split(' ');
+        expect(words, isNot(contains('publish')), reason: command);
+        expect(words.first, isNot('gh'), reason: command);
+        if (words.first == 'git') {
+          expect(words, isNot(contains('push')), reason: command);
+          expect(words, isNot(contains('tag')), reason: command);
+        }
+      }
+    }
+
     /// The first release of a repository that takes CraftBridge itself, which
     /// names both places, since nothing else there can.
     const releasing = [
@@ -912,21 +995,7 @@ void main() {
         make();
         final arguments = releasing;
         expect(await world.update(arguments), 0);
-        final commands = [
-          ...world.shell.ran.map((each) => each.command),
-          ...world.shell.captured.map((each) => each.command),
-          ...world.shell.asked.map((each) => each.command),
-        ];
-        expect(commands, isNotEmpty);
-        for (final command in commands) {
-          final words = command.split(' ');
-          expect(words, isNot(contains('publish')), reason: command);
-          expect(words.first, isNot('gh'), reason: command);
-          if (words.first == 'git') {
-            expect(words, isNot(contains('push')), reason: command);
-            expect(words, isNot(contains('tag')), reason: command);
-          }
-        }
+        expectNothingPublished();
       });
     }
 
@@ -1122,27 +1191,434 @@ void main() {
     });
 
     group('and a move of a repository that stands released', () {
-      test('to another commit is refused, with nothing written', () async {
-        core();
-        expect(await world.update(releasing), 0);
+      /// Releases the repository [make] makes at 0.1.0, at stand-in places
+      /// that hold the versions [held], and commits it, as a release is. The
+      /// places are a file Maven repository and a git Swift package tagged
+      /// with each version, which git is asked about for real.
+      Future<({String maven, String swift})> releasedAt(
+        void Function() make,
+        List<String> held,
+      ) async {
+        make();
+        final places = world.standInReleases(held);
+        expect(
+          await world.update([
+            '--release',
+            '0.1.0',
+            '--maven',
+            places.maven,
+            '--swift',
+            places.swift,
+          ]),
+          0,
+          reason: world.said.join('\n'),
+        );
+        world.repo.commit();
+        return places;
+      }
+
+      for (final (holding, make, changes) in [
+        (
+          'the core alone',
+          core,
+          {
+            parentFile,
+            'lib/generated/pin.dart',
+            'pubspec.yaml',
+            'CHANGELOG.md',
+          },
+        ),
+        (
+          'the core and a plugin',
+          plugin,
+          {
+            parentFile,
+            'lib/generated/pin.dart',
+            'pubspec.yaml',
+            'CHANGELOG.md',
+            'packages/demo_plugin/pubspec.yaml',
+            'packages/demo_plugin/CHANGELOG.md',
+          },
+        ),
+      ]) {
+        test('in a repository of $holding moves to a later release with one '
+            'command, whose diff is the pin, the generated files, each '
+            'package\'s version and changelog', () async {
+          final places = await releasedAt(make, ['0.1.0', '0.2.0']);
+          // The gate of the move sees the later release at the file Maven
+          // repository the pin names, as the `android` stage would look.
+          world.stages = [
+            ...world.stages,
+            Stage('maven', 'a stand-in of what the android stage reads', (
+              gate,
+            ) async {
+              final release = Parent.read(world.repo.root);
+              final held = Directory(
+                p.join(
+                  Uri.parse(release.release!.maven).toFilePath(),
+                  release.version,
+                ),
+              ).existsSync();
+              world.events.add('maven: ${release.version} held=$held');
+              return held;
+            }),
+          ];
+          final before = world.tree;
+          world.events.clear();
+          expect(
+            await world.update([world.next]),
+            0,
+            reason: world.said.join('\n'),
+          );
+          expect(_changed(before, world.tree), changes);
+          expect(
+            world.repo.textOf(parentFile),
+            '# The CraftBridge this is built against.\n'
+            'craftbridge:\n'
+            '  repository: ${world.craftbridge.root.path}\n'
+            '  commit: ${world.next}\n'
+            '  version: 0.2.0\n'
+            '${releaseBlock(places.maven, places.swift)}',
+          );
+          expect(
+            world.tree['lib/generated/pin.dart'],
+            contains('${world.next} released'),
+            reason: 'the generated files stay in the released form',
+          );
+          expect(
+            world.tree['CHANGELOG.md'],
+            contains(
+              '## $_newPackageVersion\n\n- Built against CraftBridge '
+              '`${world.next.substring(0, 12)}`, moved from '
+              '`${world.old.substring(0, 12)}`.',
+            ),
+          );
+          expect(world.said.last, 'update: moved to ${world.next}.');
+          expect(world.events, [
+            'cargo: build --package craftbridge-effects-codegen in '
+                '${p.join(world.clone.path, 'rust')}',
+            'surface',
+            'generate',
+            'pub get',
+            'gate: pin=true changelog=true version=true',
+            'maven: 0.2.0 held=true',
+          ]);
+          // The later release's tag was asked of the Swift package the block
+          // names, for real, and nothing was published, tagged or pushed.
+          final asked = world.shell.ran.where(
+            (each) => each.command.contains('ls-remote'),
+          );
+          expect(asked.map((each) => each.command.split(' ').last), [
+            'refs/tags/0.1.0',
+            'refs/tags/0.2.0',
+          ]);
+          expect(asked.last.command, contains(places.swift));
+          expectNothingPublished();
+        });
+      }
+
+      test('twice in a row moves from each release to the next, with one '
+          'command each and an entry each', () async {
+        final places = await releasedAt(plugin, ['0.1.0', '0.2.0']);
+        expect(await world.update([world.next]), 0);
+        world.repo.commit();
+        final third = world.releaseLater('0.3.0');
+        final before = world.tree;
+        world.shell.ran.clear();
+        expect(await world.update([third]), 0, reason: world.said.join('\n'));
+        expect(_changed(before, world.tree), {
+          parentFile,
+          'lib/generated/pin.dart',
+          'pubspec.yaml',
+          'CHANGELOG.md',
+          'packages/demo_plugin/pubspec.yaml',
+          'packages/demo_plugin/CHANGELOG.md',
+        });
+        final pin = Parent.read(world.repo.root);
+        expect(
+          (pin.commit, pin.version, pin.release?.maven, pin.release?.swift),
+          (third, '0.3.0', places.maven, places.swift),
+        );
+        expect(
+          world.tree['lib/generated/pin.dart'],
+          contains('$third released'),
+        );
+        for (final folder in ['', 'packages/demo_plugin/']) {
+          expect(
+            world.tree['${folder}pubspec.yaml'],
+            contains('version: 0.7.0\n'),
+          );
+          expect(
+            RegExp(r'^## .*$', multiLine: true)
+                .allMatches(world.tree['${folder}CHANGELOG.md']!)
+                .map((match) => match.group(0)),
+            ['## 0.7.0', '## $_newPackageVersion', '## $_oldPackageVersion'],
+          );
+        }
+        expectNothingPublished();
+      });
+
+      group('that fails', () {
+        test('when the parent does not build leaves the tree as it was, the '
+            'tag asked before', () async {
+          await releasedAt(core, ['0.1.0', '0.2.0']);
+          final third = world.releaseLater('0.3.0', built: false);
+          world.buildTool = (executable, _) =>
+              executable.endsWith('build-android.sh') ? 1 : 0;
+          final before = world.tree;
+          world.shell.ran.clear();
+          expect(await world.update([third]), 1);
+          expect(
+            world.said.last,
+            'update: the parent was not built: nothing changed.',
+          );
+          expect(world.tree, before);
+          final ran = [for (final each in world.shell.ran) each.command];
+          final asked = ran.indexWhere(
+            (command) => command.endsWith('refs/tags/0.3.0'),
+          );
+          expect(asked, isNonNegative);
+          expect(
+            ran.indexWhere((command) => command.contains('build-android.sh')),
+            greaterThan(asked),
+          );
+        });
+
+        test('when the recordings cannot be made leaves the move whole, and '
+            'says so', () async {
+          made?.dispose();
+          world = made = _World(recordings: true, nextEngine: 'engine-two');
+          final places = await releasedAt(() {}, ['0.1.0', '0.2.0']);
+          world.recorderFails = true;
+          expect(await world.update([world.next]), 1);
+          expect(
+            world.said.last,
+            'update: FAILED: record sessions. The move stands in the tree as '
+            'written, to mend and gate again.',
+          );
+          final pin = Parent.read(world.repo.root);
+          expect((pin.commit, pin.release?.swift), (world.next, places.swift));
+          expect(
+            world.tree['pubspec.yaml'],
+            contains('version: $_newPackageVersion\n'),
+          );
+          expect(
+            world.tree['lib/generated/pin.dart'],
+            contains('${world.next} released'),
+          );
+        });
+
+        test('in a stage leaves the move whole, and says so', () async {
+          await releasedAt(core, ['0.1.0', '0.2.0']);
+          world.stages = [
+            Stage('native', 'a stand-in stage that fails', (_) async => false),
+          ];
+          expect(await world.update([world.next]), 1);
+          expect(
+            world.said.last,
+            'update: FAILED: gate native. The move stands in the tree as '
+            'written, to mend and gate again.',
+          );
+          expect(Parent.read(world.repo.root).commit, world.next);
+          expect(
+            world.tree['pubspec.yaml'],
+            contains('version: $_newPackageVersion\n'),
+          );
+        });
+
+        test('killed before its end is no release that stands: the release '
+            'form refuses it, and a run on its pin finishes it', () async {
+          await releasedAt(core, ['0.1.0', '0.2.0']);
+          world.generatorKilled = StateError('killed');
+          await expectLater(world.update([world.next]), throwsStateError);
+          world.generatorKilled = null;
+          final before = world.tree;
+          expect(await world.update(['--release', '0.2.0']), 1);
+          expect(world.said, [_stoppedRefusal(world, world.next, 'releasing')]);
+          expect(world.tree, before);
+          expect(await world.update([world.next]), 0);
+          expect(world.said.last, 'update: moved to ${world.next}.');
+          expect(
+            world.tree['pubspec.yaml'],
+            contains('version: $_newPackageVersion\n'),
+          );
+        });
+      });
+
+      test('that is not committed is no release that stands: the release '
+          'form refuses it until it is', () async {
+        await releasedAt(core, ['0.1.0', '0.2.0']);
+        expect(await world.update([world.next]), 0);
+        final before = world.tree;
+        expect(await world.update(['--release', '0.2.0']), 1);
+        expect(world.said, [_standingRefusal(world, world.next, 'releasing')]);
+        expect(world.tree, before);
+        world.repo.commit();
+        expect(await world.update(['--release', '0.2.0']), 0);
+      });
+
+      for (final (name, committed, uncommitted) in [
+        ('it', <String>[], releasing),
+        ('its Maven place', releasing, ['--maven', 'file:///other/maven']),
+        (
+          'its Swift package',
+          releasing,
+          ['--swift', 'file:///other/SwiftEffects'],
+        ),
+      ]) {
+        test(
+          'is refused while the release that wrote $name is not committed, '
+          'with nothing written, so that each is a commit of its own',
+          () async {
+            core();
+            if (committed.isNotEmpty) {
+              expect(await world.update(committed), 0);
+              world.repo.commit();
+            }
+            expect(
+              await world.update(
+                {'--release', '0.1.0', ...uncommitted}.toList(),
+              ),
+              0,
+            );
+            final before = world.tree;
+            world.swiftAsked.clear();
+            expect(await world.update([world.next]), 1);
+            expect(
+              world.said.last,
+              'update: the release block of ${path(parentFile)} is not the one '
+              'the last commit holds. Commit what the release wrote, or put it '
+              'back as the last commit holds it, before moving: each move is a '
+              'commit of its own.',
+            );
+            expect(world.tree, before);
+            expect(world.swiftAsked, isEmpty);
+            world.repo.commit();
+            expect(await world.update([world.next]), 0);
+          },
+        );
+      }
+
+      test('stands released afterwards, so the release form changes nothing '
+          'and asks for no tag', () async {
+        await releasedAt(core, ['0.1.0', '0.2.0']);
+        expect(await world.update([world.next]), 0);
         world.repo.commit();
         final after = world.tree;
-        expect(await world.update([world.next]), 1);
+        world.shell.ran.clear();
+        expect(await world.update(['--release', '0.2.0']), 0);
         expect(world.said, [
-          'update: ${path(parentFile)} stands released at 0.1.0, and a move '
-              'is made from the form before a release: revert the commit that '
-              'released it, then move: nothing changed.',
+          'update: 0.2.0 stands released already: nothing changed.',
         ]);
         expect(world.tree, after);
+        expect(
+          world.shell.ran.where((each) => each.command.contains('ls-remote')),
+          isEmpty,
+        );
+      });
+
+      test('makes the plugin\'s recordings again where the engine changes, '
+          'and the diff names them', () async {
+        made?.dispose();
+        world = made = _World(recordings: true, nextEngine: 'engine-two');
+        await releasedAt(() {}, ['0.1.0', '0.2.0']);
+        final before = world.tree;
+        expect(
+          await world.update([world.next]),
+          0,
+          reason: world.said.join('\n'),
+        );
+        expect(_changed(before, world.tree), {
+          parentFile,
+          'lib/generated/pin.dart',
+          'pubspec.yaml',
+          'CHANGELOG.md',
+          recordedFile,
+          recordedCopy,
+        });
+        expect(world.tree[recordedFile], 'replies of engine-two\n');
+      });
+
+      test('is refused, with nothing built and nothing written, when the '
+          'later release is not tagged in the Swift package', () async {
+        final places = await releasedAt(core, ['0.1.0']);
+        final before = world.tree;
+        world.events.clear();
+        expect(await world.update([world.next]), 1);
+        expect(
+          world.said.last,
+          'update: ${places.swift} holds no tag 0.2.0 that git can read: the '
+          "parent's Swift package is the owner's to create and to tag before "
+          'a release, and nothing here creates it. Nothing changed.',
+        );
+        expect(world.tree, before);
+        expect(world.events, isEmpty, reason: 'nothing built, nothing run');
+        // The owner tags the release; the same command then moves.
+        world.tagLater('0.2.0');
+        expect(await world.update([world.next]), 0);
+        expect(Parent.read(world.repo.root).version, '0.2.0');
+      });
+
+      for (final (name, later, words) in [
+        (
+          'the version it stands at',
+          () => world.later,
+          'the same version, which names one commit only',
+        ),
+        ('an earlier one', () => world.old, 'an earlier version'),
+      ]) {
+        test('is refused, with nothing written, when the commit gives $name, '
+            'since a release is of one commit at one version', () async {
+          await releasedAt(core, ['0.1.0', '0.2.0']);
+          expect(await world.update([world.next]), 0);
+          world.repo.commit();
+          final before = world.tree;
+          final target = later();
+          expect(await world.update([target]), 1);
+          expect(_withoutCloning(world.said), [
+            'update: ${path(parentFile)} stands released at 0.2.0, and a '
+                'move from a release goes to a later one: '
+                '${target.substring(0, 12)} gives '
+                '${target == world.old ? '0.1.0' : '0.2.0'}, $words: '
+                'nothing changed.',
+          ]);
+          expect(world.tree, before);
+        });
+      }
+
+      test('is refused, with nothing written, when pub does not read the '
+          'version the commit gives, which compares with none', () async {
+        await releasedAt(core, ['0.1.0']);
+        final unread = world.releaseLater('0.2');
+        final before = world.tree;
+        expect(await world.update([unread]), 1);
+        expect(_withoutCloning(world.said), [
+          'update: ${path(parentFile)} stands released at 0.1.0, and a move '
+              'from a release goes to a later one: '
+              '${unread.substring(0, 12)} gives 0.2, a version pub does not '
+              'read: nothing changed.',
+        ]);
+        expect(world.tree, before);
+      });
+
+      test('goes from a pre-release to the release it precedes, as pub orders '
+          'the two', () async {
+        await releasedAt(core, ['0.1.0']);
+        final candidate = world.releaseLater('0.10.0-rc.1');
+        expect(await world.update([candidate]), 0);
+        world.repo.commit();
+        final release = world.releaseLater('0.10.0');
+        expect(await world.update([release]), 0);
+        world.repo.commit();
+        expect(await world.update([candidate]), 1);
+        expect(world.said.last, contains('0.10.0-rc.1, an earlier version: '));
       });
 
       test('to its own pin changes nothing', () async {
-        core();
-        expect(await world.update(releasing), 0);
-        world.repo.commit();
+        await releasedAt(core, ['0.1.0']);
         final after = world.tree;
         expect(await world.update([world.old.substring(0, 9)]), 0);
-        expect(world.said, [
+        expect(_withoutCloning(world.said), [
           'update: ${world.old} is the pin already: nothing changed.',
         ]);
         expect(world.tree, after);

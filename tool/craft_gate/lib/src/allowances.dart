@@ -7,11 +7,14 @@ import 'gate_file.dart';
 
 /// A point pana is allowed to lose, named as pana's own report names it.
 final class PointAllowance {
-  /// The allowance for losing [point] inside pana's [section], for [reason].
+  /// The allowance for losing [point] inside pana's [section], for [reason],
+  /// and where [unpublished] names a package of the repository, only while
+  /// that package is not on pub.dev.
   const PointAllowance({
     required this.section,
     required this.point,
     required this.reason,
+    this.unpublished,
   });
 
   /// The id of pana's section the points are lost in.
@@ -22,6 +25,14 @@ final class PointAllowance {
 
   /// Why the package cannot earn the points yet.
   final String reason;
+
+  /// The package of the repository, one the scored package takes, whose
+  /// absence from pub.dev is what the allowance depends on, or null for an
+  /// allowance that depends on nothing the gate can ask. Once pub.dev holds
+  /// that package at the version the repository gives it, the allowance
+  /// applies no longer, so a release that publishes needs no edit of the gate
+  /// file.
+  final String? unpublished;
 }
 
 /// A hint of the publish dry run that is allowed, named by the first line pub
@@ -73,7 +84,8 @@ const panaSection = 'pana';
 const publishSection = 'publish';
 
 /// Reads the allowances of the repository at [root] from its [gateFile],
-/// whose packages pub.dev may hold are those [published] names.
+/// whose packages pub.dev may hold are the keys of [published], each with the
+/// names of the packages it takes.
 ///
 /// The allowances own two sections of the file, and leave every other section
 /// to the part of the gate that owns it. A repository with no file names no
@@ -82,7 +94,7 @@ const publishSection = 'publish';
 /// the gate would ever use its allowances or find them stale.
 Future<Allowances> readAllowances(
   Directory root, {
-  required Iterable<String> published,
+  required Map<String, Iterable<String>> published,
 }) async {
   final file = GateFile.read(root);
   if (file.problem != null) return Allowances(problems: [file.problem!]);
@@ -92,16 +104,16 @@ Future<Allowances> readAllowances(
       for (final (name, listed) in _named(
         panaSection,
         file[panaSection],
-        published,
+        published.keys,
         problems,
       ))
-        name: _points('$gateFile $panaSection: $name', listed, problems),
+        name: _points(name, listed, problems, published),
     },
     hints: {
       for (final (name, listed) in _named(
         publishSection,
         file[publishSection],
-        published,
+        published.keys,
         problems,
       ))
         name: _hints('$gateFile $publishSection: $name', listed, problems),
@@ -116,7 +128,10 @@ Future<Allowances> readAllowances(
 Future<Allowances?> allowancesFor(Gate gate, String stage) async {
   final allowances = await readAllowances(
     gate.root,
-    published: [for (final package in gate.published) package.name],
+    published: {
+      for (final package in gate.published)
+        package.name: package.directDependencies.keys,
+    },
   );
   for (final problem in allowances.problems) {
     gate.say('gate: $stage: $problem');
@@ -197,25 +212,65 @@ List<(String, Object?)> _named(
   return named;
 }
 
-/// One package's points pana may lose, or the problems with the entry.
+/// The points pana may lose of the package [name], or the problems with the
+/// entry.
 List<PointAllowance> _points(
-  String where,
+  String name,
   Object? listed,
   List<String> problems,
+  Map<String, Iterable<String>> published,
 ) {
-  final words = _entries('$where:', listed, problems, const [
-    'section',
-    'point',
-    'reason',
-  ]);
+  final where = '$gateFile $panaSection: $name:';
+  final words = _entries(
+    where,
+    listed,
+    problems,
+    const ['section', 'point', 'reason'],
+    optional: const ['unpublished'],
+  );
   return [
     for (final entry in words)
-      PointAllowance(
-        section: entry['section']!,
-        point: entry['point']!,
-        reason: entry['reason']!,
-      ),
+      if (_depends(where, name, entry, published, problems))
+        PointAllowance(
+          section: entry['section']!,
+          point: entry['point']!,
+          reason: entry['reason']!,
+          unpublished: entry['unpublished'],
+        ),
   ];
+}
+
+/// Whether the package an allowance of the package [name] says it depends on,
+/// if it says one, is a published package of this repository that [name]
+/// takes. pub.dev can only be asked about a package whose version the
+/// repository gives, and a point waits on no package but one pana resolves
+/// [name] with: an allowance that names another would fall away on the wrong
+/// day or never, and be the hand edit the word is meant to spare.
+bool _depends(
+  String where,
+  String name,
+  Map<String, String?> entry,
+  Map<String, Iterable<String>> published,
+  List<String> problems,
+) {
+  final named = entry['unpublished'];
+  if (named == null) return true;
+  final taken = [
+    for (final package in published.keys)
+      if (published[name]!.contains(package)) package,
+  ];
+  if (taken.contains(named)) return true;
+  final why = published.containsKey(named)
+      ? '$name does not take $named'
+      : '$named is no package this repository publishes';
+  final fix = taken.isEmpty
+      ? '$name takes none, so take the word out'
+      : 'name one of ${taken.join(', ')}';
+  problems.add(
+    '$where the allowance for ${entry['point']} depends on $named being '
+    'unpublished, and $why: $fix.',
+  );
+  return false;
 }
 
 /// One package's hints the dry run may give, or the problems with the entry.
@@ -237,8 +292,9 @@ List<Map<String, String?>> _entries(
   String where,
   Object? listed,
   List<String> problems,
-  List<String> names,
-) {
+  List<String> names, {
+  List<String> optional = const [],
+}) {
   if (listed == null) return const [];
   if (listed is! YamlList) {
     problems.add('$where holds no list of allowances.');
@@ -253,7 +309,7 @@ List<Map<String, String?>> _entries(
     }
     final extra = [
       for (final key in entry.keys)
-        if (!names.contains('$key')) '$key',
+        if (!names.contains('$key') && !optional.contains('$key')) '$key',
     ];
     if (extra.isNotEmpty) {
       problems.add('$each says ${extra.join(', ')}, which it does not need.');
@@ -270,7 +326,22 @@ List<Map<String, String?>> _entries(
       problems.add('$each does not word its ${names.join(', ')} well.');
       continue;
     }
-    entries.add(words);
+    // An optional word is left out, or worded as any other is.
+    final spoken = [
+      for (final name in optional)
+        if (entry.containsKey(name)) name,
+    ];
+    var wellWorded = true;
+    for (final name in spoken) {
+      final word = entry[name];
+      if (word is String && word.trim().isNotEmpty) {
+        words[name] = word.trim();
+      } else {
+        problems.add('$each does not word its $name well.');
+        wellWorded = false;
+      }
+    }
+    if (wellWorded) entries.add(words);
   }
   return entries;
 }

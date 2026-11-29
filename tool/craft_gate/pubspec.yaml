@@ -12,6 +12,7 @@ dependencies:
   package_config: ^3.0.0
   pana: ^0.23.19
   path: ^1.9.1
+  pub_semver: ^2.2.1
   toml: ^0.18.0
   # The reader of the JUnit results Gradle writes, which the android stage
   # takes the counts of its tests from.
