@@ -19,6 +19,7 @@ final class Package {
     required this.directDependencies,
     required this.overrides,
     this.pluginPlatforms = const {},
+    this.version,
   });
 
   /// Reads the package in [directory] from its manifest.
@@ -48,6 +49,7 @@ final class Package {
       pluginPlatforms: {
         if (plugin is YamlMap) ..._named(plugin['platforms']).keys,
       },
+      version: pubspec['version'] is String ? '${pubspec['version']}' : null,
     );
   }
 
@@ -94,6 +96,9 @@ final class Package {
   /// and none for a package that is no plugin, an app among them. Flutter
   /// reads the same keys to build a plugin's native side into an app.
   final Set<String> pluginPlatforms;
+
+  /// The version its manifest gives it, or null when it gives none.
+  final String? version;
 
   /// The tool that resolves, tests and publishes this package.
   String get tool => usesFlutter ? 'flutter' : 'dart';

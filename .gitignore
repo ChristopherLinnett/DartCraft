@@ -8,3 +8,9 @@ build/
 .swiftpm/
 android/.gradle/
 android/local.properties
+
+# A released tree takes its parent as a package at a URL, so a person's own
+# iOS build writes the file Swift Package Manager records its resolution in,
+# beside a plugin's manifest and in an app's workspaces; it is theirs, and pub,
+# which reads this file for every package here, would pack it.
+Package.resolved

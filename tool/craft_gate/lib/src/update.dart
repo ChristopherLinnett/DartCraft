@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:pub_semver/pub_semver.dart';
 import 'package:yaml/yaml.dart';
 
 import 'copy.dart';
@@ -128,6 +129,48 @@ Future<String?> _swiftPackageLacks(
         '$atWork, so whether it holds the tag $version is not known';
   } on ProcessException {
     return 'cannot be asked for its tag $version: git could not be started';
+  }
+}
+
+/// Whether the Swift package at [url] holds the tag [version], as
+/// [_swiftPackageLacks] asks git: when it does not, or git cannot say, the
+/// refusal is said in the one wording a release and a move to a later
+/// release share, ending in the words that the tree is as it was.
+Future<bool> _swiftPackageHoldsTag(
+  String url,
+  String version, {
+  required Shell shell,
+  required Directory root,
+  required void Function(String line) say,
+}) async {
+  final lacks = await _swiftPackageLacks(
+    url,
+    version,
+    shell: shell,
+    root: root,
+  );
+  if (lacks == null) return true;
+  say(
+    'update: $url $lacks: the parent\'s Swift package is the owner\'s to '
+    'create and to tag before a release, and nothing here creates it. '
+    'Nothing changed.',
+  );
+  return false;
+}
+
+/// Why [to] is no release later than [from], in the words that follow the
+/// version [to] gives, or null when it is later. Both are read as pub reads
+/// a version, so that one in another form is never compared by guesswork.
+String? _notLater(String from, String to) {
+  try {
+    final earlier = Version.parse(from);
+    final later = Version.parse(to);
+    if (later > earlier) return null;
+    return later == earlier
+        ? 'the same version, which names one commit only'
+        : 'an earlier version';
+  } on FormatException {
+    return 'a version pub does not read';
   }
 }
 
@@ -324,6 +367,11 @@ Future<({Parent pin, Map<String, String?> versions})?> _committedIn(
   );
 }
 
+/// Whether [a] and [b] name the same places of a release, or both none.
+bool _sameRelease(Parent a, Parent b) =>
+    a.release?.maven == b.release?.maven &&
+    a.release?.swift == b.release?.swift;
+
 /// Moves the repository at [root], every package of it at once, to another
 /// commit of its parent, CraftBridge:
 /// `dart run craft_gate:update <craftbridge-commit>`, the one command that
@@ -360,9 +408,17 @@ Future<({Parent pin, Map<String, String?> versions})?> _committedIn(
 /// version the release is of and the two places the released parent stands,
 /// `--maven` and `--swift`, each staying as the pin gives it when not named
 /// ([_release]). A run on a pin that stands released changes nothing, says so
-/// and ends 0. A repository that stands released takes no move: its pin names
-/// places the commit it would move to was never released to, so the commit
-/// that released it is reverted first.
+/// and ends 0.
+///
+/// A repository that stands released moves the same way, to a commit of a
+/// later release of the parent: the pin's `release` block stays, so the
+/// places stay the parent's, and the diff is the pin, the generated files,
+/// each published package's version and changelog, and the lock file. A
+/// release is of one commit at one version, so a commit that gives the
+/// version the pin stands at, or an earlier one, is refused by name; and the
+/// later release must hold its version's tag in the Swift package the block
+/// names, which is asked as a release asks it, before a parent is built or a
+/// file is written.
 ///
 /// A failure before step 4 leaves the tree untouched. From step 4 on every
 /// step runs, so the move stands whole whatever fails, and each failed step
@@ -371,8 +427,9 @@ Future<({Parent pin, Map<String, String?> versions})?> _committedIn(
 /// down) leaves a pin the last commit does not hold beside the version the
 /// last commit gives: a run on that pin finishes the move from the last
 /// commit's pin, raising no package the stopped run had raised and writing
-/// no entry twice, and a run to any other commit is refused while a move stands
-/// in the tree uncommitted, so that every move is a commit of its own.
+/// no entry twice, and a run to any other commit, or a release, is refused
+/// while a move stands in the tree uncommitted, as a move is while a release
+/// does, so that every move and every release is a commit of its own.
 ///
 /// Answers 0 for an update that stands, and for one that changed nothing;
 /// [breakingExit] for a surface change that breaks an app, where the next
@@ -526,8 +583,64 @@ Future<int> runUpdate(
     operatingSystem: operatingSystem,
   );
 
+  // A pin the last commit does not hold is a move that stands in the tree
+  // uncommitted. The version is the last file a move edits, so one that is
+  // still the last commit's is a move that stopped before its end.
+  final committed = await _committedIn(root, shell, published);
+  final Parent? standing =
+      committed != null && committed.pin.commit != pin.commit
+      ? committed.pin
+      : null;
+  final Parent? unfinished =
+      standing != null && committed?.versions[corePackage] == core.version
+      ? standing
+      : null;
+
+  // A move and a release are each a commit of their own, so neither form of
+  // the command runs over a move that is not committed, and a move runs over
+  // no release that is not.
+  final before = release == null ? 'moving again' : 'releasing';
+  bool refusedOverStanding() {
+    if (unfinished != null) {
+      // Committed as it stands, a move that stopped holds a pin with no entry
+      // and no raised version, which a run on that pin takes for a pin
+      // already: so it is never told to commit it.
+      say(
+        'update: ${pin.file.path} names ${pin.commit}, and the last commit '
+        '${unfinished.commit}: the move to it stopped before its end. Finish '
+        'it with $updateCommand ${pin.shortCommit} before $before, or put '
+        'back what it wrote as the last commit holds it; committed as it '
+        'stands, it would pass for a move that was made.',
+      );
+      return true;
+    }
+    if (standing != null) {
+      say(
+        'update: ${pin.file.path} names ${pin.commit}, and the last commit '
+        '${standing.commit}: the move to it is not committed. Commit it, or '
+        'put back what it wrote as the last commit holds it, before $before: '
+        'each move is a commit of its own.',
+      );
+      return true;
+    }
+    if (release == null &&
+        committed != null &&
+        !_sameRelease(committed.pin, pin)) {
+      say(
+        'update: the release block of ${pin.file.path} is not the one the '
+        'last commit holds. Commit what the release wrote, or put it back as '
+        'the last commit holds it, before moving: each move is a commit of '
+        'its own.',
+      );
+      return true;
+    }
+    return false;
+  }
+
   if (release != null) {
+    if (refusedOverStanding()) return 1;
     return await _release(
+      committed: committed?.pin,
       version: release,
       maven: maven,
       swift: swift,
@@ -547,22 +660,6 @@ Future<int> runUpdate(
     say('update: no commit is named: $updateUsage');
     return usageError;
   }
-  // A move writes the form that reads the built parents, and a released
-  // repository has given that form up: its pin names a place a commit it moved
-  // to was never released to.
-  if (pin.release != null) {
-    if (pin.commit.startsWith(named)) {
-      say('update: ${pin.commit} is the pin already: nothing changed.');
-      return 0;
-    }
-    say(
-      'update: ${pin.file.path} stands released at ${pin.version}, and a move '
-      'is made from the form before a release: revert the commit that '
-      'released it, then move: nothing changed.',
-    );
-    return 1;
-  }
-
   // The recordings a plugin registers are made again where the engine changes,
   // and a registry that cannot be run is refused with the tree as it was, as
   // a file that cannot be edited is.
@@ -584,23 +681,11 @@ Future<int> runUpdate(
     return 1;
   }
 
-  // A pin the last commit does not hold is a move that stands in the tree
-  // uncommitted. The version is the last file a move edits, so one that is
-  // still the last commit's is a move that stopped before its end.
-  final committed = await _committedIn(root, shell, published);
   if (committed != null) {
     for (final one in edits.packages) {
       one.committedVersion = committed.versions[one.package.name];
     }
   }
-  final Parent? standing =
-      committed != null && committed.pin.commit != pin.commit
-      ? committed.pin
-      : null;
-  final Parent? unfinished =
-      standing != null && committed?.versions[corePackage] == edits.version
-      ? standing
-      : null;
   // A run on the pin changes nothing. A move to it that stands uncommitted
   // may have stopped while the gate judged it, so the gate is named.
   void unchanged() {
@@ -612,30 +697,6 @@ Future<int> runUpdate(
         'gate ran was not: $gateCommand',
       );
     }
-  }
-
-  bool refusedOverStanding() {
-    if (standing == null) return false;
-    if (unfinished != null) {
-      // Committed as it stands, a move that stopped holds a pin with no entry
-      // and no raised version, which a run on that pin takes for a pin
-      // already: so it is never told to commit it.
-      say(
-        'update: ${pin.file.path} names ${pin.commit}, and the last commit '
-        '${standing.commit}: the move to it stopped before its end. Finish it '
-        'with $updateCommand ${pin.shortCommit} before moving again, or put '
-        'back what it wrote as the last commit holds it; committed as it '
-        'stands, it would pass for a move that was made.',
-      );
-      return true;
-    }
-    say(
-      'update: ${pin.file.path} names ${pin.commit}, and the last commit '
-      '${standing.commit}: the move to it is not committed. Commit it, or put '
-      'back what it wrote as the last commit holds it, before moving again: '
-      'each move is a commit of its own.',
-    );
-    return true;
   }
 
   // The pin the move goes from: the tree's, or for a move that stopped before
@@ -670,6 +731,17 @@ Future<int> runUpdate(
     commit: to.commit,
     version: to.version,
   );
+  if (pin.release != null) {
+    final problem = _notLater(from.version, moved.version);
+    if (problem != null) {
+      say(
+        'update: ${pin.file.path} stands released at ${from.version}, and a '
+        'move from a release goes to a later one: ${moved.shortCommit} gives '
+        '${moved.version}, $problem: nothing changed.',
+      );
+      return 1;
+    }
+  }
 
   // A machine that lacks what the gate's stages ask beforehand, a simulator
   // named among it, is refused before a parent is built or a file is
@@ -680,6 +752,19 @@ Future<int> runUpdate(
       'update: the gate, which runs last, would refuse this machine: nothing '
       'changed.',
     );
+    return 1;
+  }
+
+  // A released parent is the one whose Swift package holds its version's tag,
+  // asked before a parent is built or a file is written, as a release asks.
+  if (pin.release != null &&
+      !await _swiftPackageHoldsTag(
+        pin.release!.swift,
+        moved.version,
+        shell: shell,
+        root: root,
+        say: say,
+      )) {
     return 1;
   }
 
@@ -873,7 +958,8 @@ Future<int> runUpdate(
 /// The release form of the command: `dart run craft_gate:update --release` a
 /// version. It releases the pinned commit as it stands: no commit moves, and
 /// [version] must be the version the pin gives, since a release is of the
-/// commit the pin names at the version that commit gives.
+/// commit the pin names at the version that commit gives. [committed] is the
+/// pin the last commit holds, or null where it holds none.
 ///
 /// The two places are the parent's, and come with its release: nothing here
 /// chooses one. A place the command line does not name, [maven] or [swift],
@@ -903,6 +989,7 @@ Future<int> runUpdate(
 /// judge them, `pub publish` only ever asked by the gate's `publish` stage, as
 /// a dry run.
 Future<int> _release({
+  required Parent? committed,
   required String version,
   required String? maven,
   required String? swift,
@@ -994,9 +1081,7 @@ Future<int> _release({
     );
     if (behind.isEmpty) {
       say('update: ${pin.version} stands released already: nothing changed.');
-      final held = (await _committedIn(root, shell, const []))?.pin.release;
-      if (held?.maven != pin.release?.maven ||
-          held?.swift != pin.release?.swift) {
+      if (committed == null || !_sameRelease(committed, pin)) {
         say(
           'update: the release is not committed: gate it before it is, as a '
           'release that stopped while the gate ran was not: $gateCommand',
@@ -1044,18 +1129,13 @@ Future<int> _release({
     cannotEditPin();
     return 1;
   }
-  final lacks = await _swiftPackageLacks(
+  if (!await _swiftPackageHoldsTag(
     places.swift,
     version,
     shell: shell,
     root: root,
-  );
-  if (lacks != null) {
-    say(
-      'update: ${places.swift} $lacks: the '
-      "parent's Swift package is the owner's to create and to tag before a "
-      'release, and nothing here creates it. Nothing changed.',
-    );
+    say: say,
+  )) {
     return 1;
   }
   try {

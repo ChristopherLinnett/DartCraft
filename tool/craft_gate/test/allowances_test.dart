@@ -26,7 +26,10 @@ void main() {
   test(
     'a repository without the file names nothing, and says no problem',
     () async {
-      final allowances = await readAllowances(tree.root, published: ['top']);
+      final allowances = await readAllowances(
+        tree.root,
+        published: {'top': []},
+      );
       expect(allowances.problems, isEmpty);
       expect(allowances.pointsOf('top'), isEmpty);
       expect(allowances.hintsOf('top'), isEmpty);
@@ -35,7 +38,7 @@ void main() {
 
   test('the file names points and hints, each with its reason', () async {
     tree.write('tool/gate.yaml', fullFile);
-    final allowances = await readAllowances(tree.root, published: ['top']);
+    final allowances = await readAllowances(tree.root, published: {'top': []});
     expect(allowances.problems, isEmpty);
     final [point] = allowances.pointsOf('top');
     expect(
@@ -54,9 +57,77 @@ void main() {
     expect(hint.reason, 'The override is ours until the dependency releases.');
   });
 
+  group('a point that depends on a package being unpublished', () {
+    setUp(
+      () => tree.write(
+        'tool/gate.yaml',
+        '${fullFile.split('publish:').first}'
+            '    - section: dependency\n'
+            '      point: Dependencies are supported\n'
+            '      reason: Nothing resolves.\n'
+            '      unpublished: other\n',
+      ),
+    );
+
+    test('says which, and a point that says none depends on none', () async {
+      final allowances = await readAllowances(
+        tree.root,
+        published: {
+          'top': ['flutter', 'other'],
+          'other': [],
+        },
+      );
+      expect(allowances.problems, isEmpty);
+      expect(allowances.pointsOf('top').map((point) => point.unpublished), [
+        null,
+        'other',
+      ]);
+    });
+
+    for (final (name, published, problem) in [
+      (
+        'this repository does not publish',
+        {
+          'top': ['other', 'third'],
+          'third': <String>[],
+        },
+        'other is no package this repository publishes: name one of third.',
+      ),
+      (
+        'this repository does not publish, where the scored one takes none',
+        {'top': <String>[]},
+        'other is no package this repository publishes: top takes none, so '
+            'take the word out.',
+      ),
+      (
+        'the scored package does not take',
+        {
+          'top': ['third'],
+          'other': <String>[],
+          'third': <String>[],
+        },
+        'top does not take other: name one of third.',
+      ),
+    ]) {
+      test('fails the file when it is one $name', () async {
+        final allowances = await readAllowances(
+          tree.root,
+          published: published,
+        );
+        expect(allowances.problems, [
+          'tool/gate.yaml pana: top: the allowance for Dependencies are '
+              'supported depends on other being unpublished, and $problem',
+        ]);
+        expect(allowances.pointsOf('top').map((point) => point.point), [
+          'Package has an example',
+        ], reason: 'an allowance with a dependency nothing can ask is dropped');
+      });
+    }
+  });
+
   test('a package the file does not name is allowed nothing', () async {
     tree.write('tool/gate.yaml', fullFile);
-    final allowances = await readAllowances(tree.root, published: ['top']);
+    final allowances = await readAllowances(tree.root, published: {'top': []});
     expect(allowances.pointsOf('other'), isEmpty);
   });
 
@@ -74,7 +145,10 @@ void main() {
       'pana:\n  top:\n    - section: [unbalanced',
     ]) {
       tree.write('tool/gate.yaml', body);
-      final allowances = await readAllowances(tree.root, published: ['top']);
+      final allowances = await readAllowances(
+        tree.root,
+        published: {'top': []},
+      );
       expect(
         allowances.problems,
         isNotEmpty,
@@ -92,7 +166,10 @@ generators:
     folder: lib/src/generated
     command: [dart, run, tool/generate.dart]
 $fullFile''');
-      final allowances = await readAllowances(tree.root, published: ['top']);
+      final allowances = await readAllowances(
+        tree.root,
+        published: {'top': []},
+      );
       expect(allowances.problems, isEmpty);
       expect(allowances.pointsOf('top'), hasLength(1));
       expect(allowances.hintsOf('top'), hasLength(1));
@@ -102,7 +179,7 @@ $fullFile''');
   test('a package the repository does not publish is named only as a '
       'problem', () async {
     tree.write('tool/gate.yaml', 'publish:\n  helper: []\n');
-    final allowances = await readAllowances(tree.root, published: ['top']);
+    final allowances = await readAllowances(tree.root, published: {'top': []});
     expect(allowances.problems, [
       'tool/gate.yaml publish: helper is no package this repository '
           'publishes, so no run would use its allowances or find them stale: '
@@ -134,7 +211,7 @@ $fullFile''');
 
   test('empty lists of allowances read as none, not as a problem', () async {
     tree.write('tool/gate.yaml', 'pana:\n  top: []\npublish:\n  top: []\n');
-    final allowances = await readAllowances(tree.root, published: ['top']);
+    final allowances = await readAllowances(tree.root, published: {'top': []});
     expect(allowances.problems, isEmpty);
     expect(allowances.pointsOf('top'), isEmpty);
     expect(allowances.hintsOf('top'), isEmpty);
