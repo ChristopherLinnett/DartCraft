@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:analyzer/dart/analysis/features.dart';
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:craft_gate/craft_gate.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -73,6 +74,29 @@ String? heldOpenExitLacking(String path) {
   };
 }
 
+/// Collects the source of the argument named [argument] of each call of
+/// [method] into [found].
+final class _Arguments extends RecursiveAstVisitor<void> {
+  _Arguments(this.method, this.argument, this.found);
+
+  final String method;
+  final String argument;
+  final List<String> found;
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    if (node.methodName.name == method) {
+      for (final each in node.argumentList.arguments) {
+        if (each case NamedArgument(:final name, :final argumentExpression)
+            when name.lexeme == argument) {
+          found.add(argumentExpression.toSource());
+        }
+      }
+    }
+    super.visitMethodInvocation(node);
+  }
+}
+
 /// A tool that will not end when asked. For the one word [what] of a command
 /// line it sends the ask away and beats for [beat], which outlasts every wait
 /// the program makes before it kills it, and then ends itself, never handing
@@ -119,7 +143,7 @@ const _pin =
     '  version: 0.1.0\n';
 
 void main() {
-  for (final program in ['update.dart', 'parent.dart']) {
+  for (final program in ['gate.dart', 'update.dart', 'parent.dart']) {
     test('bin/$program ends its main with the held-open exit', () {
       expect(
         heldOpenExitLacking(p.join('bin', program)),
@@ -129,6 +153,22 @@ void main() {
             'through that shell, last, or its own exit waits for a tool '
             'that may never end',
       );
+    });
+  }
+
+  for (final (program, command) in [
+    ('gate.dart', 'runGate'),
+    ('update.dart', 'runUpdate'),
+  ]) {
+    test('bin/$program hands the gate Ctrl-C, for the stage that has a '
+        'simulator to give back', () {
+      final unit = parseFile(
+        path: File(p.join('bin', program)).absolute.path,
+        featureSet: FeatureSet.latestLanguageVersion(),
+      ).unit;
+      final watched = <String>[];
+      unit.accept(_Arguments(command, 'interrupts', watched));
+      expect(watched, ['ProcessSignal.sigint.watch()']);
     });
   }
 

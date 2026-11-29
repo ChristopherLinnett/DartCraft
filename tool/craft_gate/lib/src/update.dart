@@ -438,7 +438,8 @@ bool _sameRelease(Parent a, Parent b) =>
 /// breaking change, since 2 means a breaking change and nothing else.
 ///
 /// The stages the gate runs are [stages], every stage by default, on
-/// [operatingSystem], the process's own by default.
+/// [operatingSystem], the process's own by default, and [interrupts] is what
+/// a stage listens to for Ctrl-C.
 Future<int> runUpdate(
   List<String> arguments, {
   required Directory root,
@@ -447,6 +448,7 @@ Future<int> runUpdate(
   Map<String, String>? environment,
   String? operatingSystem,
   List<Stage> stages = allStages,
+  Stream<void>? interrupts,
 }) async {
   String? named;
   String? release;
@@ -581,6 +583,7 @@ Future<int> runUpdate(
     say: say,
     environment: surroundings,
     operatingSystem: operatingSystem,
+    interrupts: interrupts,
   );
 
   // A pin the last commit does not hold is a move that stands in the tree
@@ -934,6 +937,7 @@ Future<int> runUpdate(
     stages: stages,
     environment: surroundings,
     operatingSystem: operatingSystem,
+    interrupts: gate.interrupts,
   );
   failed.addAll(outcome.failed.map((stage) => 'gate $stage'));
 
@@ -1165,6 +1169,7 @@ Future<int> _release({
     stages: stages,
     environment: surroundings,
     operatingSystem: operatingSystem,
+    interrupts: gate.interrupts,
   );
   failed.addAll(outcome.failed.map((stage) => 'gate $stage'));
   if (failed.isNotEmpty) {

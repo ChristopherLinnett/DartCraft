@@ -14,6 +14,7 @@
 /// app on a device, are no part of either.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -26,6 +27,8 @@ import 'ios_projects.dart';
 import 'packages.dart';
 import 'parent.dart';
 import 'pin_files.dart';
+import 'shell.dart';
+import 'swift_tests.dart';
 import 'toolchain.dart';
 
 /// The platforms a plugin has a native side for, each by the one word Flutter
@@ -437,8 +440,17 @@ const noSimulators =
     'Simulators, and name it in $simulatorVariable';
 
 /// An iOS simulator of the machine: its UDID, its name, the iOS release it
-/// runs as simctl names it, and whether it is running.
-typedef _Simulator = ({String udid, String name, String release, bool booted});
+/// runs as simctl names it, its state, and when it was last booted.
+typedef _Simulator = ({
+  String udid,
+  String name,
+  String release,
+  Object? state,
+  Object? lastBooted,
+});
+
+/// The state, in simctl's word, of a simulator that has been booted.
+const _booted = 'Booted';
 
 /// The iOS simulators the machine has and can boot, in the order simctl
 /// lists them.
@@ -473,7 +485,8 @@ Future<List<_Simulator>> _simulators(Gate gate) async {
                   udid: udid,
                   name: name,
                   release: release,
-                  booted: device['state'] == 'Booted',
+                  state: device['state'],
+                  lastBooted: device['lastBootedAt'],
                 ),
   ];
 }
@@ -483,7 +496,7 @@ Future<List<_Simulator>> _simulators(Gate gate) async {
 /// [simulatorVariable], last on the line so they are copied as they stand.
 String _listed(_Simulator simulator) =>
     '  ${simulator.name} (${simulator.release}'
-    '${simulator.booted ? ', booted' : ''}): '
+    '${simulator.state == _booted ? ', booted' : ''}): '
     '$simulatorVariable=${simulator.udid}';
 
 /// The UDID of the simulator [simulatorVariable] names, or the [refusal]
@@ -1042,28 +1055,35 @@ String? _treeFile(Uri? location, Map<String, String> treeFileAt) {
   }
 }
 
-/// Reads, from [section] of a result bundle's build log and every section
-/// within it, how each compile of a source ended: a compile is a section the
-/// log locates at that source, and [treeFileAt] names the file of the tree it
-/// is. Each result goes into [compiled] under that file.
+/// [log], a log of a result bundle as `xcresulttool` reads it, decoded, and
+/// every section within it; none where it is no such reading.
+Iterable<Map<String, Object?>> _sections(Object? log) sync* {
+  if (log is! Map<String, Object?>) return;
+  yield log;
+  if (log['subsections'] case final List<Object?> subsections) {
+    for (final subsection in subsections) {
+      yield* _sections(subsection);
+    }
+  }
+}
+
+/// Reads, from [log], a result bundle's build log, how each compile of a
+/// source ended: a compile is a section the log locates at that source, and
+/// [treeFileAt] names the file of the tree it is. Each result goes into
+/// [compiled] under that file.
 void _readCompiles(
-  Map<String, Object?> section,
+  Map<String, Object?> log,
   Map<String, String> treeFileAt,
   Map<String, List<String>> compiled,
 ) {
-  if (section case {
-    'location': {'url': final String url},
-    'result': final String result,
-    'commandInvocationDetails': _,
-  }) {
-    final file = _treeFile(Uri.tryParse(url), treeFileAt);
-    if (file != null) (compiled[file] ??= []).add(result);
-  }
-  if (section['subsections'] case final List<Object?> subsections) {
-    for (final subsection in subsections) {
-      if (subsection is Map<String, Object?>) {
-        _readCompiles(subsection, treeFileAt, compiled);
-      }
+  for (final section in _sections(log)) {
+    if (section case {
+      'location': {'url': final String url},
+      'result': final String result,
+      'commandInvocationDetails': _,
+    }) {
+      final file = _treeFile(Uri.tryParse(url), treeFileAt);
+      if (file != null) (compiled[file] ??= []).add(result);
     }
   }
 }
@@ -1097,6 +1117,12 @@ void _readCompiles(
 /// no test target builds, a sibling package a plugin's example does not
 /// reference. And once the app's tests have passed it holds the run to every
 /// suite its test targets build ([suitesRan]).
+///
+/// The simulator is booted once before the first app's tests and shut down
+/// after the last, where the stage booted it ([_TestSimulator]). A run that
+/// failed because the simulator was too busy to launch the app, and for
+/// nothing else, is made once more ([_testsRun]). No other is. Ctrl-C ends the
+/// run once the tool that is running has, and gives the simulator back.
 ///
 /// The tests run in the one simulator [simulatorVariable] names, with
 /// parallel testing off: with it on, Xcode runs them in clones of that
@@ -1138,68 +1164,67 @@ Future<bool> iosStage(Gate gate) async {
   if (udid == null) return false;
   final pinned = Parent.read(gate.root).shortCommit;
   var builtAll = true;
-  for (final app in apps) {
-    final added = [
-      for (final file in xcodeResolutions(app))
-        if (!file.existsSync()) file,
-    ];
-    final bundle = _testResultBundle(app);
-    try {
-      if (!await gate.resolve(app) ||
-          !_bundleCleared(gate, bundle) ||
-          await gate.shell.run(
-                'flutter',
-                [
-                  'build',
-                  'ios',
-                  '--config-only',
-                  '--simulator',
-                  '--debug',
-                  '--no-codesign',
-                  '--no-pub',
-                ],
-                directory: app.directory,
-                environment: environment,
-              ) !=
-              0 ||
-          await gate.shell.run(
-                'xcodebuild',
-                [
-                  'test',
-                  '-workspace',
-                  'Runner.xcworkspace',
-                  '-scheme',
-                  'Runner',
-                  '-destination',
-                  'platform=iOS Simulator,id=$udid',
-                  '-derivedDataPath',
-                  _derivedData(app, pinned).path,
-                  '-parallel-testing-enabled',
-                  'NO',
-                  '-resultBundlePath',
-                  bundle.path,
-                  '-hideShellScriptEnvironment',
-                  'CODE_SIGNING_ALLOWED=NO',
-                ],
-                directory: Directory(p.join(app.directory.path, _ios)),
-                environment: environment,
-              ) !=
-              0) {
-        gate.say('gate: $_ios: ${app.name} failed');
-        passed = false;
-        builtAll = false;
-      } else if (!await _ranSwiftTests(gate, app, bundle) ||
-          !await suitesRan(
-            gate,
-            app,
-            () => _resultOf(gate, bundle.path, const ['test-results', 'tests']),
-          )) {
-        passed = false;
+  final simulator = _TestSimulator(gate, udid);
+  try {
+    await simulator.start();
+    for (final app in apps) {
+      if (simulator.interrupted) break;
+      final added = [
+        for (final file in xcodeResolutions(app))
+          if (!file.existsSync()) file,
+      ];
+      final bundle = _testResultBundle(app);
+      try {
+        if (!await gate.resolve(app) ||
+            simulator.interrupted ||
+            !_bundleCleared(gate, bundle) ||
+            await gate.shell.run(
+                  'flutter',
+                  [
+                    'build',
+                    'ios',
+                    '--config-only',
+                    '--simulator',
+                    '--debug',
+                    '--no-codesign',
+                    '--no-pub',
+                  ],
+                  directory: app.directory,
+                  environment: environment,
+                ) !=
+                0 ||
+            simulator.interrupted ||
+            !await _testsRun(
+              gate,
+              app,
+              simulator,
+              pinned,
+              bundle,
+              environment,
+            )) {
+          if (!simulator.interrupted) {
+            gate.say('gate: $_ios: ${app.name} failed');
+          }
+          passed = false;
+          builtAll = false;
+        } else if (simulator.interrupted ||
+            !await _ranSwiftTests(gate, app, bundle) ||
+            !await suitesRan(
+              gate,
+              app,
+              () =>
+                  _resultOf(gate, bundle.path, const ['test-results', 'tests']),
+            )) {
+          passed = false;
+        }
+      } finally {
+        if (!_takenOut(gate, added)) passed = false;
       }
-    } finally {
-      if (!_takenOut(gate, added)) passed = false;
     }
+  } finally {
+    await simulator.putBack();
   }
+  if (simulator.interrupted) return false;
   if (builtAll) {
     // The second build, in the parent's own language mode, of what the apps
     // above build in the older one the manifest names: once for the run, in
@@ -1208,6 +1233,317 @@ Future<bool> iosStage(Gate gate) async {
   }
   return passed;
 }
+
+/// The error a simulator answers when it refuses to launch an app because it
+/// is busy, as it is while it boots: FrontBoard's domain for an app that was
+/// not opened, and its code for `Busy`. The error is the innermost of those
+/// Xcode reports. The one it is wrapped in, of `FBSOpenApplicationServiceErrorDomain`,
+/// has the code of any request that was denied, whatever the reason.
+const _busyDomain = 'FBSOpenApplicationErrorDomain';
+const _busyCode = 6;
+
+/// How long the stage waits for one command of `simctl`: for the simulator to
+/// boot, above all. It is about three times what the longest boot takes on a
+/// machine that runs several gates at once, and a simulator that needs longer
+/// is not busy for a moment.
+const _simctlWait = Duration(minutes: 1);
+
+/// Runs `xcrun simctl` with [arguments], for [_simctlWait] at most. Answers
+/// why it did not do what it was asked, or null where it did, and its exit
+/// code, which is null where it had not ended by then and negative where a
+/// signal ended it, as Ctrl-C does: in neither case has it said what became
+/// of what it asked.
+Future<({int? code, String? fault})> _simctl(
+  Gate gate,
+  List<String> arguments,
+) async {
+  final command = 'xcrun simctl ${arguments.join(' ')}';
+  try {
+    final code = await gate.shell.run(
+      'xcrun',
+      ['simctl', ...arguments],
+      directory: gate.root,
+      timeout: _simctlWait,
+    );
+    return (
+      code: code,
+      fault: code == 0 ? null : '$command ended with exit $code',
+    );
+  } on ToolTimedOut catch (error) {
+    return (
+      code: null,
+      fault:
+          '$command did not end within ${error.duration?.inSeconds} seconds'
+          '${error.atWork}',
+    );
+  }
+}
+
+/// The simulator the stage's tests run in, booted by the stage once before the
+/// first app's tests and shut down after the last, where it was the stage that
+/// booted it. `xcodebuild test` boots a simulator that is shut down, launches
+/// the app while it still boots, which is when it refuses, and shuts it down
+/// as it ends; one that is up it uses and leaves up. A run that is refused
+/// nevertheless, as the machine's load can make it, finds the simulator booted
+/// again by the stage before its tests run again.
+///
+/// From [start] to [putBack] Ctrl-C is heard here: it no longer ends the
+/// program by itself, so the stage stops and the simulator is given back.
+final class _TestSimulator {
+  _TestSimulator(this._gate, this.udid);
+
+  final Gate _gate;
+
+  /// What names the simulator to Xcode.
+  final String udid;
+
+  /// Whether Ctrl-C has come. The stage then starts nothing more than it takes
+  /// to give the simulator back. The tool that is running is not ended from
+  /// here: a Ctrl-C typed at the terminal reaches it as well.
+  bool get interrupted => _interrupted;
+  var _interrupted = false;
+  StreamSubscription<void>? _watch;
+
+  /// Whether the simulator is up because the stage booted it, and when that
+  /// boot was, as simctl tells it, which tells it from a later boot.
+  var _bootedHere = false;
+  Object? _bootedAt;
+
+  /// Why the simulator would not boot, once it has been asked to and would
+  /// not: the stage waits for that once, however many apps it has.
+  String? _fault;
+
+  /// Listens for Ctrl-C, and boots the simulator before the first app's
+  /// tests, so that no launch of an app meets it while it boots, which is when
+  /// it refuses. `xcodebuild` leaves a simulator it did not boot as it found
+  /// it. Where the simulator will not boot the run goes on as it would have
+  /// without, and says so: `xcodebuild` boots it itself.
+  Future<void> start() async {
+    _watch = _gate.interrupts?.listen((_) {
+      if (_interrupted) return;
+      _interrupted = true;
+      _gate.say(
+        'gate: $_ios: interrupted: stopping as soon as the tool that is '
+        'running has ended, and shutting down the simulator if the stage '
+        'booted it',
+      );
+    });
+    final fault = await boot();
+    if (fault == null || _interrupted) return;
+    _gate.say(
+      'gate: $_ios: $fault: the tests run without it, and Xcode boots the '
+      'simulator itself',
+    );
+  }
+
+  /// Boots the simulator, where it is shut down, and waits until it has
+  /// finished. Answers why it has not, or null once it has, which it says at
+  /// once of one that is running. Where it would not boot once, it is not
+  /// asked again.
+  Future<String?> boot() async => _fault ??= await _boot();
+
+  Future<String?> _boot() async {
+    final before = await _now();
+    if (before?.state != _booted) {
+      final (:code, :fault) = await _simctl(_gate, ['boot', udid]);
+      final now = await _now();
+      // simctl answers 0 to the one call that booted the simulator, and
+      // refuses a call that finds it booted or booting. One that ended before
+      // it answered may have asked already, and then the simulator boots
+      // without it: what tells is that it has been booted since.
+      _bootedHere =
+          fault == null ||
+          (code == null || code < 0) &&
+              before != null &&
+              now != null &&
+              now.lastBooted != before.lastBooted;
+      _bootedAt = now?.lastBooted;
+    }
+    if (_interrupted) return 'the run was interrupted';
+    return (await _simctl(_gate, ['bootstatus', udid])).fault;
+  }
+
+  /// The simulator as simctl lists it, or null where it does not. Ctrl-C ends
+  /// a listing that is being made, so one that holds nothing is asked for
+  /// again.
+  Future<_Simulator?> _now() async {
+    for (var asked = 0; asked < 2; asked++) {
+      for (final each in await _simulators(_gate)) {
+        if (each.udid == udid) return each;
+      }
+    }
+    return null;
+  }
+
+  /// Whether the boot that was the stage's still stands, as far as simctl
+  /// tells: the simulator has not been shut down since, nor booted by someone
+  /// else after that, whose it is now. simctl gives the time to the second,
+  /// so a later boot in the second of the stage's own is taken for it: simctl
+  /// has no other word for whose a boot is.
+  Future<bool> _stands() async {
+    if (!_bootedHere) return false;
+    final now = await _now();
+    return now == null ||
+        const {_booted, 'Booting'}.contains(now.state) &&
+            (_bootedAt == null || now.lastBooted == _bootedAt);
+  }
+
+  /// Shuts the simulator down where it was the stage that booted it, and says
+  /// so where that failed: a simulator is left as it was found, as
+  /// `xcodebuild` leaves it, and one that was running is left running. A
+  /// second Ctrl-C ends the command too, perhaps before it has asked, so it is
+  /// made once more where the simulator is still up. From here on Ctrl-C ends
+  /// the program again.
+  Future<void> putBack() async {
+    try {
+      for (var last = false; await _stands(); last = true) {
+        final (:code, :fault) = await _simctl(_gate, ['shutdown', udid]);
+        if (fault == null) return;
+        if (!last && code != null && code < 0) continue;
+        return _gate.say(
+          'gate: $_ios: $fault: the stage booted that simulator, which may '
+          'still be running',
+        );
+      }
+    } finally {
+      await _watch?.cancel();
+    }
+  }
+}
+
+/// Runs `xcodebuild test` of [app] once, in the simulator [udid], writing its
+/// result bundle to [bundle]. Answers its exit code.
+Future<int> _xcodebuildTest(
+  Gate gate,
+  Package app,
+  String udid,
+  String pinned,
+  Directory bundle,
+  Map<String, String> environment,
+) => gate.shell.run(
+  'xcodebuild',
+  [
+    'test',
+    '-workspace',
+    'Runner.xcworkspace',
+    '-scheme',
+    'Runner',
+    '-destination',
+    'platform=iOS Simulator,id=$udid',
+    '-derivedDataPath',
+    _derivedData(app, pinned).path,
+    '-parallel-testing-enabled',
+    'NO',
+    '-resultBundlePath',
+    bundle.path,
+    '-hideShellScriptEnvironment',
+    'CODE_SIGNING_ALLOWED=NO',
+  ],
+  directory: Directory(p.join(app.directory.path, _ios)),
+  environment: environment,
+);
+
+/// Whether the tests of [app] ran and passed in [simulator]: the first time,
+/// or, where the one thing wrong the first time was that the simulator was too
+/// busy to launch the app ([_refusedBusy]), the second time, once it has
+/// booted. Says that the tests run again, and how that ended. Every other
+/// failure, and a second refusal, is one.
+Future<bool> _testsRun(
+  Gate gate,
+  Package app,
+  _TestSimulator simulator,
+  String pinned,
+  Directory bundle,
+  Map<String, String> environment,
+) async {
+  Future<bool> passed() async =>
+      await _xcodebuildTest(
+        gate,
+        app,
+        simulator.udid,
+        pinned,
+        bundle,
+        environment,
+      ) ==
+      0;
+
+  if (await passed()) return true;
+  if (simulator.interrupted || !await _refusedBusy(gate, bundle)) return false;
+  gate.say(
+    'gate: $_ios: ${app.name}: the simulator refused to launch the app '
+    'before any test ran ($_busyDomain, code $_busyCode: Busy): its tests run '
+    'again, once, when the simulator has booted',
+  );
+  final fault = await simulator.boot();
+  if (simulator.interrupted) return false;
+  if (fault != null) {
+    gate.say(
+      'gate: $_ios: ${app.name}: $fault, so the tests are not run again',
+    );
+    return false;
+  }
+  if (!_bundleCleared(gate, bundle)) return false;
+  if (await passed()) {
+    gate.say(
+      'gate: $_ios: ${app.name}: its tests passed on the second run, the '
+      'simulator having refused to launch the app on the first',
+    );
+    return true;
+  }
+  if (await _refusedBusy(gate, bundle)) {
+    gate.say(
+      'gate: $_ios: ${app.name}: the simulator refused to launch the app '
+      'again on the second run, which is the last',
+    );
+  }
+  return false;
+}
+
+/// Whether the run whose result bundle is [bundle] failed for one cause alone:
+/// the simulator answered [_busyDomain] with [_busyCode] when it was asked to
+/// launch the app, so no test ran.
+///
+/// Both halves are read through `xcresulttool`, and neither is a sentence. The
+/// run lists one case and no other, Xcode's own, which is no test of the
+/// project: Xcode lists a failure outside any test as a case, and gives it no
+/// identifier URL, which every test the project declares has, one that was
+/// skipped or crashed included. A second case is a test, or a second failure.
+/// And what failed, as the action log tells it, is a section whose error
+/// report holds the domain and the code, each on the line of its own that
+/// Xcode gives it. The words round them, which a later toolchain may change,
+/// are not read, and neither is what the app printed, which the log keeps
+/// elsewhere. Where either answer cannot be read, the run was not refused.
+Future<bool> _refusedBusy(Gate gate, Directory bundle) async {
+  final cases = testCases(
+    await _resultOf(gate, bundle.path, const ['test-results', 'tests']),
+  );
+  if (cases == null ||
+      cases.length != 1 ||
+      cases.single.containsKey('nodeIdentifierURL')) {
+    return false;
+  }
+  final log = await _resultOf(gate, bundle.path, const [
+    'log',
+    '--type',
+    'action',
+  ]);
+  return _sections(log).any(
+    (section) => switch (section) {
+      {
+        'result': 'failed',
+        'commandInvocationDetails': {'commandDetails': final String report},
+      } =>
+        _busyError.hasMatch(report),
+      _ => false,
+    },
+  );
+}
+
+/// The busy simulator's error, as Xcode reports an error.
+final _busyError = RegExp(
+  '^Domain: $_busyDomain\\nCode: $_busyCode\$',
+  multiLine: true,
+);
 
 /// Where `xcodebuild test` builds [app] for the parent of the commit
 /// [shortCommit], the first twelve characters of the pin: one folder of the

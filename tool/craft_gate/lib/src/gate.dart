@@ -19,6 +19,7 @@ final class Gate {
     required this.say,
     Map<String, String>? environment,
     String? operatingSystem,
+    this.interrupts,
   }) : environment = environment ?? Platform.environment,
        operatingSystem = operatingSystem ?? Platform.operatingSystem;
 
@@ -43,6 +44,11 @@ final class Gate {
   /// `windows`): what decides which toolchain the machine can have at all,
   /// as only a Mac can have Xcode.
   final String operatingSystem;
+
+  /// Ctrl-C, for a stage that has something to give back before it ends: its
+  /// events come only while a stage listens, since a watched signal no longer
+  /// ends the program by itself. None where nothing asks for it.
+  final Stream<void>? interrupts;
 
   /// The packages the repository publishes: the ones pub.dev would hold, and
   /// so the ones the stages that speak for pub.dev judge.
@@ -295,7 +301,8 @@ void echoRun(Gate gate, RunResult result) {
 /// gate says in one line that it is skipped and why, and names every stage it
 /// skipped once more before its verdict. A skipped stage neither passes nor
 /// fails. The stages read [environment] and [operatingSystem], each the
-/// process's own when none is given.
+/// process's own when none is given, and [interrupts] is what a stage listens
+/// to for Ctrl-C.
 Future<int> runGate(
   List<String> arguments, {
   required Directory root,
@@ -304,6 +311,7 @@ Future<int> runGate(
   List<Stage> stages = allStages,
   Map<String, String>? environment,
   String? operatingSystem,
+  Stream<void>? interrupts,
 }) async => (await runGateStages(
   arguments,
   root: root,
@@ -312,6 +320,7 @@ Future<int> runGate(
   stages: stages,
   environment: environment,
   operatingSystem: operatingSystem,
+  interrupts: interrupts,
 )).code;
 
 /// What a run of the gate came to: its exit code, as [runGate] answers it,
@@ -329,6 +338,7 @@ Future<GateOutcome> runGateStages(
   List<Stage> stages = allStages,
   Map<String, String>? environment,
   String? operatingSystem,
+  Stream<void>? interrupts,
 }) async {
   final unknown = arguments.where(
     (argument) => stages.every((stage) => stage.name != argument),
@@ -348,6 +358,7 @@ Future<GateOutcome> runGateStages(
     say: say,
     environment: environment,
     operatingSystem: operatingSystem,
+    interrupts: interrupts,
   );
   await _sayMovedLocks(gate);
   final failed = <String>[];
