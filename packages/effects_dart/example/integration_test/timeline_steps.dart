@@ -1,0 +1,68 @@
+// What a person does on the timeline, as the widget test of it over a stand-in engine and the
+// integration test of it over a real one both do it: with a finger, on what the screen shows.
+
+import 'package:effects_dart_example/editor/timeline/layer_row.dart';
+import 'package:effects_dart_example/editor/timeline/time_ruler.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// The box of the bar of the [row]th row from the top.
+Rect barAt(WidgetController screen, int row) => screen.getRect(
+  find
+      .descendant(
+        of: find.byType(LayerRow).at(row),
+        matching: find.byType(DecoratedBox),
+      )
+      .first,
+);
+
+/// The box of the bar of the layer called [name].
+Rect barOf(WidgetController screen, String name) => screen.getRect(
+  find.ancestor(of: find.text(name), matching: find.byType(DecoratedBox)).first,
+);
+
+/// How many pixels a second of the composition is, as the ruler lays it out.
+double pixelsPerSecond(WidgetController screen) =>
+    screen.widget<TimeRuler>(find.byType(TimeRuler)).scale.pixelsPerSecond;
+
+/// Where [seconds] is on the ruler.
+Offset rulerAt(WidgetController screen, double seconds) =>
+    screen.getTopLeft(find.byType(TimeRuler)) +
+    Offset(pixelsPerSecond(screen) * seconds, rulerHeight / 2);
+
+/// The handle of the [row]th row from the top, which a reorder is begun on.
+Finder handleOf(int row) => find.byIcon(Icons.drag_handle).at(row);
+
+/// Puts a finger down at [from] and moves it by [by], and leaves it there for the caller to lift,
+/// after the screen has drawn what the move shows.
+Future<TestGesture> holdFinger(
+  WidgetController screen,
+  Offset from,
+  Offset by,
+) async {
+  final TestGesture finger = await screen.startGesture(from);
+  await finger.moveBy(by);
+  await screen.pump();
+  return finger;
+}
+
+/// Taps the bar of the layer called [name], in its middle.
+Future<void> tapBar(WidgetController screen, String name) =>
+    screen.tapAt(barOf(screen, name).center);
+
+/// Presses the handle of the [row]th row from the top until the row lifts, and carries it [rows]
+/// rows down (up for a negative number), and lets go.
+Future<void> reorderBy(WidgetController screen, int row, int rows) async {
+  final TestGesture finger = await screen.startGesture(
+    screen.getCenter(handleOf(row)),
+  );
+  await screen.pump(kLongPressTimeout + const Duration(milliseconds: 100));
+  const int steps = 6;
+  for (int step = 0; step < steps; step++) {
+    await finger.moveBy(Offset(0, rows * rowHeight / steps));
+    await screen.pump(const Duration(milliseconds: 50));
+  }
+  await finger.up();
+  await screen.pumpAndSettle();
+}

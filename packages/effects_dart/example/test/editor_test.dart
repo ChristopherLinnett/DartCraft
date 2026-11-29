@@ -24,6 +24,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'stand_in_engine.dart';
+import 'timeline_fake.dart';
 
 /// What an engine answers an import it made an item of.
 const Map<String, Object?> imported = <String, Object?>{
@@ -948,7 +949,9 @@ void main() {
       addTearDown(tester.view.reset);
       final ProjectSession session =
           await tester.runAsync(
-            () => sessionOver(StandInEngine((_, _) => null)),
+            () => sessionOver(
+              FakeComposition.named(<String>['A', 'B', 'C']).engine(),
+            ),
           ) ??
           (throw StateError('the project never opened'));
       await tester.pumpWidget(
@@ -960,6 +963,12 @@ void main() {
         ),
       );
     }
+
+    // What a part that is built shows in its pane, where the title is not it.
+    const Map<String, String> shows = <String, String>{
+      'Media': 'Import media',
+      'Timeline': 'Split',
+    };
 
     final List<EditorPart> withPane = <EditorPart>[
       for (final EditorPart part in editorParts)
@@ -983,12 +992,11 @@ void main() {
             await tester.pump();
             await tester.pump(const Duration(seconds: 1));
           }
+          await settle(tester);
           expect(
             find.descendant(
               of: find.byType(Card),
-              matching: find.text(
-                part.title == 'Media' ? 'Import media' : part.title,
-              ),
+              matching: find.text(shows[part.title] ?? part.title),
             ),
             findsOneWidget,
             reason: part.title,

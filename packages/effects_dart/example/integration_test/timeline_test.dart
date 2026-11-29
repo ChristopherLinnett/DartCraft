@@ -1,0 +1,798 @@
+// The example editor's timeline on a device, over a running EffectCraft engine: each of its four
+// operations is done by a finger on the rows, and then the engine is asked what it holds, which is
+// what the timeline shows. An undo after each gives back the state the engine had.
+
+import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart_example/editor/timeline/bar_places.dart';
+import 'package:effects_dart_example/editor/timeline/layer_row.dart';
+import 'package:effects_dart_example/editor/timeline/timeline_pane.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../test/timeline_fake.dart' show FakeComposition, expectSaid;
+import 'editor_steps.dart';
+import 'engine_questions.dart';
+import 'timeline_steps.dart';
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  late EffectsDocument document;
+  late int composition;
+  late CompositionSlices slices;
+
+  /// A composition [duration] seconds long of a solid for each of [names], the first at the bottom,
+  /// as [made] changes it, shown as a timeline.
+  Future<void> show(
+    WidgetTester tester, {
+    List<String> names = const <String>['A', 'B', 'C'],
+    double duration = 10,
+    Future<void> Function()? made,
+  }) async {
+    document = (await tester.runAsync(EffectsDocument.start))!;
+    addTearDown(() => tester.runAsync(document.dispose));
+    final EffectsEngine engine = document.engine;
+    await tester.runAsync(() async {
+      composition =
+          ((await engine.comp.new_(
+                    name: 'Main',
+                    width: 640,
+                    height: 360,
+                    frameRate: 30,
+                    duration: duration,
+                  ))!
+                  as Map<String, Object?>)['comp']!
+              as int;
+      for (final String name in names) {
+        await engine.layer.newSolid(name: name);
+      }
+      await made?.call();
+    });
+    slices = document.composition(composition);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SafeArea(child: TimelinePane(document: document)),
+        ),
+      ),
+    );
+    await waitFor(
+      tester,
+      () => find.byType(LayerRow).evaluate().length >= names.length,
+      'rows',
+    );
+    await tester.pumpAndSettle();
+  }
+
+  /// What the engine holds of each layer of the composition, from the top one down: asked of the
+  /// engine itself, past the document's own reads.
+  Future<List<Map<String, Object?>>> engineLayers(WidgetTester tester) async {
+    final Object? reply = await tester.runAsync<Object?>(
+      () => askTool(document.engine.mcp, EngineTools.getComp, <String, Object?>{
+        'comp': composition,
+      }),
+    );
+    return <Map<String, Object?>>[
+      for (final Object? layer
+          in (reply! as Map<String, Object?>)['layers']! as List<Object?>)
+        layer! as Map<String, Object?>,
+    ];
+  }
+
+  /// What the engine holds of each layer itself, its keyframes and its effects among it, by its id.
+  Future<Map<Object?, Object?>> engineTrees(WidgetTester tester) async =>
+      <Object?, Object?>{
+        for (final Map<String, Object?> layer in await engineLayers(tester))
+          layer['id']: await tester.runAsync<Object?>(
+            () => askTool(
+              document.engine.mcp,
+              EngineTools.getLayer,
+              <String, Object?>{'comp': composition, 'layer': layer['id']},
+            ),
+          ),
+      };
+
+  /// The labels of the engine's history up to the step it is at.
+  Future<List<Object?>> engineSteps(WidgetTester tester) async {
+    final Map<String, Object?> history =
+        (await tester.runAsync<Object?>(
+              () => askTool(document.engine.mcp, EngineTools.history),
+            ))!
+            as Map<String, Object?>;
+    return <Object?>[
+      for (final Object? state in history['states']! as List<Object?>)
+        if (state case {
+          'line': true,
+          'future': false,
+          'label': final Object? it,
+        })
+          it,
+    ];
+  }
+
+  /// The layers as the timeline holds them: the document's slice, which a row is made of.
+  List<LayerState> timelineLayers() => slices.layers.value!.layers;
+
+  /// Whether the timeline's layers are [held], the engine's own answer for each.
+  bool timelineHolds(List<Map<String, Object?>> held) {
+    final List<LayerState> shown = timelineLayers();
+    return shown.length == held.length &&
+        <bool>[
+          for (int place = 0; place < shown.length; place++)
+            shown[place].id == held[place]['id'] &&
+                shown[place].index == held[place]['index'] &&
+                shown[place].inPoint == held[place]['in'] &&
+                shown[place].outPoint == held[place]['out'] &&
+                shown[place].start == held[place]['start'],
+        ].every((bool same) => same);
+  }
+
+  /// Holds that the timeline's layers say what the engine's do, and that each bar is drawn where
+  /// its layer is.
+  void expectAgree(WidgetTester tester, List<Map<String, Object?>> engineSays) {
+    final List<LayerState> shown = timelineLayers();
+    expect(shown, hasLength(engineSays.length));
+    final double perSecond = pixelsPerSecond(tester);
+    final double origin = tester.getTopLeft(find.byType(LayerRow).first).dx;
+    for (int place = 0; place < shown.length; place++) {
+      final Map<String, Object?> held = engineSays[place];
+      expect(shown[place].id, held['id'], reason: 'the layer at place $place');
+      expect(shown[place].name, held['name']);
+      expect(shown[place].index, held['index']);
+      expect(shown[place].inPoint, held['in']);
+      expect(shown[place].outPoint, held['out']);
+      expect(shown[place].start, held['start']);
+      final Rect bar = barAt(tester, place);
+      final BarPlaces where = BarPlaces(
+        start: perSecond * (held['in']! as num),
+        end: perSecond * (held['out']! as num),
+        row: tester.getSize(find.byType(LayerRow).first).width - handleWidth,
+      );
+      expect(
+        bar.left,
+        closeTo(origin + handleWidth + where.left, 0.5),
+        reason: '${held['name']} starts where the engine says',
+      );
+      expect(
+        bar.right,
+        closeTo(origin + handleWidth + where.right, 0.5),
+        reason: '${held['name']} stops where the engine says',
+      );
+    }
+  }
+
+  /// Waits until the timeline holds [what], and then until the engine's layers are as [expected]
+  /// says, which is what the call the timeline made has done by then.
+  Future<List<Map<String, Object?>>> after(
+    WidgetTester tester,
+    bool Function(List<LayerState> layers) what,
+    String reason,
+  ) async {
+    await waitFor(tester, () => what(timelineLayers()), reason);
+    await tester.pumpAndSettle();
+    final List<Map<String, Object?>> held = await engineLayers(tester);
+    expectAgree(tester, held);
+    return held;
+  }
+
+  /// Takes the last step back, and holds that the engine has what it had before the step.
+  Future<void> undoTo(
+    WidgetTester tester,
+    List<Map<String, Object?>> before,
+  ) async {
+    await tester.runAsync(document.undo);
+    await waitFor(tester, () => timelineHolds(before), 'the undo');
+    await tester.pumpAndSettle();
+    final List<Map<String, Object?>> held = await engineLayers(tester);
+    expect(
+      held,
+      equals(before),
+      reason: 'an undo gives the engine its state back',
+    );
+    expectAgree(tester, held);
+  }
+
+  testWidgets('a bar dragged along the rows moves its layer, and an undo '
+      'moves it back', (WidgetTester tester) async {
+    await show(tester);
+    final List<Map<String, Object?>> before = await engineLayers(tester);
+    expectAgree(tester, before);
+    expect(
+      <Object?>[for (final Map<String, Object?> l in before) l['name']],
+      <String>['C', 'B', 'A'],
+    );
+
+    final Rect start = barOf(tester, 'B');
+    final TestGesture finger = await holdFinger(
+      tester,
+      start.center,
+      Offset(pixelsPerSecond(tester), 0),
+    );
+    await finger.up();
+    final List<Map<String, Object?>> held = await after(
+      tester,
+      (List<LayerState> layers) => layers[1].inPoint == 1,
+      'the move',
+    );
+    expect(
+      <Object?>[held[1]['in'], held[1]['out'], held[1]['start']],
+      <num>[1, 11, 1],
+    );
+    expect(
+      <Object?>[held[0]['in'], held[2]['in']],
+      <num>[0, 0],
+      reason: 'the others stay',
+    );
+
+    await undoTo(tester, before);
+  });
+
+  testWidgets('the ends of a bar dragged trim its layer, and an undo of each '
+      'gives it back', (WidgetTester tester) async {
+    await show(tester);
+    final List<Map<String, Object?>> before = await engineLayers(tester);
+    final Rect start = barOf(tester, 'A');
+
+    TestGesture finger = await holdFinger(
+      tester,
+      Offset(start.left + 4, start.center.dy),
+      Offset(pixelsPerSecond(tester) * 2, 0),
+    );
+    await finger.up();
+    final List<Map<String, Object?>> trimmed = await after(
+      tester,
+      (List<LayerState> layers) => layers[2].inPoint == 2,
+      'the trim of the start',
+    );
+    expect(<Object?>[trimmed[2]['in'], trimmed[2]['out']], <num>[2, 10]);
+
+    finger = await holdFinger(
+      tester,
+      Offset(start.right - 4, start.center.dy),
+      Offset(-pixelsPerSecond(tester) * 3, 0),
+    );
+    await finger.up();
+    final List<Map<String, Object?>> both = await after(
+      tester,
+      (List<LayerState> layers) => layers[2].outPoint == 7,
+      'the trim of the end',
+    );
+    expect(<Object?>[both[2]['in'], both[2]['out']], <num>[2, 7]);
+
+    await undoTo(tester, trimmed);
+    await undoTo(tester, before);
+  });
+
+  testWidgets('a layer selected is split at the playhead, which a tap on the '
+      'ruler puts, and an undo joins it again', (WidgetTester tester) async {
+    await show(tester);
+    final List<Map<String, Object?>> before = await engineLayers(tester);
+
+    await tester.tapAt(rulerAt(tester, 4));
+    await waitFor(
+      tester,
+      () => document.playhead.value?.secondsOf(composition) == 4,
+      'the playhead',
+    );
+    await tapBar(tester, 'B');
+    await waitFor(
+      tester,
+      () => listEquals(document.selection.value?.active.layers, <int>[
+        timelineLayers()[1].id,
+      ]),
+      'the selection of B alone',
+    );
+    await tester.tap(find.widgetWithText(TextButton, 'Split'));
+    final List<Map<String, Object?>> held = await after(
+      tester,
+      (List<LayerState> layers) => layers.length == 4,
+      'the split',
+    );
+    expect(
+      <Object?>[for (final Map<String, Object?> l in held) l['name']],
+      <String>['C', 'B', 'B', 'A'],
+    );
+    expect(<Object?>[held[1]['in'], held[1]['out']], <num>[4, 10]);
+    expect(<Object?>[held[2]['in'], held[2]['out']], <num>[0, 4]);
+
+    await undoTo(tester, before);
+  });
+
+  testWidgets('a row lifted by its handle and carried down is reordered, and '
+      'an undo puts it back', (WidgetTester tester) async {
+    await show(tester);
+    final List<Map<String, Object?>> before = await engineLayers(tester);
+
+    await reorderBy(tester, 0, 2);
+    final List<Map<String, Object?>> held = await after(
+      tester,
+      (List<LayerState> layers) => layers.last.name == 'C',
+      'the reorder',
+    );
+    expect(
+      <Object?>[for (final Map<String, Object?> l in held) l['name']],
+      <String>['B', 'A', 'C'],
+    );
+
+    await undoTo(tester, before);
+  });
+
+  /// Where the fingers take the [row]th bar by.
+  BarPlaces placesOf(WidgetTester tester, int row) {
+    final Rect box = tester.getRect(find.byType(LayerRow).at(row));
+    final Rect bar = barAt(tester, row);
+    return BarPlaces(
+      start: bar.left - box.left - handleWidth,
+      end: bar.right - box.left - handleWidth,
+      row: box.width - handleWidth,
+    );
+  }
+
+  /// Puts a finger on the [row]th row, [at] pixels from where time starts, moves it [seconds] along
+  /// the rows and lifts it.
+  Future<void> dragAt(
+    WidgetTester tester,
+    int row,
+    double at,
+    double seconds,
+  ) async {
+    final Rect box = tester.getRect(find.byType(LayerRow).at(row));
+    final TestGesture finger = await holdFinger(
+      tester,
+      Offset(box.left + handleWidth + at, box.center.dy),
+      Offset(pixelsPerSecond(tester) * seconds, 0),
+    );
+    await finger.up();
+  }
+
+  testWidgets('whatever a layer is, each operation leaves what the engine '
+      'answers, as one step, and an undo takes all of it back', (
+    WidgetTester tester,
+  ) async {
+    await show(
+      tester,
+      names: <String>['Keys', 'Nested', 'Shy', 'Locked', 'Early', 'Late'],
+      made: () async {
+        final EffectsEngine engine = document.engine;
+        final CompositionLayers layers = await _read(
+          document.composition(composition).layers,
+          document,
+        );
+        int id(String name) => layers.layers
+            .singleWhere((LayerState layer) => layer.name == name)
+            .id;
+        for (final (double time, double value) in <(double, double)>[
+          (1, 20),
+          (6, 80),
+        ]) {
+          await askTool(engine.mcp, EngineTools.addKeyframe, <String, Object?>{
+            'comp': composition,
+            'layer': id('Keys'),
+            'path': 'transform/opacity',
+            'time': time,
+            'value': value,
+          });
+        }
+        await engine.effect.apply(
+          layers: <int>[id('Keys')],
+          effect: const ItemReference.name('ec.blur.gaussian'),
+        );
+        await engine.layer.timing(layers: <int>[id('Early')], delta: -1);
+        await engine.layer.timing(layers: <int>[id('Late')], in_: 7);
+        for (final (String name, LayerSetSwitchSwitch on)
+            in <(String, LayerSetSwitchSwitch)>[
+              ('Shy', LayerSetSwitchSwitch.shy),
+              ('Locked', LayerSetSwitchSwitch.lock),
+            ]) {
+          await engine.layer.setSwitch(
+            layers: <int>[id(name)],
+            switch_: on,
+            value: true,
+          );
+        }
+        await engine.layer.precompose(
+          layers: <int>[id('Nested')],
+          name: 'Nested',
+        );
+      },
+    );
+    // Solids are made one above the other, and a layer that is nested stands where it stood.
+    const List<String> order = <String>[
+      'Late',
+      'Early',
+      'Locked',
+      'Shy',
+      'Nested',
+      'Keys',
+    ];
+    final List<Map<String, Object?>> before = await engineLayers(tester);
+    expect(<Object?>[
+      for (final Map<String, Object?> l in before) l['name'],
+    ], order);
+    expectAgree(tester, before);
+    final Map<Object?, Object?> trees = await engineTrees(tester);
+    final List<Object?> steps = await engineSteps(tester);
+
+    /// Waits until the timeline shows [done] of the layer at [row], holds that the engine does, in
+    /// one step called [label], and takes it back.
+    Future<void> oneStep(
+      String what,
+      String label,
+      bool Function(List<LayerState> layers) done,
+    ) async {
+      final List<Map<String, Object?>> held = await after(tester, done, what);
+      expect(await engineSteps(tester), <Object?>[...steps, label]);
+      for (final Map<String, Object?> layer in held) {
+        expect(
+          (layer['out']! as num) - (layer['in']! as num),
+          greaterThan(1 / 30 - 1e-9),
+          reason: '$what: a layer is a frame long at least',
+        );
+      }
+      await undoTo(tester, before);
+      expect(await engineTrees(tester), equals(trees), reason: what);
+      expect(await engineSteps(tester), steps, reason: what);
+    }
+
+    for (int row = 0; row < order.length; row++) {
+      final String name = order[row];
+      final double inPoint = (before[row]['in']! as num).toDouble();
+      final double outPoint = (before[row]['out']! as num).toDouble();
+      final BarPlaces places = placesOf(tester, row);
+      bool near(double given, double wanted) => (given - wanted).abs() < 1e-6;
+
+      await dragAt(tester, row, (places.moveFrom + places.moveTo) / 2, 1);
+      await oneStep(
+        'the move of $name',
+        'Layer Timing',
+        (List<LayerState> layers) =>
+            near(layers[row].inPoint, inPoint + 1) &&
+            near(layers[row].outPoint, outPoint + 1),
+      );
+
+      await dragAt(tester, row, (places.trimInFrom + places.moveFrom) / 2, 0.5);
+      await oneStep(
+        'the trim of the start of $name',
+        'Layer Timing',
+        (List<LayerState> layers) =>
+            near(layers[row].inPoint, inPoint + 0.5) &&
+            near(layers[row].outPoint, outPoint),
+      );
+
+      // Past the layer's other end: the engine leaves it a frame.
+      await dragAt(
+        tester,
+        row,
+        (places.moveTo + places.trimOutTo) / 2,
+        inPoint - outPoint - 1,
+      );
+      await oneStep(
+        'the trim of the end of $name past its start',
+        'Layer Timing',
+        (List<LayerState> layers) =>
+            near(layers[row].inPoint, inPoint) &&
+            near(layers[row].outPoint, inPoint + 1 / 30),
+      );
+
+      final double cut = name == 'Late' ? 9 : 5;
+      await tester.tapAt(rulerAt(tester, cut));
+      await waitFor(
+        tester,
+        () => document.playhead.value?.secondsOf(composition) == cut,
+        'the playhead',
+      );
+      await tester.tapAt(
+        tester.getRect(find.byType(LayerRow).at(row)).centerLeft +
+            Offset(handleWidth + (places.moveFrom + places.moveTo) / 2, 0),
+      );
+      await waitFor(
+        tester,
+        () => listEquals(document.selection.value?.active.layers, <int>[
+          timelineLayers()[row].id,
+        ]),
+        'the selection of $name alone',
+      );
+      await tester.tap(find.widgetWithText(TextButton, 'Split'));
+      final List<Map<String, Object?>> halves = await after(
+        tester,
+        (List<LayerState> layers) => layers.length == order.length + 1,
+        'the split of $name',
+      );
+      expect(
+        <Object?>[
+          for (final Map<String, Object?> half in halves.sublist(row, row + 2))
+            (half['name'], half['in'], half['out']),
+        ],
+        <Object?>[(name, cut, outPoint), (name, inPoint, cut)],
+      );
+      expect(await engineSteps(tester), <Object?>[...steps, 'Split Layer']);
+      await undoTo(tester, before);
+
+      // A key's time is told by the playhead, which a split was made at.
+      await tester.tapAt(rulerAt(tester, 0));
+      await waitFor(
+        tester,
+        () => document.playhead.value?.secondsOf(composition) == 0,
+        'the playhead',
+      );
+      await tester.pumpAndSettle();
+      expect(await engineTrees(tester), equals(trees), reason: 'a split');
+
+      final int to = row == order.length - 1 ? row - 1 : row + 1;
+      await reorderBy(tester, row, to - row);
+      if (name == 'Locked') {
+        await waitFor(
+          tester,
+          () => find.textContaining('is locked').evaluate().isNotEmpty,
+          'what the engine refuses',
+        );
+        await tester.pumpAndSettle();
+        expect(await engineLayers(tester), equals(before));
+        expectAgree(tester, before);
+        expect(await engineSteps(tester), steps);
+      } else {
+        await oneStep(
+          'the reorder of $name',
+          'Arrange Layers',
+          (List<LayerState> layers) => layers[to].name == name,
+        );
+      }
+    }
+  });
+
+  testWidgets(
+    'a layer is not split at its edges, nor one the playhead does not '
+    'cut',
+    (WidgetTester tester) async {
+      await show(
+        tester,
+        names: <String>['A'],
+        made: () async {
+          final CompositionLayers layers = await _read(
+            document.composition(composition).layers,
+            document,
+          );
+          await document.engine.layer.timing(
+            layers: <int>[layers.layers.single.id],
+            in_: 2,
+            out: 8,
+          );
+        },
+      );
+      final List<Map<String, Object?>> before = await engineLayers(tester);
+      final List<Object?> steps = await engineSteps(tester);
+      await tester.tapAt(barOf(tester, 'A').center);
+      await tester.pumpAndSettle();
+      for (final double at in <double>[1, 2, 8, 9]) {
+        await tester.tapAt(rulerAt(tester, at));
+        await waitFor(
+          tester,
+          () => document.playhead.value?.secondsOf(composition) == at,
+          'the playhead',
+        );
+        await tester.tap(find.widgetWithText(TextButton, 'Split'));
+        await tester.pumpAndSettle();
+        await tester.runAsync(document.refresh);
+        await tester.pumpAndSettle();
+        expect(await engineLayers(tester), equals(before), reason: 'at $at');
+        expect(await engineSteps(tester), steps, reason: 'at $at');
+        expect(find.byType(LayerRow), findsOneWidget);
+      }
+    },
+  );
+
+  for (final (String long, double duration) in <(String, double)>[
+    ('a frame', 1 / 30),
+    ('an hour', 3600),
+  ]) {
+    testWidgets('in a composition of $long a layer is moved by a frame, and an '
+        'undo moves it back', (WidgetTester tester) async {
+      await show(tester, names: <String>['A', 'B'], duration: duration);
+      final List<Map<String, Object?>> before = await engineLayers(tester);
+      expectAgree(tester, before);
+      final Finder more = find.widgetWithIcon(IconButton, Icons.zoom_in);
+      while (tester.widget<IconButton>(more).onPressed != null) {
+        await tester.tap(more);
+        await tester.pumpAndSettle();
+      }
+      final Rect row = tester.getRect(find.byType(LayerRow).first);
+      final double middle = tester.getCenter(find.byType(TimelinePane)).dx;
+      await dragAt(tester, 0, middle - row.left - handleWidth, 1 / 30);
+      await after(
+        tester,
+        (List<LayerState> layers) => (layers[0].inPoint - 1 / 30).abs() < 1e-6,
+        'the move',
+      );
+      await undoTo(tester, before);
+    });
+  }
+
+  testWidgets(
+    'a layer carried past the composition\'s end is taken back by the '
+    'line it leaves there',
+    (WidgetTester tester) async {
+      await show(
+        tester,
+        names: <String>['A', 'B'],
+        made: () async {
+          final CompositionLayers layers = await _read(
+            document.composition(composition).layers,
+            document,
+          );
+          await document.engine.layer.timing(
+            layers: <int>[layers.layers.first.id],
+            in_: 4,
+            out: 6,
+          );
+        },
+      );
+      final List<Map<String, Object?>> before = await engineLayers(tester);
+      BarPlaces places = placesOf(tester, 0);
+      await dragAt(tester, 0, (places.moveFrom + places.moveTo) / 2, 9);
+      await waitFor(
+        tester,
+        () => timelineLayers().first.inPoint == 13,
+        'the layer past the end',
+      );
+      await tester.pumpAndSettle();
+      expect((await engineLayers(tester)).first['in'], 13);
+      places = placesOf(tester, 0);
+      await dragAt(tester, 0, (places.moveFrom + places.moveTo) / 2, -9);
+      await after(
+        tester,
+        (List<LayerState> layers) => layers.first.inPoint == 4,
+        'the layer back',
+      );
+      await undoTo(tester, <Map<String, Object?>>[
+        <String, Object?>{
+          ...before.first,
+          'in': 13.0,
+          'out': 15.0,
+          'start': 9.0,
+        },
+        before.last,
+      ]);
+      await undoTo(tester, before);
+    },
+  );
+
+  testWidgets('the model the timeline\'s other tests run over answers what the '
+      'engine does', (WidgetTester tester) async {
+    await show(tester);
+    final List<Map<String, Object?>> made = await engineLayers(tester);
+    final FakeComposition fake = FakeComposition.named(<String>['A', 'B', 'C']);
+    fake
+      ..selected = <int>[fake.layers.last.id]
+      ..layers = fake.layers.reversed.toList();
+    expect(
+      <Object?>[for (final Map<String, Object?> layer in made) layer['id']],
+      <int>[for (final layer in fake.layers) layer.id],
+    );
+    final int top = fake.layers[0].id;
+    final int middle = fake.layers[1].id;
+
+    Future<Object?> ask(String tool, [Map<String, Object?>? arguments]) =>
+        tester.runAsync<Object?>(
+          () => askTool(
+            document.engine.mcp,
+            tool,
+            arguments ?? const <String, Object?>{},
+          ),
+        );
+
+    final (String, Map<String, Object?>) undo = (
+      EngineCommandIds.editUndo,
+      const <String, Object?>{},
+    );
+    (String, Map<String, Object?>) timing(Map<String, Object?> by) => (
+      EngineCommandIds.layerTiming,
+      <String, Object?>{
+        'layers': <int>[middle],
+        ...by,
+        'comp': composition,
+      },
+    );
+    for (final (String command, Map<String, Object?> params)
+        in <(String, Map<String, Object?>)>[
+          // A layer moves where it is moved, also out of the composition.
+          timing(<String, Object?>{'delta': 25}),
+          timing(<String, Object?>{'delta': -50}),
+          undo,
+          undo,
+          // A trim leaves a frame, and stops at the composition's ends.
+          timing(<String, Object?>{'inDelta': 20}),
+          timing(<String, Object?>{'inDelta': -15}),
+          timing(<String, Object?>{'inDelta': -3}),
+          timing(<String, Object?>{'outDelta': -20}),
+          timing(<String, Object?>{'outDelta': 50}),
+          timing(<String, Object?>{'delta': -2, 'merge': 'a'}),
+          timing(<String, Object?>{'delta': 0.51, 'merge': 'a'}),
+          timing(<String, Object?>{'inDelta': -3}),
+          timing(<String, Object?>{'inDelta': 0.5}),
+          timing(<String, Object?>{'delta': 4}),
+          timing(<String, Object?>{'outDelta': 3}),
+          timing(<String, Object?>{'in': 50}),
+          timing(<String, Object?>{'in': 4.01, 'merge': 'b'}),
+          timing(<String, Object?>{'out': 2, 'merge': 'b'}),
+          undo,
+          // The playhead is at a frame of the composition.
+          for (final double time in <double>[4.01, 10, 12, -3, 5])
+            (EngineCommandIds.timeSet, <String, Object?>{'time': time}),
+          (
+            EngineCommandIds.layerSelect,
+            <String, Object?>{
+              'layers': <int>[top, middle],
+            },
+          ),
+          (
+            EngineCommandIds.editSplitLayer,
+            <String, Object?>{
+              'layers': <int>[top, middle],
+            },
+          ),
+          undo,
+          for (final int place in <int>[3, 3, 1, 9])
+            (
+              EngineCommandIds.layerArrange,
+              <String, Object?>{
+                'layers': <int>[top],
+                'to': 'front',
+                'index': place,
+                'comp': composition,
+              },
+            ),
+          (EngineCommandIds.timeSet, <String, Object?>{'time': 0}),
+          (
+            EngineCommandIds.editSplitLayer,
+            <String, Object?>{
+              'layers': <int>[top],
+            },
+          ),
+        ]) {
+      final String what = '$command $params';
+      final Object? answered = await ask(
+        EngineTools.commandRun,
+        <String, Object?>{'id': command, 'params': params},
+      );
+      expectSaid(fake.run(command, params), answered, what);
+      expectSaid(
+        fake.read('get_comp', const <String, Object?>{}),
+        await ask(EngineTools.getComp, <String, Object?>{'comp': composition}),
+        what,
+      );
+      final Object? state = fake.read('get_state', const <String, Object?>{});
+      final Object? held = await ask(EngineTools.getState);
+      for (final String figure in <String>['selected_layers', 'times']) {
+        expectSaid(
+          ((state! as Map<String, Object?>)['state']!
+              as Map<String, Object?>)[figure],
+          ((held! as Map<String, Object?>)['state']!
+              as Map<String, Object?>)[figure],
+          '$what, $figure',
+        );
+      }
+      expect(
+        fake.steps,
+        (await engineSteps(tester)).length - 5,
+        reason: '$what: the steps beside those that made the composition',
+      );
+    }
+  });
+}
+
+/// What [slice] of [document] holds, once the document has read it.
+Future<T> _read<T extends Object>(
+  DocumentSlice<T> slice,
+  EffectsDocument document,
+) async {
+  void listen() {}
+  slice.addListener(listen);
+  try {
+    await document.refresh();
+    return slice.value!;
+  } finally {
+    slice.removeListener(listen);
+  }
+}
