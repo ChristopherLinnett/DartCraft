@@ -1,0 +1,1001 @@
+// The example editor with no device: its projects' folders, what it makes of an engine's answers,
+// and its screens over an engine that stands in for one. `integration_test/editor_test.dart` runs
+// it over a real one.
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart_example/editor/common/app_folders.dart';
+import 'package:effects_dart_example/editor/common/editor_environment.dart';
+import 'package:effects_dart_example/editor/common/editor_part.dart';
+import 'package:effects_dart_example/editor/common/last_name.dart';
+import 'package:effects_dart_example/editor/common/media_source.dart';
+import 'package:effects_dart_example/editor/common/project_session.dart';
+import 'package:effects_dart_example/editor/common/project_store.dart';
+import 'package:effects_dart_example/editor/editor_app.dart';
+import 'package:effects_dart_example/editor/media/media_importer.dart';
+import 'package:effects_dart_example/editor/shell/parts.dart';
+import 'package:effects_dart_example/editor/shell/workspace_layout.dart';
+import 'package:effects_dart_example/editor/shell/workspace_screen.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'stand_in_engine.dart';
+
+/// What an engine answers an import it made an item of.
+const Map<String, Object?> imported = <String, Object?>{
+  'items': <Object?>[1],
+  'errors': <Object?>[],
+};
+
+/// The media [sources] name, as a source of its own offers it.
+final class Offering implements MediaSource {
+  const Offering(this.offered);
+
+  final FutureOr<List<MediaOffer>> Function() offered;
+
+  @override
+  Future<List<MediaOffer>> offers() async => offered();
+}
+
+/// An offer called [name] whose copy holds one byte, and fails with what [copying] throws.
+MediaOffer offerOf(String name, {FutureOr<void> Function()? copying}) =>
+    MediaOffer(
+      name: name,
+      copyTo: (File destination) async {
+        await destination.writeAsBytes(<int>[1]);
+        await copying?.call();
+      },
+    );
+
+void main() {
+  late Directory root;
+  late ProjectStore store;
+
+  setUp(() {
+    root = Directory.systemTemp.createTempSync('editor-');
+    store = ProjectStore(Directory('${root.path}/projects'));
+  });
+  tearDown(() => root.deleteSync(recursive: true));
+
+  /// A project of the store that is open over [engine].
+  Future<ProjectSession> sessionOver(StandInEngine engine) async =>
+      ProjectSession.begin(
+        await store.create('Open'),
+        () async => EffectsDocument(engine),
+      );
+
+  /// The requests [engine] was sent, each by its command and its keys.
+  List<Object?> sentTo(StandInEngine engine) => <Object?>[
+    for (final String request in engine.sent)
+      jsonDecode(request.substring(request.indexOf(' '))),
+  ];
+
+  List<String> filesIn(Directory folder) => <String>[
+    for (final FileSystemEntity entity in folder.listSync())
+      lastNameOf(entity.path),
+  ]..sort();
+
+  group('the projects', () {
+    test('a project made in the store is found again by its folder, with its '
+        'name, and has a folder for its media', () async {
+      final ProjectFolder made = await store.create('  Birthday  ');
+      expect(made.name, 'Birthday');
+      expect(made.mediaDirectory.existsSync(), isTrue);
+      expect(made.projectFile.path, '${made.directory.path}/project.ecproj');
+
+      final ProjectListing listing = await ProjectStore(store.root).list();
+      expect(listing.unreadable, isEmpty);
+      expect(listing.projects.single.name, 'Birthday');
+      expect(listing.projects.single.directory.path, made.directory.path);
+      expect(listing.projects.single.created, made.created);
+    });
+
+    test('two projects of one name are two folders', () async {
+      final List<ProjectFolder> made = await Future.wait(
+        <Future<ProjectFolder>>[store.create('Same'), store.create('Same')],
+      );
+      expect(made.first.directory.path, isNot(made.last.directory.path));
+      expect((await store.list()).projects, hasLength(2));
+    });
+
+    test('the newest project is listed first', () async {
+      await store.create('First');
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await store.create('Second');
+      expect(
+        (await store.list()).projects.map((ProjectFolder p) => p.name),
+        <String>['Second', 'First'],
+      );
+    });
+
+    test('a name with nothing in it is refused, and a store with no folder '
+        'holds no project', () async {
+      expect((await store.list()).projects, isEmpty);
+      await expectLater(store.create('   '), throwsArgumentError);
+      expect(store.root.existsSync(), isFalse);
+    });
+
+    test('a folder that is no project is listed as unreadable with why, and '
+        'never hidden', () async {
+      await store.create('Good');
+      Directory('${store.root.path}/half').createSync();
+      Directory('${store.root.path}/broken').createSync();
+      File('${store.root.path}/broken/project.json')
+          .writeAsStringSync('{"name": 4}');
+      File('${store.root.path}/stray.txt').writeAsStringSync('not a folder');
+
+      final ProjectListing listing = await store.list();
+      expect(listing.projects.single.name, 'Good');
+      expect(
+        <String, String>{
+          for (final UnreadableProject p in listing.unreadable)
+            p.folder: p.reason,
+        },
+        <String, String>{
+          'half': 'the folder holds no project.json',
+          'broken': 'project.json holds no name and no time: {name: 4}',
+        },
+      );
+    });
+  });
+
+  group('opening a project', () {
+    test('one with no saved document is made and saved, which names its '
+        'file', () async {
+      final StandInEngine engine = StandInEngine((_, _) => null);
+      final ProjectFolder folder = await store.create('New');
+      await ProjectSession.begin(folder, () async => EffectsDocument(engine));
+      expect(sentTo(engine), <Object?>[
+        <String, Object?>{
+          'command': EngineCommandIds.fileNewProject,
+          'params': <String, Object?>{},
+        },
+        <String, Object?>{
+          'command': EngineCommandIds.fileSaveAs,
+          'params': <String, Object?>{'path': folder.projectFile.path},
+        },
+      ]);
+    });
+
+    /// What opening a saved project sends an engine whose project holds [items].
+    Future<List<Object?>> openingOf(List<Object?> items) async {
+      final StandInEngine engine = StandInEngine(
+        (_, _) => <String, Object?>{'items': items},
+      );
+      final ProjectFolder folder = await store.create('Saved');
+      folder.projectFile.writeAsStringSync('{}');
+      await ProjectSession.begin(folder, () async => EffectsDocument(engine));
+      expect(sentTo(engine).first, <String, Object?>{
+        'command': EngineCommandIds.fileOpen,
+        'params': <String, Object?>{'path': folder.projectFile.path},
+      });
+      return sentTo(engine).skip(1).toList();
+    }
+
+    const Map<String, Object?> summary = <String, Object?>{
+      'command': EngineCommandIds.projectSummary,
+      'params': <String, Object?>{},
+    };
+
+    test('a saved one is opened, and then its media is looked for, which '
+        'opening it does not do', () async {
+      expect(await openingOf(<Object?>[<String, Object?>{}]), <Object?>[
+        summary,
+        <String, Object?>{
+          'command': EngineCommandIds.footageCheck,
+          'params': <String, Object?>{'wait': true},
+        },
+      ]);
+    });
+
+    test('one that holds nothing has no media to look for, which the engine '
+        'refuses to do', () async {
+      expect(await openingOf(<Object?>[]), <Object?>[summary]);
+    });
+
+    test('one the engine refuses to open leaves no document and no engine, '
+        'and the refusal is thrown', () async {
+      const IoException refusal = IoException('d', message: 'no such file');
+      for (final String refused in <String>[
+        EngineCommandIds.fileOpen,
+        EngineCommandIds.footageCheck,
+      ]) {
+        final EffectsDocument document = EffectsDocument(
+          StandInEngine(
+            (_, Map<String, Object?> params) =>
+                params['command'] == refused ? throw refusal : null,
+          ),
+        );
+        final ProjectFolder folder = await store.create('Refused');
+        folder.projectFile.writeAsStringSync('{}');
+        await expectLater(
+          ProjectSession.begin(folder, () async => document),
+          throwsA(same(refusal)),
+        );
+        expect(await document.refresh(), RefreshOutcome.disposed);
+      }
+    });
+
+    test('a project the engine does not answer for may have changes that are '
+        'not saved', () async {
+      final ProjectSession session = await sessionOver(
+        StandInEngine((_, _) => null),
+      );
+      expect(await session.hasUnsavedChanges(), isTrue);
+    });
+  });
+
+  group('importing media', () {
+    test('copies the file into the project and hands the engine the copy, '
+        'which stays', () async {
+      final StandInEngine engine = StandInEngine((_, _) => imported);
+      final ProjectSession session = await sessionOver(engine);
+      await importMedia(session, offerOf('clip.mp4'));
+      final Directory media = session.folder.mediaDirectory;
+      expect(filesIn(media), <String>['clip.mp4']);
+      expect(sentTo(engine).last, <String, Object?>{
+        'command': EngineCommandIds.fileImport,
+        'params': <String, Object?>{
+          'paths': <String>['${media.path}/clip.mp4'],
+        },
+      });
+    });
+
+    test('a name that is taken gets a number before its extension', () async {
+      final ProjectSession session = await sessionOver(
+        StandInEngine((_, _) => imported),
+      );
+      for (int copies = 0; copies < 3; copies++) {
+        await importMedia(session, offerOf('clip.mp4'));
+        await importMedia(session, offerOf('noextension'));
+      }
+      expect(filesIn(session.folder.mediaDirectory), <String>[
+        'clip-2.mp4',
+        'clip-3.mp4',
+        'clip.mp4',
+        'noextension',
+        'noextension-2',
+        'noextension-3',
+      ]);
+    });
+
+    test('a name a source gives is the copy\'s by its last name alone, so it '
+        'reaches no folder but the project\'s', () async {
+      final ProjectSession session = await sessionOver(
+        StandInEngine((_, _) => imported),
+      );
+      for (final String name in <String>[
+        '../../outside.mp4',
+        '/absolute/path.mp4',
+        'folder/',
+        '..',
+        '.',
+        '',
+      ]) {
+        await importMedia(session, offerOf(name));
+      }
+      expect(filesIn(session.folder.mediaDirectory), <String>[
+        'folder',
+        'media',
+        'media-2',
+        'media-3',
+        'outside.mp4',
+        'path.mp4',
+      ]);
+      expect(filesIn(root), <String>['projects']);
+    });
+
+    test('a file the engine makes nothing of is refused in its words, and the '
+        'copy goes', () async {
+      for (final (Object? reply, String words) in <(Object?, String)>[
+        (
+          <String, Object?>{
+            'items': <Object?>[],
+            'errors': <Object?>['unsupported media', 'and why'],
+          },
+          'notes.txt was not imported: unsupported media; and why',
+        ),
+        (
+          <String, Object?>{'items': <Object?>[], 'errors': <Object?>[]},
+          'notes.txt was not imported: the engine made nothing of it',
+        ),
+        (
+          <String, Object?>{
+            'items': <Object?>[],
+            'errors': <Object?>[],
+            'projects': <Object?>[],
+          },
+          'notes.txt was not imported: the engine made nothing of it',
+        ),
+        (
+          <String, Object?>{'items': 1},
+          'notes.txt was not imported: file.import answered {items: 1}, which '
+              'holds no items and no errors',
+        ),
+        (
+          null,
+          'notes.txt was not imported: file.import answered null, which holds '
+              'no items and no errors',
+        ),
+      ]) {
+        final ProjectSession session = await sessionOver(
+          StandInEngine((_, _) => reply),
+        );
+        await expectLater(
+          importMedia(session, offerOf('notes.txt')),
+          throwsA(
+            isA<MediaRefused>().having(
+              (MediaRefused refusal) => '$refusal',
+              'its words',
+              words,
+            ),
+          ),
+        );
+        expect(filesIn(session.folder.mediaDirectory), isEmpty);
+      }
+    });
+
+    test('the copy of a project stays, which the engine merges into this one '
+        'and answers with no item', () async {
+      final ProjectSession session = await sessionOver(
+        StandInEngine(
+          (_, _) => <String, Object?>{
+            'items': <Object?>[],
+            'errors': <Object?>[],
+            'projects': <Object?>[
+              <String, Object?>{'folder': 1},
+            ],
+          },
+        ),
+      );
+      await importMedia(session, offerOf('other.ecproj'));
+      expect(filesIn(session.folder.mediaDirectory), <String>['other.ecproj']);
+    });
+
+    test('a call the engine refuses, and a copy that fails, are thrown as '
+        'they are, and the copy goes', () async {
+      const IoException refusal = IoException('d', message: 'm');
+      final ProjectSession refused = await sessionOver(
+        StandInEngine(
+          (_, Map<String, Object?> params) =>
+              params['command'] == EngineCommandIds.fileImport
+              ? throw refusal
+              : null,
+        ),
+      );
+      await expectLater(
+        importMedia(refused, offerOf('a.mp4')),
+        throwsA(same(refusal)),
+      );
+      expect(filesIn(refused.folder.mediaDirectory), isEmpty);
+
+      final ProjectSession session = await sessionOver(
+        StandInEngine((_, _) => imported),
+      );
+      await expectLater(
+        importMedia(
+          session,
+          offerOf('a.mp4', copying: () => throw StateError('gone')),
+        ),
+        throwsStateError,
+      );
+      expect(filesIn(session.folder.mediaDirectory), isEmpty);
+    });
+
+    test(
+      'an offer of a file is called as the file is, and copies its bytes',
+      () async {
+        final File original = File('${root.path}/clip.mp4')
+          ..writeAsBytesSync(<int>[1, 2, 3]);
+        final MediaOffer offer = MediaOffer.file(original.path);
+        expect(offer.name, 'clip.mp4');
+        expect(offer.kind, isNull);
+        final File copy = File('${root.path}/copy.mp4');
+        await offer.copyTo(copy);
+        expect(copy.readAsBytesSync(), <int>[1, 2, 3]);
+      },
+    );
+  });
+
+  group('the project\'s items', () {
+    ProjectItem item(String type) => ProjectItem(
+      id: 1,
+      name: 'An item',
+      type: type,
+      label: 'Aqua',
+      missing: false,
+    );
+
+    test('are media but for those that stand for no file, and one of a kind '
+        'the editor does not know is never hidden', () {
+      for (final String type in <String>['Composition', 'Folder', 'Solid']) {
+        expect(isMedia(item(type)), isFalse, reason: type);
+      }
+      for (final String type in <String>[
+        'Video',
+        'Image',
+        'Audio',
+        'Image Sequence',
+        'Data',
+        '3D Model',
+        'Anything new',
+      ]) {
+        expect(isMedia(item(type)), isTrue, reason: type);
+      }
+    });
+
+    test('are told apart by the engine\'s word for them', () {
+      expect(MediaKind.ofEngineType('Video'), MediaKind.video);
+      expect(MediaKind.ofEngineType('Image'), MediaKind.image);
+      expect(MediaKind.ofEngineType('Audio'), MediaKind.audio);
+      expect(MediaKind.ofEngineType('Data'), isNull);
+    });
+  });
+
+  group('the app\'s folders', () {
+    void answer(Object? Function() folders) {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(AppFolders.channel, (
+            MethodCall call,
+          ) async {
+            expect(call.method, 'folders');
+            return folders();
+          });
+    }
+
+    setUp(TestWidgetsFlutterBinding.ensureInitialized);
+    tearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(AppFolders.channel, null),
+    );
+
+    const Map<String, String> folders = <String, String>{
+      'container': '/app',
+      'kept': '/app/files',
+      'cache': '/app/cache',
+    };
+
+    test('are what the app\'s native code answers, and the projects and every '
+        'folder the engine is given lie in them', () async {
+      answer(() => folders);
+      final AppFolders app = await AppFolders.ask();
+      expect(app.projects, '/app/files/effects_editor/projects');
+      expect(
+        app.engine,
+        const Folders(
+          container: '/app',
+          config: '/app/files/effects_editor/engine/config',
+          models: '/app/files/effects_editor/engine/models',
+          staged: '/app/files/effects_editor/engine/staged',
+          cache: '/app/cache/effects_editor',
+          fonts: <String>[],
+        ),
+      );
+      expect(
+        (await EditorEnvironment.onDevice()).store.root.path,
+        app.projects,
+      );
+    });
+
+    test('are refused as a missing plugin where the app has no native code to '
+        'answer', () async {
+      await expectLater(
+        AppFolders.ask(),
+        throwsA(isA<MissingPluginException>()),
+      );
+    });
+
+    test('are refused by name where the answer lacks one', () async {
+      for (final String name in folders.keys) {
+        for (final Object? other in <Object?>[null, '', 4]) {
+          answer(() => <String, Object?>{...folders, name: other});
+          await expectLater(
+            AppFolders.ask(),
+            throwsA(
+              isA<StateError>().having(
+                (StateError refusal) => refusal.message,
+                'message',
+                'the app answers $other for its folder "$name"',
+              ),
+            ),
+          );
+        }
+      }
+      answer(() => null);
+      await expectLater(AppFolders.ask(), throwsStateError);
+    });
+  });
+
+  group('the screens', () {
+    final List<EffectsDocument> started = <EffectsDocument>[];
+    setUp(started.clear);
+
+    /// An environment over a stand-in engine that answers [answer], with [offered] to import.
+    EditorEnvironment environment({
+      FutureOr<Object?> Function(Map<String, Object?> params)? answer,
+      DocumentStarter? start,
+      FutureOr<List<MediaOffer>> Function()? offered,
+    }) => EditorEnvironment(
+      store: store,
+      startDocument:
+          start ??
+          () async {
+            started.add(
+              EffectsDocument(
+                StandInEngine(
+                  (_, Map<String, Object?> params) =>
+                      answer?.call(params) ?? imported,
+                ),
+              ),
+            );
+            return started.last;
+          },
+      mediaSources: <MediaSource>[if (offered != null) Offering(offered)],
+    );
+
+    /// Waits for the files' real work and draws, until [done].
+    Future<void> waitFor(WidgetTester tester, bool Function() done) async {
+      for (int waits = 0; !done(); waits++) {
+        if (waits > 3000) {
+          fail(
+            'nothing came; the screen says: ${<String?>[for (final Text text in tester.widgetList<Text>(find.byType(Text))) text.data]}',
+          );
+        }
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      // A page that slides, and a sheet, are there once they rest.
+      for (int frames = 0; frames < 40; frames++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+    }
+
+    Future<void> until(WidgetTester tester, Finder finder) =>
+        waitFor(tester, () => finder.evaluate().isNotEmpty);
+
+    Future<ProjectFolder> made(WidgetTester tester, String name) async =>
+        await tester.runAsync(() => store.create(name)) ??
+        (throw StateError('the project never came'));
+
+    Future<void> show(WidgetTester tester, EditorEnvironment environment) =>
+        tester.pumpWidget(
+          EditorApp(environment: Future<EditorEnvironment>.value(environment)),
+        );
+
+    final Finder newProject = find.text('New project');
+    final Finder back = find.byType(BackButton);
+    final Finder spinner = find.byType(CircularProgressIndicator);
+
+    Future<bool> hasEnded(WidgetTester tester, EffectsDocument document) async {
+      RefreshOutcome? outcome;
+      unawaited(
+        document.refresh().then((RefreshOutcome ended) => outcome = ended),
+      );
+      await tester.pump();
+      return outcome == RefreshOutcome.disposed;
+    }
+
+    testWidgets('an app whose folders cannot be told says why', (
+      WidgetTester tester,
+    ) async {
+      final Completer<EditorEnvironment> asked = Completer<EditorEnvironment>();
+      await tester.pumpWidget(EditorApp(environment: asked.future));
+      expect(spinner, findsOneWidget);
+      asked.completeError(StateError('no folders'));
+      await tester.pump();
+      expect(find.text('Bad state: no folders'), findsOneWidget);
+    });
+
+    testWidgets('two projects of one name are both listed, and each opens as '
+        'itself', (WidgetTester tester) async {
+      final List<ProjectFolder> both = <ProjectFolder>[
+        await made(tester, 'Same'),
+        await made(tester, 'Same'),
+      ];
+      final List<String> opened = <String>[];
+      await show(
+        tester,
+        environment(
+          answer: (Map<String, Object?> params) {
+            if (params case {'params': {'path': final String path}}) {
+              opened.add(path);
+            }
+            return null;
+          },
+        ),
+      );
+      await until(tester, find.text('Same'));
+      expect(find.text('Same'), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Same').last);
+      await until(tester, back);
+      await waitFor(tester, () => opened.isNotEmpty);
+      // The newest is first, so the last is the one made first.
+      expect(opened.first, both.first.projectFile.path);
+    });
+
+    testWidgets('a project that cannot be made is told, and the screen goes '
+        'on', (WidgetTester tester) async {
+      File(store.root.path).writeAsStringSync('a file in the folder\'s place');
+      await show(tester, environment());
+      await until(tester, find.text('No projects yet'));
+      await tester.tap(newProject);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Never');
+      await tester.tap(find.text('Create'));
+      await until(tester, find.textContaining('Never was not made: '));
+      expect(newProject, findsOneWidget);
+    });
+
+    testWidgets('a project that was made is listed when it is left, its '
+        'engine ended before its page goes', (WidgetTester tester) async {
+      await show(tester, environment());
+      await until(tester, find.text('No projects yet'));
+      await tester.tap(newProject);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Made');
+      await tester.tap(find.text('Create'));
+      await until(tester, find.text('Import media'));
+      await tester.tap(back);
+      await until(tester, find.text('Unsaved changes'));
+      await tester.tap(find.text('Discard'));
+      // The dialog is answered, and nothing has moved yet.
+      for (int turns = 0; turns < 20; turns++) {
+        await tester.pump(Duration.zero);
+      }
+      expect(find.text('Import media'), findsOneWidget);
+      expect(await hasEnded(tester, started.single), isTrue);
+      await until(tester, find.widgetWithText(ListTile, 'Made'));
+      expect(newProject, findsOneWidget);
+    });
+
+    /// Opens the project called [name] over an engine that answers a save with what [saved] gives.
+    Future<void> openToSave(
+      WidgetTester tester,
+      String name,
+      FutureOr<Object?> Function() saved,
+    ) async {
+      await made(tester, name);
+      await show(
+        tester,
+        environment(
+          answer: (Map<String, Object?> params) =>
+              params['command'] == EngineCommandIds.fileSave ? saved() : null,
+        ),
+      );
+      await until(tester, find.text(name));
+      await tester.tap(find.text(name));
+      await until(tester, find.text('Import media'));
+      await tester.tap(back);
+      await until(tester, find.text('Unsaved changes'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await waitFor(
+        tester,
+        () => find.text('Unsaved changes').evaluate().isEmpty,
+      );
+    }
+
+    testWidgets('while a project that is left is saved, a second back is none '
+        'and nothing is asked of it', (WidgetTester tester) async {
+      final Completer<Object?> saved = Completer<Object?>();
+      await openToSave(tester, 'Slow save', () => saved.future);
+      // The system's back, which no widget that takes no taps stops.
+      await tester.binding.handlePopRoute();
+      for (int frames = 0; frames < 20; frames++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(find.text('Unsaved changes'), findsNothing);
+      await tester.tap(find.text('Import media'), warnIfMissed: false);
+      for (int frames = 0; frames < 20; frames++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(find.text('Import file'), findsNothing);
+      saved.complete();
+      await until(tester, newProject);
+      expect(find.byType(WorkspaceScreen), findsNothing);
+      expect(await hasEnded(tester, started.single), isTrue);
+    });
+
+    testWidgets('a project whose save is refused as it is left stays open, '
+        'and the refusal is told in the engine\'s words', (
+      WidgetTester tester,
+    ) async {
+      await openToSave(
+        tester,
+        'Full disk',
+        () => throw const IoException('d', message: 'disk full'),
+      );
+      await until(tester, find.text('Not saved: disk full'));
+      expect(find.text('Import media'), findsOneWidget);
+      expect(await hasEnded(tester, started.single), isFalse);
+    });
+
+    testWidgets('on a phone held sideways the keyboard covers the panes, and '
+        'none overflows', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(640, 360);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await made(tester, 'Keyboard');
+      await show(tester, environment());
+      await until(tester, find.text('Keyboard'));
+      await tester.tap(find.text('Keyboard'));
+      await until(tester, find.text('Import media'));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 250);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a person who stays goes on with the project, and can leave '
+        'afterwards', (WidgetTester tester) async {
+      await made(tester, 'Stay');
+      await show(tester, environment());
+      await until(tester, find.text('Stay'));
+      await tester.tap(find.text('Stay'));
+      await until(tester, find.text('Import media'));
+      for (final String choice in <String>['Cancel', 'Discard']) {
+        await tester.tap(back);
+        await until(tester, find.text('Unsaved changes'));
+        await tester.tap(find.text(choice));
+        await tester.pumpAndSettle();
+      }
+      await until(tester, newProject);
+    });
+
+    testWidgets('a project that is left while it opens is left at once, and '
+        'its engine ends as soon as it has opened', (
+      WidgetTester tester,
+    ) async {
+      await made(tester, 'Slow');
+      final Completer<EffectsDocument> start = Completer<EffectsDocument>();
+      await show(tester, environment(start: () => start.future));
+      await until(tester, find.text('Slow'));
+      await tester.tap(find.text('Slow'));
+      await until(tester, back);
+      await tester.tap(back);
+      await until(tester, newProject);
+      final EffectsDocument document = EffectsDocument(
+        StandInEngine((_, _) => null),
+      );
+      start.complete(document);
+      bool ended = false;
+      for (int turns = 0; turns < 2000 && !ended; turns++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        ended = await hasEnded(tester, document);
+      }
+      expect(ended, isTrue);
+    });
+
+    testWidgets('a project that does not open says why in the engine\'s '
+        'words, and can be left', (WidgetTester tester) async {
+      await made(tester, 'Broken');
+      await show(
+        tester,
+        environment(
+          answer: (_) => throw const IoException('d', message: 'disk full'),
+        ),
+      );
+      await until(tester, find.text('Broken'));
+      await tester.tap(find.text('Broken'));
+      await until(tester, find.text('disk full'));
+      await tester.tap(back);
+      await until(tester, newProject);
+    });
+
+    /// Opens the import sheet of a project over [environment].
+    Future<void> openSheet(
+      WidgetTester tester,
+      EditorEnvironment environment,
+    ) async {
+      await made(tester, 'Import');
+      await show(tester, environment);
+      await until(tester, find.text('Import'));
+      await tester.tap(find.text('Import'));
+      await until(tester, find.text('Import media'));
+      await tester.tap(find.text('Import media'));
+      await until(tester, find.text('Import file'));
+    }
+
+    testWidgets('a source that fails says so in the sheet', (
+      WidgetTester tester,
+    ) async {
+      await openSheet(
+        tester,
+        environment(offered: () => throw StateError('no library')),
+      );
+      expect(find.text('Bad state: no library'), findsOneWidget);
+    });
+
+    testWidgets('whatever an import fails with is told in the sheet, which '
+        'takes another after it, and two offers may have one name', (
+      WidgetTester tester,
+    ) async {
+      int attempts = 0;
+      MediaOffer failing() => offerOf(
+        'clip.mp4',
+        copying: () => attempts++ == 0 ? throw StateError('unplugged') : null,
+      );
+      await openSheet(
+        tester,
+        environment(offered: () => <MediaOffer>[failing(), failing()]),
+      );
+      expect(find.text('clip.mp4'), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+      // The second tap comes before the first has drawn anything, and is none.
+      await tester.tap(find.text('clip.mp4').first);
+      await tester.tap(find.text('clip.mp4').first);
+      await until(tester, find.text('Bad state: unplugged'));
+      expect(attempts, 1);
+      await tester.tap(find.text('clip.mp4').last);
+      await until(tester, find.text('Imported clip.mp4'));
+      expect(find.text('Import file'), findsNothing);
+    });
+
+    for (final (String how, StateError? failure, String told)
+        in <(String, StateError?, String)>[
+          ('ends', null, 'Imported clip.mp4'),
+          ('fails', StateError('unplugged'), 'Bad state: unplugged'),
+        ]) {
+      testWidgets('an import that $how as its sheet slides away is told, and '
+          'the project stays open', (WidgetTester tester) async {
+        final Completer<void> copied = Completer<void>();
+        await openSheet(
+          tester,
+          environment(
+            offered: () => <MediaOffer>[
+              offerOf(
+                'clip.mp4',
+                copying: () async {
+                  await copied.future;
+                  if (failure != null) throw failure;
+                },
+              ),
+            ],
+          ),
+        );
+        await tester.tap(find.text('clip.mp4'));
+        await tester.pump();
+        await tester.tapAt(const Offset(20, 20));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 20));
+        expect(
+          find.text('Import file'),
+          findsOneWidget,
+          reason: 'it slides still',
+        );
+        copied.complete();
+        // The words stand in the messenger, which outlasts the sheet; the sheet's own line, which
+        // goes with it, is no telling.
+        final Finder inMessenger = find.descendant(
+          of: find.byType(SnackBar),
+          matching: find.text(told),
+        );
+        for (
+          int turns = 0;
+          turns < 2000 && inMessenger.evaluate().isEmpty;
+          turns++
+        ) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 2)),
+          );
+          await tester.pump(Duration.zero);
+        }
+        expect(
+          find.text('Import file'),
+          findsOneWidget,
+          reason: 'it slides still',
+        );
+        await until(tester, inMessenger);
+        await tester.pumpAndSettle();
+        expect(find.text('Import media'), findsOneWidget);
+        expect(newProject, findsNothing);
+      });
+    }
+
+    testWidgets('what a part puts in the bar stands there over the open '
+        'project', (WidgetTester tester) async {
+      final ProjectFolder folder = await made(tester, 'Bar');
+      await tester.pumpWidget(
+        EditorScope(
+          environment: environment(),
+          child: MaterialApp(
+            home: WorkspaceScreen(
+              folder: folder,
+              parts: <EditorPart>[
+                ...editorParts,
+                EditorPart(
+                  title: 'Later',
+                  actions: (_, ProjectSession session) => <Widget>[
+                    Text('later, over ${session.folder.name}'),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(spinner, findsOneWidget);
+      await until(
+        tester,
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.text('later, over Bar'),
+        ),
+      );
+    });
+  });
+
+  group('the workspace', () {
+    test('has a pane in each region, and no two parts of one title', () {
+      expect(<PaneRegion>{
+        for (final EditorPart part in editorParts) ?part.pane?.region,
+      }, PaneRegion.values.toSet());
+      expect(<String>{
+        for (final EditorPart part in editorParts) part.title,
+      }, hasLength(editorParts.length));
+    });
+
+    Future<void> layOut(WidgetTester tester, Size size) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final ProjectSession session =
+          await tester.runAsync(
+            () => sessionOver(StandInEngine((_, _) => null)),
+          ) ??
+          (throw StateError('the project never opened'));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            appBar: AppBar(),
+            body: WorkspaceLayout(parts: editorParts, session: session),
+          ),
+        ),
+      );
+    }
+
+    final List<EditorPart> withPane = <EditorPart>[
+      for (final EditorPart part in editorParts)
+        if (part.pane != null) part,
+    ];
+
+    for (final (String screen, Size size) in <(String, Size)>[
+      ('a phone', const Size(360, 640)),
+      ('a phone held sideways', const Size(640, 360)),
+      ('a tablet', const Size(1280, 800)),
+    ]) {
+      testWidgets('on $screen every pane has its place, and none overflows', (
+        WidgetTester tester,
+      ) async {
+        await layOut(tester, size);
+        for (final EditorPart part in withPane) {
+          final Finder tab = find.widgetWithText(Tab, part.title);
+          if (tab.evaluate().isNotEmpty) {
+            await tester.ensureVisible(tab);
+            await tester.tap(tab);
+            await tester.pump();
+            await tester.pump(const Duration(seconds: 1));
+          }
+          expect(
+            find.descendant(
+              of: find.byType(Card),
+              matching: find.text(
+                part.title == 'Media' ? 'Import media' : part.title,
+              ),
+            ),
+            findsOneWidget,
+            reason: part.title,
+          );
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
+}

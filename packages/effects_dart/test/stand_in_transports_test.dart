@@ -139,7 +139,7 @@ void main() {
     // package and the package a generator test builds, answer no line at all, so they have
     // nothing to decode. Nothing asks either what its engine's start did, or to end it.
     const Set<String> compiledApart = <String>{
-      'example/test/tour_test.dart: TourEngine',
+      'example/test/stand_in_engine.dart: StandInEngine',
       'test/generator/emit_test.dart: Recording',
     };
 

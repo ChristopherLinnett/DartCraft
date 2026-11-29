@@ -1,0 +1,183 @@
+import 'dart:async';
+
+import 'package:effects_dart/effects_dart.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../common/editor_environment.dart';
+import '../common/editor_part.dart';
+import '../common/project_session.dart';
+import '../common/project_store.dart';
+import 'parts.dart';
+import 'workspace_layout.dart';
+
+/// The screen of one open project: it starts the project's document, shows the workspace over it,
+/// and saves and ends it.
+class WorkspaceScreen extends StatefulWidget {
+  /// The workspace of [folder], made of [parts].
+  const WorkspaceScreen({
+    super.key,
+    required this.folder,
+    this.parts = editorParts,
+  });
+
+  /// The project.
+  final ProjectFolder folder;
+
+  /// The parts of the workspace.
+  final List<EditorPart> parts;
+
+  @override
+  State<WorkspaceScreen> createState() => _WorkspaceScreenState();
+}
+
+class _WorkspaceScreenState extends State<WorkspaceScreen> {
+  Future<ProjectSession>? _opening;
+  ProjectSession? _session;
+  bool _leaving = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _opening ??= ProjectSession.begin(
+      widget.folder,
+      EditorScope.of(context).startDocument,
+    ).then((ProjectSession session) => _session = session);
+  }
+
+  // A screen that goes away by any road ends its engine, one that is still opening as soon as it
+  // has opened. The leave has ended it already when it asked, and a second end asks the engine for
+  // nothing. What fails has nobody left to tell: a project that did not open has left no engine,
+  // and an end that fails has ended it.
+  @override
+  void dispose() {
+    _opening?.then((ProjectSession session) => session.close()).ignore();
+    super.dispose();
+  }
+
+  Future<void> _leave() async {
+    // A second back, while the first is asking or ending and while the page slides away, would pop
+    // the page below too.
+    if (_leaving) return;
+    setState(() => _leaving = true);
+    // One that is still opening, or did not open, has nothing to ask of.
+    final ProjectSession? session = _session;
+    if (session != null) {
+      if (!await _mayLeave(session)) {
+        if (mounted) setState(() => _leaving = false);
+        return;
+      }
+      await _close(session);
+    }
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  /// Ends the project's engine. An end that fails has ended it all the same, so the person leaves,
+  /// and is told.
+  Future<void> _close(ProjectSession session) async {
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    try {
+      await session.close();
+    } on CraftException catch (failure) {
+      messenger.showSnackBar(SnackBar(content: Text(failure.message)));
+    }
+  }
+
+  Future<bool> _mayLeave(ProjectSession session) async {
+    if (!await session.hasUnsavedChanges()) return true;
+    if (!mounted) return false;
+    final _Leave? choice = await showDialog<_Leave>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: const Text('Unsaved changes'),
+        content: Text('${widget.folder.name} has changes that are not saved.'),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(_Leave.stay),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(_Leave.discard),
+            child: const Text('Discard'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(_Leave.save),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    return switch (choice) {
+      _Leave.discard => true,
+      _Leave.save => await _save(session),
+      _Leave.stay || null => false,
+    };
+  }
+
+  /// Saves, and answers whether it was saved; a refusal is shown in the words the engine gave.
+  Future<bool> _save(ProjectSession session) async {
+    try {
+      await session.save();
+      return true;
+    } on CraftException catch (refusal) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Not saved: ${refusal.message}')),
+        );
+      }
+      return false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: false,
+    onPopInvokedWithResult: (bool didPop, Object? _) {
+      if (!didPop) unawaited(_leave());
+    },
+    child: FutureBuilder<ProjectSession>(
+      future: _opening,
+      builder: (BuildContext context, AsyncSnapshot<ProjectSession> snapshot) {
+        final ProjectSession? session = snapshot.data;
+        return AbsorbPointer(
+          // What is asked of a project while it is left would be asked of an engine that ends.
+          absorbing: _leaving,
+          child: Scaffold(
+            // The keyboard covers the panes, which have no room to give it on a phone held sideways;
+            // what the person types in stands over it.
+            resizeToAvoidBottomInset: false,
+            appBar: AppBar(
+              title: Text(widget.folder.name),
+              actions: <Widget>[
+                if (session != null) ...<Widget>[
+                  for (final EditorPart part in widget.parts)
+                    ...?part.actions?.call(context, session),
+                  ValueListenableBuilder<ProjectState?>(
+                    valueListenable: session.document.project,
+                    builder: (_, ProjectState? project, _) => IconButton(
+                      tooltip: 'Save',
+                      icon: const Icon(Icons.save),
+                      onPressed: project?.dirty == true
+                          ? () => unawaited(_save(session))
+                          : null,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            body: switch (snapshot) {
+              AsyncSnapshot(hasError: true, :final Object error) => Center(
+                child: Text(error is CraftException ? error.message : '$error'),
+              ),
+              _ when session == null => const Center(
+                child: CircularProgressIndicator(),
+              ),
+              _ => WorkspaceLayout(parts: widget.parts, session: session),
+            },
+          ),
+        );
+      },
+    ),
+  );
+}
+
+enum _Leave { stay, discard, save }
