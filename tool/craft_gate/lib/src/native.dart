@@ -1201,86 +1201,99 @@ Future<bool> iosStage(
   if (udid == null) return false;
   final pinned = Parent.read(gate.root).shortCommit;
   var builtAll = true;
-  final held = await _holdSimulator(
-    gate,
-    parent.parent,
-    udid,
-    atMost: lockWait,
-  );
-  if (held == null) return false;
   final simulator = _TestSimulator(gate, udid);
+  // Ctrl-C is heard from before the hold is tried: a run that has to wait
+  // for a simulator another run has is stoppable while it waits, as one
+  // that holds it is. Nothing of the simulator is asked before it is held.
+  simulator.listen();
   try {
+    final held = await _holdSimulator(
+      gate,
+      parent.parent,
+      udid,
+      atMost: lockWait,
+      stoppingWhen: () => simulator.interrupted,
+    );
+    if (held == null) return false;
     try {
-      await simulator.start();
-      for (final app in apps) {
-        if (simulator.interrupted) break;
-        final added = [
-          for (final file in xcodeResolutions(app))
-            if (!file.existsSync()) file,
-        ];
-        final bundle = _testResultBundle(app);
-        try {
-          if (!await gate.resolve(app) ||
-              simulator.interrupted ||
-              !_bundleCleared(gate, bundle) ||
-              await gate.shell.run(
-                    'flutter',
-                    [
-                      'build',
-                      'ios',
-                      '--config-only',
-                      '--simulator',
-                      '--debug',
-                      '--no-codesign',
-                      '--no-pub',
-                    ],
-                    directory: app.directory,
-                    environment: environment,
-                  ) !=
-                  0 ||
-              simulator.interrupted ||
-              !await _testsRun(
-                gate,
-                app,
-                simulator,
-                pinned,
-                bundle,
-                environment,
-              )) {
-            if (!simulator.interrupted) {
-              gate.say('gate: $_ios: ${app.name} failed');
+      try {
+        await simulator.start();
+        for (final app in apps) {
+          if (simulator.interrupted) break;
+          final added = [
+            for (final file in xcodeResolutions(app))
+              if (!file.existsSync()) file,
+          ];
+          final bundle = _testResultBundle(app);
+          try {
+            if (!await gate.resolve(app) ||
+                simulator.interrupted ||
+                !_bundleCleared(gate, bundle) ||
+                await gate.shell.run(
+                      'flutter',
+                      [
+                        'build',
+                        'ios',
+                        '--config-only',
+                        '--simulator',
+                        '--debug',
+                        '--no-codesign',
+                        '--no-pub',
+                      ],
+                      directory: app.directory,
+                      environment: environment,
+                    ) !=
+                    0 ||
+                simulator.interrupted ||
+                !await _testsRun(
+                  gate,
+                  app,
+                  simulator,
+                  pinned,
+                  bundle,
+                  environment,
+                )) {
+              if (!simulator.interrupted) {
+                gate.say('gate: $_ios: ${app.name} failed');
+              }
+              passed = false;
+              builtAll = false;
+            } else if (simulator.interrupted ||
+                !await _ranSwiftTests(gate, app, bundle) ||
+                !await suitesRan(
+                  gate,
+                  app,
+                  () => _resultOf(gate, bundle.path, const [
+                    'test-results',
+                    'tests',
+                  ]),
+                )) {
+              passed = false;
             }
-            passed = false;
-            builtAll = false;
-          } else if (simulator.interrupted ||
-              !await _ranSwiftTests(gate, app, bundle) ||
-              !await suitesRan(
-                gate,
-                app,
-                () => _resultOf(gate, bundle.path, const [
-                  'test-results',
-                  'tests',
-                ]),
-              )) {
-            passed = false;
+          } finally {
+            if (!_takenOut(gate, added)) passed = false;
           }
-        } finally {
-          if (!_takenOut(gate, added)) passed = false;
         }
+      } finally {
+        await simulator.putBack();
       }
+      if (simulator.interrupted) return false;
+      if (builtAll) {
+        // The second build, in the parent's own language mode, of what the
+        // apps above build in the older one the manifest names: once for the
+        // run, in the first app's configured project, which the loop has
+        // just written.
+        passed = await _swiftSixHeld(gate, parent, apps.first, udid) && passed;
+      }
+      return passed;
     } finally {
-      await simulator.putBack();
+      await held.giveBack();
     }
-    if (simulator.interrupted) return false;
-    if (builtAll) {
-      // The second build, in the parent's own language mode, of what the apps
-      // above build in the older one the manifest names: once for the run, in
-      // the first app's configured project, which the loop has just written.
-      passed = await _swiftSixHeld(gate, parent, apps.first, udid) && passed;
-    }
-    return passed;
   } finally {
-    await held.giveBack();
+    // The end of the listening, whichever way the stage ends: an unheld
+    // return gave nothing of the simulator back, but owes the listening its
+    // end all the same.
+    await simulator.hush();
   }
 }
 
@@ -1319,12 +1332,16 @@ const _lockTryAgain = Duration(seconds: 1);
 /// last read of a bundle. A run that finds the lock held says the simulator
 /// it waits for by name, and repeats itself each minute it goes on waiting;
 /// a run that has waited [atMost] fails the simulator by name, having
-/// installed and run nothing.
+/// installed and run nothing. Where [stoppingWhen] answers true — Ctrl-C has
+/// come, and the stage is stopping — the wait gives up too, and says nothing
+/// of its own: whatever hears the Ctrl-C has said what stopping means, and
+/// the run ends as a failure having installed and run nothing.
 Future<_SimulatorHeld?> _holdSimulator(
   Gate gate,
   Directory parents,
   String udid, {
   required Duration atMost,
+  required bool Function() stoppingWhen,
 }) async {
   final file = File(p.join(parents.path, 'simulator-$udid.lock'));
   final RandomAccessFile lock;
@@ -1346,6 +1363,10 @@ Future<_SimulatorHeld?> _holdSimulator(
       return _SimulatorHeld(lock);
     } on FileSystemException {
       // Held by another run of the gate: what follows is for whoever waits.
+    }
+    if (stoppingWhen()) {
+      await lock.close();
+      return null;
     }
     if (!told) {
       told = true;
@@ -1446,8 +1467,10 @@ Future<({int? code, String? fault})> _simctl(
 /// nevertheless, as the machine's load can make it, finds the simulator booted
 /// again by the stage before its tests run again.
 ///
-/// From [start] to [putBack] Ctrl-C is heard here: it no longer ends the
-/// program by itself, so the stage stops and the simulator is given back.
+/// From [listen] to [putBack] or [hush] Ctrl-C is heard here: it no longer
+/// ends the program by itself, so the stage stops and the simulator is given
+/// back. A run that is still waiting to hold the simulator hears it too, and
+/// gives up the wait.
 final class _TestSimulator {
   _TestSimulator(this._gate, this.udid);
 
@@ -1457,8 +1480,9 @@ final class _TestSimulator {
   final String udid;
 
   /// Whether Ctrl-C has come. The stage then starts nothing more than it takes
-  /// to give the simulator back. The tool that is running is not ended from
-  /// here: a Ctrl-C typed at the terminal reaches it as well.
+  /// to give the simulator back, and a wait to hold it ends. The tool that is
+  /// running is not ended from here: a Ctrl-C typed at the terminal reaches
+  /// it as well.
   bool get interrupted => _interrupted;
   var _interrupted = false;
   StreamSubscription<void>? _watch;
@@ -1472,12 +1496,11 @@ final class _TestSimulator {
   /// not: the stage waits for that once, however many apps it has.
   String? _fault;
 
-  /// Listens for Ctrl-C, and boots the simulator before the first app's
-  /// tests, so that no launch of an app meets it while it boots, which is when
-  /// it refuses. `xcodebuild` leaves a simulator it did not boot as it found
-  /// it. Where the simulator will not boot the run goes on as it would have
-  /// without, and says so: `xcodebuild` boots it itself.
-  Future<void> start() async {
+  /// Starts listening for Ctrl-C, from before the simulator is tried as a
+  /// hold to after it is given back: a run that waits to hold it stops
+  /// waiting when the signal comes, as a run that holds it stops starting
+  /// anything new.
+  void listen() {
     _watch = _gate.interrupts?.listen((_) {
       if (_interrupted) return;
       _interrupted = true;
@@ -1487,6 +1510,23 @@ final class _TestSimulator {
         'booted it',
       );
     });
+  }
+
+  /// Ends the listening for Ctrl-C. It is idempotent: [putBack] ends it as it
+  /// gives the simulator back, and the stage ends it once more on its way out
+  /// however the run ended, including one that never held the simulator.
+  Future<void> hush() async {
+    final watch = _watch;
+    _watch = null;
+    await watch?.cancel();
+  }
+
+  /// Boots the simulator before the first app's tests, so that no launch of an
+  /// app meets it while it boots, which is when it refuses. `xcodebuild`
+  /// leaves a simulator it did not boot as it found it. Where the simulator
+  /// will not boot the run goes on as it would have without, and says so:
+  /// `xcodebuild` boots it itself.
+  Future<void> start() async {
     final fault = await boot();
     if (fault == null || _interrupted) return;
     _gate.say(
@@ -1565,7 +1605,7 @@ final class _TestSimulator {
         );
       }
     } finally {
-      await _watch?.cancel();
+      await hush();
     }
   }
 }

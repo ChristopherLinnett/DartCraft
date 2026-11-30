@@ -3,7 +3,8 @@
 ///
 /// What a file declares is what Apple's Swift language server, which Xcode
 /// ships, answers of it (`textDocument/tests`, the request an editor lists a
-/// file's tests by): it reads Swift Testing and XCTest alike, what a condition
+/// file's tests by, and `textDocument/documentSymbol` for the classes a file
+/// names): it reads Swift Testing and XCTest alike, what a condition
 /// leaves out of one build included, and needs no module the file imports.
 /// What a run made is what `xcresulttool` reads of its result bundle. Both
 /// name a test by one identifier, so nothing here reads Swift, or works out
@@ -26,8 +27,22 @@ import 'shell.dart';
 typedef DeclaredSuite = ({String name, Set<String> tests});
 
 /// What [testsDeclaredIn] answers: what each file declares, in the order they
-/// were asked, or why it is not known.
-typedef DeclaredTests = ({List<List<DeclaredSuite>>? files, String? problem});
+/// were asked, and why it is not known. Beside the suites stand two readings
+/// of the same files that inheritance asks after: the names every class of
+/// those files, and the tests of XCTest style among the declared ones — for
+/// a run of XCTest lists a test a class inherits under that class, which no
+/// file declares a test of, and only XCTest inherits tests at all. Class
+/// names stand qualified as a suite's does (`Outer/Inner`).
+typedef DeclaredTests = ({
+  List<List<DeclaredSuite>>? files,
+  Set<String>? classes,
+  Set<String>? xctest,
+  String? problem,
+});
+
+/// The style XCTest's own tests stand under in the language server's answer,
+/// as against Swift Testing's.
+const _xctestStyle = 'XCTest';
 
 /// The request a language server lists the tests of a file by, under which it
 /// also names the version of its answers.
@@ -37,6 +52,16 @@ const _testsRequest = 'textDocument/tests';
 /// another version, or with none, is refused by name, where an answer of
 /// another shape would be read as a file that declares no test.
 const _testsVersion = 2;
+
+/// The request a language server lists a file's symbols by, whose answer the
+/// editor an outline is made from reads. Of it the gate takes one thing: the
+/// names the file gives to classes, no more.
+const _symbolsRequest = 'textDocument/documentSymbol';
+
+/// The kind a class is in that answer, and the kinds whose name stands before
+/// a name written inside them, so a class of one is named as a suite of it is.
+const _classKind = 5;
+const _namingKinds = {_classKind, 12, 21, 23}; // Class, Actor, Enum, Struct
 
 /// How long the server has to answer for every file: it reads each by its
 /// syntax alone, in less than a second.
@@ -53,7 +78,8 @@ Future<DeclaredTests> testsDeclaredIn(
   List<File> files,
   Directory directory,
 ) async {
-  DeclaredTests unknown(String problem) => (files: null, problem: problem);
+  DeclaredTests unknown(String problem) =>
+      (files: null, classes: null, xctest: null, problem: problem);
   try {
     return await shell.converse(
       'xcrun',
@@ -101,6 +127,8 @@ Future<DeclaredTests> _declaredIn(
   }) {
     server.tell('initialized', const {});
     final declared = <List<DeclaredSuite>>[];
+    final classes = <String>{};
+    final xctest = <String>{};
     for (final (at, file) in files.indexed) {
       final uri = Uri(
         scheme: 'file',
@@ -119,41 +147,85 @@ Future<DeclaredTests> _declaredIn(
         'textDocument': {'uri': uri},
       });
       final suites = <DeclaredSuite>[];
-      if (!_collect(answer, null, suites)) {
+      if (!_collect(answer, null, suites, xctest)) {
         throw FormatException(
           'its $_testsRequest of ${p.basename(file.path)} answered no list of '
           'tests',
         );
       }
       declared.add(suites);
+      if (!_addClasses(
+        await server.ask(_symbolsRequest, {
+          'textDocument': {'uri': uri},
+        }),
+        '',
+        classes,
+      )) {
+        throw FormatException(
+          'its $_symbolsRequest of ${p.basename(file.path)} answered no list '
+          'of symbols',
+        );
+      }
     }
     await server.ask('shutdown', null);
     server.tell('exit', null);
-    return (files: declared, problem: null);
+    return (files: declared, classes: classes, xctest: xctest, problem: null);
   }
   return (
     files: null,
+    classes: null,
+    xctest: null,
     problem:
         'xcrun sourcekit-lsp does not offer $_testsRequest version '
         '$_testsVersion, which is what the gate reads',
   );
 }
 
+/// Adds to [classes] the classes of the server's [items], each named under
+/// [within] where it is in a type it declares, and answers whether [items]
+/// are a list the server writes. A symbol whose children the server writes as
+/// nothing, by a null or by no such word at all, ends its line there.
+bool _addClasses(Object? items, String within, Set<String> classes) {
+  if (items is! List<Object?>) return false;
+  for (final item in items) {
+    if (item case {'name': final String name, 'kind': final int kind}) {
+      final inside = _namingKinds.contains(kind) ? '$within$name' : within;
+      if (kind == _classKind) classes.add(inside);
+      if (item['children'] case final Object? children when children != null) {
+        if (!_addClasses(children, '$inside/', classes)) return false;
+      }
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
 /// Adds to [suites] what the server's [items] declare, inside the suite named
 /// [within] where they are in one, and answers whether [items] are a list the
 /// server writes. A test's identifier ends with its parameter list, and a
-/// suite's never does.
-bool _collect(Object? items, String? within, List<DeclaredSuite> suites) {
+/// suite's never does. Of [xctest] it adds the identifier of every test the
+/// server gives XCTest's style, the tests that run of every subclass of the
+/// class that declares them.
+bool _collect(
+  Object? items,
+  String? within,
+  List<DeclaredSuite> suites,
+  Set<String> xctest,
+) {
   if (items is! List<Object?>) return false;
   final tests = <String>{};
   for (final item in items) {
     if (item case {'id': final String id, 'children': final Object? children}) {
       if (!id.endsWith(')')) {
-        if (!_collect(children, id, suites)) return false;
-      } else if (within == null) {
-        suites.add((name: id, tests: {id}));
+        if (!_collect(children, id, suites, xctest)) return false;
       } else {
-        tests.add(id);
+        if (item['style'] == _xctestStyle) xctest.add(id);
+        if (within == null) {
+          suites.add((name: id, tests: {id}));
+        } else {
+          tests.add(id);
+        }
       }
     } else {
       return false;
