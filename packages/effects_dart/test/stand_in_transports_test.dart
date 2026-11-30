@@ -135,11 +135,16 @@ void main() {
   group('every stand-in transport of the tests and of the example', () {
     final Map<String, Answers> standIns = everyStandIn('mcpJson');
 
-    // The two that are compiled where the tests' support cannot be imported, the example's own
-    // package and the package a generator test builds, answer no line at all, so they have
-    // nothing to decode. Nothing asks either what its engine's start did, or to end it.
+    // The two that are compiled in a package of their own, the example's and
+    // the one a generator test builds, have no start, end, job or frame to
+    // answer: nothing asks either what its engine's start did, or to end it.
+    // The example's reaches the one helper of the line by its path, and the
+    // generator test's answers no line at all.
     const Set<String> compiledApart = <String>{
       'example/test/stand_in_engine.dart: StandInEngine',
+      'test/generator/emit_test.dart: Recording',
+    };
+    const Set<String> answersNoLine = <String>{
       'test/generator/emit_test.dart: Recording',
     };
 
@@ -162,7 +167,7 @@ void main() {
       standIns.forEach((String standIn, Answers answers) {
         expect(
           answers,
-          compiledApart.contains(standIn)
+          answersNoLine.contains(standIn)
               ? Answers.withNothing
               : Answers.throughTheHelper,
           reason: standIn,
