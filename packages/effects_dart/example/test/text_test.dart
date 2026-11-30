@@ -1,0 +1,954 @@
+// The text part's own tests, over an engine that stands in for one: what the pane shows of what the
+// engine answers, what it sends when a finished edit is written, what it shows where the engine
+// answers nothing, and how often what it shows is built. `integration_test/text_test.dart` runs the
+// same screens over a real engine.
+//
+// The answers below are the shapes the engine writes, taken from the sessions of its own command
+// line that the package's tests hold: a composition is a composition only when the project lists it,
+// and a layer's tree is answered as the whole layer.
+
+import 'dart:io';
+
+import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart_example/editor/common/project_session.dart';
+import 'package:effects_dart_example/editor/common/project_store.dart';
+import 'package:effects_dart_example/editor/text/apply_field.dart';
+import 'package:effects_dart_example/editor/text/template_card.dart';
+import 'package:effects_dart_example/editor/text/template_fill.dart';
+import 'package:effects_dart_example/editor/text/text_layers.dart';
+import 'package:effects_dart_example/editor/text/text_pane.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'stand_in_engine.dart';
+
+/// The composition the stand-in answers open.
+const int openComp = 1;
+
+/// The text layer of that composition, as the stand-in lists it.
+const int textLayer = 2;
+
+/// What an engine answers the jobs listing: none run, none finished.
+const Map<String, Object?> noJobs = <String, Object?>{
+  'running': <Object?>[],
+  'finished': <Object?>[],
+};
+
+/// What an engine answers the editor's state, with composition [active] open, and no composition at
+/// all where none is given.
+Map<String, Object?> stateAnswer({int? active}) => <String, Object?>{
+  'state': <String, Object?>{
+    'active_comp': active,
+    'open_comps': <Object?>[?active],
+    'recent_comps': <Object?>[],
+    'selected_layers': <Object?>[],
+    'selected_props': <Object?>[],
+    'selected_keys': <Object?>[],
+    'selected_vertices': <Object?>[],
+    'comp_selections': <String, Object?>{},
+    'project_selection': <Object?>[],
+    'times': <String, Object?>{},
+  },
+};
+
+/// What an engine answers a project of [layerCount] layers in its one composition, called
+/// [compName], and nothing at all where it gives no composition.
+Map<String, Object?> projectAnswer({
+  String? compName = 'Composition 1',
+  int layerCount = 2,
+  bool dirty = false,
+  String? path,
+}) => <String, Object?>{
+  'activeComp': compName == null ? null : openComp,
+  'bitDepth': '8 bpc',
+  'dirty': dirty,
+  'path': path,
+  'items': <Object?>[
+    if (compName case final String name)
+      <String, Object?>{
+        'id': openComp,
+        'name': name,
+        'type': 'Composition',
+        'label': '',
+        'missing': false,
+        'parent': null,
+        'size': <Object?>[320, 240],
+        'duration': 5.0,
+        'frameRate': 30.0,
+        'layers': layerCount,
+      },
+  ],
+};
+
+/// The switches of a layer, as the engine answers them.
+Map<String, Object?> theSwitches() => <String, Object?>{
+  'video': true,
+  'audio': true,
+  'solo': false,
+  'locked': false,
+  'shy': false,
+  'collapse': false,
+  'quality': 'Draft',
+  'sampling': 'Bilinear',
+  'effects': true,
+  'frame_blend': 'Off',
+  'motion_blur': false,
+  'adjustment': false,
+  'three_d': false,
+  'guide': false,
+};
+
+/// One layer of a composition's list, called [name], of [type], known as [id].
+Map<String, Object?> listedLayer({
+  required String name,
+  required int id,
+  required String type,
+}) => <String, Object?>{
+  'id': id,
+  'index': id,
+  'name': name,
+  'type': type,
+  'label': '',
+  'in': 0.0,
+  'out': 5.0,
+  'start': 0.0,
+  'stretch': 100.0,
+  'blendMode': 'Normal',
+  'parent': null,
+  'trackMatte': null,
+  'switches': theSwitches(),
+};
+
+/// What an engine answers composition [comp], [width] across, holding one text layer for every name
+/// in [textNames] and a solid beside them.
+Map<String, Object?> compAnswer({
+  required List<String> textNames,
+  int comp = openComp,
+  int width = 320,
+}) {
+  final List<String> names = <String>[...textNames, 'Backdrop'];
+  return <String, Object?>{
+    'id': comp,
+    'name': 'Composition 1',
+    'width': width,
+    'height': 240,
+    'frameRate': 30.0,
+    'duration': 5.0,
+    'background': <Object?>[0.0, 0.0, 0.0],
+    'resolution': 'Full',
+    'resolutionFactor': 1.0,
+    'workArea': <Object?>[0.0, 5.0],
+    'layers': <Object?>[
+      for (final (int at, String name) in names.indexed)
+        listedLayer(
+          name: name,
+          id: at + 2,
+          type: name == 'Backdrop' ? 'Solid' : 'Text',
+        ),
+    ],
+  };
+}
+
+/// What an engine answers the properties of the layer [layer], called [name]: [text] as its text,
+/// which is all this pane shows of the tree, and a position beside it that the pane shows nothing of.
+Map<String, Object?> layerAnswer({
+  required int layer,
+  required String name,
+  Object? text = 'Big news',
+}) => <String, Object?>{
+  'id': layer,
+  'index': 1,
+  'name': name,
+  'type': 'Text',
+  'label': '',
+  'in': 0.0,
+  'out': 5.0,
+  'start': 0.0,
+  'stretch': 100.0,
+  'blendMode': 'Normal',
+  'parent': null,
+  'trackMatte': null,
+  'switches': theSwitches(),
+  'time': 0.0,
+  'properties': <String, Object?>{
+    'path': 'layer',
+    'name': 'Layer',
+    'match': 'layer',
+    'uid': 100,
+    'enabled': true,
+    'children': <Object?>[
+      <String, Object?>{
+        'path': 'transform',
+        'name': 'Transform',
+        'match': 'transform',
+        'uid': 101,
+        'enabled': true,
+        'children': <Object?>[
+          <String, Object?>{
+            'path': 'transform/position',
+            'name': 'Position',
+            'match': 'position',
+            'uid': 102,
+            'type': 'vec3',
+            'value': <Object?>[160.0, 120.0, 0.0],
+          },
+        ],
+      },
+      <String, Object?>{
+        'path': 'text',
+        'name': 'Text',
+        'match': 'text',
+        'uid': 104,
+        'enabled': true,
+        'children': <Object?>[
+          <String, Object?>{
+            'path': 'text/sourceText',
+            'name': 'Source Text',
+            'match': 'sourceText',
+            'uid': 105,
+            'type': 'text',
+            'value': text,
+          },
+        ],
+      },
+    ],
+  },
+};
+
+/// One control of an opened template, as the engine answers it: called [name], of [kind] and [type],
+/// holding [value].
+Map<String, Object?> controlAnswer({
+  required String name,
+  String kind = 'property',
+  String? type,
+  Object? value,
+}) => <String, Object?>{
+  'name': name,
+  'kind': kind,
+  'type': type,
+  'path': 'text/sourceText',
+  'overridden': false,
+  'value': value,
+};
+
+void main() {
+  late Directory root;
+  late ProjectStore store;
+
+  setUp(() {
+    root = Directory.systemTemp.createTempSync('text-');
+    store = ProjectStore(Directory('${root.path}/projects'));
+  });
+  tearDown(() => root.deleteSync(recursive: true));
+
+  /// The project of the store that is open over [engine].
+  Future<ProjectSession> sessionOver(StandInEngine engine) async =>
+      ProjectSession.begin(
+        await store.create('Words'),
+        () async => EffectsDocument(engine),
+      );
+
+  /// Lets the document's own rounds run and be drawn. A stand-in answers at once, but a round is
+  /// asked for in real time, and a slice that only one round made worth reading - the layers of the
+  /// composition a round just found, the tree of a layer a round just listed - needs the round after
+  /// the one that found it.
+  Future<void> settle(WidgetTester tester, {int beats = 5}) async {
+    for (int beat = 0; beat < beats; beat++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+  }
+
+  /// The pane over [session].
+  Future<void> show(WidgetTester tester, ProjectSession session) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: TextPane(session: session)),
+      ),
+    );
+    await settle(tester);
+  }
+
+  /// Runs one round of [session] now, as an app does when it wants the state again.
+  Future<void> round(WidgetTester tester, ProjectSession session) async {
+    await tester.runAsync(session.document.refresh);
+    await tester.pump();
+  }
+
+  /// The requests [engine] was sent that are the command [command], each with the keys it sent. A
+  /// call of the facade arrives as the engine's one command call; a call that is no command, such as
+  /// a template's open, names its method itself.
+  List<String> sentOf(StandInEngine engine, String command) => <String>[
+    for (final String line in engine.sent)
+      if (line.startsWith('exec {"command":"$command"')) line,
+  ];
+
+  /// What a request of the stand-in asks for: the command a call of the facade names, or the method
+  /// of a call that is no command.
+  String asked(String method, Map<String, Object?> params) =>
+      method == 'exec' ? params['command']! as String : method;
+
+  /// The parameters a request carries: those of the command it names, or its own where it names none.
+  Map<String, Object?> given(String method, Map<String, Object?> params) =>
+      method == 'exec' ? params['params']! as Map<String, Object?> : params;
+
+  /// Taps [target] after bringing it into the pane's scroll, as a person who scrolls to it does.
+  Future<void> tapIt(WidgetTester tester, Finder target) async {
+    await tester.ensureVisible(target);
+    await tester.pump();
+    await tester.tap(target);
+  }
+
+  /// The field the pane offers in the row of the text layer [layer].
+  Finder fieldOf(int layer) => find.descendant(
+    of: find.byKey(ValueKey<int>(layer)),
+    matching: find.byType(TextField),
+  );
+
+  /// The field the pane offers for the control [control].
+  Finder fieldNamed(String control) => find.descendant(
+    of: find.byKey(ValueKey<String>(control)),
+    matching: find.byType(TextField),
+  );
+
+  /// What the field [field] holds in it right now.
+  String shownIn(WidgetTester tester, Finder field) =>
+      tester.widget<TextField>(field).controller!.text;
+
+  /// The field a path of a template is written in.
+  final Finder pathField = find.widgetWithText(
+    TextField,
+    'Or the path of a template',
+  );
+
+  /// What the field of the control [control] is labelled with, or `null` where the pane offers that
+  /// control no field at all.
+  String? labelFor(WidgetTester tester, String control) {
+    final Finder field = find.byKey(ValueKey<String>(control));
+    return field.evaluate().isEmpty
+        ? null
+        : tester.widget<ApplyField>(field).label;
+  }
+
+  group('the text of a composition', () {
+    late List<String> textNames;
+    late Object? engineText;
+    late CraftException? refusedWrite;
+    late int width;
+
+    setUp(() {
+      textNames = <String>['Big news'];
+      engineText = 'Big news';
+      refusedWrite = null;
+      width = 320;
+    });
+
+    /// The engine's answers of one composition open, its text layers named [textNames], the text of
+    /// every one held in [engineText], the composition [width] across, and a write refused with
+    /// [refusedWrite].
+    StandInEngine newsEngine({int? active = openComp}) => StandInEngine(
+      (String method, Map<String, Object?> request) {
+        final (String command, Map<String, Object?> params) = (
+          asked(method, request),
+          given(method, request),
+        );
+        if (command == EngineCommandIds.textInsert) {
+          final CraftException? denied = refusedWrite;
+          if (denied != null) throw denied;
+          engineText = params['text']! as String;
+          return <String, Object?>{'inserted': true};
+        }
+        if (command == EngineCommandIds.layerNewText) {
+          textNames.add('Text');
+          return <String, Object?>{'layer': 9};
+        }
+        if (command == EngineCommandIds.compNew) {
+          return <String, Object?>{'comp': openComp};
+        }
+        return null;
+      },
+      tools: (String tool, Map<String, Object?> arguments) => switch (tool) {
+        'command_run' => noJobs,
+        'get_state' => stateAnswer(active: active),
+        'get_project' => projectAnswer(
+          compName: active == null ? null : 'Composition 1',
+          layerCount: textNames.length + 1,
+        ),
+        'get_comp' => compAnswer(textNames: textNames, width: width),
+        'get_layer' => layerAnswer(
+          layer: (arguments['layer']! as num).toInt(),
+          name: textNames.isEmpty
+              ? 'Text'
+              : textNames[(arguments['layer']! as num).toInt() - 2],
+          text: engineText,
+        ),
+        _ => null,
+      },
+    );
+
+    testWidgets(
+      'every text layer of the composition has its own field, holding '
+      'the text the engine answers for it, and a layer of another kind has '
+      'none',
+      (WidgetTester tester) async {
+        final ProjectSession session = (await tester.runAsync(
+          () => sessionOver(newsEngine()),
+        ))!;
+        await show(tester, session);
+
+        expect(find.byType(TextRow), findsOneWidget);
+        expect(fieldOf(textLayer), findsOneWidget);
+        expect(
+          tester
+              .widget<ApplyField>(find.byKey(ValueKey<int>(textLayer)))
+              .engineText,
+          'Big news',
+        );
+        expect(find.text('Backdrop'), findsNothing);
+        expect(find.text('Add text'), findsOneWidget);
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets('the button adds a text layer, and makes a composition first '
+        'where the project has none', (WidgetTester tester) async {
+      List<String> names = <String>[];
+      final StandInEngine engine = StandInEngine(
+        (String method, Map<String, Object?> request) {
+          if (asked(method, request) == EngineCommandIds.compNew) {
+            names = <String>['Text'];
+            return <String, Object?>{'comp': openComp};
+          }
+          return null;
+        },
+        tools: (String tool, Map<String, Object?> arguments) => switch (tool) {
+          'command_run' => noJobs,
+          'get_state' => stateAnswer(active: names.isEmpty ? null : openComp),
+          'get_project' => projectAnswer(
+            compName: names.isEmpty ? null : 'Composition 1',
+            layerCount: names.length,
+          ),
+          'get_comp' => compAnswer(textNames: names),
+          'get_layer' => layerAnswer(
+            layer: (arguments['layer']! as num).toInt(),
+            name: 'Text',
+          ),
+          _ => null,
+        },
+      );
+      final ProjectSession session = (await tester.runAsync(
+        () => sessionOver(engine),
+      ))!;
+      await show(tester, session);
+      expect(find.text('Nothing is open to write in'), findsOneWidget);
+      expect(find.text('Add text'), findsOneWidget);
+
+      await tester.tap(find.text('Add text'));
+      await settle(tester);
+      expect(sentOf(engine, EngineCommandIds.compNew), hasLength(1));
+      expect(sentOf(engine, EngineCommandIds.layerNewText), hasLength(1));
+      expect(find.byType(TextRow), findsOneWidget);
+      expect(fieldOf(textLayer), findsOneWidget);
+      await session.document.dispose();
+    });
+
+    testWidgets(
+      'what is written in the field goes to the engine once, over what '
+      'the engine held, and nothing goes while the person is still typing',
+      (WidgetTester tester) async {
+        final StandInEngine engine = newsEngine();
+        final ProjectSession session = (await tester.runAsync(
+          () => sessionOver(engine),
+        ))!;
+        await show(tester, session);
+        final int beforeTyping = engine.sent.length;
+
+        await tester.enterText(fieldOf(textLayer), 'Big news, then');
+        await tester.pump();
+        await tester.pump();
+        expect(engine.sent.sublist(beforeTyping), isEmpty);
+
+        await tapIt(tester, find.byTooltip('Write it'));
+        await settle(tester);
+
+        expect(sentOf(engine, EngineCommandIds.textInsert), hasLength(1));
+        expect(
+          sentOf(engine, EngineCommandIds.textInsert).single,
+          allOf(
+            contains('"text":"Big news, then"'),
+            contains('"range":[0,8]'),
+            contains('"layer":$textLayer'),
+          ),
+        );
+        expect(engineText, 'Big news, then');
+        expect(find.text('Big news, then'), findsOneWidget);
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets(
+      'the done key of the keyboard writes what was typed, and a field '
+      'clicked into and out of writes nothing',
+      (WidgetTester tester) async {
+        final StandInEngine engine = newsEngine();
+        final ProjectSession session = (await tester.runAsync(
+          () => sessionOver(engine),
+        ))!;
+        await show(tester, session);
+
+        await tester.enterText(fieldOf(textLayer), 'Written on the done');
+        await tester.pump();
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await settle(tester);
+        expect(sentOf(engine, EngineCommandIds.textInsert), hasLength(1));
+        expect(
+          sentOf(engine, EngineCommandIds.textInsert).single,
+          contains('"text":"Written on the done"'),
+        );
+
+        await tester.tap(fieldOf(textLayer));
+        await tester.pump();
+        await tester.tap(find.text('Templates'));
+        await settle(tester);
+        expect(sentOf(engine, EngineCommandIds.textInsert), hasLength(1));
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets('what the engine refuses a write with is told in the engine '
+        'words, and the field is put back to what the engine holds', (
+      WidgetTester tester,
+    ) async {
+      refusedWrite = InvalidParamsException(
+        'invalid parameters for `text.insert`: not a text layer',
+        message:
+            'text.insert: invalid parameters for `text.insert`: '
+            'not a text layer',
+      );
+      final StandInEngine engine = newsEngine();
+      final ProjectSession session = (await tester.runAsync(
+        () => sessionOver(engine),
+      ))!;
+      await show(tester, session);
+
+      await tester.enterText(
+        fieldOf(textLayer),
+        'What the engine will not take',
+      );
+      await tester.pump();
+      await tapIt(tester, find.byTooltip('Write it'));
+      await settle(tester);
+
+      expect(find.textContaining('not a text layer'), findsOneWidget);
+      expect(
+        tester
+            .widget<ApplyField>(find.byKey(ValueKey<int>(textLayer)))
+            .engineText,
+        'Big news',
+      );
+      expect(engineText, 'Big news');
+      expect(sentOf(engine, EngineCommandIds.textInsert), hasLength(1));
+      await session.document.dispose();
+    });
+
+    testWidgets('what the engine answers while the field is being written in '
+        'does not write over what was typed, and what was typed is what goes', (
+      WidgetTester tester,
+    ) async {
+      final StandInEngine engine = newsEngine();
+      final ProjectSession session = (await tester.runAsync(
+        () => sessionOver(engine),
+      ))!;
+      await show(tester, session);
+
+      await tester.tap(fieldOf(textLayer));
+      await tester.pump();
+      await tester.enterText(fieldOf(textLayer), 'Typed, not yet written');
+      await tester.pump();
+
+      // The engine answers the layer's text differently while the field is being written in. A read
+      // that comes in beside the typing is nobody's to write over what the person has typed.
+      engineText = 'Answered from elsewhere';
+      await round(tester, session);
+      expect(
+        tester.widget<TextField>(fieldOf(textLayer)).controller!.text,
+        'Typed, not yet written',
+      );
+      expect(sentOf(engine, EngineCommandIds.textInsert), isEmpty);
+
+      // Leaving the field writes what was typed, and not what was read meanwhile.
+      tester.binding.focusManager.primaryFocus?.unfocus();
+      await settle(tester);
+      expect(sentOf(engine, EngineCommandIds.textInsert), hasLength(1));
+      expect(
+        sentOf(engine, EngineCommandIds.textInsert).single,
+        contains('"text":"Typed, not yet written"'),
+      );
+      await session.document.dispose();
+    });
+
+    testWidgets(
+      'a finished edit leaves the field, so the keyboard that held it '
+      'has nothing left to answer back over what was written',
+      (WidgetTester tester) async {
+        final StandInEngine engine = newsEngine();
+        final ProjectSession session = (await tester.runAsync(
+          () => sessionOver(engine),
+        ))!;
+        await show(tester, session);
+
+        await tester.tap(fieldOf(textLayer));
+        await round(tester, session);
+        expect(
+          tester.widget<TextField>(fieldOf(textLayer)).focusNode!.hasFocus,
+          isTrue,
+          reason: 'the field the person tapped has the focus',
+        );
+        await tester.enterText(fieldOf(textLayer), 'Late news');
+        await round(tester, session);
+        await tapIt(tester, find.byTooltip('Write it'));
+        await settle(tester);
+
+        // What the field held was said, so the field is left: a keyboard still holding it would else
+        // answer some text of its own back over what the engine has just been told, on the one
+        // platform whose keyboard does that.
+        expect(sentOf(engine, EngineCommandIds.textInsert), hasLength(1));
+        expect(
+          tester.widget<TextField>(fieldOf(textLayer)).focusNode!.hasFocus,
+          isFalse,
+          reason: 'the finished edit left the field',
+        );
+        expect(
+          tester.widget<TextField>(fieldOf(textLayer)).controller!.text,
+          'Late news',
+          reason: 'the field is left with what was written',
+        );
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets('a text layer whose value the engine answers as no text at all '
+        'is shown as the engine answers it', (WidgetTester tester) async {
+      engineText = 7;
+      final ProjectSession session = (await tester.runAsync(
+        () => sessionOver(newsEngine()),
+      ))!;
+      await show(tester, session);
+
+      expect(find.text('Big news: 7'), findsOneWidget);
+      expect(find.byType(ApplyField), findsNothing);
+      await session.document.dispose();
+    });
+
+    testWidgets(
+      'a project with no composition says so, and answers of every one '
+      'that the engine will not read',
+      (WidgetTester tester) async {
+        final StandInEngine engine = newsEngine(active: null);
+        final ProjectSession session = (await tester.runAsync(
+          () => sessionOver(engine),
+        ))!;
+        await show(tester, session);
+        expect(find.text('Nothing is open to write in'), findsOneWidget);
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets('the field is built when the engine answers its text '
+        'differently, and not for a round that changed nothing it shows', (
+      WidgetTester tester,
+    ) async {
+      final ProjectSession session = (await tester.runAsync(
+        () => sessionOver(newsEngine()),
+      ))!;
+      await show(tester, session);
+
+      int builds = 0;
+      debugOnRebuildDirtyWidget = (Element element, bool builtScheduled) {
+        if (!builtScheduled && element.widget is ApplyField) builds++;
+      };
+      addTearDown(() => debugOnRebuildDirtyWidget = null);
+
+      // A round that read everything again and found nothing the field shows changed: the
+      // composition is another width across now, which no field of this pane holds.
+      width = 640;
+      await round(tester, session);
+      expect(builds, 0);
+
+      engineText = 'Late news';
+      await round(tester, session);
+      expect(builds, greaterThan(0));
+      expect(find.text('Late news'), findsOneWidget);
+      await session.document.dispose();
+    });
+  });
+
+  group('the templates of a project', () {
+    late List<Map<String, Object?>> controls;
+    late CraftException? openRefused;
+    late CraftException? instanceRefused;
+    late List<String> pathsOpened;
+    late List<String> writes;
+
+    setUp(() {
+      controls = <Map<String, Object?>>[
+        controlAnswer(name: 'Headline', type: 'text', value: 'Big news'),
+        controlAnswer(
+          name: 'Accent Color',
+          type: 'color',
+          value: <Object?>[0.0, 1.0, 0.0, 1.0],
+        ),
+        controlAnswer(name: 'Steps', type: 'number', value: 3),
+        controlAnswer(name: 'Photo', kind: 'media', type: 'media', value: 162),
+        controlAnswer(name: 'Warp', type: 'shape', value: 'twist'),
+        controlAnswer(name: 'Mystery', type: 'shape'),
+      ];
+      openRefused = null;
+      instanceRefused = null;
+      pathsOpened = <String>[];
+      writes = <String>[];
+    });
+
+    /// An engine that opens a template at any path as composition 7 of one layer 8, answers the
+    /// controls of [controls], and takes every fill as [writes].
+    StandInEngine cardEngine() => StandInEngine(
+      (String method, Map<String, Object?> request) {
+        final (String command, Map<String, Object?> params) = (
+          asked(method, request),
+          given(method, request),
+        );
+        // The engine's own door of a template, which is no command of the facade.
+        if (command == 'template.open') {
+          pathsOpened.add(params['template']! as String);
+          if (openRefused case final CraftException denied) throw denied;
+          return <String, Object?>{'comp': 7};
+        }
+        if (command == EngineCommandIds.compInfo) {
+          return <String, Object?>{
+            'layers': <Object?>[
+              {'id': 8},
+            ],
+          };
+        }
+        if (command == EngineCommandIds.essentialInstance) {
+          if (instanceRefused case final CraftException denied) throw denied;
+          return <String, Object?>{
+            'controls': <Object?>[...controls],
+          };
+        }
+        if (command == EngineCommandIds.essentialSet) {
+          writes.add(
+            '${params['control']} ${params['value'] ?? params['item']}',
+          );
+          // What the engine answers a media control holds is the item it made of the file, so the
+          // answer after a fill names that item and not the one the card was opened with.
+          if (params['item'] case final num item) {
+            controls.firstWhere(
+              (Map<String, Object?> c) => c['name'] == 'Photo',
+            )['value'] = item;
+          }
+          return null;
+        }
+        if (command == EngineCommandIds.fileImport) {
+          return <String, Object?>{
+            'items': <Object?>[5],
+            'errors': <Object?>[],
+          };
+        }
+        return null;
+      },
+      tools: (String tool, Map<String, Object?> arguments) => switch (tool) {
+        'command_run' => noJobs,
+        'get_state' => stateAnswer(active: openComp),
+        'get_project' => projectAnswer(),
+        'get_comp' => compAnswer(textNames: <String>[]),
+        'get_layer' => layerAnswer(layer: 2, name: 'Backdrop'),
+        _ => null,
+      },
+    );
+
+    /// The pane with the template at [path] opened on it.
+    Future<(ProjectSession, StandInEngine)> opened(
+      WidgetTester tester, {
+      String path = '/cards/Birthday Card.ectemplate',
+    }) async {
+      final StandInEngine engine = cardEngine();
+      final ProjectSession session = (await tester.runAsync(
+        () => sessionOver(engine),
+      ))!;
+      await show(tester, session);
+      await tester.enterText(pathField, path);
+      await tester.tap(find.text('Open by path'));
+      await settle(tester);
+      return (session, engine);
+    }
+
+    testWidgets('the controls of an opened template are each shown by the type '
+        'the engine gives them, and one this editor has no way of filling is '
+        'shown with that type', (WidgetTester tester) async {
+      final (ProjectSession session, _) = await opened(tester);
+
+      for (final String name in <String>[
+        'Headline',
+        'Accent Color',
+        'Steps',
+        'Photo',
+        'Warp',
+        'Mystery',
+      ]) {
+        expect(find.textContaining(name), findsWidgets, reason: name);
+      }
+      expect(labelFor(tester, 'Headline'), textFieldLabel);
+      expect(labelFor(tester, 'Accent Color'), colourFieldLabel);
+      expect(labelFor(tester, 'Steps'), numberFieldLabel);
+      expect(labelFor(tester, 'Photo'), mediaFieldLabel);
+      expect(labelFor(tester, 'Warp'), null);
+      expect(labelFor(tester, 'Mystery'), null);
+      expect(
+        find.text(
+          'nothing here can fill it: the engine gives it the type shape',
+        ),
+        findsNWidgets(2),
+      );
+      // What the engine answers each control holds is shown as it answers it.
+      expect(find.text('#00ff00'), findsOneWidget);
+      expect(find.text('nothing yet'), findsOneWidget);
+      expect(find.text('twist'), findsOneWidget);
+      await session.document.dispose();
+    });
+
+    testWidgets(
+      'a fill of a control is sent once, named as the engine names it, '
+      'and the controls are read again to show what the engine holds',
+      (WidgetTester tester) async {
+        final (ProjectSession session, StandInEngine engine) = await opened(
+          tester,
+        );
+
+        await tester.enterText(fieldNamed('Headline'), 'Happy birthday');
+        await tester.pump();
+        await tapIt(tester, find.byTooltip('Write it'));
+        await settle(tester);
+
+        expect(sentOf(engine, EngineCommandIds.essentialSet), hasLength(1));
+        expect(
+          sentOf(engine, EngineCommandIds.essentialSet).single,
+          allOf(contains('Headline'), contains('"value":"Happy birthday"')),
+        );
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets(
+      'a colour control is filled with the colour as the engine writes '
+      'one, and a number control with the number it counts',
+      (WidgetTester tester) async {
+        final (ProjectSession session, StandInEngine engine) = await opened(
+          tester,
+        );
+
+        await tester.enterText(fieldNamed('Accent Color'), '#ff0000');
+        await tester.pump();
+        await tapIt(tester, find.byTooltip('Write it'));
+        await settle(tester);
+        expect(
+          sentOf(engine, EngineCommandIds.essentialSet).single,
+          contains('"value":"#ff0000"'),
+        );
+
+        await tester.enterText(fieldNamed('Steps'), '9');
+        await tester.pump();
+        await tapIt(tester, find.byTooltip('Write it'));
+        await settle(tester);
+        expect(
+          sentOf(engine, EngineCommandIds.essentialSet).last,
+          contains('"value":9'),
+        );
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets('a media control is filled by the engine importing the file '
+        'first, and pointing the control at what it made, and shows the item it '
+        'answers it holds before and after', (WidgetTester tester) async {
+      final (ProjectSession session, StandInEngine engine) = await opened(
+        tester,
+      );
+
+      // The engine answers a media control's value as the item it holds, which it counts rather than
+      // spells: that count is what the field shows, beside the path it asks to be given.
+      expect(shownIn(tester, fieldNamed('Photo')), '162');
+
+      await tester.enterText(fieldNamed('Photo'), '/media/photo.png');
+      await tester.pump();
+      await tapIt(tester, find.byTooltip('Write it'));
+      await settle(tester);
+
+      expect(sentOf(engine, EngineCommandIds.fileImport), hasLength(1));
+      expect(
+        sentOf(engine, EngineCommandIds.fileImport).single,
+        contains('/media/photo.png'),
+      );
+      expect(sentOf(engine, EngineCommandIds.essentialSet), hasLength(1));
+      expect(
+        sentOf(engine, EngineCommandIds.essentialSet).single,
+        contains('"item":5'),
+      );
+      expect(shownIn(tester, fieldNamed('Photo')), '5');
+      await session.document.dispose();
+    });
+
+    testWidgets('the path written is given to the engine exactly as it stands, '
+        'and what it refuses the open with is told in its words', (
+      WidgetTester tester,
+    ) async {
+      final StandInEngine engine = cardEngine();
+      final ProjectSession session = (await tester.runAsync(
+        () => sessionOver(engine),
+      ))!;
+      await show(tester, session);
+
+      await tester.enterText(pathField, '/nowhere/else.ectemplate');
+      await tester.pump();
+      await tester.tap(find.text('Open by path'));
+      await settle(tester);
+      expect(pathsOpened, <String>['/nowhere/else.ectemplate']);
+
+      openRefused = IoException(
+        'no such file /gone.ectemplate',
+        message: 'template.open: no such file /gone.ectemplate',
+      );
+      await tester.enterText(pathField, '/gone.ectemplate');
+      await tester.pump();
+      await tester.tap(find.text('Open by path'));
+      await settle(tester);
+      expect(
+        find.textContaining('no such file /gone.ectemplate'),
+        findsOneWidget,
+      );
+      // The card of the open before it is all that is shown: nothing new came in.
+      expect(pathsOpened, hasLength(2));
+      expect(find.byType(TemplateInstanceCard), findsOneWidget);
+      await session.document.dispose();
+    });
+
+    testWidgets('an instance the engine no longer holds is shown gone, in the '
+        'words the engine answers it gone with', (WidgetTester tester) async {
+      final (ProjectSession session, _) = await opened(tester);
+      expect(fieldNamed('Headline'), findsOneWidget);
+
+      instanceRefused = NotFoundException(
+        'no composition 7',
+        message: 'essential.instance: no composition 7',
+      );
+      await tester.tap(find.byTooltip('Read its controls'));
+      await settle(tester);
+
+      expect(find.textContaining('no composition 7'), findsOneWidget);
+      expect(fieldNamed('Headline'), findsNothing);
+      await session.document.dispose();
+    });
+  });
+}

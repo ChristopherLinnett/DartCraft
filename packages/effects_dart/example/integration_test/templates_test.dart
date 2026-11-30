@@ -19,19 +19,6 @@ import 'card_files.dart';
 import 'parent_assets.dart';
 import 'support.dart';
 
-/// Where the template is among the example's assets.
-const String cardAsset = '$cardFolder/$cardTemplate';
-
-/// The file beside it that names the parent it was put there for.
-const String stampAsset = '$cardFolder/$cardStamp';
-
-/// What makes the template and puts it where the app reads it, which a failure names.
-const String cardCommand =
-    'run `dart run tool/birthday_card.dart` in packages/effects_dart, which '
-    'takes the template from the built parent of the pin (`dart run '
-    'craft_gate:parent build` adds it to a parent built before it held one), '
-    'and build the example again';
-
 /// The frames the card has: 6 seconds at 30 frames a second.
 const int cardFrames = 180;
 
