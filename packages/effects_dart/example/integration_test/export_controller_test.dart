@@ -1,6 +1,7 @@
 // The export controller on a device: a real engine, an export that completes with the finished
-// file at its output, one that is cancelled and leaves no file, what the engine refuses, and an
-// engine that ends while it exports. Nothing in this file asks which platform it runs on.
+// file at its output, one that is cancelled and leaves no file, one cancelled as it finishes and
+// told as the engine answered it, what the engine refuses, and an engine that ends while it
+// exports. Nothing in this file asks which platform it runs on.
 
 import 'dart:io';
 
@@ -102,6 +103,59 @@ void main() {
       isEmpty,
       reason: 'the engine leaves no file of a stopped export',
     );
+  });
+
+  test('an export cancelled as it finishes is told as the engine answered it, '
+      'and each answer keeps its own file: a cancelled one leaves none, a done '
+      'one leaves the finished one', () async {
+    final (EffectsDocument document, ExportController exporter, Directory out) =
+        await rig('export-last-');
+    final ItemReference comp = await makeSolidComposition(document.engine, 4);
+    // Where a cancel asked as the export writes its last frames lands against that export's end
+    // is no moment a test can place without racing a clock: the export ends while the ask is on
+    // its way, and the bridge gives every caller the one answer the engine's call ended with.
+    // So each round holds what is true of either answer, and says no more than that: an export
+    // told cancelled left no file, however near its end the cancel came; an export told done
+    // keeps its finished file at the output; either ending may come in any round.
+    for (int round = 1; round <= 4; round++) {
+      final File movie = File('${out.path}/last$round.mp4');
+      final Future<ExportStatus> ended = exporter.start(
+        comp: comp,
+        output: movie.path,
+        format: RenderQueueAddFormat.h264,
+      );
+      // The last thing a listener can be given before the end: the first report that counts the
+      // engine's own total done. The answer may have arrived already, which is the same race.
+      while (true) {
+        final ExportStatus shown = exporter.status.value;
+        final Progress? progress = shown.progress;
+        if (!shown.isActive ||
+            (progress != null &&
+                progress.total > 0 &&
+                progress.done == progress.total)) {
+          break;
+        }
+        await nextChangeOf(exporter.status);
+      }
+      await exporter.cancel();
+      final ExportStatus answer = await ended.timeout(patience);
+      final bool toldDone = answer.stage == ExportStage.done;
+      expect(
+        toldDone || answer.stage == ExportStage.cancelled,
+        isTrue,
+        reason:
+            'round $round: the engine neither refused nor failed this export, '
+            'and it ended ${answer.stage}: ${answer.failure}',
+      );
+      expect(
+        movie.existsSync(),
+        toldDone,
+        reason: toldDone
+            ? 'round $round: told done, its finished file stands at the output'
+            : 'round $round: told cancelled, the engine left no file however '
+                  'near its end the cancel came',
+      );
+    }
   });
 
   test('an export the engine refuses is answered as failed, with its typed '

@@ -29,8 +29,9 @@ enum ExportStage {
 
   /// It was stopped, by `cancel` or by the end of its engine, and it left no file at the output: the
   /// engine removes what a stopped export had written, even a file it had finished writing by the
-  /// time the cancel was read. The one cancelled export that leaves its file is one whose finished
-  /// answer was already on its way when the cancel came, and an app that does not want it removes it.
+  /// time the cancel was read. A cancel too late to be read, once the engine's answer has settled,
+  /// ends nothing: the export ends [ExportStage.done] with its finished file, which an app that
+  /// does not want it removes.
   cancelled;
 
   /// The stage of an export that stands in [phase], as a document's `jobs` slice tells it.

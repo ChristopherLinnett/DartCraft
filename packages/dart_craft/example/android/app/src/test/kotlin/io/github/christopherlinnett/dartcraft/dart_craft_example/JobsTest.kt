@@ -267,6 +267,39 @@ class JobsTest : HostTesting() {
         assertEquals("the call was cancelled", failure { host.awaitJob(job) }.message)
     }
 
+    @Test fun `a job answered after its cancel by an engine that keeps its answer is told as answered`() {
+        val began = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        EngineRegistry.register("keeps-its-answer") { _, _, _ ->
+            object : BridgeEngine by StandInEngine() {
+                // A double that answers its finished work although the cancel was read before the answer
+                // left, as an engine whose call keeps its answer rather than reading the cancel again
+                // does: what reaches the bridge is a success after the cancel, and neither host nor
+                // bridge is to choose between it and the cancel.
+                override suspend fun job(
+                    method: String,
+                    params: String,
+                    onProgress: ProgressHandler,
+                ): String =
+                    withContext(NonCancellable) {
+                        began.complete(Unit)
+                        finish.await()
+                        """{"finished":true}"""
+                    }
+            }
+        }
+        val host = host(sender)
+        val handle = pigeon { host.startEngine("keeps-its-answer", options) }
+        val (job, call) = start(host, handle, "export", "{}")
+        runBlocking { began.await() }
+        // The cancel first, wholly: the job is stopped, and only then does the answer come.
+        pigeon { host.cancelJob(job) }
+        finish.complete(Unit)
+        assertEquals("""{"finished":true}""", text(runBlocking { call.await() }))
+        // A call that joins it is told the same.
+        assertEquals("""{"finished":true}""", text(pigeon { host.awaitJob(job) }))
+    }
+
     @Test fun `a cancel that comes after a job has ended leaves it its answer`() {
         val host = host(sender)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }

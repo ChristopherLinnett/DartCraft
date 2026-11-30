@@ -202,6 +202,24 @@ void main() {
     expect((await ended).stage, ExportStage.cancelled);
   });
 
+  test('a cancel that reaches a job whose answer is settled ends nothing: the '
+      'export ends as the job answered, done with its answer', () async {
+    final Future<ExportStatus> ended = rig.start();
+    await settle();
+    rig.job.report(30, 30);
+    // The work is done and its answer settled as the cancel comes: the cancel is told — the
+    // engine hears it — and finds nothing to stop, and the job answers the work it had finished.
+    // What the export ends with is that answer, and the controller is not the one who decides.
+    rig.job.settledAnswer = <String, Object?>{'frames': 30};
+    await rig.controller.cancel();
+    expect(rig.job.cancels, 1);
+    final ExportStatus status = await ended;
+    expect(status.stage, ExportStage.done);
+    expect(status.failure, isNull);
+    expect(status.result, <String, Object?>{'frames': 30});
+    expect(rig.controller.status.value, status);
+  });
+
   test('a cancel while the export is starting stops its job once the engine '
       'has answered it', () async {
     final Completer<void> starts = rig.holdStarts();

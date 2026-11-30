@@ -655,6 +655,23 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
         #expect(outcomes[2].subtracting([finished, cancelled]).isEmpty)
     }
 
+    @Test func aJobAnsweredAfterItsCancelByAnEngineThatKeepsItsAnswerIsToldAsAnswered() async throws {
+        let engine = KeepsItsAnswer()
+        EngineRegistry.register("keeps-its-answer") { _, _ in engine }
+        let host = host(events: sender)
+        let handle = try await host.startEngine(noun: "keeps-its-answer", options: options)
+        let (job, call) = try await start(host, handle, "export", "{}")
+        try await heardWord(engine.reached)
+        // The cancel first, wholly: the job is stopped, and only then does the call answer the work
+        // it had finished. That success is what every caller of the job is told; neither host nor
+        // bridge is to choose between it and the cancel.
+        try await host.cancelJob(job: job)
+        engine.word.say()
+        #expect(try await call.value == #"{"finished":true}"#)
+        // A call that joins it is told the same.
+        #expect(text(try await joinedAnswer(host, job)) == #"{"finished":true}"#)
+    }
+
     @Test func whatAnEngineFailedAJobWithStandsOverACancelWhicheverCameFirst() async throws {
         let failed = told(crossing(OnAWord.failure))
         #expect(failed.hasPrefix("io: "))
