@@ -419,6 +419,9 @@ class GpuStandIn(
     /** How many detaches came, each of a window this engine held or of none. */
     val detaches = AtomicInteger()
 
+    /** The name of the thread each detach was made on. */
+    val detachThreads = CopyOnWriteArrayList<String>()
+
     /** Set to make every attach refuse, as an engine with no device does. */
     @Volatile var refusesAttach: Exception? = null
 
@@ -498,6 +501,7 @@ class GpuStandIn(
 
     override suspend fun detach() {
         taken.add("detach")
+        detachThreads.add(Thread.currentThread().name)
         if (detachNeverAnswers) awaitCancellation()
         if (detachDeaf) withContext(NonCancellable) { deafRelease.await() }
         detachGate?.pass()
@@ -535,5 +539,35 @@ class GpuStandIn(
 
     private companion object {
         const val BYTES_OF_TWO_BY_TWO = 16
+    }
+}
+
+/**
+ * A dispatcher with no worker free: what is dispatched to it waits until a test lets it run, on a thread of the test's
+ * own, as work does when every worker of the pool it stands for is busy.
+ */
+class HeldDispatcher : CoroutineDispatcher() {
+    private val held = CopyOnWriteArrayList<Runnable>()
+    private var open = false
+
+    /** How many pieces of work wait to run. */
+    val waiting get() = held.size
+
+    override fun dispatch(
+        context: CoroutineContext,
+        block: Runnable,
+    ) {
+        val now = synchronized(this) { open.also { if (!it) held.add(block) } }
+        if (now) Thread(block, "held-dispatcher-worker").apply { isDaemon = true }.start()
+    }
+
+    /** Lets the work that waits run, and everything dispatched later at once. */
+    fun release() {
+        val due =
+            synchronized(this) {
+                open = true
+                held.toList().also { held.clear() }
+            }
+        due.forEach { Thread(it, "held-dispatcher-worker").apply { isDaemon = true }.start() }
     }
 }

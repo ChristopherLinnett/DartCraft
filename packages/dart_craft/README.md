@@ -147,7 +147,9 @@ await preview.dispose();
   `Timeline.now`. `shown` is a report of what was put into the texture, never a clock: an app draws its playhead
   from `PreviewPlayback.timeAt`.
 - **The size in use** (`handle.pixelSize`) is the size asked, scaled down to where the fitted composition is at its
-  own pixels when the asked size is larger. Any size may be asked.
+  own pixels when the asked size is larger. A size is at most `maxPreviewSide` pixels a side and `maxPreviewPixels` in
+  all (the pixels a frame the native boundary carries holds): a larger one fails with an `InvalidParamsException` that
+  names the size and both limits, and nothing is allocated for it.
 - **The feed** (`handle.feed`) is `frame`, where the engine renders each frame into the texture at the size in
   use, so a smaller texture is a cheaper frame, and `gpu` on Android, where the engine draws into the texture
   itself with the composition's alpha, for an engine started with a GPU whose plugin gave the core its preview
