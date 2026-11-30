@@ -804,9 +804,12 @@ void main() {
 
   /// A run of [stages] in [environment], on [machine]. The `ios` stage waits
   /// for a held simulator no longer than [lockWait], the gate's own bound
-  /// where none is given. [told] hears every line the gate says, as it is
-  /// said: for a test that acts on a run while it is running. [heard] is
-  /// told every command as it is asked, for a test that acts on one ask.
+  /// where none is given, and waits on [lockTryAgain] before it tries the
+  /// lock again where one is given: for a test that lets the try go itself,
+  /// against a lock it has made stand free. [told] hears every line the gate
+  /// says, as it is said: for a test that acts on a run while it is running.
+  /// [heard] is told every command as it is asked, for a test that acts on
+  /// one ask.
   Future<int> run(
     List<String> stages,
     Map<String, String> environment, {
@@ -815,6 +818,7 @@ void main() {
     int? Function(String command)? simctl,
     Stream<void>? interrupts,
     Duration? lockWait,
+    Future<void> Function(Duration again)? lockTryAgain,
     void Function(String line)? told,
     void Function(String event)? heard,
   }) {
@@ -842,7 +846,13 @@ void main() {
             Stage(
               stage.name,
               stage.what,
-              (gate) => iosStage(gate, lockWait: lockWait),
+              (gate) => lockTryAgain == null
+                  ? iosStage(gate, lockWait: lockWait)
+                  : iosStage(
+                      gate,
+                      lockWait: lockWait,
+                      lockTryAgain: lockTryAgain,
+                    ),
               missing: stage.missing,
               beforehand: stage.beforehand,
             )
@@ -4567,21 +4577,33 @@ void main() {
           unawaited(interrupts.close());
         });
         var listings = 0;
+        // The wait's own retry, let go by this test and nothing else: it is
+        // opened only once the other run has ended, so the retry meets a
+        // lock standing free — the hold the stage is out to win, not the
+        // contention of a holder that has not yet gone.
+        final retry = Completer<void>();
         final code = await run(
           ['ios'],
           repo.withSimulator('UDID-AIR'),
           interrupts: interrupts.stream,
           lockWait: const Duration(seconds: 20),
+          lockTryAgain: (_) => retry.future,
           heard: (event) {
             if (event.startsWith('read xcrun simctl list')) listings++;
           },
           told: (line) {
             if (waitsForIt([line])) {
-              // The stop is heard and the other run ended at one moment:
-              // all that follows is the wait waking to a lock already
-              // free, with the stop heard before it woke.
+              // The stop is heard the moment the wait begins; the other run
+              // is ended through its own handle, and the wait's retry is
+              // let go only once it has ended. All that follows is the wait
+              // waking to a free lock it wins, with the stop heard before
+              // it woke.
               interrupts.add(null);
-              held.kill(ProcessSignal.sigkill);
+              unawaited(() async {
+                held.kill(ProcessSignal.sigkill);
+                await held.exitCode;
+                retry.complete();
+              }());
             }
           },
         );
@@ -4619,16 +4641,34 @@ void main() {
           'once and nothing is installed and nothing run', () async {
         repo.build();
         final held = await holder('UDID-AIR');
+        addTearDown(() async {
+          held.kill(ProcessSignal.sigkill);
+          await held.exitCode;
+        });
+        final bound = const Duration(milliseconds: 500);
+        // The wait's own retry, let go by this test and nothing else: only
+        // once the other run has ended, and the bound has gone by on this
+        // test's own clock — which starts as the wait begins, so it never
+        // stands behind the wait's own. The retry wins a lock it must not
+        // take: at or past its bound, too late for this run to start
+        // anything on the simulator.
+        final retry = Completer<void>();
         final code = await run(
           ['ios'],
           repo.withSimulator('UDID-AIR'),
-          lockWait: const Duration(milliseconds: 500),
+          lockWait: bound,
+          lockTryAgain: (_) => retry.future,
           told: (line) {
             if (waitsForIt([line])) {
-              // The lock stands free the whole moment the wait still has,
-              // and so is free when the wait wakes: at or past its bound,
-              // too late for this run to start anything on it.
-              held.kill(ProcessSignal.sigkill);
+              unawaited(() async {
+                final clock = Stopwatch()..start();
+                held.kill(ProcessSignal.sigkill);
+                await held.exitCode;
+                while (clock.elapsed < bound) {
+                  await Future<void>.delayed(const Duration(milliseconds: 10));
+                }
+                retry.complete();
+              }());
             }
           },
         );

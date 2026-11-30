@@ -1176,6 +1176,7 @@ void _readCompiles(
 Future<bool> iosStage(
   Gate gate, {
   Duration lockWait = _simulatorLockWait,
+  Future<void> Function(Duration again) lockTryAgain = _waitToTryAgain,
 }) async {
   final apps = _apps(gate, _ios);
   if (apps.isEmpty) return true;
@@ -1213,6 +1214,7 @@ Future<bool> iosStage(
       udid,
       atMost: lockWait,
       stoppingWhen: () => simulator.interrupted,
+      tryAgain: lockTryAgain,
     );
     if (held == null) return false;
     try {
@@ -1324,6 +1326,10 @@ const _simulatorLockWait = Duration(hours: 2);
 /// second apart, while the wait it shortens is measured in minutes.
 const _lockTryAgain = Duration(seconds: 1);
 
+/// How the wait for a held simulator waits before it tries the lock again,
+/// where nothing else is handed in to wait on: [again] on the clock.
+Future<void> _waitToTryAgain(Duration again) => Future<void>.delayed(again);
+
 /// The holding of the simulator [udid] for this one run of the gate, beside
 /// the built parents in [parents], or null after it said what stands in the
 /// way. The hold is an exclusive lock on a file the operating system names
@@ -1338,13 +1344,17 @@ const _lockTryAgain = Duration(seconds: 1);
 /// the run ends as a failure having installed and run nothing. A lock won
 /// after a wait is looked at once more before it is handed over: a stop that
 /// came, or the bound that came due, while the run slept gives the hold
-/// straight back, and nothing of the simulator is asked or started.
+/// straight back, and nothing of the simulator is asked or started. The wait
+/// waits on [tryAgain] before it tries again: the clock, where nothing else
+/// is handed in, or the wait of whoever handed one in, which lets the try go
+/// when it means to and so decides what the retry meets.
 Future<_SimulatorHeld?> _holdSimulator(
   Gate gate,
   Directory parents,
   String udid, {
   required Duration atMost,
   required bool Function() stoppingWhen,
+  required Future<void> Function(Duration again) tryAgain,
 }) async {
   final file = File(p.join(parents.path, 'simulator-$udid.lock'));
   final RandomAccessFile lock;
@@ -1404,7 +1414,7 @@ Future<_SimulatorHeld?> _holdSimulator(
     }
     final left = atMost - waiting.elapsed;
     final again = left < _lockTryAgain ? left : _lockTryAgain;
-    await Future<void>.delayed(again);
+    await tryAgain(again);
     since += again;
     if (since >= const Duration(minutes: 1)) {
       since = Duration.zero;
