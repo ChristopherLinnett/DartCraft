@@ -371,7 +371,8 @@ final class ScenarioRunner {
   /// other layout a corpus's frame is written from. A file that is there and holds something says
   /// nothing of its pixels, and only the desktop has the oracle's, but the engine's PNG and its straight
   /// pixels cross to Dart each in its own way, so an answer that is wrong in one of them is another
-  /// picture than the other's.
+  /// picture than the other's. The two answers are held to one picture only when they answer one
+  /// shape: the same pixels side by side and one above the other are the same bytes.
   static Future<void> _holdToOtherLayout(
     EffectsEngine engine,
     Map<String, Object?> sent,
@@ -379,13 +380,19 @@ final class ScenarioRunner {
     ui.Image picture,
   ) async {
     final FrameData other = await engine.frame(
-      sent,
+      _otherLayoutRequest(sent),
       frame.layout == FrameLayout.png
           ? FrameLayout.rgba8Straight
           : FrameLayout.png,
     );
     final ui.Image otherPicture = await _pictureOf(other);
     try {
+      if ((other.width, other.height) != (frame.width, frame.height)) {
+        throw RunnerFailure(
+          'the frame as ${frame.layout.name} is ${frame.width} by ${frame.height}, '
+          'and as ${other.layout.name} it is ${other.width} by ${other.height}',
+        );
+      }
       final String? difference = pictureDifference(
         await pixelsOf(picture),
         await pixelsOf(otherPicture),
@@ -399,6 +406,25 @@ final class ScenarioRunner {
     } finally {
       otherPicture.dispose();
     }
+  }
+
+  /// The request to ask the other layout with. A frame of a composition is a read and its request
+  /// is asked again whole. A template's frame is a change: it makes an instance in the document and
+  /// leaves it there, so asking the other layout with the same request would import the template
+  /// once more, leave the scenario holding a second instance, and move the active composition onto
+  /// it. The instance the first frame left is the active composition, so the other layout is asked
+  /// with the frame parameters alone — the request the frame carries under `frame` — which render
+  /// the same picture from the first instance.
+  static Map<String, Object?> _otherLayoutRequest(Map<String, Object?> sent) {
+    if (sent['template'] != null) {
+      if (sent['frame'] case final Map<Object?, Object?> parameters) {
+        return <String, Object?>{
+          for (final MapEntry<Object?, Object?> entry in parameters.entries)
+            '${entry.key}': entry.value,
+        };
+      }
+    }
+    return sent;
   }
 
   /// The picture [frame] holds, as the platform's renderer reads it, which must be of the size the

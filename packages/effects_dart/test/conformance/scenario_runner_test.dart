@@ -759,6 +759,72 @@ equals = 2
       );
     });
 
+    test('of a template asks the other layout with the frame parameters alone, which render '
+        'the instance the first frame left active, and not with a request that would make a '
+        'second one', () async {
+      final Rig rig = Rig(frameIn: answering());
+      final Outcome outcome = await rig.run(
+        scenario('''
+[[scenario.step]]
+[[scenario.step.call]]
+kind = "frame"
+params = { template = "<container>/card.ectemplate", values = { Name = "Sam" }, frame = { time = 1 } }
+format = "png"
+out = "frame.png"
+[[scenario.expect]]
+step = 0
+pointer = "/width"
+equals = 2
+'''),
+      );
+      expect(outcome.failures, isEmpty);
+      final EngineLife life = rig.transports.single.life;
+      final String container = Directory('${rig.root.path}/T1')
+          .resolveSymbolicLinksSync();
+      expect(life.frames, <Map<String, Object?>>[
+        <String, Object?>{
+          'template': '$container/card.ectemplate',
+          'values': <String, Object?>{'Name': 'Sam'},
+          'frame': <String, Object?>{'time': 1},
+        },
+        // The frame parameters on their own: the request sent twice would import the template
+        // twice, and the scenario would end holding a second instance the call made once.
+        <String, Object?>{'time': 1},
+      ]);
+      expect(life.frameLayouts, <FrameLayout>[
+        FrameLayout.png,
+        FrameLayout.rgba8Straight,
+      ]);
+    });
+
+    for (final (String format, String asked, String sizes)
+        in <(String, String, String)>[
+          ('png', 'png', 'is 2 by 1, and as rgba8Straight it is 1 by 2'),
+          ('rgba8', 'rgba8Straight', 'is 1 by 2, and as png it is 2 by 1'),
+        ]) {
+      test('whose other answer is of another shape than the frame is, with the same bytes, '
+          'fails the step of a $format by name and writes nothing', () async {
+        // The same two pixels side by side and one above the other are the same bytes, so only
+        // the shapes being told apart can fail this pair: each answer is of the size it says.
+        final Rig rig = Rig(
+          frameIn: (FrameLayout layout) => layout == FrameLayout.rgba8Straight
+              ? FrameData(
+                  width: 1,
+                  height: 2,
+                  bytes: Uint8List.fromList(straight),
+                  layout: layout,
+                )
+              : frame(layout, layout == FrameLayout.png ? png : straight),
+        );
+        final Outcome outcome = await rig.run(scenario(frameOf(format)));
+        expect(
+          outcome.failures.single,
+          startsWith('step 0: the frame as $asked $sizes'),
+        );
+        expect(File('${rig.root.path}/T1/frame.png').existsSync(), isFalse);
+      });
+    }
+
     test('whose file cannot be written is the plug-in\'s `Io` failure, in the '
         'words the parents\' runners use, a folder that is not there '
         'too', () async {
