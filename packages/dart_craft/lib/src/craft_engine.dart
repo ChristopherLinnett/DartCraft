@@ -8,6 +8,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show internal, visibleForTesting;
 import 'package:flutter/services.dart';
 
+import 'block_session.dart';
 import 'craft_exception.dart';
 import 'folders.dart';
 import 'frames.dart';
@@ -16,6 +17,7 @@ import 'gpu_choice.dart';
 import 'jobs.dart';
 import 'json_decoding.dart';
 import 'json_values.dart';
+import 'own_words.dart';
 import 'preview.dart';
 import 'recovery.dart';
 import 'replies.dart';
@@ -52,7 +54,8 @@ import 'replies.dart';
 ///
 /// A call that runs for a while, such as an export, is started as a job with [startJob], which reports its
 /// progress and can be stopped. One rendered frame is asked for in the form the app will use it in: [frameBytes]
-/// for its pixels as data, [frameImage] for an image Flutter draws, [framePng] for a PNG file's bytes. The pixels
+/// for its premultiplied pixels as data, [frameRgba] for them straight, [frameImage] for an image Flutter draws,
+/// [framePng] for a PNG file's bytes, and [frame] for any of the layouts but the image by the one call. The pixels
 /// never cross the channel in any of them.
 final class CraftEngine {
   CraftEngine._(this._bridge, this.noun, this.handle);
@@ -106,7 +109,7 @@ final class CraftEngine {
     final written = encodeJson(params);
     _bridge.replies.ready();
     final reply = await _bridge._crossing(
-      () => _bridge._api.request(handle, method, written),
+      () => _bridge._api.request(_bridge.blockSession, handle, method, written),
     );
     return _bridge.replies.decoded(reply);
   }
@@ -121,7 +124,11 @@ final class CraftEngine {
   Future<String?> mcp(String line) async {
     _bridge.replies.ready();
     final reply = await _bridge._crossing(
-      () => _bridge._api.mcp(handle, Uint8List.fromList(utf8.encode(line))),
+      () => _bridge._api.mcp(
+        _bridge.blockSession,
+        handle,
+        Uint8List.fromList(utf8.encode(line)),
+      ),
     );
     if (reply == null) {
       return null;
@@ -162,7 +169,7 @@ final class CraftEngine {
     final written = encodeJson(message, path: 'message');
     _bridge.replies.ready();
     final reply = await _bridge._crossing(
-      () => _bridge._api.mcp(handle, written),
+      () => _bridge._api.mcp(_bridge.blockSession, handle, written),
     );
     if (reply == null) {
       return null;
@@ -184,19 +191,35 @@ final class CraftEngine {
   /// note on the end).
   Future<Recovery> recovery() async {
     _bridge.replies.ready();
-    final report = await _bridge._crossing(() => _bridge._api.recovery(handle));
-    final carried = report.carried;
-    if (carried != null) {
-      return carriedRecovery(report, await _bridge.replies.decoded(carried));
-    }
-    RecoveryNote note(RecoveryNoteMessage message) =>
-        RecoveryNote(path: message.path, reason: message.reason);
-    return Recovery(
-      removed: report.removed,
-      untouched: report.untouched,
-      refused: report.refused.map(note).toList(growable: false),
-      failed: report.failed.map(note).toList(growable: false),
-      journal: report.journal,
+    return _bridge._crossing(
+      () => readReply(
+        'the bridge answered a recovery report this version cannot read',
+        () async {
+          final report = await _bridge._api.recovery(
+            _bridge.blockSession,
+            handle,
+          );
+          final carried = report.carried;
+          if (carried != null) {
+            return carriedRecovery(
+              report,
+              await _bridge.replies.decoded(carried),
+            );
+          }
+          // The message's five lists are views checked element by element as they are read, and the
+          // report beside it is handed on to be read later: read them to their elements here, where
+          // a wrong element is this reply's wrong shape.
+          RecoveryNote note(RecoveryNoteMessage message) =>
+              RecoveryNote(path: message.path, reason: message.reason);
+          return Recovery(
+            removed: report.removed.toList(growable: false),
+            untouched: report.untouched.toList(growable: false),
+            refused: report.refused.map(note).toList(growable: false),
+            failed: report.failed.map(note).toList(growable: false),
+            journal: report.journal.toList(growable: false),
+          );
+        },
+      ),
     );
   }
 
@@ -255,8 +278,26 @@ final class CraftEngine {
   /// Throws a [CraftException] when the native side cannot answer.
   Future<List<CraftJob>> jobs() => _bridge._jobs.running(handle);
 
+  /// Renders one frame as [layout] and answers its bytes with their size: the one call that [frameBytes], [frameRgba]
+  /// and [framePng] each make for a layout of theirs.
+  ///
+  /// [params] is the frame's request as the engine's plugin words it, and must be JSON: which composition, which
+  /// moment, how large. Nothing here names a field of it. Which layout holds what is [FrameLayout]'s to say.
+  ///
+  /// The bytes are a view of the memory the native side rendered into, not a copy, and are freed when the
+  /// collector takes them: there is nothing to release, and no way to. [FrameData] says what that costs and how an
+  /// app bounds it.
+  ///
+  /// Throws an [InvalidParamsException] naming where [params] holds something that is not JSON, and a
+  /// [CraftException] for whatever the engine refuses the frame with.
+  Future<FrameData> frame(
+    Map<String, Object?> params,
+    FrameLayout layout,
+  ) async =>
+      _bridge.frames.data(await _frame(params, bridgeFormatOf(layout)), layout);
+
   /// Renders one frame and answers its pixels as data: rows of four-byte pixels, blue, green, red and alpha,
-  /// premultiplied, with their size.
+  /// premultiplied, with their size. It is [frame] as [FrameLayout.bgra8Premultiplied].
   ///
   /// [params] is the frame's request as the engine's plugin words it, and must be JSON: which composition, which
   /// moment, how large. Nothing here names a field of it.
@@ -268,9 +309,20 @@ final class CraftEngine {
   ///
   /// Throws an [InvalidParamsException] naming where [params] holds something that is not JSON, and a
   /// [CraftException] for whatever the engine refuses the frame with.
-  Future<FrameData> frameBytes(Map<String, Object?> params) async => _bridge
-      .frames
-      .data(await _frame(params, FrameFormatMessage.bgra8Premultiplied));
+  Future<FrameData> frameBytes(Map<String, Object?> params) =>
+      frame(params, FrameLayout.bgra8Premultiplied);
+
+  /// Renders one frame and answers its pixels as the engine's core makes them straight: rows of four-byte pixels,
+  /// red, green, blue and alpha, the colours not multiplied by the alpha. It is [frame] as
+  /// [FrameLayout.rgba8Straight], for an app that reads a pixel's own colour, or writes the frame where
+  /// premultiplied pixels are not wanted. [params] is the frame's request, as in [frameBytes].
+  ///
+  /// The bytes are a view of native memory that is freed when the collector takes them, as [frameBytes]' are.
+  ///
+  /// Throws an [InvalidParamsException] naming where [params] holds something that is not JSON, and a
+  /// [CraftException] for whatever the engine refuses the frame with.
+  Future<FrameData> frameRgba(Map<String, Object?> params) =>
+      frame(params, FrameLayout.rgba8Straight);
 
   /// Renders one frame and answers it as an image Flutter draws: on a canvas, in a `RawImage`, or wherever an
   /// app's own widgets want one. [params] is the frame's request, as in [frameBytes].
@@ -290,14 +342,15 @@ final class CraftEngine {
       .image(await _frame(params, FrameFormatMessage.bgra8Premultiplied));
 
   /// Renders one frame and answers it as the bytes of a PNG file, to write to a file or send somewhere. [params]
-  /// is the frame's request, as in [frameBytes].
+  /// is the frame's request, as in [frameBytes]. It is the bytes of [frame] as [FrameLayout.png], which also say the
+  /// picture's size.
   ///
   /// The bytes are a view of native memory that is freed when the collector takes them, as [frameBytes]' are.
   ///
   /// Throws an [InvalidParamsException] naming where [params] holds something that is not JSON, and a
   /// [CraftException] for whatever the engine refuses the frame with.
   Future<Uint8List> framePng(Map<String, Object?> params) async =>
-      _bridge.frames.encoded(await _frame(params, FrameFormatMessage.png));
+      (await frame(params, FrameLayout.png)).bytes;
 
   /// Asks the engine for the frame [params] names, as [format], and answers where the native side put it. The
   /// memory it names is this isolate's from here on, so whoever calls this hands it to one of the frame's forms at
@@ -308,7 +361,9 @@ final class CraftEngine {
   ) {
     final written = encodeJson(params);
     _bridge.frames.ready();
-    return _bridge._crossing(() => _bridge._api.frame(handle, written, format));
+    return _bridge._crossing(
+      () => _bridge._api.frame(_bridge.blockSession, handle, written, format),
+    );
   }
 
   @override
@@ -316,10 +371,10 @@ final class CraftEngine {
 }
 
 /// Puts a new bridge in the place of the one the engines of an app cross, as a Dart that has just started has one: for
-/// a stand-in host, which takes the native side's place once in each test. Without it a test would meet the jobs an
-/// earlier one left running, under ids its own host gives again, and would not hear how far its own have got: the
-/// bridge listens to the native side once, in the zone of the test that started the first job, and a zone of fake
-/// time hears nothing once its test has ended.
+/// a stand-in host, as it takes the native side's place in a test and as it gives it back. Without it a test would meet
+/// the jobs an earlier one left running, under ids its own host gives again, and would not hear how far its own have
+/// got: the bridge listens to the native side once, in the zone of the test that started the first job, and a zone of
+/// fake time hears nothing once its test has ended. And its calls would name the session another native side began.
 @internal
 void startBridgeAnew() => CraftEngine._shared = CraftBridge();
 
@@ -355,6 +410,7 @@ final class CraftBridge {
       replies: replies,
       crossing: _crossing,
       events: events,
+      session: () => blockSession,
     );
     _previews = Previews(
       _api,
@@ -379,6 +435,31 @@ final class CraftBridge {
   late final Jobs _jobs;
   late final Previews _previews;
 
+  /// The number of this isolate's [BlockSession], which every call that can be answered with a block names.
+  int get blockSession => _session.number;
+
+  late BlockSession _session;
+  Future<void>? _beginning;
+
+  /// Begins this isolate's session, once, which is done before an app is answered its first engine: so every call of
+  /// an engine has a session to name, and none waits for one.
+  Future<void> _begun() => _beginning ??= _begin();
+
+  Future<void> _begin() async {
+    try {
+      frames.blocks.session = _session = BlockSession.begin(
+        await readReply(
+          'the bridge began a session this version cannot read',
+          _api.beginSession,
+        ),
+      );
+    } on Object {
+      // The next start, or finding, of an engine asks again: a native side that does not answer now may then.
+      _beginning = null;
+      rethrow;
+    }
+  }
+
   /// Where a reply too large to decode in place goes.
   final OffIsolateRunner runOffIsolate;
 
@@ -394,6 +475,7 @@ final class CraftBridge {
     Folders? folders,
     GpuChoice gpu = GpuChoice.preferred,
   }) async {
+    await _crossing(_begun);
     final handle = await _crossing(
       () => _api.startEngine(
         noun,
@@ -411,7 +493,16 @@ final class CraftBridge {
 
   /// The engines still running; see [CraftEngine.running].
   Future<List<CraftEngine>> runningEngines({String? noun}) async {
-    final engines = await _crossing(_api.runningEngines);
+    await _crossing(_begun);
+    final engines = await _crossing(
+      () => readReply(
+        'the bridge answered which engines run in a way this version cannot '
+        'read',
+        // The list crosses as a view checked element by element as it is read, after the read is
+        // over: read it to its elements here, where a wrong element is this reply's wrong shape.
+        () async => (await _api.runningEngines()).toList(growable: false),
+      ),
+    );
     return [
       for (final engine in engines)
         if (noun == null || engine.noun == noun)

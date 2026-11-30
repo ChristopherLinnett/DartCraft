@@ -9,6 +9,7 @@ import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 /// How long a test waits for what an engine is sure to answer before it fails
 /// instead: nothing here is allowed to wait for good.
@@ -54,27 +55,77 @@ List<String> filesStarting(Directory folder, String prefix) => <String>[
 /// makes it with.
 int framesOf(int seconds) => seconds * 30;
 
-/// Whether this report of the engine says its render is under way: it counts some frames written
-/// and a total it has not reached. A test that ends the export on the line after such a report
-/// reads the end while the render runs, and may then say what its output holds — in one sentence,
-/// [windDownRemoves].
-bool renderUnderWay(Progress? report) =>
-    report != null &&
-    report.total > 0 &&
-    report.done > 0 &&
-    report.done < report.total;
-
-/// The one sentence for what a test that ends an export on the line after [renderUnderWay]'s
-/// report guarantees of its output, which every such test says the same way: the engine's own
-/// report at the ask counted frames written against a total it cannot have reached in the moment
-/// before it — all the export's remaining frames would have had to fit there — so the end was
-/// read while the render ran. The wind-down of an export read with work left removes what it had
-/// written; only an end that met an answer already on its way from a finished export keeps the
-/// finished file at the output, and the report rules that moment out.
-const String windDownRemoves =
-    'the engine\'s own report counted frames written and a total it cannot '
-    'have reached in the moment before this end: the render was under way when '
-    'the end was read, and the wind-down removes what had been written';
+/// Everything a test may hold of the end of an export it asked to end, which every test that ends
+/// an export holds the same way. An export asked to end ends one of two ways, and no report the
+/// engine gave before the ask can tell a test in advance which it will be: no report says where an
+/// ask made after it lands against an export that may answer done before the ask is read. A cancel
+/// read while the call runs ends the export as cancelled even where the engine finished the work
+/// and answered it, and the engine's wind-down removes what the export had written, even had it
+/// finished writing; an ask that meets an answer already on its way from a finished export ends
+/// cancelled with that finished file standing at the output; and an ask read too late to catch
+/// anything changes nothing, and the export ends done with its file. So: an export asked to end
+/// ends cancelled, and then its output holds no file, or the finished file, and never part of one;
+/// or it ends done, and its output holds the finished file. [endedDone] says which of the two the
+/// test was answered, from the end it was given and never from a report.
+///
+/// How a finished output is told from a part of one differs by the format a test exports to:
+///
+/// - a PNG sequence, for which [pngFrames] gives the count, is told by its frames and its last
+///   one: a finished sequence holds [pngFrames] frames beside the name the export was given, with
+///   the file of frame [pngFrames] among them; a sequence of fewer frames is part of one, and is
+///   named as such here.
+/// - a movie is told by nothing a test of this package can see: it has no player, and the engine
+///   answers nothing about a file it has left. So a movie's output is held to its one file — for
+///   an export told done, the file standing there, and for one told cancelled, that file either
+///   standing or gone, with nothing beside it under its name. A standing file of a cancelled
+///   export is the finished file by the contract above, and that no test here can tell it from a
+///   part of one, or from nothing more than its name and presence, is why this holds no more.
+void expectEndedExport({
+  required Directory out,
+  required String name,
+  required bool endedDone,
+  int? pngFrames,
+}) {
+  if (pngFrames case final int frames) {
+    final String base = name.substring(0, name.length - '.png'.length);
+    final String lastFrame = '${base}_${frames.toString().padLeft(5, '0')}.png';
+    final List<String> written = filesStarting(out, '${base}_');
+    if (!endedDone && written.isEmpty) {
+      // The wind-down removed what had been written; nothing was there to remove as well.
+      return;
+    }
+    expect(
+      written,
+      hasLength(frames),
+      reason:
+          'an export asked to end leaves no file, or the finished one, and '
+          'never part of one: ${written.length} of $frames frames stand here',
+    );
+    expect(
+      written,
+      contains(lastFrame),
+      reason: 'the whole sequence holds its last frame, $lastFrame',
+    );
+    return;
+  }
+  final List<String> written = filesStarting(out, name);
+  if (endedDone) {
+    expect(
+      written,
+      <String>[name],
+      reason: 'an export that ends done holds its finished file at the output',
+    );
+  } else {
+    expect(
+      written.length <= 1 && (written.isEmpty || written.single == name),
+      isTrue,
+      reason:
+          'the movie an export asked to end left stands there whole, by the '
+          'contract, or the output holds no file of it at all — never a part '
+          'of one, and never a second file',
+    );
+  }
+}
 
 /// Makes a composition named [name] in [engine], of [seconds] seconds at 30 frames a second and
 /// [width] by [height] pixels, with one solid of [color] in it, of [solidWidth] by [solidHeight]

@@ -128,10 +128,10 @@ class EndedEnginesTest : HostTesting() {
         EngineRegistry.register("closes") { _, _, _ -> ClosedAfterEnd() }
         val host = host()
         val handle = pigeon { host.startEngine("closes", options) }
-        val before = pigeon { host.recovery(handle) }
+        val before = pigeon { host.recovery(SESSION, handle) }
         pigeon { host.shutDown(handle) }
-        assertEquals(before, pigeon { host.recovery(handle) })
-        assertEquals(before, pigeon { host.recovery(handle) })
+        assertEquals(before, pigeon { host.recovery(SESSION, handle) })
+        assertEquals(before, pigeon { host.recovery(SESSION, handle) })
         assertEquals(listOf("journal"), before.journal)
     }
 
@@ -143,9 +143,9 @@ class EndedEnginesTest : HostTesting() {
         }
         val host = host()
         val handle = pigeon { host.startEngine("recovery-fails", options) }
-        val before = failure { host.recovery(handle) }
+        val before = failure { host.recovery(SESSION, handle) }
         pigeon { host.shutDown(handle) }
-        val after = failure { host.recovery(handle) }
+        val after = failure { host.recovery(SESSION, handle) }
         assertEquals("io", before.code)
         assertEquals(before.code, after.code)
         assertEquals(before.message, after.message)
@@ -158,7 +158,7 @@ class EndedEnginesTest : HostTesting() {
         val handle = pigeon { host.startEngine("read-once", options) }
         assertEquals(1, engine.recoveries.get())
         pigeon { host.shutDown(handle) }
-        assertEquals(listOf("journal"), pigeon { host.recovery(handle) }.journal)
+        assertEquals(listOf("journal"), pigeon { host.recovery(SESSION, handle) }.journal)
         assertEquals(1, engine.recoveries.get())
     }
 
@@ -248,8 +248,8 @@ class EndedEnginesTest : HostTesting() {
         pigeon { host.shutDown(handle) }
         assertEquals(1, engine.get()?.ends?.get())
         assertEquals(emptyList<Long>(), pigeon { host.runningEngines() }.map { it.handle })
-        assertEquals("not-started", failure { host.request(handle, "echo", json("{}")) }.code)
-        assertEquals(listOf("journal"), pigeon { host.recovery(handle) }.journal)
+        assertEquals("not-started", failure { host.request(SESSION, handle, "echo", json("{}")) }.code)
+        assertEquals(listOf("journal"), pigeon { host.recovery(SESSION, handle) }.journal)
         made.set(null)
         assertTrue("the host holds an engine whose end failed", collected(listOf(engine)))
     }
@@ -264,7 +264,7 @@ class EndedEnginesTest : HostTesting() {
             }
         assertEquals(1, engine.ends.get())
         assertEquals("not-started", failure { host.shutDown(handle) }.code)
-        assertEquals("not-started", failure { host.recovery(handle) }.code)
+        assertEquals("not-started", failure { host.recovery(SESSION, handle) }.code)
     }
 
     @Test fun `every other call of an ended handle is not-started, as it is for a handle never started`() {
@@ -274,10 +274,10 @@ class EndedEnginesTest : HostTesting() {
         val job = pigeon { host.reserveJob() }
         val calls: Map<String, suspend (Long) -> Unit> =
             mapOf(
-                "request" to { host.request(it, "echo", json("{}")) },
-                "mcp" to { host.mcp(it, json("line")) },
-                "runJob" to { host.runJob(it, host.reserveJob(), "echo", json("{}")) },
-                "frame" to { host.frame(it, json("{}"), FrameFormatMessage.BGRA8PREMULTIPLIED) },
+                "request" to { host.request(SESSION, it, "echo", json("{}")) },
+                "mcp" to { host.mcp(SESSION, it, json("line")) },
+                "runJob" to { host.runJob(SESSION, it, host.reserveJob(), "echo", json("{}")) },
+                "frame" to { host.frame(SESSION, it, json("{}"), FrameFormatMessage.BGRA8PREMULTIPLIED) },
                 "createPreview" to { host.createPreview(1, it, PreviewSizeMessage(10, 10)) },
             )
         for ((name, call) in calls) {
@@ -294,13 +294,13 @@ class EndedEnginesTest : HostTesting() {
     @Test fun `a handle never started is refused a shut down and a recovery as not-started`() {
         val host = host()
         assertEquals("not-started", failure { host.shutDown(UNKNOWN) }.code)
-        assertEquals("not-started", failure { host.recovery(UNKNOWN) }.code)
+        assertEquals("not-started", failure { host.recovery(SESSION, UNKNOWN) }.code)
         val other = host()
         val ofOther = pigeon { other.startEngine(STAND_IN_NOUN, options) }
         pigeon { other.shutDown(ofOther) }
         // Another Flutter engine's ended handle is no handle of this host's.
         assertEquals("not-started", failure { host.shutDown(ofOther) }.code)
-        assertEquals("not-started", failure { host.recovery(ofOther) }.code)
+        assertEquals("not-started", failure { host.recovery(SESSION, ofOther) }.code)
     }
 
     @Test fun `only the newest sixty-four ended engines are remembered`() {
@@ -309,11 +309,11 @@ class EndedEnginesTest : HostTesting() {
         handles.forEach { pigeon { host.shutDown(it) } }
         for (forgotten in handles.take(6)) {
             assertEquals("not-started", failure { host.shutDown(forgotten) }.code)
-            assertEquals("not-started", failure { host.recovery(forgotten) }.code)
+            assertEquals("not-started", failure { host.recovery(SESSION, forgotten) }.code)
         }
         for (kept in handles.drop(6)) {
             pigeon { host.shutDown(kept) }
-            assertEquals(listOf("journal"), pigeon { host.recovery(kept) }.journal)
+            assertEquals(listOf("journal"), pigeon { host.recovery(SESSION, kept) }.journal)
         }
     }
 
@@ -324,7 +324,7 @@ class EndedEnginesTest : HostTesting() {
         pigeon { host.shutDown(handle) }
         runBlocking { host.detach().join() }
         assertEquals("not-started", failure { host.shutDown(handle) }.code)
-        assertEquals("not-started", failure { host.recovery(handle) }.code)
+        assertEquals("not-started", failure { host.recovery(SESSION, handle) }.code)
     }
 
     @Test fun `a thousand engines started and ended leave nothing of them held`() {
@@ -350,7 +350,7 @@ class EndedEnginesTest : HostTesting() {
         val second = pigeon { host.startEngine(STAND_IN_NOUN, options) }
         assertTrue(second != first)
         assertNull(pigeon { host.runningEngines() }.firstOrNull { it.handle == first })
-        assertEquals("{}", pigeon { host.request(second, "echo", json("{}")) }.text())
+        assertEquals("{}", pigeon { host.request(SESSION, second, "echo", json("{}")) }.text())
     }
 
     /**
@@ -391,7 +391,7 @@ class EndedEnginesTest : HostTesting() {
     private fun CraftBridgeHost.remembers(handle: Long): Boolean {
         pigeon { shutDown(handle) }
         hostMemory.blocks.clear()
-        return runCatching { pigeon { recovery(handle) } }.fold({ true }) { refused ->
+        return runCatching { pigeon { recovery(SESSION, handle) } }.fold({ true }) { refused ->
             assertEquals("not-started", (refused as FlutterError).code)
             assertEquals("no engine is running under handle $handle", refused.message)
             false
@@ -402,15 +402,15 @@ class EndedEnginesTest : HostTesting() {
         val reports = Reports()
         val host = host()
         val handle = host.reporting(MAX_REPLY_BYTES + 1, reports)
-        val before = failure { host.recovery(handle) }
+        val before = failure { host.recovery(SESSION, handle) }
         pigeon { host.shutDown(handle) }
         pigeon { host.shutDown(handle) }
-        val after = failure { host.recovery(handle) }
+        val after = failure { host.recovery(SESSION, handle) }
         assertEquals("reply-too-large", after.code)
         assertEquals("the reply is ${MAX_REPLY_BYTES + 1} bytes, over the $MAX_REPLY_BYTES bytes the bridge carries", after.message)
         assertEquals(mapOf("size" to MAX_REPLY_BYTES + 1L, "limit" to MAX_REPLY_BYTES.toLong()), after.details)
         assertEquals(listOf(before.code, before.message, before.details), listOf(after.code, after.message, after.details))
-        assertEquals("not-started", failure { host.request(handle, "echo", json("{}")) }.code)
+        assertEquals("not-started", failure { host.request(SESSION, handle, "echo", json("{}")) }.code)
         // The refusal holds two numbers and none of the report.
         assertTrue("the host keeps a report it cannot carry", collected(reports.texts))
     }
@@ -419,12 +419,12 @@ class EndedEnginesTest : HostTesting() {
         // The text is at the limit and the JSON it crosses as is over it, so the carry refuses it, at both times.
         val host = host()
         val handle = host.reporting(MAX_REPLY_BYTES)
-        val before = failure { host.recovery(handle) }
+        val before = failure { host.recovery(SESSION, handle) }
         assertEquals("reply-too-large", before.code)
         assertTrue("a report the size of the limit is not refused for its text", (before.details as Map<*, *>)["size"] as Long > MAX_REPLY_BYTES)
         pigeon { host.shutDown(handle) }
         pigeon { host.shutDown(handle) }
-        val after = failure { host.recovery(handle) }
+        val after = failure { host.recovery(SESSION, handle) }
         assertEquals(listOf(before.code, before.message, before.details), listOf(after.code, after.message, after.details))
     }
 
@@ -432,9 +432,9 @@ class EndedEnginesTest : HostTesting() {
         // Under the limit by more than the JSON a report crosses as adds to its text.
         val host = host()
         val handle = host.reporting(MAX_REPLY_BYTES - 1024)
-        val before = checkNotNull(pigeon { host.recovery(handle) }.carried).text()
+        val before = checkNotNull(pigeon { host.recovery(SESSION, handle) }.carried).text()
         pigeon { host.shutDown(handle) }
-        val after = checkNotNull(pigeon { host.recovery(handle) }.carried).text()
+        val after = checkNotNull(pigeon { host.recovery(SESSION, handle) }.carried).text()
         assertTrue("the report is not the one before the end", before == after)
     }
 
@@ -452,7 +452,7 @@ class EndedEnginesTest : HostTesting() {
         // A report of the whole bound takes all the room there is, and the next one all of that.
         val whole = host.ended(MAX_REPLY_BYTES, reports)
         assertEquals(List(7) { false }, (handles + small).map { host.remembers(it) })
-        assertEquals("reply-too-large", failure { host.recovery(whole) }.code)
+        assertEquals("reply-too-large", failure { host.recovery(SESSION, whole) }.code)
         val next = host.ended(1, reports)
         assertEquals(listOf(false, true), listOf(whole, next).map { host.remembers(it) })
     }
@@ -481,9 +481,9 @@ class EndedEnginesTest : HostTesting() {
         pigeon { host.shutDown(fails) }
         val empty = host.ended(0)
         repeat(3) { host.ended(MAX_REPLY_BYTES) }
-        assertEquals("reply-too-large", failure { host.recovery(tooLarge) }.code)
-        assertEquals("io", failure { host.recovery(fails) }.code)
-        assertEquals(listOf(""), pigeon { host.recovery(empty) }.journal)
+        assertEquals("reply-too-large", failure { host.recovery(SESSION, tooLarge) }.code)
+        assertEquals("io", failure { host.recovery(SESSION, fails) }.code)
+        assertEquals(listOf(""), pigeon { host.recovery(SESSION, empty) }.journal)
         listOf(tooLarge, fails, empty).forEach { pigeon { host.shutDown(it) } }
     }
 
@@ -501,7 +501,7 @@ class EndedEnginesTest : HostTesting() {
         val handle = pigeon { host.startEngine("throws-much", options) }
         pigeon { host.shutDown(handle) }
         assertTrue("the host keeps what the engine threw", collected(thrown))
-        val kept = failure { host.recovery(handle) }
+        val kept = failure { host.recovery(SESSION, handle) }
         assertEquals("io", kept.code)
         assertEquals(MAX_FAILURE_TEXT_BYTES, kept.message?.length)
     }
@@ -536,7 +536,7 @@ class EndedEnginesTest : HostTesting() {
             val reading =
                 handles.map { handle ->
                     async {
-                        val refused = runCatching { host.recovery(handle) }.exceptionOrNull() as FlutterError?
+                        val refused = runCatching { host.recovery(SESSION, handle) }.exceptionOrNull() as FlutterError?
                         assertTrue("$refused", refused == null || refused.code == "not-started")
                     }
                 }
@@ -571,8 +571,8 @@ class EndedEnginesTest : HostTesting() {
                         for (handle in handles.shuffled()) {
                             when ((thread + round + handle.toInt()) % 3) {
                                 0 -> tolerating { host.shutDown(handle) }
-                                1 -> tolerating { host.recovery(handle) }
-                                else -> tolerating { host.shutDown(handle); host.recovery(handle) }
+                                1 -> tolerating { host.recovery(SESSION, handle) }
+                                else -> tolerating { host.shutDown(handle); host.recovery(SESSION, handle) }
                             }
                         }
                     }
@@ -585,7 +585,7 @@ class EndedEnginesTest : HostTesting() {
             handles.filter { handle ->
                 pigeon { host.shutDown(handle) }
                 hostMemory.blocks.clear()
-                runCatching { pigeon { host.recovery(handle) } }.fold({ true }) { refused -> (refused as FlutterError).code != "not-started" }
+                runCatching { pigeon { host.recovery(SESSION, handle) } }.fold({ true }) { refused -> (refused as FlutterError).code != "not-started" }
             }
         val weight = kept.sumOf { handle -> bytesOf.getValue(handle).let { if (it > MAX_REPLY_BYTES) 0L else it.toLong() } }
         assertTrue("the reports kept weigh $weight", weight <= MAX_REPLY_BYTES)
@@ -593,7 +593,7 @@ class EndedEnginesTest : HostTesting() {
         runBlocking(Dispatchers.IO) {
             val calls =
                 List(STRESS_THREADS) {
-                    async { for (handle in handles) tolerating { host.shutDown(handle); host.recovery(handle) } }
+                    async { for (handle in handles) tolerating { host.shutDown(handle); host.recovery(SESSION, handle) } }
                 }
             val detaching = async { host.detach().join() }
             (calls + detaching).awaitAll()

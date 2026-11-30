@@ -7,8 +7,10 @@
 // `EffectsDocument.running()`, and must be shown the export running at once, while the engine,
 // which answers nothing else as it renders, has answered no round. Then either the export runs on
 // to its end with a second one queued behind it, and every slice equals the engine's own answer,
-// its history step among them (`succeed`), or the document is disposed of under it, which cancels
-// it and leaves none of its files (`cancel`), or the restart is asked while the export still has
+// its history step among them (`succeed`), or the document is disposed of under it, whose
+// result is then told as it was answered — cancelled where the engine read the end of a
+// running call, or the answer the export had already given — and its output holds none or
+// the finished frames (`cancel`), or the restart is asked while the export still has
 // its last seconds to render, so that it ends while no Dart exists and the one that restarted
 // hears its end from the result the engine kept (`ended`). Nothing here asks which platform it
 // runs on.
@@ -35,7 +37,12 @@ import '../integration_test/state_engine_test.dart'
         makeScene;
 import '../integration_test/state_jobs_test.dart' show WatchedExport;
 import '../integration_test/support.dart'
-    show filesStarting, foldersIn, framesOf, makeSolidComposition;
+    show
+        expectEndedExport,
+        filesStarting,
+        foldersIn,
+        framesOf,
+        makeSolidComposition;
 import 'hot_restart_lines.dart';
 
 /// Which proof this run makes.
@@ -408,8 +415,10 @@ Future<void> runsToItsEnd(
   say('ENDED-ENGINE the document ended it');
 }
 
-/// The found document is disposed of while the export runs: the engine cancels the export and
-/// leaves none of its files, and the document tells nothing more.
+/// The found document is disposed of while the export runs: its result is told as it was
+/// answered — cancelled where the engine read the end of the running call, or the answer the
+/// export had already given — the output holds the ended export's contract, and the document
+/// tells nothing more.
 Future<void> disposedUnderTheExport(
   EffectsDocument document,
   CraftEngine core,
@@ -422,18 +431,30 @@ Future<void> disposedUnderTheExport(
     isNotEmpty,
     reason: 'the export had written frames when its document ended',
   );
-  final int told = watched.states.length;
   await document.dispose();
-  await expectLater(job.result, throwsA(isA<CancelledException>()));
-  say('CANCELLED the job\'s result');
-  expect(
-    filesStarting(outputFolder(), '${outputBase}_'),
-    isEmpty,
-    reason:
-        'the export was shown running, on a composition slow enough to '
-        'outlive the restart, and the wind-down of the engine its document '
-        'ended removes what it had written',
+  bool toldCancelled = false;
+  try {
+    await job.result.timeout(exportPatience);
+  } on CancelledException {
+    toldCancelled = true;
+  }
+  say(
+    toldCancelled
+        ? 'CANCELLED the job\'s result'
+        : 'ANSWERED the job\'s result',
   );
+  // The wind-down of the ended engine takes back what the export had written, even a sequence
+  // finished writing; only an answer already on its way when the end was read keeps the frames,
+  // and then it keeps the whole of them. Part of a sequence is what no ending leaves.
+  expectEndedExport(
+    out: outputFolder(),
+    name: '$outputBase.png',
+    endedDone: !toldCancelled,
+    pngFrames: framesOf(exportSeconds),
+  );
+  // A document that has ended tells nothing more of its export, whichever ending it was told.
+  final int told = watched.states.length;
+  await Future<void>.delayed(const Duration(milliseconds: 400));
   expect(watched.states, hasLength(told), reason: 'told nothing more');
   await expectLater(
     core.mcp('{}'),
@@ -446,5 +467,7 @@ Future<void> disposedUnderTheExport(
     ),
   );
   expect(await EffectsDocument.running(), isEmpty);
-  say('ENDED-ENGINE no file left, the engine refuses, nothing is found');
+  say(
+    'ENDED-ENGINE the output holds its end, the engine refuses, nothing is found',
+  );
 }

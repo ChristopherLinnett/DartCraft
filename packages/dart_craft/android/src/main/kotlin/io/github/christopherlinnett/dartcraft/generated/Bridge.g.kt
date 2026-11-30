@@ -219,8 +219,10 @@ enum class GpuChoiceMessage(val raw: Int) {
 enum class FrameFormatMessage(val raw: Int) {
   /** Rows of pixels, four bytes each in the order blue, green, red, alpha, the colours multiplied by the alpha. */
   BGRA8PREMULTIPLIED(0),
+  /** Rows of pixels, four bytes each in the order red, green, blue, alpha, the colours not multiplied by the alpha. */
+  RGBA8STRAIGHT(1),
   /** One PNG file. */
-  PNG(1);
+  PNG(2);
 
   companion object {
     private val pigeonValues = values()
@@ -641,7 +643,7 @@ data class HeldJobMessage (
 
 /**
  * A frame in native memory: where its bytes are, how many there are, and its size in pixels. The memory came
- * from the C library's `malloc` and belongs to Dart once this is sent.
+ * from the C library's `malloc` and is Dart's once Dart takes it.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
@@ -696,7 +698,7 @@ data class FrameMessage (
 /**
  * An engine's reply, as UTF-8 JSON, in one of two forms: [bytes], which the channel carries, for a reply of at most
  * `nativeReplyBytes`, and otherwise [address], [byteLength] bytes of native memory from the C library's `malloc`
- * that belong to Dart once this is sent, as a frame's do. Exactly one is there: a reply in [bytes] has the address 0 and
+ * that are Dart's once Dart takes them, as a frame's are. Exactly one is there: a reply in [bytes] has the address 0 and
  * its length in [byteLength].
  *
  * Generated class from Pigeon that represents data sent in messages.
@@ -1172,6 +1174,68 @@ data class PreviewEventMessage (
     return "PreviewEventMessage(preview=$preview, status=$status, shown=$shown, stats=$stats, size=$size)"
   }
 }
+
+/**
+ * A Dart isolate as the native side knows it: the number every call of it that can be answered with native memory
+ * names, and where the two C functions are that say what became of that memory.
+ *
+ * They are functions and no methods because a message can be lost, late or overtaken by another, and whichever
+ * side then frees a block has to know that the other does not.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class BlockSessionMessage (
+  /** The session's number, which no other Dart isolate of the process has or has had. */
+  val session: Long,
+  /**
+   * Where `int32_t take(int64_t session, int64_t block)` is: it makes the block that a call of the session was
+   * answered with Dart's, and answers 1, or 0 for a block that is not the session's to take.
+   */
+  val take: Long,
+  /**
+   * Where `void end(void *session)` is, which a native finalizer calls when the session's isolate has ended: it
+   * gives back every block the isolate was sent and did not take.
+   */
+  val end: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): BlockSessionMessage {
+      val session = pigeonVar_list[0] as Long
+      val take = pigeonVar_list[1] as Long
+      val end = pigeonVar_list[2] as Long
+      return BlockSessionMessage(session, take, end)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      session,
+      take,
+      end,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as BlockSessionMessage
+    return BridgePigeonUtils.deepEquals(this.session, other.session) && BridgePigeonUtils.deepEquals(this.take, other.take) && BridgePigeonUtils.deepEquals(this.end, other.end)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + BridgePigeonUtils.deepHash(this.session)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.take)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.end)
+    return result
+  }
+  override fun toString(): String {
+    return "BlockSessionMessage(session=$session, take=$take, end=$end)"
+  }
+}
 private open class BridgePigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -1280,6 +1344,11 @@ private open class BridgePigeonCodec : StandardMessageCodec() {
           PreviewEventMessage.fromList(it)
         }
       }
+      150.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          BlockSessionMessage.fromList(it)
+        }
+      }
       else -> super.readValueOfType(type, buffer)
     }
   }
@@ -1367,6 +1436,10 @@ private open class BridgePigeonCodec : StandardMessageCodec() {
       }
       is PreviewEventMessage -> {
         stream.write(149)
+        writeValue(stream, value.toList())
+      }
+      is BlockSessionMessage -> {
+        stream.write(150)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1507,19 +1580,24 @@ abstract class PreviewEventsStreamHandler : BridgePigeonEventChannelWrapper<Prev
       
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface CraftBridgeApi {
+  /** Begins the session of the Dart isolate that asks, which its other calls name. */
+  suspend fun beginSession(): BlockSessionMessage
   /** Starts the engine of the Craft app registered under [noun] and answers the handle it is held under. */
   suspend fun startEngine(noun: String, options: StartMessage): Long
   /** The engines this Flutter engine started that are still running, so a Dart that restarted finds them again. */
   suspend fun runningEngines(): List<RunningEngineMessage>
-  /** Runs [method] on the engine under [handle]; [params] and the answer are UTF-8 JSON, the answer as a [ReplyMessage]. */
-  suspend fun request(handle: Long, method: String, params: ByteArray): ReplyMessage
+  /**
+   * Runs [method] on the engine under [handle] for the Dart isolate of [session]; [params] and the answer are UTF-8
+   * JSON, the answer as a [ReplyMessage].
+   */
+  suspend fun request(session: Long, handle: Long, method: String, params: ByteArray): ReplyMessage
   /**
    * Hands the engine one line of an MCP transport, as UTF-8; the answer is the one line it replies with, or `null`
    * for a line that needs no reply.
    */
-  suspend fun mcp(handle: Long, line: ByteArray): ReplyMessage?
+  suspend fun mcp(session: Long, handle: Long, line: ByteArray): ReplyMessage?
   /** What the engine's start did about the files a killed export left behind. */
-  suspend fun recovery(handle: Long): RecoveryMessage
+  suspend fun recovery(session: Long, handle: Long): RecoveryMessage
   /** Ends the engine under [handle]; the handle is not running afterwards. */
   suspend fun shutDown(handle: Long)
   /** Answers an id no other job has, for a job Dart is about to run with [runJob]. */
@@ -1529,7 +1607,7 @@ interface CraftBridgeApi {
    * the engine answers it with when it ends; [params] and the answer are UTF-8 JSON. Its progress is told through
    * the job events meanwhile.
    */
-  suspend fun runJob(handle: Long, job: Long, method: String, params: ByteArray): ReplyMessage
+  suspend fun runJob(session: Long, handle: Long, job: Long, method: String, params: ByteArray): ReplyMessage
   /**
    * Asks the engine to stop the job [job]. A job the cancel reaches while it runs ends without an answer: as
    * cancelled, or with what its engine failed it with. A job that has ended is left alone.
@@ -1544,7 +1622,7 @@ interface CraftBridgeApi {
    * Answers what the held job [job] ends with, as [runJob] does for the Dart that started it: when it ends, or at
    * once when it has ended.
    */
-  suspend fun awaitJob(job: Long): ReplyMessage
+  suspend fun awaitJob(session: Long, job: Long): ReplyMessage
   /**
    * Tells the native side that Dart has heard the answer of the job [job], which it keeps until then, so that a
    * Dart that restarts as a job ends does not lose the answer. A job still running is left alone.
@@ -1554,7 +1632,7 @@ interface CraftBridgeApi {
    * Renders one frame on the engine under [handle] as [format] and answers where it is; [params] is the frame's
    * request as UTF-8 JSON, which only the engine reads.
    */
-  suspend fun frame(handle: Long, params: ByteArray, format: FrameFormatMessage): FrameMessage
+  suspend fun frame(session: Long, handle: Long, params: ByteArray, format: FrameFormatMessage): FrameMessage
   /**
    * Makes a preview of the engine under [handle], asking a texture of [size], and answers it. [session] names
    * the Dart isolate that asks: a session the native side has not seen ends every preview of the one before.
@@ -1598,6 +1676,23 @@ interface CraftBridgeApi {
       val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
       val taskQueue = binaryMessenger.makeBackgroundTaskQueue()
       run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dart_craft.CraftBridgeApi.beginSession$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Unconfined).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.beginSession())
+              } catch (exception: Throwable) {
+                BridgePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dart_craft.CraftBridgeApi.startEngine$separatedMessageChannelSuffix", codec, taskQueue)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
@@ -1639,12 +1734,13 @@ interface CraftBridgeApi {
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
-            val handleArg = args[0] as Long
-            val methodArg = args[1] as String
-            val paramsArg = args[2] as ByteArray
+            val sessionArg = args[0] as Long
+            val handleArg = args[1] as Long
+            val methodArg = args[2] as String
+            val paramsArg = args[3] as ByteArray
             CoroutineScope(Dispatchers.Unconfined).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.request(handleArg, methodArg, paramsArg))
+                listOf(api.request(sessionArg, handleArg, methodArg, paramsArg))
               } catch (exception: Throwable) {
                 BridgePigeonUtils.wrapError(exception)
               }
@@ -1660,11 +1756,12 @@ interface CraftBridgeApi {
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
-            val handleArg = args[0] as Long
-            val lineArg = args[1] as ByteArray
+            val sessionArg = args[0] as Long
+            val handleArg = args[1] as Long
+            val lineArg = args[2] as ByteArray
             CoroutineScope(Dispatchers.Unconfined).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.mcp(handleArg, lineArg))
+                listOf(api.mcp(sessionArg, handleArg, lineArg))
               } catch (exception: Throwable) {
                 BridgePigeonUtils.wrapError(exception)
               }
@@ -1680,10 +1777,11 @@ interface CraftBridgeApi {
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
-            val handleArg = args[0] as Long
+            val sessionArg = args[0] as Long
+            val handleArg = args[1] as Long
             CoroutineScope(Dispatchers.Unconfined).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.recovery(handleArg))
+                listOf(api.recovery(sessionArg, handleArg))
               } catch (exception: Throwable) {
                 BridgePigeonUtils.wrapError(exception)
               }
@@ -1736,13 +1834,14 @@ interface CraftBridgeApi {
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
-            val handleArg = args[0] as Long
-            val jobArg = args[1] as Long
-            val methodArg = args[2] as String
-            val paramsArg = args[3] as ByteArray
+            val sessionArg = args[0] as Long
+            val handleArg = args[1] as Long
+            val jobArg = args[2] as Long
+            val methodArg = args[3] as String
+            val paramsArg = args[4] as ByteArray
             CoroutineScope(Dispatchers.Unconfined).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.runJob(handleArg, jobArg, methodArg, paramsArg))
+                listOf(api.runJob(sessionArg, handleArg, jobArg, methodArg, paramsArg))
               } catch (exception: Throwable) {
                 BridgePigeonUtils.wrapError(exception)
               }
@@ -1795,10 +1894,11 @@ interface CraftBridgeApi {
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
-            val jobArg = args[0] as Long
+            val sessionArg = args[0] as Long
+            val jobArg = args[1] as Long
             CoroutineScope(Dispatchers.Unconfined).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.awaitJob(jobArg))
+                listOf(api.awaitJob(sessionArg, jobArg))
               } catch (exception: Throwable) {
                 BridgePigeonUtils.wrapError(exception)
               }
@@ -1834,12 +1934,13 @@ interface CraftBridgeApi {
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
-            val handleArg = args[0] as Long
-            val paramsArg = args[1] as ByteArray
-            val formatArg = args[2] as FrameFormatMessage
+            val sessionArg = args[0] as Long
+            val handleArg = args[1] as Long
+            val paramsArg = args[2] as ByteArray
+            val formatArg = args[3] as FrameFormatMessage
             CoroutineScope(Dispatchers.Unconfined).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.frame(handleArg, paramsArg, formatArg))
+                listOf(api.frame(sessionArg, handleArg, paramsArg, formatArg))
               } catch (exception: Throwable) {
                 BridgePigeonUtils.wrapError(exception)
               }

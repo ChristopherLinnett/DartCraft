@@ -40,10 +40,12 @@ import Testing
     @Test func aReplyOfExactlyTheSizeCrossesAsBytesAndOneByteMoreAsNativeMemory() async throws {
         let host = counting()
         let handle = try await host.startEngine(noun: standInNoun, options: options)
-        let small = try await host.request(handle: handle, method: "big", params: big(nativeReplyBytes))
+        let small = try await host.request(
+            session: theSession, handle: handle, method: "big", params: big(nativeReplyBytes))
         #expect(inBytes(small))
         #expect(small.byteLength == Int64(nativeReplyBytes))
-        let large = try await host.request(handle: handle, method: "big", params: big(nativeReplyBytes + 1))
+        let large = try await host.request(
+            session: theSession, handle: handle, method: "big", params: big(nativeReplyBytes + 1))
         #expect(inBlock(large))
         #expect(large.byteLength == Int64(nativeReplyBytes + 1))
         // Below the size the path is the one it always was: the host's own encoder made the bytes.
@@ -56,16 +58,18 @@ import Testing
         let job = try await host.reserveJob()
         let line = String(repeating: "x", count: nativeReplyBytes - 3)
         let atSize = [
-            try #require(try await host.mcp(handle: handle, line: json(line))),
-            try await host.runJob(handle: handle, job: job, method: "big", params: big(nativeReplyBytes)),
-            try await host.awaitJob(job: job),
+            try #require(try await host.mcp(session: theSession, handle: handle, line: json(line))),
+            try await host.runJob(
+                session: theSession, handle: handle, job: job, method: "big", params: big(nativeReplyBytes)),
+            try await host.awaitJob(session: theSession, job: job),
         ]
         #expect(atSize.allSatisfy { inBytes($0) && $0.byteLength == Int64(nativeReplyBytes) })
         let longer = try await host.reserveJob()
         let over = [
-            try #require(try await host.mcp(handle: handle, line: json(line + "x"))),
-            try await host.runJob(handle: handle, job: longer, method: "big", params: big(nativeReplyBytes + 1)),
-            try await host.awaitJob(job: longer),
+            try #require(try await host.mcp(session: theSession, handle: handle, line: json(line + "x"))),
+            try await host.runJob(
+                session: theSession, handle: handle, job: longer, method: "big", params: big(nativeReplyBytes + 1)),
+            try await host.awaitJob(session: theSession, job: longer),
         ]
         #expect(over.allSatisfy { inBlock($0) && $0.byteLength == Int64(nativeReplyBytes + 1) })
     }
@@ -75,7 +79,7 @@ import Testing
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         for width in ["é", "日", "🎞", "a🎞", "é日🎞x"] {
             let text = #"{"a":""# + String(repeating: width, count: nativeReplyBytes / width.count) + #""}"#
-            let reply = try await host.request(handle: handle, method: "echo", params: json(text))
+            let reply = try await host.request(session: theSession, handle: handle, method: "echo", params: json(text))
             #expect(inBlock(reply), Comment(rawValue: width))
             #expect(bytes(reply) == Data(text.utf8), Comment(rawValue: width))
             #expect(reply.byteLength == Int64(text.utf8.count), Comment(rawValue: width))
@@ -87,18 +91,21 @@ import Testing
         let host = counting()
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let error = await failure {
-            _ = try await host.request(handle: handle, method: "big", params: big(maxReplyBytes + 1))
+            _ = try await host.request(
+                session: theSession, handle: handle, method: "big", params: big(maxReplyBytes + 1)
+            )
         }
         #expect(error?.code == "reply-too-large")
         #expect(memory.blocks.isEmpty)
     }
 
-    // MARK: the block is Dart's once the answer is sent, and the host's until then
+    // MARK: the block is the host's until its answer is sent
 
     @Test func aReplyThatIsSentIsNotFreedByTheHost() async throws {
         let host = counting()
         let handle = try await host.startEngine(noun: standInNoun, options: options)
-        let reply = try await host.request(handle: handle, method: "big", params: big(nativeReplyBytes + 1))
+        let reply = try await host.request(
+            session: theSession, handle: handle, method: "big", params: big(nativeReplyBytes + 1))
         #expect(Set(memory.blocks.keys.map { Int64(Int(bitPattern: $0)) }) == [reply.address])
         #expect(memory.frees.isEmpty)
     }
@@ -108,7 +115,8 @@ import Testing
         let host = counting()
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let error = await failure {
-            _ = try await host.request(handle: handle, method: "big", params: big(nativeReplyBytes + 1))
+            _ = try await host.request(
+                session: theSession, handle: handle, method: "big", params: big(nativeReplyBytes + 1))
         }
         #expect(error?.code == "no-memory")
         #expect(error?.message == "there is no memory for a reply of \(nativeReplyBytes + 1) bytes")
@@ -122,13 +130,17 @@ import Testing
         let job = try await host.reserveJob()
         let line = String(repeating: "x", count: nativeReplyBytes)
         let calls: [() async throws -> Void] = [
-            { _ = try await host.request(handle: handle, method: "big", params: self.big(nativeReplyBytes + 1)) },
-            { _ = try await host.mcp(handle: handle, line: self.json(line)) },
+            {
+                _ = try await host.request(
+                    session: theSession, handle: handle, method: "big", params: self.big(nativeReplyBytes + 1))
+            },
+            { _ = try await host.mcp(session: theSession, handle: handle, line: self.json(line)) },
             {
                 _ = try await host.runJob(
-                    handle: handle, job: job, method: "big", params: self.big(nativeReplyBytes + 1))
+                    session: theSession, handle: handle, job: job,
+                    method: "big", params: self.big(nativeReplyBytes + 1))
             },
-            { _ = try await host.awaitJob(job: job) },
+            { _ = try await host.awaitJob(session: theSession, job: job) },
         ]
         for call in calls { #expect(await failure(call)?.code == "internal") }
         #expect(memory.blocks.count == 4)
@@ -143,7 +155,9 @@ import Testing
         let host = counting()
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let params = big(nativeReplyBytes + 1)
-        let call = Task { try await host.request(handle: handle, method: "big", params: params).address }
+        let call = Task {
+            try await host.request(session: theSession, handle: handle, method: "big", params: params).address
+        }
         await withCheckedContinuation { reached in
             DispatchQueue.global().async {
                 began.wait()
@@ -164,7 +178,9 @@ import Testing
         let host = counting()
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let params = big(nativeReplyBytes + 1)
-        let call = Task { try await host.request(handle: handle, method: "big", params: params).address }
+        let call = Task {
+            try await host.request(session: theSession, handle: handle, method: "big", params: params).address
+        }
         // The Flutter engine goes while the copy is under way: no Dart is left to take the block over.
         await withCheckedContinuation { reached in
             DispatchQueue.global().async {
@@ -184,7 +200,8 @@ import Testing
     @Test func anEngineThatEndsAfterItsReplyWasSentFreesNothingOfIt() async throws {
         let host = counting()
         let handle = try await host.startEngine(noun: standInNoun, options: options)
-        let reply = try await host.request(handle: handle, method: "big", params: big(nativeReplyBytes + 1))
+        let reply = try await host.request(
+            session: theSession, handle: handle, method: "big", params: big(nativeReplyBytes + 1))
         try await host.shutDown(handle: handle)
         #expect(inBlock(reply))
         #expect(memory.frees.isEmpty)
@@ -202,7 +219,7 @@ import Testing
             EngineRegistry.register(noun) { _, _ in FixedReply(text) }
             let host = counting()
             let handle = try await host.startEngine(noun: noun, options: options)
-            let reply = try await host.request(handle: handle, method: "any", params: json("{}"))
+            let reply = try await host.request(session: theSession, handle: handle, method: "any", params: json("{}"))
             #expect(inBlock(reply))
             #expect(bytes(reply) == Data(text.utf8))
         }
@@ -215,7 +232,7 @@ import Testing
         EngineRegistry.register("report-at-size") { _, _ in ReportingEngine(text) }
         let host = counting()
         let handle = try await host.startEngine(noun: "report-at-size", options: options)
-        let report = try await host.recovery(handle: handle)
+        let report = try await host.recovery(session: theSession, handle: handle)
         #expect(report.carried == nil)
         #expect(report.removed == [text])
         #expect(report.untouched == [marked(text, "u")])
@@ -231,7 +248,7 @@ import Testing
         EngineRegistry.register("report-above") { _, _ in ReportingEngine(text) }
         let host = counting()
         let handle = try await host.startEngine(noun: "report-above", options: options)
-        let report = try await host.recovery(handle: handle)
+        let report = try await host.recovery(session: theSession, handle: handle)
         #expect(report.removed.isEmpty && report.untouched.isEmpty && report.refused.isEmpty)
         #expect(report.failed.isEmpty && report.journal.isEmpty)
         let carried = try #require(report.carried)
@@ -251,7 +268,7 @@ import Testing
         memory.copyFails = true
         let host = counting()
         let handle = try await host.startEngine(noun: "report-copy-fails", options: options)
-        #expect(await failure { _ = try await host.recovery(handle: handle) }?.code == "internal")
+        #expect(await failure { _ = try await host.recovery(session: theSession, handle: handle) }?.code == "internal")
         #expect(memory.blocks.count == 1)
         #expect(Array(memory.frees.values) == [1])
     }
@@ -267,29 +284,5 @@ private final class FixedReply: BridgeEngine {
     func request(_ method: String, params: String) async throws -> String { text }
     func mcp(_ line: String) async throws -> String? { try await inner.mcp(line) }
     func recovery() throws -> EngineRecovery { try inner.recovery() }
-    func shutDown() async throws { try await inner.shutDown() }
-}
-
-/// [text] with its last character replaced by `tag`: the same size where that character is one byte.
-private func marked(_ text: String, _ tag: String) -> String { String(text.dropLast()) + tag }
-
-/// An engine whose report holds one text in each of its five lists, each list's own marked, so a list that crossed
-/// under another's name shows.
-private final class ReportingEngine: BridgeEngine {
-    private let inner = FirstFourOnly()
-    private let text: String
-
-    init(_ text: String) { self.text = text }
-
-    func request(_ method: String, params: String) async throws -> String {
-        try await inner.request(method, params: params)
-    }
-    func mcp(_ line: String) async throws -> String? { try await inner.mcp(line) }
-    func recovery() throws -> EngineRecovery {
-        EngineRecovery(
-            removed: [text], untouched: [marked(text, "u")],
-            refused: [EngineRecoveryNote(path: text, reason: "why")],
-            failed: [EngineRecoveryNote(path: marked(text, "f"), reason: "why")], journal: [marked(text, "j")])
-    }
     func shutDown() async throws { try await inner.shutDown() }
 }

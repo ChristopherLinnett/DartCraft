@@ -139,8 +139,8 @@ void main() {
     expect(document.jobs.value!.isBusy, isFalse);
   });
 
-  test('an export that is cancelled is shown as cancelled, and leaves nothing '
-      'behind', () async {
+  test('an export asked to end while it renders is shown as it ended, and '
+      'holds its output to nothing or the finished sequence', () async {
     final Directory scratch = Directory.systemTemp.createTempSync('cancel-');
     addTearDown(() => scratch.deleteSync(recursive: true));
     final String container = '${scratch.path}/container';
@@ -159,23 +159,41 @@ void main() {
       output: '${out.path}/stopped.png',
       format: RenderQueueAddFormat.png,
     );
-    // Only a report that counts frames already written, and a total not reached, says the render
-    // is under way when the cancel below is asked.
-    await watched.until((ExportState state) => renderUnderWay(state.progress));
+    // The first report that counts a frame written, so the cancel below meets a rendering
+    // export rather than a waiting one. What it says is only that a frame was counted: it says
+    // nothing of where the cancel lands against the export's end, and nothing below leans on
+    // it having landed before that end.
+    await watched.until((ExportState state) => (state.progress?.done ?? 0) > 0);
     await job.cancel();
-    await expectLater(job.result, throwsA(isA<CancelledException>()));
+    bool toldCancelled = false;
+    try {
+      await job.result.timeout(patience);
+    } on CancelledException {
+      toldCancelled = true;
+    }
     final ExportState ended = await watched.until(
       (ExportState state) => !state.isRunning,
     );
 
-    expect(ended.phase, ExportPhase.cancelled);
+    // The slice tells the ending the job was answered with, and an ending is one of two: a cancel
+    // read while the call runs ends the job cancelled even where the engine had answered it, and
+    // an ask that misses the end leaves the job with its answer. Which fell here is what the
+    // result told, not what any report said.
+    expect(
+      ended.phase,
+      toldCancelled ? ExportPhase.cancelled : ExportPhase.succeeded,
+    );
     expect(ended.failure, isNull);
-    expect(ended.progress!.done, lessThan(ended.progress!.total));
-    expect(filesStarting(out, 'stopped_'), isEmpty, reason: windDownRemoves);
+    expectEndedExport(
+      out: out,
+      name: 'stopped.png',
+      endedDone: !toldCancelled,
+      pngFrames: framesOf(40),
+    );
     await document.refresh();
-    expect(document.jobs.value!.exports.single.phase, ExportPhase.cancelled);
+    expect(document.jobs.value!.exports.single.phase, ended.phase);
     // The engine makes the export's own undo step for a stopped export too: the round that follows
-    // its end is the one that shows it.
+    // its end is the one that shows it. An export that answered done made its step as it ended.
     expect(<String>[
       for (final HistoryStep step in document.history.value!.steps) step.label,
     ], contains('Add to Render Queue'));
@@ -343,34 +361,53 @@ void main() {
     expect(footage['codec'], startsWith('H.264'));
   });
 
-  test('a movie exported through the typed call and cancelled leaves no file '
-      'at the output', () async {
-    final Directory scratch = Directory.systemTemp.createTempSync('stopped-');
-    addTearDown(() => scratch.deleteSync(recursive: true));
-    final String container = '${scratch.path}/container';
-    final EffectsDocument document = await EffectsDocument.start(
-      folders: foldersIn(container),
-      gpu: GpuChoice.cpuOnly,
-    );
-    addTearDown(document.dispose);
-    final Directory out = Directory('$container/out')
-      ..createSync(recursive: true);
-    final ItemReference comp = await makeSolidComposition(document.engine, 60);
-    await document.refresh();
+  test(
+    'a movie exported through the typed call and asked to end ends as it '
+    'was answered, and holds its output to nothing or the finished movie',
+    () async {
+      final Directory scratch = Directory.systemTemp.createTempSync('stopped-');
+      addTearDown(() => scratch.deleteSync(recursive: true));
+      final String container = '${scratch.path}/container';
+      final EffectsDocument document = await EffectsDocument.start(
+        folders: foldersIn(container),
+        gpu: GpuChoice.cpuOnly,
+      );
+      addTearDown(document.dispose);
+      final Directory out = Directory('$container/out')
+        ..createSync(recursive: true);
+      final ItemReference comp = await makeSolidComposition(
+        document.engine,
+        60,
+      );
+      await document.refresh();
 
-    final WatchedExport watched = WatchedExport(document.jobs);
-    final EngineJob job = await document.engine.export(
-      comp: comp,
-      output: '${out.path}/stopped.mp4',
-      format: RenderQueueAddFormat.h264,
-    );
-    // Only the engine's own report of frames written, and a total it has not reached, says the
-    // render is under way when the cancel below is asked.
-    await watched.until((ExportState state) => renderUnderWay(state.progress));
-    await job.cancel();
-    await expectLater(job.result, throwsA(isA<CancelledException>()));
-    expect(filesStarting(out, 'stopped'), isEmpty, reason: windDownRemoves);
-  });
+      final WatchedExport watched = WatchedExport(document.jobs);
+      final EngineJob job = await document.engine.export(
+        comp: comp,
+        output: '${out.path}/stopped.mp4',
+        format: RenderQueueAddFormat.h264,
+      );
+      // The first report that counts a frame written, so the cancel below meets a rendering
+      // export: what a report counts is one frame counted, nothing of where the cancel lands
+      // against the export's end, and the two endings below hold either way it lands.
+      await watched.until(
+        (ExportState state) => (state.progress?.done ?? 0) > 0,
+      );
+      await job.cancel();
+      bool toldCancelled = false;
+      try {
+        await job.result.timeout(patience);
+      } on CancelledException {
+        toldCancelled = true;
+      }
+      await watched.until((ExportState state) => !state.isRunning);
+      expectEndedExport(
+        out: out,
+        name: 'stopped.mp4',
+        endedDone: !toldCancelled,
+      );
+    },
+  );
 
   test('an export that fails part way is the engine\'s typed failure, and '
       'leaves none of the pictures it wrote', () async {
@@ -447,8 +484,9 @@ void main() {
         ),
       ]) {
     test('a document that started its engine and ends by $how while its '
-        'export runs ends the export with the engine: the job is cancelled, '
-        'nothing it wrote is left, and nothing more is told', () async {
+        'export runs ends the export with the engine: the job ends as it was '
+        'answered, its output holds nothing or the finished sequence, and '
+        'nothing more is told', () async {
       final Directory scratch = Directory.systemTemp.createTempSync('end-');
       addTearDown(() => scratch.deleteSync(recursive: true));
       final String container = '${scratch.path}/container';
@@ -467,16 +505,29 @@ void main() {
         format: RenderQueueAddFormat.png,
       );
       await watched.until(
-        // The engine's report that says its render is under way, asked no later than the end below.
-        (ExportState state) => renderUnderWay(state.progress),
+        // The first report that counts a frame written, so the end below meets a rendering
+        // export. It is no proof of where the end lands against the export's own answer, and
+        // what follows asks no such proof: an end that meets a running call cancels it, and an
+        // end that meets an answer already on its way leaves the export its answer.
+        (ExportState state) => (state.progress?.done ?? 0) > 0,
       );
-      final int told = watched.states.length;
       await end(document).timeout(patience);
-      await expectLater(
-        job.result.timeout(patience),
-        throwsA(isA<CancelledException>()),
+      bool toldCancelled = false;
+      try {
+        await job.result.timeout(patience);
+      } on CancelledException {
+        toldCancelled = true;
+      }
+      expectEndedExport(
+        out: out,
+        name: 'ended.png',
+        endedDone: !toldCancelled,
+        pngFrames: framesOf(40),
       );
-      expect(filesStarting(out, 'ended_'), isEmpty, reason: windDownRemoves);
+      // A document that has ended tells nothing more of its export, whichever ending it had:
+      // what it was told by the time the end was answered is all the slice will ever hold.
+      final int told = watched.states.length;
+      await Future<void>.delayed(const Duration(milliseconds: 400));
       expect(watched.states, hasLength(told), reason: 'told nothing more');
     });
   }

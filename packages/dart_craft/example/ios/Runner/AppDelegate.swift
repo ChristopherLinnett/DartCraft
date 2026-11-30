@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import dart_craft
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -29,7 +30,9 @@ import UIKit
             FlutterMethodChannel(name: "dart_craft_example/engines", binaryMessenger: registrar.messenger())
                 .setMethodCallHandler { [weak self] call, result in
                     switch call.method {
-                    case "spawn": self?.spawn(result)
+                    case "spawn":
+                        let arguments = call.arguments as? [String: Any]
+                        self?.spawn(arguments?["entrypoint"] as? String ?? Self.secondEntrypoint, result)
                     case "destroy":
                         // The plugin hears its detach when the Flutter engine is deallocated, so this reference is
                         // let go of, and the context destroyed first unless a test asks for the other way: an app
@@ -46,21 +49,33 @@ import UIKit
                         result(self?.secondWeak != nil)
                     case "standIns":
                         result(["started": StandInEngine.started.value, "ended": StandInEngine.ended.value])
+                    case "nativeHeap":
+                        // What the C library's allocator holds, in every zone of it, and how many blocks the native side
+                        // has given back: a test asks before and after Dart isolates end, to see that nothing they
+                        // were sent and did not take stays held, and that each block of it went back once.
+                        var held = malloc_statistics_t()
+                        malloc_zone_statistics(nil, &held)
+                        result(Int64(held.size_in_use))
+                    case "nativeFrees":
+                        result(CLibraryMemory.frees)
                     default: result(FlutterMethodNotImplemented)
                     }
                 }
         }
     }
 
-    /// Starts a second Flutter engine on `secondEngine` of the example's Dart, and answers `result` with what that
-    /// Dart found: the plugin registers with the new Flutter engine as it does with the first, with a host of its own.
-    private func spawn(_ result: @escaping FlutterResult) {
+    private static let secondEntrypoint = "secondEngine"
+
+    /// Starts a second Flutter engine on `entrypoint` of the example's second engine, and answers `result` with what
+    /// that Dart found: the plugin registers with the new Flutter engine as it does with the first, with a host of its
+    /// own.
+    private func spawn(_ entrypoint: String, _ result: @escaping FlutterResult) {
         let engine = FlutterEngine(name: "second", project: nil, allowHeadlessExecution: true)
         second = engine
         secondWeak = engine
         // A Flutter engine takes a channel's handler only once it runs. Its Dart is heard on this thread, so nothing it
         // sends arrives before the handler and the plugins are in place.
-        runSecond()
+        runSecond(entrypoint)
         FlutterMethodChannel(name: "dart_craft_example/second", binaryMessenger: engine.binaryMessenger)
             .setMethodCallHandler { call, answered in
                 if call.method == "found" {
@@ -75,8 +90,8 @@ import UIKit
 
     /// Runs the second Flutter engine's Dart, and answers whether it started.
     @discardableResult
-    private func runSecond() -> Bool {
+    private func runSecond(_ entrypoint: String = secondEntrypoint) -> Bool {
         let library = "package:dart_craft_example/second_engine.dart"
-        return second?.run(withEntrypoint: "secondEngine", libraryURI: library) ?? false
+        return second?.run(withEntrypoint: entrypoint, libraryURI: library) ?? false
     }
 }

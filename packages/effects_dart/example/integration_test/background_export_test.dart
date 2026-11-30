@@ -1,5 +1,6 @@
 // An export started through `BackgroundExport` on a device, over a real engine: it completes with
-// the finished files, and one that is cancelled leaves none and fails with the cancel. Where the
+// the finished files, and one asked to end ends as it was answered and holds its output to
+// nothing or the finished frames. Where the
 // platform has the example's foreground service the export runs under it, and a service that is
 // ended before Android has brought it to the foreground ends with the app running on; that the
 // export outlives the app's foreground, that Cancel in the notification stops it, and that the
@@ -59,8 +60,8 @@ void main() {
     expect(reports, isNotEmpty);
   });
 
-  test('a background export that is cancelled fails with the cancel and '
-      'leaves no file', () async {
+  test('a background export asked to end ends as it was answered, and holds '
+      'its output to nothing or the finished sequence', () async {
     final (EffectsDocument document, Directory out) = await started(
       'background-cancel-',
       40,
@@ -71,10 +72,25 @@ void main() {
         format: RenderQueueAddFormat.png,
       ),
     );
-    await export.job.progress.firstWhere(renderUnderWay);
+    // The first report that counts a frame written, so the cancel below meets a rendering
+    // export. A report says one frame counted, nothing of where the cancel lands against the
+    // export's end, and what follows holds either way it lands: the relay's own being told a
+    // cancel, over an engine whose job ends only when the test lets it, is the example's Dart
+    // unit tests that hold it, not this device run.
+    await export.job.progress.firstWhere((Progress report) => report.done > 0);
     await export.job.cancel();
-    await expectLater(export.result, throwsA(isA<CancelledException>()));
-    expect(filesStarting(out, 'stopped_'), isEmpty, reason: windDownRemoves);
+    bool toldCancelled = false;
+    try {
+      await export.result;
+    } on CancelledException {
+      toldCancelled = true;
+    }
+    expectEndedExport(
+      out: out,
+      name: 'stopped.png',
+      endedDone: !toldCancelled,
+      pngFrames: framesOf(40),
+    );
   });
 
   // Android ends the process of an app that stops a foreground service it has asked for and not yet

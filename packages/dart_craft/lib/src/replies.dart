@@ -48,10 +48,14 @@ final class Replies {
   /// nothing that crossed the bridge is trusted to have the shape Dart expects. A block the check refuses is given
   /// back here, once, since nothing else will.
   ///
-  /// Throws an [InternalErrorException] for a reply that is both or neither of bytes and a block, for bytes whose
-  /// length is not the one it says, and for a block of no length or of more than [maxReplyBytes].
+  /// Throws an [InternalErrorException] for a block this isolate cannot take ([NativeBlocks.take]), for a reply that is
+  /// both or neither of bytes and a block, for bytes whose length is not the one it says, and for a block of no length
+  /// or of more than [maxReplyBytes].
   TakenReply take(ReplyMessage reply) {
     final block = Pointer<Void>.fromAddress(reply.address);
+    if (block != nullptr) {
+      _blocks.take(block);
+    }
     final bytes = reply.bytes;
     final inBytes =
         bytes != null && block == nullptr && reply.byteLength == bytes.length;

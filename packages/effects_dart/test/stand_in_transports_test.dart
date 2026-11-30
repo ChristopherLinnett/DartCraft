@@ -37,7 +37,7 @@ const Map<String, String> helpers = <String, String>{
   'recovery': 'answerRecovery',
   'shutDown': 'answerShutDown',
   'startJob': 'answerStartJob',
-  'frameBytes': 'answerFrameBytes',
+  'frame': 'answerFrame',
   'frameImage': 'answerFrameImage',
 };
 
@@ -179,7 +179,7 @@ void main() {
       'recovery',
       'shutDown',
       'startJob',
-      'frameBytes',
+      'frame',
       'frameImage',
     ]) {
       test('answers $member through the one helper, or by throwing where it '

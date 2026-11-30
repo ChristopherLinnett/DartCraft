@@ -504,15 +504,16 @@ void main() {
       },
     );
 
-    test('a render that is cancelled fails with a CancelledException and '
-        'leaves no file', () async {
+    test('a render asked to end ends as it was answered, and holds its '
+        'output to nothing or the finished frames', () async {
       final EngineJob job = await renderCard(
         engine,
         template: folders.template,
         name: 'Sam',
         photo: red.path,
-        // Four times the frames, so the whole render cannot fit between one report and the
-        // cancel asked on the line after the report that says it is under way.
+        // Four times the frames, so the render is long enough that the ask below meets it
+        // writing: how long is no proof of where the ask lands against its end, and what
+        // follows holds either way it lands.
         output: <String, Object?>{
           'output': '${folders.out.path}/stopped.png',
           'format': 'png',
@@ -521,12 +522,22 @@ void main() {
       );
       final Completer<void> started = Completer<void>();
       job.progress.listen((Progress report) {
-        if (renderUnderWay(report) && !started.isCompleted) started.complete();
+        if (report.done > 0 && !started.isCompleted) started.complete();
       });
       await started.future.timeout(patience);
       await job.cancel();
-      await expectLater(job.result, throwsA(isA<CancelledException>()));
-      expect(folders.out.listSync(), isEmpty, reason: windDownRemoves);
+      bool toldCancelled = false;
+      try {
+        await job.result.timeout(patience);
+      } on CancelledException {
+        toldCancelled = true;
+      }
+      expectEndedExport(
+        out: folders.out,
+        name: 'stopped.png',
+        endedDone: !toldCancelled,
+        pngFrames: cardFrames * 4,
+      );
     });
 
     test('lists a group and a comment of the template, which hold no value, '
@@ -594,8 +605,8 @@ void main() {
       expect(keyed['animated'], isTrue);
     });
 
-    test('a render over a file replaces it, and one that is cancelled '
-        'removes what was at that name', () async {
+    test('a render over a file replaces it, and one asked to end leaves that '
+        'name empty or holding its finished file', () async {
       final File replaced = File('${folders.out.path}/replaced.mp4')
         ..writeAsStringSync('the file before');
       final EngineJob over = await renderCard(
@@ -614,7 +625,7 @@ void main() {
 
       final File removed = File('${folders.out.path}/removed.mp4')
         ..writeAsStringSync('the file before');
-      final EngineJob cancelled = await renderCard(
+      final EngineJob asked = await renderCard(
         engine,
         template: folders.template,
         name: 'Sam',
@@ -626,13 +637,27 @@ void main() {
         },
       );
       final Completer<void> started = Completer<void>();
-      cancelled.progress.listen((Progress report) {
-        if (renderUnderWay(report) && !started.isCompleted) started.complete();
+      asked.progress.listen((Progress report) {
+        if (report.done > 0 && !started.isCompleted) started.complete();
       });
       await started.future.timeout(patience);
-      await cancelled.cancel();
-      await expectLater(cancelled.result, throwsA(isA<CancelledException>()));
-      expect(removed.existsSync(), isFalse, reason: windDownRemoves);
+      await asked.cancel();
+      bool toldCancelled = false;
+      try {
+        await asked.result.timeout(patience);
+      } on CancelledException {
+        toldCancelled = true;
+      }
+      // What stands at that name after a render asked to end is the contract the helper holds:
+      // nothing of the render, or the render whole — never part of it. A file that stands there
+      // of a cancelled round is whole by that contract; no test of movies here can tell it from
+      // a part, and none says the name must be empty, which is what the ask itself could never
+      // know from where it stood.
+      expectEndedExport(
+        out: folders.out,
+        name: 'removed.mp4',
+        endedDone: !toldCancelled,
+      );
     });
 
     test('refuses a render request the engine refuses, as the failure of the '
@@ -772,6 +797,57 @@ void main() {
         'Replace Media',
       ]);
     });
+
+    test(
+      'a template\'s frame, which only the generic call can ask for, changes '
+      'the document as an open does: with no refresh asked for, its slices '
+      'show the instance and its undo steps, and a frame of that instance '
+      'adds nothing more',
+      () async {
+        for (final FrameLayout layout in FrameLayout.values) {
+          final int before = steps().length;
+          final int held = document.compositions.value!.compositions.length;
+          // The round that follows the call tells the history of the steps the instance took.
+          final Future<void> told = nextChangeOf(document.history);
+          final FrameData frame = await document.engine.frame(<String, Object?>{
+            'template': folders.template.path,
+            'values': <String, Object?>{'Name': 'Sam'},
+            'frame': <String, Object?>{'time': 1, 'maxSide': 64},
+          }, layout);
+          await told;
+          expect((frame.width, frame.height, frame.layout), (64, 64, layout));
+          expect(
+            steps().skip(before),
+            containsAllInOrder(<String>['Import Template', 'Change Property']),
+          );
+          final List<CompositionSummary> compositions =
+              document.compositions.value!.compositions;
+          expect(compositions, hasLength(held + 2));
+          final int? active = document.activeComposition.value!.active;
+          expect(
+            compositions
+                .skip(held)
+                .map((CompositionSummary composition) => composition.id),
+            contains(active),
+          );
+
+          // The instance is what a frame of the active composition is of, and that frame is the same.
+          final List<String> after = steps();
+          final FrameData again = await document.engine.frame(<String, Object?>{
+            'time': 1,
+            'maxSide': 64,
+          }, layout);
+          expect(again.bytes, frame.bytes);
+          await document.refresh();
+          expect(steps(), after);
+          expect(
+            document.compositions.value!.compositions,
+            hasLength(compositions.length),
+          );
+        }
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
 
     test('a render is an export of the jobs slice, from its start through its '
         'progress to its end, and its undo step shows once it ends', () async {

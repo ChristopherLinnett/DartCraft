@@ -14,10 +14,11 @@ extension HostTesting {
 
     func host(
         events: JobEventSender = JobEventSender(), memory: any FrameMemory = CLibraryMemory(),
-        encode: @escaping @Sendable (String) -> Data = { Data($0.utf8) }
+        delivery: BlockDelivery = begunDelivery(), encode: @escaping @Sendable (String) -> Data = { Data($0.utf8) }
     ) -> CraftBridgeHost {
         StandInEngine.register()
-        return CraftBridgeHost(defaultFolders: { .appDefault }, encodeReply: encode, events: events, memory: memory)
+        return CraftBridgeHost(
+            defaultFolders: { .appDefault }, encodeReply: encode, events: events, memory: memory, delivery: delivery)
     }
 
     func json(_ text: String) -> FlutterStandardTypedData {
@@ -333,4 +334,38 @@ final class CountingMemory: FrameMemory, @unchecked Sendable {
     func free(_ block: UnsafeMutableRawPointer) {
         lock.withLock { freed[block, default: 0] += 1 }
     }
+}
+
+/// [text] with its last character replaced by `tag`: the same size where that character is one byte.
+func marked(_ text: String, _ tag: String) -> String { String(text.dropLast()) + tag }
+
+/// An engine whose report holds one text in each of its five lists, each list's own marked, so a list that crossed
+/// under another's name shows.
+final class ReportingEngine: BridgeEngine {
+    private let inner = FirstFourOnly()
+    private let text: String
+
+    init(_ text: String) { self.text = text }
+
+    func request(_ method: String, params: String) async throws -> String {
+        try await inner.request(method, params: params)
+    }
+    func mcp(_ line: String) async throws -> String? { try await inner.mcp(line) }
+    func recovery() throws -> EngineRecovery {
+        EngineRecovery(
+            removed: [text], untouched: [marked(text, "u")],
+            refused: [EngineRecoveryNote(path: text, reason: "why")],
+            failed: [EngineRecoveryNote(path: marked(text, "f"), reason: "why")], journal: [marked(text, "j")])
+    }
+    func shutDown() async throws { try await inner.shutDown() }
+}
+
+/// The first session a `BlockDelivery` begins, which a test's calls name unless it begins another.
+let theSession: Int64 = 1
+
+/// A delivery of a test's own, with `theSession` begun.
+func begunDelivery() -> BlockDelivery {
+    let delivery = BlockDelivery()
+    precondition(delivery.begin().session == theSession)
+    return delivery
 }
