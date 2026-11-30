@@ -12,7 +12,7 @@ private const val CHARS_PER_PIECE = 32 * 1024
  * as what tells Dart where it is.
  *
  * The block's address is put in [block] the moment it exists, so that whoever makes this call can give the block
- * back if the call ends any other way than by answering: the block is Dart's only once the answer is sent.
+ * back if the call ends any other way than by answering: the block is the call's until its answer is sent.
  *
  * [size] is what [utf8Length] counted, which is never fewer bytes than the encoder makes; the reply is as long as
  * the bytes the encoder made. Throws `no-memory` when the C library has none, and an internal failure, before

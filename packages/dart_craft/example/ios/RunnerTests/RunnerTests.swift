@@ -12,21 +12,22 @@ import UIKit
     @Test func anyMethodCrossesAsUTF8JSONBothWays() async throws {
         let host = host()
         let handle = try await host.startEngine(noun: standInNoun, options: options)
-        let reply = try await host.request(handle: handle, method: "echo", params: json(#"{"é":[1,"ü"]}"#))
+        let reply = try await host.request(
+            session: theSession, handle: handle, method: "echo", params: json(#"{"é":[1,"ü"]}"#))
         #expect(text(reply) == #"{"é":[1,"ü"]}"#)
     }
 
     @Test func anMcpLineCrossesAsUTF8AndALineWithNoAnswerIsNil() async throws {
         let host = host()
         let handle = try await host.startEngine(noun: standInNoun, options: options)
-        #expect(try await host.mcp(handle: handle, line: json("é")).map(text) == "re:é")
-        #expect(try await host.mcp(handle: handle, line: json("")) == nil)
+        #expect(try await host.mcp(session: theSession, handle: handle, line: json("é")).map(text) == "re:é")
+        #expect(try await host.mcp(session: theSession, handle: handle, line: json("")) == nil)
     }
 
     @Test func recoveryCarriesEveryPartOfTheReport() async throws {
         let host = host()
         let handle = try await host.startEngine(noun: standInNoun, options: options)
-        let report = try await host.recovery(handle: handle)
+        let report = try await host.recovery(session: theSession, handle: handle)
         #expect(report.removed == ["removed"] && report.untouched == ["untouched"] && report.journal == ["journal"])
         #expect(report.refused == [RecoveryNoteMessage(path: "refused", reason: "a link")])
         #expect(report.failed == [RecoveryNoteMessage(path: "failed", reason: "busy")])
@@ -40,7 +41,8 @@ import UIKit
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let error = await failure {
             _ = try await host.request(
-                handle: handle, method: "fail", params: json(#"{"kind":"\#(kind)","detail":"the detail"}"#))
+                session: theSession, handle: handle, method: "fail",
+                params: json(#"{"kind":"\#(kind)","detail":"the detail"}"#))
         }
         #expect(error?.code == kind)
         #expect(error?.message?.contains("the detail") == true)
@@ -51,7 +53,8 @@ import UIKit
         let host = host()
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let error = await failure {
-            _ = try await host.request(handle: handle, method: "fail", params: json(#"{"kind":"cancelled"}"#))
+            _ = try await host.request(
+                session: theSession, handle: handle, method: "fail", params: json(#"{"kind":"cancelled"}"#))
         }
         #expect(error?.code == "cancelled")
         #expect(error?.message?.isEmpty == false)
@@ -63,7 +66,8 @@ import UIKit
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let withStep = await failure {
             _ = try await host.request(
-                handle: handle, method: "fail", params: json(#"{"kind":"commandFailed","command":"c.d","step":3}"#))
+                session: theSession, handle: handle, method: "fail",
+                params: json(#"{"kind":"commandFailed","command":"c.d","step":3}"#))
         }
         #expect(withStep?.code == "commandFailed")
         let parts = withStep?.details as? [String: any Sendable]
@@ -71,7 +75,8 @@ import UIKit
         #expect(parts?["step"] as? Int64 == 3)
         let noStep = await failure {
             _ = try await host.request(
-                handle: handle, method: "fail", params: json(#"{"kind":"commandFailed","command":"c.d"}"#))
+                session: theSession, handle: handle, method: "fail",
+                params: json(#"{"kind":"commandFailed","command":"c.d"}"#))
         }
         #expect((noStep?.details as? [String: any Sendable])?["step"] == nil)
     }
@@ -80,7 +85,8 @@ import UIKit
         let host = host()
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let error = await failure {
-            _ = try await host.request(handle: handle, method: "fail", params: json(#"{"kind":"nothing-like-it"}"#))
+            _ = try await host.request(
+                session: theSession, handle: handle, method: "fail", params: json(#"{"kind":"nothing-like-it"}"#))
         }
         #expect(error?.code == "internal")
         #expect(error?.message?.hasPrefix("the native side failed: ") == true)
@@ -115,12 +121,16 @@ import UIKit
 
     @Test func aCallOnAHandleThatIsNotRunningIsNotStarted() async throws {
         let host = host()
-        let unknown = await failure { _ = try await host.request(handle: 404, method: "echo", params: json("{}")) }
+        let unknown = await failure {
+            _ = try await host.request(session: theSession, handle: 404, method: "echo", params: json("{}"))
+        }
         #expect(unknown?.code == "not-started")
         #expect(unknown?.message == "no engine is running under handle 404")
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         try await host.shutDown(handle: handle)
-        let after = await failure { _ = try await host.request(handle: handle, method: "echo", params: json("{}")) }
+        let after = await failure {
+            _ = try await host.request(session: theSession, handle: handle, method: "echo", params: json("{}"))
+        }
         #expect(after?.code == "not-started")
         // The parent's engine answers a second shut down with success, and so does the bridge for an engine it ended.
         try await host.shutDown(handle: handle)
@@ -131,7 +141,12 @@ import UIKit
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let found = try await host.runningEngines()
         #expect(found.count == 1 && found[0].handle == handle && found[0].noun == standInNoun)
-        #expect(text(try await host.request(handle: found[0].handle, method: "echo", params: json("{}"))) == "{}")
+        #expect(
+            text(
+                try await host.request(
+                    session: theSession, handle: found[0].handle, method: "echo", params: json("{}")
+                ))
+                == "{}")
     }
 
     @Test func twoFlutterEnginesInOneProcessEachEndOnlyTheirOwnEnginesWhenTheyDetach() async throws {
@@ -141,9 +156,13 @@ import UIKit
         let ofSecond = try await second.startEngine(noun: standInNoun, options: options)
         #expect(ofFirst != ofSecond)
         await first.detach().value
-        let gone = await failure { _ = try await first.request(handle: ofFirst, method: "echo", params: json("{}")) }
+        let gone = await failure {
+            _ = try await first.request(session: theSession, handle: ofFirst, method: "echo", params: json("{}"))
+        }
         #expect(gone?.code == "not-started")
-        #expect(text(try await second.request(handle: ofSecond, method: "echo", params: json("{}"))) == "{}")
+        #expect(
+            text(try await second.request(session: theSession, handle: ofSecond, method: "echo", params: json("{}")))
+                == "{}")
         // The registry is the process's: the detach took no starter.
         _ = try await host().startEngine(noun: standInNoun, options: options)
     }
@@ -187,9 +206,9 @@ import UIKit
         let handle = try await host.startEngine(noun: "main-watch", options: options)
         #expect(Thread.isMainThread)
         #expect(watched.engine?.recoveryRanOnMain == false, "the report the start reads")
-        _ = try await host.request(handle: handle, method: "echo", params: json("{}"))
-        _ = try await host.mcp(handle: handle, line: json("line"))
-        _ = try await host.recovery(handle: handle)
+        _ = try await host.request(session: theSession, handle: handle, method: "echo", params: json("{}"))
+        _ = try await host.mcp(session: theSession, handle: handle, line: json("line"))
+        _ = try await host.recovery(session: theSession, handle: handle)
         #expect(onMain.values == [false, false, false])
         #expect(watched.engine?.recoveryRanOnMain == false)
     }
@@ -203,7 +222,8 @@ import UIKit
             try await withThrowingTaskGroup(of: Void.self) { group in
                 for handle in [first, second] {
                     group.addTask {
-                        _ = try await host.request(handle: handle, method: "work", params: json(#"{"ms":200}"#))
+                        _ = try await host.request(
+                            session: theSession, handle: handle, method: "work", params: json(#"{"ms":200}"#))
                     }
                 }
                 try await group.waitForAll()
@@ -216,15 +236,15 @@ import UIKit
         let host = host()
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let large = json(#"{"bytes":10000000}"#)
-        _ = try await host.request(handle: handle, method: "big", params: large)
+        _ = try await host.request(session: theSession, handle: handle, method: "big", params: large)
         let small = json(#"{"s":"\#(String(repeating: "y", count: 1000))"}"#)
         var fastest = Duration.seconds(10)
         for _ in 0..<5 {
-            async let big = host.request(handle: handle, method: "big", params: large)
+            async let big = host.request(session: theSession, handle: handle, method: "big", params: large)
             fastest = min(
                 fastest,
                 try await ContinuousClock().measure {
-                    _ = try await host.request(handle: handle, method: "echo", params: small)
+                    _ = try await host.request(session: theSession, handle: handle, method: "echo", params: small)
                 })
             _ = try await big
         }

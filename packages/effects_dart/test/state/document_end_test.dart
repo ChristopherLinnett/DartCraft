@@ -7,6 +7,7 @@
 
 import 'dart:async';
 
+import 'package:dart_craft/testing.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/state/document_core.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -334,25 +335,33 @@ void main() {
 
   group('a document\'s own start', () {
     test('refuses a length below 0 by name before it starts an engine: the '
-        'refusal is the argument\'s, where a start on this machine, which '
-        'has no native side, would fail as the bridge fails it', () async {
-      TestWidgetsFlutterBinding.ensureInitialized();
+        'refusal is the argument\'s, where a start that nothing answers '
+        'would fail as the bridge fails it', () async {
+      final StandInHost host = StandInHost()
+        ..install(
+          TestWidgetsFlutterBinding.ensureInitialized()
+              .defaultBinaryMessenger
+              .setMockMessageHandler,
+        );
+      addTearDown(host.uninstall);
       await expectLater(
         EffectsDocument.start(heavyReadLength: -1),
         throwsA(
           refusedArgument('heavyReadLength is -1: a length is 0 or more'),
         ),
       );
+      expect(host.starts, isEmpty);
       await expectLater(
         EffectsDocument.start(heavyReadLength: 0),
         throwsA(
           isA<InternalErrorException>().having(
             (InternalErrorException e) => e.message,
             'message',
-            allOf(startsWith('channel-error: '), contains('startEngine')),
+            startsWith('channel-error: '),
           ),
         ),
       );
+      expect(host.starts, hasLength(1));
     });
   });
 }

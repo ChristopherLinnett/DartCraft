@@ -46,7 +46,7 @@ class FramesTest : HostTesting() {
     @Test fun `a frame is copied once into native memory, and answered as where it is`() {
         val host = host(memory = memory)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val frame = pigeon { host.frame(handle, json("""{"width":5,"height":3}"""), pixels) }
+        val frame = pigeon { host.frame(SESSION, handle, json("""{"width":5,"height":3}"""), pixels) }
         assertEquals(5L, frame.width)
         assertEquals(3L, frame.height)
         assertEquals(60L, frame.byteLength)
@@ -55,7 +55,7 @@ class FramesTest : HostTesting() {
         assertArrayEquals(byteArrayOf(25, 50, 100, 128.toByte()), memory.blocks.getValue(frame.address).copyOf(4))
         assertEquals(1, memory.blocks.size)
         assertEquals(1, memory.copiedOn.size)
-        // The block is Dart's now: the native side never frees it.
+        // The block is the delivery's now, and Dart's once Dart takes it: the host never frees it.
         assertEquals(emptyMap<Long, Int>(), memory.frees)
     }
 
@@ -75,16 +75,16 @@ class FramesTest : HostTesting() {
         }
         val host = host(memory = memory)
         val handle = pigeon { host.startEngine("watched-frames", options) }
-        pigeon { host.frame(handle, json("""{"width":2,"height":2}"""), pixels) }
-        pigeon { host.frame(handle, json("""{"width":2,"height":2}"""), FrameFormatMessage.RGBA8STRAIGHT) }
-        pigeon { host.frame(handle, json("""{"width":2,"height":2}"""), FrameFormatMessage.PNG) }
+        pigeon { host.frame(SESSION, handle, json("""{"width":2,"height":2}"""), pixels) }
+        pigeon { host.frame(SESSION, handle, json("""{"width":2,"height":2}"""), FrameFormatMessage.RGBA8STRAIGHT) }
+        pigeon { host.frame(SESSION, handle, json("""{"width":2,"height":2}"""), FrameFormatMessage.PNG) }
         assertEquals(listOf(PixelFormat.BGRA8_PREMULTIPLIED, PixelFormat.RGBA8_STRAIGHT, PixelFormat.PNG), asked)
     }
 
     @Test fun `a straight RGBA frame is copied as it is, with the size the engine gave`() {
         val host = host(memory = memory)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val frame = pigeon { host.frame(handle, json("""{"width":5,"height":3}"""), FrameFormatMessage.RGBA8STRAIGHT) }
+        val frame = pigeon { host.frame(SESSION, handle, json("""{"width":5,"height":3}"""), FrameFormatMessage.RGBA8STRAIGHT) }
         assertEquals(5L, frame.width)
         assertEquals(3L, frame.height)
         assertEquals(60L, frame.byteLength)
@@ -97,7 +97,7 @@ class FramesTest : HostTesting() {
     @Test fun `a PNG is copied as it is, with the size the engine gave`() {
         val host = host(memory = memory)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val frame = pigeon { host.frame(handle, json("""{"width":640,"height":360}"""), FrameFormatMessage.PNG) }
+        val frame = pigeon { host.frame(SESSION, handle, json("""{"width":640,"height":360}"""), FrameFormatMessage.PNG) }
         assertEquals(640L, frame.width)
         assertEquals(360L, frame.height)
         assertEquals(StandInEngine.STAND_IN_PNG.size.toLong(), frame.byteLength)
@@ -107,7 +107,7 @@ class FramesTest : HostTesting() {
     @Test fun `the copy runs on neither the engine's thread nor the caller's`() {
         val host = host(memory = memory)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        pigeon { host.frame(handle, json("""{"width":4,"height":4}"""), pixels) }
+        pigeon { host.frame(SESSION, handle, json("""{"width":4,"height":4}"""), pixels) }
         // Held by how an IO worker's name begins: the engine's thread and the caller's are none.
         val on = memory.copiedOn.single()
         assertTrue("the copy ran on $on, which is no IO worker", on.startsWith(ioWorkerName))
@@ -119,7 +119,7 @@ class FramesTest : HostTesting() {
         memory.copyFails = true
         val host = host(memory = memory)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val error = failure { host.frame(handle, json("""{"width":5,"height":3}"""), pixels) }
+        val error = failure { host.frame(SESSION, handle, json("""{"width":5,"height":3}"""), pixels) }
         assertEquals("internal", error.code)
         assertEquals("the native side failed: java.lang.IllegalStateException: the copy failed", error.message)
         assertEquals(1, memory.blocks.size)
@@ -131,7 +131,7 @@ class FramesTest : HostTesting() {
         val host = host(memory = memory)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
         runBlocking(Dispatchers.Unconfined) {
-            val call = async(start = CoroutineStart.UNDISPATCHED) { host.frame(handle, json("""{"width":5,"height":3}"""), pixels) }
+            val call = async(start = CoroutineStart.UNDISPATCHED) { host.frame(SESSION, handle, json("""{"width":5,"height":3}"""), pixels) }
             // The block exists and the copy is under way when the cancel lands; the copy then finishes.
             memory.copyBegan!!.await()
             call.cancel()
@@ -149,7 +149,7 @@ class FramesTest : HostTesting() {
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
         val error =
             failure {
-                val call = GlobalScope.async(Dispatchers.Unconfined, CoroutineStart.UNDISPATCHED) { host.frame(handle, json("""{"width":5,"height":3}"""), pixels) }
+                val call = GlobalScope.async(Dispatchers.Unconfined, CoroutineStart.UNDISPATCHED) { host.frame(SESSION, handle, json("""{"width":5,"height":3}"""), pixels) }
                 // The Flutter engine goes while the copy is under way: no Dart is left to take the block over.
                 memory.copyBegan!!.await()
                 host.detach()
@@ -186,7 +186,7 @@ class FramesTest : HostTesting() {
         val error =
             failure {
                 @Suppress("OPT_IN_USAGE")
-                val call = GlobalScope.async(Dispatchers.Unconfined, CoroutineStart.UNDISPATCHED) { host.frame(handle, json("""{"width":5,"height":3}"""), pixels) }
+                val call = GlobalScope.async(Dispatchers.Unconfined, CoroutineStart.UNDISPATCHED) { host.frame(SESSION, handle, json("""{"width":5,"height":3}"""), pixels) }
                 // The Flutter engine goes before the frame is even rendered: nothing is allocated yet.
                 rendering.await()
                 host.detach().join()
@@ -199,7 +199,7 @@ class FramesTest : HostTesting() {
         assertEquals(1, memory.blocks.size)
         assertEquals(mapOf(memory.blocks.keys.single() to 1), memory.frees)
         // A frame asked for now finds no engine: it is refused before anything is rendered or allocated.
-        val after = failure { host.frame(handle, json("""{"width":5,"height":3}"""), pixels) }
+        val after = failure { host.frame(SESSION, handle, json("""{"width":5,"height":3}"""), pixels) }
         assertEquals("no engine is running under handle $handle", after.message)
         assertEquals(1, memory.blocks.size)
     }
@@ -208,7 +208,7 @@ class FramesTest : HostTesting() {
         EngineRegistry.register("no-frames") { _, _, _ -> FirstFourOnly() }
         val host = host(memory = memory)
         val handle = pigeon { host.startEngine("no-frames", options) }
-        val error = failure { host.frame(handle, json("""{"width":5,"height":3}"""), pixels) }
+        val error = failure { host.frame(SESSION, handle, json("""{"width":5,"height":3}"""), pixels) }
         assertEquals("unsupported", error.code)
         assertEquals("this engine's plugin offers no frames", error.message)
         assertEquals(mapOf("detail" to "this engine's plugin offers no frames"), error.details)
@@ -219,7 +219,7 @@ class FramesTest : HostTesting() {
         memory.full = true
         val host = host(memory = memory)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val error = failure { host.frame(handle, json("""{"width":5,"height":3}"""), pixels) }
+        val error = failure { host.frame(SESSION, handle, json("""{"width":5,"height":3}"""), pixels) }
         assertEquals("no-memory", error.code)
         assertEquals("there is no memory for a frame of 60 bytes", error.message)
         assertEquals(emptyMap<Long, Int>(), memory.frees)
@@ -247,7 +247,7 @@ class FramesTest : HostTesting() {
             """{"width":5,"height":3,"answerAs":"rgba8Straight"}""" to "a 5 by 3 frame of straight RGBA in 60 bytes where premultiplied BGRA",
             """{"width":5,"height":3,"answerAs":"png"}""" to "a 5 by 3 frame of PNG in 60 bytes where premultiplied BGRA",
         )) {
-            val error = failure { host.frame(handle, json(params), pixels) }
+            val error = failure { host.frame(SESSION, handle, json(params), pixels) }
             assertEquals(params, "bad-frame", error.code)
             assertEquals(params, "the engine answered $words was asked for", error.message)
         }
@@ -259,17 +259,17 @@ class FramesTest : HostTesting() {
             """{"width":5,"height":3,"answerAs":"bgra8Premultiplied"}""" to "a 5 by 3 frame of premultiplied BGRA in 60 bytes",
             """{"width":5,"height":3,"answerAs":"png"}""" to "a 5 by 3 frame of PNG in 60 bytes",
         )) {
-            val error = failure { host.frame(handle, json(params), FrameFormatMessage.RGBA8STRAIGHT) }
+            val error = failure { host.frame(SESSION, handle, json(params), FrameFormatMessage.RGBA8STRAIGHT) }
             assertEquals(params, "bad-frame", error.code)
             assertEquals(params, "the engine answered $words where straight RGBA was asked for", error.message)
         }
-        val png = failure { host.frame(handle, json("""{"width":5,"height":3,"answerAs":"bgra8Premultiplied"}"""), FrameFormatMessage.PNG) }
+        val png = failure { host.frame(SESSION, handle, json("""{"width":5,"height":3,"answerAs":"bgra8Premultiplied"}"""), FrameFormatMessage.PNG) }
         assertEquals("the engine answered a 5 by 3 frame of premultiplied BGRA in 16 bytes where PNG was asked for", png.message)
-        val empty = failure { host.frame(handle, json("""{"width":5,"height":3,"drop":16}"""), FrameFormatMessage.PNG) }
+        val empty = failure { host.frame(SESSION, handle, json("""{"width":5,"height":3,"drop":16}"""), FrameFormatMessage.PNG) }
         assertEquals("the engine answered a 5 by 3 frame of PNG in 0 bytes where PNG was asked for", empty.message)
-        val flat = failure { host.frame(handle, json("""{"width":5,"height":3,"claimHeight":0}"""), FrameFormatMessage.PNG) }
+        val flat = failure { host.frame(SESSION, handle, json("""{"width":5,"height":3,"claimHeight":0}"""), FrameFormatMessage.PNG) }
         assertEquals("the engine answered a 5 by 0 frame of PNG in 16 bytes where PNG was asked for", flat.message)
-        val thin = failure { host.frame(handle, json("""{"width":5,"height":3,"claimWidth":0}"""), FrameFormatMessage.PNG) }
+        val thin = failure { host.frame(SESSION, handle, json("""{"width":5,"height":3,"claimWidth":0}"""), FrameFormatMessage.PNG) }
         assertEquals("the engine answered a 0 by 3 frame of PNG in 16 bytes where PNG was asked for", thin.message)
         assertEquals(0, memory.blocks.size)
     }
@@ -277,10 +277,10 @@ class FramesTest : HostTesting() {
     @Test fun `what the engine refuses a frame with crosses as its kind, and allocates nothing`() {
         val host = host(memory = memory)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val error = failure { host.frame(handle, json("""{"fail":{"kind":"notFound","detail":"no comp called main"}}"""), pixels) }
+        val error = failure { host.frame(SESSION, handle, json("""{"fail":{"kind":"notFound","detail":"no comp called main"}}"""), pixels) }
         assertEquals("notFound", error.code)
         assertEquals("notFound: no comp called main", error.message)
-        assertEquals("not-started", failure { host.frame(404, json("{}"), pixels) }.code)
+        assertEquals("not-started", failure { host.frame(SESSION, 404, json("{}"), pixels) }.code)
         assertEquals(0, memory.blocks.size)
     }
 }

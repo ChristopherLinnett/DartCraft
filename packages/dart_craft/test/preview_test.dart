@@ -115,6 +115,24 @@ void main() {
       expect((await created()).handle.feed, PreviewFeed.gpu);
     });
 
+    test('a reply of a wrong shape is a typed error too', () async {
+      // The same rule as every other reply of the bridge: what crossed is checked, and a wrong
+      // shape is a typed error, here in the words of the preview that failed to be.
+      host.handlers['createPreview'] = (arguments) => ['text'];
+      await expectLater(
+        created(),
+        throwsA(
+          isA<InternalErrorException>().having(
+            (error) => error.message,
+            'message',
+            startsWith(
+              'the bridge answered a preview in a way this version cannot read:',
+            ),
+          ),
+        ),
+      );
+    });
+
     test(
       'asks whole pixels, at least one a side, and takes any size',
       () async {
@@ -157,6 +175,24 @@ void main() {
         created(),
         refusedAs<UnsupportedException>('the engine offers no preview'),
       );
+    });
+
+    test('a size over the limit is the typed refusal the native side names, '
+        'and a size at the limit is asked as it is', () async {
+      const words =
+          'a preview of 30001 x 1 pixels is refused: no side may be over '
+          '$maxPreviewSide pixels and no preview over $maxPreviewPixels '
+          'pixels in all';
+      host.handlers['createPreview'] = (arguments) =>
+          failure('invalidParams', words, {'detail': words});
+      await expectLater(
+        created(size: const Size(30001, 1)),
+        refusedAs<InvalidParamsException>(words),
+      );
+      host.handlers['createPreview'] = (arguments) => [_made()];
+      await created(size: Size(maxPreviewSide.toDouble(), 1));
+      final size = host.callsOf('createPreview').last[2]! as PreviewSizeMessage;
+      expect((size.width, size.height), (maxPreviewSide, 1));
     });
 
     test('every bridge of an isolate names one session', () async {
@@ -822,6 +858,29 @@ void main() {
         expect(controller.handle.pixelSize.value, const Size(1080, 1920));
       },
     );
+  });
+
+  group('setPixelSize over the limit', () {
+    test('is the typed refusal, and the size in use stays', () async {
+      final controller = await created();
+      const words =
+          'a preview of 30000 x 17896 pixels is refused: no side may be '
+          'over $maxPreviewSide pixels and no preview over '
+          '$maxPreviewPixels pixels in all';
+      host.handlers['sizePreview'] = (arguments) =>
+          failure('invalidParams', words, {'detail': words});
+      await expectLater(
+        controller.setPixelSize(const Size(30000, 17896)),
+        refusedAs<InvalidParamsException>(words),
+      );
+      expect(controller.handle.pixelSize.value, const Size(540, 960));
+      // The next size asked is not held up by the refusal.
+      host.handlers['sizePreview'] = (arguments) => [
+        PreviewSizeMessage(width: 270, height: 480),
+      ];
+      await controller.setPixelSize(const Size(270, 480));
+      expect(controller.handle.pixelSize.value, const Size(270, 480));
+    });
   });
 
   group('dispose', () {

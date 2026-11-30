@@ -15,9 +15,9 @@ import os
 /// in the same process are theirs. An engine that has ended is remembered only as `EndedEngines` says: a second shut
 /// down of it succeeds and its `recovery` answers, and every other call of its handle is refused as not started.
 ///
-/// A job's progress goes to Dart through the sender the host is given, and a frame's bytes into its memory; a test
-/// watches both. Its previews are a `PreviewHost`'s, which a host with no texture registry, as a unit test's is,
-/// registers none of.
+/// A job's progress goes to Dart through the sender the host is given, and a frame's bytes into its memory, whose block
+/// is its delivery's from the answer until Dart takes it; a test watches all three. Its previews are a `PreviewHost`'s,
+/// which a host with no texture registry, as a unit test's is, registers none of.
 final class CraftBridgeHost: CraftBridgeApi, Sendable {
     private struct Held: Sendable {
         let noun: String
@@ -41,23 +41,30 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
     private let memory: any FrameMemory
     private let jobs: HostJobs
     private let previews: PreviewHost
+    private let delivery: BlockDelivery
 
     /// A host whose folders default to `defaultFolders`. `encodeReply` is how a reply's text becomes the bytes that
     /// cross; a test watches which thread it runs on. Its jobs report through `events`, its frames are copied into
-    /// `memory`, and its previews are made by `previews`.
+    /// `memory`, its previews are made by `previews`, and the blocks on their way to Dart are held by `delivery`.
     init(
         defaultFolders: @escaping @Sendable () -> Folders = { Folders.appDefault },
         encodeReply: @escaping @Sendable (String) -> Data = { Data($0.utf8) },
         events: JobEventSender = JobEventSender(),
         memory: any FrameMemory = CLibraryMemory(),
-        previews: PreviewHost = PreviewHost()
+        previews: PreviewHost = PreviewHost(),
+        delivery: BlockDelivery = .process
     ) {
         self.defaultFolders = defaultFolders
         self.encodeReply = encodeReply
         self.memory = memory
         self.previews = previews
+        self.delivery = delivery
         let state = self.state
         jobs = HostJobs(events: events) { handle in try Self.engine(handle, in: state) }
+    }
+
+    func beginSession() async throws -> BlockSessionMessage {
+        try await bridged { self.delivery.begin() }
     }
 
     func startEngine(noun: String, options: StartMessage) async throws -> Int64 {
@@ -105,23 +112,33 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
 
     // Flutter's typed data is not `Sendable`, so what a body takes in and gives back is the bytes alone, and the typed
     // data is made and unmade outside it.
-    func request(handle: Int64, method: String, params: FlutterStandardTypedData) async throws -> ReplyMessage {
+    func request(session: Int64, handle: Int64, method: String, params: FlutterStandardTypedData) async throws
+        -> ReplyMessage
+    {
         let bytes = params.data
         let reply = try await bridged {
-            try self.replyOf(await self.engine(handle).request(method, params: String(decoding: bytes, as: UTF8.self)))
+            let reply = try self.replyOf(
+                await self.engine(handle).request(method, params: String(decoding: bytes, as: UTF8.self)))
+            try self.offer(reply.address, to: session, ended: replyEndedWords)
+            return reply
         }
         return reply.message
     }
 
-    func mcp(handle: Int64, line: FlutterStandardTypedData) async throws -> ReplyMessage? {
+    func mcp(session: Int64, handle: Int64, line: FlutterStandardTypedData) async throws -> ReplyMessage? {
         let bytes = line.data
-        let reply = try await bridged {
-            try await self.engine(handle).mcp(String(decoding: bytes, as: UTF8.self)).map(self.replyOf)
+        let reply: Reply? = try await bridged {
+            guard let text = try await self.engine(handle).mcp(String(decoding: bytes, as: UTF8.self)) else {
+                return nil
+            }
+            let reply = try self.replyOf(text)
+            try self.offer(reply.address, to: session, ended: replyEndedWords)
+            return reply
         }
         return reply?.message
     }
 
-    func recovery(handle: Int64) async throws -> RecoveryMessage {
+    func recovery(session: Int64, handle: Int64) async throws -> RecoveryMessage {
         // The report leaves the body as its parts, since the block's message holds Flutter's typed data, which is not
         // `Sendable`.
         let (report, carried) = try await bridged { () throws -> (EngineRecovery, Reply?) in
@@ -129,7 +146,9 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
             // this host ended answers it from what the host kept.
             let (live, ended) = self.state.withLock { ($0.engines[handle]?.engine, $0.ended.recovery(of: handle)) }
             guard let report = try live?.recovery() ?? ended?.get() else { throw notStarted(handle) }
-            return (report, try Self.message(of: report).refusedIfOver().carried(by: self.replyOf))
+            let carried = try Self.message(of: report).refusedIfOver().carried(by: self.replyOf)
+            if let carried { try self.offer(carried.address, to: session, ended: replyEndedWords) }
+            return (report, carried)
         }
         guard let carried else { return Self.message(of: report) }
         return RecoveryMessage(
@@ -175,14 +194,16 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
         try await bridged { self.jobs.reserve() }
     }
 
-    func runJob(handle: Int64, job: Int64, method: String, params: FlutterStandardTypedData) async throws
-        -> ReplyMessage
+    func runJob(session: Int64, handle: Int64, job: Int64, method: String, params: FlutterStandardTypedData)
+        async throws -> ReplyMessage
     {
         let bytes = params.data
         let reply = try await bridged {
-            try self.replyOf(
+            let reply = try self.replyOf(
                 await self.jobs.run(
                     handle: handle, job: job, method: method, params: String(decoding: bytes, as: UTF8.self)))
+            try self.offer(reply.address, to: session, ended: replyEndedWords)
+            return reply
         }
         return reply.message
     }
@@ -199,13 +220,17 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
         try await bridged { self.jobs.forget(job) }
     }
 
-    func awaitJob(job: Int64) async throws -> ReplyMessage {
-        let reply = try await bridged { try self.replyOf(await self.jobs.join(job)) }
+    func awaitJob(session: Int64, job: Int64) async throws -> ReplyMessage {
+        let reply = try await bridged {
+            let reply = try self.replyOf(await self.jobs.join(job))
+            try self.offer(reply.address, to: session, ended: replyEndedWords)
+            return reply
+        }
         return reply.message
     }
 
-    func frame(handle: Int64, params: FlutterStandardTypedData, format: FrameFormatMessage) async throws
-        -> FrameMessage
+    func frame(session: Int64, handle: Int64, params: FlutterStandardTypedData, format: FrameFormatMessage)
+        async throws -> FrameMessage
     {
         let bytes = params.data
         return try await bridged {
@@ -215,8 +240,12 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
             case .rgba8Straight: asked = .rgba8Straight
             case .png: asked = .png
             }
-            return try await self.engine(handle).frame(params: String(decoding: bytes, as: UTF8.self), format: asked)
-                .copied(to: self.memory, asked: asked) { !self.state.withLock { $0.detached } }
+            let frame = try await self.engine(handle).frame(
+                params: String(decoding: bytes, as: UTF8.self), format: asked
+            )
+            .copied(to: self.memory, asked: asked) { !self.state.withLock { $0.detached } }
+            try self.offer(frame.address, to: session, ended: frameEndedWords)
+            return frame
         }
     }
 
@@ -261,9 +290,11 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
         try await bridged { try await self.previews.end(preview) }
     }
 
-    /// Ends every preview this host made, at once, and every engine it started, and refuses new starts; a second call
-    /// finds nothing left to end. Answers the task that ends the engines, which a caller that wants them gone awaits;
-    /// the Flutter engine's own thread, the main one, which this is called on, never waits for an engine.
+    /// Ends every preview this host made, at once, and every engine it started, and refuses new starts; a second
+    /// call finds nothing left to end. Answers the task that ends the engines, which a caller that wants them gone
+    /// awaits; the Flutter engine's own thread, the main one, which this is called on, never waits for an engine.
+    /// It gives no block back that an answer carried: the Flutter engine's Dart may be taking it at this moment, and
+    /// its end, which comes after, gives back what it did not take.
     @discardableResult
     func detach() -> Task<Void, Never> {
         previews.detach()
@@ -284,13 +315,24 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
 
     /// `text`, an engine's reply or a job's result, as what crosses. A reply over `maxReplyBytes` is refused before
     /// any of it is copied, and one of more than `nativeReplyBytes` is copied into native memory, which this call
-    /// gives back unless the answer is sent: Dart takes the block over only then.
+    /// gives back unless the answer is sent: the delivery takes the block over only then.
     private func replyOf(_ text: String) throws -> Reply {
         try text.refuseIfOver()
         if text.utf8.count > nativeReplyBytes {
             return try text.copied(to: memory) { !self.state.withLock { $0.detached } }
         }
         return .held(encodeReply(text))
+    }
+
+    /// Hands the block at `address`, which the answer of a call of `session` carries, to the delivery, which is the last
+    /// thing done before the answer is sent. A block whose Dart has ended meanwhile is given back here, once, and the
+    /// call is refused with `words`. An answer that carries no block has the address 0 and needs none of this.
+    private func offer(_ address: Int64, to session: Int64, ended words: String) throws {
+        guard let block = UnsafeMutableRawPointer(bitPattern: Int(address)) else { return }
+        guard delivery.offer(session: session, block: address, memory: memory) else {
+            memory.free(block)
+            throw PigeonError(code: "not-started", message: words, details: nil)
+        }
     }
 
     private func engine(_ handle: Int64) throws -> any BridgeEngine {
@@ -300,14 +342,6 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
     private static func engine(_ handle: Int64, in state: OSAllocatedUnfairLock<State>) throws -> any BridgeEngine {
         guard let held = state.withLock({ $0.engines[handle] }) else { throw notStarted(handle) }
         return held.engine
-    }
-}
-
-extension PixelSize {
-    /// A size as it crossed, as whole pixels no smaller than one a side and no larger than a 32-bit count holds.
-    fileprivate init(_ message: PreviewSizeMessage) {
-        func pixels(_ length: Int64) -> Int { Int(min(max(length, 1), Int64(Int32.max))) }
-        self.init(width: pixels(message.width), height: pixels(message.height))
     }
 }
 

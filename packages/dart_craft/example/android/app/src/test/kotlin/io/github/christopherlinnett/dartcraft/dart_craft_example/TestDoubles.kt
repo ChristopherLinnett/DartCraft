@@ -1,6 +1,7 @@
 package io.github.christopherlinnett.dartcraft.dart_craft_example
 
 import io.flutter.plugin.common.EventChannel
+import io.github.christopherlinnett.dartcraft.BlockFunctions
 import io.github.christopherlinnett.dartcraft.BridgeEngine
 import io.github.christopherlinnett.dartcraft.FrameMemory
 import io.github.christopherlinnett.dartcraft.JobEventMessage
@@ -177,3 +178,12 @@ class CountingMemory : FrameMemory {
         frees[address] = (frees[address] ?: 0) + 1
     }
 }
+
+/** The C functions of a test's own [BlockDelivery], which nothing calls: a test calls the Kotlin ones. */
+object NoFunctions : BlockFunctions {
+    override val take = 0x10L
+    override val end = 0x20L
+}
+
+/** The first session a [BlockDelivery] begins, which a test's calls name unless it begins another. */
+const val SESSION = 1L

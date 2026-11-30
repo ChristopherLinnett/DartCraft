@@ -7,6 +7,8 @@ import UIKit
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
+        // The system's launch handler of the export's task, which must be there before the app has finished launching.
+        ExportChannel.registerLaunchHandler()
         return super.application(application, didFinishLaunchingWithOptions: launchOptions)
     }
 
@@ -23,6 +25,13 @@ import UIKit
                         "cache": URL.cachesDirectory.path,
                     ])
                 }
+        }
+        // The export's own channel, to its system task where the system has one.
+        if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "ExportChannel") {
+            let channel = ExportChannel(messenger: registrar.messenger())
+            if let engine = engineBridge.pluginRegistry as? FlutterEngine {
+                channel.follow(engine)
+            }
         }
     }
 }

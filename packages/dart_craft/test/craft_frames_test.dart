@@ -127,12 +127,13 @@ void main() {
         answerFrames();
         await (await engine()).frameBytes({'comp': 'main', 'maxSide': 256});
         final arguments = host.callsOf('frame').single;
-        expect(arguments[0], 7);
+        expect(arguments[0], host.session);
+        expect(arguments[1], 7);
         expect(
-          utf8.decode(arguments[1]! as Uint8List),
+          utf8.decode(arguments[2]! as Uint8List),
           '{"comp":"main","maxSide":256}',
         );
-        expect(arguments[2], FrameFormatMessage.bgra8Premultiplied);
+        expect(arguments[3], FrameFormatMessage.bgra8Premultiplied);
       },
     );
 
@@ -376,7 +377,7 @@ void main() {
       final frames = await engine();
       Uint8List? bytes = await frames.framePng({'t': 1});
       expect(bytes, file);
-      expect(host.callsOf('frame').single[2], FrameFormatMessage.png);
+      expect(host.callsOf('frame').single[3], FrameFormatMessage.png);
       await collectHard();
       expect(blocks.counts, {0});
       bytes = null;
@@ -390,7 +391,7 @@ void main() {
         'layout', () async {
       answerFrames();
       final frame = await (await engine()).frameRgba({'comp': 'main'});
-      expect(host.callsOf('frame').single[2], FrameFormatMessage.rgba8Straight);
+      expect(host.callsOf('frame').single[3], FrameFormatMessage.rgba8Straight);
       expect((frame.width, frame.height), (width, height));
       expect(frame.layout, FrameLayout.rgba8Straight);
       expect(frame.rowBytes, width * 4);
@@ -425,7 +426,7 @@ void main() {
           ]) {
         answerFrames();
         final frame = await frames.frame({'at': 1}, layout);
-        expect(host.callsOf('frame').last[2], format, reason: '$layout');
+        expect(host.callsOf('frame').last[3], format, reason: '$layout');
         expect(frame.layout, layout);
         expect((frame.width, frame.height), (width, height));
         expect(frame.bytes, pattern);
