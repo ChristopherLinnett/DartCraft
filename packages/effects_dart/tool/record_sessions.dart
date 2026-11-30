@@ -213,6 +213,11 @@ Future<List<String>> replay(
           );
         }
         if (!answered) {
+          // The engine's answers have ended, and it may not have: it is ended as it is at the end of a
+          // recording, and what it complained of can still be on its way until then.
+          await engine.stdin.close();
+          await _endsWithin(engine, wait);
+          await drained.timeout(wait, onTimeout: () {});
           throw RecordingFailure(
             'the engine ended after ${answers.length} of ${steps.length} '
             'lines${errors.isEmpty ? '' : ': ${errors.toString().trim()}'}',
@@ -226,13 +231,7 @@ Future<List<String>> replay(
     } finally {
       await engine.stdin.close();
     }
-    final int code = await engine.exitCode.timeout(
-      wait,
-      onTimeout: () {
-        engine.kill();
-        return -1;
-      },
-    );
+    final int code = await _endsWithin(engine, wait);
     await replies.cancel();
     await drained;
     if (code != 0) {
@@ -246,6 +245,16 @@ Future<List<String>> replay(
     work.deleteSync(recursive: true);
   }
 }
+
+/// How [engine] ended: by itself within [wait], or through its own handle, which answers -1.
+Future<int> _endsWithin(Process engine, Duration wait) =>
+    engine.exitCode.timeout(
+      wait,
+      onTimeout: () {
+        engine.kill();
+        return -1;
+      },
+    );
 
 /// Holds [replies], the lines the engine answered [steps] with, to what a recording is: a reply
 /// for each line, with the line's own id, no error, and a call refused on the lines of [refused]
