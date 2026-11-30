@@ -55,9 +55,19 @@ class _TemplateInstanceCardState extends State<TemplateInstanceCard> {
     }
   }
 
-  /// Asks the engine what its controls are now, and shows what it answers, either way.
+  /// Asks the engine what its controls are now, and shows what it answers, either way. The
+  /// card is busy for the whole of the asking, so no second read answers over this one.
   Future<void> _read() async {
     setState(() => _busy = true);
+    try {
+      await _ask();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// The asking itself. Whoever awaits it holds the card busy for its length.
+  Future<void> _ask() async {
     try {
       final List<TemplateControl> controls = await readControls(
         widget.instance,
@@ -75,8 +85,6 @@ class _TemplateInstanceCardState extends State<TemplateInstanceCard> {
         _controls = null;
         _answer = wordsOf(failure);
       });
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -84,11 +92,19 @@ class _TemplateInstanceCardState extends State<TemplateInstanceCard> {
     TemplateControl control,
     Future<void> Function() fill,
   ) async {
-    await fill();
-    if (!mounted) return;
-    // What the engine now answers the control holds is what the pane shows, so the controls are read
-    // again after a fill that the engine took.
-    await _read();
+    // The card is busy from the fill's start to the end of the read that shows what the engine
+    // took: a read answered from before the fill is nobody's to show after it, and no second
+    // call may start beside a fill on its way.
+    setState(() => _busy = true);
+    try {
+      await fill();
+      if (!mounted) return;
+      // What the engine now answers the control holds is what the pane shows, so the controls
+      // are read again after a fill that the engine took.
+      await _ask();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override

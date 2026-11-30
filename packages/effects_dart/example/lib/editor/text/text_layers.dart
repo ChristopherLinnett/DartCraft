@@ -29,22 +29,39 @@ class _TextLayersState extends State<TextLayers> {
   bool _busy = false;
   String? _answer;
 
+  /// Counted again whenever the pane is handed another document: an answer owed the document
+  /// before belongs to it and says nothing on this one's pane.
+  int _generation = 0;
+
+  @override
+  void didUpdateWidget(TextLayers oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // An add belongs to the document it was sent in. Whatever it answers of that one is no
+    // answer of this one, whose project the add never touched.
+    if (widget.session.document != oldWidget.session.document) {
+      _generation++;
+      _answer = null;
+      _busy = false;
+    }
+  }
+
   /// Adds a text layer, and says what the engine answered if it answered nothing.
   Future<void> _add() async {
     if (_busy) return;
+    final int generation = _generation;
     setState(() {
       _busy = true;
       _answer = null;
     });
     try {
       await addTextLayer(widget.session);
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() => _answer = null);
     } on Object catch (failure) {
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() => _answer = wordsOf(failure));
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && generation == _generation) setState(() => _busy = false);
     }
   }
 
@@ -92,10 +109,22 @@ class _TextLayerList extends StatelessWidget {
             null => const Text('Nothing is open to write in'),
           };
         }
-        return _CompositionText(
-          session: session,
-          composition: document.composition(comp),
-          busy: busy,
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            // Where the read of what is active failed, the composition this slice last had
+            // stands on as the answer it is, beside the refusal of the read that failed.
+            if (active.error.value case final CraftException failure)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(wordsOf(failure)),
+              ),
+            _CompositionText(
+              session: session,
+              composition: document.composition(comp),
+              busy: busy,
+            ),
+          ],
         );
       },
     );
@@ -134,22 +163,38 @@ class _CompositionText extends StatelessWidget {
           for (final LayerState layer in listed.layers)
             if (layer.type == textLayerType) layer,
         ];
-        if (text.isEmpty) return const Text('No text has been written yet');
-        return Column(
-          children: <Widget>[
-            for (final LayerState layer in text)
-              TextRow(
-                // The row is the field's home: keyed by the layer, a reorder of the
-                // list moves the row with what it holds, instead of leaving it behind
-                // mid edit.
-                key: ValueKey<int>(layer.id),
-                session: session,
-                composition: composition,
-                layer: layer,
-                busy: busy,
+        final Widget kept = text.isEmpty
+            ? const Text('No text has been written yet')
+            : Column(
+                children: <Widget>[
+                  for (final LayerState layer in text)
+                    TextRow(
+                      // The row is the field's home: keyed by the layer, a reorder of the
+                      // list moves the row with what it holds, instead of leaving it behind
+                      // mid edit.
+                      key: ValueKey<int>(layer.id),
+                      session: session,
+                      composition: composition,
+                      layer: layer,
+                      busy: busy,
+                    ),
+                ],
+              );
+        // The listing the engine last answered stands on beside the refusal of the one that
+        // failed: what it holds is what the engine was last asked and answered.
+        if (layers.error.value case final CraftException failure) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(wordsOf(failure)),
               ),
-          ],
-        );
+              kept,
+            ],
+          );
+        }
+        return kept;
       },
     );
   }
@@ -203,19 +248,37 @@ class TextRow extends StatelessWidget {
           );
         }
         final String? text = textOf(node.value);
-        if (text == null) {
-          // What the engine answers where it answers no text is shown as it answers it.
-          return Text('${layer.name}: ${valueWords(node.value)}');
+        final Widget kept = text == null
+            // What the engine answers where it answers no text is shown as it answers it.
+            ? Text('${layer.name}: ${valueWords(node.value)}')
+            : ApplyField(
+                key: ValueKey<int>(layer.id),
+                label: layer.name,
+                engineText: text,
+                busy: busy,
+                multiline: true,
+                finish: (String written) => writeText(
+                  session,
+                  layer: layer.id,
+                  text: written,
+                  over: text,
+                ),
+              );
+        // The text the engine last answered stands in the field beside the refusal of the
+        // read that failed, as a failed read stands wherever it is shown.
+        if (tree.error.value case final CraftException failure) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text('${layer.name}: ${wordsOf(failure)}'),
+              ),
+              kept,
+            ],
+          );
         }
-        return ApplyField(
-          key: ValueKey<int>(layer.id),
-          label: layer.name,
-          engineText: text,
-          busy: busy,
-          multiline: true,
-          finish: (String written) =>
-              writeText(session, layer: layer.id, text: written, over: text),
-        );
+        return kept;
       },
     );
   }

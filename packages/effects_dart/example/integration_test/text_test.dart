@@ -190,39 +190,48 @@ void main() {
       // A person taps into the field before they type in it, which is what takes the focus back to it
       // after a finished edit left it. A device's keyboard answers, at least once, the text it held
       // when it opened, which wipes what was just typed: what does not stand is typed again, as it is
-      // by anyone who sees nothing appear.
-      for (int turn = 0; turn < 5; turn++) {
-        await tester.tap(theTextField());
-        await tester.pump();
-        await tester.enterText(theTextField(), text);
-        await tester.pump();
-        if (shownIn(tester, theTextField()) == text) break;
-      }
-      // Say the edit is finished. The field shows a check while it holds something of the person's,
-      // and pressing it is what a person does to say so; where the field was already left and wrote
-      // itself on the way out there is nothing to press and nothing to ask twice.
-      final Finder write = find.byTooltip('Write it');
-      for (int turn = 0; turn < 20 && !write.evaluate().isNotEmpty; turn++) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-      if (write.evaluate().isNotEmpty) {
-        await tester.ensureVisible(write);
-        await tester.pump();
-        await tester.tap(write);
-      } else {
-        tester.binding.focusManager.primaryFocus?.unfocus();
-        await tester.pump();
-      }
-
-      // The engine's own word of whether the edit was made is its history: the field holds what
-      // was typed from the moment it was typed, so nothing the field shows can prove a write.
-      for (
-        int turn = 0;
-        turn < 60 && document.history.value!.steps.length == states;
-        turn++
-      ) {
-        await tester.runAsync(document.refresh);
-        await tester.pump(const Duration(milliseconds: 100));
+      // by anyone who sees nothing appear. And the standing word of whether the edit was made is the
+      // engine's own history: a typing and finishing that left no step is done again, whole, as it
+      // is by anyone whose first attempt came to nothing.
+      for (int attempt = 0; attempt < 3; attempt++) {
+        for (int turn = 0; turn < 5; turn++) {
+          await tester.tap(theTextField());
+          await tester.pump();
+          await tester.enterText(theTextField(), text);
+          await tester.pump();
+          if (shownIn(tester, theTextField()) == text) break;
+        }
+        // Say the edit is finished. The field shows a check while it holds something of the
+        // person's, and pressing it is what a person does to say so; where the field was already
+        // left and wrote itself on the way out there is nothing to press and nothing to ask twice.
+        final Finder write = find.byTooltip('Write it');
+        for (int turn = 0; turn < 20 && !write.evaluate().isNotEmpty; turn++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        if (write.evaluate().isNotEmpty) {
+          await tester.ensureVisible(write);
+          await tester.pump();
+        }
+        // Scrolling to it can be what leaves the field, and a left field that holds something of
+        // the person's writes itself on the way out: then there is nothing to press, as there was
+        // nothing to press when the field had written before the person reached the check.
+        if (write.evaluate().isNotEmpty) {
+          await tester.tap(write);
+        } else {
+          tester.binding.focusManager.primaryFocus?.unfocus();
+          await tester.pump();
+        }
+        // The engine's own word of whether the edit was made is its history: the field holds what
+        // was typed from the moment it was typed, so nothing the field shows can prove a write.
+        for (
+          int turn = 0;
+          turn < 60 && document.history.value!.steps.length == states;
+          turn++
+        ) {
+          await tester.runAsync(document.refresh);
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        if (document.history.value!.steps.length != states) break;
       }
       final String answered = await answerOf();
       expect(
@@ -255,158 +264,282 @@ void main() {
     }
   });
 
-  testWidgets(
-    'the parent\'s Birthday Card is opened in the pane, and every control '
-    'the engine answers a way of filling is filled the way its own type says, each '
-    'one shown in the frame the preview shows',
-    (WidgetTester tester) async {
-      // The card must be in the app, put there for the pin the repository holds, before any of this.
-      await parentAsset(cardAsset, stamp: stampAsset, command: cardCommand);
-      final File picture = File('$container/photo.png')
-        ..writeAsBytesSync(await pngOf(const ui.Color(0xFFCC2222)));
+  testWidgets('the parent\'s Birthday Card is opened in the pane, and every control '
+      'the engine answers a way of filling is filled the way its own type says, each '
+      'one shown in the frame the preview shows', (WidgetTester tester) async {
+    // The card must be in the app, put there for the pin the repository holds, before any of this.
+    await parentAsset(cardAsset, stamp: stampAsset, command: cardCommand);
+    final File picture = File('$container/photo.png')
+      ..writeAsBytesSync(await pngOf(const ui.Color(0xFFCC2222)));
 
-      // A screen tall enough for the whole card at once, so that every control the engine answers is
-      // there to be filled in its turn, wherever a phone would have had to scroll for it.
-      await tester.binding.setSurfaceSize(const Size(1000, 4200));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+    // A screen tall enough for the whole card at once, so that every control the engine answers is
+    // there to be filled in its turn, wherever a phone would have had to scroll for it.
+    await tester.binding.setSurfaceSize(const Size(1000, 4200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      final EffectsDocument document = await openTextPane(tester, 'Birthday');
-      await openCarriedCard(tester);
-      await tester.runAsync(document.refresh);
-      // The engine puts the composition the instance plays in where a preview looks: it is the active
-      // one, so the frame asked of it is the frame of the card.
-      final int comp = document.activeComposition.value!.active!;
+    final EffectsDocument document = await openTextPane(tester, 'Birthday');
+    await openCarriedCard(tester);
+    await tester.runAsync(document.refresh);
+    // The engine puts the composition the instance plays in where a preview looks: it is the active
+    // one, so the frame asked of it is the frame of the card.
+    final int comp = document.activeComposition.value!.active!;
 
-      final Finder fields = find.descendant(
-        of: find.byType(TemplateInstanceCard),
-        matching: find.byType(ApplyField),
+    final Finder fields = find.descendant(
+      of: find.byType(TemplateInstanceCard),
+      matching: find.byType(ApplyField),
+    );
+    // What the pane is held to is not the fields it happens to show but the engine's own
+    // answer: the card's instance, read again through the very call the card reads it with,
+    // says every control there is, and every one of them is accounted for by its own type.
+    final TemplateInstance instance = tester
+        .widget<TemplateInstanceCard>(find.byType(TemplateInstanceCard))
+        .instance;
+    final List<TemplateControl> answered = (await tester.runAsync(
+      instance.controls,
+    ))!;
+    expect(answered, isNotEmpty, reason: 'the engine answered no controls');
+    debugPrint(
+      'the engine answered: <String>['
+      '${[for (final TemplateControl c in answered) '${c.name} (${c.kind}, ${c.type})']}]',
+    );
+
+    // The types the pane has a field for; the card shows any other as one there is no
+    // filling here, with the type the engine gives it.
+    const Set<String> fillable = <String>{
+      textControlType,
+      colourControlType,
+      numberControlType,
+      mediaControlType,
+    };
+
+    final List<String> filled = <String>[];
+    final List<String> answeredLines = <String>[];
+    for (final TemplateControl control in answered) {
+      final String name = control.name;
+      if (!fillable.contains(control.type)) continue;
+
+      // The field the pane offers is the one keyed by the engine's own name for it, and
+      // it fills as the engine's own type says: never by the name it carries.
+      expect(
+        fieldOfControl(name),
+        findsOneWidget,
+        reason: '$name has no field',
       );
-      final List<String> filled = <String>[];
-      final List<String> answered = <String>[];
-      while (filled.length < fields.evaluate().length) {
-        final ApplyField control = tester
-            .widgetList<ApplyField>(fields)
-            .elementAt(filled.length);
-        final String name = switch (control.key) {
-          final ValueKey<String> key => key.value,
-          final Object? other => throw StateError('a field is keyed $other'),
-        };
-        // What goes in it is what its type takes, and never what it holds now, so that the frame after
-        // can be told from the frame before.
-        final String was = control.engineText;
-        final String fill = switch (control.label) {
-          textFieldLabel =>
-            was.isEmpty ? 'Written in the pane' : '$was, written',
-          colourFieldLabel => was == '#22cc44' ? '#cc4422' : '#22cc44',
-          numberFieldLabel => '${(num.tryParse(was) ?? 0) + 3}',
-          mediaFieldLabel => picture.path,
-          final String other => throw StateError(
-            'the field of $name says $other',
-          ),
-        };
-        final FrameData before = await frameOf(tester, document, comp);
+      final ApplyField field = tester.widget<ApplyField>(
+        find.byKey(ValueKey<String>(name)),
+      );
+      expect(field.label, switch (control.type) {
+        textControlType => textFieldLabel,
+        colourControlType => colourFieldLabel,
+        numberControlType => numberFieldLabel,
+        _ => mediaFieldLabel,
+      }, reason: 'the field of $name fills otherwise than its type');
 
+      // What goes in it is what its type takes, and never what it holds now, so that the frame after
+      // can be told from the frame before.
+      final String was = field.engineText;
+      final String fill = switch (control.type) {
+        textControlType =>
+          was.isEmpty ? 'Written in the pane' : '$was, written',
+        colourControlType => was == '#22cc44' ? '#cc4422' : '#22cc44',
+        numberControlType => '${(num.tryParse(was) ?? 0) + 3}',
+        _ => picture.path,
+      };
+      final FrameData before = await frameOf(tester, document, comp);
+
+      // A device's keyboard may answer back the text it held when it opened and wipe what
+      // was just typed: what does not stand is typed again, as it is by anyone who sees
+      // nothing appear. And scrolling to the check can be what leaves the field, which
+      // then writes itself on the way out, leaving nothing to press.
+      final Finder write = writeButtonOf(name);
+      for (int turn = 0; turn < 5; turn++) {
         await tester.enterText(fieldOfControl(name), fill);
         await tester.pump();
-        await tester.tap(writeButtonOf(name));
-        // The pane is shown what the engine answers the control holds, and it is no longer what it
-        // held: what the engine answers back of each type is told below, in its own words.
-        await waitFor(
-          tester,
-          () => shownOf(tester, name) != was,
-          'the card answering $name after ${jsonEncode(fill)}',
-        );
-        // A text answer is what was written, line for line: a field of one line takes
-        // every line break out of what it is given before the engine is told, and the
-        // card's own headline is two lines. A media field is not the path written but
-        // the item the engine made of it, so this holds of text alone.
-        if (control.label == textFieldLabel) {
-          expect(shownOf(tester, name), fill, reason: name);
-        }
-        answered.add(
-          '$name (${control.label}): wrote ${jsonEncode(fill)}, held '
-          '${jsonEncode(was)}, the pane now shows '
-          '${jsonEncode(shownOf(tester, name))}',
-        );
-
-        await tester.runAsync(document.refresh);
-        expect(
-          (await frameOf(tester, document, comp)).bytes,
-          isNot(before.bytes),
-          reason:
-              'the frame the preview shows holds $name as ${jsonEncode(fill)}',
-        );
-        filled.add('$name, ${control.label}');
+        if (!write.evaluate().isNotEmpty) continue;
+        await tester.ensureVisible(write);
+        await tester.pump();
+        if (write.evaluate().isNotEmpty) break;
       }
-      debugPrint('the controls the pane filled: $filled');
-      for (final String line in answered) {
-        debugPrint(line);
+      if (write.evaluate().isNotEmpty) {
+        await tester.tap(write);
+      } else {
+        tester.binding.focusManager.primaryFocus?.unfocus();
+        await tester.pump();
       }
-      expect(filled, isNotEmpty, reason: 'the card offered nothing to fill');
-
-      // Every row of the card is accounted for: one the pane filled, or one it says it has no way of
-      // filling, with the type the engine gives it.
-      final List<String> said = cardWords(tester);
-      final List<String> unfilled = said
-          .where((String words) => words.startsWith(cannotFillStart))
-          .toList();
-      // Every one of them says which type it was the engine answered, since that is the whole reason
-      // the pane has nothing to offer for it.
-      for (final String words in unfilled) {
-        expect(words, matches(RegExp(r'type [a-z]+$')), reason: words);
-      }
-      expect(
-        said.where((String words) => rowWords.hasMatch(words)),
-        hasLength(filled.length + unfilled.length),
-        reason: 'a row of the card is neither filled nor shown as one there is no filling',
+      // The pane is shown what the engine answers the control holds, and it is no longer what it
+      // held: what the engine answers back of each type is told below, in its own words.
+      await waitFor(
+        tester,
+        () => shownOf(tester, name) != was,
+        'the card answering $name after ${jsonEncode(fill)}',
       );
-      debugPrint('the controls the pane cannot fill: $unfilled');
-    },
-  );
+      // A text answer is what was written, line for line: a field of one line takes
+      // every line break out of what it is given before the engine is told, and the
+      // card's own headline is two lines. A media field is not the path written but
+      // the item the engine made of it, so this holds of text alone.
+      if (control.type == textControlType) {
+        expect(shownOf(tester, name), fill, reason: name);
+      }
+      answeredLines.add(
+        '$name (${control.type}): wrote ${jsonEncode(fill)}, held '
+        '${jsonEncode(was)}, the pane now shows '
+        '${jsonEncode(shownOf(tester, name))}',
+      );
+
+      await tester.runAsync(document.refresh);
+      expect(
+        (await frameOf(tester, document, comp)).bytes,
+        isNot(before.bytes),
+        reason:
+            'the frame the preview shows holds $name as ${jsonEncode(fill)}',
+      );
+      filled.add('$name, ${control.type}');
+    }
+    debugPrint('the controls the pane filled: $filled');
+    for (final String line in answeredLines) {
+      debugPrint(line);
+    }
+    expect(
+      filled,
+      hasLength(
+        answered.where((TemplateControl c) => fillable.contains(c.type)).length,
+      ),
+      reason: 'a control the engine answered a type for stands unfiled',
+    );
+
+    // Every control the engine answered is accounted for: the fillable ones above, each
+    // in the field its type says; the rest shown on the card as ones there is no filling
+    // here, each with the words of its own type, and no more such words than those
+    // controls. The rows carry every one of them once, by name and kind.
+    final List<TemplateControl> unfilled = answered
+        .where((TemplateControl c) => !fillable.contains(c.type))
+        .toList();
+    final List<String> said = cardWords(tester);
+    for (final TemplateControl control in unfilled) {
+      expect(
+        said.where((String words) => words == cannotFillWords(control)),
+        isNotEmpty,
+        reason:
+            '${control.name} of type ${control.type} is not shown as unfilled',
+      );
+    }
+    expect(
+      said.where((String words) => words.startsWith(cannotFillStart)),
+      hasLength(unfilled.length),
+      reason:
+          'more controls say they cannot be filled than the engine answered',
+    );
+    expect(
+      said.where((String words) => rowWords.hasMatch(words)),
+      hasLength(answered.length),
+      reason:
+          'a row of the card is neither of a filled nor of an unfilled control',
+    );
+    debugPrint(
+      'the controls the pane cannot fill: <String>['
+      '${[for (final TemplateControl c in unfilled) '${c.name} (${c.type})']}]',
+    );
+    expect(fields.evaluate().length, filled.length);
+  });
+
+  testWidgets('a card is offered no longer once the document stands behind the state its '
+      'open landed on or the project it was opened in is replaced, and is offered '
+      'again once the way back is taken', (WidgetTester tester) async {
+    await parentAsset(cardAsset, stamp: stampAsset, command: cardCommand);
+    final EffectsDocument document = await openTextPane(tester, 'Gone');
+    await openCarriedCard(tester);
+    await tester.runAsync(document.refresh);
+    // The pane listens to the history now, but the test listens too, to read where the
+    // document stands between its own calls.
+    void heard() {}
+    document.history.addListener(heard);
+    addTearDown(() => document.history.removeListener(heard));
+    final int landed = document.history.value!.current;
+    expect(fieldOfControl('Headline'), findsOneWidget);
+
+    // Step back over the open, as a person undoing does. The engine refuses the undo that
+    // has none; the card is offered no more as soon as the document stands before the
+    // state the open landed on, in a line of its own, and nothing of it is read or filled.
+    for (
+      int back = 0;
+      back < 80 && document.history.value!.current >= landed;
+      back++
+    ) {
+      await tester.runAsync(document.undo);
+      await tester.runAsync(document.refresh);
+    }
+    expect(
+      document.history.value!.current,
+      lessThan(landed),
+      reason: 'the way back over the open was never taken',
+    );
+    await tester.pump();
+    expect(find.byType(TemplateInstanceCard), findsNothing);
+    expect(find.byType(ApplyField), findsNothing);
+    expect(
+      find.textContaining('nothing here reads or fills it'),
+      findsOneWidget,
+    );
+
+    // The way forward again, to that very state: the open stands behind the present one
+    // once more, and the card comes back and reads what the engine holds of it.
+    for (
+      int forth = 0;
+      forth < 80 && document.history.value!.current < landed;
+      forth++
+    ) {
+      await tester.runAsync(document.redo);
+      await tester.runAsync(document.refresh);
+    }
+    expect(document.history.value!.current, landed);
+    await tester.pump();
+    expect(find.byType(TemplateInstanceCard), findsOneWidget);
+    expect(find.textContaining('nothing here reads or fills it'), findsNothing);
+    // The card that comes back has to ask what the engine holds of the instance again:
+    // its fields stand once that answer is in, as they did when it first opened.
+    await waitFor(
+      tester,
+      () => fieldOfControl('Headline').evaluate().isNotEmpty,
+      'the re-offered card reading its controls',
+    );
+
+    // A new project replaces this one whole: the instance's ids are the new project's to
+    // give out again, and the card is offered no more, in its line, without a call.
+    await tester.runAsync(() => document.engine.file.newProject());
+    await tester.runAsync(document.refresh);
+    await tester.pump();
+    expect(find.byType(TemplateInstanceCard), findsNothing);
+    expect(find.byType(ApplyField), findsNothing);
+    expect(
+      find.textContaining('nothing here reads or fills it'),
+      findsOneWidget,
+    );
+  });
 
   testWidgets(
     'an instance the engine no longer holds is shown gone, in the words '
     'the engine answers it gone with',
     (WidgetTester tester) async {
       await parentAsset(cardAsset, stamp: stampAsset, command: cardCommand);
-      final EffectsDocument document = await openTextPane(tester, 'Gone');
+      final EffectsDocument document = await openTextPane(tester, 'Away');
       await openCarriedCard(tester);
       await tester.runAsync(document.refresh);
-      expect(fieldOfControl('Headline'), findsOneWidget);
-
-      // Step back over the open, as a person undoing does, while the engine's own history says a
-      // state lies behind this one; and when the undo is done stepping back and the card still
-      // stands, a new project takes the whole project away, as the brief's other way of losing an
-      // instance. Nobody asks for the undo the engine has none of: it refuses it by name.
-      void heard() {}
-      document.history.addListener(heard);
-      addTearDown(() => document.history.removeListener(heard));
-      final Finder read = find.byTooltip('Read its controls');
-      String? how;
-      for (int back = 0; back < 80 && how == null; back++) {
-        if (document.history.value!.canUndo) {
-          await tester.runAsync(document.undo);
-        } else {
-          await tester.runAsync(() => document.engine.file.newProject());
-          how = 'a new project';
-        }
-        await tester.runAsync(document.refresh);
-        await tester.ensureVisible(read);
-        await tester.pump();
-        // The read is a nudge at the card, so that what the engine now answers of the instance is
-        // what the card shows; where the card has scrolled away there is nothing to nudge.
-        await tester.tap(read, warnIfMissed: false);
-        await tester.pump();
-        if (find.textContaining(goneWords).evaluate().isNotEmpty) {
-          how ??= 'the undo';
-        }
-      }
-      debugPrint('the instance was taken away by $how');
-      expect(
-        how,
-        isNotNull,
-        reason: 'the card never went; the card says ${cardWords(tester)}',
+      final int comp = document.activeComposition.value!.active!;
+      // A Set crosses no JSON: the engine's keys take lists, and the ids go as a list.
+      await tester.runAsync(
+        () => document.engine.project.delete(
+          items: <Object>[ItemReference.id(comp)],
+        ),
       );
+      await tester.runAsync(document.refresh);
+      // The card stands at first: what the history stands at has not moved, and the pane
+      // keeps it offered until someone asks what the engine now answers of the instance.
+      await tester.pump();
+      expect(find.byType(TemplateInstanceCard), findsOneWidget);
+      final Finder read = find.byTooltip('Read its controls');
+      await tester.ensureVisible(read);
+      await tester.pump();
+      await tester.tap(read);
       await waitFor(
         tester,
         () => find.textContaining(goneWords).evaluate().isNotEmpty,
