@@ -296,6 +296,9 @@ import UIKit
             held.append(try #require(textures.buffer(preview.textureId)))
         }
         try await eventually("every draw has ended") { self.draws.ended.value == PreviewBuffers.threshold }
+        // A frame's announcement reaches the test on the main thread a moment after the draw that ends the frame:
+        // the counts this test compares against must all have arrived before it takes them.
+        try await eventually("every announcement has arrived") { self.drawnCount() == PreviewBuffers.threshold }
         let (frames, requests, drawn, delays) = (
             engine.frames.value, engine.requests.value, drawnCount(), main.delays.value.count
         )
@@ -322,6 +325,43 @@ import UIKit
         let waited = main.delays.value.count
         await main.advance(Preview.bufferWaitMillis * 4)
         #expect(main.delays.value.count == waited && engine.frames.value == frames + 1)
+    }
+
+    @Test func aPictureDroppedAgainBeforeAnEarlierWaitArrivesPollsThePoolForTheNewerWaitOnly() async throws {
+        let preview = try await created()
+        var held: [CVPixelBuffer] = []
+        for n in 0..<PreviewBuffers.threshold {
+            _ = try await show(preview, Double(n))
+            held.append(try #require(textures.buffer(preview.textureId)))
+        }
+        try await eventually("every draw has ended") { self.draws.ended.value == PreviewBuffers.threshold }
+        // The app leaves and comes back: the redraw finds the pool full and waits the full wait before asking again.
+        await MainActor.run { previews.leftScreen() }
+        await MainActor.run { previews.backOnScreen() }
+        try await eventually("the redraw's draw has ended") { self.draws.ended.value == PreviewBuffers.threshold + 1 }
+        // The app leaves and comes back again ten ms into that wait: a second picture is dropped, with a wait due
+        // ten ms after the first. One wait at a time polls the pool: the newer drop's wait is now the newest.
+        await main.advance(10)
+        await MainActor.run { previews.leftScreen() }
+        await MainActor.run { previews.backOnScreen() }
+        try await eventually("the second redraw has ended") { self.draws.ended.value == PreviewBuffers.threshold + 2 }
+        // The first wait is due: the drop it waited for is no longer the newest, so it leaves the waiting alone and
+        // the pool is asked nothing — not forty ms after the second drop, and the engine is asked nothing at all.
+        await main.advance(40)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(draws.ended.value == PreviewBuffers.threshold + 2)
+        #expect(engine.frames.value == PreviewBuffers.threshold && engine.requests.value == PreviewBuffers.threshold)
+        // The second wait is due: it owns the waiting now and asks the pool alone, once and not twice.
+        await main.advance(10)
+        try await eventually("the pool was asked once") { self.draws.ended.value == PreviewBuffers.threshold + 3 }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(draws.ended.value == PreviewBuffers.threshold + 3 && engine.frames.value == PreviewBuffers.threshold)
+        // Flutter lets its buffers go: the one chain draws the picture, asking the engine for it once.
+        let (frames, requests, drawn) = (engine.frames.value, engine.requests.value, drawnCount())
+        held.removeAll()
+        await main.advance(Preview.bufferWaitMillis)
+        try await eventually("the picture is drawn") { self.drawnCount() == drawn + 1 }
+        #expect(engine.frames.value == frames + 1 && engine.requests.value == requests + 1)
     }
 
     // MARK: the largest size a preview takes

@@ -178,6 +178,10 @@ final class Preview: @unchecked Sendable {
     /// The generation at which the texture's picture was last drawn again and the pool had no buffer to draw it in,
     /// until `bufferWaitMillis` have passed; -1 before.
     private var redrawDroppedAt = -1
+
+    /// Counts the waits posted for dropped redraws: only the newest wait's callback clears the waiting, so an older
+    /// one never starts a second poll while a newer drop already waits on a wait of its own.
+    private var bufferWait = 0
     private var shown: PreviewShownMessage?
     private var play: Play?
     /// The highest token a request came with, the highest a play came with, and the one the last stop came with:
@@ -404,10 +408,16 @@ final class Preview: @unchecked Sendable {
         return true
     }
 
-    /// The wait for a free buffer is over: the picture a full pool dropped is asked for again, which asks the pool first.
-    private func bufferWaited() {
-        state.withLock { redrawDroppedAt = -1 }
-        redrawIfStale()
+    /// The wait for a free buffer is over: the picture a full pool dropped is asked for again, which asks the pool
+    /// first. A wait holds the waiting only while nothing newer has posted one: an older callback finds a newer drop
+    /// owns the waiting and leaves the pool to that drop's own wait, so the pool is polled once per drop alone.
+    private func bufferWaited(_ wait: Int) {
+        let ours = state.withLock { () -> Bool in
+            guard wait == bufferWait else { return false }
+            redrawDroppedAt = -1
+            return true
+        }
+        if ours { redrawIfStale() }
     }
 
     /// Draws what waits, or what the texture held if it has changed since, when nothing is being drawn.
@@ -541,7 +551,9 @@ final class Preview: @unchecked Sendable {
                     // again, never the engine, until one is free. The pool's own notice of a free buffer is not posted
                     // in the iOS simulator, where the tests run, so the wait is a poll of the pool alone.
                     redrawDroppedAt = generation
-                    main(Self.bufferWaitMillis) { [weak self] in self?.bufferWaited() }
+                    bufferWait += 1
+                    let waited = bufferWait
+                    main(Self.bufferWaitMillis) { [weak self] in self?.bufferWaited(waited) }
                 }
             case .failed(let failure, let seen):
                 failed(ask, failure, seen)

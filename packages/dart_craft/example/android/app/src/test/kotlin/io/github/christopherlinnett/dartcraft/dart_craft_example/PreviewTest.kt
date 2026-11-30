@@ -1532,10 +1532,10 @@ class PreviewTest : HostTesting() {
         assertEquals(1, surfaces.made.single().forced.get())
         assertTrue(surfaces.made.single().posts.isEmpty())
         assertTrue(trace.notes.any { "a preview present failed" in it })
-        // The lost preview still lets the window it holds go when the platform takes its surface.
+        // The lost preview still lets the window it holds go when the platform takes its surface: the cleanup hands
+        // the detach to a worker, so its answer arrives on the worker's time, not the cleanup's frame.
         main.call { surface.watching!!.onSurfaceCleanup() }
-        assertEquals(2, door.detaches.get())
-        assertNull(door.held)
+        eventually("the lost preview lets its window go with its surface") { door.detaches.get() == 2 && door.held == null }
     }
 
     @Test fun `a lost GPU feed's failure keeps the engine's kind with its text held to the limit`() {
@@ -1698,7 +1698,9 @@ class PreviewTest : HostTesting() {
         assertEquals("gpu", failureWithin { asking.showPreview(preview.preview, 1, source(), 1.0) }.code)
         door.attachNeverAnswers = false
         main.call { surface.watching!!.onSurfaceCleanup() }
-        assertEquals(1, door.detaches.get())
+        // The cleanup hands the detach to a worker: the engine's answer arrives on the worker's time, not the
+        // cleanup's own frame.
+        eventually("the window the given-up attach asked for is let go") { door.detaches.get() == 1 }
     }
 
     @Test fun `an attach the engine fails for another reason fails the create and lets its texture go`() {
@@ -1866,6 +1868,44 @@ class PreviewTest : HostTesting() {
         assertTrue(order.toString(), order.subList(begun + 2, order.size).first().startsWith("attach"))
         assertTrue(order.toString(), order.take(begun).none { it == "detached" })
         assertNotEquals(MAIN_STAND_IN, door.detachThreads.single())
+    }
+
+    @Test fun `a detach whose worker is free only after the engine's answer time is made anyway, before an attach behind it`() {
+        val door = GpuStandIn()
+        val workers = HeldDispatcher()
+        val (asking, noun) = gpuDoor(door, answerMillis = SHORT_ANSWER_MILLIS, detaching = workers)
+        val preview = created(of = pigeon { asking.startEngine(noun, options) }, on = asking)
+        pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }
+        val taken = surface
+        try {
+            val began = System.nanoTime()
+            main.begin { taken.watching!!.onSurfaceCleanup() }.get(WAIT_SECONDS, TimeUnit.SECONDS)
+            val millis = (System.nanoTime() - began) / NANOS_IN_A_MILLI
+            // The cleanup gives up its wait after its own limit even here: the main thread's bound does not stretch.
+            assertTrue("$millis ms", millis < MAIN_THREAD_BOUND_MILLIS)
+            assertEquals(1, workers.waiting)
+            assertTrue(trace.notes.any { "left to the engine" in it })
+            // The engine's answer time runs out while every worker is still held back. The wait to be carried is not
+            // the engine's call: only the call is given the answer time, and nothing is timed out on a queue.
+            Thread.sleep(SHORT_ANSWER_MILLIS + SETTLE_MILLIS)
+            // The surface is handed back and a frame is asked, both of them behind the detach on the engine's lock.
+            main.call { taken.watching!!.onSurfaceAvailable() }
+            val drawing = CompletableFuture.supplyAsync { pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) } }
+            workers.release()
+            assertNotNull(drawing.answer())
+            // Nothing was given up: the detach reaches the engine, and every attach of the time after the cleanup
+            // comes behind it.
+            assertTrue(trace.notes.none { "did not detach the preview" in it })
+            val order = door.taken.toList()
+            val begun = order.indexOf("detach")
+            assertTrue(order.toString(), begun >= 0)
+            assertEquals(order.toString(), begun + 1, order.indexOf("detached"))
+            assertTrue(order.toString(), order.subList(begun + 2, order.size).first().startsWith("attach"))
+            assertEquals(1, door.detaches.get())
+            assertNotEquals(MAIN_STAND_IN, door.detachThreads.single())
+        } finally {
+            workers.release()
+        }
     }
 
     @Test fun `a preview ended while its engine has not let its surface go lets its texture go, and the detach that answers after asks nothing of it`() {
@@ -2146,9 +2186,9 @@ class PreviewTest : HostTesting() {
         assertNotNull(pigeon { asking.showPreview(second.preview, 3, source(), 3.0) })
         assertEquals(3, door.presents.size)
         main.call { surfaces.made[1].watching!!.onSurfaceCleanup() }
-        // The second preview's own window was what the engine previews: that cleanup let it go.
-        assertEquals(1, door.detaches.get())
-        assertNull(door.held)
+        // The second preview's own window was what the engine previews: that cleanup let it go, on the worker's
+        // time and not in the cleanup's frame.
+        eventually("the second preview's own window is let go") { door.detaches.get() == 1 && door.held == null }
     }
 
     /** The stand-in engine the host under test started, which says how many preview requests it built. */

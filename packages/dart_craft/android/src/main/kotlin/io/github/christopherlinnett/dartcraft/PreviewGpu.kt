@@ -233,19 +233,26 @@ internal class GpuFeed(
      * within [answerMillis] is cancelled and the lock released, and until then nothing else is drawn through this
      * engine, so a later attach cannot overtake it. A detach that fails is swallowed, since the surface goes
      * regardless and the next attach replaces what is held.
+     *
+     * The answer time is measured around the engine's call, never around the wait for a worker to carry it: a
+     * dispatch cancelled by an elapsed timer takes the call with it, and the engine would keep previewing a window
+     * nothing left to detach it. The wait for a worker is waited for under the engine's lock, which is what holds a
+     * later attach behind the detach however long a worker takes to be free.
      */
     private suspend fun releasePreview() {
         val ours = attached ?: return
         val answered =
-            withTimeoutOrNull(answerMillis) {
+            withContext(detaching) {
                 try {
-                    if (withContext(detaching) { engine.detachIfAttached(ours) }) attached = null
+                    val detached = withTimeoutOrNull(answerMillis) { engine.detachIfAttached(ours) }
+                    if (detached == true) attached = null
+                    detached != null
                 } catch (failure: CraftException) {
                     trace.note(surface.textureId, "detaching the preview as its surface went failed: $failure")
+                    true
                 }
-                true
             }
-        if (answered == null) trace.note(surface.textureId, "the engine did not detach the preview within $answerMillis ms: left to the next attach")
+        if (!answered) trace.note(surface.textureId, "the engine did not detach the preview within $answerMillis ms: left to the next attach")
     }
 
     private companion object {
