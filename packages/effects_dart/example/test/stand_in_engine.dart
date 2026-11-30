@@ -158,8 +158,8 @@ final class StandInHistory {
 
   /// What the engine's tool [name] answers, as `tools` of a [StandInEngine] asks it.
   Object? tool(String name, Map<String, Object?> arguments) => switch (name) {
-    'history' => listing,
-    'command_run' => const <String, Object?>{
+    EngineTools.history => listing,
+    EngineTools.commandRun => const <String, Object?>{
       'running': <Object?>[],
       'finished': <Object?>[],
     },
@@ -170,22 +170,24 @@ final class StandInHistory {
   /// a command that is none of the history's.
   Object? command(String command, Map<String, Object?> params) {
     switch (command) {
-      case 'edit.undo':
-        if (_current == 0) throw _refused(command, 'nothing to undo');
+      case EngineCommandIds.editUndo:
+        if (_current == 0) throw refused(command, 'nothing to undo');
         return <String, Object?>{'undone': _line[_current--]};
-      case 'edit.redo':
+      case EngineCommandIds.editRedo:
         if (_current == _line.length - 1) {
-          throw _refused(command, 'nothing to redo');
+          throw refused(command, 'nothing to redo');
         }
         return <String, Object?>{'redone': _line[++_current]};
-      case 'edit.history.goto':
+      case EngineCommandIds.editHistoryGoto:
         _current = params['index']! as int;
         return <String, Object?>{'label': _line[_current]};
     }
     return null;
   }
 
-  static CommandFailedException _refused(String command, String reason) {
+  /// The stand-in's one refusal of [command], made in [reason]: what it throws for a command
+  /// it will not take now, and what its callers may hold an answer to without copying it.
+  static CommandFailedException refused(String command, String reason) {
     final String words =
         'command `$command` is not available right now: $reason';
     return CommandFailedException(command, words, message: '$command: $words');

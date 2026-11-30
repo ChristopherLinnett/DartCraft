@@ -3,6 +3,7 @@
 // parts following, and what the engine does with an undo while a drag runs and while an export
 // renders. Nothing in this file asks which platform it runs on.
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:effects_dart/effects_dart.dart';
@@ -99,20 +100,28 @@ void main() {
   Future<void> untilSaid(WidgetTester tester, String words) =>
       waitFor(tester, () => said(tester) == words, 'the message "$words"');
 
-  /// Presses [button] and waits until [words] is said.
-  Future<void> press(WidgetTester tester, Finder button, String words) async {
+  /// Presses the button or the row [target] and waits until [words] is said: what the bar's
+  /// buttons and the list's rows do when pressed is the one thing, and is asked the one way.
+  Future<void> press(WidgetTester tester, Finder target, String words) async {
     await clearSaid(tester);
-    await tester.tap(button);
+    await tester.tap(target);
     await untilSaid(tester, words);
     await tester.pumpAndSettle();
   }
 
-  /// Taps the row [at] and waits until [words] is said.
-  Future<void> goTo(WidgetTester tester, Finder row, String words) async {
-    await clearSaid(tester);
-    await tester.tap(row);
-    await untilSaid(tester, words);
-    await tester.pumpAndSettle();
+  /// The place, in their order, of the row that stands for the state the document is in.
+  int currentIndex(WidgetTester tester) =>
+      rows(tester).indexWhere((HistoryStep step) => step.isCurrent);
+
+  /// The engine's words for refusing [call]: the message of the typed failure it answers it
+  /// with, which no test copies out.
+  Future<String> refused(Future<String> Function() call) async {
+    try {
+      await call();
+    } on CraftException catch (failure) {
+      return failure.message;
+    }
+    throw StateError('the engine took a step where it was to refuse');
   }
 
   final Finder undo = find.widgetWithIcon(IconButton, Icons.undo);
@@ -164,16 +173,16 @@ void main() {
     expect(labels(tester), <String>['Original']);
     expect(find.byTooltip('Nothing to undo'), findsOneWidget);
     expect(find.byTooltip('Nothing to redo'), findsOneWidget);
-    await press(
-      tester,
-      undo,
-      'edit.undo: command `edit.undo` is not available right now: nothing to undo',
-    );
-    await press(
-      tester,
-      redo,
-      'edit.redo: command `edit.redo` is not available right now: nothing to redo',
-    );
+    // The refusals are the engine's own words, taken from its own typed failure: the test names
+    // no command and copies no sentence of the engine's.
+    final String undoRefused = (await tester.runAsync(
+      () => refused(document.undo),
+    ))!;
+    final String redoRefused = (await tester.runAsync(
+      () => refused(document.redo),
+    ))!;
+    await press(tester, undo, undoRefused);
+    await press(tester, redo, redoRefused);
 
     await showPane(tester, 'Media');
     await importSample(tester, 'sample_image.png');
@@ -203,16 +212,29 @@ void main() {
 
     // A tap on the first state goes there: no media, as at the start.
     await showPane(tester, 'History');
-    await goTo(tester, find.byType(HistoryRow).first, 'Went to: Original');
+    await press(tester, find.byType(HistoryRow).first, 'Went to: Original');
     expect(current(tester), 'Original');
     expect(find.byTooltip('Nothing to undo'), findsOneWidget);
-    expect(find.byTooltip('Redo $imported'), findsOneWidget);
+    // There the redo names the step the row next after the current one shows. The engine gives
+    // the two imports one word, so no name tells them apart: the redo, and what it brings back,
+    // is what says which step it took.
+    expect(find.byTooltip('Redo ${labels(tester)[1]}'), findsOneWidget);
     await showPane(tester, 'Media');
     expect(find.text('No media in this project yet'), findsOneWidget);
 
-    // And to the last one again, where both are back.
+    // And the redo makes just the step it names: one step forward from where the jump went, the
+    // one image back and not the other, and never the last of all at once.
     await showPane(tester, 'History');
-    await goTo(tester, find.byType(HistoryRow).last, 'Went to: $imported');
+    await press(tester, redo, 'Redone: ${labels(tester)[1]}');
+    expect(currentIndex(tester), 1, reason: 'one step ahead, and not the last');
+    await showPane(tester, 'Media');
+    expect(mediaRow('sample_image.png'), findsOneWidget);
+    expect(mediaRow('sample_audio.wav'), findsNothing);
+
+    // And the last of all next, where both are back.
+    await showPane(tester, 'History');
+    await press(tester, redo, 'Redone: ${labels(tester).last}');
+    expect(currentIndex(tester), labels(tester).length - 1);
     await showPane(tester, 'Media');
     expect(mediaRow('sample_image.png'), findsOneWidget);
     expect(mediaRow('sample_audio.wav'), findsOneWidget);
@@ -230,7 +252,7 @@ void main() {
       find.descendant(of: branchRow, matching: find.text('on a branch')),
       findsOneWidget,
     );
-    await goTo(tester, branchRow, 'Went to: $imported');
+    await press(tester, branchRow, 'Went to: $imported');
     await showPane(tester, 'Media');
     expect(mediaRow('sample_audio.wav'), findsOneWidget);
     expect(mediaRow('sample_video.mp4'), findsNothing);
@@ -292,10 +314,10 @@ void main() {
   testWidgets(
     'an undo while an export renders is the engine\'s: it is answered '
     'once the export has ended, takes back the export\'s own step, and says '
-    'so',
+    'an export was running',
     (WidgetTester tester) async {
       final EffectsDocument document = await openNew(tester, 'Render');
-      final int comp = await makeComposition(tester, document, 30);
+      final int comp = await makeComposition(tester, document, 60);
       await tester.runAsync(document.refresh);
       await showPane(tester, 'History');
       final Directory out = Directory('${scratch.path}/container/out')
@@ -308,12 +330,36 @@ void main() {
           format: RenderQueueAddFormat.png,
         ),
       ))!;
-      expect(document.jobs.value!.exports.single.isRunning, isTrue);
+      // That the undo falls inside the rendering is what the engine alone can say, and it says it
+      // by its own reports: frames counted, with the composition's last still behind. The
+      // document's snapshot alone could say `running` of an export that had ended.
+      await waitFor(tester, () {
+        final ExportState? export = document.jobs.value?.exports.singleOrNull;
+        final Progress? report = export?.progress;
+        return export != null &&
+            export.isRunning &&
+            report != null &&
+            report.total > 0 &&
+            report.done < report.total;
+      }, 'the engine\'s report of the export mid-render');
+      // And the export has not ended when the undo goes: its own answer has not crossed.
+      var exportEnded = false;
+      unawaited(
+        job.result.then<void>(
+          (_) => exportEnded = true,
+          onError: (Object _) => exportEnded = true,
+        ),
+      );
       await clearSaid(tester);
       await tester.tap(undo);
+      expect(
+        exportEnded,
+        isFalse,
+        reason: 'the engine is still rendering when the undo is sent',
+      );
       await untilSaid(
         tester,
-        'Undone: Add to Render Queue, once the export ended',
+        'Undone: Add to Render Queue, an export was running',
       );
       await tester.runAsync(() => job.result);
       expect(document.jobs.value!.exports.single.phase, ExportPhase.succeeded);

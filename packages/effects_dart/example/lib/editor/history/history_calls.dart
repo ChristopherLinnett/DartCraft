@@ -23,17 +23,19 @@ final class HistoryCalls {
       _said('Went to', () => document.goTo(step));
 
   Future<String> _said(String did, Future<String> Function() call) async {
-    // The engine answers nothing while it renders, so an undo asked then is answered once the
-    // export has ended; what the person is told says so, since the wait is long.
-    final bool afterExport =
+    // What the jobs say at the asking is that an export was running then; whether the answer
+    // came only once it ended is not known here, and the wait is not what these words may
+    // claim. The engine answers nothing while it renders, so the wait is often the reason a
+    // call is slow: the words say the one thing that is known when it is slow, and no more.
+    final bool duringExport =
         document.jobs.value?.exports.any(
           (ExportState export) => export.isRunning,
         ) ??
         false;
     try {
       final String label = await call();
-      return afterExport
-          ? '$did: $label, once the export ended'
+      return duringExport
+          ? '$did: $label, an export was running'
           : '$did: $label';
     } on CraftException catch (refusal) {
       return refusal.message;

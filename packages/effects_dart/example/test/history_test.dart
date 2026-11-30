@@ -45,7 +45,7 @@ void main() {
       _ => null,
     },
     tools: (String tool, Map<String, Object?> arguments) => switch (tool) {
-      'get_project' => <String, Object?>{
+      EngineTools.getProject => <String, Object?>{
         'path': null,
         'dirty': projectIsDirty,
         'bitDepth': '8',
@@ -109,7 +109,7 @@ void main() {
         expect(labels(tester), <String>['Original', 'New Solid', 'Move Layer']);
         expect(selected(tester), <String>['Move Layer']);
 
-        history.command('edit.undo', const <String, Object?>{});
+        history.command(EngineCommandIds.editUndo, const <String, Object?>{});
         await tester.runAsync(document.refresh);
         await tester.pump();
         expect(selected(tester), <String>['New Solid']);
@@ -133,11 +133,10 @@ void main() {
         expect(find.byTooltip('Undo Trim Layer'), findsOneWidget);
         expect(find.byTooltip('Nothing to redo'), findsOneWidget);
 
-        await tester.tap(undoButton);
-        await settle(tester);
+        await press(tester, undoButton);
         expect(
           ranOn(engine).map((Map<String, Object?> run) => run['command']),
-          contains('edit.undo'),
+          contains(EngineCommandIds.editUndo),
         );
         expect(said(tester), 'Undone: Trim Layer');
         expect(find.byTooltip('Undo Move Layer'), findsOneWidget);
@@ -145,13 +144,11 @@ void main() {
         expect(selected(tester), <String>['Move Layer']);
 
         // With two steps ahead, a redo takes the nearer.
-        await tester.tap(undoButton);
-        await settle(tester);
+        await press(tester, undoButton);
         expect(said(tester), 'Undone: Move Layer');
         expect(find.byTooltip('Redo Move Layer'), findsOneWidget);
 
-        await tester.tap(redoButton);
-        await settle(tester);
+        await press(tester, redoButton);
         expect(said(tester), 'Redone: Move Layer');
         expect(find.byTooltip('Redo Trim Layer'), findsOneWidget);
         expect(selected(tester), <String>['Move Layer']);
@@ -163,22 +160,21 @@ void main() {
           StandInHistory(<String>['Original', 'New Solid', 'Move Layer']),
         );
         await open(tester, engine, size);
-        await tester.tap(rowOf('Move Layer'));
-        await settle(tester);
+        await press(tester, rowOf('Move Layer'));
         expect(
           ranOn(engine).where(
-            (Map<String, Object?> run) => run['command'] == 'edit.history.goto',
+            (Map<String, Object?> run) =>
+                run['command'] == EngineCommandIds.editHistoryGoto,
           ),
           isEmpty,
         );
 
-        await tester.tap(rowOf('Original'));
-        await settle(tester);
+        await press(tester, rowOf('Original'));
         expect(
           ranOn(engine)
               .where(
                 (Map<String, Object?> run) =>
-                    run['command'] == 'edit.history.goto',
+                    run['command'] == EngineCommandIds.editHistoryGoto,
               )
               .map((Map<String, Object?> run) => run['params']),
           <Object?>[
@@ -200,17 +196,21 @@ void main() {
         expect(find.byTooltip('Nothing to undo'), findsOneWidget);
         expect(find.byTooltip('Nothing to redo'), findsOneWidget);
 
-        await tester.tap(undoButton);
-        await settle(tester);
+        await press(tester, undoButton);
         expect(
           said(tester),
-          'edit.undo: command `edit.undo` is not available right now: nothing to undo',
+          StandInHistory.refused(
+            EngineCommandIds.editUndo,
+            'nothing to undo',
+          ).message,
         );
-        await tester.tap(redoButton);
-        await settle(tester);
+        await press(tester, redoButton);
         expect(
           said(tester),
-          'edit.redo: command `edit.redo` is not available right now: nothing to redo',
+          StandInHistory.refused(
+            EngineCommandIds.editRedo,
+            'nothing to redo',
+          ).message,
         );
         expect(selected(tester), <String>['Original']);
       });
@@ -223,21 +223,21 @@ void main() {
           'Original',
           'Export',
         ]);
+        final CommandFailedException busy = CommandFailedException(
+          EngineCommandIds.editUndo,
+          'an export is rendering',
+          message: '${EngineCommandIds.editUndo}: an export is rendering',
+        );
         final StandInEngine engine = StandInEngine(
           (String method, Map<String, Object?> params) =>
-              params['command'] == 'edit.undo'
-              ? throw const CommandFailedException(
-                  'edit.undo',
-                  'an export is rendering',
-                  message: 'edit.undo: an export is rendering',
-                )
+              params['command'] == EngineCommandIds.editUndo
+              ? throw busy
               : null,
           tools: history.tool,
         );
         await open(tester, engine, size);
-        await tester.tap(undoButton);
-        await settle(tester);
-        expect(said(tester), 'edit.undo: an export is rendering');
+        await press(tester, undoButton);
+        expect(said(tester), busy.message);
         expect(selected(tester), <String>['Export']);
       });
     });
@@ -324,6 +324,13 @@ Future<void> showPane(WidgetTester tester) async {
     await tester.tap(tab);
     await tester.pumpAndSettle();
   }
+}
+
+/// Taps [target] and lets the engine's answer come and show: a button and a row are pressed
+/// the one way.
+Future<void> press(WidgetTester tester, Finder target) async {
+  await tester.tap(target);
+  await settle(tester);
 }
 
 /// Lets the engine's answers come, which take no frame, and draws what they changed.
