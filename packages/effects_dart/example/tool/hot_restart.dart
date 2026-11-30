@@ -426,7 +426,14 @@ Future<void> disposedUnderTheExport(
   await document.dispose();
   await expectLater(job.result, throwsA(isA<CancelledException>()));
   say('CANCELLED the job\'s result');
-  expect(filesStarting(outputFolder(), '${outputBase}_'), isEmpty);
+  expect(
+    filesStarting(outputFolder(), '${outputBase}_'),
+    isEmpty,
+    reason:
+        'the export was shown running, on a composition slow enough to '
+        'outlive the restart, and the wind-down of the engine its document '
+        'ended removes what it had written',
+  );
   expect(watched.states, hasLength(told), reason: 'told nothing more');
   await expectLater(
     core.mcp('{}'),

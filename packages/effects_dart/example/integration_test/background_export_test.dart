@@ -71,12 +71,10 @@ void main() {
         format: RenderQueueAddFormat.png,
       ),
     );
-    await export.job.progress.firstWhere(
-      (Progress report) => report.total > 0 && report.done > 0,
-    );
+    await export.job.progress.firstWhere(renderUnderWay);
     await export.job.cancel();
     await expectLater(export.result, throwsA(isA<CancelledException>()));
-    expect(filesStarting(out, 'stopped_'), isEmpty);
+    expect(filesStarting(out, 'stopped_'), isEmpty, reason: windDownRemoves);
   });
 
   // Android ends the process of an app that stops a foreground service it has asked for and not yet

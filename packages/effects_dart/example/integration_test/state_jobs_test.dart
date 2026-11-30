@@ -159,13 +159,9 @@ void main() {
       output: '${out.path}/stopped.png',
       format: RenderQueueAddFormat.png,
     );
-    // Only a report that counts frames already written says the render is under way.
-    await watched.until(
-      (ExportState state) =>
-          state.progress != null &&
-          state.progress!.total > 0 &&
-          state.progress!.done > 0,
-    );
+    // Only a report that counts frames already written, and a total not reached, says the render
+    // is under way when the cancel below is asked.
+    await watched.until((ExportState state) => renderUnderWay(state.progress));
     await job.cancel();
     await expectLater(job.result, throwsA(isA<CancelledException>()));
     final ExportState ended = await watched.until(
@@ -175,11 +171,7 @@ void main() {
     expect(ended.phase, ExportPhase.cancelled);
     expect(ended.failure, isNull);
     expect(ended.progress!.done, lessThan(ended.progress!.total));
-    expect(
-      filesStarting(out, 'stopped_'),
-      isEmpty,
-      reason: 'the engine deletes what a stopped export had written',
-    );
+    expect(filesStarting(out, 'stopped_'), isEmpty, reason: windDownRemoves);
     await document.refresh();
     expect(document.jobs.value!.exports.single.phase, ExportPhase.cancelled);
     // The engine makes the export's own undo step for a stopped export too: the round that follows
@@ -372,21 +364,12 @@ void main() {
       output: '${out.path}/stopped.mp4',
       format: RenderQueueAddFormat.h264,
     );
-    await watched.until(
-      (ExportState state) =>
-          state.progress != null &&
-          state.progress!.total > 0 &&
-          state.progress!.done > 0,
-    );
+    // Only the engine's own report of frames written, and a total it has not reached, says the
+    // render is under way when the cancel below is asked.
+    await watched.until((ExportState state) => renderUnderWay(state.progress));
     await job.cancel();
     await expectLater(job.result, throwsA(isA<CancelledException>()));
-    expect(
-      filesStarting(out, 'stopped'),
-      isEmpty,
-      reason:
-          'the engine read this cancel while it had work left, and its '
-          'wind-down removes what the export had written',
-    );
+    expect(filesStarting(out, 'stopped'), isEmpty, reason: windDownRemoves);
   });
 
   test('an export that fails part way is the engine\'s typed failure, and '
@@ -484,8 +467,8 @@ void main() {
         format: RenderQueueAddFormat.png,
       );
       await watched.until(
-        (ExportState state) =>
-            state.progress != null && state.progress!.done > 0,
+        // The engine's report that says its render is under way, asked no later than the end below.
+        (ExportState state) => renderUnderWay(state.progress),
       );
       final int told = watched.states.length;
       await end(document).timeout(patience);
@@ -493,11 +476,7 @@ void main() {
         job.result.timeout(patience),
         throwsA(isA<CancelledException>()),
       );
-      expect(
-        filesStarting(out, 'ended_'),
-        isEmpty,
-        reason: 'the engine deletes what a stopped export had written',
-      );
+      expect(filesStarting(out, 'ended_'), isEmpty, reason: windDownRemoves);
       expect(watched.states, hasLength(told), reason: 'told nothing more');
     });
   }

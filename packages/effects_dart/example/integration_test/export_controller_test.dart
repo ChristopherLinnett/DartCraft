@@ -34,10 +34,10 @@ void main() {
     return (document, exporter, out);
   }
 
-  /// Completes once [exporter]'s export has reported frames written, the one report that says its
-  /// render is under way, and fails when the export ended before one.
+  /// Completes once [exporter]'s export has reported the render under way — frames written, and a
+  /// total not yet reached — and fails when the export ended before such a report.
   Future<void> untilFramesWritten(ExportController exporter) async {
-    while ((exporter.status.value.progress?.done ?? 0) == 0) {
+    while (!renderUnderWay(exporter.status.value.progress)) {
       expect(exporter.status.value.isActive, isTrue, reason: 'ended too soon');
       await nextChangeOf(exporter.status);
     }
@@ -98,13 +98,7 @@ void main() {
 
     expect(status.stage, ExportStage.cancelled);
     expect(status.failure, isNull);
-    expect(
-      filesStarting(out, 'stopped'),
-      isEmpty,
-      reason:
-          'the engine read this cancel while it had work left, and its '
-          'wind-down removes what the export had written',
-    );
+    expect(filesStarting(out, 'stopped'), isEmpty, reason: windDownRemoves);
   });
 
   test('an export cancelled as it finishes is told as the engine answered it: '
@@ -238,7 +232,7 @@ void main() {
 
     await document.dispose().timeout(patience);
     expect((await ended).stage, ExportStage.cancelled);
-    expect(filesStarting(out, ''), isEmpty);
+    expect(filesStarting(out, ''), isEmpty, reason: windDownRemoves);
 
     final ExportStatus after = await export('after');
     expect(after.stage, ExportStage.failed);

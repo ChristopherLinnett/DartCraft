@@ -34,7 +34,12 @@ import 'package:flutter_test/flutter_test.dart'
 import 'package:material_ui/material_ui.dart';
 
 import '../integration_test/support.dart'
-    show filesStarting, foldersIn, framesOf, makeSolidComposition;
+    show
+        filesStarting,
+        foldersIn,
+        framesOf,
+        makeSolidComposition,
+        renderUnderWay;
 
 import 'background_export_lines.dart';
 
@@ -190,9 +195,12 @@ Future<void> start() async {
     );
   });
   // An export that ends with no frame written closes its reports, and how it ended is weighed below.
+  // Only the engine's own report of frames written, and a total it has not reached, says the render
+  // is under way when this proof ends it; a composition of [exportSeconds] blurred seconds outlasts
+  // whatever the driver does between this line and the end it asks.
   await export.job.progress
       .firstWhere(
-        (Progress report) => report.done > 0 && report.total > 0,
+        renderUnderWay,
         orElse: () => const Progress(done: 0, total: 0),
       )
       .timeout(exportPatience);

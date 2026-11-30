@@ -54,6 +54,28 @@ List<String> filesStarting(Directory folder, String prefix) => <String>[
 /// makes it with.
 int framesOf(int seconds) => seconds * 30;
 
+/// Whether this report of the engine says its render is under way: it counts some frames written
+/// and a total it has not reached. A test that ends the export on the line after such a report
+/// reads the end while the render runs, and may then say what its output holds — in one sentence,
+/// [windDownRemoves].
+bool renderUnderWay(Progress? report) =>
+    report != null &&
+    report.total > 0 &&
+    report.done > 0 &&
+    report.done < report.total;
+
+/// The one sentence for what a test that ends an export on the line after [renderUnderWay]'s
+/// report guarantees of its output, which every such test says the same way: the engine's own
+/// report at the ask counted frames written against a total it cannot have reached in the moment
+/// before it — all the export's remaining frames would have had to fit there — so the end was
+/// read while the render ran. The wind-down of an export read with work left removes what it had
+/// written; only an end that met an answer already on its way from a finished export keeps the
+/// finished file at the output, and the report rules that moment out.
+const String windDownRemoves =
+    'the engine\'s own report counted frames written and a total it cannot '
+    'have reached in the moment before this end: the render was under way when '
+    'the end was read, and the wind-down removes what had been written';
+
 /// Makes a composition named [name] in [engine], of [seconds] seconds at 30 frames a second and
 /// [width] by [height] pixels, with one solid of [color] in it, of [solidWidth] by [solidHeight]
 /// pixels when they are given and of the composition's size when not, and answers the composition.

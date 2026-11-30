@@ -511,7 +511,8 @@ void main() {
         template: folders.template,
         name: 'Sam',
         photo: red.path,
-        // Four times the frames, so that the render is far from over at its first report.
+        // Four times the frames, so the whole render cannot fit between one report and the
+        // cancel asked on the line after the report that says it is under way.
         output: <String, Object?>{
           'output': '${folders.out.path}/stopped.png',
           'format': 'png',
@@ -520,16 +521,12 @@ void main() {
       );
       final Completer<void> started = Completer<void>();
       job.progress.listen((Progress report) {
-        if (report.done > 0 && !started.isCompleted) started.complete();
+        if (renderUnderWay(report) && !started.isCompleted) started.complete();
       });
       await started.future.timeout(patience);
       await job.cancel();
       await expectLater(job.result, throwsA(isA<CancelledException>()));
-      expect(
-        folders.out.listSync(),
-        isEmpty,
-        reason: 'the engine deletes what a stopped render had written',
-      );
+      expect(folders.out.listSync(), isEmpty, reason: windDownRemoves);
     });
 
     test('lists a group and a comment of the template, which hold no value, '
@@ -630,12 +627,12 @@ void main() {
       );
       final Completer<void> started = Completer<void>();
       cancelled.progress.listen((Progress report) {
-        if (report.done > 0 && !started.isCompleted) started.complete();
+        if (renderUnderWay(report) && !started.isCompleted) started.complete();
       });
       await started.future.timeout(patience);
       await cancelled.cancel();
       await expectLater(cancelled.result, throwsA(isA<CancelledException>()));
-      expect(removed.existsSync(), isFalse);
+      expect(removed.existsSync(), isFalse, reason: windDownRemoves);
     });
 
     test('refuses a render request the engine refuses, as the failure of the '
