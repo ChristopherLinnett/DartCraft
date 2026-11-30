@@ -31,9 +31,6 @@ const String blurrinessPath = 'effects/#1/blurriness';
 /// The most reads one test asks of a scene: many times what any of them does.
 const int mostReads = 10000;
 
-/// The ticks of the engine's clock in one second.
-const int ticksInSecond = 254016000000;
-
 /// The engine's own replies to a round's reads (`test/fixtures/inspector_scene.json`, which holds
 /// the commands that made them and the reads that were answered), as a stand-in answers them, and
 /// the changes a call of the inspector makes to them, which a test applies as the engine would.
@@ -57,6 +54,10 @@ final class InspectorScene {
       };
 
   final Map<String, Map<String, Object?>> _replies;
+
+  /// The uid the next added effect takes. The engine gives out fresh uids, and never one it gave
+  /// to an effect that went.
+  int _nextEffectUid = 1000;
 
   /// What each read of a round asked for, as its tool and its arguments, in order.
   final List<String> asked = <String>[];
@@ -176,6 +177,9 @@ final class InspectorScene {
       ..addAll(before.cast<String, Map<String, Object?>>());
     _replies[_keyOf(EngineTools.getState, <String, Object?>{})]!['state'] =
         state;
+    // The composition stands where the live state leaves it, and every read the undo restored is
+    // one the engine would now answer at that time.
+    _retimeReads();
   }
 
   /// Leaves the history at its one first state, as `edit.purgeUndo` does.
@@ -187,7 +191,18 @@ final class InspectorScene {
   /// Moves the playhead of the composition to [seconds].
   void setPlayhead(double seconds) {
     (_state['times']! as Map<String, Object?>)['$sceneComposition'] =
-        (seconds * ticksInSecond).round();
+        (seconds * EngineTicks.perSecond).round();
+    _retimeReads();
+  }
+
+  /// Tells every tree and property read the time its composition now stands at: the engine answers
+  /// each read at that time, whether the playhead moved or an undo left the composition there.
+  void _retimeReads() {
+    final Object? ticks =
+        (_state['times']! as Map<String, Object?>)['$sceneComposition'];
+    final double seconds = ticks is num
+        ? EngineTicks.toSeconds(ticks.round())
+        : 0.0;
     for (final MapEntry<String, Map<String, Object?>> reply
         in _replies.entries) {
       if (reply.key.startsWith('${EngineTools.getLayer} ') ||
@@ -226,6 +241,24 @@ final class InspectorScene {
     (String read, Map<String, Object?> reply) =>
         read.contains('"layer":$layer}') || read.contains('"layer":$layer,'),
   );
+
+  /// Answers any reading of [layer]'s property tree deeper than [depth] with a reply of the wrong
+  /// shape, which is refused as every reply is that is not what it said it was. The tree as read to
+  /// that depth stands all the same.
+  void refuseTreePast(int layer, int depth) {
+    for (final MapEntry<String, Map<String, Object?>> reply
+        in _replies.entries) {
+      if (!reply.key.startsWith('${EngineTools.getLayer} ')) {
+        continue;
+      }
+      final Map<String, Object?> arguments = jsonDecode(
+        reply.key.substring(reply.key.indexOf(' ') + 1),
+      ) as Map<String, Object?>;
+      if (arguments['layer'] == layer && (arguments['depth']! as int) > depth) {
+        reply.value['properties'] = 'no list for it';
+      }
+    }
+  }
 
   /// Gives the property at [path] a keyframe at [time] seconds that holds [value].
   void addKey(String path, double time, Object? value) {
@@ -299,7 +332,8 @@ final class InspectorScene {
 
   /// Adds an instance of the effect [effect] called [name], and answers its uid and its path.
   ({int uid, String path}) addEffect(String effect, String name) {
-    final int uid = 1000 + _effects.length;
+    // The engine gives every effect it adds a uid of its own, however many came and went.
+    final int uid = ++_nextEffectUid;
     final String path = 'effects/#${_effects.length + 1}';
     _effects.add(<String, Object?>{
       'children': <Object?>[],

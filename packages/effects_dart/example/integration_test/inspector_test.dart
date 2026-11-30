@@ -1,14 +1,15 @@
 // The example editor's inspector on a device, over a running EffectCraft engine: a value is dragged
 // and typed, a keyframe is added, moved and removed, an effect is applied, ordered and removed, and
-// a property of each kind is changed, with the engine's own frame and its own state read after each
-// and each taken back and made again by one undo and one redo. Nothing here asks which platform it
+// a property of each kind is changed. The engine's own state is read after every change, and its own
+// frame wherever a change shows in the picture; a change that is made as a step is held to be one
+// step: one undo gives it back and one redo makes it again. Nothing here asks which platform it
 // runs on.
 //
 // The editor's preview pane is ED-3's and is not built yet, so what it will show is read here as it
-// will read it: the typed frame call (`EffectsEngine.frameBytes`) of the composition, before and
-// after each change. A frame that changes as the property does, with the state the engine answers
-// saying the same, is the preview and the engine agreeing; ED-3 shows that frame in a widget, and
-// its own test holds that the widget shows it.
+// will read it: the typed frame call (`EffectsEngine.frameBytes`) of the composition, wherever a
+// change shows in the picture. A frame that changes as the property does, with the state the engine
+// answers saying the same, is the preview and the engine agreeing; ED-3 shows that frame in a
+// widget, and its own test holds that the widget shows it.
 
 import 'dart:io';
 

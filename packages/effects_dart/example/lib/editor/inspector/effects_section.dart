@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:effects_dart/effects_dart.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'add_effect_sheet.dart';
+import 'held_slice.dart';
 import 'layer_scope.dart';
 import 'property_outline.dart';
 import 'property_group.dart';
@@ -11,16 +13,20 @@ import 'refusal.dart';
 /// A layer's effects: the instances it has, in their order, each with buttons that move it up and
 /// down and remove it, and a button that adds another.
 class EffectsSection extends StatelessWidget {
-  /// The section of the group [effects] of [scope]'s layer.
+  /// The section of the group [effects] of [scope]'s layer, of the tree [tree] read.
   const EffectsSection({
     super.key,
     required this.scope,
+    required this.tree,
     required this.effects,
     required this.onDeeper,
   });
 
   /// The layer.
   final LayerScope scope;
+
+  /// The layer's property tree, which an effect's own group tells of a refusal of as it does.
+  final HeldSlice<LayerPropertiesState> tree;
 
   /// The layer's group of effects, as its outline lists it.
   final OutlineNode effects;
@@ -68,6 +74,7 @@ class EffectsSection extends StatelessWidget {
           EffectTile(
             key: ValueKey<int>(instances[at].uid),
             scope: scope,
+            tree: tree,
             effect: instances[at],
             index: at,
             count: instances.length,
@@ -85,6 +92,7 @@ class EffectTile extends StatelessWidget {
   const EffectTile({
     super.key,
     required this.scope,
+    required this.tree,
     required this.effect,
     required this.index,
     required this.count,
@@ -93,6 +101,9 @@ class EffectTile extends StatelessWidget {
 
   /// The layer.
   final LayerScope scope;
+
+  /// The layer's property tree, which the effect's own group tells of a refusal of as it does.
+  final HeldSlice<LayerPropertiesState> tree;
 
   /// The instance, as the layer's outline lists it.
   final OutlineNode effect;
@@ -171,7 +182,12 @@ class EffectTile extends StatelessWidget {
       ],
     ),
     children: <Widget>[
-      PropertyNodes(scope: scope, group: effect, onDeeper: onDeeper),
+      PropertyNodes(
+        scope: scope,
+        tree: tree,
+        group: effect,
+        onDeeper: onDeeper,
+      ),
     ],
   );
 }

@@ -66,6 +66,9 @@ let detachedDraws: PreviewDraws = { draw in Task.detached(priority: .userInitiat
 /// Everything is told to Dart through the event sender, the newest of each kind, and each call's answer is its own
 /// reply.
 final class Preview: @unchecked Sendable {
+    /// How long a picture waits for Flutter to let a buffer go before the pool is asked again.
+    static let bufferWaitMillis: Int64 = 50
+
     /// One thing to draw: a `show`, a frame a play chose, or what the texture held, drawn again.
     private final class Ask: @unchecked Sendable {
         let token: Int64
@@ -93,6 +96,9 @@ final class Preview: @unchecked Sendable {
 
         /// The same picture, asked by nobody: what a new size and a return to the screen draw.
         func again() -> Ask { Ask(token: token, source: source, seconds: seconds) }
+
+        /// Whether nobody asked for this, which a new size and a return to the screen draw.
+        var isRedraw: Bool { answer == nil && play == nil }
     }
 
     private final class Play: @unchecked Sendable {
@@ -126,8 +132,9 @@ final class Preview: @unchecked Sendable {
         case drawn(presentedMicros: Int64, renderMillis: Double, generation: Int)
         /// The app left the screen, the size changed or the preview ended before the buffer was set: nothing landed.
         case skipped
-        /// Flutter still held every buffer of the pool: the frame was dropped, and nothing waited.
-        case dropped
+        /// Flutter still held every buffer of the pool: the frame was dropped, and nothing waited. `generation` is the
+        /// one the frame was drawn for.
+        case dropped(generation: Int)
         /// `seen` is the generation the draw began at.
         case failed(any Error, seen: Int)
     }
@@ -168,6 +175,13 @@ final class Preview: @unchecked Sendable {
 
     /// The generation at which the texture's picture was last drawn again and the engine refused it; -1 before.
     private var redrawFailedAt = -1
+    /// The generation at which the texture's picture was last drawn again and the pool had no buffer to draw it in,
+    /// until `bufferWaitMillis` have passed; -1 before.
+    private var redrawDroppedAt = -1
+
+    /// Counts the waits posted for dropped redraws: only the newest wait's callback clears the waiting, so an older
+    /// one never starts a second poll while a newer drop already waits on a wait of its own.
+    private var bufferWait = 0
     private var shown: PreviewShownMessage?
     private var play: Play?
     /// The highest token a request came with, the highest a play came with, and the one the last stop came with:
@@ -186,7 +200,7 @@ final class Preview: @unchecked Sendable {
         id: Int64, engineHandle: Int64, engine: any BridgeEngine, requests: any PreviewRequests,
         textures: any PreviewTextures, asked: PixelSize, events: PreviewEventSender, main: @escaping MainThread,
         pacers: any PreviewPacers, now: @escaping @Sendable () -> Int64, trace: @escaping PreviewTrace,
-        draws: @escaping PreviewDraws
+        draws: @escaping PreviewDraws, pools: @escaping PoolMaker = corePools
     ) {
         self.id = id
         self.engineHandle = engineHandle
@@ -201,6 +215,7 @@ final class Preview: @unchecked Sendable {
         self.now = now
         self.trace = trace
         self.draws = draws
+        buffers = PreviewBuffers(pools: pools)
     }
 
     /// Registers the texture. Called on the main thread, before anything is drawn.
@@ -393,6 +408,18 @@ final class Preview: @unchecked Sendable {
         return true
     }
 
+    /// The wait for a free buffer is over: the picture a full pool dropped is asked for again, which asks the pool
+    /// first. A wait holds the waiting only while nothing newer has posted one: an older callback finds a newer drop
+    /// owns the waiting and leaves the pool to that drop's own wait, so the pool is polled once per drop alone.
+    private func bufferWaited(_ wait: Int) {
+        let ours = state.withLock { () -> Bool in
+            guard wait == bufferWait else { return false }
+            redrawDroppedAt = -1
+            return true
+        }
+        if ours { redrawIfStale() }
+    }
+
     /// Draws what waits, or what the texture held if it has changed since, when nothing is being drawn.
     private func redrawIfStale() {
         let ask = state.withLock { () -> Ask? in
@@ -411,7 +438,9 @@ final class Preview: @unchecked Sendable {
             waiting = nil
             return ask
         }
-        return drawnGeneration != generation && redrawFailedAt != generation ? last?.again() : nil
+        // A picture the pool had no buffer for waits out `bufferWaitMillis`, and is not asked for in the meantime.
+        let waiting = redrawFailedAt == generation || redrawDroppedAt == generation
+        return drawnGeneration != generation && !waiting ? last?.again() : nil
     }
 
     /// Draws `first` and whatever follows it, in a task that is on no actor.
@@ -438,6 +467,13 @@ final class Preview: @unchecked Sendable {
         }
         guard let begun else { return .skipped }
         let (seen, fitting) = begun
+        // A picture drawn again goes into the texture's own size, which is known, so the pool is asked before the engine:
+        // while Flutter holds every buffer, nothing is rendered for a picture that has nowhere to go.
+        var spare: (buffer: CVPixelBuffer, size: PixelSize)?
+        if ask.isRedraw, let size = state.withLock({ textureSize }) {
+            guard let buffer = try buffers.take(size) else { return .dropped(generation: seen) }
+            spare = (buffer, size)
+        }
         let request = try await requests.previewParams(
             source: ask.source, seconds: ask.seconds, width: fitting.width, height: fitting.height)
         // A side past a texture's own limit would be past a whole number's too once it is multiplied to fit it.
@@ -472,7 +508,9 @@ final class Preview: @unchecked Sendable {
                 + "premultiplied BGRA: \(frame.data.count) bytes of \(frame.format)"
             throw PigeonError(code: "internal", message: words, details: ["detail": words])
         }
-        guard let buffer = try buffers.take(target) else { return .dropped }
+        guard let buffer = try spare.flatMap({ $0.size == target ? $0.buffer : nil }) ?? buffers.take(target) else {
+            return .dropped(generation: holding)
+        }
         if try buffers.fill(buffer, target, with: frame) {
             trace(id, "buffer \(buffers.made) of the pool made for \(target.width) x \(target.height)")
         }
@@ -505,11 +543,18 @@ final class Preview: @unchecked Sendable {
                 } else {
                     replace(ask)
                 }
-            case .dropped:
-                // Counted with the requests that were replaced, whoever asked: the frame was not drawn.
-                counts.replacedOne()
-                statsChanged()
-                leave(ask, nil)
+            case .dropped(let generation):
+                // Counted with the requests that were replaced when somebody asked for it: the frame was not drawn.
+                replace(ask)
+                if ask.isRedraw {
+                    // Nothing asked for this picture, so it waits for Flutter to let a buffer go and asks the pool
+                    // again, never the engine, until one is free. The pool's own notice of a free buffer is not posted
+                    // in the iOS simulator, where the tests run, so the wait is a poll of the pool alone.
+                    redrawDroppedAt = generation
+                    bufferWait += 1
+                    let waited = bufferWait
+                    main(Self.bufferWaitMillis) { [weak self] in self?.bufferWaited(waited) }
+                }
             case .failed(let failure, let seen):
                 failed(ask, failure, seen)
             }
@@ -555,7 +600,7 @@ final class Preview: @unchecked Sendable {
             end(playing, "a frame of it could not be drawn: \(error.message ?? error.code)", error)
             if ongoing && !(failure is PreviewBufferFailure) && !ended && status.state == .ready { tell(.ready, error) }
         }
-        if ask.answer == nil && ask.play == nil {
+        if ask.isRedraw {
             // Drawn again only when the surface changes again, never at once: an engine that keeps refusing would
             // otherwise be asked for the same picture as fast as it can refuse.
             redrawFailedAt = seen

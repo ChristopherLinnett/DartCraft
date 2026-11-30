@@ -74,7 +74,9 @@ class _NumberCellState extends State<NumberCell> {
     final String? typed = await askForText(
       context,
       title: widget.name,
-      text: shortNumber(widget.value),
+      // The value itself, not the rounding the cell shows: what is given back is weighed against
+      // the value, and a rounding would let the shown number set without being typed.
+      text: widget.value.toString(),
       keyboardType: const TextInputType.numberWithOptions(
         decimal: true,
         signed: true,

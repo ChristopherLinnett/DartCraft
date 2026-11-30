@@ -70,6 +70,7 @@ class _LayerInspectorState extends State<LayerInspector> {
             ? _Reading(tree: _tree)
             : PropertyNodes(
                 scope: widget.scope,
+                tree: _tree,
                 group: outline,
                 onDeeper: _deeper,
               ),

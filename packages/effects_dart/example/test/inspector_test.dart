@@ -106,100 +106,133 @@ void main() {
   }
 
   /// A scene's answers to the calls of the inspector, as the engine makes them.
-  Answering engineOf(InspectorScene scene, {Answering? refusing}) =>
-      (String command, Map<String, Object?> params) async {
-        final Object? refused = await refusing?.call(command, params);
-        if (refused != null) return refused;
-        final String path = '${params['path']}';
-        switch (command) {
-          case EngineCommandIds.propSet:
-            scene.step(
-              'Change Property',
-              params['merge'],
-              () => scene.setValue(
-                path,
-                params['value'],
-                layer: (params['layer']! as num).toInt(),
-              ),
-            );
-            return params['value'];
-          case EngineCommandIds.editUndo:
-            scene.undo();
-            return <String, Object?>{'undone': 'Change Property'};
-          case EngineCommandIds.propAddKey:
-            final double time = (params['time']! as num).toDouble();
-            scene.addKey(path, time, params['value'] ?? scene.valueOf(path));
-            return <String, Object?>{
-              'compTime': time,
-              'count': scene.keyTimes(path).length,
-              'layerTime': time,
-              'time': time,
-            };
-          case EngineCommandIds.keysSet:
-            final double to = (params['newTime']! as num).toDouble();
-            scene.step(
-              'Edit Keyframe',
-              params['merge'],
-              () =>
-                  scene.moveKey(path, (params['time']! as num).toDouble(), to),
-            );
-            return <String, Object?>{'compTime': to, 'layerTime': to};
-          case EngineCommandIds.engineBatch:
-            final Map<String, Object?> select =
-                ((params['steps']! as List<Object?>)[1]!
-                        as Map<String, Object?>)['params']!
-                    as Map<String, Object?>;
-            final Map<String, Object?> key =
-                (select['keys']! as List<Object?>).single!
-                    as Map<String, Object?>;
-            final double time = (key['time']! as num).toDouble();
-            scene.removeKey(key['path']! as String, time);
-            return <String, Object?>{
-              'results': <Object?>[
-                <String, Object?>{},
-                <String, Object?>{
-                  'keys': <Object?>[
-                    <String, Object?>{'compTime': time, 'layerTime': time},
-                  ],
-                },
-                <String, Object?>{},
+  /// The effects the stand-in's list answers with, whole. An apply names one listed here and no
+  /// other, so the stand-in cannot take an effect its own list never named.
+  const List<Map<String, Object?>> effectCatalog = <Map<String, Object?>>[
+    <String, Object?>{
+      'id': 'ec.channel.invert',
+      'name': 'Invert',
+      'category': 'Channel',
+      'params': <Object?>[],
+    },
+    <String, Object?>{
+      'id': 'ec.blur.gaussian',
+      'name': 'Gaussian Blur',
+      'category': 'Blur & Sharpen',
+      'params': <Object?>[],
+    },
+  ];
+
+  Answering engineOf(
+    InspectorScene scene, {
+    Answering? refusing,
+  }) => (String command, Map<String, Object?> params) async {
+    final Object? refused = await refusing?.call(command, params);
+    if (refused != null) return refused;
+    final String path = '${params['path']}';
+    switch (command) {
+      case EngineCommandIds.propSet:
+        scene.step(
+          'Change Property',
+          params['merge'],
+          () => scene.setValue(
+            path,
+            params['value'],
+            layer: (params['layer']! as num).toInt(),
+          ),
+        );
+        return params['value'];
+      case EngineCommandIds.editUndo:
+        scene.undo();
+        return <String, Object?>{'undone': 'Change Property'};
+      case EngineCommandIds.propAddKey:
+        final double time = (params['time']! as num).toDouble();
+        scene.addKey(path, time, params['value'] ?? scene.valueOf(path));
+        return <String, Object?>{
+          'compTime': time,
+          'count': scene.keyTimes(path).length,
+          'layerTime': time,
+          'time': time,
+        };
+      case EngineCommandIds.keysSet:
+        final double to = (params['newTime']! as num).toDouble();
+        scene.step(
+          'Edit Keyframe',
+          params['merge'],
+          () => scene.moveKey(path, (params['time']! as num).toDouble(), to),
+        );
+        return <String, Object?>{'compTime': to, 'layerTime': to};
+      case EngineCommandIds.engineBatch:
+        final List<Object?> steps = params['steps']! as List<Object?>;
+        // The engine selects and deletes keyframes in the composition it has active, so a
+        // removing batch opens the composition, selects the keyframe, and deletes it, in that
+        // order and no other: the step that deletes names nothing of its own.
+        expect(
+          <Object?>[
+            for (final Object? step in steps)
+              (step! as Map<String, Object?>)['command'],
+          ],
+          <Object?>[
+            EngineCommandIds.compOpen,
+            EngineCommandIds.keysSelect,
+            EngineCommandIds.keysDelete,
+          ],
+        );
+        expect(
+          (steps[2]! as Map<String, Object?>)['params']!
+              as Map<String, Object?>,
+          isEmpty,
+        );
+        final Map<String, Object?> select =
+            (steps[1]! as Map<String, Object?>)['params']!
+                as Map<String, Object?>;
+        final Map<String, Object?> key =
+            (select['keys']! as List<Object?>).single! as Map<String, Object?>;
+        final double time = (key['time']! as num).toDouble();
+        scene.removeKey(key['path']! as String, time);
+        return <String, Object?>{
+          'results': <Object?>[
+            <String, Object?>{},
+            <String, Object?>{
+              'keys': <Object?>[
+                <String, Object?>{'compTime': time, 'layerTime': time},
               ],
-            };
-          case EngineCommandIds.effectList:
-            return <Object?>[
-              <String, Object?>{
-                'id': 'ec.channel.invert',
-                'name': 'Invert',
-                'category': 'Channel',
-                'params': <Object?>[],
-              },
-              <String, Object?>{
-                'id': 'ec.blur.gaussian',
-                'name': 'Gaussian Blur',
-                'category': 'Blur & Sharpen',
-                'params': <Object?>[],
-              },
-            ];
-          case EngineCommandIds.effectApply:
-            final String effect = params['effect']! as String;
-            final added = scene.addEffect(effect, 'Invert');
-            return <String, Object?>{
-              'effect': effect,
-              'effects': <Object?>[added.uid],
-              'paths': <Object?>[added.path],
-            };
-          case EngineCommandIds.effectReorder:
-            scene.reorderEffect(
-              (params['effect']! as num).toInt(),
-              (params['index']! as num).toInt(),
-            );
-            return <String, Object?>{};
-          case EngineCommandIds.effectRemove:
-            scene.removeEffect((params['effect']! as num).toInt());
-            return <String, Object?>{};
+            },
+            <String, Object?>{},
+          ],
+        };
+      case EngineCommandIds.effectList:
+        return effectCatalog;
+      case EngineCommandIds.effectApply:
+        final String effect = params['effect']! as String;
+        String? listed;
+        for (final Map<String, Object?> entry in effectCatalog) {
+          if (entry['id'] == effect) {
+            listed = entry['name']! as String;
+          }
         }
-        return null;
-      };
+        if (listed == null) {
+          final String words = 'no such effect `$effect`';
+          throw NotFoundException(words, message: words);
+        }
+        final added = scene.addEffect(effect, listed);
+        return <String, Object?>{
+          'effect': effect,
+          'effects': <Object?>[added.uid],
+          'paths': <Object?>[added.path],
+        };
+      case EngineCommandIds.effectReorder:
+        scene.reorderEffect(
+          (params['effect']! as num).toInt(),
+          (params['index']! as num).toInt(),
+        );
+        return <String, Object?>{};
+      case EngineCommandIds.effectRemove:
+        scene.removeEffect((params['effect']! as num).toInt());
+        return <String, Object?>{};
+    }
+    return null;
+  };
 
   /// A project that is open over an engine that answers [scene], at a screen [width] wide. Its
   /// document reads a slice whose reply is longer than [heavyReadLength] only once no drag is under
@@ -571,8 +604,8 @@ void main() {
       expect(cell('12'), findsOneWidget);
     });
 
-    testWidgets('the engine takes with a warning shows it, until the next '
-        'call', (WidgetTester tester) async {
+    testWidgets('the engine takes with a warning shows it, with the keyframe '
+        'it added, until the next call', (WidgetTester tester) async {
       const String words =
           'Keyframe at comp time 20 s is outside the layer\'s active range '
           '[0 s, 10 s).';
@@ -580,16 +613,25 @@ void main() {
       await open(
         tester,
         scene: scene,
-        refusing: (String command, Map<String, Object?> params) =>
-            command == EngineCommandIds.propAddKey
-            ? <String, Object?>{
-                'compTime': 20,
-                'count': 1,
-                'layerTime': 20,
-                'time': 20,
-                'warning': words,
-              }
-            : null,
+        refusing: (String command, Map<String, Object?> params) {
+          if (command != EngineCommandIds.propAddKey) {
+            return null;
+          }
+          // The engine took the call: the keyframe is in, and the warning only
+          // says where it lies.
+          scene.addKey(
+            positionPath,
+            (params['time']! as num).toDouble(),
+            scene.valueOf(positionPath),
+          );
+          return <String, Object?>{
+            'compTime': 20,
+            'count': 1,
+            'layerTime': 20,
+            'time': 20,
+            'warning': words,
+          };
+        },
       );
       await tester.tap(
         find.descendant(
@@ -602,12 +644,49 @@ void main() {
         find.descendant(of: view(positionPath), matching: find.text(words)),
         findsOneWidget,
       );
+      expect(
+        find.descendant(
+          of: view(positionPath),
+          matching: find.text('20 s: 320, 180, 0'),
+        ),
+        findsOneWidget,
+        reason:
+            'the keyframe the engine took is a keyframe of the property now',
+      );
       await type(
         tester,
         find.descendant(of: view(positionPath), matching: cell('x 320')),
         '5',
       );
       expect(find.text(words), findsNothing);
+    });
+
+    testWidgets('after an undo is added at the time the undo leaves the '
+        'composition standing at', (WidgetTester tester) async {
+      final Rig rig = await open(tester);
+      await type(tester, cell('100'), '80');
+      rig.scene.setPlayhead(2);
+      await rig.document.undo();
+      await settle(tester);
+      expect(
+        cell('100'),
+        findsOneWidget,
+        reason: 'the undo took the typing back',
+      );
+      await tester.tap(
+        find.descendant(
+          of: view(positionPath),
+          matching: find.byTooltip('Add keyframe at the playhead'),
+        ),
+      );
+      await settle(tester);
+      expect(
+        rig.sentOf(EngineCommandIds.propAddKey).single['time'],
+        2,
+        reason:
+            'the engine answers every read at the time its composition '
+            'now stands at, which the undo leaves at two seconds',
+      );
     });
 
     testWidgets('is removed by its button, as the engine\'s own deletion of '
@@ -662,8 +741,28 @@ void main() {
           .single;
       expect(applied['layers'], <Object?>[4]);
       expect(applied['comp'], 1);
+      expect(applied['effect'], 'ec.channel.invert');
       expect(find.byType(AddEffectSheet), findsNothing);
       expect(find.text('Invert'), findsOneWidget);
+    });
+
+    test('the scene gives a freshly added effect a uid no other effect holds, '
+        'however many came and went', () {
+      final InspectorScene scene = InspectorScene()
+        ..addEffect('ec.channel.invert', 'Invert')
+        ..removeEffect(27);
+      final ({int uid, String path}) again = scene.addEffect(
+        'ec.channel.invert',
+        'Invert',
+      );
+      expect(again.path, 'effects/#2');
+      expect(
+        scene.effectUids.toSet(),
+        hasLength(2),
+        reason:
+            'the engine gives each effect a uid of its own, and so does '
+            'the scene that stands in for it',
+      );
     });
 
     testWidgets('is moved by the buttons of its tile, and the first cannot go '
@@ -1246,6 +1345,33 @@ void main() {
       expect(rig.sentOf(EngineCommandIds.propSet), isEmpty);
     });
 
+    testWidgets('begins with the whole of a value a cell only rounds, so what '
+        'is typed is weighed against the value and not the rounding', (
+      WidgetTester tester,
+    ) async {
+      final Rig rig = await open(tester);
+      await type(tester, cell('100'), '1.234375');
+      expect(
+        cell('1.23'),
+        findsOneWidget,
+        reason: 'the cell shows the value rounded to two places',
+      );
+      await tester.tap(cell('1.23'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '1.234375',
+        reason:
+            'the sheet holds the value itself, not the rounding the cell '
+            'shows beside its name',
+      );
+      await tester.enterText(find.byType(TextField), '1.23');
+      await tester.tap(find.text('Set'));
+      await tester.pumpAndSettle();
+      await settle(tester);
+      expect(rig.sentOf(EngineCommandIds.propSet).last['value'], 1.23);
+    });
+
     testWidgets('a part of a vector sets the whole of it', (
       WidgetTester tester,
     ) async {
@@ -1471,6 +1597,34 @@ void main() {
       ]);
     });
 
+    testWidgets('a reply that lists a colour wrong is refused in the engine\'s '
+        'own words, not drawn', (WidgetTester tester) async {
+      final Rig rig = await open(tester, scene: kinds());
+      await openTile(tester, 'Basic Text');
+      await openTile(tester, 'Fill and Stroke');
+      rig.scene.setValue('effects/#2/fillAndStroke/fillColor', <Object?>[
+        1.0,
+        0.0,
+      ], layer: kindsLayer);
+      await rig.document.refresh();
+      await settle(tester);
+      expect(
+        tester.takeException(),
+        isNull,
+        reason:
+            'a reply of the wrong shape is a typed refusal, never a drawn '
+            'half colour nor a crash',
+      );
+      expect(
+        find.descendant(
+          of: view('effects/#2/fillAndStroke/fillColor'),
+          matching: cell('r 1'),
+        ),
+        findsOneWidget,
+        reason: 'the row keeps standing as the engine last answered it',
+      );
+    });
+
     testWidgets(
       'a path, a gradient and a menu whose choices the engine does not '
       'list are shown as the engine holds them, and cannot be set',
@@ -1568,6 +1722,41 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Reading…'), findsNothing);
+    });
+
+    testWidgets('whose deeper reading is refused says so in the engine-shaped '
+        'words, where it was reading itself, and leaves what was read '
+        'standing', (WidgetTester tester) async {
+      final Rig rig = await open(
+        tester,
+        scene: kinds()..refuseTreePast(kindsLayer, treeDepth),
+      );
+      await openTile(tester, 'Basic Text');
+      await openTile(tester, 'Fill and Stroke');
+      await settle(tester);
+      expect(
+        find.text('Reading…'),
+        findsNothing,
+        reason: 'the group tells what happened instead of reading forever',
+      );
+      expect(
+        find.textContaining('the engine replied with text for `properties`'),
+        findsOneWidget,
+        reason:
+            'the refused reading is told in the words of the shape that '
+            'came back wrong',
+      );
+      expect(
+        find.text('Fill Color'),
+        findsNothing,
+        reason: 'what was not read names nothing',
+      );
+      expect(
+        find.text('Basic Text'),
+        findsOneWidget,
+        reason: 'what was read stands all the same',
+      );
+      expect(rig.scene.asked.length, lessThan(mostReads));
     });
   });
 

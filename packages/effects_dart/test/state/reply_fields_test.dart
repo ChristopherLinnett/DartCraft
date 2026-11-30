@@ -473,6 +473,36 @@ void main() {
       expect(parse(read, withField(line, <Object>['time'], 3.5)).time, 3.5);
     });
 
+    test('what a vector answers in the tree is its numbers, counted, in the '
+        'value and in every key\'s', () {
+      // The recorded tree's Position is a vec3, which the engine lists as
+      // three numbers, and it answers the same in a node's value as in its
+      // keys: at any other count the reply is not what it said it was.
+      final Map<List<Object>, String> wrong = <List<Object>, String>{
+        <Object>[...position, 'value']:
+            '`get_layer`: the engine replied with a list for '
+            '`properties.children[2].children[1].value` where a list of '
+            'three numbers was expected',
+        <Object>[...position, 'keys', 0, 'value']:
+            '`get_layer`: the engine replied with a list for '
+            '`properties.children[2].children[1].keys[0].value` where a '
+            'list of three numbers was expected',
+      };
+      wrong.forEach((List<Object> path, String words) {
+        for (final Object? given in <Object?>[
+          <Object?>[],
+          <Object?>[1.0, 0.0],
+          <Object?>[1.0, 0.0, 0.0, 1.0],
+        ]) {
+          expect(
+            () => parse(read, withField(line, path, given)),
+            throwsA(internalError(words)),
+            reason: '$path as $given',
+          );
+        }
+      });
+    });
+
     test('holds what the engine answered', () {
       final PropertyNode root = parse(read, line).root;
       expect(root.path, '');
@@ -789,6 +819,57 @@ void main() {
               outInterpolation: 'Linear',
             ),
           ],
+        ),
+      );
+    });
+
+    test('what a vector or a colour answers is its numbers, counted, in the '
+        'value and in every key\'s', () {
+      // The recorded property is a vec3, which the engine lists as three numbers.
+      expect(parse(read, line).value, <double>[10, 5, 0]);
+      final Map<List<Object>, String> wrong = <List<Object>, String>{
+        <Object>['value']:
+            '`get_property`: the engine replied with a list for `value` where '
+            'a list of three numbers was expected',
+        <Object>['keys', 0, 'value']:
+            '`get_property`: the engine replied with a list for '
+            '`keys[0].value` where a list of three numbers was expected',
+      };
+      wrong.forEach((List<Object> path, String words) {
+        for (final Object? given in <Object?>[
+          <Object?>[],
+          <Object?>[1.0, 0.0],
+          <Object?>[1.0, 0.0, 0.0, 1.0],
+        ]) {
+          expect(
+            () => parse(read, withField(line, path, given)),
+            throwsA(internalError(words)),
+            reason: '$path as $given',
+          );
+        }
+      });
+      // A colour is what the engine answers as four numbers, and it holds them
+      // as they stand, refused at any other count. The key the recording holds
+      // is one of the vec3, so it is set aside for a read that is only about
+      // the value's own count.
+      String colour(Object? value) => withField(
+        withField(withField(line, <Object>['type'], 'color'), <Object>[
+          'keys',
+        ], <Object?>[]),
+        <Object>['value'],
+        value,
+      );
+      expect(
+        parse(read, colour(<Object?>[1.0, 0.0, 0.0, 1.0])).value,
+        <Object?>[1.0, 0.0, 0.0, 1.0],
+      );
+      expect(
+        () => parse(read, colour(<Object?>[1.0, 0.0])),
+        throwsA(
+          internalError(
+            '`get_property`: the engine replied with a list for `value` where '
+            'a list of four numbers was expected',
+          ),
         ),
       );
     });

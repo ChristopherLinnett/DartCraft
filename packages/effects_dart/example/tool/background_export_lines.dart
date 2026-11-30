@@ -1,6 +1,6 @@
-// What the app of a background export proof (`background_export.dart`) and the program that
-// drives it (`run_background_export.dart`) say to each other. It imports nothing, since the
-// driver runs on the plain Dart VM, where Flutter does not.
+// What the app of a background export proof (`background_export.dart`) and the programs that
+// drive it (`run_background_export.dart`, `run_background_export_ios.dart`) say to each other. It
+// imports nothing, since the drivers run on the plain Dart VM, where Flutter does not.
 
 /// The word every line of the proof starts with.
 const String proofWord = 'BG-EXPORT';
@@ -16,6 +16,16 @@ const String serviceUp = '$proofWord SERVICE-UP';
 /// The line the app prints when its export is under way and writing frames: the driver then sends
 /// the app to the background.
 const String underWay = '$proofWord UNDER-WAY';
+
+/// How the end of the line [underWay] starts: [systemTaskHeld] follows it, or why the system holds no task
+/// for the export.
+const String systemTask = 'system task: ';
+
+/// What follows [systemTask] where the system holds a task for the export.
+const String systemTaskHeld = 'held';
+
+/// The line the app of [recoverFlavor] prints once it shows the offer to export again.
+const String offered = '$proofWord OFFERED';
 
 /// The line the app prints just before its process is ended, as the system ends one that low
 /// memory takes: the files the export had written are named in the marker the app left.
@@ -33,6 +43,9 @@ const String proofFailed = '$proofWord FAIL';
 
 /// The name of the `--dart-define` that says which flavor of the app a run is.
 const String flavorDefine = 'background_export_flavor';
+
+/// The name of the optional `--dart-define` that says how many seconds the exported composition lasts.
+const String secondsDefine = 'background_export_seconds';
 
 /// The flavor whose export runs to its end while the app is in the background.
 const String finishFlavor = 'finish';
@@ -77,6 +90,9 @@ const Duration beforeGoing = Duration(seconds: 15);
 
 /// What the export's files are called.
 const String outputBase = 'background';
+
+/// What the files of the export that the offer leads to are called, which no file of the killed one starts with.
+const String againBase = 'again';
 
 /// The folder of the export's files, in the app's files folder.
 const String outputPath = 'background_export/container/out';
