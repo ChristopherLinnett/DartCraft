@@ -325,6 +325,51 @@ void main() {
   );
 
   testWidgets(
+    'a proof a stop holds past the bound hears nothing more, what a run '
+    'prints after the bound is neither handed on nor ends it, and the stop '
+    'alone ends it',
+    (WidgetTester tester) async {
+      MachineRun? stopped;
+      final Told told = Told(
+        tester,
+        onLine: (String line, MachineRun run) => run.end(line == 'late hold'),
+        onAppStop: (MachineRun run, Object? reason) => stopped = run,
+      );
+      told.run.exits();
+      await told.settle();
+      told.run.prints(message('app.stop', <String, Object?>{'error': 'gone'}));
+      await told.settle();
+      expect(stopped, isNotNull, reason: 'the stop was told');
+      expect(told.held, isNull, reason: 'the stop is the proof to end');
+
+      await told.settle(drainLimit);
+      expect(told.words.lines, <String>[
+        '`flutter run` ended, and its output was still open $drainLimit later: '
+            'what is printed from here on is not heard',
+      ]);
+      expect(told.held, isNull);
+
+      // The cutoff says the whole of it: nothing past it reaches the proof, or ends it.
+      told.run
+        ..prints('late hold')
+        ..complains('late complaint');
+      await told.settle();
+      expect(told.heard, isEmpty, reason: 'the bound does not hear');
+      expect(told.words.lines, hasLength(1));
+      expect(
+        told.held,
+        isNull,
+        reason: 'what the bound does not hear ends nothing',
+      );
+
+      // The proof past the bound remains the stop's to end, with no line more heard.
+      stopped!.end(true);
+      await told.settle();
+      expect(told.held, isTrue);
+    },
+  );
+
+  testWidgets(
     'a stop that is read after the run\'s end was told is told to what '
     'drives the run, which then ends the proof and nothing else does',
     (WidgetTester tester) async {

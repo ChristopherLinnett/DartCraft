@@ -142,6 +142,13 @@ Future<bool> proveOnDevice({
               '`flutter run` ended, and its output was still open $drainLimit '
               'later: what is printed from here on is not heard',
             );
+            // The bound was told as the whole of it: past it nothing more of the run is
+            // heard, whichever way the proof stands. Both subscriptions end here, so what
+            // a program the run started prints from here on neither reaches whoever reads
+            // the lines nor ends the proof. The proof keeps its own ends: the stop told
+            // through onAppStop, the limit, and the run's own going.
+            unawaited(out.cancel());
+            unawaited(errors.cancel());
             return const <void>[];
           },
         ),
