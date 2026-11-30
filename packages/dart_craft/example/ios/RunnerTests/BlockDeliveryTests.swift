@@ -314,6 +314,23 @@ import Testing
         #expect(frees(taken) == 0 && frees(left) == 1)
     }
 
+    @Test func everyAnswerOnItsWayWhenTheEngineGoesNoneTakenHasItsAddressFreedOnceAsItsSessionEnds() async throws {
+        // The order of a Flutter engine that ends while answers are on their way to its Dart: each is handed over,
+        // the detach runs, the session ends, and every address is freed once, none twice and none kept.
+        let (host, handle) = try await started()
+        var blocks: [(name: String, block: Int64)] = []
+        for (name, call) in carrying(host, handle) {
+            blocks.append((name, try await call(theSession)))
+        }
+        await host.detach().value
+        #expect(memory.frees.isEmpty)
+        delivery.end(session: theSession)
+        for (name, block) in blocks {
+            #expect(frees(block) == 1, "\(name)")
+        }
+        #expect(memory.frees.count == blocks.count)
+    }
+
     @Test func aTakeAndAnEndAtTheSameMomentLeaveOneOwnerWhicheverComesFirst() async throws {
         for _ in 0..<races {
             let memory = CountingMemory()

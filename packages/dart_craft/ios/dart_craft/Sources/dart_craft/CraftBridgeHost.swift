@@ -344,14 +344,6 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
     }
 }
 
-extension PixelSize {
-    /// A size as it crossed, as whole pixels no smaller than one a side and no larger than a 32-bit count holds.
-    fileprivate init(_ message: PreviewSizeMessage) {
-        func pixels(_ length: Int64) -> Int { Int(min(max(length, 1), Int64(Int32.max))) }
-        self.init(width: pixels(message.width), height: pixels(message.height))
-    }
-}
-
 /// Runs `body` and answers what it answers, with any failure as the `PigeonError` Dart reads.
 private func bridged<T: Sendable>(_ body: @Sendable () async throws -> T) async throws -> T {
     do {

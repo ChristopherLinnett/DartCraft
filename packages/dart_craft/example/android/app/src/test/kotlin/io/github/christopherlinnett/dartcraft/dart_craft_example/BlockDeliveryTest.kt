@@ -233,6 +233,17 @@ class BlockDeliveryTest : HostTesting() {
         assertEquals(mapOf(left to 1), hostMemory.frees)
     }
 
+    @Test fun `every answer on its way when the engine goes, none taken, has its address freed once as its session ends`() {
+        // The order of a Flutter engine that ends while answers are on their way to its Dart: each is handed over,
+        // the detach runs, the session ends, and every address is freed once, none twice and none kept.
+        val blocks = carrying.map { (name, call) -> name to pigeon { call(SESSION) } }
+        runBlocking { host.detach().join() }
+        assertEquals(emptyMap<Long, Int>(), hostMemory.frees)
+        delivery.end(SESSION)
+        for ((name, block) in blocks) assertEquals(name, 1, frees(block))
+        assertEquals(blocks.size, hostMemory.frees.size)
+    }
+
     @Test fun `a take and an end at the same moment leave one owner, whichever comes first`() {
         var taken = 0
         var ended = 0

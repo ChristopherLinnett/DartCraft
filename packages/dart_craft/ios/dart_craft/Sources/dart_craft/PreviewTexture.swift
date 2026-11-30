@@ -59,6 +59,23 @@ final class PreviewTexture: NSObject, FlutterTexture, @unchecked Sendable {
     }
 }
 
+/// What makes the pool of `size` buffers: CoreVideo, or a test's own, which refuses a size CoreVideo grants.
+typealias PoolMaker = @Sendable (_ size: PixelSize) -> (status: CVReturn, pool: CVPixelBufferPool?)
+
+/// CoreVideo's own pool of 32-bit BGRA, IOSurface-backed and Metal-compatible buffers of `size` pixels.
+let corePools: PoolMaker = { size in
+    let attributes: [CFString: Any] = [
+        kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
+        kCVPixelBufferWidthKey: size.width,
+        kCVPixelBufferHeightKey: size.height,
+        kCVPixelBufferIOSurfacePropertiesKey: [String: Any](),
+        kCVPixelBufferMetalCompatibilityKey: true,
+    ]
+    var created: CVPixelBufferPool?
+    let status = CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, attributes as CFDictionary, &created)
+    return (status, created)
+}
+
 /// The frame feed's buffers: a pool of its own for each preview, of the size the texture has in use, 32-bit BGRA,
 /// IOSurface-backed and Metal-compatible, which is what Flutter draws without a copy.
 ///
@@ -71,8 +88,11 @@ struct PreviewBuffers {
     /// The most buffers a preview's pool allocates.
     static let threshold = 4
 
+    private let pools: PoolMaker
     private var pool: CVPixelBufferPool?
     private var size = PixelSize(width: 0, height: 0)
+
+    init(pools: @escaping PoolMaker = corePools) { self.pools = pools }
 
     /// Where the frame sits in each buffer the pool of the size in use has handed out, by the buffer's surface: the
     /// pool hands the same buffers out again, and what lies around a frame must never be an older one. A buffer is
@@ -89,15 +109,7 @@ struct PreviewBuffers {
         if let held = pool, self.size == size {
             current = held
         } else {
-            let attributes: [CFString: Any] = [
-                kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
-                kCVPixelBufferWidthKey: size.width,
-                kCVPixelBufferHeightKey: size.height,
-                kCVPixelBufferIOSurfacePropertiesKey: [String: Any](),
-                kCVPixelBufferMetalCompatibilityKey: true,
-            ]
-            var created: CVPixelBufferPool?
-            let status = CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, attributes as CFDictionary, &created)
+            let (status, created) = pools(size)
             guard status == kCVReturnSuccess, let created else {
                 throw PreviewBufferFailure(
                     what: "no pool of \(size.width) x \(size.height) buffers could be made", status: status)

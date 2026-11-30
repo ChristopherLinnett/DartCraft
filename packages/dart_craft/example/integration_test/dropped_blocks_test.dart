@@ -84,12 +84,20 @@ void main() {
           await enginesChannel.invokeMethod<void>('destroy');
         }
       }, rounds);
-      // Had no answer been on its way when its Dart ended, the heap would say nothing of one that was.
-      expect(freed, greaterThan(0));
+      // The count of a process's frees says at least how many blocks came back while these engines ended, and
+      // nothing more: it cannot name which block any one free was, so it cannot say each answer that was on its
+      // way came back exactly once and none twice. That holds block by block where the memory names every block:
+      // `every answer on its way when the engine goes, none taken, has its address freed once as its session ends`
+      // in `BlockDeliveryTest` on Android and `everyAnswerOnItsWayWhenTheEngineGoesNoneTakenHasItsAddressFreedOnceAsItsSessionEnds`
+      // in `BlockDeliveryTests` on iOS, each block handed over, the detach run, the session ended, and each
+      // address then given back once; beside them, `a block that Dart did not take goes back as its session ends,
+      // once` and its twin hold every form of answer when only the session ends. The heap bound is this device's
+      // real allocator saying no answer was left in it whole.
+      expect(freed, greaterThanOrEqualTo(rounds));
       expect(
         await heap() - before,
         lessThan(rounds * manyAnswersBytes ~/ 4),
-        reason: '$freed blocks were given back natively',
+        reason: 'at least $freed blocks were given back natively',
       );
     },
     timeout: const Timeout(Duration(minutes: 5)),

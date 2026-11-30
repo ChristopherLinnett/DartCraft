@@ -11,6 +11,26 @@ import 'craft_exception.dart';
 import 'generated/bridge.g.dart';
 import 'own_words.dart';
 
+/// The largest side, in pixels, a preview's texture takes: a larger one is refused with an [InvalidParamsException] that
+/// names the size and this limit, by the native side and before any buffer is asked for.
+///
+/// A texture is written whole, and a platform's pool grants far more than a device can hold (2^30 pixels wide,
+/// 4 GiB, with nothing committed until the write), so the library states what it will write. The number is the
+/// largest side a composition has: EffectCraft holds its compositions to 30,000 pixels a side, as After Effects
+/// does, so a longer side is cleared memory that no picture fills. The native sides hold their own constant of this
+/// number, Kotlin's `MAX_PREVIEW_SIDE` and Swift's `maxPreviewSide`, and a test holds the three to one.
+const int maxPreviewSide = 30000;
+
+/// The most pixels, in all, a preview's texture takes: a larger one is refused with an [InvalidParamsException] that
+/// names the size and this limit, by the native side and before any buffer is asked for.
+///
+/// It is 2^29, the least power of two over the pixels the native boundary carries of a frame: the parent's boundary
+/// refuses a frame of more than 2,147,483,631 bytes, which is 536,870,907 pixels of four bytes and about 23,170 by
+/// 23,170, so a texture of more holds a picture no frame can fill. The sides alone do not bound it, since two sides of
+/// [maxPreviewSide] hold 900 million pixels, 3.6 GB. The native sides hold their own constant of this number, Kotlin's
+/// `MAX_PREVIEW_PIXELS` and Swift's `maxPreviewPixels`, and a test holds the three to one.
+const int maxPreviewPixels = 512 * 1024 * 1024;
+
 /// What a preview shows, without its time: a Craft app's own request, which that app's plugin builds and its native
 /// side or its engine reads. `dart_craft` carries it there and names no field of it.
 final class PreviewSource {
@@ -288,7 +308,8 @@ final class PreviewController {
   /// transparent.
   ///
   /// Throws a [CraftException] when the preview cannot be made: an [UnsupportedException] for an engine whose
-  /// plugin offers no preview, and an [InternalErrorException] whose message begins `not-started` for an engine
+  /// plugin offers no preview, an [InvalidParamsException] for a size over [maxPreviewSide] a side or
+  /// [maxPreviewPixels] in all, and an [InternalErrorException] whose message begins `not-started` for an engine
   /// that has ended.
   static Future<PreviewController> create(
     CraftEngine engine, {
@@ -459,9 +480,10 @@ final class PreviewController {
     );
   }
 
-  /// Asks a texture size in physical pixels. Any size is accepted and none refused; the size in use is
-  /// `handle.pixelSize`. The next frame is drawn at it into the same texture. Completes when the size in use is
-  /// set. On a `gpu` feed whose engine has answered nothing for 30 seconds the size is left as it was, and this
+  /// Asks a texture size in physical pixels, at most [maxPreviewSide] a side and [maxPreviewPixels] in all: a larger
+  /// size fails with an [InvalidParamsException] naming it and the limit, and the size in use is left as it was. The
+  /// size in use is `handle.pixelSize`. The next frame is drawn at it into the same texture. Completes when the size
+  /// in use is set. On a `gpu` feed whose engine has answered nothing for 30 seconds the size is left as it was, and this
   /// fails with a [GpuException], as a frame that waited as long does.
   Future<void> setPixelSize(Size pixelSize) async {
     _refuseDisposed();
