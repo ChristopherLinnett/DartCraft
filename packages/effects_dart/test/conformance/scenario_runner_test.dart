@@ -1,0 +1,876 @@
+// The runner of the parent's conformance corpus, over a stand-in for the engine: what it sends,
+// what it holds each answer to, and the words of each failure it finds. A deliberate wrong answer
+// of the door fails the scenario it is held to, naming the step and the value.
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:effects_dart/effects_dart.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../example/integration_test/conformance/corpus.dart';
+import '../../example/integration_test/conformance/scenario_runner.dart';
+import '../support/corpus_text.dart';
+import '../support/engine_life.dart';
+import '../support/recording_transport.dart';
+
+/// Answers a request of the stand-in engine: what it throws is what the request fails with.
+typedef Answer = Object? Function(String method, Map<String, Object?> params);
+
+/// What a run of the runner is given, and what it started.
+final class Rig {
+  Rig({this.answer, this.line, Map<String, List<int>>? files})
+    : files = files ?? <String, List<int>>{} {
+    root = Directory.systemTemp.createTempSync('conformance-runner-');
+    addTearDown(() => root.deleteSync(recursive: true));
+  }
+
+  final Answer? answer;
+  final String? Function(String line)? line;
+  final Map<String, List<int>> files;
+  late final Directory root;
+
+  /// The transport of each engine the runner started, in order.
+  final List<RecordingTransport> transports = <RecordingTransport>[];
+
+  /// The folders and the GPU choice each engine was started with.
+  final List<(Folders, GpuChoice)> starts = <(Folders, GpuChoice)>[];
+
+  /// The start of an engine the next call of the runner makes.
+  Future<EffectsEngine> start(Folders folders, GpuChoice gpu) async {
+    starts.add((folders, gpu));
+    final RecordingTransport transport = RecordingTransport(
+      answerRequest:
+          answer ??
+          (String method, Map<String, Object?> params) => <String, Object?>{},
+      answerLine: line,
+    );
+    transports.add(transport);
+    return EffectsEngine(transport);
+  }
+
+  ScenarioRunner get runner => ScenarioRunner(
+    root: root,
+    start: start,
+    read: (String path) async =>
+        files[path] ?? (throw StateError('the corpus has no file $path')),
+  );
+
+  Future<Outcome> run(String corpus) async =>
+      runner.run(Corpus.parse(corpus).scenarios.single);
+}
+
+/// A scenario with one step that makes the request `info` and holds [expects].
+String info(String expects) => scenario('''
+[[scenario.step]]
+[[scenario.step.call]]
+kind = "request"
+method = "info"
+$expects''');
+
+const String versionIs = '''
+[[scenario.expect]]
+step = 0
+pointer = "/version"
+equals = "0.24.1"
+''';
+
+/// Waits for the stand-in engine's job [index] to be listened to, which is when its reports are
+/// heard.
+Future<StandInJob> jobHeard(
+  RecordingTransport transport, [
+  int index = 0,
+]) async {
+  while (transport.life.jobs.length <= index ||
+      !transport.life.jobs[index].isListened) {
+    await Future<void>.delayed(Duration.zero);
+  }
+  return transport.life.jobs[index];
+}
+
+void main() {
+  group('a step', () {
+    test(
+      'starts an engine afresh on the CPU in the folders of its scenario, '
+      'whose working folders are hidden, and ends it with the step',
+      () async {
+        final Rig rig = Rig(
+          answer: (String method, Map<String, Object?> params) =>
+              <String, Object?>{'version': '0.24.1'},
+        );
+        final Outcome outcome = await rig.run(
+          scenario('''
+[[scenario.step]]
+[[scenario.step.call]]
+kind = "request"
+method = "info"
+[[scenario.step]]
+[scenario.step.host]
+plugins = "plug-ins"
+[[scenario.step.call]]
+kind = "request"
+method = "info"
+$versionIs'''),
+        );
+        expect(outcome.failures, isEmpty);
+        expect(outcome.steps, 2);
+        expect(rig.starts, hasLength(2));
+        final String container = Directory('${rig.root.path}/T1')
+            .resolveSymbolicLinksSync();
+        for (final (Folders folders, GpuChoice gpu) in rig.starts) {
+          expect(gpu, GpuChoice.cpuOnly);
+          expect(folders.container, container);
+          expect(folders.bundle, container);
+          expect(folders.config, '$container/.config');
+          expect(folders.cache, '$container/.cache');
+          expect(folders.models, '$container/.models');
+          expect(folders.staged, '$container/.staged');
+        }
+        expect(rig.starts[0].$1.plugins, isNull);
+        expect(rig.starts[1].$1.plugins, '$container/plug-ins');
+        expect(
+          rig.transports.map((RecordingTransport t) => t.life.hasEnded),
+          <bool>[true, true],
+        );
+        expect(
+          rig.transports.map(
+            (RecordingTransport t) => t.requests.single.method,
+          ),
+          <String>['info', 'info'],
+        );
+      },
+    );
+
+    test(
+      'that fails to start ends the scenario with the failure as its answer',
+      () async {
+        final Outcome outcome =
+            await ScenarioRunner(
+              root: Rig().root,
+              start: (Folders folders, GpuChoice gpu) =>
+                  throw const IoException(
+                    'the folder',
+                    message: 'cannot write the folder',
+                  ),
+              read: (String path) async => <int>[],
+            ).run(
+              Corpus.parse(
+                info('''
+[[scenario.expect]]
+step = 0
+pointer = "/kind"
+equals = "Io"
+'''),
+              ).scenarios.single,
+            );
+        expect(outcome.failures, isEmpty);
+      },
+    );
+  });
+
+  group('holds each answer to what the corpus says', () {
+    test('a number is the same number written either way', () async {
+      final Rig rig = Rig(
+        answer: (String method, Map<String, Object?> params) =>
+            <String, Object?>{'commands': 764.0, 'version': '0.24.1'},
+      );
+      final Outcome outcome = await rig.run(
+        info('''
+[[scenario.expect]]
+step = 0
+pointer = "/commands"
+equals = 764
+$versionIs'''),
+      );
+      expect(outcome.failures, isEmpty);
+      expect(outcome.checks, 2);
+    });
+
+    test('a wrong answer of the door fails the scenario, naming the step and '
+        'the value', () async {
+      final Rig rig = Rig(
+        answer: (String method, Map<String, Object?> params) =>
+            <String, Object?>{'version': '0.0.0'},
+      );
+      final Outcome outcome = await rig.run(info(versionIs));
+      expect(outcome.failures, <String>[
+        'step 0 /version: found "0.0.0", expected "0.24.1"',
+      ]);
+    });
+
+    test('a value that is not there, a count that is not the answer\'s, a '
+        'value that holds no items, a document the step did not print: '
+        'each fails in its own words', () async {
+      final Rig rig = Rig(
+        answer: (String method, Map<String, Object?> params) =>
+            <String, Object?>{
+              'items': <Object?>[1, 2],
+              'name': 'x',
+            },
+      );
+      final Outcome outcome = await rig.run(
+        info('''
+[[scenario.expect]]
+step = 0
+pointer = "/missing"
+equals = 1
+[[scenario.expect]]
+step = 0
+pointer = "/items"
+length = 3
+[[scenario.expect]]
+step = 0
+pointer = "/name"
+length = 1
+[[scenario.expect]]
+step = 0
+output = 2
+pointer = ""
+length = 1
+[[scenario.expect]]
+step = 0
+pointer = "/items/1"
+equals = 3
+[[scenario.expect]]
+step = 0
+pointer = "/items"
+length = 2
+'''),
+      );
+      expect(outcome.failures, <String>[
+        'step 0 /missing: the output has no such value',
+        'step 0 /items: holds 2 items, expected 3',
+        'step 0 /name: found "x", which holds no items',
+        'step 0 : the step printed 1 documents, none at 2',
+        'step 0 /items/1: found 2, expected 3',
+      ]);
+    });
+
+    test('a failure of the plug-in is an answer when the scenario judges its '
+        'kind, and the words and the kind are the engine\'s', () async {
+      final Rig rig = Rig(
+        answer: (String method, Map<String, Object?> params) =>
+            throw const NotFoundException(
+              'no such comp',
+              message: 'no such comp',
+            ),
+      );
+      final Outcome outcome = await rig.run(
+        info('''
+[[scenario.expect]]
+step = 0
+pointer = "/kind"
+equals = "NotFound"
+[[scenario.expect]]
+step = 0
+pointer = "/error"
+equals = "no such comp"
+'''),
+      );
+      expect(outcome.failures, isEmpty);
+    });
+
+    test('a failure of the plug-in that no expectation judges is the plug-in '
+        'failing', () async {
+      final Rig rig = Rig(
+        answer: (String method, Map<String, Object?> params) =>
+            throw const CommandFailedException(
+              'a.command',
+              'it broke',
+              message: 'a.command: it broke',
+            ),
+      );
+      final Outcome outcome = await rig.run(info(''));
+      expect(outcome.failures, <String>[
+        'step 0: the plug-in failed: a.command: it broke',
+      ]);
+    });
+  });
+
+  group('stages what a scenario needs', () {
+    test('a fixture is placed, with the folder written into it when it names '
+        'the container, and a file\'s text is a parameter', () async {
+      final Rig rig = Rig(
+        files: <String, List<int>>{
+          'fixtures/values.json': utf8.encode('{"at":"<container>/a"}'),
+          'fixtures/raw.bin': <int>[0, 255, 1],
+          'fixtures/script.jsonl': utf8.encode('line one\n'),
+        },
+        answer: (String method, Map<String, Object?> params) =>
+            <String, Object?>{'sent': params},
+      );
+      final Outcome outcome = await rig.run('''
+[[scenario]]
+id = "T1"
+title = "a title"
+sides = "plugin"
+[[scenario.fixture]]
+from = "fixtures/values.json"
+to = "values.json"
+names_container = true
+[[scenario.fixture]]
+from = "fixtures/raw.bin"
+to = "sub/raw.bin"
+[[scenario.fixture]]
+from = "fixtures/script.jsonl"
+to = "script.jsonl"
+[[scenario.step]]
+[[scenario.step.call]]
+kind = "request"
+method = "replay"
+params = { keepGoing = true, where = "<container>/out" }
+files = { script = "script.jsonl" }
+[[scenario.expect]]
+step = 0
+pointer = "/sent/script"
+equals = "line one\\n"
+[[scenario.expect]]
+step = 0
+pointer = "/sent/keepGoing"
+equals = true
+''');
+      expect(outcome.failures, isEmpty);
+      final String container = Directory('${rig.root.path}/T1')
+          .resolveSymbolicLinksSync();
+      expect(
+        File('$container/values.json').readAsStringSync(),
+        '{"at":"$container/a"}',
+      );
+      expect(File('$container/sub/raw.bin').readAsBytesSync(), <int>[
+        0,
+        255,
+        1,
+      ]);
+      expect(
+        jsonDecode(rig.transports.single.requests.single.json),
+        <String, Object?>{
+          'keepGoing': true,
+          'where': '$container/out',
+          'script': 'line one\n',
+        },
+      );
+    });
+
+    test(
+      'a file a parameter takes that does not read fails the call, as a refusal '
+      'of the plug-in does: an answer where the scenario judges its kind',
+      () async {
+        const String replay = '''
+[[scenario.step]]
+[[scenario.step.call]]
+kind = "request"
+method = "replay"
+files = { script = "script.jsonl" }
+''';
+        final Rig rig = Rig();
+        expect((await rig.run(scenario(replay))).failures, <String>[
+          'step 0: the plug-in failed: cannot read script.jsonl: Cannot open file',
+        ]);
+        expect(rig.transports.single.requests, isEmpty);
+        final Outcome judged = await Rig().run(
+          scenario('''
+$replay
+[[scenario.expect]]
+step = 0
+pointer = "/kind"
+equals = "Io"
+'''),
+        );
+        expect(judged.failures, isEmpty);
+      },
+    );
+  });
+
+  group('a step that cannot be judged', () {
+    const String twoSteps = '''
+[[scenario.step]]
+stdin = ["hello"]
+[[scenario.step.call]]
+kind = "mcp"
+[[scenario.step]]
+[[scenario.step.call]]
+kind = "request"
+method = "info"
+[[scenario.expect]]
+step = 1
+pointer = "/version"
+equals = "0.24.1"
+''';
+
+    test('ends the scenario, since what it should have left is not there to check, '
+        'and its engine with it', () async {
+      final Rig rig = Rig(line: (String line) => 'no JSON');
+      final Outcome outcome = await rig.run(scenario(twoSteps));
+      expect(outcome.failures, <String>[
+        'step 0: `mcp` answered a line that is no JSON: no JSON',
+      ]);
+      expect(outcome.steps, 0);
+      expect(rig.transports.single.life.hasEnded, isTrue);
+    });
+
+    test('counts the steps before it that ran', () async {
+      final Rig rig = Rig(line: (String line) => '{}');
+      final Outcome outcome = await rig.run(scenario(twoSteps));
+      expect(outcome.failures, <String>[
+        'step 1 /version: the output has no such value',
+      ]);
+      expect(outcome.steps, 2);
+    });
+  });
+
+  test('an engine that does not end cleanly fails the scenario', () async {
+    late final Rig rig;
+    rig = Rig(
+      answer: (String method, Map<String, Object?> params) {
+        rig.transports.single.failure = const IoException(
+          'the folder',
+          message: 'the folder is gone',
+        );
+        return <String, Object?>{};
+      },
+    );
+    expect((await rig.run(info(''))).failures, <String>[
+      'step 0: the engine did not end cleanly: the folder is gone',
+    ]);
+  });
+
+  group('mcp', () {
+    test('sends each line of the step with the folder written in, and prints '
+        'each reply that is one as a document', () async {
+      final List<String> lines = <String>[];
+      final Rig rig = Rig(
+        line: (String line) {
+          lines.add(line);
+          return line.contains('notification')
+              ? null
+              : '{"id":${lines.length}}';
+        },
+      );
+      final Outcome outcome = await rig.run('''
+[[scenario]]
+id = "T1"
+title = "a title"
+sides = "plugin"
+[[scenario.step]]
+stdin = ['{"root":"<container>"}', '{"notification":1}', '{"third":3}']
+[[scenario.step.call]]
+kind = "mcp"
+[[scenario.expect]]
+step = 0
+output = 1
+pointer = "/id"
+equals = 3
+''');
+      final String container = Directory('${rig.root.path}/T1')
+          .resolveSymbolicLinksSync();
+      expect(lines, <String>[
+        '{"root":"$container"}',
+        '{"notification":1}',
+        '{"third":3}',
+      ]);
+      expect(outcome.failures, isEmpty);
+    });
+  });
+
+  group('what the steps leave', () {
+    Answer writing(String name, String content) =>
+        (String method, Map<String, Object?> params) {
+          final String at = (params['at']! as String);
+          File('$at/$name')
+            ..parent.createSync(recursive: true)
+            ..writeAsStringSync(content);
+          // The engine's own working files, which a rule about the folder never counts.
+          File('$at/.hidden').writeAsStringSync('working');
+          return <String, Object?>{};
+        };
+
+    String writes(String rules) => scenario('''
+[[scenario.step]]
+[[scenario.step.call]]
+kind = "request"
+method = "write"
+params = { at = "<container>" }
+$rules''');
+
+    test('a folder holds the names the rule says, apart from the engine\'s own '
+        'working files, which start with a dot', () async {
+      final Rig rig = Rig(answer: writing('out.mp4', 'movie'));
+      final Outcome outcome = await rig.run(
+        writes('''
+[[scenario.folder]]
+path = "."
+holds = ["out.mp4"]
+[[scenario.folder]]
+path = "."
+holds = ["out.mp4", "second.mp4"]
+[[scenario.folder]]
+path = "gone"
+holds = []
+'''),
+      );
+      expect(outcome.failures, <String>[
+        '. holds ["out.mp4"], expected ["out.mp4", "second.mp4"]',
+        'gone: cannot read the folder',
+      ]);
+    });
+
+    test('a folder holds the names the rule says in whatever order either has them', () async {
+      final Rig rig = Rig(
+        answer: (String method, Map<String, Object?> params) {
+          for (final String name in <String>['c.mp4', 'a.mp4', 'b.mp4']) {
+            File('${params['at']}/$name').writeAsStringSync(name);
+          }
+          return <String, Object?>{};
+        },
+      );
+      final Outcome outcome = await rig.run(
+        writes('''
+[[scenario.folder]]
+path = "."
+holds = ["b.mp4", "c.mp4", "a.mp4"]
+'''),
+      );
+      expect(outcome.failures, isEmpty);
+    });
+
+    test('a file a comparison names must be there and hold something, and a '
+        'folder must hold a file', () async {
+      final Rig rig = Rig(answer: writing('empty.bin', ''));
+      final Outcome outcome = await rig.run(
+        writes('''
+[[scenario.compare]]
+kind = "identical"
+actual = "empty.bin"
+reference = "empty.bin"
+[[scenario.compare]]
+kind = "json"
+actual = "missing.json"
+reference = "missing.json"
+'''),
+      );
+      expect(outcome.failures, <String>[
+        'empty.bin: is empty',
+        'missing.json: the step wrote no such file',
+      ]);
+      expect(outcome.withheld, 2);
+    });
+
+    test(
+      'every comparison with the oracle is counted as left to the desktop, of '
+      'what the sides print and of what they write',
+      () async {
+        final Outcome outcome = await Rig(answer: writing('out.bin', 'out'))
+            .run(
+              scenario('''
+[[scenario.step]]
+args = ["write"]
+[[scenario.step.call]]
+kind = "request"
+method = "write"
+params = { at = "<container>" }
+[[scenario.same]]
+kind = "output"
+step = 0
+[[scenario.same]]
+kind = "timings"
+step = 0
+[[scenario.compare]]
+kind = "identical"
+actual = "out.bin"
+reference = "out.bin"
+''', sides: 'both'),
+            );
+        expect(outcome.failures, isEmpty);
+        expect(outcome.withheld, 3);
+        expect(outcome.checks, 1);
+      },
+    );
+
+    test('a file that holds something passes, and so does a folder with a file '
+        'in it', () async {
+      final Rig rig = Rig(answer: writing('seq/frame.png', 'png'));
+      final Outcome outcome = await rig.run(
+        writes('''
+[[scenario.compare]]
+kind = "identical"
+actual = "seq"
+reference = "seq"
+[[scenario.compare]]
+kind = "identical"
+actual = "seq/frame.png"
+reference = "seq/frame.png"
+'''),
+      );
+      expect(outcome.failures, isEmpty);
+    });
+  });
+
+  group('a call that reports progress', () {
+    const String export = '''
+[[scenario.step]]
+[[scenario.step.call]]
+kind = "request"
+method = "export"
+params = { output = "<container>/out.mp4" }
+''';
+
+    Answer queue(List<String> statuses) =>
+        (String method, Map<String, Object?> params) =>
+            params['command'] == 'renderQueue.list'
+            ? <String, Object?>{
+                'items': <Object?>[
+                  for (final String status in statuses)
+                    <String, Object?>{'status': status},
+                ],
+              }
+            : <String, Object?>{};
+
+    test('is a job, and its answer is the step\'s', () async {
+      final Rig rig = Rig(answer: queue(<String>[]));
+      final Future<Outcome> outcome = rig.run(
+        '${scenario('$export'
+        'progress = {}\n')}'
+        '[[scenario.expect]]\nstep = 0\npointer = "/rendered"\nlength = 1\n',
+      );
+      final StandInJob job = await jobHeard(rig.transports.single);
+      job.finish(<String, Object?>{
+        'rendered': <Object?>['a'],
+      });
+      expect((await outcome).failures, isEmpty);
+      expect(job.method, 'export');
+      expect(job.params, <String, Object?>{
+        'output':
+            '${Directory('${rig.root.path}/T1').resolveSymbolicLinksSync()}/out.mp4',
+      });
+      expect(job.cancels, 0);
+    });
+
+    String stopping(String more) => scenario('''
+[[scenario.step]]
+[[scenario.step.call]]
+kind = "request"
+method = "export"
+progress = { cancel_at = 0.5 }
+$more''');
+
+    test('whose stop could not be told is no answer of the call, and never '
+        'passes', () async {
+      final Rig rig = Rig(answer: queue(<String>['Done']));
+      final Future<Outcome> outcome = rig.run(
+        stopping(
+          '[[scenario.expect]]\nstep = 0\npointer = "/kind"\nequals = "Io"',
+        ),
+      );
+      final StandInJob job = await jobHeard(rig.transports.single)
+        ..cancelFailure = const IoException('x', message: 'no bridge');
+      job.report(5, 10);
+      await pumpEventQueue();
+      job.finish(<String, Object?>{});
+      expect((await outcome).failures, <String>[
+        'step 0: the job could not be told to stop: no bridge',
+      ]);
+    });
+
+    test('that the listener stops at its fraction, and the render queue says '
+        'the export met the stop, answers Cancelled', () async {
+      final Rig rig = Rig(answer: queue(<String>['Done', 'UserStopped']));
+      final Future<Outcome> outcome = rig.run(
+        stopping(
+          '[[scenario.expect]]\nstep = 0\npointer = "/kind"\nequals = "Cancelled"',
+        ),
+      );
+      final StandInJob job = await jobHeard(rig.transports.single);
+      job.report(4, 10);
+      expect(
+        job.cancels,
+        0,
+        reason: 'a report short of the fraction stops nothing',
+      );
+      job.report(5, 10);
+      job.report(6, 10);
+      expect((await outcome).failures, isEmpty);
+      expect(
+        job.cancels,
+        1,
+        reason: 'the first report at the fraction stops, once',
+      );
+    });
+
+    test('whose export rendered every frame before the stop reached it is the '
+        'race the SDK cannot hold, and never passes', () async {
+      final Rig rig = Rig(answer: queue(<String>['Done']));
+      final Future<Outcome> outcome = rig.run(stopping(''));
+      final StandInJob job = await jobHeard(rig.transports.single);
+      job.report(5, 10);
+      expect((await outcome).failures, <String>[
+        'step 0: the stop came at 5 of 10 frames, and the render queue says ["Done"], with no export '
+            '"UserStopped": every frame was rendered before the stop reached the export, so the '
+            'export won the race, which the SDK has no way to hold',
+      ]);
+    });
+
+    test('that answers before it reached the fraction was never stopped, and '
+        'never passes', () async {
+      final Rig rig = Rig(answer: queue(<String>['Done']));
+      final Future<Outcome> outcome = rig.run(stopping(''));
+      final StandInJob job = await jobHeard(rig.transports.single);
+      job.report(1, 10);
+      job.finish(<String, Object?>{});
+      expect((await outcome).failures, <String>[
+        'step 0: the call answered before its export reached 0.5 of its frames, so no stop reached it: '
+            'the export won the race, which the SDK has no way to hold',
+      ]);
+    });
+  });
+
+  group('a scenario the runner cannot make', () {
+    test(
+      'a frame call fails by the scenario\'s id and sends nothing',
+      () async {
+        final Rig rig = Rig();
+        final Outcome outcome = await rig.run(
+          scenario('''
+[[scenario.step]]
+[[scenario.step.call]]
+kind = "frame"
+format = "png"
+out = "frame.png"'''),
+        );
+        expect(outcome.failures, <String>[
+          'T1 makes a frame call, which this runner cannot make: it is left out, with its '
+              'reason, or it fails',
+        ]);
+        expect(rig.starts, isEmpty);
+      },
+    );
+
+    test('a request whose parameters are no object fails by the scenario\'s id and '
+        'sends nothing', () async {
+      final Rig rig = Rig();
+      final Outcome outcome = await rig.run(
+        scenario('''
+[[scenario.step]]
+[[scenario.step.call]]
+kind = "request"
+method = "replay"
+params = [1]'''),
+      );
+      expect(outcome.failures, <String>[
+        'T1 sends `replay` parameters that are no object, which this runner cannot make: it is '
+            'left out, with its reason, or it fails',
+      ]);
+      expect(rig.starts, isEmpty);
+    });
+
+    test('a step that asks for the GPU fails by the scenario\'s id and sends '
+        'nothing', () async {
+      final Rig rig = Rig();
+      final Outcome outcome = await rig.run(
+        scenario('''
+[[scenario.step]]
+[scenario.step.host]
+gpu = true
+[[scenario.step.call]]
+kind = "request"
+method = "info"'''),
+      );
+      expect(outcome.failures, <String>[
+        'T1 asks for the GPU, which this runner cannot make: it is left out, with its reason, '
+            'or it fails',
+      ]);
+      expect(rig.starts, isEmpty);
+    });
+  });
+
+  group('the words of the corpus\'s own rules', () {
+    test('a pointer reads RFC 6901: the whole document, escaped keys, and an '
+        'index that is a number inside the array', () {
+      const Object document = <String, Object?>{
+        'a/b': 1,
+        'c~d': 2,
+        'list': <Object?>[10, 20],
+        '': 3,
+        'nothing': null,
+      };
+      expect(valueAt(document, ''), (found: true, value: document));
+      expect(valueAt(document, '/a~1b').value, 1);
+      expect(valueAt(document, '/c~0d').value, 2);
+      expect(valueAt(document, '/list/1').value, 20);
+      expect(valueAt(document, '/').value, 3);
+      expect(valueAt(document, '/nothing'), (found: true, value: null));
+      for (final String pointer in <String>[
+        '/list/2',
+        '/list/-1',
+        '/list/x',
+        '/list/01',
+        '/list/+1',
+        '/list/ 1',
+        '/list/0x1',
+        '/list/',
+        '/missing',
+        '/list/0/deeper',
+        'no-slash',
+      ]) {
+        expect(valueAt(document, pointer).found, isFalse, reason: pointer);
+      }
+    });
+
+    test(
+      'two JSON values are the same by value, numbers included, at any depth',
+      () {
+        expect(sameJson(90, 90.0), isTrue);
+        expect(
+          sameJson(
+            <Object?>[
+              1,
+              <String, Object?>{'a': 2},
+            ],
+            <Object?>[
+              1.0,
+              <String, Object?>{'a': 2.0},
+            ],
+          ),
+          isTrue,
+        );
+        expect(sameJson(<Object?>[1], <Object?>[1, 2]), isFalse);
+        expect(
+          sameJson(<String, Object?>{'a': 1}, <String, Object?>{'b': 1}),
+          isFalse,
+        );
+        expect(sameJson('1', 1), isFalse);
+        expect(sameJson(null, null), isTrue);
+      },
+    );
+
+    test('every kind of failure has its kind\'s name', () {
+      expect(
+        <CraftException>[
+          const InvalidParamsException('d', message: 'm'),
+          const CommandFailedException('c', 'd', message: 'm'),
+          const NotFoundException('d', message: 'm'),
+          const UnsupportedException('d', message: 'm'),
+          const CancelledException(message: 'm'),
+          const IoException('d', message: 'm'),
+          const GpuException('d', message: 'm'),
+          const ReplyTooLargeException(size: 2, limit: 1, message: 'm'),
+          const InternalErrorException('d', message: 'm'),
+        ].map(kindOf),
+        <String>[
+          'InvalidParams',
+          'CommandFailed',
+          'NotFound',
+          'Unsupported',
+          'Cancelled',
+          'Io',
+          'Gpu',
+          'ReplyTooLarge',
+          'Internal',
+        ],
+      );
+      expect(
+        documentOf(const NotFoundException('d', message: 'the sentence')),
+        <String, Object?>{'error': 'the sentence', 'kind': 'NotFound'},
+      );
+    });
+  });
+}

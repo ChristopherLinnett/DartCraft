@@ -22,8 +22,9 @@ final class HostJobs: Sendable {
     /// One count for the process, so an id is never two jobs' even across Flutter engines and restarts of Dart.
     private static let nextJob = OSAllocatedUnfairLock(initialState: Int64(0))
 
-    /// How many answers nobody has heard a host keeps. Dart says it has heard an answer as soon as it arrives, so
-    /// answers wait here only while Dart restarts, and far fewer jobs than this end in that moment.
+    /// How many answers nobody has heard a host keeps. Dart says it has heard the answer of a job it started as soon
+    /// as it arrives, and of one it found here once something there listened to it, so answers wait here only while
+    /// Dart restarts and takes its jobs up again, and far fewer jobs than this end in that moment.
     static let keptAnswers = 16
 
     private let jobs = OSAllocatedUnfairLock(initialState: [Int64: Held]())

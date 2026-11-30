@@ -260,7 +260,7 @@ void main() {
     testWidgets('and the default wait is 100 ms of the clock: 99 ms send '
         'nothing', (WidgetTester tester) async {
       final Harness h = Harness();
-      h.engine.jobs(asToolResult(recorded('facts.job_list.6.exec-jobs.list')));
+      h.engine.jobs(recorded('facts.job_list.6.exec-jobs.list'));
       Calls(h.document.project);
       await tester.pump();
       await tester.pump();

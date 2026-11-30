@@ -28,12 +28,16 @@ typedef _Drag = ({
   LayerState origin,
 });
 
-/// A finger that is down on a row: the place it took the bar by, how far it has gone since, and
-/// the drag it makes, once it makes one.
+/// A finger that is down on a row: which pointer it is, the place it took the bar by, how far it
+/// has gone since, and the drag it makes, once it makes one.
 final class _Finger {
-  _Finger(this.grab);
+  _Finger(this.grab, this.pointer);
 
   final _Grab grab;
+
+  /// The pointer this finger is, which is the only one that moves its drag or ends it.
+  final int pointer;
+
   double seconds = 0;
   _Drag? drag;
 }
@@ -116,13 +120,29 @@ class _LayerRowState extends State<LayerRow> {
     super.dispose();
   }
 
+  /// The finger of the event being told to this row: the raw events reach it before the drag
+  /// recognizer is told of them, so the drag callback fired in the same breath is of that finger.
+  /// A drag's own callbacks name no finger, and another finger on the same place must be known.
+  int? _dispatching;
+
+  /// Takes the drag of the finger that came down on [grab], unless a finger is dragging a layer
+  /// already: the engine makes one undo step of the calls that follow each other, so two drags do
+  /// not run at once.
   void _down(_Grab grab) {
-    if (!_scope.isDragging) _finger = _Finger(grab);
+    final int? pointer = _dispatching;
+    if (pointer == null || _scope.isDragging) return;
+    _finger = _Finger(grab, pointer);
   }
 
+  /// Moves the drag of the finger it was begun by, by [pixels]. Another finger on the same place is
+  /// another finger: its own drag is refused, and it moves this one not.
   void _move(_Grab grab, double pixels) {
     final _Finger? finger = _finger;
-    if (finger == null || finger.grab != grab) return;
+    if (finger == null ||
+        finger.grab != grab ||
+        _dispatching != finger.pointer) {
+      return;
+    }
     finger.seconds += widget.scale.secondsAt(pixels);
     // A finger that comes down before the drag before it has ended makes its own once it has.
     (finger.drag ??= _begin(grab))?.gesture.update(finger.seconds);
@@ -143,10 +163,10 @@ class _LayerRowState extends State<LayerRow> {
     );
     // The gesture ends when the engine refuses a call of it, wherever the finger is then: the
     // refusal is told when it comes, and not when the finger is lifted.
-    final void Function(CraftException failure) report = _scope.report;
+    final void Function(String line) report = _scope.report;
     gesture.error.addListener(() {
       if (gesture.error.value case final CraftException failure) {
-        report(failure);
+        report(failure.message);
       }
     });
     _scope.begin(gesture);
@@ -155,22 +175,61 @@ class _LayerRowState extends State<LayerRow> {
     return drag;
   }
 
-  /// Ends what the finger at [grab] does, as [how] says: a drag the engine's refusal has ended has
-  /// ended already, and has told it.
+  /// Ends what the finger of [pointer] does on [grab], as [how] says. A drag the engine's refusal
+  /// has ended has told it already, and is not ended again here.
+  ///
+  /// A cancel gives back what the drag did, and answers `false` when it may not: another call was
+  /// made beside the drag's, and undoing would take that one's step back instead. What the drag did
+  /// then stands, which is the person's to know, so it is told.
+  ///
+  /// A drag that never began, because no gesture could be made while the timeline was still
+  /// answering the one before, has nothing to give back. A lift of it sends what the finger moved
+  /// as a call of its own, which the engine answers after that one, of the layer as it is then; the
+  /// system taking the touch away asked for nothing, so it sends nothing.
   Future<void> _lift(
     _Grab grab,
-    Future<void> Function(DocumentGesture<double> gesture) how,
-  ) async {
+    int pointer, {
+    required Future<Object?> Function(DocumentGesture<double> gesture) how,
+    required bool keep,
+  }) async {
     final _Finger? finger = _finger;
-    if (finger == null || finger.grab != grab) return;
+    if (finger == null || finger.grab != grab || finger.pointer != pointer) {
+      return;
+    }
     _finger = null;
-    if (finger.drag?.gesture case final gesture? when gesture.isLive) {
+    if (finger.drag case final _Drag drag) {
+      if (!drag.gesture.isLive) return;
       try {
-        await how(gesture);
+        if (await how(drag.gesture) case false) {
+          _scope.report(
+            'The drag was taken away, and what it had moved could not be undone.',
+          );
+        }
       } on CraftException {
         // The gesture's `error` has told it.
       }
+      return;
     }
+    if (!keep || finger.seconds == 0 || _slice.value == null) return;
+    await _scope.run(
+      () => switch (grab) {
+        _Grab.move => _scope.timeline.move(
+          composition: _scope.composition,
+          layers: <int>[widget.layer],
+          by: finger.seconds,
+        ),
+        _Grab.trimIn => _scope.timeline.trim(
+          composition: _scope.composition,
+          layers: <int>[widget.layer],
+          inBy: finger.seconds,
+        ),
+        _Grab.trimOut => _scope.timeline.trim(
+          composition: _scope.composition,
+          layers: <int>[widget.layer],
+          outBy: finger.seconds,
+        ),
+      },
+    );
   }
 
   void _select() => unawaited(
@@ -363,27 +422,43 @@ class _LayerRowState extends State<LayerRow> {
     width: to - from,
     top: 0,
     bottom: 0,
-    // The system takes the touch away for a call or the app's going to the background, which a
-    // recognizer that has started tells as the drag's end.
-    child: Listener(
-      onPointerCancel: (_) => unawaited(
-        _lift(grab, (DocumentGesture<double> gesture) => gesture.cancel()),
-      ),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        // A drag told to a screen reader as a scroll would name no place: the bar's own semantics
-        // are what it moves and trims the layer by.
-        excludeFromSemantics: true,
-        // A drag measures from where the finger came down, so that what the finger crossed before
-        // the drag was told is not lost. It adds up what the finger moves by, since a second finger
-        // on the bar is elsewhere.
-        dragStartBehavior: DragStartBehavior.down,
-        onTap: _select,
-        onHorizontalDragStart: (_) => _down(grab),
-        onHorizontalDragUpdate: (DragUpdateDetails details) =>
-            _move(grab, details.delta.dx),
-        onHorizontalDragEnd: (_) => unawaited(
-          _lift(grab, (DocumentGesture<double> gesture) => gesture.end()),
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      // A drag told to a screen reader as a scroll would name no place: the bar's own semantics
+      // are what it moves and trims the layer by.
+      excludeFromSemantics: true,
+      // A drag measures from where the finger came down, so that what the finger crossed before
+      // the drag was told is not lost. What it adds up is what its own finger moves by: another
+      // finger that comes down on the bar is another finger, and moves the drag not.
+      dragStartBehavior: DragStartBehavior.down,
+      onTap: _select,
+      onHorizontalDragStart: (_) => _down(grab),
+      onHorizontalDragUpdate: (DragUpdateDetails move) =>
+          _move(grab, move.delta.dx),
+      // The drag's own callbacks say nothing of which finger they are of, so the fingers are heard
+      // here instead, and this place is inside the recognizer so that a raw event is heard before
+      // the recognizer is told of it. A finger's own lift ends the drag it began; the system takes
+      // a finger away for a call or the app's going to the background, and ends that finger's drag
+      // alone.
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (PointerDownEvent down) => _dispatching = down.pointer,
+        onPointerMove: (PointerMoveEvent move) => _dispatching = move.pointer,
+        onPointerUp: (PointerUpEvent up) => unawaited(
+          _lift(
+            grab,
+            up.pointer,
+            how: (DocumentGesture<double> gesture) => gesture.end(),
+            keep: true,
+          ),
+        ),
+        onPointerCancel: (PointerCancelEvent gone) => unawaited(
+          _lift(
+            grab,
+            gone.pointer,
+            how: (DocumentGesture<double> gesture) => gesture.cancel(),
+            keep: false,
+          ),
         ),
         child: child,
       ),

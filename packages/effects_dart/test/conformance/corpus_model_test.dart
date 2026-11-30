@@ -1,0 +1,740 @@
+// The model of the parent's conformance corpus: it reads what the parent's three runners read, and
+// refuses, by name, a key or a kind they refuse. A check the corpus gains must be read here in the
+// same change, or the model fails it.
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:craft_gate/craft_gate.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../example/integration_test/conformance/corpus.dart';
+import '../../example/integration_test/conformance/corpus_files.dart';
+import '../../example/integration_test/conformance/left_out.dart';
+import '../../tool/conformance_corpus.dart';
+import '../support/corpus_text.dart';
+import '../support/workbench.dart';
+
+/// The words the corpus [text] is refused with.
+String refusalOf(String text) => corpusRefusalOf(() => Corpus.parse(text));
+
+/// A scenario both sides run that reads whole, with [more] after it.
+String good([String more = '']) => scenario('''
+[[scenario.step]]
+args = ["info"]
+[[scenario.step.call]]
+kind = "request"
+method = "info"
+$more''', sides: 'both');
+
+void main() {
+  group('reads the scenario the parent\'s runners read', () {
+    test('every table, with the keys only the oracle uses set aside', () {
+      final Corpus corpus = Corpus.parse('''
+[[scenario]]
+id = "T1"
+title = "everything"
+sides = "both"
+[[scenario.fixture]]
+from = "fixtures/a.json"
+to = "a.json"
+names_container = true
+[[scenario.step]]
+args = ["info"]
+fails = true
+stdin = ["one", "two"]
+[scenario.step.host]
+plugins = "plug-ins"
+gpu = true
+[[scenario.step.call]]
+kind = "request"
+method = "run"
+params = { steps = [] }
+files = { script = "a.jsonl" }
+progress = { cancel_at = 0.5 }
+[[scenario.step.call]]
+kind = "frame"
+params = { time = 2 }
+format = "rgba8"
+out = "frame.png"
+[[scenario.step.call]]
+kind = "mcp"
+[[scenario.expect]]
+step = 0
+output = 1
+pointer = "/a"
+equals = false
+[[scenario.expect]]
+step = 0
+pointer = ""
+length = 3
+[[scenario.same]]
+kind = "output"
+step = 0
+omit = ["/mode"]
+entries = [{ pointer = "", key = "id", prefix = "effect.", omit = ["/why"] }]
+within = [{ pointer = "/text", omit = ["/why"] }]
+[[scenario.same]]
+kind = "timings"
+step = 0
+[[scenario.folder]]
+path = "."
+holds = ["a", "b"]
+[[scenario.compare]]
+kind = "frames"
+actual = "a.mp4"
+reference = "a.mp4"
+actual_frame = 1
+reference_frame = 2
+exact = true
+[[scenario.compare]]
+kind = "pixels"
+actual = "a.png"
+reference = "a.png"
+tolerance = 1
+allowed_fraction = 0.003
+cap = 4
+[[scenario.compare]]
+kind = "identical"
+actual = "seq"
+reference = "seq"
+[[scenario.compare]]
+kind = "json"
+actual = "a.ecproj"
+reference = "a.ecproj"
+''');
+      final Scenario read = corpus.scenarios.single;
+      expect(read.toString(), 'T1: everything');
+      expect(read.sides, Sides.both);
+      expect(read.fixtures.single.namesContainer, isTrue);
+      final Step step = read.steps.single;
+      expect(step.stdin, <String>['one', 'two']);
+      expect(step.host!.plugins, 'plug-ins');
+      expect(step.host!.gpu, isTrue);
+      final RequestCall request = step.calls[0] as RequestCall;
+      expect(request.method, 'run');
+      expect(request.params, <String, Object?>{'steps': <Object?>[]});
+      expect(request.files, <String, String>{'script': 'a.jsonl'});
+      expect(request.progress!.cancelAt, 0.5);
+      final FrameCall frame = step.calls[1] as FrameCall;
+      expect(frame.format, FrameFormat.rgba8);
+      expect(frame.out, 'frame.png');
+      expect(step.calls[2], isA<McpCall>());
+      expect(read.expects[0].output, 1);
+      expect(read.expects[0].equals, false);
+      expect(read.expects[1].length, 3);
+      expect(read.folders.single.holds, <String>['a', 'b']);
+      expect(step.args, <String>['info']);
+      expect(step.fails, isTrue);
+      expect(read.sames.map((Same same) => same.step), <int>[0, 0]);
+      expect(read.compares.map((Compare c) => c.kind), <CompareKind>[
+        CompareKind.frames,
+        CompareKind.pixels,
+        CompareKind.identical,
+        CompareKind.json,
+      ]);
+    });
+
+    test('a call with no params has an empty object, and a scenario with no '
+        'sides runs on both', () {
+      final Scenario read = Corpus.parse(
+        '[[scenario]]\nid = "T1"\ntitle = "a"\n[[scenario.step]]\nargs = ["info"]\n'
+        '[[scenario.step.call]]\nkind = "request"\nmethod = "info"\n',
+      ).scenarios.single;
+      expect(
+        (read.steps.single.calls.single as RequestCall).params,
+        <String, Object?>{},
+      );
+      expect(read.sides, Sides.both);
+      expect(read.sides.runsPlugin, isTrue);
+      expect(Sides.oracle.runsPlugin, isFalse);
+    });
+
+    test('a cancel_at written as a whole number is a fraction too', () {
+      final Scenario read = Corpus.parse(
+        scenario('''
+[[scenario.step]]
+[[scenario.step.call]]
+kind = "request"
+method = "export"
+progress = { cancel_at = 1 }
+'''),
+      ).scenarios.single;
+      expect(
+        (read.steps.single.calls.single as RequestCall).progress!.cancelAt,
+        1.0,
+      );
+    });
+
+    test('a stop is met at the first report past its fraction, and never by a '
+        'call that has not said how many frames it has', () {
+      final Stop stop =
+          (Corpus.parse(
+                    scenario('''
+[[scenario.step]]
+[[scenario.step.call]]
+kind = "request"
+method = "export"
+progress = { cancel_at = 0.5 }
+'''),
+                  ).scenarios.single.steps.single.calls.single
+                  as RequestCall)
+              .progress!;
+      expect(stop.stops(done: 4, total: 10), isFalse);
+      expect(stop.stops(done: 5, total: 10), isTrue);
+      expect(stop.stops(done: 6, total: 10), isTrue);
+      expect(stop.stops(done: 0, total: 0), isFalse);
+    });
+  });
+
+  group('refuses what the parent\'s runners refuse', () {
+    // What is refused: the table's name, its text, the place the refusal names, and the key.
+    final List<(String, String, String, String)>
+    unreadKeys = <(String, String, String, String)>[
+      ('the corpus', 'bogus = 1\n', 'the corpus', 'bogus'),
+      (
+        'a scenario',
+        scenario('bogus = 1'),
+        'the corpus/scenario[0] (T1)',
+        'bogus',
+      ),
+      (
+        'a fixture',
+        scenario('[[scenario.fixture]]\nfrom = "a"\nto = "b"\nbogus = 1'),
+        'the corpus/scenario[0] (T1)/fixture[0]',
+        'bogus',
+      ),
+      (
+        'a step',
+        scenario('[[scenario.step]]\nbogus = 1'),
+        'the corpus/scenario[0] (T1)/step[0]',
+        'bogus',
+      ),
+      (
+        'a host',
+        scenario('[[scenario.step]]\n[scenario.step.host]\nbogus = 1'),
+        'the corpus/scenario[0] (T1)/step[0]/host',
+        'bogus',
+      ),
+      (
+        'a request',
+        scenario(
+          '[[scenario.step]]\n[[scenario.step.call]]\nkind = "request"\n'
+          'method = "info"\nbogus = 1',
+        ),
+        'the corpus/scenario[0] (T1)/step[0]/call[0]',
+        'bogus',
+      ),
+      (
+        'a frame, which holds no method',
+        scenario(
+          '[[scenario.step]]\n[[scenario.step.call]]\nkind = "frame"\n'
+          'format = "png"\nout = "a"\nmethod = "info"',
+        ),
+        'the corpus/scenario[0] (T1)/step[0]/call[0]',
+        'method',
+      ),
+      (
+        'an mcp, which holds no params',
+        scenario(
+          '[[scenario.step]]\n[[scenario.step.call]]\nkind = "mcp"\nparams = {}',
+        ),
+        'the corpus/scenario[0] (T1)/step[0]/call[0]',
+        'params',
+      ),
+      (
+        'a progress',
+        scenario(
+          '[[scenario.step]]\n[[scenario.step.call]]\nkind = "request"\n'
+          'method = "export"\nprogress = { bogus = 1 }',
+        ),
+        'the corpus/scenario[0] (T1)/step[0]/call[0]/progress',
+        'bogus',
+      ),
+      (
+        'an expectation',
+        scenario(
+          '[[scenario.expect]]\nstep = 0\npointer = ""\nequals = 1\nbogus = 1',
+        ),
+        'the corpus/scenario[0] (T1)/expect[0]',
+        'bogus',
+      ),
+      (
+        'a rule of timings, which compares nothing to omit',
+        scenario('[[scenario.same]]\nkind = "timings"\nstep = 0\nomit = []'),
+        'the corpus/scenario[0] (T1)/same[0]',
+        'omit',
+      ),
+      (
+        'a folder',
+        scenario('[[scenario.folder]]\npath = "."\nholds = []\nbogus = 1'),
+        'the corpus/scenario[0] (T1)/folder[0]',
+        'bogus',
+      ),
+      (
+        'an identical comparison, which holds no tolerance',
+        scenario(
+          '[[scenario.compare]]\nkind = "identical"\nactual = "a"\n'
+          'reference = "a"\ntolerance = 1',
+        ),
+        'the corpus/scenario[0] (T1)/compare[0]',
+        'tolerance',
+      ),
+      (
+        'a frames comparison, which holds no cap',
+        scenario(
+          '[[scenario.compare]]\nkind = "frames"\nactual = "a"\nreference = "a"\ncap = 1',
+        ),
+        'the corpus/scenario[0] (T1)/compare[0]',
+        'cap',
+      ),
+      (
+        'a pixels comparison, which holds no exact',
+        scenario(
+          '[[scenario.compare]]\nkind = "pixels"\nactual = "a"\n'
+          'reference = "a"\nexact = true',
+        ),
+        'the corpus/scenario[0] (T1)/compare[0]',
+        'exact',
+      ),
+    ];
+    for (final (String, String, String, String) unread in unreadKeys) {
+      test('a key of ${unread.$1} the runner does not read', () {
+        expect(
+          refusalOf(unread.$2),
+          '${unread.$3}: the runner does not read the key `${unread.$4}`',
+        );
+      });
+    }
+
+    final Map<String, (String, String)> unreadKinds =
+        <String, (String, String)>{
+          'a call': (
+            '[[scenario.step]]\n[[scenario.step.call]]\nkind = "bogus"',
+            'the corpus/scenario[0] (T1)/step[0]/call[0]: the runner does not read the kind `bogus`',
+          ),
+          'a comparison': (
+            '[[scenario.compare]]\nkind = "bogus"\nactual = "a"',
+            'the corpus/scenario[0] (T1)/compare[0]: the runner does not read the kind `bogus`',
+          ),
+          'a rule of sameness': (
+            '[[scenario.same]]\nkind = "bogus"\nstep = 0',
+            'the corpus/scenario[0] (T1)/same[0]: the runner does not read the kind `bogus`',
+          ),
+          'a frame format': (
+            '[[scenario.step]]\n[[scenario.step.call]]\nkind = "frame"\nformat = "bogus"\nout = "a"',
+            'the corpus/scenario[0] (T1)/step[0]/call[0]: the runner does not read the format `bogus`',
+          ),
+        };
+    for (final MapEntry<String, (String, String)> entry
+        in unreadKinds.entries) {
+      test('a kind of ${entry.key} the runner does not read', () {
+        expect(refusalOf(scenario(entry.value.$1)), entry.value.$2);
+      });
+    }
+
+    test('a kind of a side the runner does not read', () {
+      expect(
+        refusalOf(scenario('', sides: 'bogus')),
+        'the corpus/scenario[0] (T1): the runner does not read the sides `bogus`',
+      );
+    });
+
+    test('a scenario with no id, a value of the wrong type, and a key that is '
+        'missing', () {
+      expect(
+        refusalOf('[[scenario]]\ntitle = "a"'),
+        'the corpus/scenario[0]: `id` is missing',
+      );
+      expect(
+        refusalOf('[[scenario]]\nid = 1\ntitle = "a"'),
+        'the corpus/scenario[0]: `id` is not a text',
+      );
+      expect(
+        refusalOf(
+          scenario('[[scenario.expect]]\nstep = "0"\npointer = ""\nlength = 1'),
+        ),
+        'the corpus/scenario[0] (T1)/expect[0]: `step` is not a whole number',
+      );
+      for (final (String rule, String place, String key)
+          in <(String, String, String)>[
+            ('[[scenario.folder]]\npath = "."', 'folder[0]', 'holds'),
+            ('[[scenario.same]]\nkind = "timings"', 'same[0]', 'step'),
+            (
+              '[[scenario.compare]]\nkind = "json"\nactual = "a"',
+              'compare[0]',
+              'reference',
+            ),
+            ('[[scenario.fixture]]\nfrom = "a"', 'fixture[0]', 'to'),
+          ]) {
+        expect(
+          refusalOf(scenario(rule)),
+          'the corpus/scenario[0] (T1)/$place: `$key` is missing',
+        );
+      }
+      expect(
+        refusalOf(scenario('[[scenario.folder]]\npath = "."\nholds = [1]')),
+        'the corpus/scenario[0] (T1)/folder[0]/holds[0] is not text',
+      );
+      expect(
+        refusalOf(
+          scenario(
+            '[[scenario.step]]\n[[scenario.step.call]]\nkind = "request"\nmethod = "run"\n'
+            'files = { script = 1 }',
+          ),
+        ),
+        'the corpus/scenario[0] (T1)/step[0]/call[0]/files/script is not text',
+      );
+    });
+
+    // What only the oracle's side of the corpus uses is read all the same: a phone that dropped it
+    // unread would take a corpus the desktop's runner refuses.
+    for (final (String what, String body, String words)
+        in <(String, String, String)>[
+          (
+            'an argument that is not text',
+            '[[scenario.step]]\nargs = ["info", 1]',
+            '/step[0]/args[1] is not text',
+          ),
+          (
+            'an argument that is a date',
+            '[[scenario.step]]\nargs = [1979-05-27]',
+            '/step[0]/args[0] is not text',
+          ),
+          (
+            'a `fails` that is not a bool',
+            '[[scenario.step]]\nfails = 1',
+            '/step[0]: `fails` is not a bool',
+          ),
+          (
+            'a pointer left out that is not text',
+            '[[scenario.same]]\nkind = "output"\nstep = 0\nomit = [1]',
+            '/same[0]/omit[0] is not text',
+          ),
+          (
+            'a key of entries',
+            '[[scenario.same]]\nkind = "output"\nstep = 0\n'
+                'entries = [{ pointer = "", key = "id", prefix = "a", omit = [], bogus = 1 }]',
+            '/same[0]/entries[0]: the runner does not read the key `bogus`',
+          ),
+          (
+            'entries that leave nothing out',
+            '[[scenario.same]]\nkind = "output"\nstep = 0\n'
+                'entries = [{ pointer = "", key = "id", prefix = "a" }]',
+            '/same[0]/entries[0]: `omit` is missing',
+          ),
+          (
+            'a key of a document within',
+            '[[scenario.same]]\nkind = "output"\nstep = 0\n'
+                'within = [{ pointer = "", omit = [], bogus = 1 }]',
+            '/same[0]/within[0]: the runner does not read the key `bogus`',
+          ),
+          (
+            'a frame that is not a whole number',
+            '[[scenario.compare]]\nkind = "frames"\nactual = "a"\nreference = "a"\n'
+                'actual_frame = 1.5',
+            '/compare[0]: `actual_frame` is not a whole number',
+          ),
+          (
+            'an `exact` that is not a bool',
+            '[[scenario.compare]]\nkind = "frames"\nactual = "a"\nreference = "a"\nexact = 1',
+            '/compare[0]: `exact` is not a bool',
+          ),
+          (
+            'a tolerance past the last level',
+            '[[scenario.compare]]\nkind = "pixels"\nactual = "a"\nreference = "a"\n'
+                'tolerance = 256',
+            '/compare[0]: `tolerance` is 256, and a level is 255 at most',
+          ),
+          (
+            'a cap past the last level',
+            '[[scenario.compare]]\nkind = "pixels"\nactual = "a"\nreference = "a"\ncap = 256',
+            '/compare[0]: `cap` is 256, and a level is 255 at most',
+          ),
+          (
+            'an output of an expectation below the first',
+            '[[scenario.expect]]\nstep = 0\noutput = -1\npointer = ""\nlength = 1',
+            '/expect[0]: `output` is -1, and counts from 0',
+          ),
+          (
+            'a step of a comparison below the first',
+            '[[scenario.same]]\nkind = "timings"\nstep = -1',
+            '/same[0]: `step` is -1, and counts from 0',
+          ),
+          (
+            'a cap below the first level',
+            '[[scenario.compare]]\nkind = "pixels"\nactual = "a"\nreference = "a"\ncap = -1',
+            '/compare[0]: `cap` is -1, and counts from 0',
+          ),
+          (
+            'a fraction that is not a number',
+            '[[scenario.compare]]\nkind = "pixels"\nactual = "a"\nreference = "a"\n'
+                'allowed_fraction = "all"',
+            '/compare[0]: `allowed_fraction` is not a number',
+          ),
+        ]) {
+      test('$what, which only the desktop compares by', () {
+        expect(refusalOf(scenario(body)), 'the corpus/scenario[0] (T1)$words');
+      });
+    }
+
+    test('a corpus that holds no scenario', () {
+      expect(refusalOf(''), 'the corpus holds no scenario');
+      expect(refusalOf('scenario = []'), 'the corpus holds no scenario');
+    });
+
+    test('a scenario no failure could name', () {
+      String repeated(String id) =>
+          'scenario id "$id" is empty or repeated: every failure names its scenario by id';
+      expect(refusalOf(good() + good()), repeated('T1'));
+      expect(
+        refusalOf(good().replaceFirst('id = "T1"', 'id = " "')),
+        repeated(' '),
+      );
+    });
+
+    // Each would be read, run as nothing or held as nothing, and pass.
+    for (final (String what, String corpus, String words)
+        in <(String, String, String)>[
+          ('a scenario with no step', scenario(''), 'no step'),
+          (
+            'a step that makes no call',
+            scenario('[[scenario.step]]'),
+            'step 0 has no `call` for the plug-in',
+          ),
+          (
+            'a step the oracle has nothing to run of',
+            good().replaceFirst('args = ["info"]', ''),
+            'step 0 has no `args` for the oracle',
+          ),
+          (
+            'a step of a scenario the oracle runs alone that has nothing to run',
+            scenario('[[scenario.step]]', sides: 'oracle'),
+            'step 0 has no `args` for the oracle',
+          ),
+          (
+            'a call of a scenario the oracle runs alone',
+            good().replaceFirst('"both"', '"oracle"'),
+            'step 0 has a `call`, but the scenario runs on the oracle alone',
+          ),
+          (
+            'a host of a scenario the oracle runs alone',
+            scenario(
+              '[[scenario.step]]\nargs = ["info"]\n[scenario.step.host]\ngpu = true',
+              sides: 'oracle',
+            ),
+            'step 0 has a `host`, but the scenario runs on the oracle alone',
+          ),
+          (
+            'arguments of a scenario the plug-in runs alone',
+            good().replaceFirst('"both"', '"plugin"'),
+            'step 0 has `args`, but the scenario runs on the plug-in alone',
+          ),
+          (
+            'a failure of the command line in a scenario the plug-in runs alone',
+            good()
+                .replaceFirst('"both"', '"plugin"')
+                .replaceFirst('args = ["info"]', 'fails = true'),
+            'step 0 says the command line fails, but the scenario does not run on it',
+          ),
+          (
+            'an expectation of a step that is not there',
+            good('[[scenario.expect]]\nstep = 1\npointer = ""\nlength = 1'),
+            'an expectation reads step 1, but the scenario has 1 steps',
+          ),
+          (
+            'an expectation that names nothing to hold',
+            good('[[scenario.expect]]\nstep = 0\npointer = "/a"'),
+            'the expectation of step 0 /a needs exactly one of `equals` and `length`',
+          ),
+          (
+            'an expectation that names two things to hold',
+            good(
+              '[[scenario.expect]]\nstep = 0\npointer = "/a"\nequals = 1\nlength = 1',
+            ),
+            'the expectation of step 0 /a needs exactly one of `equals` and `length`',
+          ),
+          (
+            'a comparison of the output of a step that is not there',
+            good('[[scenario.same]]\nkind = "timings"\nstep = 4'),
+            'a comparison reads step 4, but the scenario has 1 steps',
+          ),
+          (
+            'a comparison of output only one side prints',
+            good('[[scenario.same]]\nkind = "timings"\nstep = 0')
+                .replaceFirst('"both"', '"plugin"')
+                .replaceFirst('args = ["info"]', ''),
+            "a comparison of the two sides' output needs a scenario that runs on both",
+          ),
+        ]) {
+      test(what, () => expect(refusalOf(corpus), 'T1: $words'));
+    }
+
+    for (final String at in <String>['0', '-0.5', '1.5', 'nan', 'inf']) {
+      test('a stop at $at of the frames, which is no place to stop at', () {
+        expect(
+          refusalOf(good('progress = { cancel_at = $at }')),
+          matches(
+            r'^T1: step 0 cancels at [^ ]+, which must be a fraction of the frames above 0 and up '
+            r'to 1$',
+          ),
+        );
+      });
+    }
+
+    for (final String path in <String>[
+      '/etc/passwd',
+      '../x.png',
+      'a/../../x',
+      '',
+      '.',
+    ]) {
+      test('a path that leaves the scenario\'s folder: "$path"', () {
+        final String words =
+            'T1: "$path" must be a relative path that stays in the scenario\'s folder';
+        for (final String body in <String>[
+          'files = { script = "$path" }',
+          '[[scenario.step.call]]\nkind = "frame"\nformat = "png"\nout = "$path"',
+          '[[scenario.fixture]]\nfrom = "$path"\nto = "x"',
+          '[[scenario.fixture]]\nfrom = "x"\nto = "$path"',
+          '[[scenario.compare]]\nkind = "json"\nactual = "$path"\nreference = "x"',
+          '[[scenario.compare]]\nkind = "json"\nactual = "x"\nreference = "$path"',
+        ]) {
+          expect(refusalOf(good(body)), words, reason: body);
+        }
+        expect(
+          refusalOf(
+            good().replaceFirst(
+              '[[scenario.step.call]]',
+              '[scenario.step.host]\nplugins = "$path"\n[[scenario.step.call]]',
+            ),
+          ),
+          words,
+        );
+      });
+
+      test('a folder rule of "$path", unless it is the folder itself', () {
+        final String rule = good(
+          '[[scenario.folder]]\npath = "$path"\nholds = ["a"]',
+        );
+        if (path == '.') {
+          expect(Corpus.parse(rule).scenarios.single.folders, hasLength(1));
+        } else {
+          expect(
+            refusalOf(rule),
+            'T1: "$path" must be `.` or a relative path that stays in the scenario\'s folder',
+          );
+        }
+      });
+    }
+
+    test('everything wrong at once, each named', () {
+      expect(
+        refusalOf(
+          scenario('', id: 'T1') + scenario('[[scenario.step]]', id: 'T2'),
+        ),
+        'T1: no step\nT2: step 0 has no `call` for the plug-in',
+      );
+    });
+
+    for (final String number in <String>['nan', 'inf', '-inf']) {
+      test('a parameter of $number, which JSON has no number for', () {
+        expect(
+          refusalOf(
+            scenario(
+              '[[scenario.step]]\n[[scenario.step.call]]\nkind = "request"\nmethod = "run"\n'
+              'params = { at = $number }',
+            ),
+          ),
+          startsWith(
+            'the corpus/scenario[0] (T1)/step[0]/call[0]/params/at holds a TOML value JSON has '
+            'none for: ',
+          ),
+        );
+      });
+    }
+
+    test('text that is no TOML, and a value JSON has none for', () {
+      expect(refusalOf('[[scenario'), startsWith('the corpus is no TOML: '));
+      expect(
+        refusalOf(
+          scenario(
+            '[[scenario.step]]\n[[scenario.step.call]]\nkind = "request"\nmethod = "run"\n'
+            'params = { at = 1979-05-27T07:32:00Z }',
+          ),
+        ),
+        startsWith(
+          'the corpus/scenario[0] (T1)/step[0]/call[0]/params/at holds a TOML value JSON has none for: ',
+        ),
+      );
+    });
+  });
+
+  test(
+    'the scenarios the plug-in runs are counted from the document itself',
+    () {
+      expect(
+        pluginScenarioIds(
+          <String>[
+            scenario('', id: 'T1', sides: 'oracle'),
+            scenario('', id: 'T2'),
+            scenario('', id: 'T3', sides: 'both'),
+            '[[scenario]]\nid = "T4"\n',
+          ].join(),
+        ),
+        <String>['T2', 'T3', 'T4'],
+      );
+      expect(pluginScenarioIds(''), isEmpty);
+    },
+  );
+
+  group('the parent\'s own corpus, at the pin', () {
+    late String text;
+    setUp(() {
+      text = utf8.decode(
+        PinnedCorpus.read(
+          pin: Parent.read(workspaceRoot),
+          environment: Platform.environment,
+        ).corpus,
+      );
+    });
+
+    test(
+      'is run or left out, scenario by scenario, with nothing lost and nothing '
+      'named that the corpus does not hold',
+      () {
+        final Plan plan = Plan.of(Corpus.parse(text));
+        final List<String> held = pluginScenarioIds(text);
+        expect(held, isNotEmpty);
+        expect(plan.scenarios.map((Scenario s) => s.id), held);
+        expect(
+          plan.leftOut.keys.map((Scenario s) => s.id),
+          unorderedEquals(scenariosLeftOut.keys),
+        );
+        expect(plan.run.map((Scenario s) => s.id), <String>[
+          for (final String id in held)
+            if (!scenariosLeftOut.containsKey(id)) id,
+        ]);
+      },
+      skip: runWithoutParent(),
+    );
+
+    test('holds every fixture it names among the files put beside it', () {
+      final Map<String, List<int>> fixtures = PinnedCorpus.read(
+        pin: Parent.read(workspaceRoot),
+        environment: Platform.environment,
+      ).fixtures;
+      for (final Scenario scenario in Corpus.parse(text).scenarios) {
+        for (final Fixture fixture in scenario.fixtures) {
+          expect(
+            <String>[
+              for (final String name in fixtures.keys) '$fixturesFolder/$name',
+            ],
+            contains(fixture.from),
+            reason: '${scenario.id} starts with it',
+          );
+        }
+      }
+    }, skip: runWithoutParent());
+  });
+}

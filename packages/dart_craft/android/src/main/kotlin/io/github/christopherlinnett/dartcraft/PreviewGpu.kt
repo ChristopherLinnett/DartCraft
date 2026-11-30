@@ -4,7 +4,9 @@ import io.github.christopherlinnett.craftbridge.core.CraftException
 import io.github.christopherlinnett.craftbridge.core.GpuException
 import io.github.christopherlinnett.craftbridge.core.InvalidParamsException
 import io.github.christopherlinnett.craftbridge.core.UnsupportedException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
@@ -12,6 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -108,6 +111,7 @@ internal class GpuFeed(
     private val trace: PreviewTrace,
     private val answerMillis: Long,
     private val scope: CoroutineScope,
+    private val detaching: CoroutineDispatcher,
 ) : PreviewFeed {
     override val kind = PreviewFeedMessage.GPU
 
@@ -207,7 +211,9 @@ internal class GpuFeed(
             if (idle) return true
         }
         val began = microsNow()
-        val letGo = scope.launch { engine.lock.withLock { releasePreview() } }
+        // Started in this frame, so the engine's lock is taken, or queued for in its order, before this returns: any
+        // attach that comes after the cleanup waits behind the detach, however long a worker takes to be free for it.
+        val letGo = scope.launch(start = CoroutineStart.UNDISPATCHED) { engine.lock.withLock { releasePreview() } }
         // The wait is on the job and not on the engine's call, so no call, whether or not it answers a cancel, can hold
         // the main thread past [millis].
         val free = runBlocking { withTimeoutOrNull(millis) { letGo.join() } } != null
@@ -222,24 +228,31 @@ internal class GpuFeed(
     }
 
     /**
-     * Lets the engine's preview of this surface go, under the engine's lock and off the main thread: the detach takes its
-     * turn on the engine's thread behind whatever that is doing, an export included. A detach that does not answer
+     * Lets the engine's preview of this surface go, under the engine's lock and off the main thread, on [detaching]:
+     * the detach takes its turn on the engine's thread behind whatever that is doing, an export included. A detach that does not answer
      * within [answerMillis] is cancelled and the lock released, and until then nothing else is drawn through this
      * engine, so a later attach cannot overtake it. A detach that fails is swallowed, since the surface goes
      * regardless and the next attach replaces what is held.
+     *
+     * The answer time is measured around the engine's call, never around the wait for a worker to carry it: a
+     * dispatch cancelled by an elapsed timer takes the call with it, and the engine would keep previewing a window
+     * nothing left to detach it. The wait for a worker is waited for under the engine's lock, which is what holds a
+     * later attach behind the detach however long a worker takes to be free.
      */
     private suspend fun releasePreview() {
         val ours = attached ?: return
         val answered =
-            withTimeoutOrNull(answerMillis) {
+            withContext(detaching) {
                 try {
-                    if (engine.detachIfAttached(ours)) attached = null
+                    val detached = withTimeoutOrNull(answerMillis) { engine.detachIfAttached(ours) }
+                    if (detached == true) attached = null
+                    detached != null
                 } catch (failure: CraftException) {
                     trace.note(surface.textureId, "detaching the preview as its surface went failed: $failure")
+                    true
                 }
-                true
             }
-        if (answered == null) trace.note(surface.textureId, "the engine did not detach the preview within $answerMillis ms: left to the next attach")
+        if (!answered) trace.note(surface.textureId, "the engine did not detach the preview within $answerMillis ms: left to the next attach")
     }
 
     private companion object {
@@ -256,13 +269,21 @@ internal class GpuFeed(
  * An attach that does not answer within [answerMillis] is no refusal: a feed is kept for the handle's life, and a busy
  * engine would otherwise leave a handle on the frame feed for good. So `create` fails with a typed error, and the app
  * may ask again.
+ *
+ * A cleanup's detach takes the engine's lock in the cleanup's own frame and makes its call on [detaching], so that
+ * with every worker busy the detach still comes before an attach made after the cleanup. A test passes a dispatcher it
+ * holds, to see that.
  */
 class ParentGpuFeeds(
     private val trace: PreviewTrace = LogTrace,
     private val answerMillis: Long = ENGINE_ANSWER_MILLIS,
+    private val detaching: CoroutineDispatcher = Dispatchers.IO,
 ) : GpuFeeds {
-    /** Where a cleanup's detach runs, off the main thread that waits for it. */
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /**
+     * Where a cleanup's detach begins: in the cleanup's own frame, which takes the engine's lock before anything else
+     * can, and from there on [detaching], off the main thread that waits for it.
+     */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
 
     override suspend fun attach(
         engine: BridgeEngine,
@@ -273,7 +294,7 @@ class ParentGpuFeeds(
                 trace.note(surface.textureId, "the engine under this preview has no GPU preview of its own, so this preview draws frames")
                 return null
             }
-        val feed = GpuFeed(preview, surface, trace, answerMillis, scope)
+        val feed = GpuFeed(preview, surface, trace, answerMillis, scope, detaching)
         return try {
             feed.attachNow()
             feed

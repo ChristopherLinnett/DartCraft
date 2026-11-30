@@ -135,15 +135,15 @@ void main() {
   group('every stand-in transport of the tests and of the example', () {
     final Map<String, Answers> standIns = everyStandIn('mcpJson');
 
-    // The two that are compiled in packages of their own, the example and the one a generator test
-    // builds. Nothing asks either what its engine's start did, or to end it.
+    // The two that are compiled in a package of their own, the example's and
+    // the one a generator test builds, have no start, end, job or frame to
+    // answer: nothing asks either what its engine's start did, or to end it.
+    // The example's reaches the one helper of the line by its path, and the
+    // generator test's answers no line at all.
     const Set<String> compiledApart = <String>{
       'example/test/stand_in_engine.dart: StandInEngine',
       'test/generator/emit_test.dart: Recording',
     };
-
-    // The one of them that answers no line at all, so it has nothing to decode: the example's
-    // reaches the helper by its path, which the generator test's package cannot.
     const Set<String> answersNoLine = <String>{
       'test/generator/emit_test.dart: Recording',
     };
@@ -423,6 +423,29 @@ final class E implements EngineTransport {}
       await ended.cancel();
       expect(await ended.result, 7);
     });
+
+    test(
+      'a listener of its progress may cancel it from the report it hears, and '
+      'every listener has heard the report before the job ends',
+      () async {
+        final StandInJob job = StandInJob(1, 'export', <String, Object?>{});
+        final List<String> told = <String>[];
+        final StreamSubscription<Progress> first = job.progress.listen(
+          (Progress report) => unawaited(job.cancel()),
+          onDone: () => told.add('done'),
+        );
+        final StreamSubscription<Progress> second = job.progress.listen(
+          (Progress report) => told.add('report'),
+        );
+        addTearDown(first.cancel);
+        addTearDown(second.cancel);
+        job.report(1, 2);
+        expect(job.hasEnded, isFalse);
+        await expectLater(job.result, throwsA(isA<CancelledException>()));
+        await pumpEventQueue();
+        expect(told, <String>['report', 'done']);
+      },
+    );
 
     test('a start a test holds in flight starts the job only once what holds '
         'it has completed', () async {

@@ -11,6 +11,7 @@ import 'engine_methods.dart';
 import 'engine_transport.dart';
 import 'request_fields.dart';
 import 'item_reference.dart';
+import 'preview_transport.dart';
 import 'reply_shape.dart';
 import 'run_step.dart';
 
@@ -359,15 +360,23 @@ final class EffectsEngine {
     return _transport.mcpJson(message, thenParse: thenParse);
   }
 
+  /// A preview of this engine, asking [pixelSize] physical pixels: the controller `dart_craft` answers, whose handle
+  /// holds the texture an app shows with Flutter's own `Texture` widget. [CompositionPreviews] draws a composition
+  /// into it. A preview calls no command, so it adds nothing to the document's history and leaves its state as it
+  /// was. Throws an [UnsupportedException] for an engine of a transport that carries requests only.
+  Future<PreviewController> startPreview({required ui.Size pixelSize}) async =>
+      previewingOf(_transport).startPreview(pixelSize: pixelSize);
+
   /// What the engine's start did about the files an export left behind when the system killed the
   /// app: what it deleted, what it left as it was, and what it could not delete. The start has
   /// done all of it by the time the engine is in hand, so this only tells it back — and it tells
   /// it back after [shutDown] too, answering then exactly what it answered before, as the parent's
-  /// own engine does, for as long as the native side remembers the engine ([CraftEngine]'s note
-  /// on the end says how long).
+  /// own engine does, for as long as the native side keeps the report ([CraftEngine]'s note on
+  /// the end says how long).
   ///
   /// Throws a [CraftException] when the engine cannot answer, and an [InternalErrorException]
-  /// whose message begins `not-started` for an engine the native side no longer remembers.
+  /// whose message begins `not-started` for an engine whose report the native side keeps no
+  /// longer.
   Future<Recovery> recovery() async => _transport.recovery();
 
   /// Ends the engine: its thread finishes and its document is gone. Every later call on it fails

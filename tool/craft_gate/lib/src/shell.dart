@@ -138,6 +138,14 @@ final class ToolTimedOut extends TimeoutException {
   /// be at work, for whoever ran it to name. Its start had answered, so it is
   /// never [ToolStartUnanswered].
   final ToolEnding left;
+
+  /// The words that end a sentence which says the tool did not end: none where
+  /// it has gone since, and otherwise the process that may still be at work.
+  String get atWork => switch (left) {
+    ToolNotEnded(:final process) =>
+      ', and process $process may still be at work',
+    _ => '',
+  };
 }
 
 /// How a process is started, in the shape of [Process.start], so a test can

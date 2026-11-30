@@ -1,0 +1,8 @@
+# The parent's conformance corpus is put here by tool/conformance_corpus.dart, for the integration
+# tests alone: it is never committed, and so never published. The fixtures folder is kept, empty,
+# so the app builds with the corpus not yet put in it.
+*
+!.gitignore
+!fixtures
+fixtures/*
+!fixtures/.gitignore

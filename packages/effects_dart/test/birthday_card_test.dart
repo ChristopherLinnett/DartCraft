@@ -9,29 +9,15 @@ import 'package:path/path.dart' as p;
 
 import '../example/integration_test/card_files.dart';
 import '../tool/birthday_card.dart';
+import 'support/pin_scratch.dart';
 
 /// A pin of the commit [commit] in a repository of its own, with a folder of built parents beside
 /// it and a package that has the example's template folder.
-final class Scratch {
-  Scratch(this.commit) {
-    root = Directory.systemTemp.createTempSync('card-tool-');
-    addTearDown(() => root.deleteSync(recursive: true));
-    File(p.join(root.path, parentFile)).writeAsStringSync(
-      'craftbridge:\n  repository: https://example.invalid/craftbridge\n'
-      '  commit: $commit\n  version: 0.1.0\n',
-    );
+final class Scratch extends PinScratch {
+  Scratch(String commit) : super(commit, 'card-tool-') {
     Directory(p.join(package.path, 'example', cardFolder))
         .createSync(recursive: true);
   }
-
-  final String commit;
-  late final Directory root;
-
-  Directory get package => Directory(p.join(root.path, 'package'));
-  Directory get parents => Directory(p.join(root.path, 'parents'));
-  Map<String, String> get environment => <String, String>{
-    parentsVariable: parents.path,
-  };
 
   /// Makes the built parent of the pin, with [template] as the Birthday Card when it is given.
   void built({String? template}) {
@@ -53,15 +39,6 @@ final class Scratch {
 
   void put() =>
       putCard(repository: root, package: package, environment: environment);
-}
-
-String refusalOf(void Function() work) {
-  try {
-    work();
-  } on PinRefusal catch (refusal) {
-    return refusal.message;
-  }
-  fail('the work was not refused');
 }
 
 void main() {
@@ -101,7 +78,7 @@ void main() {
       'one, and writes nothing', () {
     final Scratch scratch = Scratch(commit)..built();
     expect(
-      refusalOf(scratch.put),
+      pinRefusalOf(scratch.put),
       'the built parent in ${builtParentIn(scratch.parents.path, commit).path} holds no '
       'Birthday Card template ($builtParentBirthdayCard): it was built before the command made '
       'one, and the command adds it to a parent built before: $parentBuildCommand $commit',
@@ -113,7 +90,7 @@ void main() {
   test('refuses a pin no parent is built for, in the words every reader of the parent uses', () {
     final Scratch scratch = Scratch(commit);
     expect(
-      refusalOf(scratch.put),
+      pinRefusalOf(scratch.put),
       Parent.read(
         scratch.root,
       ).notBuiltIn(builtParentIn(scratch.parents.path, commit).absolute.path),

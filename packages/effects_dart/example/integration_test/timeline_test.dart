@@ -7,6 +7,7 @@ import 'package:effects_dart_example/editor/timeline/bar_places.dart';
 import 'package:effects_dart_example/editor/timeline/layer_row.dart';
 import 'package:effects_dart_example/editor/timeline/timeline_pane.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -134,6 +135,22 @@ void main() {
   void expectAgree(WidgetTester tester, List<Map<String, Object?>> engineSays) {
     final List<LayerState> shown = timelineLayers();
     expect(shown, hasLength(engineSays.length));
+    // The rows as they stand on the screen, the top one first. A layer shown in the list is no row
+    // drawn in that place: a reorder is held by the order a person sees the rows in.
+    final List<LayerRow> drawn =
+        tester.widgetList<LayerRow>(find.byType(LayerRow)).toList()..sort(
+          (LayerRow one, LayerRow other) => tester
+              .getTopLeft(find.byWidget(one))
+              .dy
+              .compareTo(tester.getTopLeft(find.byWidget(other)).dy),
+        );
+    expect(
+      <int>[for (final LayerRow row in drawn) row.layer],
+      <int>[
+        for (final Map<String, Object?> held in engineSays) held['id']! as int,
+      ],
+      reason: 'the rows stand in the order the engine has its layers',
+    );
     final double perSecond = pixelsPerSecond(tester);
     final double origin = tester.getTopLeft(find.byType(LayerRow).first).dx;
     for (int place = 0; place < shown.length; place++) {
@@ -452,12 +469,25 @@ void main() {
             near(layers[row].outPoint, outPoint + 1),
       );
 
-      await dragAt(tester, row, (places.trimInFrom + places.moveFrom) / 2, 0.5);
+      // A move a recognizer will begin a drag at all: none begins until the finger has gone past
+      // its slop, and the engine is given the very move the test then asks for back.
+      const double trim = 1;
+      expect(
+        trim * pixelsPerSecond(tester),
+        greaterThan(kTouchSlop),
+        reason: 'a second is further than a slop at the scale the ruler is at',
+      );
+      await dragAt(
+        tester,
+        row,
+        (places.trimInFrom + places.moveFrom) / 2,
+        trim,
+      );
       await oneStep(
         'the trim of the start of $name',
         'Layer Timing',
         (List<LayerState> layers) =>
-            near(layers[row].inPoint, inPoint + 0.5) &&
+            near(layers[row].inPoint, inPoint + trim) &&
             near(layers[row].outPoint, outPoint),
       );
 
@@ -563,23 +593,53 @@ void main() {
       );
       final List<Map<String, Object?>> before = await engineLayers(tester);
       final List<Object?> steps = await engineSteps(tester);
-      await tester.tapAt(barOf(tester, 'A').center);
-      await tester.pumpAndSettle();
-      for (final double at in <double>[1, 2, 8, 9]) {
-        await tester.tapAt(rulerAt(tester, at));
+      final int only = before.single['id']! as int;
+
+      // A cut is made in what is chosen, and what it chose is what it cut — nothing at all when it
+      // cut nothing. So each attempt takes the layer again after the playhead moves: were it left
+      // unchosen the attempts would leave the layer as it was and prove nothing of the edges.
+      Future<void> cutAt(double seconds) async {
+        await tester.tapAt(rulerAt(tester, seconds));
         await waitFor(
           tester,
-          () => document.playhead.value?.secondsOf(composition) == at,
-          'the playhead',
+          () => document.playhead.value?.secondsOf(composition) == seconds,
+          'the playhead at $seconds',
+        );
+        await tester.tapAt(barOf(tester, 'A').center);
+        await waitFor(
+          tester,
+          () => document.selection.value?.active.layers.contains(only) ?? false,
+          '$only chosen at $seconds',
         );
         await tester.tap(find.widgetWithText(TextButton, 'Split'));
         await tester.pumpAndSettle();
         await tester.runAsync(document.refresh);
         await tester.pumpAndSettle();
+      }
+
+      for (final double at in <double>[1, 2, 8, 9]) {
+        await cutAt(at);
         expect(await engineLayers(tester), equals(before), reason: 'at $at');
         expect(await engineSteps(tester), steps, reason: 'at $at');
         expect(find.byType(LayerRow), findsOneWidget);
       }
+
+      // The same layer, with the playhead inside it: the one cut the engine makes, of two.
+      await cutAt(5);
+      expect(
+        await engineLayers(tester),
+        hasLength(2),
+        reason: 'a cut inside a layer makes two',
+      );
+      expect(
+        find.byType(LayerRow),
+        findsNWidgets(2),
+        reason: 'and both are shown',
+      );
+      expect(await engineSteps(tester), <Object?>[
+        ...steps,
+        TimelineController.splitStepName,
+      ]);
     },
   );
 
@@ -758,11 +818,14 @@ void main() {
       );
       expectSaid(fake.run(command, params), answered, what);
       expectSaid(
-        fake.read('get_comp', const <String, Object?>{}),
+        fake.read(EngineTools.getComp, const <String, Object?>{}),
         await ask(EngineTools.getComp, <String, Object?>{'comp': composition}),
         what,
       );
-      final Object? state = fake.read('get_state', const <String, Object?>{});
+      final Object? state = fake.read(
+        EngineTools.getState,
+        const <String, Object?>{},
+      );
       final Object? held = await ask(EngineTools.getState);
       for (final String figure in <String>['selected_layers', 'times']) {
         expectSaid(

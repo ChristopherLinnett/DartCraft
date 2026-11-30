@@ -10,7 +10,8 @@ import io.github.christopherlinnett.craftbridge.ffi.core.Recovery
 
 /**
  * The parent's engine, as the bridge calls an engine: what a Craft plugin's starter answers for an engine it offers no
- * preview of. To be previewed, it gives its preview requests too, with the overload.
+ * preview of. To be previewed, it is answered by [asPreviewingBridgeEngine], or by the overload that takes its preview
+ * requests.
  */
 fun Engine.asBridgeEngine(): BridgeEngine = ParentEngine(this)
 
@@ -20,6 +21,14 @@ fun Engine.asBridgeEngine(): BridgeEngine = ParentEngine(this)
  * names it, and a wrapper of the answer written with Kotlin's `by` keeps it (see [BridgeEngine.gpuPreview]).
  */
 fun Engine.asBridgeEngine(previewRequests: PreviewRequests): BridgeEngine = PreviewingEngine(this, previewRequests)
+
+/**
+ * The parent's engine, as the bridge calls an engine and as a preview asks it for requests: what a Craft plugin's
+ * starter answers for an engine whose method table has a [PREVIEW_REQUEST_METHOD]. The requests are the engine's own,
+ * so the plugin writes none, and the engine's GPU preview comes with it (see [asBridgeEngine]).
+ */
+fun Engine.asPreviewingBridgeEngine(): BridgeEngine =
+    PreviewingEngine(this, EnginePreviewRequests { method, params -> request(method, params) })
 
 /** The parent's engine as the bridge calls an engine, with its GPU preview. */
 private open class ParentEngine(

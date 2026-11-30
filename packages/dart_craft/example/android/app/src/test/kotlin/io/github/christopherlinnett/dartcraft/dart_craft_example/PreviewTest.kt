@@ -14,6 +14,8 @@ import io.github.christopherlinnett.dartcraft.FlutterError
 import io.github.christopherlinnett.dartcraft.GpuChoiceMessage
 import io.github.christopherlinnett.dartcraft.GpuFeeds
 import io.github.christopherlinnett.dartcraft.MAX_FAILURE_TEXT_BYTES
+import io.github.christopherlinnett.dartcraft.MAX_PREVIEW_PIXELS
+import io.github.christopherlinnett.dartcraft.MAX_PREVIEW_SIDE
 import io.github.christopherlinnett.dartcraft.MainThread
 import io.github.christopherlinnett.dartcraft.ParentGpuFeeds
 import io.github.christopherlinnett.dartcraft.PixelSize
@@ -31,8 +33,11 @@ import io.github.christopherlinnett.dartcraft.PreviewRequests
 import io.github.christopherlinnett.dartcraft.PreviewSurface
 import io.github.christopherlinnett.dartcraft.StartMessage
 import io.github.christopherlinnett.dartcraft.utf8Length
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
@@ -42,6 +47,7 @@ import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -69,6 +75,14 @@ class PreviewTest : HostTesting() {
         engine = pigeon { host.startEngine(STAND_IN_NOUN, options) }
     }
 
+    /** Puts this test's previews on draws it can hold back from beginning. */
+    private fun heldDraws(): HeldDraws {
+        val draws = HeldDraws()
+        host = host(previews = PreviewHost(surfaces, sender, main, pacers, null, { clock.get() }, trace, draws))
+        engine = pigeon { host.startEngine(STAND_IN_NOUN, options) }
+        return draws
+    }
+
     private fun size(
         width: Int,
         height: Int,
@@ -80,7 +94,13 @@ class PreviewTest : HostTesting() {
         of: Long = engine,
         session: Long = SESSION,
         on: CraftBridgeHost = host,
-    ): PreviewMessage = pigeon { on.createPreview(session, of, size(width, height)) }
+    ): PreviewMessage = pigeon { on.createPreview(session, of, size(width, height)) }.also { newest = on to it.preview }
+
+    /** The preview made last, and the host it is of. */
+    private var newest: Pair<CraftBridgeHost, Long>? = null
+
+    /** How many frames the preview made last has taken as drawn, which a draw tells a moment after it writes. */
+    private fun taken(): Long = newest!!.let { (on, preview) -> pigeon { on.shownPreview(preview) }?.drawn ?: 0 }
 
     /** A stand-in source: what it draws is [width] by [height] pixels, and a frame holds the engine [cost] ms. */
     private fun source(
@@ -161,9 +181,9 @@ class PreviewTest : HostTesting() {
         micros: Long,
         drawsFrame: Boolean = true,
     ): Boolean {
-        val before = surface.posts.size
+        val before = taken()
         val more = pacers.vsync(micros)
-        if (drawsFrame) eventually("the frame chosen at $micros is drawn") { surface.posts.size > before }
+        if (drawsFrame) eventually("the frame chosen at $micros is drawn") { taken() > before }
         return more
     }
 
@@ -250,7 +270,7 @@ class PreviewTest : HostTesting() {
                 listOf(4000 to 1000, 1920 to 1080, 4000 to 1000, 1778 to 1000),
                 listOf(8000 to 9000, 1920 to 1080, 1920 to 2160, 1920 to 1080),
                 listOf(1 to 1, 1080 to 1920, 1 to 1, 1 to 1),
-                listOf(16_777_216 to 16_777_216, 1080 to 1920, 1920 to 1920, 1080 to 1920),
+                listOf(30_000 to 17_895, 1080 to 1920, 3219 to 1920, 1080 to 1920),
             )
         for ((asked, content, inUse, frame) in cases) {
             val preview = created(asked.first, asked.second)
@@ -264,6 +284,67 @@ class PreviewTest : HostTesting() {
             val sizes = events().filter { it.preview == preview.preview }.mapNotNull { it.size }
             assertEquals("$asked for $content", if (inUse == asked) emptyList() else listOf(size(inUse.first, inUse.second)), sizes)
         }
+    }
+
+    /** What a preview refused for its size says: the size asked, and both limits, by their numbers. */
+    private fun tooLarge(
+        width: Int,
+        height: Int,
+    ) = "a preview of $width x $height pixels is refused: no side may be over 30000 pixels and no preview over 536870912 pixels in all"
+
+    @Test fun `a size over the limit in a side or in all is refused by name before a surface is asked for`() {
+        for ((width, height) in
+            listOf(
+                30_001 to 1,
+                1 to 30_001,
+                Int.MAX_VALUE to 1,
+                (1 shl 30) to 1,
+                16_777_216 to 256,
+                30_000 to 17_896,
+                23_171 to 23_171,
+                30_000 to 30_000,
+            )) {
+            val refused = failure { host.createPreview(SESSION, engine, size(width, height)) }
+            assertEquals("$width x $height", "invalidParams", refused.code)
+            assertEquals(tooLarge(width, height), refused.message)
+            assertEquals(mapOf("detail" to tooLarge(width, height)), refused.details)
+            // No texture was made for it, so nothing was sized or written.
+            assertTrue("$width x $height", surfaces.made.isEmpty())
+        }
+        // A preview that has its surface is refused a new size the same way, and keeps the size it had.
+        val preview = created(540, 960)
+        show(preview, 1.0)
+        val before = surface.calls.toList()
+        for ((width, height) in listOf(30_001 to 1, 30_000 to 17_896, Int.MAX_VALUE to Int.MAX_VALUE)) {
+            val refused = failure { host.sizePreview(preview.preview, size(width, height)) }
+            assertEquals("invalidParams", refused.code)
+            assertEquals(tooLarge(width, height), refused.message)
+        }
+        assertEquals(before, surface.calls.toList())
+        show(preview, 2.0)
+        assertEquals(listOf(PixelSize(540, 960)), surface.sizes)
+    }
+
+    @Test fun `the largest frames the engine renders are taken and not refused`() {
+        for ((asked, inUse) in
+            listOf(
+                (30_000 to 17_895) to (3219 to 1920),
+                (23_170 to 23_170) to (1920 to 1920),
+                (30_000 to 1) to (30_000 to 1),
+                (1 to 30_000) to (1 to 30_000),
+            )) {
+            val preview = created(asked.first, asked.second)
+            assertEquals(size(asked.first, asked.second), preview.size)
+            show(preview, 1.0)
+            assertEquals("$asked", PixelSize(inUse.first, inUse.second), surfaces.made.last().sizes.single())
+            // Taken again at a new size, the largest in a side and in all.
+            assertEquals(size(3219, 1920), pigeon { host.sizePreview(preview.preview, size(30_000, 17_895)) })
+        }
+    }
+
+    @Test fun `the limit is the one Dart states`() {
+        assertEquals(30_000, MAX_PREVIEW_SIDE)
+        assertEquals(1 shl 29, MAX_PREVIEW_PIXELS)
     }
 
     @Test fun `a content that changes size moves the size in use behind the same texture`() {
@@ -298,6 +379,13 @@ class PreviewTest : HostTesting() {
                     "the engine answered a preview frame that is not 2 x 2 pixels of premultiplied BGRA: 15 bytes of BGRA8_PREMULTIPLIED",
                 ScriptedEngine(picture = { FrameBytes(2u, 2u, PixelFormat.RGBA8_STRAIGHT, ByteArray(16)) }) to
                     "the engine answered a preview frame that is not 2 x 2 pixels of premultiplied BGRA: 16 bytes of RGBA8_STRAIGHT",
+                // Sizes whose product wraps a 64-bit number to the bytes' own count are no frame of those bytes.
+                ScriptedEngine(picture = { FrameBytes(1u shl 31, 1u shl 31, PixelFormat.BGRA8_PREMULTIPLIED, ByteArray(0)) }) to
+                    "the engine answered a preview frame that is not 2147483648 x 2147483648 pixels of premultiplied BGRA: " +
+                    "0 bytes of BGRA8_PREMULTIPLIED",
+                ScriptedEngine(picture = { FrameBytes(UInt.MAX_VALUE, UInt.MAX_VALUE, PixelFormat.BGRA8_PREMULTIPLIED, ByteArray(0)) }) to
+                    "the engine answered a preview frame that is not 4294967295 x 4294967295 pixels of premultiplied BGRA: " +
+                    "0 bytes of BGRA8_PREMULTIPLIED",
             )
         for ((scripted, words) in answers) {
             val noun = "scripted-${nouns.incrementAndGet()}"
@@ -407,6 +495,99 @@ class PreviewTest : HostTesting() {
         main.call { surface.watching!!.onSurfaceCleanup() }
         main.call { surface.watching!!.onSurfaceCleanup() }
         assertEquals(listOf(PreviewStateMessage.READY, PreviewStateMessage.LOST), states())
+    }
+
+    @Test fun `a draw that begins once the surface is gone again writes nothing, and the next return draws it and tells Dart`() {
+        val draws = heldDraws()
+        val preview = created()
+        show(preview, 1.0)
+        main.call { surface.watching!!.onSurfaceCleanup() }
+        // The surface comes back, and is taken again before the picture it draws again has begun.
+        draws.hold()
+        main.call { surface.watching!!.onSurfaceAvailable() }
+        main.call { surface.watching!!.onSurfaceCleanup() }
+        draws.release()
+        eventually("the draw that began while the surface was gone has ended") {
+            surface.posts.size == 2 || trace.notes.any { it.startsWith("a frame was not written") }
+        }
+        Thread.sleep(SETTLE_MILLIS)
+        assertEquals(listOf(1.0), surface.posts.map { it.seconds })
+        assertEquals(PreviewStateMessage.LOST, states().last())
+        clock.set(T1)
+        main.call { surface.watching!!.onSurfaceAvailable() }
+        eventually("the picture is drawn again") { surface.posts.size == 2 }
+        assertEquals(listOf(1.0, 1.0), surface.posts.map { it.seconds })
+        eventually("the return is told") { events().mapNotNull { it.shown }.last().presentedMicros == T1 }
+        assertEquals(PreviewStateMessage.READY, states().last())
+    }
+
+    @Test fun `a draw that begins as the surface is taken leaves the next return to draw the picture and tell Dart`() {
+        val draws = heldDraws()
+        val preview = created()
+        show(preview, 1.0)
+        main.call { surface.watching!!.onSurfaceCleanup() }
+        draws.hold()
+        main.call { surface.watching!!.onSurfaceAvailable() }
+        // Either may come first, and a draw that does writes what it may: what both orders owe is the return's picture.
+        val begun = CountDownLatch(1)
+        val taking =
+            main.begin {
+                begun.countDown()
+                surface.watching!!.onSurfaceCleanup()
+            }
+        begun.await()
+        draws.release()
+        taking.get()
+        eventually("the draw has ended") {
+            surface.posts.size == 2 || trace.notes.any { it.startsWith("a frame was not written") }
+        }
+        val before = surface.posts.size
+        clock.set(T1)
+        main.call { surface.watching!!.onSurfaceAvailable() }
+        eventually("the picture is drawn again") { surface.posts.size == before + 1 }
+        eventually("the return is told") { events().mapNotNull { it.shown }.last().presentedMicros == T1 }
+        assertEquals(PreviewStateMessage.READY, states().last())
+    }
+
+    @Test fun `a draw still building its frame when the surface is taken writes nothing, and the return draws it`() {
+        val building = Gate()
+        val frames = AtomicInteger()
+        val noun = "scripted-${nouns.incrementAndGet()}"
+        EngineRegistry.register(noun) { _, _, _ ->
+            ScriptedEngine(
+                params = { PreviewParams("{}", 2, 2).also { building.pass() } },
+                picture = { ScriptedEngine().frame("{}", PixelFormat.BGRA8_PREMULTIPLIED).also { frames.incrementAndGet() } },
+            )
+        }
+        val preview = created(of = pigeon { host.startEngine(noun, options) })
+        val asked = showing(preview, 1.0)
+        building.awaitArrival()
+        main.call { surface.watching!!.onSurfaceCleanup() }
+        building.open()
+        eventually("the draw has found the surface gone") { trace.notes.any { it.startsWith("a frame was not written") } }
+        // The engine is asked to render nothing that could not be written, and the surface that is gone is not sized.
+        assertEquals(0, frames.get())
+        assertTrue(surface.posts.isEmpty() && surface.sizes.isEmpty())
+        main.call { surface.watching!!.onSurfaceAvailable() }
+        assertEquals(1.0, asked.answer()!!.seconds, 0.0)
+        assertEquals(1, surface.posts.size)
+    }
+
+    @Test fun `a cleanup that meets a draw sizing the surface leaves its frame unwritten, and the return draws it`() {
+        val preview = created()
+        val sizing = Gate().also { surface.sizeGate = it }
+        val asked = showing(preview, 1.0)
+        sizing.awaitArrival()
+        main.call { surface.watching!!.onSurfaceCleanup() }
+        surface.sizeGate = null
+        sizing.open()
+        eventually("the draw has ended") { surface.posts.isNotEmpty() || trace.notes.any { it.startsWith("a frame was not written") } }
+        assertTrue(surface.posts.isEmpty())
+        assertEquals(listOf(PreviewStateMessage.LOST), states())
+        main.call { surface.watching!!.onSurfaceAvailable() }
+        assertEquals(1.0, asked.answer()!!.seconds, 0.0)
+        assertEquals(listOf(1.0), surface.posts.map { it.seconds })
+        assertEquals(PreviewStateMessage.READY, states().last())
     }
 
     @Test fun `while the surface is gone the newest request waits, and the surface coming back draws it`() {
@@ -579,6 +760,94 @@ class PreviewTest : HostTesting() {
         }
     }
 
+    @Test fun `a play asks for each frame at that frame's own time to the last bit, at every rate a composition has`() {
+        val engine = ScriptedEngine()
+        EngineRegistry.register("timed") { _, _, _ -> engine }
+        val timed = pigeon { host.startEngine("timed", options) }
+        for (fps in listOf(24_000.0 / 1001, 24.0, 30_000.0 / 1001, 30.0, 60.0)) {
+            // One microsecond into the n-th frame of a play at a speed, which no rounding of a clock moves out of it.
+            fun into(
+                frame: Long,
+                speed: Double,
+            ) = (frame * MICROS_IN_A_SECOND / (fps * speed)).toLong() + 1
+            // How it plays, then the frames of the play that are ticked and the frame of the composition each chooses.
+            val hour = (3600 * fps).toLong()
+            val plays =
+                listOf(
+                    Triple(play(framesPerSecond = fps), listOf(0L, 1, 2, 3, 7, 100, 1001, hour)) { n: Long -> n },
+                    Triple(play(from = 7 / fps, framesPerSecond = fps), listOf(0L, 1, 1001, hour)) { n: Long -> 7 + n },
+                    Triple(play(framesPerSecond = fps, rate = 2.0), listOf(0L, 1, 1001, hour)) { n: Long -> n },
+                    Triple(play(framesPerSecond = fps, rate = 0.5), listOf(0L, 1, 1001, hour)) { n: Long -> n },
+                    Triple(play(from = 7 / fps, framesPerSecond = fps, until = 107 / fps), listOf(0L, 99, 100)) { n: Long -> 7 + n },
+                    Triple(play(from = 7 / fps, framesPerSecond = fps, until = 107 / fps, loop = true), listOf(0L, 99, 100, 250)) { n: Long ->
+                        7 + n % 100
+                    },
+                )
+            for ((how, ticked, chosen) in plays) {
+                val preview = created(of = timed)
+                played(preview, how)
+                val before = engine.seconds.size
+                for (n in ticked) vsync(T0 + if (n == 0L) 0 else into(n, how.rate))
+                assertEquals("$how", ticked.map { chosen(it) / fps }, engine.seconds.drop(before))
+                pigeon { host.endPreview(preview.preview) }
+            }
+        }
+    }
+
+    @Test fun `a play at the furthest numbers Dart lets through is paced as any other`() {
+        val engine = ScriptedEngine()
+        EngineRegistry.register("furthest") { _, _, _ -> engine }
+        val furthest = pigeon { host.startEngine("furthest", options) }
+        // How it plays, then what it asks for at the start and, at a million frames a second, an hour later.
+        val plays =
+            listOf(
+                play(from = 1e12, framesPerSecond = 1.0, rate = 1e6) to listOf(1e12, 1e12 + 3.6e9),
+                play(from = 1e12, framesPerSecond = 1.0, rate = -1e6, until = -1e12) to listOf(1e12, 1e12 - 3.6e9),
+                play(from = 1e12 - 1e9, framesPerSecond = 1.0, rate = 1e6, until = 1e12, loop = true) to listOf(1e12 - 1e9, 1e12 - 4e8),
+                play(from = -1e12, framesPerSecond = 1.0, rate = 1e6, until = 1e12) to listOf(0.0),
+            )
+        for ((how, seconds) in plays) {
+            val preview = created(of = furthest)
+            played(preview, how)
+            val before = engine.seconds.size
+            for (hour in seconds.indices) vsync(T0 + hour * 3_600_000_000L)
+            assertEquals("$how", seconds, engine.seconds.drop(before))
+            pigeon { host.endPreview(preview.preview) }
+        }
+    }
+
+    @Test fun `a start or an end between two frames is the nearer, and a half the further from zero, to the last bit`() {
+        val engine = ScriptedEngine()
+        EngineRegistry.register("halves") { _, _, _ -> engine }
+        val halves = pigeon { host.startEngine("halves", options) }
+        fun playedHalves(how: PreviewPlayMessage) = created(of = halves).also { played(it, how) }
+        for ((at, nearest) in listOf(
+            0.49999999999999994 to 0.0,
+            0.5 to 1.0,
+            1.5 to 2.0,
+            2.5 to 3.0,
+            999_999_999_999.5 to 1e12,
+            -0.49999999999999994 to 0.0,
+            -0.5 to -1.0,
+            -2.5 to -3.0,
+        )) {
+            // A play of a frame a second from there, and what it shows ten seconds later.
+            val from = playedHalves(play(from = at, framesPerSecond = 1.0))
+            vsync(T0)
+            vsync(T0 + 10_000_000)
+            assertEquals("from $at", nearest + 10, engine.seconds.last(), 0.0)
+            pigeon { host.endPreview(from.preview) }
+            // And one to there, which wants no more vsyncs where it is there already.
+            val until = playedHalves(play(framesPerSecond = 1.0, rate = if (nearest < 0) -1.0 else 1.0, until = at))
+            assertEquals("until $at", nearest > 0, vsync(T0))
+            if (nearest > 0) {
+                vsync(T0 + 10_000_000)
+                assertEquals("until $at", minOf(10.0, nearest), engine.seconds.last(), 0.0)
+            }
+            pigeon { host.endPreview(until.preview) }
+        }
+    }
+
     @Test fun `a play that reaches an end it holds wants no more vsyncs, and one that loops or has no end always does`() {
         val held = created()
         played(held, play(until = 1.0))
@@ -718,6 +987,63 @@ class PreviewTest : HostTesting() {
         eventually("the last frame is drawn again") { surface.posts.size == 3 }
         assertEquals(listOf(0.0, 0.1, 0.1), surface.posts.map { it.seconds })
         assertEquals(1, pacers.started.size)
+    }
+
+    @Test fun `a frame a play chose as the surface was taken displaces no request that waits, and is not drawn on the return`() {
+        val preview = created()
+        played(preview)
+        vsync(T0)
+        // The pacer chooses its next frame on its own thread a moment before the main thread takes the surface.
+        val choosing = CompletableFuture.supplyAsync { pacers.vsync(T0 + 100_000) }
+        Thread.sleep(BRIEFLY_MILLIS)
+        main.call { surface.watching!!.onSurfaceCleanup() }
+        val asked = showing(preview, 3.0)
+        choosing.answer()
+        Thread.sleep(SETTLE_MILLIS)
+        val before = surface.posts.map { it.seconds }
+        main.call { surface.watching!!.onSurfaceAvailable() }
+        assertEquals(3.0, asked.answer()!!.seconds, 0.0)
+        assertEquals(before + 3.0, surface.posts.map { it.seconds })
+    }
+
+    @Test fun `a frame a play chose before a trip and that begins after it is not drawn, and the return draws the texture's picture and tells it`() {
+        val draws = heldDraws()
+        val preview = created()
+        played(preview)
+        vsync(T0)
+        draws.hold()
+        pacers.vsync(T0 + 100_000)
+        main.call { surface.watching!!.onSurfaceCleanup() }
+        clock.set(T1)
+        main.call { surface.watching!!.onSurfaceAvailable() }
+        draws.release()
+        eventually("a frame is drawn on the return") { surface.posts.size == 2 }
+        assertEquals(listOf(0.0, 0.0), surface.posts.map { it.seconds })
+        eventually("the return is told") { events().mapNotNull { it.shown }.last().presentedMicros == T1 }
+        assertEquals(PreviewStateMessage.READY, states().last())
+    }
+
+    @Test fun `a frame a play chose and that begins after its stop or after a newer play is not drawn`() {
+        val draws = heldDraws()
+        val preview = created()
+        played(preview)
+        vsync(T0)
+        draws.hold()
+        pacers.vsync(T0 + 100_000)
+        val stopped = CompletableFuture.supplyAsync { pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) } }
+        eventually("the play has ended") { pacers.started.single().stopped }
+        draws.release()
+        assertEquals(0.0, stopped.answer()!!.seconds, 0.0)
+        assertEquals(listOf(0.0), surface.posts.map { it.seconds })
+        played(preview, play(from = 2.0))
+        vsync(T0)
+        draws.hold()
+        pacers.vsync(T0 + 100_000)
+        played(preview, play(from = 4.0))
+        pacers.vsync(T0)
+        draws.release()
+        eventually("the newer play's first frame is drawn") { surface.posts.last().seconds == 4.0 }
+        assertEquals(listOf(0.0, 2.0, 4.0), surface.posts.map { it.seconds })
     }
 
     @Test fun `a newer play ends the one before, and a play that arrives after the stop or the play asked after it does not start`() {
@@ -1092,10 +1418,11 @@ class PreviewTest : HostTesting() {
     private fun gpuDoor(
         door: BridgeEngine,
         answerMillis: Long = TEN_SECONDS,
+        detaching: CoroutineDispatcher = Dispatchers.IO,
     ): Pair<CraftBridgeHost, String> {
         val noun = "gpu-door-${doorNouns.incrementAndGet()}"
         EngineRegistry.register(noun) { _, _, _ -> door }
-        return host(previews = PreviewHost(surfaces, sender, main, pacers, ParentGpuFeeds(trace, answerMillis), { clock.get() }, trace)) to noun
+        return host(previews = PreviewHost(surfaces, sender, main, pacers, ParentGpuFeeds(trace, answerMillis, detaching), { clock.get() }, trace)) to noun
     }
 
     @Test fun `an engine that answers preview calls has the GPU feed, and draws by present alone`() {
@@ -1139,14 +1466,16 @@ class PreviewTest : HostTesting() {
         val preview = created(of = pigeon { asking.startEngine(noun, options) }, on = asking)
         pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }
         main.call { surface.watching!!.onSurfaceCleanup() }
-        // The cleanup let go of the engine's preview before answering, off the main thread that waited for it; the show is
-        // lost meanwhile.
-        assertEquals(1, door.detaches.get())
+        // The cleanup waits at most SETTLE_MILLIS for the engine's preview to be let go, off the main thread that waits,
+        // so a slow detach is seen when it lands; the show is lost meanwhile.
+        eventually("the engine's preview was let go") { door.detaches.get() == 1 }
         assertEquals(PreviewStateMessage.LOST, states().last())
         main.call { surface.watching!!.onSurfaceAvailable() }
-        eventually("the surface's return drew the last shown frame again") { door.presents.size == 2 }
+        // The stand-in counts a present before the preview is told of the draw, so the return is waited for through the
+        // preview's own word, and the present is read after it: the draw is told once it has been made.
+        eventually("the return is told") { states().last() == PreviewStateMessage.READY }
+        assertEquals(2, door.presents.size)
         assertEquals(3, door.attaches.size)
-        assertEquals(PreviewStateMessage.READY, states().last())
         assertEquals(0, door.frames.get())
     }
 
@@ -1203,10 +1532,10 @@ class PreviewTest : HostTesting() {
         assertEquals(1, surfaces.made.single().forced.get())
         assertTrue(surfaces.made.single().posts.isEmpty())
         assertTrue(trace.notes.any { "a preview present failed" in it })
-        // The lost preview still lets the window it holds go when the platform takes its surface.
+        // The lost preview still lets the window it holds go when the platform takes its surface: the cleanup hands
+        // the detach to a worker, so its answer arrives on the worker's time, not the cleanup's frame.
         main.call { surface.watching!!.onSurfaceCleanup() }
-        assertEquals(2, door.detaches.get())
-        assertNull(door.held)
+        eventually("the lost preview lets its window go with its surface") { door.detaches.get() == 2 && door.held == null }
     }
 
     @Test fun `a lost GPU feed's failure keeps the engine's kind with its text held to the limit`() {
@@ -1369,7 +1698,9 @@ class PreviewTest : HostTesting() {
         assertEquals("gpu", failureWithin { asking.showPreview(preview.preview, 1, source(), 1.0) }.code)
         door.attachNeverAnswers = false
         main.call { surface.watching!!.onSurfaceCleanup() }
-        assertEquals(1, door.detaches.get())
+        // The cleanup hands the detach to a worker: the engine's answer arrives on the worker's time, not the
+        // cleanup's own frame.
+        eventually("the window the given-up attach asked for is let go") { door.detaches.get() == 1 }
     }
 
     @Test fun `an attach the engine fails for another reason fails the create and lets its texture go`() {
@@ -1393,8 +1724,10 @@ class PreviewTest : HostTesting() {
         assertTrue((System.nanoTime() - began) / NANOS_IN_A_MILLI < TEN_SECONDS / 2)
         assertEquals(PreviewStateMessage.LOST, states().last())
         assertTrue(trace.notes.any { "left to the engine" in it })
-        // What it leaves is a window the next attach replaces: the surface comes back and the picture is drawn again.
+        // What it leaves is a window the next attach replaces: the surface comes back and the picture is drawn again. The
+        // return's frame waits for the engine's lock no longer than the detach that holds it is given, so it comes after.
         door.detachNeverAnswers = false
+        eventually("the detach is given up") { trace.notes.any { "left to the next attach" in it } }
         main.call { surface.watching!!.onSurfaceAvailable() }
         eventually("the surface's return drew the last shown frame again") { door.presents.size == 2 }
     }
@@ -1496,6 +1829,87 @@ class PreviewTest : HostTesting() {
         assertEquals(begun + 1, answered)
         assertTrue(order[answered + 1], order[answered + 1].startsWith("attach"))
         assertEquals(PreviewStateMessage.READY, events().filter { it.preview == preview.preview }.mapNotNull { it.status?.state }.last())
+    }
+
+    @Test fun `with no worker free a cleanup's detach reaches the engine before an attach made after it, and the cleanup waits its limit and no longer`() {
+        val door = GpuStandIn()
+        val workers = HeldDispatcher()
+        val (asking, noun) = gpuDoor(door, answerMillis = SHORT_ANSWER_MILLIS, detaching = workers)
+        val handle = pigeon { asking.startEngine(noun, options) }
+        val preview = created(of = handle, on = asking)
+        pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }
+        val taken = surface
+        try {
+            val began = System.nanoTime()
+            main.begin { taken.watching!!.onSurfaceCleanup() }.get(WAIT_SECONDS, TimeUnit.SECONDS)
+            val millis = (System.nanoTime() - began) / NANOS_IN_A_MILLI
+            // The detach waits for a worker, which none is: the cleanup gives it up after its limit, and not after the
+            // engine's answer time.
+            assertTrue("$millis ms", millis < MAIN_THREAD_BOUND_MILLIS)
+            assertEquals(1, workers.waiting)
+            assertEquals(0, door.detaches.get())
+            assertTrue(trace.notes.any { "left to the engine" in it })
+            // The cleanup holds the engine's lock in its own frame while its detach waits for a worker, and this is
+            // what shows it: a second preview's attach asks for that same lock, is given up in its own typed words
+            // when the answer time runs out, and the engine is asked nothing meanwhile. A count of what a draw was
+            // about to ask proves less; this call needs the lock and answers with it, held.
+            val asked = door.taken.size
+            val error = failureWithin { asking.createPreview(SESSION, handle, size(540, 960)) }
+            assertEquals("gpu", error.code)
+            assertTrue(error.message!!, "did not answer the preview's attach" in error.message!!)
+            assertEquals(asked, door.taken.size)
+            assertEquals(0, door.detaches.get())
+        } finally {
+            workers.release()
+        }
+        // A worker arrives: the detach is made, and the lock passes the next attach only once its answer has come,
+        // so this create reaching the engine is itself what the detach was answered first. The engine's own words
+        // stand behind it: detach, detached, and only then the first attach after the cleanup, with nothing between.
+        assertEquals(PreviewFeedMessage.GPU, created(of = handle, on = asking).feed)
+        val order = door.taken.toList()
+        val begun = order.indexOf("detach")
+        assertEquals(order.toString(), begun + 1, order.indexOf("detached"))
+        assertTrue(order.toString(), order.subList(begun + 2, order.size).first().startsWith("attach"))
+        assertTrue(order.toString(), order.take(begun).none { it == "detached" })
+        assertNotEquals(MAIN_STAND_IN, door.detachThreads.single())
+    }
+
+    @Test fun `a detach whose worker is free only after the engine's answer time is made anyway, before an attach behind it`() {
+        val door = GpuStandIn()
+        val workers = HeldDispatcher()
+        val (asking, noun) = gpuDoor(door, answerMillis = SHORT_ANSWER_MILLIS, detaching = workers)
+        val preview = created(of = pigeon { asking.startEngine(noun, options) }, on = asking)
+        pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }
+        val taken = surface
+        try {
+            val began = System.nanoTime()
+            main.begin { taken.watching!!.onSurfaceCleanup() }.get(WAIT_SECONDS, TimeUnit.SECONDS)
+            val millis = (System.nanoTime() - began) / NANOS_IN_A_MILLI
+            // The cleanup gives up its wait after its own limit even here: the main thread's bound does not stretch.
+            assertTrue("$millis ms", millis < MAIN_THREAD_BOUND_MILLIS)
+            assertEquals(1, workers.waiting)
+            assertTrue(trace.notes.any { "left to the engine" in it })
+            // The engine's answer time runs out while every worker is still held back. The wait to be carried is not
+            // the engine's call: only the call is given the answer time, and nothing is timed out on a queue.
+            Thread.sleep(SHORT_ANSWER_MILLIS + SETTLE_MILLIS)
+            // The surface is handed back and a frame is asked, both of them behind the detach on the engine's lock.
+            main.call { taken.watching!!.onSurfaceAvailable() }
+            val drawing = CompletableFuture.supplyAsync { pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) } }
+            workers.release()
+            assertNotNull(drawing.answer())
+            // Nothing was given up: the detach reaches the engine, and every attach of the time after the cleanup
+            // comes behind it.
+            assertTrue(trace.notes.none { "did not detach the preview" in it })
+            val order = door.taken.toList()
+            val begun = order.indexOf("detach")
+            assertTrue(order.toString(), begun >= 0)
+            assertEquals(order.toString(), begun + 1, order.indexOf("detached"))
+            assertTrue(order.toString(), order.subList(begun + 2, order.size).first().startsWith("attach"))
+            assertEquals(1, door.detaches.get())
+            assertNotEquals(MAIN_STAND_IN, door.detachThreads.single())
+        } finally {
+            workers.release()
+        }
     }
 
     @Test fun `a preview ended while its engine has not let its surface go lets its texture go, and the detach that answers after asks nothing of it`() {
@@ -1776,9 +2190,9 @@ class PreviewTest : HostTesting() {
         assertNotNull(pigeon { asking.showPreview(second.preview, 3, source(), 3.0) })
         assertEquals(3, door.presents.size)
         main.call { surfaces.made[1].watching!!.onSurfaceCleanup() }
-        // The second preview's own window was what the engine previews: that cleanup let it go.
-        assertEquals(1, door.detaches.get())
-        assertNull(door.held)
+        // The second preview's own window was what the engine previews: that cleanup let it go, on the worker's
+        // time and not in the cleanup's frame.
+        eventually("the second preview's own window is let go") { door.detaches.get() == 1 && door.held == null }
     }
 
     /** The stand-in engine the host under test started, which says how many preview requests it built. */
@@ -1806,6 +2220,7 @@ class PreviewTest : HostTesting() {
         const val CYCLES = 100
         const val MILLIS_IN_A_SECOND = 1000.0
         const val MICROS_IN_A_MILLI = 1000L
+        const val MICROS_IN_A_SECOND = 1_000_000.0
         val nouns = AtomicInteger()
     }
 }

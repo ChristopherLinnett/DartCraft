@@ -37,7 +37,9 @@ import 'replies.dart';
 /// that never started gets, except the two the parent's own engine answers after its end: a second [shutDown]
 /// succeeds once the engine has stopped and does nothing, and [recovery] answers what it answered before the end. The
 /// native side remembers that much of its sixty-four most recently ended engines, and of none once the Flutter engine
-/// has detached; a handle it has forgotten is refused as one that never started, by [shutDown] and [recovery] too.
+/// has detached; a handle it has forgotten is refused as one that never started, by [shutDown] and [recovery] too. The
+/// reports it keeps for [recovery] are at most [maxReplyBytes] together: where a newer engine's report leaves an older
+/// one no room, the older engine's [recovery] is refused as `not-started`, and its [shutDown] still succeeds.
 ///
 /// What the engine was doing ends with it. A job running at the end fails its [CraftJob.result] with a
 /// [CancelledException], and a job started after the end with the `not-started` refusal. A preview's status becomes
@@ -174,12 +176,12 @@ final class CraftEngine {
 
   /// What the engine's start did about the files an export left behind when the system killed the app. A report
   /// longer than [maxReplyBytes] is refused as any reply is, with a [ReplyTooLargeException], each time it is asked
-  /// for: no start fails by it, since the limit is held where the report is asked for and not where the engine is
-  /// started.
+  /// for, after [shutDown] too: no start and no shut down fails by it.
   ///
-  /// It answers the same at any time, after [shutDown] too, as the parent's own engine does. Throws a
-  /// [CraftException] when the engine cannot answer, and an [InternalErrorException] whose message begins
-  /// `not-started` for an engine the native side no longer remembers (see the class's note on the end).
+  /// It answers the same at any time, after [shutDown] too, as the parent's own engine does, for as long as the native
+  /// side keeps the report. Throws a [CraftException] when the engine cannot answer, and an [InternalErrorException]
+  /// whose message begins `not-started` for an engine whose report the native side keeps no longer (see the class's
+  /// note on the end).
   Future<Recovery> recovery() async {
     _bridge.replies.ready();
     final report = await _bridge._crossing(() => _bridge._api.recovery(handle));
@@ -237,13 +239,18 @@ final class CraftEngine {
   ///
   /// This is how Dart code that restarted gets its jobs back. A job still running goes on reporting its progress
   /// from where it is, and its result arrives as it would have. A job that ended while the code restarted has its
-  /// result ready: the native side keeps a job's answer until the Dart code has it, so the outcome of an export is
-  /// not lost with the code that started it. A job this code started itself is answered as the object it already
+  /// result ready: the native side keeps a job's answer until the Dart code has heard it, so the outcome of an export
+  /// is not lost with the code that started it. A job this code started itself is answered as the object it already
   /// holds, and one whose result it has is not listed again.
   ///
+  /// A job found here is answered as the same object by every later listing, until its [CraftJob.result] has reached
+  /// something that listens. So an app that lists several engines, and whose listing of a later one fails, finds the
+  /// end of every export on its next try.
+  ///
   /// The native side keeps the answers of the sixteen newest jobs that ended unheard, and none for an engine that
-  /// has been shut down. A job listed here whose answer was pushed out before it could be asked for has a result
-  /// that is an [InternalErrorException] whose message begins `unknown-job`.
+  /// has been shut down: a job it holds no longer is not listed again. A job listed here whose answer was pushed out
+  /// before it could be asked for has a result that is an [InternalErrorException] whose message begins
+  /// `unknown-job`.
   ///
   /// Throws a [CraftException] when the native side cannot answer.
   Future<List<CraftJob>> jobs() => _bridge._jobs.running(handle);

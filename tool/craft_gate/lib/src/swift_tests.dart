@@ -80,11 +80,7 @@ Future<DeclaredTests> testsDeclaredIn(
   } on ToolTimedOut catch (error) {
     return unknown(
       'xcrun sourcekit-lsp did not answer and end within '
-      '${error.duration?.inSeconds} seconds'
-      '${switch (error.left) {
-        ToolNotEnded(:final process) => ', and process $process may still be at work',
-        _ => '',
-      }}',
+      '${error.duration?.inSeconds} seconds${error.atWork}',
     );
   }
 }
@@ -169,32 +165,42 @@ bool _collect(Object? items, String? within, List<DeclaredSuite> suites) {
   return true;
 }
 
-/// The tests that ran, by their identifiers, in what
-/// `xcresulttool get test-results tests` read of a result bundle, decoded: a
-/// test the run skipped, or tells no outcome of, did not run. Null where
-/// [tests] is no such reading.
-Set<String>? testsThatRan(Object? tests) {
+/// The test cases in what `xcresulttool get test-results tests` read of a
+/// result bundle, decoded, each as it stands there: the tests of the run, and
+/// one for each failure outside any test, which Xcode lists as a case too.
+/// Null where [tests] is no such reading.
+List<Map<String, Object?>>? testCases(Object? tests) {
   if (tests case {'testNodes': final List<Object?> nodes}) {
-    final ran = <String>{};
+    final cases = <Map<String, Object?>>[];
     void collect(List<Object?> nodes) {
-      for (final node in nodes) {
-        if (node case {
-          'nodeType': 'Test Case',
-          'nodeIdentifier': final String identifier,
-          'result': 'Passed' || 'Failed' || 'Expected Failure',
-        }) {
-          ran.add(identifier);
-        }
-        if (node case {'children': final List<Object?> children}) {
+      for (final node in nodes.whereType<Map<String, Object?>>()) {
+        if (node['nodeType'] == 'Test Case') cases.add(node);
+        if (node['children'] case final List<Object?> children) {
           collect(children);
         }
       }
     }
 
     collect(nodes);
-    return ran;
+    return cases;
   }
   return null;
+}
+
+/// The tests that ran, by their identifiers, of the [testCases] of [tests]: a
+/// test the run skipped, or tells no outcome of, did not run. Null where
+/// [tests] is no reading of a run's tests.
+Set<String>? testsThatRan(Object? tests) {
+  final cases = testCases(tests);
+  if (cases == null) return null;
+  return {
+    for (final each in cases)
+      if (each case {
+        'nodeIdentifier': final String identifier,
+        'result': 'Passed' || 'Failed' || 'Expected Failure',
+      })
+        identifier,
+  };
 }
 
 /// A conversation with a language server over its input and its output, as

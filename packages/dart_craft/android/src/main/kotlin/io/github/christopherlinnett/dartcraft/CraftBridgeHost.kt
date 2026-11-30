@@ -50,7 +50,7 @@ class CraftBridgeHost(
         val engine: BridgeEngine,
         val gpu: GpuChoice,
         /** What the engine's `recovery` answered at its start, kept for after its end. */
-        val recovery: Result<Recovery>,
+        val recovery: KeptRecovery,
     )
 
     override suspend fun startEngine(
@@ -68,7 +68,7 @@ class CraftBridgeHost(
             val engine = starter.start(context, folders, gpu)
             // The parent's report never changes, so it is read once, here: a shut down then asks nothing of an engine
             // but its end, and an engine that is failing or slow to answer cannot hold the end up.
-            val started = Held(noun, engine, gpu, runCatching { engine.recovery() })
+            val started = Held(noun, engine, gpu, KeptRecovery { messageOf(engine.recovery()) })
             val handle = nextHandle.incrementAndGet()
             val refused =
                 synchronized(table) {
@@ -114,16 +114,20 @@ class CraftBridgeHost(
             // The parent's engine answers `recovery` after its end, with what it answered at its start, so an engine
             // this host ended answers it from what the host kept.
             val report =
-                engines[handle]?.engine?.recovery()
+                engines[handle]?.engine?.recovery()?.let(::messageOf)
                     ?: (synchronized(table) { ended.recoveryOf(handle) } ?: throw notStarted(handle)).getOrThrow()
-            RecoveryMessage(
-                removed = report.removed,
-                untouched = report.untouched,
-                refused = report.refused.map { RecoveryNoteMessage(path = it.path, reason = it.reason) },
-                failed = report.failed.map { RecoveryNoteMessage(path = it.path, reason = it.reason) },
-                journal = report.journal,
-            ).refusedIfOver().crossing { replyOf(it, block) }
+            report.refusedIfOver().crossing { replyOf(it, block) }
         }
+
+    /** This report from the parent's engine, as the bridge answers it: its parts, with its notes made messages. */
+    private fun messageOf(report: Recovery): RecoveryMessage =
+        RecoveryMessage(
+            removed = report.removed,
+            untouched = report.untouched,
+            refused = report.refused.map { RecoveryNoteMessage(path = it.path, reason = it.reason) },
+            failed = report.failed.map { RecoveryNoteMessage(path = it.path, reason = it.reason) },
+            journal = report.journal,
+        )
 
     override suspend fun shutDown(handle: Long) {
         onIo {
@@ -303,10 +307,6 @@ class CraftBridgeHost(
 
 /** The refusal of a call that names an engine this host does not hold: one that has ended, or never started. */
 internal fun notStarted(handle: Long) = FlutterError("not-started", "no engine is running under handle $handle", null)
-
-/** A size as it crossed, as whole pixels no smaller than one a side and no larger than an `Int` holds. */
-private fun PreviewSizeMessage.pixels() =
-    PixelSize(width.coerceIn(1, Int.MAX_VALUE.toLong()).toInt(), height.coerceIn(1, Int.MAX_VALUE.toLong()).toInt())
 
 /**
  * Runs [body] on the IO dispatcher, whatever thread called, and answers what it answers, with any failure as the

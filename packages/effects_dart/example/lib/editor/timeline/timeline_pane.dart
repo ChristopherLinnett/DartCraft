@@ -168,11 +168,11 @@ class _CompositionTimelineState extends State<CompositionTimeline> {
     _list.currentState?.cancelReorder();
   }
 
-  void _report(CraftException failure) {
+  void _report(String line) {
     // A refusal can come after the pane has gone: a call's answer outlives the screen.
     if (!mounted) return;
     ScaffoldMessenger.maybeOf(context)
-        ?.showSnackBar(SnackBar(content: Text(failure.message)));
+        ?.showSnackBar(SnackBar(content: Text(line)));
   }
 
   /// Zooms from [zoom] to [to], of rows of which [pixels] are shown: what is in the middle of them

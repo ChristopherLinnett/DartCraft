@@ -1,14 +1,15 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:analyzer/dart/analysis/features.dart';
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:craft_gate/craft_gate.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
+import 'printed.dart';
 import 'test_tree.dart';
 
 /// Why the program at [path] does not end its main with the held-open exit of
@@ -73,6 +74,29 @@ String? heldOpenExitLacking(String path) {
   };
 }
 
+/// Collects the source of the argument named [argument] of each call of
+/// [method] into [found].
+final class _Arguments extends RecursiveAstVisitor<void> {
+  _Arguments(this.method, this.argument, this.found);
+
+  final String method;
+  final String argument;
+  final List<String> found;
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    if (node.methodName.name == method) {
+      for (final each in node.argumentList.arguments) {
+        if (each case NamedArgument(:final name, :final argumentExpression)
+            when name.lexeme == argument) {
+          found.add(argumentExpression.toSource());
+        }
+      }
+    }
+    super.visitMethodInvocation(node);
+  }
+}
+
 /// A tool that will not end when asked. For the one word [what] of a command
 /// line it sends the ask away and beats for [beat], which outlasts every wait
 /// the program makes before it kills it, and then ends itself, never handing
@@ -119,7 +143,7 @@ const _pin =
     '  version: 0.1.0\n';
 
 void main() {
-  for (final program in ['update.dart', 'parent.dart']) {
+  for (final program in ['gate.dart', 'update.dart', 'parent.dart']) {
     test('bin/$program ends its main with the held-open exit', () {
       expect(
         heldOpenExitLacking(p.join('bin', program)),
@@ -129,6 +153,22 @@ void main() {
             'through that shell, last, or its own exit waits for a tool '
             'that may never end',
       );
+    });
+  }
+
+  for (final (program, command) in [
+    ('gate.dart', 'runGate'),
+    ('update.dart', 'runUpdate'),
+  ]) {
+    test('bin/$program hands the gate Ctrl-C, for the stage that has a '
+        'simulator to give back', () {
+      final unit = parseFile(
+        path: File(p.join('bin', program)).absolute.path,
+        featureSet: FeatureSet.latestLanguageVersion(),
+      ).unit;
+      final watched = <String>[];
+      unit.accept(_Arguments(command, 'interrupts', watched));
+      expect(watched, ['ProcessSignal.sigint.watch()']);
     });
   }
 
@@ -224,9 +264,7 @@ void main() {
       includeParentEnvironment: false,
     );
     addTearDown(() => program.kill(ProcessSignal.sigkill));
-    final printed = StringBuffer();
-    program.stdout.transform(utf8.decoder).listen(printed.write);
-    program.stderr.transform(utf8.decoder).listen(printed.write);
+    final printed = Printed(program);
 
     // The deadline is the release's own, and the tool outlives the ask to
     // end it that follows it, so this waits the deadline out in truth.
@@ -238,6 +276,7 @@ void main() {
       ),
     );
     expect(code, 1);
+    await printed.whole();
     expect('$printed', contains('did not answer within 45 seconds'));
     expect('$printed', contains('Nothing changed.'));
     // The tool was ended, however hard the ask had to be, so no word may
@@ -313,13 +352,7 @@ void main() {
       },
     );
     addTearDown(() => program.kill(ProcessSignal.sigkill));
-    final printed = StringBuffer();
-    // The clone runs on the build's own output, so that output closes only
-    // once the build and its clone have both gone.
-    final output = Future.wait([
-      for (final stream in [program.stdout, program.stderr])
-        stream.transform(utf8.decoder).listen(printed.write).asFuture<void>(),
-    ]);
+    final printed = Printed(program);
 
     // Terminate once the clone is certainly running and certainly will not
     // end when asked, which is when the clone has written its file: the
@@ -355,6 +388,11 @@ void main() {
       greaterThan(const Duration(seconds: 4)),
       reason: 'the ending had to wait for a clone that ignored the first ask',
     );
+    // The clone runs on the build's own output, so that output closes only
+    // once the build and its clone have both gone. A clone that is gone leaves
+    // it at once. One the build said it ended and left at work holds it open
+    // for the rest of its beat, which lasts well past this bound.
+    await printed.whole(within: const Duration(seconds: 3));
     expect('$printed', contains('terminated: ending the tool'));
     expect('$printed', contains('terminated while git clone ran'));
     // The clone ignored the first ask and went by the second, so no word
@@ -367,16 +405,6 @@ void main() {
       reason:
           'the clone ran out its beat and ended itself: the build waited for '
           'it rather than end it',
-    );
-    // A clone that is gone leaves the output at once. One the build said it
-    // ended and left at work holds it open for the rest of its beat, which
-    // lasts well past this bound.
-    await output.timeout(
-      const Duration(seconds: 3),
-      onTimeout: () => fail(
-        "the build's output was still held open 3 seconds after it ended: "
-        'its clone is still at work; it said: $printed',
-      ),
     );
   }, timeout: const Timeout(Duration(minutes: 2)));
 }

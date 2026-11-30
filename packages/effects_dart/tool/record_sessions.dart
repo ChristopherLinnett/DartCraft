@@ -1,7 +1,10 @@
 // The command of the recordings `tool/gate.yaml` registers: it makes the replies of the seven
-// recorded sessions of `test/fixtures` again, by sending each session's recipe to the engine's own
-// command line, `effectcraft-cli mcp --empty`, the one the built parent holds, and writes the
-// replies with the commit of the engine into the fixtures' `index.json`.
+// recorded sessions of `test/fixtures` again, and the single replies of its `index.json`, by
+// sending each session's and each recipe's lines to the engine's own command line,
+// `effectcraft-cli mcp --empty`, the one the built parent holds, and writes the replies with the
+// commit of the engine into the fixtures' `index.json`. A single reply is one line of a recipe's
+// answers, and a recipe is a session that keeps only those: it makes the scene the reply is read in
+// and does not keep the rest of what the engine answered.
 //
 //   dart run tool/record_sessions.dart <built parent> <folder of the fixtures>
 //
@@ -15,8 +18,8 @@
 // run of the same recipe. What holds the recordings to the engine is the shape of a reply, never
 // its values (`example/integration_test/reply_shapes.dart`), and what holds the parsers to the
 // recordings is the gate's tests, so a field the engine renamed fails a parser by name there.
-// Nothing is written until every session has been answered whole, so a recording that fails leaves
-// the fixtures as they were.
+// Nothing is written until every session and every recipe has been answered whole, so a recording
+// that fails leaves the fixtures as they were.
 
 import 'dart:async';
 import 'dart:convert';
@@ -35,11 +38,34 @@ const String indexFile = 'index.json';
 /// the time the next case begins.
 const Duration markPause = Duration(milliseconds: 400);
 
+/// The wait after the answer to a mark, which [replay] takes from its caller so that a test counts
+/// the waits and never times them.
+typedef MarkPause = Future<void> Function();
+
+/// The wait the recordings make after the answer to a mark: [markPause] of the clock.
+Future<void> waitAfterMark() => Future<void>.delayed(markPause);
+
 /// How long the engine may take to answer one line, and to end once its input is closed.
 const Duration engineWait = Duration(minutes: 2);
 
 /// The file a session's recipe imports by name, which sits in the folder the engine runs in.
 const String tinyPicture = 'tiny.png';
+
+/// How many bytes long each picture's file is made: the picture, and after it nothing that was ever
+/// written, which takes no room in the file system. An import in the background reads its file
+/// whole, on a thread of the engine's own, before it has ended, and a file no longer than its
+/// picture is read before the next line reaches the engine as often as not, so whether a recording
+/// found the task running would be chance. Reading this much takes the engine some tens of
+/// milliseconds: many times what the next line takes to reach it, and a small part of [markPause].
+const int pictureLength = 128 << 20;
+
+/// The key of an index entry of a session or a recipe that lists the pictures, besides
+/// [tinyPicture], its lines import by name.
+const String picturesKey = 'pictures';
+
+/// The key of an index entry of a session or a recipe that lists the lines, counted from one, whose
+/// call the engine refuses there, as the recipe means it to.
+const String refusedKey = 'refused';
 
 /// The CRC-32 of [bytes], as the gzip format's own trailer holds it.
 int crc32Of(List<int> bytes) {
@@ -73,6 +99,17 @@ Uint8List onePicture({int width = 64, int height = 48}) {
   chunk('IDAT', zlib.encode(rows));
   chunk('IEND', const <int>[]);
   return png.takeBytes();
+}
+
+/// Makes [file] a picture, [pictureLength] bytes long.
+void putPicture(File file) {
+  file.writeAsBytesSync(onePicture());
+  final RandomAccessFile written = file.openSync(mode: FileMode.append);
+  try {
+    written.truncateSync(pictureLength);
+  } finally {
+    written.closeSync();
+  }
 }
 
 List<int> _word(int value) => <int>[
@@ -111,17 +148,18 @@ final class RecordingFailure implements Exception {
 }
 
 /// Sends each of [steps], the lines of a recipe, to the engine `program mcp --empty`, run in a
-/// folder of its own that holds [tinyPicture] and a configuration folder of its own, so nothing of
-/// the machine changes what it answers. Each line is sent once the one before was answered, and
-/// after an answer to a mark the sender waits [pause]. Answers the engine's reply lines, one for
-/// each step, exactly as it wrote them.
+/// folder of its own that holds [tinyPicture], each of [pictures] and a configuration folder of its
+/// own, so nothing of the machine changes what it answers. Each line is sent once the one before
+/// was answered, and after an answer to a mark the sender calls [pause] and waits for it. Answers
+/// the engine's reply lines, one for each step, exactly as it wrote them.
 ///
 /// The engine is ended through its own handle only, and only when it does not end by itself within
 /// [wait] of its input being closed.
 Future<List<String>> replay(
   File program,
   List<String> steps, {
-  Duration pause = markPause,
+  List<String> pictures = const <String>[],
+  MarkPause pause = waitAfterMark,
   Duration wait = engineWait,
 }) async {
   for (int line = 0; line < steps.length; line++) {
@@ -133,7 +171,9 @@ Future<List<String>> replay(
   }
   final Directory work = Directory.systemTemp.createTempSync('record-');
   try {
-    File(p.join(work.path, tinyPicture)).writeAsBytesSync(onePicture());
+    for (final String picture in <String>[tinyPicture, ...pictures]) {
+      putPicture(File(p.join(work.path, picture)));
+    }
     final Process engine;
     try {
       engine = await Process.start(
@@ -173,6 +213,11 @@ Future<List<String>> replay(
           );
         }
         if (!answered) {
+          // The engine's answers have ended, and it may not have: it is ended as it is at the end of a
+          // recording, and what it complained of can still be on its way until then.
+          await engine.stdin.close();
+          await _endsWithin(engine, wait);
+          await drained.timeout(wait, onTimeout: () {});
           throw RecordingFailure(
             'the engine ended after ${answers.length} of ${steps.length} '
             'lines${errors.isEmpty ? '' : ': ${errors.toString().trim()}'}',
@@ -180,19 +225,13 @@ Future<List<String>> replay(
         }
         answers.add(replies.current);
         if (jsonDecode(step) case {'id': String _}) {
-          await Future<void>.delayed(pause);
+          await pause();
         }
       }
     } finally {
       await engine.stdin.close();
     }
-    final int code = await engine.exitCode.timeout(
-      wait,
-      onTimeout: () {
-        engine.kill();
-        return -1;
-      },
-    );
+    final int code = await _endsWithin(engine, wait);
     await replies.cancel();
     await drained;
     if (code != 0) {
@@ -207,10 +246,30 @@ Future<List<String>> replay(
   }
 }
 
+/// How [engine] ended: by itself within [wait], or through its own handle, which answers -1.
+Future<int> _endsWithin(Process engine, Duration wait) =>
+    engine.exitCode.timeout(
+      wait,
+      onTimeout: () {
+        engine.kill();
+        return -1;
+      },
+    );
+
 /// Holds [replies], the lines the engine answered [steps] with, to what a recording is: a reply
-/// for each line, with the line's own id, and no error. Throws a [RecordingFailure] naming the
-/// session and the line otherwise.
-void checkReplies(String session, List<String> steps, List<String> replies) {
+/// for each line, with the line's own id, no error, and a call refused on the lines of [refused]
+/// and on no other. A line of a scene that the engine refused is no line of it, and nothing that
+/// reads one of the other answers would say so; and a line of [refused] that the engine took is
+/// one the number no longer means, as when a line before it was added, which leaves its permission
+/// to refuse on a line nobody meant. A line that is a batch of messages is answered by a batch of
+/// as many replies, each with its message's id, in order, and is refused when one of them is.
+/// Throws a [RecordingFailure] naming the session and the line otherwise.
+void checkReplies(
+  String session,
+  List<String> steps,
+  List<String> replies, {
+  List<int> refused = const <int>[],
+}) {
   if (replies.length != steps.length) {
     throw RecordingFailure(
       '$session: ${replies.length} replies to ${steps.length} lines',
@@ -225,27 +284,165 @@ void checkReplies(String session, List<String> steps, List<String> replies) {
     } on FormatException {
       throw RecordingFailure('$where: the engine answered no JSON');
     }
-    if (reply is! Map<String, Object?> ||
-        step is! Map<String, Object?> ||
-        reply['id'] != step['id']) {
+    final List<Object?> sent = step is List<Object?> ? step : <Object?>[step];
+    final List<Object?> answered = reply is List<Object?>
+        ? reply
+        : <Object?>[reply];
+    if ((step is List<Object?>) != (reply is List<Object?>) ||
+        sent.length != answered.length) {
       throw RecordingFailure('$where: the reply does not answer the line');
     }
-    if (reply.containsKey('error')) {
+    bool taken = true;
+    for (int message = 0; message < sent.length; message++) {
+      final Object? one = sent[message];
+      final Object? answer = answered[message];
+      if (answer is! Map<String, Object?> ||
+          one is! Map<String, Object?> ||
+          answer['id'] != one['id']) {
+        throw RecordingFailure('$where: the reply does not answer the line');
+      }
+      final bool refusal = switch (answer) {
+        {'result': {'isError': true}} => !refused.contains(index + 1),
+        _ => answer.containsKey('error'),
+      };
+      if (refusal) {
+        throw RecordingFailure(
+          '$where: the engine refused the line: ${replies[index]}',
+        );
+      }
+      if (answer case {'result': {'isError': true}}) {
+        taken = false;
+      }
+    }
+    if (taken && refused.contains(index + 1)) {
       throw RecordingFailure(
-        '$where: the engine refused the line: ${replies[index]}',
+        '$where: the index lists the line as refused, and the engine took it: '
+        '${replies[index]}',
       );
     }
   }
 }
 
-/// Records every session the index of [fixtures] lists with [program], and writes the replies, the
-/// index's numbers for them and the engine commit [engine] once every session has been answered
-/// whole.
+/// What the index lists of a session or of a recipe: which of the two it is, its name, the lines
+/// the engine is sent, the pictures they import and those of them whose call the engine refuses.
+typedef _Listed = ({
+  String kind,
+  String name,
+  List<String> steps,
+  List<String> pictures,
+  List<int> refused,
+});
+
+/// The session or the recipe, as [kind] says, the index [entry] lists, its lines read from the file
+/// it names in [fixtures].
+_Listed _listedIn(Map<String, Object?> entry, String kind, Directory fixtures) {
+  if (entry case {
+    'name': final String name,
+    'steps': {'file': final String stepsFile},
+  }) {
+    final File recipe = File(p.join(fixtures.path, stepsFile));
+    if (!recipe.existsSync()) {
+      throw RecordingFailure(
+        '${recipe.path}, the recipe of $name, is not there',
+      );
+    }
+    List<T> list<T>(String key, String what) =>
+        switch (entry[key] ?? const <Object?>[]) {
+          final List<Object?> listed
+              when listed.every((Object? one) => one is T) =>
+            listed.cast<T>(),
+          _ => throw RecordingFailure(
+            'the index lists $key of the $kind $name that are no $what',
+          ),
+        };
+    return (
+      kind: kind,
+      name: name,
+      steps: recipe.readAsLinesSync(),
+      pictures: list<String>(picturesKey, 'names of files'),
+      refused: list<int>(refusedKey, 'numbers of lines'),
+    );
+  }
+  throw RecordingFailure('the index lists a $kind with no name or file');
+}
+
+/// The file of the replies of the session the index [entry] lists.
+String _repliesFileOf(Map<String, Object?> entry) => switch (entry) {
+  {'replies': {'file': final String file}} => file,
+  _ => throw const RecordingFailure(
+    'the index lists a session with no name or files',
+  ),
+};
+
+/// The single reply the index [entry] lists: its file, and the line of one of [recipes] whose
+/// answer it is.
+({String file, String recipe, int line}) _singleIn(
+  Map<String, Object?> entry,
+  Map<String, _Listed> recipes,
+) {
+  if (entry case {
+    'file': final String file,
+    'recipe': final String recipe,
+    'line': final int line,
+  }) {
+    final int? lines = recipes[recipe]?.steps.length;
+    if (lines == null) {
+      throw RecordingFailure('$file: no recipe is named $recipe');
+    }
+    if (line < 1 || line > lines) {
+      throw RecordingFailure(
+        '$file: line $line is not one of the $lines of $recipe',
+      );
+    }
+    return (file: file, recipe: recipe, line: line);
+  }
+  throw RecordingFailure(
+    'the index lists a single reply with no file, recipe or line: $entry',
+  );
+}
+
+/// [listed] with the name it is kept under.
+(String, _Listed) _named(_Listed listed) => (listed.name, listed);
+
+/// [pairs] as a map from each key to its value. The index is a list, and a map would let a key it
+/// lists twice silently replace its first, so that one of the two is never recorded or one reply
+/// overwrites another: a [RecordingFailure] says which [what] is listed twice instead.
+Map<String, T> _byKey<T>(List<(String, T)> pairs, String what) {
+  final Map<String, T> byKey = <String, T>{};
+  for (final (String key, T value) in pairs) {
+    if (byKey.containsKey(key)) {
+      throw RecordingFailure('the index lists $what twice: $key');
+    }
+    byKey[key] = value;
+  }
+  return byKey;
+}
+
+/// The entries of [index] under [key], each a map, or a [RecordingFailure] naming [indexAt] when
+/// there is no such list.
+List<Map<String, Object?>> _entriesOf(
+  Map<String, Object?> index,
+  String key,
+  File indexAt,
+) {
+  final Object? listed = index[key];
+  if (listed is! List<Object?> || listed.any((Object? e) => e is! Map)) {
+    throw RecordingFailure('${indexAt.path} lists no $key');
+  }
+  return <Map<String, Object?>>[
+    for (final Object? entry in listed) entry! as Map<String, Object?>,
+  ];
+}
+
+/// Records every session and every recipe the index of [fixtures] lists with [program], and
+/// writes the sessions' replies, the single replies each recipe's answers hold, the index's
+/// numbers for them and the engine commit [engine] once everything has been answered whole. The
+/// index and every file of lines it names are read before anything is sent.
 Future<void> record(
   File program,
   Directory fixtures,
   String engine, {
-  Duration pause = markPause,
+  MarkPause pause = waitAfterMark,
   Duration wait = engineWait,
 }) async {
   final File indexAt = File(p.join(fixtures.path, indexFile));
@@ -257,51 +454,85 @@ Future<void> record(
   } on FileSystemException catch (error) {
     throw RecordingFailure('${indexAt.path} cannot be read: ${error.message}');
   }
-  if (decoded is! Map<String, Object?> ||
-      decoded['sessions'] is! List<Object?>) {
+  if (decoded is! Map<String, Object?>) {
     throw RecordingFailure('${indexAt.path} lists no sessions');
   }
   final Map<String, Object?> index = decoded;
-  final List<Object?> sessions = index['sessions']! as List<Object?>;
-  final Map<String, String> written = <String, String>{};
-  for (final Object? listed in sessions) {
-    if (listed case {
-      'name': final String name,
-      'steps': {'file': final String stepsFile},
-      'replies': {'file': final String repliesFile},
-    }) {
-      final File recipe = File(p.join(fixtures.path, stepsFile));
-      if (!recipe.existsSync()) {
-        throw RecordingFailure(
-          '${recipe.path}, the recipe of $name, is not there',
-        );
-      }
-      final List<String> steps = recipe.readAsLinesSync();
-      stdout.writeln('recording $name: ${steps.length} lines');
-      final List<String> replies = await replay(
-        program,
-        steps,
-        pause: pause,
-        wait: wait,
-      );
-      checkReplies(name, steps, replies);
-      written[repliesFile] = '${replies.join('\n')}\n';
-    } else {
-      throw RecordingFailure(
-        '${indexAt.path} lists a session with no name or files',
-      );
-    }
+  final List<Map<String, Object?>> sessionEntries = _entriesOf(
+    index,
+    'sessions',
+    indexAt,
+  );
+  final Map<String, _Listed> sessions = _byKey(<(String, _Listed)>[
+    for (final Map<String, Object?> entry in sessionEntries)
+      (_repliesFileOf(entry), _listedIn(entry, 'session', fixtures)),
+  ], 'a file of replies');
+  final Map<String, _Listed> recipes = _byKey(<(String, _Listed)>[
+    for (final Map<String, Object?> entry in _entriesOf(
+      index,
+      'recipes',
+      indexAt,
+    ))
+      _named(_listedIn(entry, 'recipe', fixtures)),
+  ], 'a recipe');
+  final List<Map<String, Object?>> singleEntries = _entriesOf(
+    index,
+    'replies',
+    indexAt,
+  );
+  final List<({String file, String recipe, int line})> singles =
+      <({String file, String recipe, int line})>[
+        for (final Map<String, Object?> entry in singleEntries)
+          _singleIn(entry, recipes),
+      ];
+  _byKey(<(String, String)>[
+    for (final String file in sessions.keys) (file, file),
+    for (final ({String file, String recipe, int line}) single in singles)
+      (single.file, single.file),
+  ], 'a file of replies');
+
+  Future<List<String>> answersTo(_Listed listed) async {
+    stdout.writeln(
+      'recording ${listed.kind} ${listed.name}: ${listed.steps.length} lines',
+    );
+    final List<String> replies = await replay(
+      program,
+      listed.steps,
+      pictures: listed.pictures,
+      pause: pause,
+      wait: wait,
+    );
+    checkReplies(listed.name, listed.steps, replies, refused: listed.refused);
+    return replies;
+  }
+
+  final Map<String, String> written = <String, String>{
+    for (final MapEntry<String, _Listed> session in sessions.entries)
+      session.key: '${(await answersTo(session.value)).join('\n')}\n',
+  };
+  final Map<String, List<String>> answers = <String, List<String>>{
+    for (final _Listed recipe in recipes.values)
+      recipe.name: await answersTo(recipe),
+  };
+  for (final (:String file, :String recipe, :int line) in singles) {
+    written[file] = answers[recipe]![line - 1];
   }
   for (final MapEntry<String, String> reply in written.entries) {
     _writeWhole(File(p.join(fixtures.path, reply.key)), reply.value);
   }
-  for (final Object? listed in sessions) {
-    final Map<String, Object?> session = listed! as Map<String, Object?>;
-    final Map<String, Object?> replies =
-        session['replies']! as Map<String, Object?>;
+  for (final Map<String, Object?> session in sessionEntries) {
     session['replies'] = entryOf(
-      File(p.join(fixtures.path, replies['file']! as String)),
+      File(p.join(fixtures.path, _repliesFileOf(session))),
     );
+  }
+  for (final Map<String, Object?> single in singleEntries) {
+    final Map<String, Object?> numbers = entryOf(
+      File(p.join(fixtures.path, single['file']! as String)),
+    );
+    single
+      ..['bytes'] = numbers['bytes']
+      ..['crc32'] = numbers['crc32']
+      ..['sha256'] = numbers['sha256'];
   }
   index['engine'] = engine;
   _writeWhole(indexAt, indexText(index));

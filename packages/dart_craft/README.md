@@ -70,9 +70,10 @@ await job.cancel();             // from anywhere: a job it stops ends with a Can
 
 The native side runs the job, so it outlives the Dart code that started it: after a hot restart `engine.jobs()` finds
 the jobs still running, each with its progress, its result and its cancel, and the jobs that ended while the code
-restarted, each with its result. A job's progress stream closes when its result arrives. A cancel that reaches a job
-before it has ended always ends it without an answer, on both platforms: as cancelled, or with what its engine had
-already failed it with.
+restarted, each with its result. A job found there is found again until its result has reached something that listens,
+so an app whose listing of another engine failed finds the end of every export on its next. A job's progress stream
+closes when its result arrives. A cancel that reaches a job before it has ended always ends it without an answer, on
+both platforms: as cancelled, or with what its engine had already failed it with.
 
 ### What ends what
 
@@ -94,8 +95,10 @@ Every call on an ended engine, and a job started on one, is an `InternalErrorExc
 `shutDown()` succeeds once the engine has stopped and does nothing, so an app that shuts down in a widget's `dispose`
 and in an app-level teardown meets no error, and `recovery()` after the end answers what it answered before. The native
 side remembers that much of the sixty-four engines it ended last, and nothing once the Flutter engine has detached; an
-engine it has forgotten is refused as `not-started`, by those two calls as well. A `shutDown()` that throws says the
-engine did not end cleanly: it has ended all the same, and nothing is left to retry.
+engine it has forgotten is refused as `not-started`, by those two calls as well. The reports it keeps for `recovery()`
+are at most `maxReplyBytes` together: where a newer engine's report leaves an older one no room, the older engine's
+`recovery()` is `not-started`, and its second `shutDown()` still succeeds. A `shutDown()` that throws says the engine
+did not end cleanly: it has ended all the same, and nothing is left to retry.
 
 A preview of an ended engine refuses `show` and `play` as `not-started`; its last frame, its size and its `dispose`
 still answer. Every call on a preview that has been disposed is refused with a message that begins `disposed`, but a
@@ -137,22 +140,41 @@ await preview.dispose();
 - **What the texture holds:** the composition with its own alpha, premultiplied, without its background colour,
   fitted inside the texture and centred, the rest transparent, on both platforms.
 - **A source** (`PreviewSource`) is the engine plugin's own request as UTF-8 JSON, without any time. This package
-  carries it to the native side and never reads it; the plugin (`effects_dart`) builds it.
+  carries it to the native side and names no field of it; the plugin (`effects_dart`) builds it, and its engine, or the
+  `PreviewRequests` of its native side, reads it.
 - **Times** are composition seconds in a `double`, and every moment is microseconds on the clock of Dart's
   `Timeline.now`. `shown` is a report of what was put into the texture, never a clock: an app draws its playhead
   from `PreviewPlayback.timeAt`.
 - **The size in use** (`handle.pixelSize`) is the size asked, scaled down to where the fitted composition is at its
-  own pixels when the asked size is larger. Any size may be asked.
+  own pixels when the asked size is larger. A size is at most `maxPreviewSide` pixels a side and `maxPreviewPixels` in
+  all (the pixels a frame the native boundary carries holds): a larger one fails with an `InvalidParamsException` that
+  names the size and both limits, and nothing is allocated for it.
 - **The feed** (`handle.feed`) is `frame`, where the engine renders each frame into the texture at the size in
   use, so a smaller texture is a cheaper frame, and `gpu` on Android, where the engine draws into the texture
   itself with the composition's alpha, for an engine started with a GPU whose plugin gave the core its preview
   requests. An app watches `handle.stats` and lowers its asked size when `replaced` or `late` rise; on a `gpu`
   feed `renderMillis` ends when the engine's `present` answers, which is once the frame is submitted, so the GPU's own
   drawing shows later in what Flutter composites.
-- **Lost and back:** when the platform takes the app off the screen the status is `lost` and a play ends. The last
-  request is drawn again by itself when the app returns, and a play is the app's to start again. A `gpu` feed whose
-  surface or device goes without notice, or whose engine does not answer a frame within 30 seconds, is `lost` too,
-  with a typed error, and the next frame drawn clears it.
+- **Lost and back:** when the platform takes the app off the screen the status is `lost` with no error, and a play
+  ends. The native side then draws nothing, and keeps the last request: when the platform hands the surface back it
+  draws that request again by itself, with no call from Dart, and the status returns to `ready`. A play is the app's
+  to start again, and the redraw never restarts it. A `gpu` feed whose surface or device goes without notice, or
+  whose engine does not answer a frame within 30 seconds, is `lost` too, with a typed error, and the next frame
+  drawn clears it; a feed whose engine gave its GPU up stays `lost` until a device and a surface are back, and
+  never falls back to the frame feed. What an app is told is the newest of each kind and cannot reach Dart while the
+  app is suspended, so on its return an app may hear `lost` and `ready` together. A request made while the app is off
+  the screen waits, and is drawn and answered once it is back.
+- **Android** takes the surface when the activity stops, and again for every memory trim while the app is in the
+  background, with no return between: the answer is the same each time, and is made before Dart hears `lost`.
+  **iOS** goes `lost` at `didEnterBackground` and redraws at `willEnterForeground`; the display link of a play is
+  stopped when the play ends. The frame feed needs no GPU, so the parent's own `BackgroundController`, which gives
+  the GPU up and takes it back for an engine, is neither used nor fought. A rotation fires no callback of the
+  platform's: the texture changes only through the new size the app asks for, and the next frame is drawn at it.
+- **A frozen app:** Android freezes a cached app's process, and then no call of an app's, in either direction, makes
+  progress; no library can prevent that. A call in flight when the process is frozen is answered once it is
+  thawed, because nothing in the bridge gives up on it by a clock, and so the next call is. The one bound that
+  can lapse while the process is frozen is the `gpu` feed's 30 seconds for the engine's answer: a frame asked
+  across a freeze that long fails as the typed `lost` error that bound names, and the next frame draws.
 - **A refused frame ends a play:** when the engine refuses a frame of a play that was under way, the play ends and
   `handle.status` stays `ready` with the typed error the engine refused with; the next frame drawn clears it, and a
   listener of the status hears both however close together they come. `PreviewPlayback` is the play's clock and says
@@ -176,10 +198,17 @@ none. So a number the engine wrote `2.0` is a `double` in Dart, an object's keys
 number above 2 to the power 53 keeps every digit, up to the largest a Dart `int` holds. Text that is not JSON, a trailing
 comma among it, is refused by the engine with `InvalidParams`, on both platforms; `encodeJson` writes none.
 
-A Craft plugin makes its engine previewable natively: its starter hands the adapter its `PreviewRequests`
-(`previewParams`, which builds one frame's request from a source and a time and answers the content's pixel size), with
-`asBridgeEngine(previewRequests)` on both platforms. On Android that engine has the GPU feed, and a wrapper of it
-written with Kotlin's `by` keeps it. Nothing else is registered.
+A Craft plugin makes its engine previewable natively, by the adapter its starter answers, on both platforms. Which one
+is the plugin author's choice:
+
+| The plugin's engine | The starter answers |
+|---|---|
+| answers `previewRequest` in its method table, the method that answers a frame's request and the content's pixel size, as EffectCraft's does | `asPreviewingBridgeEngine()`: the core asks the engine for each frame's request and passes it on as it is, so the plugin writes none. The preview's source is the method's own parameters, such as the composition, to which the core adds the `time`, `width` and `height` of the frame |
+| answers no such method | `asBridgeEngine(previewRequests)`, with a `PreviewRequests` of the plugin's own: `previewParams`, which builds one frame's request from a source and a time and answers the content's pixel size |
+| is not to be previewed | `asBridgeEngine()`: a preview of it is refused by name |
+
+On Android a previewed engine has the GPU feed, and a wrapper of it written with Kotlin's `by` keeps it. Nothing else is
+registered.
 
 ## Testing on a host, with no engine
 

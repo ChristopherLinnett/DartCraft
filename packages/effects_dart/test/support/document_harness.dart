@@ -12,8 +12,7 @@ import 'reply_changes.dart';
 
 /// The reply of the jobs with nothing running and nothing finished: the engine's recorded answer
 /// to `jobs.list`, as the reply line of the tool that runs it in a round.
-String get idleJobs =>
-    asToolResult(recorded('facts.job_list.0.exec-jobs.list'));
+String get idleJobs => recorded('facts.job_list.0.exec-jobs.list');
 
 /// The recorded property tree of layer 91 of composition 1, with its `time` made 0 by a named
 /// change. The harness's first state has composition 1 active and no time of its own yet, which is
@@ -114,14 +113,10 @@ List<String> callsOf(String line) {
 
 /// The line the recordings set a property with, which the engine's recorded reply answers with
 /// the property at 77.
-const String setOpacityLine =
-    '{"jsonrpc":"2.0","id":45,"method":"tools/call","params":{"name":"set_property",'
-    '"arguments":{"comp":"C0","layer":"L0_1","path":"transform/opacity","value":77.0}}}';
+final String setOpacityLine = sentTo('b2facts.stale.1.set_property');
 
 /// The line the recordings undo that with.
-const String undoLine =
-    '{"jsonrpc":"2.0","id":46,"method":"tools/call","params":{"name":"undo",'
-    '"arguments":{}}}';
+final String undoLine = sentTo('b2facts.stale.2.undo');
 
 /// The read of the project, as a round's line makes it.
 const String readProject = 'get_project {}';

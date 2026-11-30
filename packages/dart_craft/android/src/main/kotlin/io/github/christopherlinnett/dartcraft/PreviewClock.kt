@@ -1,8 +1,6 @@
 package io.github.christopherlinnett.dartcraft
 
 import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.floor
 
 /** The bridge's clock: microseconds since some chosen point, the one every preview's stats and notes measure by. */
 internal fun microsNow(): Long = System.nanoTime() / NANOS_IN_A_MICRO
@@ -65,9 +63,10 @@ internal class PlayClock(
     private companion object {
         const val MICROS_IN_A_SECOND = 1_000_000.0
 
-        /** The whole number nearest to [value], a half going away from zero, as Dart's `round` and Swift's go. */
-        fun nearest(value: Double): Long = (if (value >= 0) floor(value + HALF) else ceil(value - HALF)).toLong()
-
-        const val HALF = 0.5
+        /**
+         * The whole number nearest to [value], a half going away from zero, as Dart's `round` and Swift's go. Java's own
+         * sends a half up, and adding a half to floor the sum would not do: the double below 0.5 and 0.5 make 1.
+         */
+        fun nearest(value: Double): Long = if (value >= 0) Math.round(value) else -Math.round(-value)
     }
 }

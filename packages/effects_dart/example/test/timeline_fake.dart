@@ -106,6 +106,10 @@ final class FakeComposition {
   /// The commands the engine took, by their ids, in order.
   final List<String> commands = <String>[];
 
+  /// Everything the engine was asked for, its commands and the tools a round reads with alike, in
+  /// the order it came.
+  final List<String> asked = <String>[];
+
   /// The `merge` key of each `layer.timing` the engine took, in order.
   final List<Object?> merges = <Object?>[];
 
@@ -187,17 +191,20 @@ final class FakeComposition {
   /// What the engine answers [command] with.
   Object? run(String command, Map<String, Object?> arguments) {
     commands.add(command);
+    asked.add(command);
     if (refusing[command] case final CraftException refusal) throw refusal;
     return switch (command) {
-      'file.newProject' || 'file.saveAs' => null,
-      'layer.timing' => _timing(arguments),
-      'layer.arrange' => _arrange(arguments),
-      'layer.select' => selected = _layersOf(arguments),
-      'time.set' => _setTime((arguments['time']! as num).toDouble()),
-      'edit.undo' => _undo(),
-      'engine.batch' => _batch(arguments),
-      'comp.open' => <String, Object?>{'comp': id},
-      'edit.splitLayer' => _split(arguments),
+      EngineCommandIds.fileNewProject || EngineCommandIds.fileSaveAs => null,
+      EngineCommandIds.layerTiming => _timing(arguments),
+      EngineCommandIds.layerArrange => _arrange(arguments),
+      EngineCommandIds.layerSelect => selected = _layersOf(arguments),
+      EngineCommandIds.timeSet => _setTime(
+        (arguments['time']! as num).toDouble(),
+      ),
+      EngineCommandIds.editUndo => _undo(),
+      EngineCommandIds.engineBatch => _batch(arguments),
+      EngineCommandIds.compOpen => <String, Object?>{'comp': id},
+      EngineCommandIds.editSplitLayer => _split(arguments),
       _ => throw StateError('the stand-in engine has no command $command'),
     };
   }
@@ -262,6 +269,13 @@ final class FakeComposition {
   }
 
   Object? _undo() {
+    // The engine refuses the undo of the first state and makes no step of it, so a caller hears the
+    // same refusal here as it does from the engine.
+    if (_current == 0) {
+      throw _refusal(
+        'command `edit.undo` is not available right now: nothing to undo',
+      );
+    }
     _current--;
     layers = <FakeLayer>[
       for (final FakeLayer l in _states[_current].$3) l.copy(),
@@ -275,20 +289,30 @@ final class FakeComposition {
 
   Object? _batch(Map<String, Object?> arguments) {
     final List<Object?> results = <Object?>[];
-    _step(arguments['label']! as String, null, () {
-      for (final Object? step in arguments['steps']! as List<Object?>) {
-        final Map<String, Object?> one = (step! as RunStep).toJson();
-        final String command = one['command']! as String;
-        try {
-          results.add(run(command, one['params']! as Map<String, Object?>));
-        } on CraftException catch (refusal) {
-          throw _refusal(
-            'step ${results.length + 1} ($command): ${refusal.message}; the '
-            'batch was rolled back (nothing changed)',
-          );
+    // A step that refuses takes the whole batch back: the engine keeps nothing of the steps before
+    // it, and makes no undo step of any of it.
+    final List<FakeLayer> asTheyWere = _snapshot();
+    final List<int> chosen = <int>[...selected];
+    try {
+      _step(arguments['label']! as String, null, () {
+        for (final Object? step in arguments['steps']! as List<Object?>) {
+          final Map<String, Object?> one = (step! as RunStep).toJson();
+          final String command = one['command']! as String;
+          try {
+            results.add(run(command, one['params']! as Map<String, Object?>));
+          } on CraftException catch (refusal) {
+            throw _refusal(
+              'step ${results.length + 1} ($command): ${refusal.message}; the '
+              'batch was rolled back (nothing changed)',
+            );
+          }
         }
-      }
-    });
+      });
+    } on CraftException {
+      layers = asTheyWere;
+      selected = chosen;
+      rethrow;
+    }
     return <String, Object?>{'results': results, 'steps': results.length};
   }
 
@@ -312,9 +336,14 @@ final class FakeComposition {
     return made;
   }
 
-  /// What the engine answers [tool] of a round with.
-  Object? read(String tool, Map<String, Object?> arguments) => switch (tool) {
-    'get_state' => <String, Object?>{
+  /// What the engine answers [tool] of a round with, counted among what it was asked.
+  Object? read(String tool, Map<String, Object?> arguments) {
+    asked.add(tool);
+    return _read(tool, arguments);
+  }
+
+  Object? _read(String tool, Map<String, Object?> arguments) => switch (tool) {
+    EngineTools.getState => <String, Object?>{
       'state': <String, Object?>{
         'active_comp': id,
         'open_comps': <int>[id],
@@ -331,7 +360,7 @@ final class FakeComposition {
         },
       },
     },
-    'history' => <String, Object?>{
+    EngineTools.history => <String, Object?>{
       'branches': 0,
       'current': _current,
       'states': <Object?>[
@@ -348,7 +377,7 @@ final class FakeComposition {
           },
       ],
     },
-    'get_project' => <String, Object?>{
+    EngineTools.getProject => <String, Object?>{
       'activeComp': id,
       'bitDepth': '8 bpc',
       'dirty': _current > 0,
@@ -368,8 +397,8 @@ final class FakeComposition {
         },
       ],
     },
-    'get_comp' when failing => throw StateError('the read failed'),
-    'get_comp' => <String, Object?>{
+    EngineTools.getComp when failing => throw StateError('the read failed'),
+    EngineTools.getComp => <String, Object?>{
       'id': id,
       'name': 'Main',
       'width': 640,
@@ -384,7 +413,7 @@ final class FakeComposition {
       ],
     },
     // The only command a round runs is the jobs' listing.
-    'command_run' => <String, Object?>{
+    EngineTools.commandRun => <String, Object?>{
       'finished': <Object?>[],
       'running': <Object?>[],
     },
@@ -407,10 +436,16 @@ Future<void> settle(WidgetTester tester) async {
 void expectSaid(Object? given, Object? engine, String reason) {
   switch ((given, engine)) {
     case (final Map<String, Object?> some, final Map<String, Object?> all):
-      some.forEach(
-        (String key, Object? value) =>
-            expectSaid(value, all[key], '$reason, $key'),
-      );
+      some.forEach((String key, Object? value) {
+        // A figure the model gives that the engine's answer does not name is no agreement, however
+        // it reads beside a figure the engine leaves out.
+        expect(
+          all.containsKey(key),
+          isTrue,
+          reason: '$reason: the engine says no $key',
+        );
+        expectSaid(value, all[key], '$reason, $key');
+      });
     case (final List<Object?> some, final List<Object?> all):
       expect(some.length, all.length, reason: reason);
       for (int at = 0; at < some.length; at++) {

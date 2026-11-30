@@ -159,6 +159,24 @@ void main() {
       );
     });
 
+    test('a size over the limit is the typed refusal the native side names, '
+        'and a size at the limit is asked as it is', () async {
+      const words =
+          'a preview of 30001 x 1 pixels is refused: no side may be over '
+          '$maxPreviewSide pixels and no preview over $maxPreviewPixels '
+          'pixels in all';
+      host.handlers['createPreview'] = (arguments) =>
+          failure('invalidParams', words, {'detail': words});
+      await expectLater(
+        created(size: const Size(30001, 1)),
+        refusedAs<InvalidParamsException>(words),
+      );
+      host.handlers['createPreview'] = (arguments) => [_made()];
+      await created(size: Size(maxPreviewSide.toDouble(), 1));
+      final size = host.callsOf('createPreview').last[2]! as PreviewSizeMessage;
+      expect((size.width, size.height), (maxPreviewSide, 1));
+    });
+
     test('every bridge of an isolate names one session', () async {
       final ours = CraftBridge(
         binaryMessenger: binding.defaultBinaryMessenger,
@@ -556,6 +574,96 @@ void main() {
       expect(host.callsOf('playPreview'), isEmpty);
     });
 
+    test('a play that reaches a frame no native clock holds is refused before '
+        'anything is asked, at every number that is finite', () async {
+      final controller = await created();
+      for (final (args, words) in <(Map<String, double>, String)>[
+        (
+          {'from': 1e300},
+          'from is 1e+300: at 30.0 frames a second that is beyond 1000000000000 frames',
+        ),
+        (
+          {'from': -1e300},
+          'from is -1e+300: at 30.0 frames a second that is beyond 1000000000000 frames',
+        ),
+        (
+          {'until': 1e300},
+          'until is 1e+300: at 30.0 frames a second that is beyond 1000000000000 frames',
+        ),
+        (
+          {'from': 1e11},
+          'from is 100000000000.0: at 30.0 frames a second that is beyond 1000000000000 frames',
+        ),
+        (
+          {'rate': 1e300},
+          'rate is 1e+300: it must be no more than 1000000 either way',
+        ),
+        (
+          {'rate': -1e300},
+          'rate is -1e+300: it must be no more than 1000000 either way',
+        ),
+        (
+          {'rate': 1000001},
+          'rate is 1000001.0: it must be no more than 1000000 either way',
+        ),
+        (
+          {'rate': 1e6},
+          'rate is 1000000.0: at 30.0 frames a second that passes more than 1000000 frames a second',
+        ),
+      ]) {
+        await expectLater(
+          controller.play(
+            source,
+            from: args['from'] ?? 0,
+            framesPerSecond: 30,
+            rate: args['rate'] ?? 1,
+            until: args['until'],
+          ),
+          refusedAs<InvalidParamsException>(words),
+          reason: '$args',
+        );
+      }
+      // A rate and frames a second whose product is small, but whose rate alone overflows the product with the time
+      // the play has run.
+      await expectLater(
+        controller.play(source, from: 0, framesPerSecond: 1e-300, rate: 1e300),
+        refusedAs<InvalidParamsException>(
+          'rate is 1e+300: it must be no more than 1000000 either way',
+        ),
+      );
+      await expectLater(
+        controller.play(source, from: 0, framesPerSecond: 1e300),
+        refusedAs<InvalidParamsException>(
+          'rate is 1.0: at 1e+300 frames a second that passes more than 1000000 frames a second',
+        ),
+      );
+      expect(host.callsOf('playPreview'), isEmpty);
+    });
+
+    test('a play at the furthest numbers the native clocks are held to is '
+        'asked as it is', () async {
+      final controller = await created();
+      host.handlers['playPreview'] = (_) => [9000];
+      for (final (from, rate, until) in const [
+        (1e12, 1e6, null),
+        (1e12, -1e6, -1e12),
+        (-1e12, 1e6, 1e12),
+      ]) {
+        final playback = await controller.play(
+          source,
+          from: from,
+          framesPerSecond: 1,
+          rate: rate,
+          until: until,
+        );
+        expect(
+          (playback.from, playback.rate, playback.until),
+          (from, rate, until),
+        );
+      }
+      expect(host.callsOf('playPreview'), hasLength(3));
+    });
+
     test(
       'the frames of a play are reported with the source it was given',
       () async {
@@ -732,6 +840,29 @@ void main() {
         expect(controller.handle.pixelSize.value, const Size(1080, 1920));
       },
     );
+  });
+
+  group('setPixelSize over the limit', () {
+    test('is the typed refusal, and the size in use stays', () async {
+      final controller = await created();
+      const words =
+          'a preview of 30000 x 17896 pixels is refused: no side may be '
+          'over $maxPreviewSide pixels and no preview over '
+          '$maxPreviewPixels pixels in all';
+      host.handlers['sizePreview'] = (arguments) =>
+          failure('invalidParams', words, {'detail': words});
+      await expectLater(
+        controller.setPixelSize(const Size(30000, 17896)),
+        refusedAs<InvalidParamsException>(words),
+      );
+      expect(controller.handle.pixelSize.value, const Size(540, 960));
+      // The next size asked is not held up by the refusal.
+      host.handlers['sizePreview'] = (arguments) => [
+        PreviewSizeMessage(width: 270, height: 480),
+      ];
+      await controller.setPixelSize(const Size(270, 480));
+      expect(controller.handle.pixelSize.value, const Size(270, 480));
+    });
   });
 
   group('dispose', () {
@@ -937,6 +1068,36 @@ void main() {
       expect(playback(from: 2, until: 1).timeAt(after(1000000)), 3);
       expect(playback(from: 2, until: 2).timeAt(after(1000000)), 2);
       expect(playback(from: 2, until: 2, loop: true).timeAt(after(1000000)), 2);
+    });
+
+    test('a start or an end between two frames is the nearer, and a half the '
+        'further from zero, to the last bit', () {
+      // Ten seconds of a play of a frame a second, as the native clocks' own tests have it.
+      for (final (at, nearest) in const <(double, double)>[
+        (0.49999999999999994, 0),
+        (0.5, 1),
+        (1.5, 2),
+        (2.5, 3),
+        (999999999999.5, 1e12),
+        (-0.49999999999999994, 0),
+        (-0.5, -1),
+        (-2.5, -3),
+      ]) {
+        expect(
+          playback(from: at, framesPerSecond: 1).timeAt(after(10000000)),
+          nearest + 10,
+          reason: 'from $at',
+        );
+        expect(
+          playback(
+            framesPerSecond: 1,
+            rate: nearest < 0 ? -1 : 1,
+            until: at,
+          ).timeAt(after(10000000)),
+          nearest < 0 ? 0 : (nearest > 10 ? 10 : nearest),
+          reason: 'until $at',
+        );
+      }
     });
 
     test('no time is below zero', () {

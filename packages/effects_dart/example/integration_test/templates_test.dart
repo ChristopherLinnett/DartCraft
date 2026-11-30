@@ -11,13 +11,12 @@ import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 import 'card.dart';
 import 'card_files.dart';
-import 'generated/recorded_reads.dart' show pinnedParent;
+import 'parent_assets.dart';
 import 'support.dart';
 
 /// Where the template is among the example's assets.
@@ -46,26 +45,15 @@ final class CardFolders {
   static Future<CardFolders> make() async {
     final Directory scratch = Directory.systemTemp.createTempSync('card-');
     addTearDown(() => scratch.deleteSync(recursive: true));
-    final ByteData asset;
-    final String stamp;
-    try {
-      asset = await rootBundle.load(cardAsset);
-      stamp = await rootBundle.loadString(stampAsset);
-    } on FlutterError {
-      fail('the app holds no $cardAsset and $stampAsset: $cardCommand');
-    }
-    if (stamp.trim() != pinnedParent) {
-      fail(
-        '$cardAsset was put there for the parent ${stamp.trim()}, and the '
-        'repository pins $pinnedParent: $cardCommand',
-      );
-    }
+    final Uint8List card = await parentAsset(
+      cardAsset,
+      stamp: stampAsset,
+      command: cardCommand,
+    );
     final File template =
         File('${scratch.path}/container/Birthday Card.ectemplate')
           ..createSync(recursive: true)
-          ..writeAsBytesSync(
-            asset.buffer.asUint8List(asset.offsetInBytes, asset.lengthInBytes),
-          );
+          ..writeAsBytesSync(card);
     final Directory out = Directory('${scratch.path}/container/out')
       ..createSync();
     return CardFolders._(scratch, template, out);

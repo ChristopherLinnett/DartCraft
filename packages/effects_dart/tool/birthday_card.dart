@@ -19,6 +19,7 @@ import 'package:craft_gate/craft_gate.dart';
 import 'package:path/path.dart' as p;
 
 import '../example/integration_test/card_files.dart';
+import 'put_tool.dart';
 
 /// Copies the Birthday Card the built parent of the pin of [repository] holds, as [environment]
 /// names the folder of built parents, into the example of [package], with the file beside it that
@@ -36,35 +37,8 @@ void putCard({
   );
   final String folder = p.join(package.path, 'example', cardFolder);
   template.copySync(p.join(folder, cardTemplate));
-  File(p.join(folder, cardStamp)).writeAsStringSync('${pin.shortCommit}\n');
+  writeStamp(pin, p.join(folder, cardStamp));
 }
 
-void main(List<String> arguments) {
-  if (arguments.isNotEmpty) {
-    stderr.writeln('usage: dart run tool/birthday_card.dart');
-    exitCode = 64;
-    return;
-  }
-  final Directory package = Directory(
-    p.dirname(p.dirname(Platform.script.toFilePath())),
-  );
-  final Directory? repository = pinRepositoryFrom(package);
-  if (repository == null) {
-    stderr.writeln(
-      'tool/birthday_card.dart: ${package.path} lies in no repository with a '
-      '$parentFile',
-    );
-    exitCode = 1;
-    return;
-  }
-  try {
-    putCard(
-      repository: repository,
-      package: package,
-      environment: Platform.environment,
-    );
-  } on PinRefusal catch (refusal) {
-    stderr.writeln('tool/birthday_card.dart: ${refusal.message}');
-    exitCode = 1;
-  }
-}
+void main(List<String> arguments) =>
+    runPutTool('birthday_card', arguments, putCard);

@@ -1,6 +1,6 @@
-// What makes the recordings again when a move of the pin changes the engine: the sessions are sent
-// to the engine's command line, replies are held to what a recording is, and the fixtures are
-// written only once every session was answered whole.
+// What makes the recordings again when a move of the pin changes the engine: the sessions and the
+// recipes of the single replies are sent to the engine's command line, replies are held to what a
+// recording is, and the fixtures are written only once every session and recipe was answered whole.
 
 import 'dart:convert';
 import 'dart:io';
@@ -24,16 +24,44 @@ count=0
 while IFS= read -r -t 5 line; do
   count=$((count + 1))
   id=$(printf '%s' "$line" | sed -E 's/^\{"jsonrpc":"2.0","id":("[^"]*"|[0-9]+),.*/\1/')
-  if [ "$line" = '{"fail":true}' ]; then
+  if [[ "$line" == *'"method":"fail"'* ]]; then
     printf '{"error":{"message":"refused"},"id":%s,"jsonrpc":"2.0"}\n' "$id"
+  elif [[ "$line" == *'"method":"refuse"'* ]]; then
+    printf '{"id":%s,"jsonrpc":"2.0","result":{"isError":true}}\n' "$id"
+  elif [ "${line:0:1}" = '[' ]; then
+    answers=''
+    for each in $(printf '%s' "$line" | grep -o '"id":[0-9]*' | sed 's/"id"://'); do
+      answers="$answers${answers:+,}{\"id\":$each,\"jsonrpc\":\"2.0\",\"result\":{\"address\":\"s$RANDOM$RANDOM\"}}"
+    done
+    printf '[%s]\n' "$answers"
+  elif [[ "$line" == *'"method":"folder"'* ]]; then
+    printf '{"id":%s,"jsonrpc":"2.0","result":{"folder":"%s"}}\n' "$id" "$(ls -ln *.png | awk '{printf "%s %s, ", $9, $5}')"
   else
     printf '{"id":%s,"jsonrpc":"2.0","result":{"address":"s%s%s"}}\n' "$id" "$RANDOM" "$RANDOM"
   fi
 done
 ''';
 
+/// The recipe the scratch fixtures hold: a mark, a call, a batch of two, a mark and a look at the
+/// folder the engine runs in.
+final List<String> scratchRecipe = <String>[
+  mark('setup: a'),
+  call(2),
+  '[${call(3)},${call(4)}]',
+  mark('case: b'),
+  '{"jsonrpc":"2.0","id":6,"method":"folder"}',
+];
+
+/// The lines of [scratchRecipe] whose answers the scratch fixtures keep, with the file of each.
+const Map<int, String> scratchSingles = <int, String>{
+  2: 'scene.call.json',
+  3: 'scene.batch.json',
+  5: 'scene.folder.json',
+};
+
 /// A copy of the fixtures' index and the session files of its first [sessions] sessions, in a
-/// scratch folder, so what a recording writes is the scratch folder's alone.
+/// scratch folder, so what a recording writes is the scratch folder's alone. The index lists one
+/// recipe of its own, [scratchRecipe], with the single replies [scratchSingles] keeps of it.
 Directory scratchFixtures({int sessions = 2}) {
   final Directory scratch = Directory.systemTemp.createTempSync(
     'record-fixtures-',
@@ -46,6 +74,10 @@ Directory scratchFixtures({int sessions = 2}) {
       .take(sessions)
       .toList();
   index['sessions'] = kept;
+  // The stand-in refuses no line of a session, which the index lists refusals of.
+  for (final Object? session in kept) {
+    (session! as Map<String, Object?>).remove(refusedKey);
+  }
   for (final Object? session in kept) {
     for (final String part in <String>['steps', 'replies']) {
       final String name =
@@ -55,6 +87,27 @@ Directory scratchFixtures({int sessions = 2}) {
       File('$fixturesFolder/$name').copySync(p.join(scratch.path, name));
     }
   }
+  final File steps = File(p.join(scratch.path, 'scene.steps.jsonl'))
+    ..writeAsStringSync('${scratchRecipe.join('\n')}\n');
+  index['recipes'] = <Object?>[
+    <String, Object?>{
+      'name': 'scene',
+      'about': 'a scene',
+      'steps': entryOf(steps),
+      'pictures': <String>['photo.png'],
+    },
+  ];
+  index['replies'] = <Object?>[
+    for (final MapEntry<int, String> single in scratchSingles.entries)
+      <String, Object?>{
+        'file': single.value,
+        'recipe': 'scene',
+        'line': single.key,
+        'bytes': 0,
+        'crc32': 0,
+        'sha256': '',
+      },
+  ];
   File(p.join(scratch.path, indexFile)).writeAsStringSync(indexText(index));
   return scratch;
 }
@@ -70,6 +123,33 @@ File engineFile([String script = standInEngine]) {
   Process.runSync('chmod', <String>['+x', file.path]);
   return file;
 }
+
+/// A wait that waits for nothing, for a replay that is not about waiting.
+Future<void> noPause() async {}
+
+/// A wait the test hands in: it waits for nothing and counts how often it was asked to wait.
+final class CountedPause {
+  /// How many waits were asked for.
+  int count = 0;
+
+  /// A wait that returns at once.
+  Future<void> call() async => count++;
+}
+
+/// A line the stand-in refuses, as the engine refuses a message it cannot take.
+const String refusedLine = '{"jsonrpc":"2.0","id":4,"method":"fail"}';
+
+/// The failure of a recording whose line [where] is [refusedLine].
+Matcher refusedIn(String where) => isA<RecordingFailure>().having(
+  (RecordingFailure failure) => failure.message,
+  'message',
+  '$where: the engine refused the line: '
+      '{"error":{"message":"refused"},"id":4,"jsonrpc":"2.0"}',
+);
+
+/// The first entry [index] lists under [list].
+Map<String, Object?> entryIn(Map<String, Object?> index, String list) =>
+    (index[list]! as List<Object?>).first! as Map<String, Object?>;
 
 String call(int id) =>
     '{"jsonrpc":"2.0","id":$id,"method":"tools/call","params":{"name":"get_state","arguments":{}}}';
@@ -96,17 +176,32 @@ void main() {
       expect(indexText(jsonDecode(text)! as Map<String, Object?>), text);
     });
 
-    test('lists every session file by the numbers entryOf reads of it', () {
+    test('lists every session and recipe file, and every single reply, by the numbers entryOf reads of it', () {
       final Map<String, Object?> index = readIndex(Directory(fixturesFolder));
-      for (final Object? listed in index['sessions']! as List<Object?>) {
-        for (final String part in <String>['steps', 'replies']) {
-          final Map<String, Object?> entry =
-              (listed! as Map<String, Object?>)[part]! as Map<String, Object?>;
-          expect(
-            entryOf(File('$fixturesFolder/${entry['file']}')),
-            entry,
-            reason: '${entry['file']}',
-          );
+      for (final (String list, List<String> parts) in <(String, List<String>)>[
+        ('sessions', <String>['steps', 'replies']),
+        ('recipes', <String>['steps']),
+      ]) {
+        for (final Object? listed in index[list]! as List<Object?>) {
+          for (final String part in parts) {
+            final Map<String, Object?> entry =
+                (listed! as Map<String, Object?>)[part]!
+                    as Map<String, Object?>;
+            expect(
+              entryOf(File('$fixturesFolder/${entry['file']}')),
+              entry,
+              reason: '${entry['file']}',
+            );
+          }
+        }
+      }
+      for (final Object? listed in index['replies']! as List<Object?>) {
+        final Map<String, Object?> entry = listed! as Map<String, Object?>;
+        final Map<String, Object?> numbers = entryOf(
+          File('$fixturesFolder/${entry['file']}'),
+        );
+        for (final String key in <String>['bytes', 'crc32', 'sha256']) {
+          expect(entry[key], numbers[key], reason: '${entry['file']} $key');
         }
       }
     });
@@ -134,7 +229,7 @@ void main() {
       final List<String> replies = await replay(
         engineFile(),
         steps,
-        pause: Duration.zero,
+        pause: noPause,
       );
       checkReplies('stand-in', steps, replies);
       expect(replies, hasLength(3));
@@ -142,22 +237,45 @@ void main() {
       expect(jsonDecode(replies[2]), containsPair('id', 3));
     });
 
-    test('waits after the answer to a mark, and after no other', () async {
-      final Stopwatch calls = Stopwatch()..start();
-      await replay(engineFile(), <String>[
-        call(1),
-        call(2),
-        call(3),
-        call(4),
-      ], pause: const Duration(milliseconds: 600));
-      expect(calls.elapsedMilliseconds, lessThan(600));
-      final Stopwatch marks = Stopwatch()..start();
-      await replay(engineFile(), <String>[
-        mark('case: a'),
-        call(2),
-      ], pause: const Duration(milliseconds: 600));
-      expect(marks.elapsedMilliseconds, greaterThanOrEqualTo(600));
+    test('waits once after the answer to a mark, and after no other, whatever '
+        'the machine\'s load', () async {
+      for (final (List<String> steps, int waits) in <(List<String>, int)>[
+        (<String>[call(1), call(2), call(3), call(4)], 0),
+        (<String>[call(1), '[${call(2)},${call(3)}]', call(4)], 0),
+        (<String>[mark('case: a'), call(2), call(3)], 1),
+        (<String>[call(1), mark('case: a'), call(3), mark('case: b')], 2),
+        (<String>[mark('case: a'), mark('case: b'), call(3), call(4)], 2),
+      ]) {
+        final CountedPause pause = CountedPause();
+        await replay(engineFile(), steps, pause: pause.call);
+        expect(pause.count, waits, reason: steps.join(' '));
+      }
     });
+
+    test(
+      'waits between the answer to a mark and the next line it sends',
+      () async {
+        // The engine's loop with a look at the folder, so that a wait that the replay makes after the
+        // next line is sent is told from one it makes before.
+        final Directory seen = Directory.systemTemp.createTempSync('seen-');
+        addTearDown(() => seen.deleteSync(recursive: true));
+        final File engine = engineFile(
+          standInEngine.replaceFirst(
+            '  count=\$((count + 1))\n',
+            '  count=\$((count + 1))\n  touch "${seen.path}/\$count"\n',
+          ),
+        );
+        final List<int> sentWhenWaiting = <int>[];
+        await replay(
+          engine,
+          <String>[mark('case: a'), call(2)],
+          pause: () async {
+            sentWhenWaiting.add(seen.listSync().length);
+          },
+        );
+        expect(sentWhenWaiting, <int>[1]);
+      },
+    );
 
     test('fails, naming how far it got, when the engine ends before it was sent every line', () async {
       // The stand-in's loop, but for an exit once it has answered one line.
@@ -168,11 +286,8 @@ void main() {
         ),
       );
       await expectLater(
-        () => replay(engine, <String>[
-          call(1),
-          call(2),
-          call(3),
-        ], pause: Duration.zero),
+        () =>
+            replay(engine, <String>[call(1), call(2), call(3)], pause: noPause),
         throwsA(
           isA<RecordingFailure>().having(
             (RecordingFailure failure) => failure.message,
@@ -181,6 +296,67 @@ void main() {
           ),
         ),
       );
+    });
+
+    test('says what the engine complained of when it ends early, though a program it started says it after the engine\'s end', () async {
+      final File engine = engineFile(
+        '#!/bin/sh\nread -r line\nexec 1>&-\n(sleep 0.3; echo "no room" >&2) &\n',
+      );
+      await expectLater(
+        () => replay(engine, <String>[call(1), call(2)], pause: noPause),
+        throwsA(
+          isA<RecordingFailure>().having(
+            (RecordingFailure failure) => failure.message,
+            'message',
+            'the engine ended after 0 of 2 lines: no room',
+          ),
+        ),
+      );
+    });
+
+    test('ends, through its own handle, an engine whose answers ended and that did not', () async {
+      // The fixture holds itself open on a file the test lets go of in teardown, not on a
+      // fixed lifetime: whatever delay the machine brings, the recorder's own TERM is what
+      // ends it while the test runs, and the marker its trap leaves is what says so.
+      final File engine = engineFile(
+        '#!/bin/bash\n'
+        'trap \'echo ended > "\$0.ended"; exit 3\' TERM\n'
+        'read -r line\n'
+        'exec 1>&-\n'
+        'touch "\$0.hold"\n'
+        'n=0\n'
+        'while [ -e "\$0.hold" ] && [ "\$n" -lt 200 ]; do\n'
+        '  n=\$((n + 1))\n'
+        '  sleep 0.1\n'
+        'done\n',
+      );
+      final File ended = File('${engine.path}.ended');
+      final File hold = File('${engine.path}.hold');
+      addTearDown(() {
+        // Let go of the fixture the recorder did not end, so it ends in its own time.
+        if (hold.existsSync()) {
+          hold.deleteSync();
+        }
+      });
+      await expectLater(
+        () => replay(
+          engine,
+          <String>[call(1), call(2)],
+          pause: noPause,
+          wait: const Duration(milliseconds: 700),
+        ),
+        throwsA(
+          isA<RecordingFailure>().having(
+            (RecordingFailure failure) => failure.message,
+            'message',
+            'the engine ended after 0 of 2 lines',
+          ),
+        ),
+      );
+      for (int tries = 0; tries < 50 && !ended.existsSync(); tries++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      expect(ended.existsSync(), isTrue, reason: 'the engine was asked to end');
     });
 
     test('fails, naming the line, when the engine says nothing in the time it is given, and ends '
@@ -250,6 +426,115 @@ void main() {
       },
     );
 
+    test(
+      'accepts a batch of messages answered by a batch of replies, each with '
+      'its message\'s id',
+      () {
+        checkReplies(
+          's',
+          <String>['[${call(2)},${call(3)}]'],
+          <String>['[{"id":2,"result":{}},{"id":3,"result":{}}]'],
+        );
+      },
+    );
+
+    test('refuses a call the engine refused, alone or in a batch, but on the '
+        'lines it is told of', () {
+      const String refusal =
+          '{"id":2,"jsonrpc":"2.0","result":{"content":[],"isError":true}}';
+      for (final (String step, String reply) in <(String, String)>[
+        (call(2), refusal),
+        ('[${call(1)},${call(2)}]', '[{"id":1,"result":{}},$refusal]'),
+        ('[${call(2)},${call(3)}]', '[$refusal,{"id":3,"result":{}}]'),
+      ]) {
+        final List<String> steps = <String>[mark('case: a'), step];
+        final List<String> replies = <String>[
+          '{"id":"case: a","result":{}}',
+          reply,
+        ];
+        // A line that is not told of is refused and fails; one that is told of and not refused
+        // fails as well, whichever line comes first.
+        for (final (List<int> told, String message) in <(List<int>, String)>[
+          (<int>[], 's, line 2: the engine refused the line: $reply'),
+          (
+            <int>[1],
+            's, line 1: the index lists the line as refused, and the '
+                'engine took it: {"id":"case: a","result":{}}',
+          ),
+        ]) {
+          expect(
+            () => checkReplies('s', steps, replies, refused: told),
+            throwsA(
+              isA<RecordingFailure>().having(
+                (RecordingFailure failure) => failure.message,
+                'message',
+                message,
+              ),
+            ),
+          );
+        }
+        checkReplies('s', steps, replies, refused: <int>[2]);
+      }
+      // A message the engine could not take is no refusal of a call, whatever it is told of.
+      expect(
+        () => checkReplies(
+          's',
+          <String>[call(2)],
+          <String>['{"error":{},"id":2}'],
+          refused: <int>[1],
+        ),
+        throwsA(
+          isA<RecordingFailure>().having(
+            (RecordingFailure failure) => failure.message,
+            'message',
+            's, line 1: the engine refused the line: {"error":{},"id":2}',
+          ),
+        ),
+      );
+    });
+
+    for (final (String name, String reply, String message)
+        in <(String, String, String)>[
+          (
+            'a batch answered by one reply',
+            '{"id":2,"result":{}}',
+            's, line 1: the reply does not answer the line',
+          ),
+          (
+            'a batch answered by too few replies',
+            '[{"id":2,"result":{}}]',
+            's, line 1: the reply does not answer the line',
+          ),
+          (
+            'a batch answered in another order',
+            '[{"id":3,"result":{}},{"id":2,"result":{}}]',
+            's, line 1: the reply does not answer the line',
+          ),
+          (
+            'a batch with a reply that is an error',
+            '[{"id":2,"result":{}},{"error":{},"id":3}]',
+            's, line 1: the engine refused the line: '
+                '[{"id":2,"result":{}},{"error":{},"id":3}]',
+          ),
+        ]) {
+      test('refuses $name', () {
+        expect(
+          () => checkReplies(
+            's',
+            <String>['[${call(2)},${call(3)}]'],
+            <String>[reply],
+          ),
+          throwsA(
+            isA<RecordingFailure>().having(
+              (RecordingFailure failure) => failure.message,
+              'message',
+              message,
+            ),
+          ),
+        );
+      });
+    }
+
     for (final (String name, List<String> replies, String message)
         in <(String, List<String>, String)>[
           (
@@ -289,8 +574,8 @@ void main() {
   });
 
   group('recording', () {
-    test('writes each session\'s replies, the numbers of them and the engine commit into the '
-        'index, and changes no other file', () async {
+    test('writes each session\'s replies, each single reply, the numbers of them and the '
+        'engine commit into the index, and changes no recipe', () async {
       final Directory fixtures = scratchFixtures();
       final String before = filesOf(fixtures);
       final Map<String, Object?> indexBefore = readIndex(fixtures);
@@ -299,14 +584,14 @@ void main() {
           if (file.path.endsWith('.steps.jsonl'))
             file.path: (file as File).readAsStringSync(),
       };
-      await record(engineFile(), fixtures, 'abc123', pause: Duration.zero);
+      await record(engineFile(), fixtures, 'abc123', pause: noPause);
       final Map<String, Object?> index = readIndex(fixtures);
       expect(index['engine'], 'abc123');
-      // The single replies, every note and every recipe stay as they were: only the engine and
-      // the numbers of each session's replies are the recording's to write.
+      // Every note and every recipe stay as they were: only the engine, the numbers of each
+      // session's replies and the single replies are the recording's to write.
       expect(<String>{...index.keys}, <String>{...indexBefore.keys});
       for (final String key in index.keys) {
-        if (key == 'engine' || key == 'sessions') {
+        if (key == 'engine' || key == 'sessions' || key == 'replies') {
           continue;
         }
         expect(index[key], indexBefore[key], reason: key);
@@ -353,7 +638,293 @@ void main() {
         );
         expect(steps, entryOf(File(p.join(fixtures.path, '${steps['file']}'))));
       }
+      final List<Object?> singles = index['replies']! as List<Object?>;
+      expect(singles, hasLength(scratchSingles.length));
+      for (final Object? listed in singles) {
+        final Map<String, Object?> single = listed! as Map<String, Object?>;
+        final File file = File(p.join(fixtures.path, '${single['file']}'));
+        final Map<String, Object?> numbers = entryOf(file);
+        expect(single, <String, Object?>{
+          'file': single['file'],
+          'recipe': 'scene',
+          'line': single['line'],
+          'bytes': numbers['bytes'],
+          'crc32': numbers['crc32'],
+          'sha256': numbers['sha256'],
+        });
+        expect(
+          file.readAsStringSync(),
+          isNot(endsWith('\n')),
+          reason: 'a single reply is the line the engine wrote, with no end of line',
+        );
+      }
       expect(filesOf(fixtures), isNot(before));
+    });
+
+    test('keeps as a single reply the line of the answers to a recipe that the index names, '
+        'a batch\'s whole, and makes the pictures a recipe lists', () async {
+      final Directory fixtures = scratchFixtures(sessions: 1);
+      await record(engineFile(), fixtures, 'abc123', pause: noPause);
+      Object? kept(String file) =>
+          jsonDecode(File(p.join(fixtures.path, file)).readAsStringSync());
+      expect(kept('scene.call.json'), containsPair('id', 2));
+      expect(kept('scene.batch.json'), isA<List<Object?>>());
+      expect(
+        (kept('scene.batch.json')! as List<Object?>).map(
+          (Object? reply) => (reply! as Map<String, Object?>)['id'],
+        ),
+        <int>[3, 4],
+      );
+      expect(
+        kept('scene.folder.json'),
+        containsPair(
+          'result',
+          containsPair('folder', 'photo.png 134217728, tiny.png 134217728, '),
+        ),
+        reason:
+            'the folder the engine runs in holds the picture of the session and the recipe\'s, each '
+            'as long as the engine takes a while to read',
+      );
+    });
+
+    test('takes a refusal of a call on the lines the index lists, and on no other', () async {
+      final Directory fixtures = scratchFixtures(sessions: 1);
+      File(p.join(fixtures.path, 'scene.steps.jsonl')).writeAsStringSync(
+        '${<String>[scratchRecipe.first, '{"jsonrpc":"2.0","id":2,"method":"refuse"}', ...scratchRecipe.skip(2)].join('\n')}\n',
+      );
+      const String refusal =
+          '{"id":2,"jsonrpc":"2.0","result":{"isError":true}}';
+      Future<void> recordWith(List<int> refused) {
+        final Map<String, Object?> index = readIndex(fixtures);
+        entryIn(index, 'recipes')[refusedKey] = refused;
+        File(p.join(fixtures.path, indexFile))
+            .writeAsStringSync(indexText(index));
+        return record(engineFile(), fixtures, 'abc123', pause: noPause);
+      }
+
+      await expectLater(
+        () => recordWith(<int>[3]),
+        throwsA(
+          isA<RecordingFailure>().having(
+            (RecordingFailure failure) => failure.message,
+            'message',
+            'scene, line 2: the engine refused the line: $refusal',
+          ),
+        ),
+      );
+      await recordWith(<int>[2]);
+      expect(
+        File(p.join(fixtures.path, 'scene.call.json')).readAsStringSync(),
+        refusal,
+      );
+    });
+
+    test('fails, naming the line, when the index lists as refused a line that the engine took, '
+        'alone or in a batch', () async {
+      for (final int line in <int>[2, 3]) {
+        final Directory fixtures = scratchFixtures(sessions: 1);
+        final Map<String, Object?> index = readIndex(fixtures);
+        entryIn(index, 'recipes')[refusedKey] = <int>[line];
+        File(p.join(fixtures.path, indexFile))
+            .writeAsStringSync(indexText(index));
+        await expectLater(
+          () => record(engineFile(), fixtures, 'abc123', pause: noPause),
+          throwsA(
+            isA<RecordingFailure>().having(
+              (RecordingFailure failure) => failure.message,
+              'message',
+              startsWith(
+                'scene, line $line: the index lists the line as refused, '
+                'and the engine took it: ',
+              ),
+            ),
+          ),
+          reason: 'line $line',
+        );
+      }
+    });
+
+    test('makes a picture a whole PNG at the start of its file', () {
+      final File file = File(
+        p.join(
+          Directory.systemTemp.createTempSync('picture-').path,
+          tinyPicture,
+        ),
+      );
+      addTearDown(() => file.parent.deleteSync(recursive: true));
+      putPicture(file);
+      expect(file.lengthSync(), pictureLength);
+      final Uint8List picture = onePicture();
+      final RandomAccessFile open = file.openSync();
+      addTearDown(open.closeSync);
+      expect(open.readSync(picture.length), picture);
+      expect(open.readSync(64), everyElement(0));
+    });
+
+    for (final (
+          String name,
+          void Function(Map<String, Object?> index) spoil,
+          String message,
+        )
+        in <(String, void Function(Map<String, Object?>), String)>[
+          for (final String list in <String>['sessions', 'recipes', 'replies'])
+            (
+              'the index has no list of $list',
+              (Map<String, Object?> index) => index.remove(list),
+              '<folder>/$indexFile lists no $list',
+            ),
+          (
+            'the index lists a recipe that is no entry',
+            (Map<String, Object?> index) => index['recipes'] = <Object?>['a'],
+            '<folder>/$indexFile lists no recipes',
+          ),
+          (
+            'a session has no recipe',
+            (Map<String, Object?> index) =>
+                entryIn(index, 'sessions').remove('steps'),
+            'the index lists a session with no name or file',
+          ),
+          (
+            'a session has no file of its replies',
+            (Map<String, Object?> index) =>
+                entryIn(index, 'sessions').remove('replies'),
+            'the index lists a session with no name or files',
+          ),
+          (
+            'a recipe has no name',
+            (Map<String, Object?> index) =>
+                entryIn(index, 'recipes').remove('name'),
+            'the index lists a recipe with no name or file',
+          ),
+          (
+            'a recipe has no file',
+            (Map<String, Object?> index) =>
+                entryIn(index, 'recipes').remove('steps'),
+            'the index lists a recipe with no name or file',
+          ),
+          (
+            'the file of a recipe is not there',
+            (Map<String, Object?> index) => entryIn(index, 'recipes')['steps'] =
+                <String, Object?>{'file': 'moved.steps.jsonl'},
+            '<folder>/moved.steps.jsonl, the recipe of scene, is not there',
+          ),
+          (
+            'the pictures of a recipe are no list',
+            (Map<String, Object?> index) =>
+                entryIn(index, 'recipes')[picturesKey] = 'photo.png',
+            'the index lists pictures of the recipe scene that are no names of files',
+          ),
+          (
+            'a picture of a recipe is no name',
+            (Map<String, Object?> index) =>
+                entryIn(index, 'recipes')[picturesKey] = <Object?>[7],
+            'the index lists pictures of the recipe scene that are no names of files',
+          ),
+          (
+            'the refused lines of a session are no numbers',
+            (Map<String, Object?> index) =>
+                entryIn(index, 'sessions')[refusedKey] = <Object?>['7'],
+            'the index lists refused of the session ct.timeline that are no numbers of lines',
+          ),
+          (
+            'a single reply names no line',
+            (Map<String, Object?> index) =>
+                entryIn(index, 'replies').remove('line'),
+            'the index lists a single reply with no file, recipe or line: '
+                '{file: scene.call.json, recipe: scene, bytes: 0, crc32: 0, sha256: }',
+          ),
+          (
+            'a single reply names line 0',
+            (Map<String, Object?> index) =>
+                entryIn(index, 'replies')['line'] = 0,
+            'scene.call.json: line 0 is not one of the 5 of scene',
+          ),
+          (
+            'a single reply names a line the recipe does not have',
+            (Map<String, Object?> index) =>
+                entryIn(index, 'replies')['line'] = 6,
+            'scene.call.json: line 6 is not one of the 5 of scene',
+          ),
+          (
+            'a recipe is listed twice',
+            (Map<String, Object?> index) => (index['recipes']! as List<Object?>)
+                .add(Map<String, Object?>.from(entryIn(index, 'recipes'))),
+            'the index lists a recipe twice: scene',
+          ),
+          (
+            'two sessions keep their replies in one file',
+            (Map<String, Object?> index) {
+              final List<Object?> sessions =
+                  index['sessions']! as List<Object?>;
+              (sessions[1]! as Map<String, Object?>)['replies'] =
+                  (sessions[0]! as Map<String, Object?>)['replies'];
+            },
+            'the index lists a file of replies twice: ct.timeline.replies.jsonl',
+          ),
+          (
+            'two single replies are one file',
+            (Map<String, Object?> index) {
+              final List<Object?> singles = index['replies']! as List<Object?>;
+              (singles[1]! as Map<String, Object?>)['file'] =
+                  (singles[0]! as Map<String, Object?>)['file'];
+            },
+            'the index lists a file of replies twice: scene.call.json',
+          ),
+          (
+            'a single reply is the file of a session\'s replies',
+            (Map<String, Object?> index) =>
+                entryIn(index, 'replies')['file'] = 'ct.timeline.replies.jsonl',
+            'the index lists a file of replies twice: ct.timeline.replies.jsonl',
+          ),
+          (
+            'a single reply names no recipe of the index',
+            (Map<String, Object?> index) =>
+                entryIn(index, 'replies')['recipe'] = 'elsewhere',
+            'scene.call.json: no recipe is named elsewhere',
+          ),
+        ]) {
+      test(
+        'fails, naming it, before it starts the engine, when $name',
+        () async {
+          final Directory fixtures = scratchFixtures(sessions: 2);
+          final Map<String, Object?> index = readIndex(fixtures);
+          spoil(index);
+          File(p.join(fixtures.path, indexFile))
+              .writeAsStringSync(indexText(index));
+          final String before = filesOf(fixtures);
+          await expectLater(
+            () => record(
+              File('/nowhere/effectcraft-cli'),
+              fixtures,
+              'abc123',
+              pause: noPause,
+            ),
+            throwsA(
+              isA<RecordingFailure>().having(
+                (RecordingFailure failure) => failure.message,
+                'message',
+                message.replaceFirst('<folder>', fixtures.path),
+              ),
+            ),
+          );
+          expect(filesOf(fixtures), before);
+        },
+      );
+    }
+
+    test('leaves the fixtures as they were when a recipe fails, though every session was '
+        'answered whole', () async {
+      final Directory fixtures = scratchFixtures();
+      final File recipe = File(p.join(fixtures.path, 'scene.steps.jsonl'));
+      recipe.writeAsStringSync(
+        '${<String>[...scratchRecipe.take(3), refusedLine, ...scratchRecipe.skip(4)].join('\n')}\n',
+      );
+      final String before = filesOf(fixtures);
+      await expectLater(
+        () => record(engineFile(), fixtures, 'abc123', pause: noPause),
+        throwsA(refusedIn('scene, line 4')),
+      );
+      expect(filesOf(fixtures), before);
     });
 
     test('leaves the fixtures as they were when a session fails, though an earlier one was '
@@ -369,12 +940,12 @@ void main() {
       final File recipe = File(p.join(fixtures.path, second));
       final List<String> lines = recipe.readAsLinesSync();
       recipe.writeAsStringSync(
-        '${<String>[...lines.take(2), '{"fail":true}', ...lines.skip(3)].join('\n')}\n',
+        '${<String>[...lines.take(2), refusedLine, ...lines.skip(3)].join('\n')}\n',
       );
       final String before = filesOf(fixtures);
       await expectLater(
-        () => record(engineFile(), fixtures, 'abc123', pause: Duration.zero),
-        throwsA(isA<RecordingFailure>()),
+        () => record(engineFile(), fixtures, 'abc123', pause: noPause),
+        throwsA(refusedIn('ct.inspector, line 3')),
       );
       expect(filesOf(fixtures), before);
     });
@@ -388,7 +959,7 @@ void main() {
           (first['steps']! as Map<String, Object?>)['file']! as String;
       File(p.join(fixtures.path, recipe)).deleteSync();
       await expectLater(
-        () => record(engineFile(), fixtures, 'abc123', pause: Duration.zero),
+        () => record(engineFile(), fixtures, 'abc123', pause: noPause),
         throwsA(
           isA<RecordingFailure>().having(
             (RecordingFailure failure) => failure.message,
@@ -399,7 +970,7 @@ void main() {
       );
       File(p.join(fixtures.path, indexFile)).writeAsStringSync('{');
       await expectLater(
-        () => record(engineFile(), fixtures, 'abc123', pause: Duration.zero),
+        () => record(engineFile(), fixtures, 'abc123', pause: noPause),
         throwsA(
           isA<RecordingFailure>().having(
             (RecordingFailure failure) => failure.message,
@@ -410,7 +981,7 @@ void main() {
       );
       File(p.join(fixtures.path, indexFile)).deleteSync();
       await expectLater(
-        () => record(engineFile(), fixtures, 'abc123', pause: Duration.zero),
+        () => record(engineFile(), fixtures, 'abc123', pause: noPause),
         throwsA(
           isA<RecordingFailure>().having(
             (RecordingFailure failure) => failure.message,
@@ -427,8 +998,8 @@ void main() {
       () async {
         final Directory first = scratchFixtures(sessions: 1);
         final Directory second = scratchFixtures(sessions: 1);
-        await record(engineFile(), first, 'abc123', pause: Duration.zero);
-        await record(engineFile(), second, 'abc123', pause: Duration.zero);
+        await record(engineFile(), first, 'abc123', pause: noPause);
+        await record(engineFile(), second, 'abc123', pause: noPause);
         final String repliesFile =
             (((readIndex(first)['sessions']! as List<Object?>).single!
                         as Map<String, Object?>)['replies']!

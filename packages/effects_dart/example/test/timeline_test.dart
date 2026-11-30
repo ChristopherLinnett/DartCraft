@@ -28,6 +28,24 @@ const Map<String, Size> screens = <String, Size>{
 /// Where the first row starts: the toolbar and the ruler are above it.
 const double firstRowTop = 48 + 48;
 
+/// Counts, in [told], every layer whose row the framework builds again, and answers how to stop.
+/// The element the framework names is the one it dirtied, which may be a row's own: a row given a
+/// new measure is dirtied in itself, with nothing of its own dirty below it.
+VoidCallback countRows(Set<int> told) {
+  void count(Element at) {
+    if (at.widget case LayerRow(:final int layer)) told.add(layer);
+  }
+
+  debugOnRebuildDirtyWidget = (Element element, bool _) {
+    count(element);
+    element.visitAncestorElements((Element above) {
+      count(above);
+      return above.widget is! LayerRow;
+    });
+  };
+  return () => debugOnRebuildDirtyWidget = null;
+}
+
 void main() {
   test('the marks of a ruler are the least of 1, 2 and 5 of a power of ten '
       'seconds that keep them a finger\'s width apart', () {
@@ -123,7 +141,7 @@ void main() {
 
   /// Shows the timeline of [over], a composition of three layers, A on top, unless a test says
   /// otherwise, on a screen of [size], and waits until its rows are there.
-  Future<void> show(
+  Future<(EffectsDocument, FakeComposition)> show(
     WidgetTester tester, {
     Size size = const Size(390, 844),
     FakeComposition? over,
@@ -134,7 +152,10 @@ void main() {
     addTearDown(tester.view.reset);
     fake = over ?? FakeComposition.named(<String>['A', 'B', 'C']);
     document = EffectsDocument(fake.engine());
-    addTearDown(() => tester.runAsync(document.dispose));
+    // Told to let go of the document this show made, and not of whichever one the test is on: a
+    // test that shows twice would else leave the first of them running.
+    final EffectsDocument shown = document;
+    addTearDown(() => tester.runAsync(shown.dispose));
     built = <int>[];
     await tester.pumpWidget(
       MaterialApp(
@@ -145,6 +166,7 @@ void main() {
     );
     await settle(tester);
     expect(find.byType(LayerRow), findsWidgets);
+    return (document, fake);
   }
 
   /// Makes [change] in what the engine holds, as another part of the app or the engine's own work
@@ -249,6 +271,10 @@ void main() {
           'finger is down, and is one undo step', (WidgetTester tester) async {
         await show(tester, size: screen.value);
         final Rect start = barOf(tester, 'B');
+        // The engine's answer is held back: what the bar shows while the finger is down can then be
+        // nothing but the drag's own, and not what the engine had told in the meantime.
+        final Completer<void> answer = Completer<void>();
+        fake.slow[EngineCommandIds.layerTiming] = answer.future;
         final TestGesture finger = await holdFinger(
           tester,
           start.center,
@@ -259,6 +285,12 @@ void main() {
           closeTo(start.left + pixelsPerSecond(tester), 0.01),
           reason: 'the bar follows the finger before the engine answers',
         );
+        expect(
+          <double>[fake.layer(28).inPoint, fake.layer(28).outPoint],
+          <double>[0, 10],
+          reason: 'the layer is where it was until the answer comes',
+        );
+        answer.complete();
         await letGo(tester, finger);
 
         final FakeLayer layer = fake.layer(28);
@@ -442,7 +474,7 @@ void main() {
         'answered, and never past an end', (WidgetTester tester) async {
       await show(tester);
       final Completer<void> answer = Completer<void>();
-      fake.slow['time.set'] = answer.future;
+      fake.slow[EngineCommandIds.timeSet] = answer.future;
       final TestGesture finger = await holdFinger(
         tester,
         rulerAt(tester, 5),
@@ -490,8 +522,8 @@ void main() {
       'the engine has it',
       (WidgetTester tester) async {
         await show(tester);
-        fake.refusing['time.set'] = const CommandFailedException(
-          'time.set',
+        fake.refusing[EngineCommandIds.timeSet] = const CommandFailedException(
+          EngineCommandIds.timeSet,
           'no composition is open',
           message: 'time.set: no composition is open',
         );
@@ -512,17 +544,12 @@ void main() {
 
       // What the framework itself builds again is counted beside what the rows tell of.
       final Set<int> inRows = <int>{};
-      debugOnRebuildDirtyWidget = (Element element, bool _) {
-        element.visitAncestorElements((Element above) {
-          if (above.widget case LayerRow(:final int layer)) inRows.add(layer);
-          return above.widget is! LayerRow;
-        });
-      };
+      final VoidCallback stop = countRows(inRows);
       await tester.runAsync(
         () => document.engine.layer.timing(layers: <int>[28], delta: 1),
       );
       await settle(tester);
-      debugOnRebuildDirtyWidget = null;
+      stop();
       expect(inRows, <int>{28});
       expect(built, <int>[28]);
       built.clear();
@@ -541,6 +568,25 @@ void main() {
       await settle(tester);
       expect(fake.time, closeTo(2, 0.001));
       expect(built, isEmpty, reason: 'the playhead is no row\'s');
+    });
+
+    testWidgets('a row built again in its own element is counted as the row it '
+        'is', (WidgetTester tester) async {
+      // The element the framework names may be a row's own, with nothing of it dirty below: the
+      // count names the row from that element as readily as from anything under it.
+      await show(tester);
+      final Set<int> inRows = <int>{};
+      final VoidCallback stop = countRows(inRows);
+      built.clear();
+      tester.element(find.byType(LayerRow).first).markNeedsBuild();
+      await tester.pump();
+      stop();
+      expect(built, hasLength(1), reason: 'one row was built again');
+      expect(
+        inRows,
+        built.toSet(),
+        reason: 'and it is the row the framework named',
+      );
     });
 
     testWidgets('an undo of one layer\'s edit builds its row, and nothing that '
@@ -722,25 +768,25 @@ void main() {
     testWidgets('a timeline that goes while the engine has not answered leaves '
         'nothing that fails', (WidgetTester tester) async {
       for (final String command in <String>[
-        'layer.arrange',
-        'layer.timing',
-        'time.set',
-        'layer.select',
+        EngineCommandIds.layerArrange,
+        EngineCommandIds.layerTiming,
+        EngineCommandIds.timeSet,
+        EngineCommandIds.layerSelect,
       ]) {
         await show(tester);
         final Completer<void> answer = Completer<void>();
         fake.slow[command] = answer.future;
         switch (command) {
-          case 'layer.arrange':
+          case EngineCommandIds.layerArrange:
             await reorderBy(tester, 0, 2);
-          case 'layer.timing':
+          case EngineCommandIds.layerTiming:
             final TestGesture finger = await holdFinger(
               tester,
               barOf(tester, 'A').center,
               const Offset(60, 0),
             );
             await letGo(tester, finger);
-          case 'time.set':
+          case EngineCommandIds.timeSet:
             await tester.tapAt(rulerAt(tester, 3));
           case _:
             await tester.tapAt(barOf(tester, 'A').center);
@@ -832,6 +878,31 @@ void main() {
       expect(find.text('X'), findsOneWidget);
       expect(find.text('A'), findsNothing);
     });
+
+    testWidgets('a timeline shown twice lets go of the document each showing '
+        'made', (WidgetTester tester) async {
+      // Asked for first, and so told last: by then each showing has let go of what it was shown
+      // with. A telling bound to whichever document the test stood on last leaves the one before it
+      // running, which is seen by its rounds still being asked for.
+      final List<(EffectsDocument, FakeComposition)> shown =
+          <(EffectsDocument, FakeComposition)>[];
+      addTearDown(() async {
+        expect(shown, hasLength(2));
+        for (final (EffectsDocument one, FakeComposition where) in shown) {
+          final int asked = where.asked.length;
+          await tester.runAsync(() => one.refresh());
+          expect(
+            where.asked.length,
+            asked,
+            reason: 'the document this showing was made with has ended',
+          );
+        }
+      });
+      shown.add(await show(tester));
+      shown.add(
+        await show(tester, over: FakeComposition.named(<String>['X', 'Y'])),
+      );
+    });
   });
 
   group('a drag', () {
@@ -897,6 +968,129 @@ void main() {
       expect(fake.steps, 1);
     });
 
+    testWidgets(
+      'is moved and ended by its own finger alone, when two are on one grip',
+      (WidgetTester tester) async {
+        await show(tester);
+        final double second = pixelsPerSecond(tester);
+        final Offset grip = barOf(tester, 'B').center;
+        final TestGesture own = await holdFinger(
+          tester,
+          grip,
+          Offset(second, 0),
+        );
+        await settle(tester);
+        expect(span(28), <double>[1, 11]);
+
+        // Another finger on the very place the first one took the bar by: its own drag is refused,
+        // since one drag goes on at a time, so what it moves is not more of the first finger's drag.
+        final TestGesture other = await tester.startGesture(grip);
+        await other.moveBy(Offset(3 * second, 0));
+        await settle(tester);
+        expect(span(28), <double>[
+          1,
+          11,
+        ], reason: 'another finger moved the bar by three seconds');
+
+        // And its going away is not the end of the drag: the bar still shows the first finger's.
+        await other.up();
+        await settle(tester);
+        expect(
+          barOf(tester, 'B').left,
+          closeTo(handleWidth + second, 0.01),
+          reason: 'the drag is the first finger\'s yet',
+        );
+
+        await own.moveBy(Offset(second, 0));
+        await letGo(tester, own);
+        expect(span(28), <double>[2, 12]);
+        expect(fake.steps, 1, reason: 'one drag, one undo step');
+      },
+    );
+
+    testWidgets('goes on when the system takes another finger away', (
+      WidgetTester tester,
+    ) async {
+      await show(tester);
+      final double second = pixelsPerSecond(tester);
+      final Offset grip = barOf(tester, 'B').center;
+      final TestGesture own = await holdFinger(tester, grip, Offset(second, 0));
+      final TestGesture other = await tester.startGesture(grip);
+      await tester.pump(const Duration(milliseconds: 20));
+      await other.cancel();
+      await settle(tester);
+      expect(
+        barOf(tester, 'B').left,
+        closeTo(handleWidth + second, 0.01),
+        reason: 'the taking away of another finger is no cancel',
+      );
+      await own.moveBy(Offset(second, 0));
+      await letGo(tester, own);
+      expect(span(28), <double>[2, 12]);
+    });
+
+    testWidgets('that comes and goes while the one before is still being answered goes as a step of '
+        'its own', (WidgetTester tester) async {
+      await show(tester);
+      final double second = pixelsPerSecond(tester);
+      final Offset grip = barOf(tester, 'B').center;
+      final Completer<void> answer = Completer<void>();
+      fake.slow[EngineCommandIds.layerTiming] = answer.future;
+      final TestGesture first = await holdFinger(
+        tester,
+        grip,
+        Offset(second, 0),
+      );
+      await letGo(tester, first);
+
+      // The drag before is still unanswered, so no gesture can be made of this finger: it moves the
+      // bar by two seconds and goes before the answer comes.
+      final TestGesture next = await holdFinger(
+        tester,
+        grip,
+        Offset(2 * second, 0),
+      );
+      await letGo(tester, next);
+      expect(span(28), <double>[0, 10], reason: 'nothing is answered yet');
+
+      // What the second finger moved is not lost: it goes as a call of its own once the engine is
+      // free of the one before, of the layer as the engine has it then.
+      answer.complete();
+      await settle(tester);
+      expect(span(28), <double>[3, 13], reason: 'one second, then two more');
+      expect(fake.steps, 2, reason: 'each drag is one undo step');
+    });
+
+    testWidgets('that the system takes away, with another call made beside it, says what it could '
+        'not take back', (WidgetTester tester) async {
+      await show(tester);
+      final double second = pixelsPerSecond(tester);
+      final TestGesture finger = await holdFinger(
+        tester,
+        barOf(tester, 'B').center,
+        Offset(second, 0),
+      );
+      await settle(tester);
+      expect(span(28), <double>[1, 11]);
+
+      // Another part of the app makes a call while the drag goes on: the step the drag made is no
+      // longer the one on top of the state it began from, so the engine will not undo it.
+      await tester.runAsync(
+        () => document.engine.layer.timing(layers: <int>[4], delta: 1),
+      );
+      await settle(tester);
+
+      await finger.cancel();
+      await settle(tester);
+      expect(span(28), <double>[1, 11], reason: 'what the drag moved stands');
+      expect(
+        find.text(
+          'The drag was taken away, and what it had moved could not be undone.',
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('is the only one: another finger drags no other layer until it '
         'has ended', (WidgetTester tester) async {
       await show(tester);
@@ -928,7 +1122,7 @@ void main() {
       await show(tester);
       final double second = pixelsPerSecond(tester);
       final Completer<void> answer = Completer<void>();
-      fake.slow['layer.timing'] = answer.future;
+      fake.slow[EngineCommandIds.layerTiming] = answer.future;
       final Offset middle = barOf(tester, 'B').center;
       final TestGesture first = await holdFinger(
         tester,
@@ -963,7 +1157,7 @@ void main() {
         );
         final double second = pixelsPerSecond(tester);
         final Completer<void> answer = Completer<void>();
-        fake.slow['layer.timing'] = answer.future;
+        fake.slow[EngineCommandIds.layerTiming] = answer.future;
         final TestGesture finger = await holdFinger(
           tester,
           barOf(tester, 'L1').center,
@@ -1066,7 +1260,7 @@ void main() {
         await show(tester);
         final Completer<void> first = Completer<void>();
         final Completer<void> second = Completer<void>();
-        fake.slow['layer.arrange'] = first.future;
+        fake.slow[EngineCommandIds.layerArrange] = first.future;
         await reorderBy(tester, 0, 2);
         await settle(tester);
         List<String> shown() => <String>['A', 'B', 'C']
@@ -1075,7 +1269,7 @@ void main() {
                 barOf(tester, a).top.compareTo(barOf(tester, b).top),
           );
         expect(shown(), <String>['B', 'C', 'A']);
-        fake.slow['layer.arrange'] = second.future;
+        fake.slow[EngineCommandIds.layerArrange] = second.future;
         await reorderBy(tester, 0, 1);
         await settle(tester);
         expect(shown(), <String>['C', 'B', 'A']);
@@ -1098,11 +1292,12 @@ void main() {
       WidgetTester tester,
     ) async {
       await show(tester);
-      fake.refusing['layer.arrange'] = const CommandFailedException(
-        'layer.arrange',
-        '“A” is locked',
-        message: 'layer.arrange: “A” is locked',
-      );
+      fake.refusing[EngineCommandIds.layerArrange] =
+          const CommandFailedException(
+            EngineCommandIds.layerArrange,
+            '“A” is locked',
+            message: 'layer.arrange: “A” is locked',
+          );
       await reorderBy(tester, 0, 2);
       await settle(tester);
       expect(find.text('layer.arrange: “A” is locked'), findsOneWidget);
@@ -1114,7 +1309,7 @@ void main() {
     ) async {
       await show(tester);
       final Completer<void> answer = Completer<void>();
-      fake.slow['layer.arrange'] = answer.future;
+      fake.slow[EngineCommandIds.layerArrange] = answer.future;
       await reorderBy(tester, 0, 2);
       await elsewhere(tester, () => fake.layers.removeLast());
       expect(find.byType(LayerRow), findsNWidgets(2));
@@ -1253,11 +1448,12 @@ void main() {
     testWidgets('is told what the engine refuses', (WidgetTester tester) async {
       final SemanticsHandle handle = tester.ensureSemantics();
       await show(tester);
-      fake.refusing['layer.timing'] = const CommandFailedException(
-        'layer.timing',
-        'no such layer',
-        message: 'layer.timing: no such layer',
-      );
+      fake.refusing[EngineCommandIds.layerTiming] =
+          const CommandFailedException(
+            EngineCommandIds.layerTiming,
+            'no such layer',
+            message: 'layer.timing: no such layer',
+          );
       act(
         nodes(tester)['A']!,
         SemanticsAction.customAction,
@@ -1284,7 +1480,10 @@ void main() {
       await tester.drag(handleOf(0), const Offset(-120, 0));
       await settle(tester);
       expect(across.pixels, greaterThanOrEqualTo(start + 100));
-      expect(fake.commands.where((String c) => c == 'layer.timing'), isEmpty);
+      expect(
+        fake.commands.where((String c) => c == EngineCommandIds.layerTiming),
+        isEmpty,
+      );
 
       final double scrolled = across.pixels;
       await tester.dragFrom(barOf(tester, 'B').center, const Offset(-60, 0));
@@ -1566,8 +1765,8 @@ void main() {
     testWidgets('a refused move is told, and the layer stays where it '
         'is', (WidgetTester tester) async {
       await show(tester);
-      fake.refusing['layer.timing'] = CommandFailedException(
-        'layer.timing',
+      fake.refusing[EngineCommandIds.layerTiming] = CommandFailedException(
+        EngineCommandIds.layerTiming,
         'no such layer',
         message: 'layer.timing: no such layer',
       );

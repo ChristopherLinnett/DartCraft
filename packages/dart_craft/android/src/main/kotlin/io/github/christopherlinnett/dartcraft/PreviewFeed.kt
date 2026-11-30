@@ -108,8 +108,7 @@ internal class FrameFeed(
         current: () -> Boolean,
     ): Long? {
         val frame = engine.frame(params, PixelFormat.BGRA8_PREMULTIPLIED)
-        val pixels = frame.width.toLong() * frame.height.toLong()
-        if (frame.format != PixelFormat.BGRA8_PREMULTIPLIED || pixels == 0L || frame.data.size.toLong() != pixels * BYTES_PER_PIXEL) {
+        if (frame.format != PixelFormat.BGRA8_PREMULTIPLIED || !frame.holdsPixelRows) {
             val words =
                 "the engine answered a preview frame that is not ${frame.width} x ${frame.height} pixels of " +
                     "premultiplied BGRA: ${frame.data.size} bytes of ${frame.format}"
@@ -140,7 +139,6 @@ internal class FrameFeed(
     }
 
     private companion object {
-        const val BYTES_PER_PIXEL = 4
         const val MICROS_IN_A_MILLI = 1000.0
     }
 }

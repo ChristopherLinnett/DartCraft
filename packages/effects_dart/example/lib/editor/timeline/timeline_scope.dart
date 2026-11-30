@@ -11,8 +11,8 @@ typedef Timebase = ({double duration, double frameRate});
 
 /// What the pane of one composition's timeline, its ruler and its rows share, and the pane ends.
 final class TimelineScope {
-  /// The scope of [composition] in [document]. What the engine refuses a call with is told to
-  /// [report].
+  /// The scope of [composition] in [document]. What the timeline has to say about itself is told
+  /// to [report].
   TimelineScope({
     required this.document,
     required this.composition,
@@ -25,8 +25,9 @@ final class TimelineScope {
   /// The composition's id.
   final int composition;
 
-  /// Told what the engine refuses a call of the timeline with.
-  final void Function(CraftException failure) report;
+  /// Told a line about the timeline to show the person: what the engine refused one of its calls
+  /// with, in the engine's words, or what the timeline could not do.
+  final void Function(String line) report;
 
   /// What the layers are moved, trimmed, split and reordered through.
   late final TimelineController timeline = TimelineController(document);
@@ -52,7 +53,11 @@ final class TimelineScope {
   late final LayerOrder order = LayerOrder(_slices.layers);
 
   /// The composition's playhead.
-  late final Playhead playhead = Playhead(document, composition, report);
+  late final Playhead playhead = Playhead(
+    document,
+    composition,
+    (CraftException failure) => report(failure.message),
+  );
 
   /// What the ruler and the rows are scrolled along time by.
   final ScrollController across = ScrollController();
@@ -75,7 +80,7 @@ final class TimelineScope {
     try {
       await call();
     } on CraftException catch (failure) {
-      report(failure);
+      report(failure.message);
     }
   }
 

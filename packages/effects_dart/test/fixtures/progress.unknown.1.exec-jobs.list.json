@@ -1,0 +1,1 @@
+{"id":8,"jsonrpc":"2.0","result":{"content":[{"text":"{\"finished\":[],\"running\":[{\"cancellable\":true,\"done\":0,\"fraction\":null,\"id\":\"task:1\",\"kind\":\"sceneDetect\",\"label\":\"Scene Edit Detection: Inner\",\"message\":\"\",\"running\":true,\"total\":0}]}","type":"text"}],"isError":false}}

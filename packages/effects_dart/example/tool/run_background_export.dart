@@ -21,9 +21,7 @@ import 'package:xml/xml.dart';
 
 import 'background_export_lines.dart';
 import 'machine_run.dart';
-
-/// How long one run may take, its build included, before it counts as failed.
-const Duration runLimit = Duration(minutes: 40);
+import 'proof_app.dart';
 
 /// The package of the example, which `dumpsys` names the service and the wake lock by.
 const String appPackage =
@@ -42,33 +40,14 @@ const String cancelText = 'Cancel';
 /// The tag the example's wake lock is taken under.
 const String wakeLockTag = 'effects_dart_example:export';
 
-Future<void> main(List<String> arguments) async {
-  final int deviceFlag = arguments.indexOf('-d');
-  if (deviceFlag < 0 || deviceFlag + 1 >= arguments.length) {
-    stderr.writeln(
-      'usage: dart run tool/run_background_export.dart -d <device> '
-      '[${proofs.join('] [')}]',
-    );
-    exit(64);
-  }
-  final String device = arguments[deviceFlag + 1];
-  final List<String> named = <String>[...arguments]
-    ..removeRange(deviceFlag, deviceFlag + 2);
-  final List<String> unknown = named
-      .where((String proof) => !proofs.contains(proof))
-      .toList();
-  if (unknown.isNotEmpty) {
-    stderr.writeln('no such proof: ${unknown.join(', ')}');
-    exit(64);
-  }
-  final Device phone = Device(device);
-  bool held = true;
-  for (final String proof in named.isEmpty ? proofs : named) {
-    held = await _prove(phone, proof) && held;
-  }
-  print('$proofWord ${held ? 'all held' : 'FAILED'}');
-  exit(held ? 0 : 1);
-}
+Future<void> main(List<String> arguments) async => exit(
+  await proveBackgroundExports(
+    arguments,
+    program: 'tool/run_background_export.dart',
+    proofs: proofs,
+    run: (String device, String flavor) => _run(Device(device), flavor),
+  ),
+);
 
 /// A device `adb` names.
 final class Device {
@@ -248,86 +227,6 @@ bool _isTitle(XmlElement node) =>
       node.getAttribute('content-desc') == 'Expand',
 );
 
-/// Proves [proof]: the flavor of the app it is, or the two a killed export is.
-Future<bool> _prove(Device device, String proof) async {
-  if (proof == killedProof) {
-    return await _run(device, killFlavor) && await _run(device, recoverFlavor);
-  }
-  return _run(device, proof);
-}
-
-/// Waits until [holds] answers `true`, within [within].
-Future<bool> _eventually(
-  Future<bool> Function() holds, {
-  Duration within = const Duration(seconds: 20),
-}) async {
-  final Stopwatch waited = Stopwatch()..start();
-  while (waited.elapsed < within) {
-    if (await holds()) {
-      return true;
-    }
-    await Future<void>.delayed(const Duration(milliseconds: 500));
-  }
-  return false;
-}
-
-/// How long the app of a killed export is given to be gone once it has said it ends its process.
-const Duration _killLimit = Duration(seconds: 20);
-
-/// The app of one run, as the driver hears it.
-final class _App {
-  final List<String> _lines = <String>[];
-  final StreamController<String> _heard = StreamController<String>.broadcast(
-    sync: true,
-  );
-  final Completer<void> _gone = Completer<void>();
-
-  /// Hears [log], which is printed when it is a line of the proof.
-  void hear(String log) {
-    if (log.contains(proofWord)) {
-      final String line = log.substring(log.indexOf(proofWord));
-      print(line);
-      _lines.add(line);
-      _heard.add(line);
-    }
-  }
-
-  /// The app's line that holds [words], said before or yet to be, [within] a time. Throws when the app
-  /// says it failed, when the time has passed, and when the run is over without it.
-  Future<String> says(String words, {Duration within = runLimit}) async {
-    bool wanted(String line) =>
-        line.contains(words) || line.contains(proofFailed);
-    final String line =
-        _lines.where(wanted).firstOrNull ??
-        await _heard.stream
-            .firstWhere(
-              wanted,
-              orElse: () => throw StateError('the app never said $words'),
-            )
-            .timeout(
-              within,
-              onTimeout: () =>
-                  throw StateError('the app did not say $words in $within'),
-            );
-    return line.contains(proofFailed)
-        ? throw StateError('the app said it failed')
-        : line;
-  }
-
-  /// Completes when Flutter says the app stopped.
-  Future<void> get gone => _gone.future;
-
-  /// The app stopped.
-  void stopped() {
-    if (!_gone.isCompleted) {
-      _gone.complete();
-    }
-  }
-
-  /// The run is over, and nothing more is heard.
-  void over() => unawaited(_heard.close());
-}
-
 /// One run of the app of [flavor] on [device], and whether it held.
 Future<bool> _run(Device device, String flavor) async {
   // A run that failed may have left Android's question on the screen, which the app would wait behind.
@@ -335,45 +234,18 @@ Future<bool> _run(Device device, String flavor) async {
   if (left != null) {
     await device.tap(left);
   }
-  final _App app = _App();
-  Future<void>? driving;
-  final bool held = await proveOnDevice(
+  return runProofApp(
     device: device.serial,
-    target: 'tool/background_export.dart',
-    defines: <String, String>{flavorDefine: flavor},
-    label: flavor,
-    failedLine: proofFailed,
-    limit: runLimit,
-    onLog: (String log, MachineRun run) {
-      driving ??= _drive(device, flavor, app, run).then(
-        run.end,
-        onError: (Object failure) {
-          print('$proofFailed $flavor: $failure');
-          run.end(false);
-        },
-      );
-      app.hear(log);
-    },
-    onAppStop: (MachineRun run, Object? reason) {
-      app.stopped();
-      // The app of these two goes away by itself, and the driver weighs what it leaves.
-      if (flavor != killFlavor && flavor != closedFlavor) {
-        print('$proofFailed the app stopped: $reason');
-        run.end(false);
-      }
-    },
+    flavor: flavor,
+    drive: (ProofApp app, MachineRun run) => _drive(device, flavor, app, run),
   );
-  app.over();
-  // Whatever the driver was at is let end, so nothing of it reaches the device during the next run.
-  await driving;
-  return held;
 }
 
 /// Drives the run of [flavor], whose [app] says how far it is, and answers whether it held.
 Future<bool> _drive(
   Device device,
   String flavor,
-  _App app,
+  ProofApp app,
   MachineRun run,
 ) async {
   if (flavor == recoverFlavor) {
@@ -397,7 +269,7 @@ Future<bool> _drive(
   if (!await _kept(device, 'with the app away')) {
     return false;
   }
-  final bool shown = await _eventually(device.progressIsShown);
+  final bool shown = await eventually(device.progressIsShown);
   print('$proofWord the notification shows the progress: $shown');
   if (!shown) {
     return false;
@@ -415,13 +287,7 @@ Future<bool> _drive(
       return await _letGo(device, within: beforeGoing * 2) &&
           await _noFiles(device);
     case killFlavor:
-      await app.says(ending, within: beforeGoing * 2);
-      await app.gone.timeout(
-        _killLimit,
-        onTimeout: () => throw StateError(
-          'the app still runs $_killLimit after it said it ends its process',
-        ),
-      );
+      await app.endsItself();
       // Android may start a service again whose process has ended, and this one has no export then: it
       // is given the time it would take.
       await Future<void>.delayed(const Duration(seconds: 5));
@@ -437,7 +303,7 @@ Future<bool> _drive(
 /// moment its export starts, on an install that has not been answered, and it stays on the screen,
 /// ahead of the app and of whatever starts the app next, until it is.
 Future<void> _allowNotifications(Device device) async {
-  final bool allowed = await _eventually(() async {
+  final bool allowed = await eventually(() async {
     if (await device.mayNotify()) {
       return true;
     }
@@ -460,11 +326,11 @@ Future<bool> _kept(
   String when, {
   Duration within = const Duration(seconds: 20),
 }) async {
-  final bool service = await _eventually(
+  final bool service = await eventually(
     device.serviceIsForeground,
     within: within,
   );
-  final bool lock = await _eventually(device.wakeLockIsHeld, within: within);
+  final bool lock = await eventually(device.wakeLockIsHeld, within: within);
   print(
     '$proofWord $when the foreground service runs: $service, the wake lock is held: $lock',
   );
@@ -476,7 +342,7 @@ Future<bool> _letGo(
   Device device, {
   Duration within = const Duration(seconds: 20),
 }) async {
-  final bool let = await _eventually(
+  final bool let = await eventually(
     () async =>
         !await device.serviceIsForeground() && !await device.wakeLockIsHeld(),
     within: within,
@@ -489,7 +355,7 @@ Future<bool> _letGo(
 
 /// Answers whether the export's folder comes to hold none of its files.
 Future<bool> _noFiles(Device device) async {
-  final bool none = await _eventually(
+  final bool none = await eventually(
     () async => (await device.exportFiles()).isEmpty,
   );
   print('$proofWord after the end the export left no file: $none');
@@ -501,7 +367,7 @@ Future<bool> _noFiles(Device device) async {
 Future<void> _tapCancel(Device device) async {
   (int, int)? cancel;
   try {
-    await _eventually(() async {
+    await eventually(() async {
       final String screen = await device.screen();
       cancel = cancelButtonOn(screen);
       if (cancel != null) {

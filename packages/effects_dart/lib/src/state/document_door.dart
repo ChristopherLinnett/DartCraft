@@ -9,6 +9,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../engine_job.dart';
 import '../engine_methods.dart';
 import '../engine_transport.dart';
+import '../preview_transport.dart';
 import 'document_core.dart';
 import 'effects_document.dart';
 
@@ -27,7 +28,7 @@ import 'effects_document.dart';
 /// final DocumentDoor door = DocumentDoor.of(document);
 /// await door.changing(() => somethingThatEdits());
 /// ```
-final class DocumentDoor implements EngineTransport {
+final class DocumentDoor implements EngineTransport, PreviewingTransport {
   /// The door in front of the transport, which calls [_onChange] after every call that can change
   /// the document, [_onEnding] as the engine is asked to shut down, [_onEnded] when a shut down
   /// has been answered, whether it ended the engine or failed, and [_onJob] with each job that was
@@ -174,6 +175,16 @@ final class DocumentDoor implements EngineTransport {
   Future<ui.Image> frameImage(Map<String, Object?> params) async {
     try {
       return await _transport.frameImage(params);
+    } finally {
+      readAnswered();
+    }
+  }
+
+  // A preview draws frames and changes nothing in the document: the document does not read again.
+  @override
+  Future<PreviewController> startPreview({required ui.Size pixelSize}) async {
+    try {
+      return await previewingOf(_transport).startPreview(pixelSize: pixelSize);
     } finally {
       readAnswered();
     }

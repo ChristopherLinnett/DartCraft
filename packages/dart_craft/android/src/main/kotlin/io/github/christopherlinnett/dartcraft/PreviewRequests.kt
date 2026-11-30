@@ -5,8 +5,12 @@ package io.github.christopherlinnett.dartcraft
  * [BridgeEngine], so the object a plugin's starter answers is all the core holds; an engine that does not is
  * refused a preview by name.
  *
- * The core carries a preview's source from Dart to here and never reads it, and passes the request this answers to
- * the engine's own `frame`, or on a GPU feed its `present`, as it is: the plugin alone knows what either holds.
+ * A plugin whose engine's method table has a `previewRequest` implements none of this: it answers
+ * [asPreviewingBridgeEngine], whose [EnginePreviewRequests] asks the engine. This is for an engine whose SDK answers
+ * no such request.
+ *
+ * The core hands a preview's source from Dart to this as it is, and passes the request this answers to the engine's
+ * own `frame`, or on a GPU feed its `present`, as it is: whoever answers this alone knows what either holds.
  */
 interface PreviewRequests {
     /**

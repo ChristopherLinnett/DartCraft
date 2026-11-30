@@ -46,6 +46,14 @@ extension EngineFrameFormat {
 extension EngineFrame {
     private static let bytesPerPixel = 4
 
+    /// Whether the bytes are exactly `height` rows of `width` pixels of four bytes, which is what a premultiplied BGRA
+    /// frame is. Divided, never multiplied, so that no size the engine names can overflow the check.
+    var holdsPixelRows: Bool {
+        guard width > 0, height > 0, !data.isEmpty, data.count % Self.bytesPerPixel == 0 else { return false }
+        let pixels = data.count / Self.bytesPerPixel
+        return pixels % width == 0 && pixels / width == height
+    }
+
     /// This frame, asked for as `asked`, copied once into a block of `memory`, as what tells Dart where it is.
     ///
     /// The block is Dart's only once the answer is sent. So whatever ends this without an answer gives the block back
@@ -56,12 +64,7 @@ extension EngineFrame {
     /// size, before anything is allocated, `no-memory` when the C library has none, and `not-started` for a Flutter
     /// engine that has detached.
     func copied(to memory: any FrameMemory, asked: EngineFrameFormat, attached: () -> Bool) throws -> FrameMessage {
-        // Rows of whole pixels: divided, never multiplied, so no size the engine names can overflow the check.
-        let pixels = data.count / Self.bytesPerPixel
-        let sized =
-            width > 0 && height > 0 && !data.isEmpty
-            && (asked != .bgra8Premultiplied
-                || (data.count % Self.bytesPerPixel == 0 && pixels % width == 0 && pixels / width == height))
+        let sized = asked == .bgra8Premultiplied ? holdsPixelRows : width > 0 && height > 0 && !data.isEmpty
         guard format == asked, sized else {
             throw PigeonError(
                 code: "bad-frame",
