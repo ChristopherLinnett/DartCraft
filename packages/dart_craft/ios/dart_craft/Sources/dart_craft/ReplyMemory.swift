@@ -20,11 +20,14 @@ struct Reply: Sendable, Equatable {
     }
 }
 
+/// What a reply is refused with whose Dart has ended when its answer is about to be sent.
+let replyEndedWords = "the Dart isolate this reply was made for has ended"
+
 extension String {
     /// This text, an engine's reply, copied once into a block of `memory` as what tells Dart where it is: its UTF-8,
     /// which a native string holds already, so nothing is made in between.
     ///
-    /// The block is Dart's only once the answer is sent. So whatever ends this without an answer gives the block back
+    /// The block is the call's until its answer is sent. So whatever ends this without an answer gives the block back
     /// here, once: a copy that fails, a cancel that lands after it, and a Flutter engine that went while the reply
     /// was made, which `attached` then denies, and which leaves no Dart to take the block over.
     ///

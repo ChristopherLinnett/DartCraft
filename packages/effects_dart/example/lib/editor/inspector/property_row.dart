@@ -170,18 +170,27 @@ class PropertyView extends StatelessWidget {
             ),
             if (now == null)
               Text(failure?.message ?? 'Reading…')
-            else
+            else ...[
               ValueEditor(
                 node: node,
                 value: calls.draggedValue ?? now.value,
                 calls: calls,
               ),
+              // A read that failed while an older one left a value standing holds the value as
+              // it was and tells the failure in words: the pane says in its own voice that what
+              // it shows is not what the engine answers now.
+              if (failure case final CraftException refused)
+                _Words(refused.message),
+            ],
             // What the engine shows is what the expression gives, whatever the property itself holds.
             if (now?.expression != null)
               Text('Its expression gives ${valueWords(now?.evaluated)}'),
             if (now?.expressionError case final String words) _Words(words),
             if (calls.refusal case final String words) _Words(words),
             if (calls.warning case final String words) _Words(words),
+            // A drag taken from the finger that could not take its own step back says so: the
+            // document may not be as it was, and the pane is the one to tell it.
+            if (calls.unrestored case final String words) _Words(words),
             if (now != null && now.keys.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 6),

@@ -127,12 +127,13 @@ void main() {
         answerFrames();
         await (await engine()).frameBytes({'comp': 'main', 'maxSide': 256});
         final arguments = host.callsOf('frame').single;
-        expect(arguments[0], 7);
+        expect(arguments[0], host.session);
+        expect(arguments[1], 7);
         expect(
-          utf8.decode(arguments[1]! as Uint8List),
+          utf8.decode(arguments[2]! as Uint8List),
           '{"comp":"main","maxSide":256}',
         );
-        expect(arguments[2], FrameFormatMessage.bgra8Premultiplied);
+        expect(arguments[3], FrameFormatMessage.bgra8Premultiplied);
       },
     );
 
@@ -376,12 +377,91 @@ void main() {
       final frames = await engine();
       Uint8List? bytes = await frames.framePng({'t': 1});
       expect(bytes, file);
-      expect(host.callsOf('frame').single[2], FrameFormatMessage.png);
+      expect(host.callsOf('frame').single[3], FrameFormatMessage.png);
       await collectHard();
       expect(blocks.counts, {0});
       bytes = null;
       await collectUntil(() => blocks.counts.contains(1));
       expect(blocks.counts, {1});
+    });
+  });
+
+  group('a frame as straight RGBA', () {
+    test('asks for straight RGBA, and arrives byte for byte with its '
+        'layout', () async {
+      answerFrames();
+      final frame = await (await engine()).frameRgba({'comp': 'main'});
+      expect(host.callsOf('frame').single[3], FrameFormatMessage.rgba8Straight);
+      expect((frame.width, frame.height), (width, height));
+      expect(frame.layout, FrameLayout.rgba8Straight);
+      expect(frame.rowBytes, width * 4);
+      // Nothing is converted on the way: the bytes are the ones the native side wrote.
+      expect(frame.bytes, pattern);
+    });
+
+    test('is freed once when it is dropped', () async {
+      answerFrames();
+      var held = await (await engine()).frameRgba({});
+      await collectHard();
+      expect(blocks.counts, {0});
+      expect(held.bytes, pattern);
+      held = FrameData(width: 1, height: 1, bytes: Uint8List(4));
+      await collectUntil(() => blocks.counts.contains(1));
+      expect(blocks.counts, {1});
+    });
+  });
+
+  group('a frame in a layout of its own choosing', () {
+    test('asks the bridge for the layout, and answers it with the bytes and '
+        'the size', () async {
+      final frames = await engine();
+      for (final (FrameLayout layout, FrameFormatMessage format)
+          in <(FrameLayout, FrameFormatMessage)>[
+            (
+              FrameLayout.bgra8Premultiplied,
+              FrameFormatMessage.bgra8Premultiplied,
+            ),
+            (FrameLayout.rgba8Straight, FrameFormatMessage.rgba8Straight),
+            (FrameLayout.png, FrameFormatMessage.png),
+          ]) {
+        answerFrames();
+        final frame = await frames.frame({'at': 1}, layout);
+        expect(host.callsOf('frame').last[3], format, reason: '$layout');
+        expect(frame.layout, layout);
+        expect((frame.width, frame.height), (width, height));
+        expect(frame.bytes, pattern);
+      }
+    });
+
+    test('a PNG has a size and no rows', () async {
+      answerFrames();
+      final frame = await (await engine()).frame({}, FrameLayout.png);
+      expect(frame.layout, FrameLayout.png);
+      expect(() => frame.rowBytes, throwsUnsupportedError);
+    });
+
+    test(
+      'a request that is no JSON is refused before anything is sent',
+      () async {
+        answerFrames();
+        await expectLater(
+          (await engine()).frame({
+            'at': DateTime(2000),
+          }, FrameLayout.rgba8Straight),
+          throwsA(isA<InvalidParamsException>()),
+        );
+        expect(host.callsOf('frame'), isEmpty);
+      },
+    );
+
+    test('every layout has a word in the bridge, and the bridge\'s every word '
+        'a layout', () {
+      expect({
+        for (final layout in FrameLayout.values) bridgeFormatOf(layout),
+      }, FrameFormatMessage.values.toSet());
+      for (final layout in FrameLayout.values) {
+        expect(layoutOfBridgeFormat(bridgeFormatOf(layout)), layout);
+      }
     });
   });
 
@@ -421,6 +501,7 @@ void main() {
     ]) {
       for (final (form, ask) in [
         ('bytes', (CraftEngine engine) => engine.frameBytes({})),
+        ('straight RGBA', (CraftEngine engine) => engine.frameRgba({})),
         ('an image', (CraftEngine engine) => engine.frameImage({})),
       ]) {
         test('$name, as $form: freed once', () async {
@@ -464,7 +545,12 @@ void main() {
     final forms = <(String, Future<Object?> Function(CraftEngine))>[
       ('bytes', (engine) => engine.frameBytes({'x': DateTime(2000)})),
       ('an image', (engine) => engine.frameImage({'x': DateTime(2000)})),
+      ('straight RGBA', (engine) => engine.frameRgba({'x': DateTime(2000)})),
       ('a PNG', (engine) => engine.framePng({'x': DateTime(2000)})),
+      (
+        'a layout asked for',
+        (engine) => engine.frame({'x': DateTime(2000)}, FrameLayout.png),
+      ),
     ];
     for (final (form, ask) in forms) {
       test(
@@ -487,6 +573,7 @@ void main() {
       final frames = await engine();
       for (final ask in [
         () => frames.frameBytes({}),
+        () => frames.frameRgba({}),
         () => frames.frameImage({}),
         () => frames.framePng({}),
       ]) {
@@ -515,6 +602,7 @@ void main() {
       ).startEngine('stand-in');
       for (final ask in [
         () => frames.frameBytes({}),
+        () => frames.frameRgba({}),
         () => frames.frameImage({}),
         () => frames.framePng({}),
       ]) {

@@ -87,8 +87,8 @@ final class CoreTransport implements EngineTransport, PreviewingTransport {
   ) async => _CoreJob(await _engine.startJob(method, params));
 
   @override
-  Future<FrameData> frameBytes(Map<String, Object?> params) =>
-      _engine.frameBytes(params);
+  Future<FrameData> frame(Map<String, Object?> params, FrameLayout layout) =>
+      _engine.frame(params, layout);
 
   @override
   Future<ui.Image> frameImage(Map<String, Object?> params) =>

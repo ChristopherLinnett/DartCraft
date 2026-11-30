@@ -112,6 +112,54 @@ void main() {
       await settle();
       expect(rounds(), <String>[eagerLine]);
     });
+
+    // The engine makes a template's instance in the document before it renders the instance's frame,
+    // and a key this package does not know may be another such way.
+    const Map<String, Map<String, Object?>> changingFrames =
+        <String, Map<String, Object?>>{
+          'a template\'s': <String, Object?>{
+            'template': 'Card.ectemplate',
+            'values': <String, Object?>{'Name': 'Sam'},
+            'frame': <String, Object?>{'time': 0},
+          },
+          'a template\'s with no more than its file': <String, Object?>{
+            'template': 'Card.ectemplate',
+          },
+          'one asked for with a key no typed frame call sends':
+              <String, Object?>{'time': 0, 'later': 1},
+        };
+    changingFrames.forEach((String name, Map<String, Object?> params) {
+      final Map<String, Future<void> Function()> forms =
+          <String, Future<void> Function()>{
+            for (final FrameLayout layout in FrameLayout.values)
+              layout.name: () => h.document.engine.frame(params, layout),
+            'image': () async =>
+                (await DocumentDoor.of(h.document).frameImage(params))
+                    .dispose(),
+          };
+      forms.forEach((String form, Future<void> Function() frame) {
+        test('a frame, $name, as $form, failed or not, and the door counts '
+            'it', () async {
+          final DocumentDoor door = DocumentDoor.of(h.document);
+          final int before = door.changesMade;
+          await frame();
+          await settle();
+          expect(h.transport.life.frames, <Map<String, Object?>>[params]);
+          expect(rounds(), <String>[eagerLine]);
+          h.transport
+            ..holdLines = true
+            ..failure = const InternalErrorException('d', message: 'm');
+          await expectLater(frame(), throwsA(isA<InternalErrorException>()));
+          await settle();
+          expect(rounds(), <String>[eagerLine, eagerLine]);
+          expect(door.changesMade, before + 2);
+          h.transport
+            ..failure = null
+            ..answerHeld();
+          await settle();
+        });
+      });
+    });
   });
 
   group('no round follows', () {
@@ -135,8 +183,24 @@ void main() {
     final Map<String, Future<Object?> Function(EffectsEngine)> frames =
         <String, Future<Object?> Function(EffectsEngine)>{
           'frameBytes': (EffectsEngine e) => e.frameBytes(),
+          'frameRgba': (EffectsEngine e) => e.frameRgba(),
+          'framePng': (EffectsEngine e) => e.framePng(),
+          'frame': (EffectsEngine e) =>
+              e.frame(const <String, Object?>{}, FrameLayout.png),
           'frameImage': (EffectsEngine e) async =>
               (await e.frameImage()).dispose(),
+          'frame, with every key a typed call sends': (EffectsEngine e) async {
+            final RecordingTransport typed = RecordingTransport();
+            await EffectsEngine(typed).frameBytes(
+              comp: const ItemReference.id(1),
+              time: 1,
+              frame: 2,
+              maxSide: 3,
+              scale: 0.5,
+              transparent: true,
+            );
+            return e.frame(typed.life.frames.single, FrameLayout.png);
+          },
         };
     frames.forEach((
       String name,

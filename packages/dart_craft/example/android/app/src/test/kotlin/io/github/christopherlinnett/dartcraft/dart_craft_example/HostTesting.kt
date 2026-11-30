@@ -3,7 +3,12 @@ package io.github.christopherlinnett.dartcraft.dart_craft_example
 import android.content.Context
 import android.content.ContextWrapper
 import io.github.christopherlinnett.craftbridge.core.Folders
+import io.github.christopherlinnett.craftbridge.ffi.core.Recovery
+import io.github.christopherlinnett.craftbridge.ffi.core.RecoveryNote
+import io.github.christopherlinnett.dartcraft.BlockDelivery
+import io.github.christopherlinnett.dartcraft.BridgeEngine
 import io.github.christopherlinnett.dartcraft.CraftBridgeHost
+import io.github.christopherlinnett.dartcraft.EngineRegistry
 import io.github.christopherlinnett.dartcraft.FlutterError
 import io.github.christopherlinnett.dartcraft.FrameMemory
 import io.github.christopherlinnett.dartcraft.GpuChoiceMessage
@@ -31,6 +36,9 @@ abstract class HostTesting {
     /** The native memory the hosts of this test copy a large reply or a frame into, unless a test gives another. */
     protected val hostMemory = CountingMemory()
 
+    /** What every host of this test answers its blocks through, with the session [SESSION] begun. */
+    protected val delivery = BlockDelivery(NoFunctions).also { check(it.begin().session == SESSION) }
+
     /** A call that never answers fails its test by name, where it would otherwise hold the whole run. */
     @get:Rule val limit: Timeout = Timeout.seconds(TEST_LIMIT_SECONDS)
 
@@ -48,6 +56,7 @@ abstract class HostTesting {
         events = events,
         memory = memory,
         previews = previews,
+        delivery = delivery,
     )
 
     protected fun <T> pigeon(body: suspend () -> T): T = runBlocking(Dispatchers.Unconfined) { body() }
@@ -69,6 +78,34 @@ abstract class HostTesting {
         }
         fail("the call did not fail")
         throw AssertionError()
+    }
+
+    /** [text] with its last character replaced by [tag]: the same size where that character is one byte. */
+    protected fun marked(
+        text: String,
+        tag: Char,
+    ) = text.dropLast(1) + tag
+
+    /**
+     * Registers under [noun] an engine whose report holds [text] in each of its five lists, each list's own marked, so
+     * a list that crossed under another's name shows.
+     */
+    protected fun registerReport(
+        noun: String,
+        text: String,
+    ) {
+        EngineRegistry.register(noun) { _, _, _ ->
+            object : BridgeEngine by FirstFourOnly() {
+                override fun recovery() =
+                    Recovery(
+                        removed = listOf(text),
+                        untouched = listOf(marked(text, 'u')),
+                        refused = listOf(RecoveryNote(path = text, reason = "why")),
+                        failed = listOf(RecoveryNote(path = marked(text, 'f'), reason = "why")),
+                        journal = listOf(marked(text, 'j')),
+                    )
+            }
+        }
     }
 
     private companion object {

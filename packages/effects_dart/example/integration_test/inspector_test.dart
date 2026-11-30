@@ -1,14 +1,16 @@
 // The example editor's inspector on a device, over a running EffectCraft engine: a value is dragged
 // and typed, a keyframe is added, moved and removed, an effect is applied, ordered and removed, and
-// a property of each kind is changed. The engine's own state is read after every change, and its own
-// frame wherever a change shows in the picture; a change that is made as a step is held to be one
-// step: one undo gives it back and one redo makes it again. Nothing here asks which platform it
+// a property of each kind is changed. The engine's own state is read after every change; its own
+// frame is read at the seconds each case names. The edits taken one at a time through one undo and
+// one redo — the drag, the typed value, a keyframe added, moved and removed, an effect applied,
+// ordered and removed, a text changed — are each held to be one step of the history; a drag taken
+// from the finger and a refusal are held to add no step at all. Nothing here asks which platform it
 // runs on.
 //
 // The editor's preview pane is ED-3's and is not built yet, so what it will show is read here as it
-// will read it: the typed frame call (`EffectsEngine.frameBytes`) of the composition, wherever a
-// change shows in the picture. A frame that changes as the property does, with the state the engine
-// answers saying the same, is the preview and the engine agreeing; ED-3 shows that frame in a
+// will read it: the typed frame call (`EffectsEngine.frameBytes`) of the composition, at the seconds
+// each case names. A frame that changes as the property does, with the state the engine answers
+// saying the same, is the preview and the engine agreeing; ED-3 shows that frame in a
 // widget, and its own test holds that the widget shows it.
 
 import 'dart:io';
@@ -24,7 +26,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'editor_steps.dart';
-import 'support.dart' show Pixel, pixelOf;
+import 'support.dart' show patience, Pixel, pixelOf;
 
 /// The path of the layer's opacity.
 const String opacityPath = 'transform/opacity';
@@ -149,6 +151,18 @@ final class Inspected {
     return pixelOf(frame, frame.width ~/ 2, frame.height ~/ 2);
   }
 
+  /// Draws on until [known] holds, asking the engine each time: a call reaches the engine when it
+  /// reaches it, and no fixed number of draws says when an accepted answer has come.
+  Future<void> untilEngine(Future<bool> Function() known, String what) async {
+    final Stopwatch waited = Stopwatch()..start();
+    while (!await known()) {
+      if (waited.elapsed > patience) {
+        throw TestFailure('$what never came');
+      }
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
   Future<Map<String, Object?>> property(String path) =>
       engine.get(path: path, layer: _layer, comp: _comp);
 
@@ -226,8 +240,8 @@ void main() {
 
   testWidgets('a value is dragged and typed, a keyframe is added, moved and '
       'removed, and an effect is applied, ordered and removed, with the '
-      'engine\'s frame and state agreeing at each step, and each one step of '
-      'the history', (WidgetTester tester) async {
+      'engine\'s state after every change, its frame at the seconds named, '
+      'and the edits each one undo and one redo', (WidgetTester tester) async {
     // A composition of one red solid in the middle of it.
     final Inspected inspected = await Inspected.begin(
       tester,
@@ -255,45 +269,71 @@ void main() {
       () => inspected.valueOf(opacityPath),
       change: () async =>
           (await inspected.press(cell, const Offset(-96, 0))).up(),
-      shown: () async {
-        for (var frame = 0; frame < 20; frame++) {
-          await tester.pump(const Duration(milliseconds: 100));
-        }
-        await inspected.shows(
-          opacityPath,
-          shortNumber(await inspected.numberOf(opacityPath)),
-        );
-      },
+      shown: () => inspected.untilEngine(() async {
+        // The pane and the engine are read again and again until they say one value: the last
+        // call of the drag is in the engine's answer, not in a fixed number of draws.
+        final double held = await inspected.numberOf(opacityPath);
+        return inspected
+            .inView(opacityPath, find.text(shortNumber(held)))
+            .evaluate()
+            .isNotEmpty;
+      }, 'the pane at the value the engine holds'),
     );
     final double scrubbed = await inspected.numberOf(opacityPath);
     expect(scrubbed, lessThan(100));
-    expect((await inspected.middleAt(0.5)).r, lessThan(untouched.r));
+    final Pixel scrubbedFrame = await inspected.middleAt(0.5);
+    expect(scrubbedFrame.r, lessThan(untouched.r));
 
-    // A drag that is taken from the finger leaves nothing of it, on the document or in its history.
+    // A drag that is taken from the finger leaves nothing of it, on the document or in its
+    // history. The cancel comes only once the engine has taken what the drag sent: a cancel
+    // before that would be nothing to take back, and would prove the gesture nothing.
+    // What is cancelled is a change the engine has taken: the pane can show a value the engine has
+    // not answered to yet, and a cancel before that acceptance would undo nothing and prove
+    // nothing. The engine holding a different opacity is the acceptance: the engine gives every
+    // change it takes one step of its own, and one undo plus one more value than before the
+    // cancel — both held just after it — is that one step and no other. The history cannot be
+    // asked between the finger and the cancel: nothing tells the document's door that a history
+    // read reads, so asking it there is a call beside the gesture, and the gesture answers such a
+    // one by leaving the document as it is — seen on the device: the pane's own words then say
+    // the document may not be as it was, and the dragged value stands.
     final int before = await inspected.steps();
     final TestGesture taken = await inspected.press(cell, const Offset(-30, 0));
-    await waitFor(
-      tester,
-      () => inspected
-          .inView(opacityPath, find.text(shortNumber(scrubbed)))
-          .evaluate()
-          .isEmpty,
-      'the drag',
+    await inspected.untilEngine(
+      () async => (await inspected.numberOf(opacityPath)) != scrubbed,
+      'the drag taken by the engine',
     );
     await taken.cancel();
     await inspected.shows(opacityPath, shortNumber(scrubbed));
-    for (var frame = 0; frame < 10; frame++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    expect(await inspected.numberOf(opacityPath), scrubbed);
-    expect(await inspected.steps(), before);
+    await inspected.untilEngine(
+      () async =>
+          (await inspected.numberOf(opacityPath)) == scrubbed &&
+          (await inspected.steps()) == before,
+      'the engine and its history back where the drag began',
+    );
 
-    // A value typed.
+    // A value typed. The picture the dragged value gives is its own, taken while the engine
+    // still holds it: a value typed must be seen to change it, not only to be typed.
+    expect(
+      scrubbed,
+      isNot(60),
+      reason:
+          'the value typed is none the drag left, so one can tell the other',
+    );
     await inspected.typeInto(cell, '60');
     await inspected.shows(opacityPath, '60');
-    expect(await inspected.valueOf(opacityPath), 60);
+    await inspected.untilEngine(
+      () async => (await inspected.valueOf(opacityPath)) == 60,
+      'the typed value at the engine',
+    );
     final Pixel typed = await inspected.middleAt(0.5);
     expect(typed.r, inInclusiveRange(1, untouched.r - 1));
+    expect(
+      typed.r,
+      isNot(scrubbedFrame.r),
+      reason:
+          'the frame answers the value typed, not the one the drag left behind: '
+          'a frame that could not tell them apart would say nothing of the typing',
+    );
     await inspected.oneStep(
       () => inspected.valueOf(opacityPath),
       change: () => inspected.typeInto(cell, '5e1'),
@@ -334,6 +374,7 @@ void main() {
     }
 
     await playheadAt(1);
+    final Pixel beforeFirstKey = await inspected.middleAt(1);
     await inspected.oneStep(
       () => inspected.keyTimes(opacityPath),
       change: () => inspected.tapIt(
@@ -345,6 +386,14 @@ void main() {
       shown: () => inspected.shows(opacityPath, '1 s: 60'),
     );
     expect(await inspected.keyTimes(opacityPath), <double>[1]);
+    expect(
+      (await inspected.middleAt(1)).r,
+      beforeFirstKey.r,
+      reason:
+          'the keyframe took the value the property held where the playhead '
+          'stood: the picture there stands as it did before the keyframe, '
+          'neither darker nor brighter',
+    );
     await playheadAt(2);
     await inspected.typeInto(cell, '20');
     await inspected.shows(opacityPath, '2 s: 20');
@@ -379,13 +428,11 @@ void main() {
 
     // Dragged over the other, it stays before it, and its interpolation stays its own.
     await engine.keys.select(
-      keys: <Object?>[
-        <String, Object?>{
-          'layer': inspected.layer,
-          'path': opacityPath,
-          'time': moved.first,
-        },
-      ],
+      keys: InspectorController.keySelection(
+        layer: inspected.layer,
+        path: opacityPath,
+        time: moved.first,
+      ),
       timeBase: KeysSelectTimeBase.comp,
     );
     await engine.keys.toggleHold();

@@ -143,23 +143,61 @@ void main() {
         );
         return params['value'];
       case EngineCommandIds.editUndo:
-        scene.undo();
-        return <String, Object?>{'undone': 'Change Property'};
+        // The engine refuses an undo in the first state, and takes no step for the refusal.
+        if (!scene.canUndo) {
+          final String words =
+              'command `${EngineCommandIds.editUndo}` is not available right '
+              'now: nothing to undo';
+          throw CommandFailedException(
+            EngineCommandIds.editUndo,
+            words,
+            message: '${EngineCommandIds.editUndo}: $words',
+          );
+        }
+        return <String, Object?>{'undone': scene.undo()};
+      case EngineCommandIds.editRedo:
+        // And a redo with nothing ahead, all the same.
+        if (!scene.canRedo) {
+          final String words =
+              'command `${EngineCommandIds.editRedo}` is not available right '
+              'now: nothing to redo';
+          throw CommandFailedException(
+            EngineCommandIds.editRedo,
+            words,
+            message: '${EngineCommandIds.editRedo}: $words',
+          );
+        }
+        return <String, Object?>{'redone': scene.redo()};
       case EngineCommandIds.propAddKey:
+        // A keyframe the engine takes is a step of its own, named 'Add Keyframe' as the recorded
+        // sessions name it, and it belongs to the layer the call names.
+        final int layer = (params['layer']! as num).toInt();
         final double time = (params['time']! as num).toDouble();
-        scene.addKey(path, time, params['value'] ?? scene.valueOf(path));
+        final Object? value =
+            params['value'] ?? scene.valueOf(path, layer: layer);
+        scene.step(
+          'Add Keyframe',
+          null,
+          () => scene.addKey(path, time, value, layer: layer),
+        );
         return <String, Object?>{
           'compTime': time,
-          'count': scene.keyTimes(path).length,
+          'count': scene.keyTimes(path, layer: layer).length,
           'layerTime': time,
           'time': time,
         };
       case EngineCommandIds.keysSet:
+        final int layer = (params['layer']! as num).toInt();
         final double to = (params['newTime']! as num).toDouble();
         scene.step(
           'Edit Keyframe',
           params['merge'],
-          () => scene.moveKey(path, (params['time']! as num).toDouble(), to),
+          () => scene.moveKey(
+            path,
+            (params['time']! as num).toDouble(),
+            to,
+            layer: layer,
+          ),
         );
         return <String, Object?>{'compTime': to, 'layerTime': to};
       case EngineCommandIds.engineBatch:
@@ -178,6 +216,13 @@ void main() {
             EngineCommandIds.keysDelete,
           ],
         );
+        // The step that opens makes the composition the pane asked in active, not whichever one
+        // the engine was standing in.
+        expect(
+          (steps[0]! as Map<String, Object?>)['params']!
+              as Map<String, Object?>,
+          <String, Object?>{'comp': sceneComposition},
+        );
         expect(
           (steps[2]! as Map<String, Object?>)['params']!
               as Map<String, Object?>,
@@ -189,7 +234,17 @@ void main() {
         final Map<String, Object?> key =
             (select['keys']! as List<Object?>).single! as Map<String, Object?>;
         final double time = (key['time']! as num).toDouble();
-        scene.removeKey(key['path']! as String, time);
+        // The removal is a step of the history too, under the name the controller gives the
+        // batch, and the keyframe is removed from the layer the selection names it on.
+        scene.step(
+          InspectorController.removeKeyframeStepName,
+          null,
+          () => scene.removeKey(
+            key['path']! as String,
+            time,
+            layer: (key['layer']! as num).toInt(),
+          ),
+        );
         return <String, Object?>{
           'results': <Object?>[
             <String, Object?>{},
@@ -215,20 +270,31 @@ void main() {
           final String words = 'no such effect `$effect`';
           throw NotFoundException(words, message: words);
         }
-        final added = scene.addEffect(effect, listed);
+        // An effect the engine takes is a step of its own, named as the recorded sessions name
+        // it, `Apply` and the effect's name.
+        late final ({int uid, String path}) added;
+        scene.step(
+          'Apply $listed',
+          null,
+          () => added = scene.addEffect(effect, listed!),
+        );
         return <String, Object?>{
           'effect': effect,
           'effects': <Object?>[added.uid],
           'paths': <Object?>[added.path],
         };
       case EngineCommandIds.effectReorder:
-        scene.reorderEffect(
-          (params['effect']! as num).toInt(),
-          (params['index']! as num).toInt(),
+        final int effect = (params['effect']! as num).toInt();
+        final int index = (params['index']! as num).toInt();
+        scene.step(
+          'Move Effect',
+          null,
+          () => scene.reorderEffect(effect, index),
         );
         return <String, Object?>{};
       case EngineCommandIds.effectRemove:
-        scene.removeEffect((params['effect']! as num).toInt());
+        final int effect = (params['effect']! as num).toInt();
+        scene.step('Remove Effect', null, () => scene.removeEffect(effect));
         return <String, Object?>{};
     }
     return null;
@@ -564,6 +630,40 @@ void main() {
       expect(find.text('1.2 s: 100'), findsOneWidget);
     });
 
+    testWidgets(
+      'of one of two layers is moved alone: the drag is one layer\'s, '
+      'and the other layer\'s keyframe of the same property at the same time '
+      'stands',
+      (WidgetTester tester) async {
+        final InspectorScene scene = InspectorScene()
+          ..select(<int>[kindsLayer, sceneLayer])
+          ..addKey(opacityPath, 1, 100, layer: kindsLayer);
+        tester.view.physicalSize = const Size(390, 4000);
+        final Rig rig = await begin(tester, scene: scene);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: InspectorPane(session: rig.session)),
+          ),
+        );
+        await settle(tester);
+        expect(find.text('1 s: 100'), findsNWidgets(2));
+        await scrub(tester, find.text('1 s: 100').first, pixelsPerSecond * 0.5);
+        final List<Map<String, Object?>> moves = rig.sentOf(
+          EngineCommandIds.keysSet,
+        );
+        expect(moves, isNotEmpty);
+        expect(moves.first['layer'], kindsLayer);
+        final double to = (moves.last['newTime']! as num).toDouble();
+        expect(rig.scene.keyTimes(opacityPath, layer: kindsLayer), <double>[
+          to,
+        ], reason: 'the dragged layer\'s keyframe moved');
+        expect(rig.scene.keyTimes(opacityPath, layer: sceneLayer), <double>[
+          1,
+          2,
+        ], reason: 'the layer no finger touched stands as it was');
+      },
+    );
+
     testWidgets('is moved wherever the finger takes it, before the composition '
         'starts too, for the engine to say what it makes of it', (
       WidgetTester tester,
@@ -669,9 +769,12 @@ void main() {
       await rig.document.undo();
       await settle(tester);
       expect(
-        cell('100'),
+        cell('20'),
         findsOneWidget,
-        reason: 'the undo took the typing back',
+        reason:
+            'the undo left the composition standing at two seconds, and the '
+            'read answers there what the keyframes give there, as the engine '
+            'answers every read at the time its composition stands at',
       );
       await tester.tap(
         find.descendant(
@@ -686,6 +789,70 @@ void main() {
         reason:
             'the engine answers every read at the time its composition '
             'now stands at, which the undo leaves at two seconds',
+      );
+    });
+
+    testWidgets('gives back one step at a time: an undo takes the last call '
+        'back and leaves the one before, and the engine refuses to go past '
+        'either end', (WidgetTester tester) async {
+      final Rig rig = await open(tester);
+      await type(tester, cell('100'), '80');
+      await tester.tap(
+        find.descendant(
+          of: view(positionPath),
+          matching: find.byTooltip('Add keyframe at the playhead'),
+        ),
+      );
+      await settle(tester);
+      expect(rig.scene.keyTimes(positionPath), <double>[0]);
+      await rig.document.undo();
+      await settle(tester);
+      expect(
+        rig.scene.keyTimes(positionPath),
+        isEmpty,
+        reason: 'the undo takes back the keyframe step, which is one step',
+      );
+      expect(
+        cell('80'),
+        findsOneWidget,
+        reason: 'and leaves the change made before it standing',
+      );
+      await rig.document.undo();
+      await settle(tester);
+      expect(
+        cell('100'),
+        findsOneWidget,
+        reason: 'the next undo takes the change itself back',
+      );
+      await expectLater(
+        rig.document.undo(),
+        throwsA(
+          isA<CommandFailedException>().having(
+            (CommandFailedException refused) => refused.message,
+            'message',
+            allOf(contains('edit.undo'), contains('nothing to undo')),
+          ),
+        ),
+        reason: 'the engine refuses an undo in its first state, taking none',
+      );
+      await rig.document.redo();
+      await settle(tester);
+      expect(cell('80'), findsOneWidget, reason: 'a redo makes a step again');
+      await rig.document.redo();
+      await settle(tester);
+      expect(rig.scene.keyTimes(positionPath), <double>[
+        0,
+      ], reason: 'and the next redo makes the step it was ahead of');
+      await expectLater(
+        rig.document.redo(),
+        throwsA(
+          isA<CommandFailedException>().having(
+            (CommandFailedException refused) => refused.message,
+            'message',
+            allOf(contains('edit.redo'), contains('nothing to redo')),
+          ),
+        ),
+        reason: 'and it refuses a redo with nothing ahead of it',
       );
     });
 
@@ -812,11 +979,13 @@ void main() {
       'last',
       (WidgetTester tester) async {
         final Completer<void> slow = Completer<void>();
+        final Completer<void> unfilteredAsked = Completer<void>();
         await open(
           tester,
           refusing: (String command, Map<String, Object?> params) async {
             if (command != EngineCommandIds.effectList) return null;
             if (params['filter'] == null) {
+              if (!unfilteredAsked.isCompleted) unfilteredAsked.complete();
               await slow.future;
               return null;
             }
@@ -827,7 +996,16 @@ void main() {
         );
         await tester.tap(find.byTooltip('Add effect'));
         await tester.pump();
-        await tester.pump(const Duration(seconds: 1));
+        // The unfiltered list the sheet asks for as it opens is under way before the first filter
+        // is typed: that is the race the sheet must lose well.
+        for (var beat = 0; beat < 20 && !unfilteredAsked.isCompleted; beat++) {
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        expect(
+          unfilteredAsked.isCompleted,
+          isTrue,
+          reason: 'the sheet asked for its whole list before it was narrowed',
+        );
         await tester.enterText(find.byType(TextField), 'narrow');
         await settle(tester);
         expect(find.text('Narrowed'), findsOneWidget);
@@ -877,8 +1055,19 @@ void main() {
       await settle(tester);
       await tester.tap(find.text('Invert'));
       await tester.pump();
+      final ModalRoute<Object?> sheet = ModalRoute.of(
+        tester.element(find.byType(AddEffectSheet)),
+      )!;
       await tester.tapAt(const Offset(10, 10));
       await tester.pump();
+      expect(
+        sheet.isCurrent,
+        isFalse,
+        reason:
+            'the sheet stood dismissed with the call it started still waiting '
+            'for its answer: the add must not be let to take the page under '
+            'the going one with it',
+      );
       adding.complete();
       await tester.pump(const Duration(milliseconds: 20));
       await tester.pumpAndSettle();
@@ -1221,6 +1410,61 @@ void main() {
         expect(target, findsOneWidget);
       }
       expect(rig.sentOf(EngineCommandIds.editUndo), hasLength(2));
+      await holdsNothingOpen(tester, rig);
+    });
+
+    testWidgets('that is taken from the finger after a call beside it says '
+        'the document may not be as it was, and undoes nothing', (
+      WidgetTester tester,
+    ) async {
+      final Rig rig = await open(tester, heavyReadLength: 0);
+      final List<String> steps = rig.scene.stepLabels;
+      final TestGesture finger = await tester.startGesture(
+        tester.getCenter(cell('100')),
+      );
+      for (var step = 0; step < 5; step++) {
+        await finger.moveBy(const Offset(-8, 0));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      await settle(tester);
+      // A call beside the drag goes through the same document: the step an undo would take
+      // next is that call's, and the gesture cannot tell its own from it.
+      final InspectorController beside = InspectorController(rig.document);
+      await beside.setValue(
+        composition: sceneComposition,
+        layer: sceneLayer,
+        path: positionPath,
+        value: <Object?>[9, 9, 9],
+      );
+      await settle(tester);
+      expect(rig.scene.stepLabels, hasLength(steps.length + 2));
+      await finger.cancel();
+      await settle(tester);
+      expect(
+        find.textContaining('the document may not be as it was'),
+        findsOneWidget,
+        reason:
+            'the drag could not take its own step back without taking the '
+            'other call\'s with it, so it took nothing and says so',
+      );
+      expect(
+        rig.sentOf(EngineCommandIds.editUndo),
+        isEmpty,
+        reason: 'an undo that would take the wrong step is sent none',
+      );
+      expect(rig.scene.valueOf(positionPath), <Object?>[9, 9, 9]);
+      await tester.tap(
+        find.descendant(
+          of: view(opacityPath),
+          matching: find.byTooltip('Add keyframe at the playhead'),
+        ),
+      );
+      await settle(tester);
+      expect(
+        find.textContaining('may not be as it was'),
+        findsNothing,
+        reason: 'the words go with the next call the property makes',
+      );
       await holdsNothingOpen(tester, rig);
     });
 
@@ -1602,10 +1846,8 @@ void main() {
       final Rig rig = await open(tester, scene: kinds());
       await openTile(tester, 'Basic Text');
       await openTile(tester, 'Fill and Stroke');
-      rig.scene.setValue('effects/#2/fillAndStroke/fillColor', <Object?>[
-        1.0,
-        0.0,
-      ], layer: kindsLayer);
+      const String fill = 'effects/#2/fillAndStroke/fillColor';
+      rig.scene.setValue(fill, <Object?>[1.0, 0.0], layer: kindsLayer);
       await rig.document.refresh();
       await settle(tester);
       expect(
@@ -1616,13 +1858,39 @@ void main() {
             'half colour nor a crash',
       );
       expect(
+        tester.widget<PropertyView>(view(fill)).failure,
+        isA<InternalErrorException>().having(
+          (InternalErrorException refused) => refused.message,
+          'message',
+          allOf(
+            contains('the engine replied with a list'),
+            contains('a list of four numbers'),
+          ),
+        ),
+        reason: 'the read refused the reply by its type, naming both shapes',
+      );
+      expect(
         find.descendant(
-          of: view('effects/#2/fillAndStroke/fillColor'),
-          matching: cell('r 1'),
+          of: view(fill),
+          matching: find.textContaining('the engine replied with a list'),
         ),
         findsOneWidget,
-        reason: 'the row keeps standing as the engine last answered it',
+        reason: 'the row tells the refusal in words while it holds a value',
       );
+      for (final (String channel, String held) in <(String, String)>[
+        ('r', '1'),
+        ('g', '0'),
+        ('b', '0'),
+        ('a', '1'),
+      ]) {
+        expect(
+          find.descendant(of: view(fill), matching: cell('$channel $held')),
+          findsOneWidget,
+          reason:
+              'every channel keeps standing as the engine last answered it, '
+              'none drawn half of the reply that was refused',
+        );
+      }
     });
 
     testWidgets(

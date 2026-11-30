@@ -78,9 +78,10 @@ class MainLooperTest {
                 val handle = host.startEngine(STAND_IN_NOUN, StartMessage(folders = null, gpu = GpuChoiceMessage.PREFERRED))
                 val job = host.reserveJob()
                 // The job holds a moment after its last report, so that report is sent before the job ends.
-                host.runJob(handle, job, "count", """{"beats":3,"ms":30,"hold":300}""".toByteArray()).also { host.shutDown(handle) }
+                val params = """{"beats":3,"ms":30,"hold":300}""".toByteArray()
+                host.runJob(host.beginSession().session, handle, job, "count", params).also { host.shutDown(handle) }
             }
-        assertEquals("""{"counted":3}""", String(reply))
+        assertEquals("""{"counted":3}""", String(reply.bytes!!))
         assertTrue("the events did not arrive", heard.all.await(10, TimeUnit.SECONDS))
         assertEquals(listOf(1L, 2L, 3L), heard.events.map { it.done })
         assertEquals(listOf(true, true, true), heard.onMainLooper)

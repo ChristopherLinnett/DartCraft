@@ -3,6 +3,7 @@
 
 import 'dart:io';
 
+import 'package:dart_craft/testing.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/engine_platforms.dart';
 import 'package:flutter/foundation.dart';
@@ -38,7 +39,8 @@ Matcher refusedIn(String words) => throwsA(
 );
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
+  final TestWidgetsFlutterBinding binding =
+      TestWidgetsFlutterBinding.ensureInitialized();
 
   test('the platforms an engine starts on are the ones the manifest declares '
       'the plugin for', () {
@@ -110,11 +112,13 @@ void main() {
         expect(enginePlatformRefusal(web: false, platform: platform), isNull);
       });
 
-      // No native side answers a test on this machine, so a start that goes on to the core's bridge is
-      // told so by the bridge, as a typed failure that names the bridge's own call: the start asked the
-      // core for an engine, and did not stop at the platform.
+      // The host answers no start, as no native side does on this machine, and holds each that reaches it: the start
+      // asked the core for an engine, and did not stop at the platform.
       test('${platform.name}: a start goes on to the core, whose failure is '
           'typed', () async {
+        final StandInHost host = StandInHost()
+          ..install(binding.defaultBinaryMessenger.setMockMessageHandler);
+        addTearDown(host.uninstall);
         await on(platform, () async {
           await expectLater(
             EffectsEngine.start(),
@@ -122,11 +126,12 @@ void main() {
               isA<InternalErrorException>().having(
                 (InternalErrorException e) => e.message,
                 'message',
-                allOf(startsWith('channel-error: '), contains('startEngine')),
+                startsWith('channel-error: '),
               ),
             ),
           );
         });
+        expect(host.starts, hasLength(1));
       });
     }
   });

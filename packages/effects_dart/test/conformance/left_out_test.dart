@@ -23,6 +23,15 @@ format = "png"
 out = "frame.png"
 ''';
 
+const String frameNoObject = '''
+[[scenario.step]]
+[[scenario.step.call]]
+kind = "frame"
+params = [1]
+format = "png"
+out = "frame.png"
+''';
+
 const String oracleAlone = '''
 [[scenario.step]]
 args = ["info"]
@@ -55,7 +64,7 @@ void main() {
     final Plan plan = Plan.of(
       Corpus.parse(
         scenario(request, id: 'T1') +
-            scenario(frame, id: 'T2') +
+            scenario(frameNoObject, id: 'T2') +
             scenario(oracleAlone, id: 'T3', sides: 'oracle') +
             scenario(request, id: 'T4'),
       ),
@@ -76,14 +85,32 @@ void main() {
     );
   });
 
-  test('a scenario with a frame call that is not named fails the plan by its '
-      'id', () {
-    expect(
-      refusalOf(scenario(frame, id: 'T27'), <String, String>{}),
-      'T27 makes a frame call, which this runner cannot make: run it or name it, with its '
-      'reason, among the scenarios left out',
-    );
-  });
+  test(
+    'a scenario with a frame call is run, whatever the format it writes',
+    () {
+      final Plan plan = Plan.of(
+        Corpus.parse(
+          scenario(frame, id: 'T1') +
+              scenario(frame.replaceFirst('png', 'rgba8'), id: 'T2'),
+        ),
+        <String, String>{},
+      );
+      expect(plan.run.map((Scenario s) => s.id), <String>['T1', 'T2']);
+      expect(plan.leftOut, isEmpty);
+    },
+  );
+
+  test(
+    'a scenario with a frame call whose parameters are no object and that is '
+    'not named fails the plan by its id',
+    () {
+      expect(
+        refusalOf(scenario(frameNoObject, id: 'T27'), <String, String>{}),
+        'T27 sends frame parameters that are no object, which this runner cannot make: run it or '
+        'name it, with its reason, among the scenarios left out',
+      );
+    },
+  );
 
   test(
     'a scenario that asks for the GPU and is not named fails the plan by its '
@@ -137,7 +164,7 @@ void main() {
       'fails the plan', () {
     expect(
       refusalOf(
-        scenario(frame, id: 'T1') +
+        scenario(frameNoObject, id: 'T1') +
             scenario(oracleAlone, id: 'T2', sides: 'oracle'),
         <String, String>{'T1': 'a frame', 'T2': 'a frame', 'T99': 'gone'},
       ),
@@ -149,7 +176,7 @@ void main() {
   test('every problem is named at once', () {
     expect(
       refusalOf(
-        scenario(frame, id: 'T1') + scenario(request, id: 'T2'),
+        scenario(frameNoObject, id: 'T1') + scenario(request, id: 'T2'),
         <String, String>{'T2': 'no reason'},
       ).split('\n'),
       hasLength(2),

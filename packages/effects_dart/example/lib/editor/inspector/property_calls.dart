@@ -42,6 +42,7 @@ final class PropertyCalls extends ChangeNotifier {
   PropertyDrag<Object>? _valueDrag;
   String? _refusal;
   String? _warning;
+  String? _unrestored;
   int _made = 0;
   bool _disposed = false;
 
@@ -51,6 +52,11 @@ final class PropertyCalls extends ChangeNotifier {
 
   /// What the engine warned of in the last call, which it took, in its words, or `null`.
   String? get warning => _warning;
+
+  /// What a cancelled drag answered of the document when it could not take its own step back —
+  /// another call had been made beside it, so taking a step back would take the wrong one — in
+  /// the pane's own words, or `null` when the last drag went back or ended normally.
+  String? get unrestored => _unrestored;
 
   /// The value a drag asks for, or `null` while none is under way: what to show in place of the
   /// property's value, which lags the drag by a round.
@@ -138,6 +144,7 @@ final class PropertyCalls extends ChangeNotifier {
     _made++;
     _refusal = null;
     _warning = null;
+    _unrestored = null;
     gesture.pending.addListener(_tell);
     _tell();
     final PropertyDrag<T> begun = PropertyDrag<T>._(this, gesture);
@@ -147,6 +154,7 @@ final class PropertyCalls extends ChangeNotifier {
 
   Future<void> _call(Future<String?> Function() call) async {
     final int mine = ++_made;
+    _unrestored = null;
     String? warned;
     final String? refused = await refusalOf(() async => warned = await call());
     _said(mine, refused, warned);
@@ -215,8 +223,15 @@ final class PropertyDrag<T extends Object> {
   Future<void> end() => _letGo(_gesture.end);
 
   /// Takes back what the drag changed, as it was taken from the finger: by another app that came
-  /// in front, or by the system.
-  Future<void> cancel() => _letGo(_gesture.cancel);
+  /// in front, or by the system. The gesture answers whether the document went back to what it
+  /// was; when a call beside the drag had been made through the document its undo would take the
+  /// wrong step, so the gesture takes nothing back, and the pane says the document may not be as
+  /// it was.
+  Future<void> cancel() => _letGo(() async {
+    _calls._unrestored = await _gesture.cancel()
+        ? null
+        : 'The drag was cancelled, but the document may not be as it was.';
+  });
 
   /// Ends the drag as it stands, for what the finger is on and is going away: no event of the
   /// finger would end it. What the engine took stays.

@@ -208,6 +208,39 @@ void main() {
     expect(blocks.counts, {1});
   });
 
+  test('straight RGBA arrives as the bytes the engine wrote, asked for as '
+      'straight RGBA', () async {
+    final engine = await CraftEngine.start(standInNoun);
+    final frame = await engine.frameRgba(_sized(5, 3));
+    expect((frame.width, frame.height), (5, 3));
+    expect(frame.layout, FrameLayout.rgba8Straight);
+    expect(frame.bytes, standInFrame(5, 3));
+    // The wrong layout is refused by name, and a bad size of this one as a premultiplied one's.
+    await expectLater(
+      engine.frameRgba({..._sized(5, 3), 'drop': 4}),
+      throwsA(
+        isA<InternalErrorException>().having(
+          (error) => error.message,
+          'message',
+          'bad-frame: the engine answered a 5 by 3 frame of straight RGBA in '
+              '56 bytes where straight RGBA was asked for',
+        ),
+      ),
+    );
+    await expectLater(
+      engine.frameRgba({..._sized(5, 3), 'answerAs': 'bgra8Premultiplied'}),
+      throwsA(
+        isA<InternalErrorException>().having(
+          (error) => error.message,
+          'message',
+          'bad-frame: the engine answered a 5 by 3 frame of premultiplied '
+              'BGRA in 60 bytes where straight RGBA was asked for',
+        ),
+      ),
+    );
+    await engine.shutDown();
+  });
+
   test('a PNG arrives as the bytes the engine wrote', () async {
     final engine = await CraftEngine.start(standInNoun);
     expect(await engine.framePng(_sized(640, 360)), standInPng);
@@ -326,7 +359,12 @@ void main() {
     final refused = {
       'fail': {'kind': 'notFound', 'detail': 'no comp called main'},
     };
-    for (final ask in [engine.frameBytes, engine.frameImage, engine.framePng]) {
+    for (final ask in [
+      engine.frameBytes,
+      engine.frameRgba,
+      engine.frameImage,
+      engine.framePng,
+    ]) {
       await expectLater(
         ask(refused),
         throwsA(

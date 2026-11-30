@@ -111,37 +111,75 @@ void main() {
     }
   });
 
-  /// The keys a frame of every argument sends.
-  Future<Set<String>> frameKeys() async {
-    final RecordingTransport transport = RecordingTransport();
-    await EffectsEngine(transport).frameBytes(
-      comp: const ItemReference.id(1),
-      time: 1,
-      frame: 2,
-      maxSide: 3,
-      scale: 0.5,
-      transparent: true,
-    );
-    return transport.life.frames.single.keys.toSet();
+  /// The forms of the typed frame call, each asked for with every argument: they send one request.
+  final Map<String, Future<Object?> Function(EffectsEngine)> frameForms =
+      <String, Future<Object?> Function(EffectsEngine)>{
+        'frameBytes': (EffectsEngine engine) => engine.frameBytes(
+          comp: const ItemReference.id(1),
+          time: 1,
+          frame: 2,
+          maxSide: 3,
+          scale: 0.5,
+          transparent: true,
+        ),
+        'frameRgba': (EffectsEngine engine) => engine.frameRgba(
+          comp: const ItemReference.id(1),
+          time: 1,
+          frame: 2,
+          maxSide: 3,
+          scale: 0.5,
+          transparent: true,
+        ),
+        'framePng': (EffectsEngine engine) => engine.framePng(
+          comp: const ItemReference.id(1),
+          time: 1,
+          frame: 2,
+          maxSide: 3,
+          scale: 0.5,
+          transparent: true,
+        ),
+        'frameImage': (EffectsEngine engine) async => (await engine.frameImage(
+          comp: const ItemReference.id(1),
+          time: 1,
+          frame: 2,
+          maxSide: 3,
+          scale: 0.5,
+          transparent: true,
+        )).dispose(),
+      };
+
+  /// The keys each form of a frame of every argument sends, by the form's name.
+  Future<Map<String, Set<String>>> frameKeys() async => <String, Set<String>>{
+    for (final MapEntry<String, Future<Object?> Function(EffectsEngine)> form
+        in frameForms.entries)
+      form.key: await () async {
+        final RecordingTransport transport = RecordingTransport();
+        await form.value(EffectsEngine(transport));
+        return transport.life.frames.single.keys.toSet();
+      }(),
+  };
+
+  /// Holds every form of a frame to the keys [expected] names.
+  Future<void> expectEveryFormSends(Set<String> expected) async {
+    final Map<String, Set<String>> sent = await frameKeys();
+    expect(sent.keys, frameForms.keys);
+    sent.forEach((String form, Set<String> keys) {
+      expect(keys, expected, reason: form);
+    });
   }
 
-  test(
-    'a frame names every key the parent\'s Swift `frame` names, and no other',
-    () async {
-      expect(
-        await frameKeys(),
-        keysOfSwift(swift, r'public func frame\(\s*comp:'),
-      );
-    },
-    skip: runWithoutParent(),
-  );
+  test('a frame in every form names every key the parent\'s Swift `frame` names, and no other', () async {
+    await expectEveryFormSends(
+      keysOfSwift(swift, r'public func frame\(\s*comp:'),
+    );
+  }, skip: runWithoutParent());
 
   test(
-    'a frame names every key the parent\'s Kotlin frame request names, and no '
+    'a frame in every form names every key the parent\'s Kotlin frame request '
+    'names, and no '
     'other',
     () async {
-      expect(
-        await frameKeys(),
+      await expectEveryFormSends(
         keysOfKotlin(
           await parentKotlinClass(
             'io.github.christopherlinnett.craftbridge.effects.EffectsEngineKt',

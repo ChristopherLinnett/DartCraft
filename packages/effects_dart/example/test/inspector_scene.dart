@@ -144,9 +144,15 @@ final class InspectorScene {
     for (final Map<String, Object?> step in _steps) step['label']! as String,
   ];
 
-  /// What the scene held before each step that [change] made, and the key of the calls folded in it.
-  final List<({String before, Object? merge})> _made =
-      <({String before, Object? merge})>[];
+  /// What the scene held before each step that was made, with the key of the calls folded in it
+  /// and the label the step carries.
+  final List<({String before, Object? merge, String label})> _made =
+      <({String before, Object? merge, String label})>[];
+
+  /// What the scene held when each undo took a step back, newest first, with the label of the
+  /// step, for `edit.redo`.
+  final List<({String state, String label})> _undone =
+      <({String state, String label})>[];
 
   int _ids = 0;
 
@@ -154,7 +160,9 @@ final class InspectorScene {
   /// before, when that was made with the same [merge].
   void step(String label, Object? merge, void Function() change) {
     if (merge == null || _made.isEmpty || _made.last.merge != merge) {
-      _made.add((before: jsonEncode(_replies), merge: merge));
+      // A change lets go of whatever an undo left ahead, as the engine does.
+      _undone.clear();
+      _made.add((before: jsonEncode(_replies), merge: merge, label: label));
       _stepsAre(<Map<String, Object?>>[
         ..._steps,
         <String, Object?>{
@@ -167,10 +175,21 @@ final class InspectorScene {
     change();
   }
 
-  /// Takes the last step back, as `edit.undo` does.
-  void undo() {
+  /// Whether an undo has a step of these calls to take back. The engine refuses one when it has
+  /// nothing of the kind before the state it stands at, and takes no step for the refusal.
+  bool get canUndo => _made.isNotEmpty;
+
+  /// Whether a redo has a step an undo took to make again. The engine refuses one, and takes no
+  /// step for the refusal, when nothing stands ahead.
+  bool get canRedo => _undone.isNotEmpty;
+
+  /// Takes the last step back, as `edit.undo` does, and answers the label of the step it took back.
+  String undo() {
+    final ({String before, Object? merge, String label}) taken = _made
+        .removeLast();
+    _undone.add((state: jsonEncode(_replies), label: taken.label));
     final Map<String, Object?> before =
-        jsonDecode(_made.removeLast().before) as Map<String, Object?>;
+        jsonDecode(taken.before) as Map<String, Object?>;
     final Map<String, Object?> state = _state;
     _replies
       ..clear()
@@ -180,11 +199,29 @@ final class InspectorScene {
     // The composition stands where the live state leaves it, and every read the undo restored is
     // one the engine would now answer at that time.
     _retimeReads();
+    return taken.label;
+  }
+
+  /// Puts the last step an undo took back again, as `edit.redo` does, and answers its label.
+  String redo() {
+    final ({String state, String label}) undone = _undone.removeLast();
+    _made.add((before: jsonEncode(_replies), merge: null, label: undone.label));
+    final Map<String, Object?> again =
+        jsonDecode(undone.state) as Map<String, Object?>;
+    final Map<String, Object?> state = _state;
+    _replies
+      ..clear()
+      ..addAll(again.cast<String, Map<String, Object?>>());
+    _replies[_keyOf(EngineTools.getState, <String, Object?>{})]!['state'] =
+        state;
+    _retimeReads();
+    return undone.label;
   }
 
   /// Leaves the history at its one first state, as `edit.purgeUndo` does.
   void purgeHistory() {
     _made.clear();
+    _undone.clear();
     _stepsAre(<Map<String, Object?>>[_steps.first]);
   }
 
@@ -195,29 +232,127 @@ final class InspectorScene {
     _retimeReads();
   }
 
-  /// Tells every tree and property read the time its composition now stands at: the engine answers
-  /// each read at that time, whether the playhead moved or an undo left the composition there.
-  void _retimeReads() {
+  /// The time, in seconds, the composition of the scene stands at now.
+  double get _seconds {
     final Object? ticks =
         (_state['times']! as Map<String, Object?>)['$sceneComposition'];
-    final double seconds = ticks is num
-        ? EngineTicks.toSeconds(ticks.round())
-        : 0.0;
+    return ticks is num ? EngineTicks.toSeconds(ticks.round()) : 0.0;
+  }
+
+  /// Tells every tree and property read the time its composition now stands at, and answers an
+  /// animated property's value as what its keyframes give at that time: the engine answers each
+  /// read at the time it comes in at, whether the playhead moved or an undo left the composition
+  /// standing there.
+  void _retimeReads() {
+    final double seconds = _seconds;
     for (final MapEntry<String, Map<String, Object?>> reply
         in _replies.entries) {
-      if (reply.key.startsWith('${EngineTools.getLayer} ') ||
-          reply.key.startsWith('${EngineTools.getProperty} ')) {
+      if (reply.key.startsWith('${EngineTools.getLayer} ')) {
+        reply.value['time'] = seconds;
+        final Object? properties = reply.value['properties'];
+        if (properties is Map<String, Object?>) {
+          for (final Map<String, Object?> node in _under(properties)) {
+            _valueAt(node, seconds);
+          }
+        }
+      } else if (reply.key.startsWith('${EngineTools.getProperty} ')) {
+        _valueAt(reply.value, seconds);
         reply.value['time'] = seconds;
       }
     }
   }
 
+  /// Writes the value [property] is answered with at [seconds], which is what its keyframes give
+  /// there: between two of them as the pair takes them, and outside them at what the nearer one
+  /// holds. A property with no keyframes stands at its value wherever the playhead is.
+  void _valueAt(Map<String, Object?> property, double seconds) {
+    final Object? keys = property['keys'];
+    if (keys is! List<Object?> || keys.isEmpty) {
+      return;
+    }
+    Map<String, Object?>? before;
+    Map<String, Object?>? after;
+    for (final Object? key in keys) {
+      final Map<String, Object?> frame = key! as Map<String, Object?>;
+      if ((frame['time']! as num).toDouble() <= seconds) {
+        before = frame;
+      } else {
+        after = frame;
+        break;
+      }
+    }
+    final Object? from = before?['value'];
+    final Object? to = after?['value'];
+    if (before != null &&
+        after != null &&
+        from is num &&
+        to is num &&
+        before['out'] != 'Hold' &&
+        after['in'] != 'Hold') {
+      final double first = (before['time']! as num).toDouble();
+      final double last = (after['time']! as num).toDouble();
+      property['value'] = last == first
+          ? from
+          : from + (to - from) * ((seconds - first) / (last - first));
+    } else if (before ?? after case final Map<String, Object?> nearest) {
+      property['value'] = nearest['value'];
+    }
+  }
+
   /// Gives the property at [path] of [layer] the value [value].
+  ///
+  /// An animated property takes the value into its keyframe at the composition's playhead, and
+  /// a keyframe there when it has none: that is how the engine gives a value it is set at a time
+  /// of an animated property, and anything the property's value is answered with after is what
+  /// the keyframes give there.
   void setValue(String path, Object? value, {int layer = sceneLayer}) {
+    final Map<String, Object?> property = _property(path, layer);
+    final Object? keys = property['keys'];
+    if (keys is List<Object?> && keys.isNotEmpty) {
+      final double at = _seconds;
+      Map<String, Object?>? atThePlayhead;
+      for (final Object? key in keys) {
+        final Map<String, Object?> frame = key! as Map<String, Object?>;
+        if ((frame['time']! as num).toDouble() == at) {
+          atThePlayhead = frame;
+        }
+      }
+      if (atThePlayhead != null) {
+        atThePlayhead['value'] = value;
+      } else {
+        keys.add(<String, Object?>{
+          'compTime': at,
+          'in': 'Linear',
+          'layerTime': at,
+          'out': 'Linear',
+          'time': at,
+          'value': value,
+        });
+        keys.sort(
+          (Object? a, Object? b) =>
+              ((a! as Map<String, Object?>)['time']! as num).compareTo(
+                (b! as Map<String, Object?>)['time']! as num,
+              ),
+        );
+      }
+      property['keys'] = keys;
+      for (final Map<String, Object?> node in _nodes(path, layer)) {
+        node['keys'] = <Object?>[
+          for (final Map<String, Object?> key
+              in keys.cast<Map<String, Object?>>())
+            <String, Object?>{
+              'in': key['in'],
+              'out': key['out'],
+              'time': key['time'],
+              'value': key['value'],
+            },
+        ];
+      }
+    }
     for (final Map<String, Object?> node in _nodes(path, layer)) {
       node['value'] = value;
     }
-    _property(path, layer)['value'] = value;
+    property['value'] = value;
   }
 
   /// The value of the property at [path] of [layer].
@@ -260,9 +395,14 @@ final class InspectorScene {
     }
   }
 
-  /// Gives the property at [path] a keyframe at [time] seconds that holds [value].
-  void addKey(String path, double time, Object? value) {
-    final List<Object?> keys = _keys(path)
+  /// Gives the property at [path] of [layer] a keyframe at [time] seconds that holds [value].
+  void addKey(
+    String path,
+    double time,
+    Object? value, {
+    int layer = sceneLayer,
+  }) {
+    final List<Object?> keys = _keys(path, layer)
       ..add(<String, Object?>{
         'compTime': time,
         'in': 'Linear',
@@ -275,12 +415,12 @@ final class InspectorScene {
       (Object? a, Object? b) => ((a! as Map<String, Object?>)['time']! as num)
           .compareTo((b! as Map<String, Object?>)['time']! as num),
     );
-    _keysChanged(path);
+    _keysChanged(path, layer);
   }
 
-  /// Moves the keyframe of the property at [path] from [from] to [to] seconds.
-  void moveKey(String path, double from, double to) {
-    for (final Object? key in _keys(path)) {
+  /// Moves the keyframe of the property at [path] of [layer] from [from] to [to] seconds.
+  void moveKey(String path, double from, double to, {int layer = sceneLayer}) {
+    for (final Object? key in _keys(path, layer)) {
       final Map<String, Object?> moved = key! as Map<String, Object?>;
       if (moved['time'] == from) {
         moved['time'] = to;
@@ -288,32 +428,33 @@ final class InspectorScene {
         moved['layerTime'] = to;
       }
     }
-    _keysChanged(path);
+    _keysChanged(path, layer);
   }
 
-  /// Removes the keyframe of the property at [path] at [time] seconds.
-  void removeKey(String path, double time) {
-    _keys(path).removeWhere(
+  /// Removes the keyframe of the property at [path] of [layer] at [time] seconds.
+  void removeKey(String path, double time, {int layer = sceneLayer}) {
+    _keys(path, layer).removeWhere(
       (Object? key) => (key! as Map<String, Object?>)['time'] == time,
     );
-    _keysChanged(path);
+    _keysChanged(path, layer);
   }
 
-  /// The times of the keyframes of the property at [path], in seconds, as the property says.
-  List<double> keyTimes(String path) => <double>[
-    for (final Object? key in _keys(path))
+  /// The times of the keyframes of the property at [path] of [layer], in seconds, as the property
+  /// says.
+  List<double> keyTimes(String path, {int layer = sceneLayer}) => <double>[
+    for (final Object? key in _keys(path, layer))
       ((key! as Map<String, Object?>)['time']! as num).toDouble(),
   ];
 
-  List<Object?> _keys(String path) =>
-      (_property(path, sceneLayer)['keys'] as List<Object?>?) ?? <Object?>[];
+  List<Object?> _keys(String path, int layer) =>
+      (_property(path, layer)['keys'] as List<Object?>?) ?? <Object?>[];
 
-  void _keysChanged(String path) {
-    final List<Object?> keys = _keys(path);
-    final Map<String, Object?> property = _property(path, sceneLayer);
+  void _keysChanged(String path, int layer) {
+    final List<Object?> keys = _keys(path, layer);
+    final Map<String, Object?> property = _property(path, layer);
     property['keys'] = keys;
     property['animated'] = keys.isNotEmpty;
-    for (final Map<String, Object?> node in _nodes(path, sceneLayer)) {
+    for (final Map<String, Object?> node in _nodes(path, layer)) {
       node['keys'] = <Object?>[
         for (final Map<String, Object?> key
             in keys.cast<Map<String, Object?>>())

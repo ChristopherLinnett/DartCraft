@@ -14,6 +14,29 @@
 // a file of the app's temporary folder, to `LC2 FRAMES STARTED`. The Dart that restarted must find each of them freed
 // exactly once, by the finalizers of the isolate group that held them, to `LC2 FRAMES DONE`.
 //
+// It makes one of two CORE18 scenarios, told apart by `--dart-define=hot_restart_flavor`, and never both in one
+// process. `left`, which is the run when none is named: it is then sent four large replies that it does not take, as
+// a reply is that Flutter dropped, and says what the native side had given back and the handle of the engine they
+// were asked of, to `CORE18 STARTED`. No second Flutter engine is started and no answers are on their way in this
+// run, so from that file on the only blocks the native side has left to give back are those four: the Dart that
+// restarted must find the native side gave back those four and no other block, none of them twice, which would end
+// the process, to `CORE18 DONE`. Fewer than the four, or a fifth block, is `CORE18 FAILED` in words and no
+// `CORE18 DONE`. It needs no wait for a count to settle and no reading of what the allocator holds, because nothing
+// else in this process is dying to free anything.
+//
+// `traffic` (`--dart-define=hot_restart_flavor=traffic`): it ends a second Flutter engine while large replies and
+// frames are on their way to its Dart, and says what it saw — how many blocks the native side gave back while that
+// engine was started, ran and ended, and what the allocator holds where it held before that engine was started — to
+// `CORE18 SEEN`. That is a sight and no judgement: it says no DONE and no FAILED. A process counts frees and cannot
+// say which block any one of them was of, and that engine's own engine, previews and answers are among the blocks it
+// counts and frees, so no count of them can be the rule. That every block on its way goes back exactly once as the
+// Dart it was made for ends is held where a block can be named, on each platform: `BlockDeliveryTest` in Kotlin and
+// `BlockDeliveryTests` in Swift, each running the host's own detach and end before a memory that counts each
+// address it gives back. `dropped_blocks_test` on a device counts the blocks that came back over the engines and
+// isolates it ends — at least how many, never which — and `block_session_test` holds Dart's own take of every
+// block before it is read or freed. This flavour leaves no replies, so it says nothing more of CORE18 after the
+// restart.
+//
 // It also shuts down an engine twice while its end is held up for eight seconds, and is restarted meanwhile; the Dart
 // that restarted shuts that engine down a third time, which must answer only once the end is due, to `LC2 WAIT`.
 //
@@ -38,6 +61,7 @@ import 'package:dart_craft/src/generated/bridge.g.dart';
 import 'package:dart_craft/src/craft_engine.dart';
 import 'package:dart_craft_example/counted_frames.dart';
 import 'package:dart_craft_example/main.dart';
+import 'package:dart_craft_example/second_engine.dart';
 import 'package:dart_craft_example/stand_in.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -114,6 +138,7 @@ Future<void> _start() async {
     'heard and never said so ${untold.id}, running ${running.id}',
   );
   print('LC2 FRAMES STARTED held ${_held.length} frames as bytes');
+  await _leave();
   await _startEnding();
   print(
     'CORE56 STARTED previews with textures ${showing.handle.textureId} and '
@@ -123,6 +148,148 @@ Future<void> _start() async {
 }
 
 const _heldFrames = 5;
+
+/// Which CORE18 scenario this run makes, named on the command line as `--dart-define=hot_restart_flavor=traffic`.
+const String _flavor = String.fromEnvironment(
+  _flavorDefine,
+  defaultValue: _leftFlavor,
+);
+
+/// The define the two CORE18 scenarios are told apart by, as this tool's other runs are told apart by a define.
+const String _flavorDefine = 'hot_restart_flavor';
+
+/// The scenario that leaves replies untaken and checks what the native side gives back of them, which is the run
+/// when no flavour is named.
+const String _leftFlavor = 'left';
+
+/// The scenario that ends a Flutter engine while answers are on their way to it, and says what it saw.
+const String _trafficFlavor = 'traffic';
+
+/// How many replies the first Dart is sent and does not take.
+const _leftReplies = 4;
+
+/// Where the Dart that restarts is told how many blocks the native side had given back before those replies were
+/// made, and which engine they were asked of.
+final _leftFile = File('${Directory.systemTemp.path}/core18_left_replies.txt');
+
+Future<int> _nativeFrees() async =>
+    (await enginesChannel.invokeMethod<int>('nativeFrees'))!;
+
+Future<int> _nativeHeap() async =>
+    (await enginesChannel.invokeMethod<int>('nativeHeap'))!;
+
+/// The CORE18 this Dart makes, which is the flavour the command line named, and never both of them at once.
+///
+/// As `left`, and as the run stands when none is named, it is sent the replies it does not take, of an engine of its
+/// own since the running job holds the other's one thread, and writes what the native side had given back before
+/// them. As `traffic` it ends a Dart that has answers on their way to it, and says what it saw.
+Future<void> _leave() async {
+  if (_flavor == _trafficFlavor) {
+    await _traffic();
+    return;
+  }
+  final asked = await CraftEngine.start(standInNoun);
+  final before = await _nativeFrees();
+  await leaveReplies(asked.handle, _leftReplies);
+  await _leftFile.writeAsString('$before ${asked.handle}');
+  print(
+    'CORE18 STARTED left $_leftReplies replies of ${leftReplyBytes ~/ 1024} KiB untaken, with no answers on '
+    'their way in this process; the native side had given back $before blocks before them',
+  );
+}
+
+/// Ends a Dart that has answers on their way to it, and says what the native side gave back and what the allocator
+/// holds.
+///
+/// This is a sight and no judgement. The count is read before that Flutter engine was started, so that none of its
+/// blocks are outside it, and it holds that engine's own engine, previews and taken answers along with the answers
+/// on their way; a process counts frees and cannot say which block any one of them was of, so no count of it can be
+/// the rule that none was kept. That rule is held where a block can be named and a memory counts what it gives back,
+/// on each platform: `BlockDeliveryTest` in Kotlin and `BlockDeliveryTests` in Swift, each running the host's own
+/// detach and end before a memory that counts each address. `dropped_blocks_test` on a device ends engines and
+/// isolates that have answers on their way too, and counts their frees: at least how many blocks came back, never
+/// which. `block_session_test` holds Dart's own side of the count, every block taken before it is read or freed.
+/// This line says SEEN and says no more.
+Future<void> _traffic() async {
+  final frees = await _nativeFrees();
+  final held = await _nativeHeap();
+  await enginesChannel.invokeMapMethod<String, Object?>('spawn', {
+    'entrypoint': 'engineOfManyAnswers',
+  });
+  // The first batch of its answers is made, sent or taken by now: the rest are on their way when it goes.
+  await Future<void>.delayed(const Duration(milliseconds: 60));
+  await enginesChannel.invokeMethod<void>('destroy');
+  // The blocks go back as that Dart's engines and sessions end, and as the answers reach an isolate that runs no
+  // more. The count grows for a while and then stops, which is when there is nothing more to be seen.
+  final clock = Stopwatch()..start();
+  var seen = await _nativeFrees();
+  var stoppedAt = clock.elapsedMilliseconds;
+  while (clock.elapsedMilliseconds < 20000) {
+    final now = await _nativeFrees();
+    if (now != seen) {
+      seen = now;
+      stoppedAt = clock.elapsedMilliseconds;
+    } else if (clock.elapsedMilliseconds - stoppedAt >= 500) {
+      break;
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  final holds = await _nativeHeap();
+  print(
+    'CORE18 SEEN ${seen - frees} blocks were given back while a second Flutter engine was started, had '
+    '$manyAnswers answers of ${manyAnswersBytes ~/ 1024} KiB on their way to it and ended; the allocator '
+    'holds ${holds ~/ 1024} KiB where it held ${held ~/ 1024} KiB before it was started',
+  );
+}
+
+/// What the native side gave back of what the Dart before was sent and did not take: the four left replies, and them
+/// alone — no other Dart in this process was started with answers on their way, and none is ending now but the one
+/// that wrote the file.
+Future<void> _leftAfterRestart() async {
+  if (!_leftFile.existsSync()) {
+    print('CORE18 NONE: no earlier Dart left replies');
+    return;
+  }
+  final [frees, handle] = _leftFile
+      .readAsStringSync()
+      .split(' ')
+      .map(int.parse)
+      .toList();
+  _leftFile.deleteSync();
+  await CraftBridgeApi().shutDown(handle);
+  // The four are given back as the isolate that was sent them ends, which is when the restart is made. The count is
+  // read as soon as it holds four: nothing else in this process has a block to give back, so there is nothing for a
+  // quiet period to wait for and nothing for a reading of the allocator to tell.
+  final clock = Stopwatch()..start();
+  while (await _nativeFrees() - frees < _leftReplies &&
+      clock.elapsed < const Duration(seconds: 10)) {
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  final freed = await _nativeFrees() - frees;
+  if (freed < _leftReplies) {
+    // The wait had its ten seconds and nothing else came back: a reply the Dart before was sent and did not take is
+    // still allocated, and this process has no other block that was ever on its way to anyone.
+    print(
+      'CORE18 FAILED the native side gave back only $freed blocks of the '
+      '$_leftReplies left',
+    );
+    return;
+  }
+  if (freed > _leftReplies) {
+    // A block was given back besides the four, in a process that started no answers and has nothing else to give
+    // back: the run is not the one the count reads.
+    print(
+      'CORE18 FAILED the native side gave back $freed blocks, more than the '
+      '$_leftReplies it left: something gave back a block beside them',
+    );
+    return;
+  }
+  print(
+    'CORE18 FOUND the native side gave back every one of the $_leftReplies '
+    'left replies, and none beside',
+  );
+  print('CORE18 DONE');
+}
 
 /// Where the Dart that restarts is told which engine was ending when its predecessor went, and when that end is due.
 final _endingFile = File('${Directory.systemTemp.path}/lc2_ending_engine.txt');
@@ -247,9 +414,7 @@ Future<void> _previewsAfterRestart(CraftEngine engine) async {
   print('CORE56 DONE');
 }
 
-Future<void> _find(CraftEngine engine) async {
-  // Asked first: what follows takes longer than the end has left to run, and a shut down made after it says nothing.
-  final ending = _endingAfterRestart();
+Future<void> _find(CraftEngine engine, Future<void> ending) async {
   final found = await engine.jobs();
   print(
     'CORE34 FOUND engine ${engine.handle}: '
@@ -304,6 +469,15 @@ Future<void> main() async {
   if (running.isEmpty) {
     await _start();
   } else {
-    await _find(running.last);
+    // Asked first: the wait below can run longer than the end has left to run, and a shut down made
+    // after the end is due says nothing; its answer is still waited for where it was.
+    final ending = _endingAfterRestart();
+    // The engine the Dart before asked without end is ended first, which leaves the one this Dart is to find. Only
+    // the flavour that left replies has a count for this Dart to read: the traffic run said what it saw and left
+    // nothing here.
+    if (_flavor == _leftFlavor) {
+      await _leftAfterRestart();
+    }
+    await _find((await CraftEngine.running(noun: standInNoun)).last, ending);
   }
 }
