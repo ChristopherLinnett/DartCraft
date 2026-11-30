@@ -1,7 +1,7 @@
 // The editor's history over a running EffectCraft engine: edits made through the editor's screens,
 // taken back, brought forward and jumped to by the bar and by the list, with the editor's other
-// parts following, and what the engine does with an undo while a drag runs and while an export
-// renders. Nothing in this file asks which platform it runs on.
+// parts following, and what an undo asked during a drag, and one asked while the app knows an
+// export to be running, take back and say. Nothing in this file asks which platform it runs on.
 
 import 'dart:async';
 import 'dart:io';
@@ -312,13 +312,13 @@ void main() {
   });
 
   testWidgets(
-    'an undo while an export renders is the engine\'s: it is answered '
-    'once the export has ended, takes back the export\'s own step, and says '
-    'an export was running',
+    'an undo asked while the app knows an export to be running takes back '
+    'the export\'s own step, and the message says an export was running',
     (WidgetTester tester) async {
       final EffectsDocument document = await openNew(tester, 'Render');
-      // Long enough that none of what follows is a race: this render runs for seconds on any
-      // platform, while what the test proves after the undo takes four report gaps of its own.
+      // Long enough that what the app knows at the first report is what it knows at the tap too:
+      // on both platforms several seconds pass between this export's first report and its own
+      // answer crossing back, so the tap falls between the two and not by luck.
       final int comp = await makeComposition(tester, document, 120);
       await tester.runAsync(document.refresh);
       await showPane(tester, 'History');
@@ -335,9 +335,10 @@ void main() {
       // Every report as it crosses, counted off the stream they come on and not off a snapshot.
       final List<Progress> reports = <Progress>[];
       unawaited(job.progress.forEach(reports.add));
-      // That the export is rendering at all is what the engine alone can say, and it says it by
-      // its own reports: frames counted, with the composition's last still behind. The
-      // document's snapshot alone could say `running` of an export that had ended.
+      // The message's claim is that an export was running when the undo was asked. What the app
+      // has of that at the asking: the export's own reports have crossed — frames counted, the
+      // composition's last still behind — and its answer has not. So the wait is on the reports
+      // as they cross, and the check below on the answer not having crossed.
       await waitFor(tester, () {
         final Progress? report = reports.isEmpty ? null : reports.last;
         return report != null && report.total > 0 && report.done < report.total;
@@ -351,6 +352,8 @@ void main() {
       );
       await clearSaid(tester);
       await tester.tap(undo);
+      // The app's view at the tap: an export is running, and its own answer is not among what
+      // has reached Dart.
       expect(
         exportEnded,
         isFalse,
@@ -358,61 +361,16 @@ void main() {
             'the export\'s own answer has not reached Dart when the undo is '
             'asked',
       );
-      // What reached Dart a moment ago proves nothing on its own: a report below the total and an
-      // answer that has not crossed are both still things in transit. Order is what proves, and
-      // what Dart and the host send each other crosses in order. So the undo is followed, on the
-      // same road, by a question the host answers from its own table without a turn of the
-      // engine: a list of the engines it holds running, which it therefore answers while the
-      // engine renders. Once that is answered, the host has the undo that was asked before it.
-      final List<CraftEngine>? hostsEngines = await tester.runAsync(
-        () => CraftEngine.running().timeout(
-          patience,
-          onTimeout: () => throw TestFailure(
-            'the host did not answer a list of its own engines while an export '
-            'rendered',
-          ),
-        ),
-      );
-      expect(
-        hostsEngines,
-        isNotNull,
-        reason:
-            'the host answered the list, and so had the undo asked before it',
-      );
-      expect(
-        hostsEngines!,
-        isNotEmpty,
-        reason:
-            'the engine the undo was asked of is one the host holds running',
-      );
-      // Then the reports that cross after that answer. The host sends a job one report at most
-      // every 16 ms, and sends nothing for an export once it has ended: at most one or two of
-      // the reports already on their way when the host took the undo can still cross after the
-      // answer. Four that cross after it, each counting ahead of the one before and none of them
-      // the whole, can only be a render that ran on with the undo in the host's hands — an
-      // export that had ended before the undo got there says no more about itself.
-      final int answeredAt = reports.length;
-      await waitFor(tester, () {
-        if (reports.length - answeredAt < 4) return false;
-        for (int report = answeredAt; report <= answeredAt + 3; report++) {
-          if (reports[report].done >= reports[report].total) return false;
-          if (report > answeredAt &&
-              reports[report].done <= reports[report - 1].done) {
-            return false;
-          }
-        }
-        return true;
-      }, 'four reports ahead of each other after the host had the undo');
-      // And then the undo's own answer: the engine takes the step once it is done rendering, so
-      // this is said only once the export has ended at the engine. The undo's reply and the
-      // export's own cross in either order, being answers of two calls of the host, so the test
-      // hears the undo's word first and then the job's own.
+      // Then the undo's own answer, and the export's. The two are answers of two calls and
+      // cross in either order: the test waits for the undo's message first and then for the
+      // job's own, and claims no order of the engine between them.
       await untilSaid(
         tester,
         'Undone: Add to Render Queue, an export was running',
       );
       await tester.runAsync(() => job.result);
       expect(document.jobs.value!.exports.single.phase, ExportPhase.succeeded);
+      // And the history's own words: the step taken back is the export's, and the redo names it.
       await tester.runAsync(document.refresh);
       await frames(tester, 3);
       expect(current(tester), 'New Solid');

@@ -215,8 +215,8 @@ void main() {
         expect(selected(tester), <String>['Original']);
       });
 
-      testWidgets('what the engine answers an undo with while it is busy '
-          'is said as it is, and the history stays what the engine lists', (
+      testWidgets('what the engine answers an undo with is said as it is, '
+          'and the history stays what the engine lists', (
         WidgetTester tester,
       ) async {
         final StandInHistory history = StandInHistory(<String>[

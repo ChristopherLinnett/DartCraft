@@ -23,10 +23,9 @@ final class HistoryCalls {
       _said('Went to', () => document.goTo(step));
 
   Future<String> _said(String did, Future<String> Function() call) async {
-    // What the jobs say at the asking is that an export was running then; whether the answer
-    // came only once it ended is not known here, and the wait is not what these words may
-    // claim. The engine answers nothing while it renders, so the wait is often the reason a
-    // call is slow: the words say the one thing that is known when it is slow, and no more.
+    // What the jobs say at the asking is that an export was running then. Whether the answer
+    // came only once it ended is not known here, and these words claim no such order: the
+    // suffix says the one thing known at the asking, and no more.
     final bool duringExport =
         document.jobs.value?.exports.any(
           (ExportState export) => export.isRunning,

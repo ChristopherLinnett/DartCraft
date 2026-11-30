@@ -40,7 +40,7 @@ class HistoryButtons extends StatelessWidget {
   Widget build(BuildContext context) {
     final DocumentSlice<HistoryState> history = session.document.history;
     // The jobs slice is read only while something listens to it, and a call of the history says
-    // when an export it waited for was running; its changes rebuild nothing here.
+    // only that an export was running when it was asked; its changes rebuild nothing here.
     return ValueListenableBuilder<JobsState?>(
       valueListenable: session.document.jobs,
       child: _buttons(history),
