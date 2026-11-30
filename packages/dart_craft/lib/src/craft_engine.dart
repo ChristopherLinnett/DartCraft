@@ -17,6 +17,7 @@ import 'gpu_choice.dart';
 import 'jobs.dart';
 import 'json_decoding.dart';
 import 'json_values.dart';
+import 'own_words.dart';
 import 'preview.dart';
 import 'recovery.dart';
 import 'replies.dart';
@@ -402,7 +403,10 @@ final class CraftBridge {
   Future<void> _begin() async {
     try {
       frames.blocks.session = _session = BlockSession.begin(
-        await _api.beginSession(),
+        await readReply(
+          'the bridge began a session this version cannot read',
+          _api.beginSession,
+        ),
       );
     } on Object {
       // The next start, or finding, of an engine asks again: a native side that does not answer now may then.
@@ -445,7 +449,13 @@ final class CraftBridge {
   /// The engines still running; see [CraftEngine.running].
   Future<List<CraftEngine>> runningEngines({String? noun}) async {
     await _crossing(_begun);
-    final engines = await _crossing(_api.runningEngines);
+    final engines = await _crossing(
+      () => readReply(
+        'the bridge answered which engines run in a way this version cannot '
+        'read',
+        _api.runningEngines,
+      ),
+    );
     return [
       for (final engine in engines)
         if (noun == null || engine.noun == noun)

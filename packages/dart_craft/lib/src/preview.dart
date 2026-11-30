@@ -606,8 +606,14 @@ final class Previews {
       onError: (Object _) {},
     );
     final made = await _crossing(
-      () =>
-          _api.createPreview(_session, engine.handle, _sizeMessage(pixelSize)),
+      () => readReply(
+        'the bridge answered a preview in a way this version cannot read',
+        () => _api.createPreview(
+          _session,
+          engine.handle,
+          _sizeMessage(pixelSize),
+        ),
+      ),
     );
     final controller = PreviewController._(
       this,

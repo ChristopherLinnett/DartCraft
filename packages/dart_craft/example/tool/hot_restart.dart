@@ -196,6 +196,17 @@ Future<void> _leftAfterRestart() async {
   await Future<void>.delayed(const Duration(milliseconds: 500));
   final freed = await _nativeFrees() - frees;
   final grew = await _nativeHeap() - heap;
+  if (freed < _leftReplies) {
+    // The wait had its ten seconds and the answers kept coming: fewer than the left replies came
+    // back, which is the one thing this check exists to say no about. Frees past the four are the
+    // answers on their way, and stand.
+    print(
+      'CORE18 FAILED the native side gave back only $freed blocks of the '
+      '$_leftReplies left; the allocator holds ${grew ~/ 1024} KiB more than '
+      'before them',
+    );
+    return;
+  }
   print(
     'CORE18 FOUND the native side gave back $freed blocks since: the '
     '$_leftReplies left and ${freed - _leftReplies} of the answers on their '
@@ -327,9 +338,7 @@ Future<void> _previewsAfterRestart(CraftEngine engine) async {
   print('CORE56 DONE');
 }
 
-Future<void> _find(CraftEngine engine) async {
-  // Asked first: what follows takes longer than the end has left to run, and a shut down made after it says nothing.
-  final ending = _endingAfterRestart();
+Future<void> _find(CraftEngine engine, Future<void> ending) async {
   final found = await engine.jobs();
   print(
     'CORE34 FOUND engine ${engine.handle}: '
@@ -384,8 +393,11 @@ Future<void> main() async {
   if (running.isEmpty) {
     await _start();
   } else {
+    // Asked first: the wait below can run longer than the end has left to run, and a shut down made
+    // after the end is due says nothing; its answer is still waited for where it was.
+    final ending = _endingAfterRestart();
     // The engine the Dart before asked without end is ended first, which leaves the one this Dart is to find.
     await _leftAfterRestart();
-    await _find((await CraftEngine.running(noun: standInNoun)).last);
+    await _find((await CraftEngine.running(noun: standInNoun)).last, ending);
   }
 }

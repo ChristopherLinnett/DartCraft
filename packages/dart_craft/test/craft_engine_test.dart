@@ -472,4 +472,47 @@ void main() {
       },
     );
   });
+
+  group('a reply of a wrong shape is a typed error too', () {
+    // The bridge's own rule, in the package's words: what crossed is checked, and a reply that is
+    // not the shape Dart declared is a typed error like any other, in the words of the kind it
+    // failed to be. A job's answer and a frame's are held to this where they are read; these are
+    // the replies of the bridge read at the bridge itself.
+    Matcher refusedIn(String words) => throwsA(
+      isA<InternalErrorException>().having(
+        (error) => error.message,
+        'message',
+        startsWith('$words:'),
+      ),
+    );
+
+    test('a session answered where the message goes, from a start', () async {
+      host.handlers['beginSession'] = (arguments) => ['text'];
+      await expectLater(
+        bridge.startEngine('stand-in'),
+        refusedIn('the bridge began a session this version cannot read'),
+      );
+    });
+
+    test('a session answered where the message goes, from a finding', () async {
+      host.handlers['beginSession'] = (arguments) => ['text'];
+      await expectLater(
+        bridge.runningEngines(),
+        refusedIn('the bridge began a session this version cannot read'),
+      );
+    });
+
+    test(
+      'an engine list answered where the list goes, from a finding',
+      () async {
+        host.handlers['runningEngines'] = (arguments) => ['text'];
+        await expectLater(
+          bridge.runningEngines(),
+          refusedIn(
+            'the bridge answered which engines run in a way this version cannot read',
+          ),
+        );
+      },
+    );
+  });
 }
