@@ -110,7 +110,9 @@ answers where they are, and Dart takes that memory over.
 ```dart
 final image = await engine.frameImage(request); // a ui.Image, to draw; dispose it when done
 final frame = await engine.frameBytes(request); // FrameData: width, height, rowBytes and the premultiplied BGRA bytes
+final straight = await engine.frameRgba(request); // FrameData with the pixels straight: RGBA, the colours not multiplied by the alpha
 final png = await engine.framePng(request);     // a PNG file's bytes
+final same = await engine.frame(request, FrameLayout.png); // any of the layouts by one call, with the size
 ```
 
 `request` is the frame's request as the Craft app's plugin words it; nothing here names a field of it. The bytes are a
@@ -140,12 +142,15 @@ await preview.dispose();
 - **What the texture holds:** the composition with its own alpha, premultiplied, without its background colour,
   fitted inside the texture and centred, the rest transparent, on both platforms.
 - **A source** (`PreviewSource`) is the engine plugin's own request as UTF-8 JSON, without any time. This package
-  carries it to the native side and never reads it; the plugin (`effects_dart`) builds it.
+  carries it to the native side and names no field of it; the plugin (`effects_dart`) builds it, and its engine, or the
+  `PreviewRequests` of its native side, reads it.
 - **Times** are composition seconds in a `double`, and every moment is microseconds on the clock of Dart's
   `Timeline.now`. `shown` is a report of what was put into the texture, never a clock: an app draws its playhead
   from `PreviewPlayback.timeAt`.
 - **The size in use** (`handle.pixelSize`) is the size asked, scaled down to where the fitted composition is at its
-  own pixels when the asked size is larger. Any size may be asked.
+  own pixels when the asked size is larger. A size is at most `maxPreviewSide` pixels a side and `maxPreviewPixels` in
+  all (the pixels a frame the native boundary carries holds): a larger one fails with an `InvalidParamsException` that
+  names the size and both limits, and nothing is allocated for it.
 - **The feed** (`handle.feed`) is `frame`, where the engine renders each frame into the texture at the size in
   use, so a smaller texture is a cheaper frame, and `gpu` on Android, where the engine draws into the texture
   itself with the composition's alpha, for an engine started with a GPU whose plugin gave the core its preview
@@ -195,10 +200,17 @@ none. So a number the engine wrote `2.0` is a `double` in Dart, an object's keys
 number above 2 to the power 53 keeps every digit, up to the largest a Dart `int` holds. Text that is not JSON, a trailing
 comma among it, is refused by the engine with `InvalidParams`, on both platforms; `encodeJson` writes none.
 
-A Craft plugin makes its engine previewable natively: its starter hands the adapter its `PreviewRequests`
-(`previewParams`, which builds one frame's request from a source and a time and answers the content's pixel size), with
-`asBridgeEngine(previewRequests)` on both platforms. On Android that engine has the GPU feed, and a wrapper of it
-written with Kotlin's `by` keeps it. Nothing else is registered.
+A Craft plugin makes its engine previewable natively, by the adapter its starter answers, on both platforms. Which one
+is the plugin author's choice:
+
+| The plugin's engine | The starter answers |
+|---|---|
+| answers `previewRequest` in its method table, the method that answers a frame's request and the content's pixel size, as EffectCraft's does | `asPreviewingBridgeEngine()`: the core asks the engine for each frame's request and passes it on as it is, so the plugin writes none. The preview's source is the method's own parameters, such as the composition, to which the core adds the `time`, `width` and `height` of the frame |
+| answers no such method | `asBridgeEngine(previewRequests)`, with a `PreviewRequests` of the plugin's own: `previewParams`, which builds one frame's request from a source and a time and answers the content's pixel size |
+| is not to be previewed | `asBridgeEngine()`: a preview of it is refused by name |
+
+On Android a previewed engine has the GPU feed, and a wrapper of it written with Kotlin's `by` keeps it. Nothing else is
+registered.
 
 ## Testing on a host, with no engine
 

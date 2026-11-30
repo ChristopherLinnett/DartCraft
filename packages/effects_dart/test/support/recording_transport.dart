@@ -40,7 +40,7 @@ final class HeldRequest {
 /// [reply] (or what [answerRequest] makes of the request, or [mcpReply], or what [answerLine]
 /// makes of the line), or fails with [failure] when one is set. With [holdLines] or
 /// [holdRequests], a line or a request is answered only when a test says so.
-final class RecordingTransport implements EngineTransport {
+base class RecordingTransport implements EngineTransport {
   /// A transport that answers every request with [reply] and every line with [mcpReply].
   RecordingTransport({
     this.reply,
@@ -182,8 +182,8 @@ final class RecordingTransport implements EngineTransport {
       answerStartJob(life, method, params, failure: failure);
 
   @override
-  Future<FrameData> frameBytes(Map<String, Object?> params) =>
-      answerFrameBytes(life, params, failure: failure);
+  Future<FrameData> frame(Map<String, Object?> params, FrameLayout layout) =>
+      answerFrame(life, params, layout, failure: failure);
 
   @override
   Future<ui.Image> frameImage(Map<String, Object?> params) =>

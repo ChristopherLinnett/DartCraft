@@ -918,8 +918,9 @@ void main() {
   }, timeout: momentsTimeout);
 
   test('the bridge\'s own reads, props, get, frame, timings, commands and '
-      'recovery, and the refusal of a preview, each leave the history and the '
-      'editor\'s state as they were', () async {
+      'recovery, a preview shown, resized, refused, played and disposed of as it '
+      'draws, and the end of one, each leave the history and the editor\'s state '
+      'as they were', () async {
     final Directory scratch = Directory.systemTemp.createTempSync('st4-');
     addTearDown(() => scratch.deleteSync(recursive: true));
     final EffectsDocument document = await EffectsDocument.start(
@@ -927,6 +928,13 @@ void main() {
     );
     addTearDown(document.dispose);
     final EffectsEngine engine = document.engine;
+    final ItemReference previewed = await makeSolidComposition(
+      engine,
+      2,
+      name: 'Previewed',
+      width: 1080,
+      height: 1920,
+    );
     final int comp = asInt(
       asMap(
         await engine.comp.new_(
@@ -943,6 +951,13 @@ void main() {
     );
     await engine.set(path: opacity, layer: ItemReference.id(layer), value: 50);
     await engine.time.set_(time: 1);
+    // A slice is read while it is listened to: what a play takes of the composition is the document's.
+    final DocumentSlice<CompositionState> figures = document
+        .composition(previewed.toJson() as int)
+        .settings;
+    void listener() {}
+    figures.addListener(listener);
+    addTearDown(() => figures.removeListener(listener));
     await document.refresh();
 
     // The core's own engine, the one the document started: the reads below that the effects
@@ -950,6 +965,8 @@ void main() {
     final CraftEngine core = (await CraftEngine.running(noun: effectsNoun))
         .single;
 
+    PreviewController? preview;
+    addTearDown(() async => preview?.dispose());
     await expectReadsChangeNothing(
       reads: <String, Future<void> Function()>{
         'props': () async {
@@ -988,13 +1005,58 @@ void main() {
           expect(frame.height, greaterThan(0));
           expect(frame.bytes, isNotEmpty);
         },
-        // The plugin offers no preview to a Dart app at this pin, so a preview is made and
-        // refused by name, which is a read that changed nothing, and there is none to end.
+        // Every preview below is at a time that is not a playhead, and all but one of a composition that is not the
+        // active one: a preview that opened what it draws, or moved a playhead to it, would show in the state.
         'preview': () async {
-          await expectLater(
-            PreviewController.create(core, pixelSize: const Size(64, 36)),
-            throwsA(isA<UnsupportedException>()),
+          preview = await engine.startPreview(pixelSize: const Size(64, 36));
+          final PreviewShown? shown = await preview!.showComp(
+            comp: previewed,
+            seconds: 0.5,
           );
+          expect(shown?.seconds, 0.5);
+        },
+        'a preview of the active composition': () async {
+          expect((await preview!.showComp(seconds: 0.5))?.seconds, 0.5);
+        },
+        'a preview resized': () async {
+          await preview!.setPixelSize(const Size(128, 72));
+          expect(
+            (await preview!.showComp(comp: previewed, seconds: 0.5))?.seconds,
+            0.5,
+          );
+          expect(preview!.handle.pixelSize.value, const Size(128, 72));
+        },
+        'a preview that fails': () async {
+          await expectLater(
+            preview!.showComp(comp: const ItemReference.id(9999), seconds: 0.5),
+            throwsA(isA<NotFoundException>()),
+          );
+        },
+        'a preview played and stopped': () async {
+          final Future<void> told = nextChangeOf(preview!.handle.shown);
+          await preview!.playComp(
+            figures.value!,
+            comp: previewed,
+            from: 0.5,
+            loop: true,
+          );
+          await told;
+          expect(await preview!.stop(), isNotNull);
+        },
+        'a preview disposed in the middle of a draw': () async {
+          final PreviewController drawing = await engine.startPreview(
+            pixelSize: const Size(1080, 1920),
+          );
+          final Future<PreviewShown?> shown = drawing.showComp(
+            comp: previewed,
+            seconds: 0.5,
+          );
+          await drawing.dispose();
+          expect(await shown, isNull);
+        },
+        'endPreview': () async {
+          await preview!.dispose();
+          expect(preview!.handle.status.value.state, PreviewState.disposed);
         },
         'recovery': () async {
           expect(await engine.recovery(), isA<Recovery>());

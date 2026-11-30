@@ -3,14 +3,18 @@
 // result checked, as the parent's Swift and Kotlin runners do on a phone. The oracle, the
 // EffectCraft command line, is a program of the desktop, so what the corpus holds the two sides to
 // each other for (`same`, and the comparisons of files) is the desktop runner's; here a
-// comparison's file must be there and hold something. Nothing here asks which platform it runs on.
+// comparison's file must be there and hold something. A frame is held to one thing more, which needs
+// no oracle: it is one picture, whichever layout it is asked for in. Nothing here asks which platform
+// it runs on.
 
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
 
+import '../pixels.dart';
 import '../support.dart' show namesIn;
 import 'corpus.dart';
 
@@ -54,21 +58,21 @@ typedef StartEngine = Future<EffectsEngine> Function(
 /// The bytes of a file of the corpus, by its path from the corpus file's folder.
 typedef ReadCorpusFile = Future<List<int>> Function(String path);
 
-/// Why this runner makes no part of [scenario], or null when it can make every call: a frame is
-/// written as a file in a form `EffectsEngine` does not answer, its requests take an object and
-/// nothing else, and a step that asks for the GPU is held to the CPU's render, which this runner does
-/// not make.
+/// Why this runner makes no part of [scenario], or null when it can make every call: its requests
+/// and its frames take an object and nothing else, and a step that asks for the GPU is held to the
+/// CPU's render, which this runner does not make.
 String? unrunnableBy(Scenario scenario) {
   for (final Step step in scenario.steps) {
     if (step.host?.gpu ?? false) return 'asks for the GPU';
     for (final Call call in step.calls) {
       switch (call) {
-        case FrameCall():
-          return 'makes a frame call';
+        case FrameCall(:final Object? params)
+            when params is! Map<Object?, Object?>:
+          return 'sends frame parameters that are no object';
         case RequestCall(:final String method, :final Object? params)
             when params is! Map<Object?, Object?>:
           return 'sends `$method` parameters that are no object';
-        case RequestCall() || McpCall():
+        case RequestCall() || FrameCall() || McpCall():
           break;
       }
     }
@@ -330,10 +334,129 @@ final class ScenarioRunner {
                 case final String reply)
               _replyOf(reply),
         ];
-      case FrameCall():
-        throw const RunnerFailure(
-          'a frame call is one this runner cannot make',
+      case FrameCall(
+        :final Object? params,
+        :final FrameFormat format,
+        :final String out,
+      ):
+        final Map<String, Object?> sent = _fields(params, container);
+        final FrameData frame = await engine.frame(sent, _layoutOf(format));
+        final ui.Image picture = await _pictureOf(frame);
+        try {
+          await _holdToOtherLayout(engine, sent, frame, picture);
+          await _write(container, out, switch (format) {
+            FrameFormat.png => frame.bytes,
+            FrameFormat.rgba8 => await pixelsOf(
+              picture,
+              format: ui.ImageByteFormat.png,
+            ),
+          });
+        } finally {
+          picture.dispose();
+        }
+        return <Object?>[
+          <String, Object?>{'width': frame.width, 'height': frame.height},
+        ];
+    }
+  }
+
+  /// The layout the engine is asked for a frame of [format] in: exhaustive, so a format the corpus
+  /// gains is named here before this builds.
+  static FrameLayout _layoutOf(FrameFormat format) => switch (format) {
+    FrameFormat.png => FrameLayout.png,
+    FrameFormat.rgba8 => FrameLayout.rgba8Straight,
+  };
+
+  /// Holds [frame], asked for with [sent] and shown as [picture], to the same frame asked for in the
+  /// other layout a corpus's frame is written from. A file that is there and holds something says
+  /// nothing of its pixels, and only the desktop has the oracle's, but the engine's PNG and its straight
+  /// pixels cross to Dart each in its own way, so an answer that is wrong in one of them is another
+  /// picture than the other's. The two answers are held to one picture only when they answer one
+  /// shape: the same pixels side by side and one above the other are the same bytes.
+  static Future<void> _holdToOtherLayout(
+    EffectsEngine engine,
+    Map<String, Object?> sent,
+    FrameData frame,
+    ui.Image picture,
+  ) async {
+    final FrameData other = await engine.frame(
+      _otherLayoutRequest(sent),
+      frame.layout == FrameLayout.png
+          ? FrameLayout.rgba8Straight
+          : FrameLayout.png,
+    );
+    final ui.Image otherPicture = await _pictureOf(other);
+    try {
+      if ((other.width, other.height) != (frame.width, frame.height)) {
+        throw RunnerFailure(
+          'the frame as ${frame.layout.name} is ${frame.width} by ${frame.height}, '
+          'and as ${other.layout.name} it is ${other.width} by ${other.height}',
         );
+      }
+      final String? difference = pictureDifference(
+        await pixelsOf(picture),
+        await pixelsOf(otherPicture),
+        width: frame.width,
+      );
+      if (difference != null) {
+        throw RunnerFailure(
+          'the frame as ${frame.layout.name} is not the frame as ${other.layout.name}: $difference',
+        );
+      }
+    } finally {
+      otherPicture.dispose();
+    }
+  }
+
+  /// The request to ask the other layout with. A frame of a composition is a read and its request
+  /// is asked again whole. A template's frame is a change: it makes an instance in the document and
+  /// leaves it there, so asking the other layout with the same request would import the template
+  /// once more, leave the scenario holding a second instance, and move the active composition onto
+  /// it. The instance the first frame left is the active composition, so the other layout is asked
+  /// with the frame parameters alone — the request the frame carries under `frame` — which render
+  /// the same picture from the first instance.
+  static Map<String, Object?> _otherLayoutRequest(Map<String, Object?> sent) {
+    if (sent['template'] != null) {
+      if (sent['frame'] case final Map<Object?, Object?> parameters) {
+        return <String, Object?>{
+          for (final MapEntry<Object?, Object?> entry in parameters.entries)
+            '${entry.key}': entry.value,
+        };
+      }
+    }
+    return sent;
+  }
+
+  /// The picture [frame] holds, as the platform's renderer reads it, which must be of the size the
+  /// frame says it is.
+  static Future<ui.Image> _pictureOf(FrameData frame) async {
+    final ui.Image picture;
+    try {
+      picture = await decoded(frame);
+    } on Exception catch (error) {
+      throw RunnerFailure('cannot read the ${frame.layout.name}: $error');
+    }
+    if ((picture.width, picture.height) != (frame.width, frame.height)) {
+      final String found = '${picture.width} by ${picture.height}';
+      picture.dispose();
+      throw RunnerFailure(
+        'the ${frame.layout.name} is $found, and the frame says ${frame.width} by ${frame.height}',
+      );
+    }
+    return picture;
+  }
+
+  /// Writes [bytes] to [out] in [container], as the plug-in's own `Io` failure when it cannot.
+  static Future<void> _write(
+    String container,
+    String out,
+    List<int> bytes,
+  ) async {
+    try {
+      await File('$container/$out').writeAsBytes(bytes);
+    } on FileSystemException catch (error) {
+      final String detail = 'cannot write $out: ${error.message}';
+      throw IoException(detail, message: detail);
     }
   }
 
@@ -346,17 +469,22 @@ final class ScenarioRunner {
     }
   }
 
+  /// The object [params] holds with the scenario's folder [container] written wherever it says
+  /// `<container>`; the scenario's reading has refused any other.
+  static Map<String, Object?> _fields(Object? params, String container) =>
+      <String, Object?>{
+        if (replacing(params, containerMarker, container)
+            case final Map<Object?, Object?> fields)
+          for (final MapEntry<Object?, Object?> entry in fields.entries)
+            '${entry.key}': entry.value,
+      };
+
   /// The parameters [call] is sent with from the scenario's folder [container]: its `params` with
   /// the folder's path written wherever they say `<container>`, and under each key of its `files`
   /// the text of the file that key names. A file that does not read fails the call as the plug-in's
   /// own refusal of one would, as it does in the parent's runners.
   Map<String, Object?> _parameters(RequestCall call, String container) {
-    final Map<String, Object?> sent = <String, Object?>{
-      if (replacing(call.params, containerMarker, container)
-          case final Map<Object?, Object?> fields)
-        for (final MapEntry<Object?, Object?> entry in fields.entries)
-          '${entry.key}': entry.value,
-    };
+    final Map<String, Object?> sent = _fields(call.params, container);
     for (final MapEntry<String, String> file in call.files.entries) {
       try {
         sent[file.key] = File('$container/${file.value}').readAsStringSync();

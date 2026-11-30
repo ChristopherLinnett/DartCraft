@@ -129,7 +129,7 @@ void main() {
   test('a frame method that answers where the frame is passes', () {
     expect(
       problemsOf(
-        '$_queue\nFrameMessage frame(int handle, Uint8List params);',
+        '$_queue\nFrameMessage frame(int session, int handle, Uint8List params);',
         types: 'class FrameMessage { int? address; }',
       ),
       isEmpty,
@@ -161,6 +161,60 @@ void main() {
         'CraftBridgeApi.$name: gives memory back, which only Dart does once a frame is answered',
       ], reason: method);
     }
+  });
+
+  group('a method whose answer can hold the address of native memory', () {
+    const types = '''
+class AtAnAddress { int? address; }
+class HoldingOne { List<String?>? notes; AtAnAddress? carried; }
+class HoldingMany { List<AtAnAddress?>? many; }
+class HoldingItself { HoldingItself? next; HoldingOne? one; }
+''';
+    const problem =
+        'CraftBridgeApi.ask: can answer native memory, and does not name the session it answers first';
+
+    for (final answer in [
+      'AtAnAddress',
+      'AtAnAddress?',
+      'HoldingOne',
+      'HoldingMany',
+      'HoldingItself',
+      'List<AtAnAddress>',
+    ]) {
+      test('passes when it names the session first: $answer', () {
+        expect(
+          problemsOf(
+            '$_queue\n$answer ask(int session, int handle);',
+            types: types,
+          ),
+          isEmpty,
+        );
+      });
+
+      for (final parameters in [
+        '',
+        'int handle',
+        'int handle, int session',
+        'Uint8List session',
+      ]) {
+        test('fails with ($parameters): $answer', () {
+          expect(
+            problemsOf('$_queue\n$answer ask($parameters);', types: types),
+            [problem],
+          );
+        });
+      }
+    }
+
+    test('is one that answers an address, and no other', () {
+      expect(
+        problemsOf(
+          '$_queue\nNothingOfIt ask(int handle);',
+          types: 'class NothingOfIt { int? length; NothingOfIt? next; List<int?>? all; }',
+        ),
+        isEmpty,
+      );
+    });
   });
 
   test('a definition that does not parse fails by saying so', () {

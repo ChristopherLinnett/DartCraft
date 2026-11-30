@@ -31,11 +31,12 @@ Set<String> _membersOf(String path, String name) {
 void main() {
   // A list once handed out cannot be made to refuse a read, so a frame's bytes have no call that frees them: the
   // collector does. Whatever is added to the type is weighed against that here, by whoever adds it.
-  test('a frame as bytes is its size and its bytes, with nothing that frees '
-      'them', () {
+  test('a frame as bytes is its size, its layout and its bytes, with nothing '
+      'that frees them', () {
     expect(_membersOf('lib/src/frames.dart', 'FrameData'), {
       'FrameData',
       'bytesPerPixel',
+      'layout',
       'width',
       'height',
       'rowBytes',

@@ -6,6 +6,7 @@ import 'package:craft_gate/craft_gate.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
+import 'printed.dart';
 import 'recording_shell.dart';
 import 'stuck_process.dart';
 import 'test_tree.dart';
@@ -2133,15 +2134,15 @@ Future<void> main() async {
         // Wait until the child says the watch is in place — `dart run`
         // takes its time arriving — and only then send the signal.
         final armed = Completer<void>();
-        final words = StringBuffer();
-        child.stdout
-            .transform(utf8.decoder)
-            .transform(const LineSplitter())
-            .listen((line) {
-              words.writeln(line);
-              if (line == 'armed' && !armed.isCompleted) armed.complete();
-            });
-        unawaited(child.stderr.transform(utf8.decoder).forEach(words.writeln));
+        late final Printed words;
+        words = Printed(
+          child,
+          onWords: () {
+            if ('$words'.contains('armed') && !armed.isCompleted) {
+              armed.complete();
+            }
+          },
+        );
         await armed.future.timeout(const Duration(seconds: 60));
         child.kill(signal);
         expect(
@@ -2151,7 +2152,8 @@ Future<void> main() async {
               'a watched signal ends the child by its own code, not by '
               'the default that ends a process with no word printed',
         );
-        expect(words.toString(), contains('heard'));
+        await words.whole();
+        expect('$words', contains('heard'));
       }, timeout: const Timeout(Duration(minutes: 2)));
     }
 
@@ -2222,7 +2224,7 @@ Future<void> main() async {
 
     /// Runs the Dart program [script] over this package with [words], and
     /// answers its exit code and what it printed, failing past [within].
-    Future<({int code, String printed})> programRan(
+    Future<({int code, Printed printed})> programRan(
       File script,
       List<String> words, {
       required Duration within,
@@ -2232,11 +2234,9 @@ Future<void> main() async {
         script.path,
         ...words,
       ], workingDirectory: sandbox.path);
-      final printed = StringBuffer();
-      unawaited(program.stdout.transform(utf8.decoder).forEach(printed.write));
-      unawaited(program.stderr.transform(utf8.decoder).forEach(printed.write));
+      final printed = Printed(program);
       final code = await program.exitCode.timeout(within);
-      return (code: code, printed: '$printed');
+      return (code: code, printed: printed);
     }
 
     File tool(String name, String text) {
@@ -2508,9 +2508,12 @@ Future<void> main(List<String> words) async {
         stubborn.path,
         writes.path,
       ], within: const Duration(seconds: 60));
-      expect(code, 7, reason: printed);
-      expect(printed, contains('unanswered true'));
+      expect(code, 7, reason: '$printed');
+      // Asked before the words are waited for: a tool that was left holds them
+      // open until it ends by itself, and writes no more then either.
       expect(await grows(writes), isFalse, reason: 'it was killed first');
+      await printed.whole();
+      expect('$printed', contains('unanswered true'));
     }, timeout: const Timeout(Duration(minutes: 2)));
 
     test('a program whose start never answers leaves with its exit code, '
@@ -2552,8 +2555,9 @@ Future<void> main() async {
         const [],
         within: const Duration(seconds: 20),
       );
-      expect(code, 7, reason: printed);
-      expect(printed, contains('unanswered true'));
+      expect(code, 7, reason: '$printed');
+      await printed.whole();
+      expect('$printed', contains('unanswered true'));
     }, timeout: const Timeout(Duration(minutes: 2)));
 
     test('a start that fails while the run is being stopped leaves nothing '
@@ -2644,16 +2648,19 @@ Future<void> main() async {
         script.path,
       ], workingDirectory: sandbox.path);
       final clock = Stopwatch();
-      final printed = StringBuffer();
       final said = Completer<void>();
-      program.stdout.transform(utf8.decoder).listen((words) {
-        printed.write(words);
-        clock.start();
-        if (!said.isCompleted) said.complete();
-      });
-      unawaited(program.stderr.transform(utf8.decoder).forEach(printed.write));
+      final printed = Printed(
+        program,
+        onWords: () {
+          clock.start();
+          if (!said.isCompleted) said.complete();
+        },
+      );
       await said.future.timeout(const Duration(seconds: 60));
       expect(await program.exitCode.timeout(const Duration(seconds: 30)), 7);
+      clock.stop();
+      // The tool it did not wait for holds the output until it ends itself.
+      await printed.whole();
       expect('$printed', contains('not ended true'));
       expect(
         clock.elapsed,
@@ -2746,14 +2753,11 @@ Future<void> main() async {
           'PATH': '${stand.path}:${Platform.environment['PATH']}',
         },
       );
-      final printed = StringBuffer();
-      final out = program.stdout.transform(utf8.decoder).listen(printed.write);
-      final err = program.stderr.transform(utf8.decoder).listen(printed.write);
+      final printed = Printed(program);
       addTearDown(() => program.kill(ProcessSignal.sigkill));
       await untilWritten(writes);
       if (outputGone) {
-        await out.cancel();
-        await err.cancel();
+        await printed.stop();
       }
       program.kill(signal);
       expect(
@@ -2761,8 +2765,13 @@ Future<void> main() async {
         1,
         reason: '$printed',
       );
-      if (!outputGone) expect('$printed', contains(_terminated));
+      // Asked before the words are waited for, as a tool that was left writes
+      // no more once it has let go of them.
       expect(await grows(writes), isFalse, reason: 'nothing writes on');
+      if (!outputGone) {
+        await printed.whole();
+        expect('$printed', contains(_terminated));
+      }
       expect(buildLockIn(parents.path).existsSync(), isFalse);
       expect(temporaryParentIn(parents.path, commit).existsSync(), isFalse);
       expect(builtParentIn(parents.path, commit).existsSync(), isFalse);

@@ -20,7 +20,7 @@ public final class EffectsDartPlugin: NSObject, FlutterPlugin {
             return ParentEngineDoor(
                 request: engine.requestJSON, mcp: engine.mcp, frame: engine.frameJSON(params:format:),
                 job: engine.jobJSON, recovery: engine.recovery, shutDown: engine.shutDown
-            ).asBridgeEngine()
+            ).asPreviewingBridgeEngine()
         }
     }
 }

@@ -6,6 +6,7 @@ import 'dart:ffi';
 import 'dart:io' show Platform;
 import 'dart:isolate';
 
+import 'block_session.dart';
 import 'craft_exception.dart';
 import 'json_decoding.dart';
 import 'own_words.dart';
@@ -28,9 +29,9 @@ Pointer<Void> Function(int length) cLibraryMalloc() =>
       Pointer<Void> Function(int)
     >('malloc');
 
-/// The one `free` of the memory the native side allocates for Dart, found once: the function a list or a holder is
-/// finalized with and the call that frees at once are the same function, so every form frees the same way and a
-/// test counts all of them in one place.
+/// The one `take` and the one `free` of the memory the native side allocates for Dart. The `free` is found once: the
+/// function a list or a holder is finalized with and the call that frees at once are the same function, so every form
+/// frees the same way and a test counts all of them in one place.
 ///
 /// An app never makes one: the bridge's frames and replies share the one its bridge holds. A test makes one
 /// whose `free` counts.
@@ -41,6 +42,27 @@ final class NativeBlocks {
   }) : _findFree = free;
 
   final Pointer<NativeFinalizerFunction> Function() _findFree;
+
+  /// The session the native side's blocks are sent to, which a bridge sets before the first call that can be answered
+  /// with one. There is none where no native side sends any: in the isolate a block was handed to, and in a test that
+  /// makes its blocks itself.
+  BlockSession? session;
+
+  /// Takes [block] over from the native side that sent it: from here on it is this isolate's to read and to give
+  /// back, once. Whoever is handed a block by the bridge calls this before anything else, a check of its shape
+  /// included.
+  ///
+  /// Throws an [InternalErrorException] for a block the native side does not have for this isolate, which is then
+  /// neither read nor freed here.
+  void take(Pointer<Void> block) {
+    final session = this.session;
+    if (session != null && !session.take(block)) {
+      throw ownWords(
+        'the bridge answered a block this isolate cannot take: address '
+        '${block.address}, session ${session.number}',
+      );
+    }
+  }
 
   /// What gives a block back, as the function a list is finalized with and as the call that frees at once.
   late final Pointer<NativeFinalizerFunction> finalizerFunction = _findFree();

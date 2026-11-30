@@ -1,6 +1,7 @@
 // The engine's door: its start, the calls of the engine's method table that need only a way to
 // send a method and read its reply, and its end.
 
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:dart_craft/dart_craft.dart';
@@ -9,8 +10,10 @@ import 'core_transport.dart';
 import 'engine_job.dart';
 import 'engine_methods.dart';
 import 'engine_transport.dart';
+import 'frame_request.dart';
 import 'request_fields.dart';
 import 'item_reference.dart';
+import 'preview_transport.dart';
 import 'reply_shape.dart';
 import 'run_step.dart';
 
@@ -240,8 +243,8 @@ final class EffectsEngine {
     int? maxSide,
     double? scale,
     bool? transparent,
-  }) => _frame(
-    _transport.frameBytes,
+  }) => _frameIn(
+    FrameLayout.bgra8Premultiplied,
     comp: comp,
     time: time,
     frame: frame,
@@ -249,6 +252,53 @@ final class EffectsEngine {
     scale: scale,
     transparent: transparent,
   );
+
+  /// Renders one frame of [comp] as [frameBytes] does, and answers its pixels straight: rows of
+  /// four-byte pixels, red, green, blue and alpha, the colours not multiplied by the alpha, so a
+  /// pixel that is half transparent keeps the colour the composition gave it. The engine's core
+  /// writes the layout, and no byte of it is changed on the way to the app. The arguments are
+  /// those of [frameBytes], and so is the memory's lifetime.
+  ///
+  /// Throws a [CraftException] for whatever the engine refuses the frame with.
+  Future<FrameData> frameRgba({
+    ItemReference? comp,
+    double? time,
+    int? frame,
+    int? maxSide,
+    double? scale,
+    bool? transparent,
+  }) => _frameIn(
+    FrameLayout.rgba8Straight,
+    comp: comp,
+    time: time,
+    frame: frame,
+    maxSide: maxSide,
+    scale: scale,
+    transparent: transparent,
+  );
+
+  /// Renders one frame of [comp] as [frameBytes] does, and answers the bytes of the PNG file the
+  /// engine encodes of it, to write to a file or to share. The arguments are those of
+  /// [frameBytes], and so is the memory's lifetime. An app that wants the picture's size with the
+  /// file asks [EffectsEngine.frame] for [FrameLayout.png].
+  ///
+  /// Throws a [CraftException] for whatever the engine refuses the frame with.
+  Future<Uint8List> framePng({
+    ItemReference? comp,
+    double? time,
+    int? frame,
+    int? maxSide,
+    double? scale,
+    bool? transparent,
+  }) async => (await _frameIn(
+    FrameLayout.png,
+    comp: comp,
+    time: time,
+    frame: frame,
+    maxSide: maxSide,
+    scale: scale,
+    transparent: transparent,
+  )).bytes;
 
   /// Renders one frame of [comp] as [frameBytes] does, and answers it as an image Flutter draws on a
   /// canvas or in a `RawImage`, with the arguments of [frameBytes].
@@ -266,35 +316,66 @@ final class EffectsEngine {
     int? maxSide,
     double? scale,
     bool? transparent,
-  }) => _frame(
-    _transport.frameImage,
-    comp: comp,
-    time: time,
-    frame: frame,
-    maxSide: maxSide,
-    scale: scale,
-    transparent: transparent,
+  }) async => _transport.frameImage(
+    frameRequest(
+      comp: comp,
+      time: time,
+      frame: frame,
+      maxSide: maxSide,
+      scale: scale,
+      transparent: transparent,
+    ),
   );
 
-  /// Sends the frame request the six arguments make through [send], each checked to be JSON under
-  /// its own key: the one place a frame's keys are written, whichever form is asked for.
-  Future<T> _frame<T>(
-    Future<T> Function(Map<String, Object?> params) send, {
+  /// Renders the frame the engine's `frame` method is asked for with [params], and answers its
+  /// bytes in [format], with the picture's size.
+  ///
+  /// This is the generic door for a frame that the typed calls do not name, as [request] is for a
+  /// method and [job] for a job: an app prefers [frameBytes], [frameRgba] or [framePng] where the
+  /// six arguments they take say what it wants, and a binding that carries a frame's parameters as
+  /// JSON sends them here. The engine checks every key. What [format] lays out is [FrameLayout]'s to
+  /// say, and the memory's lifetime is [FrameData]'s.
+  ///
+  /// A template's frame is asked for here, with its `template`, its `values` and the `frame` that
+  /// holds its time. It changes the document, as `engine.templates.open` does: the engine makes the
+  /// template's instance in the project, renders it and leaves it there, so each such call adds its
+  /// compositions and its undo steps, and the instance's composition becomes the active one. An app
+  /// that asks for several frames of a template opens it once and asks for frames of its `comp`.
+  ///
+  /// A document that holds the engine reads again after a frame asked for with any key but the six
+  /// [frameBytes] sends, answered or refused, and after no other.
+  ///
+  /// Throws an [InvalidParamsException] that names where [params] holds something that is not
+  /// JSON, before anything is sent, and a [CraftException] for whatever the engine refuses the
+  /// frame with.
+  Future<FrameData> frame(
+    Map<String, Object?> params,
+    FrameLayout format,
+  ) async {
+    checkJson(params, path: 'params');
+    return _transport.frame(params, format);
+  }
+
+  /// Sends the frame request the six arguments make, each checked to be JSON under its own key,
+  /// asking for [layout]: the one place a typed frame call sends from, whichever form it is.
+  Future<FrameData> _frameIn(
+    FrameLayout layout, {
     required ItemReference? comp,
     required double? time,
     required int? frame,
     required int? maxSide,
     required double? scale,
     required bool? transparent,
-  }) async => send(
-    requestFields(<String, Object?>{
-      'comp': comp,
-      'time': time,
-      'frame': frame,
-      'maxSide': maxSide,
-      'scale': scale,
-      'transparent': transparent,
-    }),
+  }) async => _transport.frame(
+    frameRequest(
+      comp: comp,
+      time: time,
+      frame: frame,
+      maxSide: maxSide,
+      scale: scale,
+      transparent: transparent,
+    ),
+    layout,
   );
 
   /// Sends [method] of the engine's method table with [params], and answers its reply as the
@@ -358,6 +439,13 @@ final class EffectsEngine {
     checkJson(message, path: 'message');
     return _transport.mcpJson(message, thenParse: thenParse);
   }
+
+  /// A preview of this engine, asking [pixelSize] physical pixels: the controller `dart_craft` answers, whose handle
+  /// holds the texture an app shows with Flutter's own `Texture` widget. [CompositionPreviews] draws a composition
+  /// into it. A preview calls no command, so it adds nothing to the document's history and leaves its state as it
+  /// was. Throws an [UnsupportedException] for an engine of a transport that carries requests only.
+  Future<PreviewController> startPreview({required ui.Size pixelSize}) async =>
+      previewingOf(_transport).startPreview(pixelSize: pixelSize);
 
   /// What the engine's start did about the files an export left behind when the system killed the
   /// app: what it deleted, what it left as it was, and what it could not delete. The start has

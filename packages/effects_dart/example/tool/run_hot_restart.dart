@@ -20,32 +20,15 @@ import 'machine_run.dart';
 /// busy machine takes minutes, and nothing here is allowed to wait for good.
 const Duration flavorLimit = Duration(minutes: 40);
 
-Future<void> main(List<String> arguments) async {
-  final int deviceFlag = arguments.indexOf('-d');
-  if (deviceFlag < 0 || deviceFlag + 1 >= arguments.length) {
-    stderr.writeln(
-      'usage: dart run tool/run_hot_restart.dart -d <device> '
-      '[${flavors.join('] [')}]',
-    );
-    exit(64);
-  }
-  final String device = arguments[deviceFlag + 1];
-  final List<String> named = <String>[...arguments]
-    ..removeRange(deviceFlag, deviceFlag + 2);
-  final List<String> unknown = named
-      .where((String flavor) => !flavors.contains(flavor))
-      .toList();
-  if (unknown.isNotEmpty) {
-    stderr.writeln('no such flavor: ${unknown.join(', ')}');
-    exit(64);
-  }
-  bool held = true;
-  for (final String flavor in named.isEmpty ? flavors : named) {
-    held = await _prove(device, flavor) && held;
-  }
-  print('$proofWord ${held ? 'all held' : 'FAILED'}');
-  exit(held ? 0 : 1);
-}
+Future<void> main(List<String> arguments) async => exit(
+  await proveEach(
+    arguments,
+    program: 'tool/run_hot_restart.dart',
+    proofs: flavors,
+    word: proofWord,
+    prove: _prove,
+  ),
+);
 
 /// Runs one [flavor] on [device], and answers whether it ended `ok`.
 Future<bool> _prove(String device, String flavor) {

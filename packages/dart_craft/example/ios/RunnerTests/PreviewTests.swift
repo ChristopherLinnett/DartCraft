@@ -15,6 +15,7 @@ import UIKit
     private let textures = FakeTextures()
     private let pacers = ManualPacers()
     private let draws = HeldDraws()
+    private let pools = WatchedPools()
     private let main = HeldMain()
     private let clock = Shared<Int64>(1_000_000)
     private let notes = Shared<[String]>([])
@@ -42,7 +43,7 @@ import UIKit
             }))
         previews = PreviewHost(
             textures: textures, events: sender, main: main.post, pacers: pacers, now: { clock.value },
-            trace: { _, what in notes.change { $0.append(what) } }, draws: draws.begin)
+            trace: { _, what in notes.change { $0.append(what) } }, draws: draws.begin, pools: pools.pools)
         host = CraftBridgeHost(previews: previews)
         handle = try await Self.started(engine, on: host)
     }
@@ -127,6 +128,13 @@ import UIKit
     private func eventually(_ what: String, _ holds: @Sendable () -> Bool) async throws {
         for _ in 0..<4000 where !holds() { try await Task.sleep(for: .milliseconds(2)) }
         if !holds() { throw Never_(what) }
+    }
+
+    /// Waits until every draw begun so far has ended: everything a callback the test advanced started is finished,
+    /// so the counts read after this are of the draws there were going to be, without waiting elapsed time that a
+    /// draw merely slow could outlive.
+    private func noDrawsInFlight(_ what: String) async throws {
+        try await eventually(what) { self.draws.started.value == self.draws.ended.value }
     }
 
     /// Everything told so far, once the main queue has sent what was posted to it.
@@ -239,7 +247,7 @@ import UIKit
         [540, 960, 1080, 1920, 540, 960], [2160, 3840, 1080, 1920, 1080, 1920], [2000, 2000, 1080, 1920, 1920, 1920],
         [400, 400, 1080, 1920, 400, 400], [3840, 2160, 1080, 1920, 3413, 1920], [4000, 1000, 1920, 1080, 4000, 1000],
         [8000, 9000, 1920, 1080, 1920, 2160], [1, 1, 1080, 1920, 1, 1],
-        [16_777_216, 16_777_216, 1080, 1920, 1920, 1920],
+        [30_000, 17_895, 1080, 1920, 3219, 1920],
     ])
     func theSizeInUseIsTheAskedSizeScaledDownToWhereTheFittedContentIsAtItsOwnPixels(sizes: [Int]) async throws {
         let preview = try await created(Int64(sizes[0]), Int64(sizes[1]))
@@ -287,16 +295,152 @@ import UIKit
         #expect(try await show(preview, 5)?.seconds == 5)
     }
 
-    /// A preview whose texture is the widest CoreVideo can be asked for, which makes its pool and refuses a buffer by
-    /// its size alone, taking no memory. The refusal is asked for first, where nothing is written: a system that gave
-    /// the buffer would have the preview's own draw clear eight gigabytes of it.
+    @Test func aPictureDrawnAgainWhileFlutterHoldsEveryBufferAsksNothingOfTheEngineUntilABufferIsFree() async throws {
+        let preview = try await created()
+        var held: [CVPixelBuffer] = []
+        for n in 0..<PreviewBuffers.threshold {
+            _ = try await show(preview, Double(n))
+            held.append(try #require(textures.buffer(preview.textureId)))
+        }
+        try await eventually("every draw has ended") { self.draws.ended.value == PreviewBuffers.threshold }
+        // A frame's announcement reaches the test on the main thread a moment after the draw that ends the frame:
+        // the counts this test compares against must all have arrived before it takes them.
+        try await eventually("every announcement has arrived") { self.drawnCount() == PreviewBuffers.threshold }
+        let (frames, requests, drawn, delays) = (
+            engine.frames.value, engine.requests.value, drawnCount(), main.delays.value.count
+        )
+        // The app leaves and comes back, so the texture's picture is drawn again: every buffer of the pool is held.
+        await MainActor.run { previews.leftScreen() }
+        await MainActor.run { previews.backOnScreen() }
+        try await eventually("the picture's draw has ended") { self.draws.ended.value == PreviewBuffers.threshold + 1 }
+        #expect(main.delays.value.dropFirst(delays).last == Preview.bufferWaitMillis)
+        // The pool is asked again after each wait, and the engine is asked for nothing while it stays full.
+        for waits in 1...3 {
+            await main.advance(Preview.bufferWaitMillis)
+            try await eventually("the pool was asked again") {
+                self.draws.ended.value == PreviewBuffers.threshold + 1 + waits
+            }
+        }
+        try await noDrawsInFlight("every asking of the pool the waits started has ended")
+        #expect(engine.frames.value == frames && engine.requests.value == requests && drawnCount() == drawn)
+        // Flutter lets its buffers go, and the picture is drawn once the wait has passed.
+        held.removeAll()
+        await main.advance(Preview.bufferWaitMillis)
+        try await eventually("the picture is drawn") { self.drawnCount() == drawn + 1 }
+        try await eventually("the draw has ended") { self.draws.ended.value == PreviewBuffers.threshold + 5 }
+        #expect(engine.frames.value == frames + 1 && engine.requests.value == requests + 1)
+        // Nothing waits any more: no further wait is posted.
+        let waited = main.delays.value.count
+        await main.advance(Preview.bufferWaitMillis * 4)
+        try await noDrawsInFlight("no callback the waits owed started a draw of its own")
+        #expect(main.delays.value.count == waited && engine.frames.value == frames + 1)
+    }
+
+    @Test func aPictureDroppedAgainBeforeAnEarlierWaitArrivesPollsThePoolForTheNewerWaitOnly() async throws {
+        let preview = try await created()
+        var held: [CVPixelBuffer] = []
+        for n in 0..<PreviewBuffers.threshold {
+            _ = try await show(preview, Double(n))
+            held.append(try #require(textures.buffer(preview.textureId)))
+        }
+        try await eventually("every draw has ended") { self.draws.ended.value == PreviewBuffers.threshold }
+        // The app leaves and comes back: the redraw finds the pool full and waits the full wait before asking again.
+        await MainActor.run { previews.leftScreen() }
+        await MainActor.run { previews.backOnScreen() }
+        try await eventually("the redraw's draw has ended") { self.draws.ended.value == PreviewBuffers.threshold + 1 }
+        // The app leaves and comes back again ten ms into that wait: a second picture is dropped, with a wait due
+        // ten ms after the first. One wait at a time polls the pool: the newer drop's wait is now the newest.
+        await main.advance(10)
+        await MainActor.run { previews.leftScreen() }
+        await MainActor.run { previews.backOnScreen() }
+        try await eventually("the second redraw has ended") { self.draws.ended.value == PreviewBuffers.threshold + 2 }
+        // The first wait is due: the drop it waited for is no longer the newest, so it leaves the waiting alone and
+        // the pool is asked nothing — not forty ms after the second drop, and the engine is asked nothing at all.
+        await main.advance(40)
+        try await noDrawsInFlight("the older wait's callback has finished whatever it began")
+        #expect(draws.ended.value == PreviewBuffers.threshold + 2)
+        #expect(engine.frames.value == PreviewBuffers.threshold && engine.requests.value == PreviewBuffers.threshold)
+        // The second wait is due: it owns the waiting now and asks the pool alone, once and not twice.
+        await main.advance(10)
+        try await eventually("the pool was asked once") { self.draws.ended.value == PreviewBuffers.threshold + 3 }
+        try await noDrawsInFlight("that one asking of the pool, and no other draw, has ended")
+        #expect(draws.ended.value == PreviewBuffers.threshold + 3 && engine.frames.value == PreviewBuffers.threshold)
+        // Flutter lets its buffers go: the one chain draws the picture, asking the engine for it once.
+        let (frames, requests, drawn) = (engine.frames.value, engine.requests.value, drawnCount())
+        held.removeAll()
+        await main.advance(Preview.bufferWaitMillis)
+        try await eventually("the picture is drawn") { self.drawnCount() == drawn + 1 }
+        #expect(engine.frames.value == frames + 1 && engine.requests.value == requests + 1)
+    }
+
+    // MARK: the largest size a preview takes
+
+    /// What a preview refused for its size says: the size asked, and both limits, by their numbers.
+    private func tooLarge(_ width: Int, _ height: Int) -> String {
+        "a preview of \(width) x \(height) pixels is refused: no side may be over 30000 pixels "
+            + "and no preview over 536870912 pixels in all"
+    }
+
+    @Test(arguments: [
+        [30_001, 1], [1, 30_001], [2_147_483_647, 1], [1 << 30, 1], [16_777_216, 256], [30_000, 17_896],
+        [23_171, 23_171], [30_000, 30_000],
+    ])
+    func aSizeOverTheLimitInASideOrInAllIsRefusedByNameBeforeAPoolIsAsked(size: [Int]) async throws {
+        let refused = await failure { _ = try await created(Int64(size[0]), Int64(size[1])) }
+        #expect(refused?.code == "invalidParams")
+        #expect(refused?.message == tooLarge(size[0], size[1]))
+        #expect(refused?.details as? [String: String] == ["detail": tooLarge(size[0], size[1])])
+        // Nothing was made for it: no texture, no frame and no pool.
+        #expect(textures.calls.value.isEmpty && engine.frames.value == 0 && pools.asked.value.isEmpty)
+        // A preview that has its pool is refused a new size the same way, and keeps the size it had.
+        let preview = try await created(540, 960)
+        _ = try await show(preview, 1)
+        let before = pools.asked.value
+        let resized = await failure {
+            _ = try await host.sizePreview(
+                preview: preview.preview, size: PreviewSizeMessage(width: Int64(size[0]), height: Int64(size[1])))
+        }
+        #expect(resized?.code == "invalidParams" && resized?.message == tooLarge(size[0], size[1]))
+        _ = try await show(preview, 2)
+        #expect(pools.asked.value == before && before == [PixelSize(width: 540, height: 960)])
+        #expect(pixels(preview).map { [$0.width, $0.height] } == [540, 960])
+    }
+
+    @Test(arguments: [
+        [30_000, 17_895, 3219, 1920], [23_170, 23_170, 1920, 1920], [30_000, 1, 30_000, 1], [1, 30_000, 1, 30_000],
+    ])
+    func theLargestFramesTheEngineRendersAreTakenAndNotRefused(sizes: [Int]) async throws {
+        let preview = try await created(Int64(sizes[0]), Int64(sizes[1]))
+        #expect(preview.size == PreviewSizeMessage(width: Int64(sizes[0]), height: Int64(sizes[1])))
+        _ = try await show(preview, 1)
+        #expect(pools.asked.value == [PixelSize(width: sizes[2], height: sizes[3])])
+        #expect(pixels(preview).map { [$0.width, $0.height] } == [sizes[2], sizes[3]])
+        // Taken again at a new size, the largest in a side and in all.
+        let resized = try await host.sizePreview(
+            preview: preview.preview, size: PreviewSizeMessage(width: 30_000, height: 17_895))
+        #expect(resized == PreviewSizeMessage(width: 3219, height: 1920))
+    }
+
+    @Test func theLimitIsHeldToTheOneDartStates() throws {
+        #expect(maxPreviewSide == 30_000 && maxPreviewPixels == 1 << 29)
+        // A frame the parent's boundary carries is at most this many pixels, four bytes each; the limit is the least
+        // power of two over them.
+        let carried = (Int(Int32.max) - 16) / 4
+        #expect(carried < maxPreviewPixels && carried >= maxPreviewPixels / 2)
+    }
+
+    /// A preview whose pool CoreVideo makes and then refuses a buffer of by its size alone, taking no memory: a size the
+    /// preview takes, whose pool is made at the widest size CoreVideo can be asked for. The refusal is asked for first,
+    /// where nothing is written: a system that gave the buffer would have the preview's own draw clear eight
+    /// gigabytes of it.
     private func unservable(of engine: Int64) async throws -> PreviewMessage {
-        let width = Int32.max
+        let width = Int(Int32.max)
         _ = try #require(throws: PreviewBufferFailure.self) {
             var buffers = PreviewBuffers()
-            _ = try buffers.take(PixelSize(width: Int(width), height: 1))
+            _ = try buffers.take(PixelSize(width: width, height: 1))
         }
-        return try await created(Int64(width), 1, of: engine)
+        pools.make(PixelSize(width: 7, height: 1), as: PixelSize(width: width, height: 1))
+        return try await created(7, 1, of: engine)
     }
 
     @Test func aPoolThatCannotMakeABufferLosesThePreviewWithTheTypedErrorAndTheNextFrameDrawnClearsIt() async throws {
@@ -339,12 +483,21 @@ import UIKit
         #expect(await states().isEmpty)
         var noContent = ScriptedEngine()
         noContent.params = PreviewParams(params: "{}", contentWidth: 0, contentHeight: 9)
+        var endless = ScriptedEngine()
+        endless.params = PreviewParams(params: "{}", contentWidth: 9, contentHeight: .max)
         var short = ScriptedEngine()
         short.picture = EngineFrame(width: 2, height: 2, format: .bgra8Premultiplied, data: Data(count: 15))
         var straight = ScriptedEngine()
         straight.picture = EngineFrame(width: 2, height: 2, format: .rgba8Straight, data: Data(count: 16))
+        // Sizes whose product is past a whole number are no frame of the bytes, and end nothing.
+        var enormous = ScriptedEngine()
+        enormous.picture = EngineFrame(
+            width: Int(UInt32.max), height: Int(UInt32.max), format: .bgra8Premultiplied, data: Data(count: 16))
+        var boundless = ScriptedEngine()
+        boundless.picture = EngineFrame(width: .max, height: .max, format: .bgra8Premultiplied, data: Data())
         let wrong: [(ScriptedEngine, String)] = [
             (noContent, "the plugin answered a preview's content as 0 x 9 pixels"),
+            (endless, "the plugin answered a preview's content as 9 x 9223372036854775807 pixels"),
             (
                 short,
                 "the engine answered a preview frame that is not 2 x 2 pixels of premultiplied BGRA: 15 bytes of bgra8Premultiplied"
@@ -352,6 +505,14 @@ import UIKit
             (
                 straight,
                 "the engine answered a preview frame that is not 2 x 2 pixels of premultiplied BGRA: 16 bytes of rgba8Straight"
+            ),
+            (
+                enormous,
+                "the engine answered a preview frame that is not 4294967295 x 4294967295 pixels of premultiplied BGRA: 16 bytes of bgra8Premultiplied"
+            ),
+            (
+                boundless,
+                "the engine answered a preview frame that is not 9223372036854775807 x 9223372036854775807 pixels of premultiplied BGRA: 0 bytes of bgra8Premultiplied"
             ),
         ]
         for (scripted, words) in wrong {
@@ -600,7 +761,8 @@ import UIKit
         #expect(try await asked.value?.seconds == 2)
         // The frame rendered for the old size was not put: the texture went from the first picture to the new size.
         #expect(pixels(preview).map { [$0.width, $0.height] } == [270, 480])
-        #expect(drawnCount() == 2)
+        // The answer comes before the announcement of the frame, which is handed to the main thread.
+        try await eventually("the picture is drawn") { self.drawnCount() == 2 }
         // At rest the last request is drawn again at the new size, and the same size again draws nothing.
         _ = try await host.sizePreview(preview: preview.preview, size: PreviewSizeMessage(width: 135, height: 240))
         try await eventually("the picture is drawn again") { self.drawnCount() == 3 }
@@ -676,6 +838,66 @@ import UIKit
         for after in play.moments { try await vsync(Self.t0 + after) }
         _ = try await started.value
         #expect(await events().compactMap { $0.shown?.seconds } == play.seconds)
+    }
+
+    @Test(arguments: [24_000.0 / 1001, 24, 30_000.0 / 1001, 30, 60])
+    func aPlayAsksForEachFrameAtThatFramesOwnTimeToTheLastBit(at fps: Double) async throws {
+        // How a play goes, then the frames of it that are ticked and the frame of the composition each chooses.
+        let hour = Int64(3600 * fps)
+        let looped = play(from: 7 / fps, fps: fps, until: 107 / fps, loop: true)
+        let plays: [(PreviewPlayMessage, [Int64], (Int64) -> Int64)] = [
+            (play(fps: fps), [0, 1, 2, 3, 7, 100, 1001, hour], { $0 }),
+            (play(from: 7 / fps, fps: fps), [0, 1, 1001, hour], { 7 + $0 }),
+            (play(fps: fps, rate: 2), [0, 1, 1001, hour], { $0 }),
+            (play(fps: fps, rate: 0.5), [0, 1, 1001, hour], { $0 }),
+            (play(from: 7 / fps, fps: fps, until: 107 / fps), [0, 99, 100], { 7 + $0 }),
+            (looped, [0, 99, 100, 250], { 7 + $0 % 100 }),
+        ]
+        for (how, ticked, chosen) in plays {
+            let preview = try await created()
+            _ = try await played(preview, how)
+            let before = engine.times.value.count
+            for frame in ticked {
+                // One microsecond into the frame, which no rounding of a clock moves out of it.
+                let into = Int64(Double(frame) * 1_000_000 / (fps * how.rate)) + 1
+                try await vsync(Self.t0 + (frame == 0 ? 0 : into))
+            }
+            #expect(Array(engine.times.value.dropFirst(before)) == ticked.map { Double(chosen($0)) / fps }, "\(how)")
+            try await host.endPreview(preview: preview.preview)
+        }
+    }
+
+    @Test func aPlayAtTheFurthestNumbersDartLetsThroughIsPacedAsAnyOther() async throws {
+        // How a play goes, then what it asks for at the start and, at a million frames a second, an hour later.
+        let looped = play(from: 1e12 - 1e9, fps: 1, rate: 1e6, until: 1e12, loop: true)
+        let plays: [(PreviewPlayMessage, [Double])] = [
+            (play(from: 1e12, fps: 1, rate: 1e6), [1e12, 1e12 + 3.6e9]),
+            (play(from: 1e12, fps: 1, rate: -1e6, until: -1e12), [1e12, 1e12 - 3.6e9]),
+            (looped, [1e12 - 1e9, 1e12 - 4e8]),
+            (play(from: -1e12, fps: 1, rate: 1e6, until: 1e12), [0]),
+        ]
+        for (how, seconds) in plays {
+            let preview = try await created()
+            _ = try await played(preview, how)
+            let before = engine.times.value.count
+            for hour in seconds.indices { try await vsync(Self.t0 + Int64(hour) * 3_600_000_000) }
+            #expect(Array(engine.times.value.dropFirst(before)) == seconds, "\(how)")
+            try await host.endPreview(preview: preview.preview)
+        }
+    }
+
+    @Test(arguments: [
+        (0.49999999999999994, 0.0), (0.5, 1), (1.5, 2), (2.5, 3), (999_999_999_999.5, 1e12), (-0.49999999999999994, 0),
+        (-0.5, -1), (-2.5, -3),
+    ])
+    func aStartOrAnEndBetweenTwoFramesIsTheNearerAndAHalfTheFurtherFromZero(at: Double, nearest: Double) {
+        // Ten seconds of a play of a frame a second.
+        func shown(from: Double = 0, rate: Double = 1, until: Double? = nil) -> Double {
+            let clock = PlayClock(from: from, framesPerSecond: 1, rate: rate, until: until, loop: false)
+            return clock.seconds(of: clock.frame(atMicros: 10_000_000))
+        }
+        #expect(shown(from: at) == nearest + 10)
+        #expect(shown(rate: nearest < 0 ? -1 : 1, until: at) == min(10, max(0, nearest)))
     }
 
     @Test func aPlayThatReachesAnEndItHoldsWantsNoMoreVsyncs() async throws {

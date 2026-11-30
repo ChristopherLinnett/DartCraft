@@ -50,9 +50,9 @@ void main() {
     host.handlers['startEngine'] = (arguments) => [7];
     host.handlers['reserveJob'] = (arguments) => [++nextId];
     host.handlers['runJob'] = (arguments) =>
-        (answers[arguments[1]! as int] = Completer<Object?>()).future;
+        (answers[arguments[2]! as int] = Completer<Object?>()).future;
     host.handlers['awaitJob'] = (arguments) =>
-        (answers[arguments[0]! as int] = Completer<Object?>()).future;
+        (answers[arguments[1]! as int] = Completer<Object?>()).future;
     host.handlers['cancelJob'] = (arguments) => [null];
     host.handlers['forgetJob'] = (arguments) => [null];
   });
@@ -78,11 +78,24 @@ void main() {
       expect(job.method, 'export');
       expect(host.callsOf('reserveJob'), hasLength(1));
       final arguments = host.callsOf('runJob').single;
-      expect(arguments[0], 7);
-      expect(arguments[1], 41);
-      expect(arguments[2], 'export');
-      expect(utf8.decode(arguments[3]! as Uint8List), '{"out":"é.mp4"}');
+      expect(arguments[0], host.session);
+      expect(arguments[1], 7);
+      expect(arguments[2], 41);
+      expect(arguments[3], 'export');
+      expect(utf8.decode(arguments[4]! as Uint8List), '{"out":"é.mp4"}');
       expect('$job', 'CraftJob(export, id: 41)');
+    });
+
+    test('is under way when it is answered, started or found: its call has '
+        'crossed', () async {
+      final jobs = await engine();
+      await jobs.startJob('export', {});
+      expect(host.callsOf('runJob'), hasLength(1));
+      host.handlers['listJobs'] = (arguments) => [
+        [HeldJobMessage(job: 12, handle: 7, method: 'export')],
+      ];
+      await jobs.jobs();
+      expect(host.callsOf('awaitJob'), hasLength(1));
     });
 
     test('ends with the reply of its own call, decoded', () async {
@@ -374,8 +387,8 @@ void main() {
         [(12, 'export'), (14, 'template.render')],
       );
       expect(host.callsOf('awaitJob'), [
-        [12],
-        [14],
+        [host.session, 12],
+        [host.session, 14],
       ]);
       expect(host.callsOf('runJob'), isEmpty);
       final said = heard(found.first);
@@ -392,6 +405,28 @@ void main() {
         const Progress(done: 70, total: 100, secondsLeft: 3),
         'done',
       ]);
+    });
+
+    test('a listing whose element is no job is a typed error too', () async {
+      // The listing crosses as a view checked element by element as it is read,
+      // after the read is over: it is read to its elements within the reading,
+      // where a wrong element is this reply's wrong shape, in its own words.
+      host.handlers['listJobs'] = (arguments) => [
+        ['text'],
+      ];
+      await expectLater(
+        (await engine()).jobs(),
+        throwsA(
+          isA<InternalErrorException>().having(
+            (error) => error.message,
+            'message',
+            startsWith(
+              'the bridge answered the jobs it holds in a way this version '
+              'cannot read:',
+            ),
+          ),
+        ),
+      );
     });
 
     test('a found job is cancelled as any job is', () async {
@@ -411,7 +446,7 @@ void main() {
       final found = await jobs.jobs();
       expect(found.first, same(started));
       expect(host.callsOf('awaitJob'), [
-        [14],
+        [host.session, 14],
       ]);
       expect((await jobs.jobs()).last, same(found.last));
       expect(host.callsOf('awaitJob'), hasLength(1));
@@ -567,7 +602,7 @@ void main() {
       await _settle();
       expect(await jobs.jobs(), hasLength(1));
       expect(host.callsOf('awaitJob'), [
-        [41],
+        [host.session, 41],
       ]);
     });
   });
@@ -612,7 +647,7 @@ void main() {
       ]);
       expect(await first.jobs(), isEmpty);
       expect(host.callsOf('awaitJob'), [
-        [12],
+        [host.session, 12],
       ]);
     });
 
@@ -634,7 +669,7 @@ void main() {
         [12],
       ]);
       expect(host.callsOf('awaitJob'), [
-        [12],
+        [host.session, 12],
       ]);
     });
 
@@ -742,7 +777,7 @@ void main() {
         await _settle();
         expect(await jobs.jobs(), [same(found.first), same(found.first)]);
         expect(host.callsOf('awaitJob'), [
-          [12],
+          [host.session, 12],
         ]);
       });
 

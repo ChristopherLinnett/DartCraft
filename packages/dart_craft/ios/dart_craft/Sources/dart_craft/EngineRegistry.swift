@@ -34,7 +34,7 @@ public protocol BridgeEngine: Sendable {
     func job(_ method: String, params: String, progress: @escaping ProgressHandler) async throws -> String
 
     /// Renders one frame as `format`; `params` is the frame's request as the engine's JSON text. The bridge asks for
-    /// premultiplied BGRA or for a PNG, and refuses an answer that is anything else.
+    /// premultiplied BGRA, for straight RGBA or for a PNG, and refuses an answer that is anything else.
     func frame(params: String, format: EngineFrameFormat) async throws -> EngineFrame
 }
 

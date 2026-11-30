@@ -9,6 +9,8 @@ import 'package:dart_craft/dart_craft.dart';
 import '../engine_job.dart';
 import '../engine_methods.dart';
 import '../engine_transport.dart';
+import '../frame_request.dart';
+import '../preview_transport.dart';
 import 'document_core.dart';
 import 'effects_document.dart';
 
@@ -27,7 +29,7 @@ import 'effects_document.dart';
 /// final DocumentDoor door = DocumentDoor.of(document);
 /// await door.changing(() => somethingThatEdits());
 /// ```
-final class DocumentDoor implements EngineTransport {
+final class DocumentDoor implements EngineTransport, PreviewingTransport {
   /// The door in front of the transport, which calls [_onChange] after every call that can change
   /// the document, [_onEnding] as the engine is asked to shut down, [_onEnded] when a shut down
   /// has been answered, whether it ended the engine or failed, and [_onJob] with each job that was
@@ -159,21 +161,36 @@ final class DocumentDoor implements EngineTransport {
         return job;
       });
 
-  // A frame is rendered and handed over, and changes nothing in the document: the document does
-  // not read again.
   @override
-  Future<FrameData> frameBytes(Map<String, Object?> params) async {
+  Future<FrameData> frame(Map<String, Object?> params, FrameLayout layout) =>
+      _rendering(params, () => _transport.frame(params, layout));
+
+  @override
+  Future<ui.Image> frameImage(Map<String, Object?> params) =>
+      _rendering(params, () => _transport.frameImage(params));
+
+  /// Makes [render], the call of a frame asked for with [params]. A frame of a composition is
+  /// rendered and handed over, and the document does not read again; one asked for in any other way
+  /// may change the document, as a template's does, which leaves its instance in it.
+  Future<T> _rendering<T>(
+    Map<String, Object?> params,
+    Future<T> Function() render,
+  ) async {
+    if (!changesNothing(params)) {
+      return changing(render);
+    }
     try {
-      return await _transport.frameBytes(params);
+      return await render();
     } finally {
       readAnswered();
     }
   }
 
+  // A preview draws frames and changes nothing in the document: the document does not read again.
   @override
-  Future<ui.Image> frameImage(Map<String, Object?> params) async {
+  Future<PreviewController> startPreview({required ui.Size pixelSize}) async {
     try {
-      return await _transport.frameImage(params);
+      return await previewingOf(_transport).startPreview(pixelSize: pixelSize);
     } finally {
       readAnswered();
     }

@@ -30,6 +30,14 @@ interface FrameMemory {
  * block with the C library's `free`, so it must come from the C library's `malloc` and from nothing else.
  */
 object CLibraryMemory : FrameMemory {
+    private val freed = AtomicLong()
+
+    /**
+     * How many blocks the native side has given back since the process started. A program on a device, where the real
+     * `free` leaves no block to look at, tells by it that each block Dart did not take went back, and went back once.
+     */
+    val frees: Long get() = freed.get()
+
     override fun allocate(size: Long): Long = Native.malloc(size)
 
     override fun copy(
@@ -41,11 +49,25 @@ object CLibraryMemory : FrameMemory {
     }
 
     override fun free(address: Long) {
+        freed.incrementAndGet()
         Native.free(address)
     }
 }
 
 private const val BYTES_PER_PIXEL = 4
+
+/**
+ * Whether the bytes are exactly `height` rows of `width` pixels of four bytes, which is what a frame of either
+ * pixel layout is. Divided, never multiplied, so that no size the engine names can overflow the check.
+ */
+internal val FrameBytes.holdsPixelRows: Boolean
+    get() {
+        val wide = width.toLong()
+        val high = height.toLong()
+        if (wide <= 0 || high <= 0 || data.isEmpty() || data.size % BYTES_PER_PIXEL != 0) return false
+        val pixels = (data.size / BYTES_PER_PIXEL).toLong()
+        return pixels % wide == 0L && pixels / wide == high
+    }
 
 /** What a format is called in a refusal. No `else`: a format the parent adds does not compile until it has a word. */
 private val PixelFormat.words: String
@@ -60,7 +82,7 @@ private val PixelFormat.words: String
  * This frame, asked for as [asked], copied once into a block of [memory], as what tells Dart where it is.
  *
  * The block's address is put in [block] the moment it exists, so that whoever makes this call can give the block
- * back if the call ends any other way than by answering: the block is Dart's only once the answer is sent.
+ * back if the call ends any other way than by answering: the block is the call's until its answer is sent.
  *
  * Throws the bridge's own `bad-frame` for a frame that is not what was asked for, or whose bytes are not its size,
  * before anything is allocated, and `no-memory` when the C library has none.
@@ -72,14 +94,8 @@ internal fun FrameBytes.copiedTo(
 ): FrameMessage {
     val wide = width.toLong()
     val high = height.toLong()
-    // Rows of whole pixels: divided, never multiplied, so no size the engine names can overflow the check.
-    val pixels = (data.size / BYTES_PER_PIXEL).toLong()
     val sized =
-        wide > 0 &&
-            high > 0 &&
-            data.isNotEmpty() &&
-            (asked != PixelFormat.BGRA8_PREMULTIPLIED ||
-                (data.size % BYTES_PER_PIXEL == 0 && pixels % wide == 0L && pixels / wide == high))
+        if (asked == PixelFormat.PNG) wide > 0 && high > 0 && data.isNotEmpty() else holdsPixelRows
     if (format != asked || !sized) {
         throw FlutterError(
             "bad-frame",

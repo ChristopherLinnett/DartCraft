@@ -8,11 +8,13 @@ import 'engine_job.dart';
 
 /// How an `EffectsEngine` reaches the engine: it sends a method of the engine's method table with
 /// its JSON parameters and gets the JSON reply, it sends one line of the MCP transport and gets
-/// the line the engine answers with, as text or as JSON, it starts a job, it renders a frame as
-/// bytes or as an image, and it asks what the engine's start did and ends the engine.
+/// the line the engine answers with, as text or as JSON, it starts a job, it renders a frame as bytes
+/// in the layout asked for or as an image, and it asks what the engine's start did and ends the
+/// engine.
 ///
 /// `dart_craft`'s engine is adapted to this interface; an app's own tests, and a UI library built
 /// on `effects_dart`, stand in a transport of their own to run an `EffectsEngine` with no engine.
+/// A transport whose engine can be previewed is a `PreviewingTransport` beside it.
 ///
 /// Every failure is a [CraftException], thrown from the returned future and never any other
 /// exception: the call that made the request hands it to its caller unchanged. A caller's own
@@ -67,15 +69,17 @@ abstract interface class EngineTransport {
   /// has ended included, is the failure of the job's [EngineJob.result], and not of this call.
   Future<EngineJob> startJob(String method, Map<String, Object?> params);
 
-  /// Renders one frame and answers its pixels as data: the core's `frameBytes`, whose [params] are
-  /// the frame's request as the engine words it.
+  /// Renders one frame and answers its bytes in [layout]: the core's `frame`, whose [params] are the frame's request
+  /// as the engine words it. The pixel layouts answer rows of four-byte pixels, premultiplied blue, green, red and
+  /// alpha or straight red, green, blue and alpha, and [FrameLayout.png] the file the engine encodes.
   ///
   /// [params] holds JSON and values that are [JsonRepresentable], as the `params` of [request] do.
-  /// A frame changes nothing in the engine's document.
-  Future<FrameData> frameBytes(Map<String, Object?> params);
+  /// A frame of a composition changes nothing in the engine's document, and a template's frame makes
+  /// its instance there.
+  Future<FrameData> frame(Map<String, Object?> params, FrameLayout layout);
 
   /// Renders one frame and answers it as an image Flutter draws: the core's `frameImage`, for the
-  /// same request as [frameBytes]. The caller disposes the image.
+  /// same request as [frame]. The caller disposes the image.
   Future<ui.Image> frameImage(Map<String, Object?> params);
 
   /// Answers what the engine's start did about the files an export left behind when the system

@@ -1,7 +1,5 @@
 package io.github.christopherlinnett.dartcraft.dart_craft_example
 
-import io.github.christopherlinnett.craftbridge.ffi.core.Recovery
-import io.github.christopherlinnett.craftbridge.ffi.core.RecoveryNote
 import io.github.christopherlinnett.dartcraft.BridgeEngine
 import io.github.christopherlinnett.dartcraft.EngineRegistry
 import io.github.christopherlinnett.dartcraft.FrameMemory
@@ -44,10 +42,10 @@ class NativeReplyTest : HostTesting() {
     @Test fun `a reply of exactly the size crosses as bytes and one byte more as native memory`() {
         val host = counting()
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val small = pigeon { host.request(handle, "big", big(NATIVE_REPLY_BYTES)) }
+        val small = pigeon { host.request(SESSION, handle, "big", big(NATIVE_REPLY_BYTES)) }
         assertTrue(small.inBytes())
         assertEquals(NATIVE_REPLY_BYTES.toLong(), small.byteLength)
-        val large = pigeon { host.request(handle, "big", big(NATIVE_REPLY_BYTES + 1)) }
+        val large = pigeon { host.request(SESSION, handle, "big", big(NATIVE_REPLY_BYTES + 1)) }
         assertTrue(large.inBlock())
         assertEquals(NATIVE_REPLY_BYTES + 1L, large.byteLength)
         // Below the size the path is the one it always was: the reply was made bytes by the host's own encoder.
@@ -60,16 +58,16 @@ class NativeReplyTest : HostTesting() {
         val job = pigeon { host.reserveJob() }
         val line = "x".repeat(NATIVE_REPLY_BYTES - 3)
         val atSize = listOf(
-            pigeon { host.mcp(handle, json(line)) }!!,
-            pigeon { host.runJob(handle, job, "big", big(NATIVE_REPLY_BYTES)) },
-            pigeon { host.awaitJob(job) },
+            pigeon { host.mcp(SESSION, handle, json(line)) }!!,
+            pigeon { host.runJob(SESSION, handle, job, "big", big(NATIVE_REPLY_BYTES)) },
+            pigeon { host.awaitJob(SESSION, job) },
         )
         assertTrue(atSize.all { it.inBytes() && it.byteLength == NATIVE_REPLY_BYTES.toLong() })
         val longer = pigeon { host.reserveJob() }
         val over = listOf(
-            pigeon { host.mcp(handle, json(line + "x")) }!!,
-            pigeon { host.runJob(handle, longer, "big", big(NATIVE_REPLY_BYTES + 1)) },
-            pigeon { host.awaitJob(longer) },
+            pigeon { host.mcp(SESSION, handle, json(line + "x")) }!!,
+            pigeon { host.runJob(SESSION, handle, longer, "big", big(NATIVE_REPLY_BYTES + 1)) },
+            pigeon { host.awaitJob(SESSION, longer) },
         )
         assertTrue(over.all { it.inBlock() && it.byteLength == NATIVE_REPLY_BYTES + 1L })
     }
@@ -81,7 +79,7 @@ class NativeReplyTest : HostTesting() {
         for (width in listOf("é", "日", "🎞", "a🎞", "é日🎞x")) {
             val text = """{"a":"${width.repeat(NATIVE_REPLY_BYTES / width.length)}"}"""
             val expected = text.toByteArray(Charsets.UTF_8)
-            val reply = pigeon { host.request(handle, "echo", json(text)) }
+            val reply = pigeon { host.request(SESSION, handle, "echo", json(text)) }
             assertTrue(width, reply.inBlock())
             assertEquals(width, expected.size.toLong(), reply.byteLength)
             assertArrayEquals(width, expected, reply.bytes())
@@ -116,7 +114,7 @@ class NativeReplyTest : HostTesting() {
         val handle = pigeon { host.startEngine("fixed-text", options) }
         for ((index, text) in texts.withIndex()) {
             answer = text
-            val reply = pigeon { host.request(handle, "any", json("{}")) }
+            val reply = pigeon { host.request(SESSION, handle, "any", json("{}")) }
             assertTrue("text $index", reply.inBlock())
             assertArrayEquals("text $index", text.toByteArray(Charsets.UTF_8), reply.bytes())
         }
@@ -126,7 +124,7 @@ class NativeReplyTest : HostTesting() {
         val pieces = RecordingMemory(hostMemory)
         val host = host(memory = pieces)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val reply = pigeon { host.request(handle, "big", big(8 * 1024 * 1024)) }
+        val reply = pigeon { host.request(SESSION, handle, "big", big(8 * 1024 * 1024)) }
         assertEquals(8L * 1024 * 1024, reply.byteLength)
         assertEquals(reply.byteLength, pieces.copied.sum().toLong())
         // The encoder is never asked for the reply: the host's own (a unit test counts it) does not run, and no copy
@@ -138,16 +136,16 @@ class NativeReplyTest : HostTesting() {
     @Test fun `a reply over the limit allocates nothing`() {
         val host = counting()
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        failure { host.request(handle, "big", big(io.github.christopherlinnett.dartcraft.MAX_REPLY_BYTES + 1)) }
+        failure { host.request(SESSION, handle, "big", big(io.github.christopherlinnett.dartcraft.MAX_REPLY_BYTES + 1)) }
         assertTrue(hostMemory.blocks.isEmpty())
     }
 
-    // ---- the block is Dart's once the answer is sent, and the host's until then
+    // ---- the block is the host's until its answer is sent
 
     @Test fun `a reply that is sent is not freed by the host`() {
         val host = counting()
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val reply = pigeon { host.request(handle, "big", big(NATIVE_REPLY_BYTES + 1)) }
+        val reply = pigeon { host.request(SESSION, handle, "big", big(NATIVE_REPLY_BYTES + 1)) }
         assertEquals(setOf(reply.address), hostMemory.blocks.keys)
         assertTrue(hostMemory.frees.isEmpty())
     }
@@ -156,7 +154,7 @@ class NativeReplyTest : HostTesting() {
         hostMemory.full = true
         val host = counting()
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val error = failure { host.request(handle, "big", big(NATIVE_REPLY_BYTES + 1)) }
+        val error = failure { host.request(SESSION, handle, "big", big(NATIVE_REPLY_BYTES + 1)) }
         assertEquals("no-memory", error.code)
         assertEquals("there is no memory for a reply of ${NATIVE_REPLY_BYTES + 1} bytes", error.message)
         assertTrue(hostMemory.blocks.isEmpty() && hostMemory.frees.isEmpty())
@@ -169,10 +167,10 @@ class NativeReplyTest : HostTesting() {
         val first = pigeon { host.reserveJob() }
         val calls: List<suspend () -> Unit> =
             listOf(
-                { host.request(handle, "big", big(NATIVE_REPLY_BYTES + 1)) },
-                { host.mcp(handle, json("x".repeat(NATIVE_REPLY_BYTES))) },
-                { host.runJob(handle, first, "big", big(NATIVE_REPLY_BYTES + 1)) },
-                { host.awaitJob(first) },
+                { host.request(SESSION, handle, "big", big(NATIVE_REPLY_BYTES + 1)) },
+                { host.mcp(SESSION, handle, json("x".repeat(NATIVE_REPLY_BYTES))) },
+                { host.runJob(SESSION, handle, first, "big", big(NATIVE_REPLY_BYTES + 1)) },
+                { host.awaitJob(SESSION, first) },
             )
         for (call in calls) assertEquals("internal", failure(call).code)
         assertEquals(4, hostMemory.blocks.size)
@@ -184,7 +182,7 @@ class NativeReplyTest : HostTesting() {
         val host = counting()
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
         runBlocking(Dispatchers.Unconfined) {
-            val call = async(start = CoroutineStart.UNDISPATCHED) { host.request(handle, "big", big(NATIVE_REPLY_BYTES + 1)) }
+            val call = async(start = CoroutineStart.UNDISPATCHED) { host.request(SESSION, handle, "big", big(NATIVE_REPLY_BYTES + 1)) }
             hostMemory.copyBegan!!.await()
             call.cancel()
             hostMemory.copyMayEnd.countDown()
@@ -200,7 +198,7 @@ class NativeReplyTest : HostTesting() {
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
         val error =
             failure {
-                val call = GlobalScope.async(Dispatchers.Unconfined, CoroutineStart.UNDISPATCHED) { host.request(handle, "big", big(NATIVE_REPLY_BYTES + 1)) }
+                val call = GlobalScope.async(Dispatchers.Unconfined, CoroutineStart.UNDISPATCHED) { host.request(SESSION, handle, "big", big(NATIVE_REPLY_BYTES + 1)) }
                 hostMemory.copyBegan!!.await()
                 host.detach()
                 hostMemory.copyMayEnd.countDown()
@@ -214,49 +212,21 @@ class NativeReplyTest : HostTesting() {
     @Test fun `an engine that ends after its reply was sent frees nothing of it`() {
         val host = counting()
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val reply = pigeon { host.request(handle, "big", big(NATIVE_REPLY_BYTES + 1)) }
+        val reply = pigeon { host.request(SESSION, handle, "big", big(NATIVE_REPLY_BYTES + 1)) }
         pigeon { host.shutDown(handle) }
-        // The reply is Dart's from the moment it was sent, and a job's answer is held as text, never as a block.
+        // The reply is no host's from the moment it was sent, and a job's answer is held as text, never as a block.
         assertTrue(reply.inBlock())
         assertTrue(hostMemory.frees.isEmpty())
     }
 
     // ---- a recovery report
 
-    /** [text] with its last character replaced by [tag]: the same size where that character is one byte. */
-    private fun marked(
-        text: String,
-        tag: Char,
-    ) = text.dropLast(1) + tag
-
-    /**
-     * Registers under [noun] an engine whose report holds [text] in each of its five lists, each list's own marked, so
-     * a list that crossed under another's name shows.
-     */
-    private fun registerReport(
-        noun: String,
-        text: String,
-    ) {
-        EngineRegistry.register(noun) { _, _, _ ->
-            object : BridgeEngine by FirstFourOnly() {
-                override fun recovery() =
-                    Recovery(
-                        removed = listOf(text),
-                        untouched = listOf(marked(text, 'u')),
-                        refused = listOf(RecoveryNote(path = text, reason = "why")),
-                        failed = listOf(RecoveryNote(path = marked(text, 'f'), reason = "why")),
-                        journal = listOf(marked(text, 'j')),
-                    )
-            }
-        }
-    }
-
     @Test fun `a recovery report of exactly the size crosses as its lists, and no block is made`() {
         val text = "x".repeat((NATIVE_REPLY_BYTES - 6) / 5)
         registerReport("report-at-size", text)
         val host = counting()
         val handle = pigeon { host.startEngine("report-at-size", options) }
-        val report = pigeon { host.recovery(handle) }
+        val report = pigeon { host.recovery(SESSION, handle) }
         assertNull(report.carried)
         assertEquals(listOf(text), report.removed)
         assertEquals(listOf(marked(text, 'u')), report.untouched)
@@ -272,7 +242,7 @@ class NativeReplyTest : HostTesting() {
         registerReport("report-above", text)
         val host = counting()
         val handle = pigeon { host.startEngine("report-above", options) }
-        val report = pigeon { host.recovery(handle) }
+        val report = pigeon { host.recovery(SESSION, handle) }
         assertTrue(report.removed.isEmpty() && report.untouched.isEmpty() && report.refused.isEmpty())
         assertTrue(report.failed.isEmpty() && report.journal.isEmpty())
         val carried = report.carried!!
@@ -293,7 +263,7 @@ class NativeReplyTest : HostTesting() {
         hostMemory.copyFails = true
         val host = counting()
         val handle = pigeon { host.startEngine("report-copy-fails", options) }
-        assertEquals("internal", failure { host.recovery(handle) }.code)
+        assertEquals("internal", failure { host.recovery(SESSION, handle) }.code)
         assertEquals(mapOf(hostMemory.blocks.keys.single() to 1), hostMemory.frees)
     }
 

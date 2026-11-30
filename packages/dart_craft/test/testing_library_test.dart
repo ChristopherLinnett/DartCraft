@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/dart/element/type.dart';
 import 'package:craft_gate/craft_gate.dart';
 import 'package:dart_craft/dart_craft.dart';
 import 'package:dart_craft/src/testing/stand_in_host.dart'
@@ -16,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
 import 'support/bridge_rules.dart';
+import 'support/native_blocks.dart' show collectHard;
 import 'support/public_api.dart';
 import 'support/second_hosts.dart';
 
@@ -72,6 +74,11 @@ Future<T> _inAZoneThatEnds<T>(Future<T> Function() body) async {
   hasEnded = true;
   return answer;
 }
+
+/// [answer], handed on once [handOn] completes. A function of its own, so that what waits holds these two and nothing
+/// else of whoever asked.
+Future<ByteData?> _after(Future<void> handOn, Future<ByteData?> answer) =>
+    answer.then((answered) => handOn.then((_) => answered));
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
@@ -225,28 +232,50 @@ void main() {
       await shutDown;
     });
 
-    test('a frame comes back with its pixels and its size, as data and as an '
-        'image, and as a file\'s bytes', () async {
-      final engine = await started();
-      final pixels = Uint8List.fromList(List.generate(24, (index) => index));
-      host.onFrame(
-        (frame) => frame.asPng
-            ? FrameData(width: 3, height: 2, bytes: utf8.encode('a file'))
-            : FrameData(width: 3, height: 2, bytes: pixels),
-      );
-      final data = await engine.frameBytes({'at': 1});
-      expect((data.width, data.height), (3, 2));
-      expect(data.bytes, pixels);
-      final image = await engine.frameImage({'at': 2});
-      expect((image.width, image.height), (3, 2));
-      image.dispose();
-      expect(utf8.decode(await engine.framePng({'at': 3})), 'a file');
-      expect(host.frames, [
-        (handle: 7, params: '{"at":1}', asPng: false),
-        (handle: 7, params: '{"at":2}', asPng: false),
-        (handle: 7, params: '{"at":3}', asPng: true),
-      ]);
-    });
+    test(
+      'a frame comes back with its pixels and its size, as data, straight and '
+      'as an image, and as a file\'s bytes, each asked for in its layout',
+      () async {
+        final engine = await started();
+        final pixels = Uint8List.fromList(List.generate(24, (index) => index));
+        host.onFrame(
+          (frame) => frame.layout == FrameLayout.png
+              ? FrameData(
+                  width: 3,
+                  height: 2,
+                  bytes: utf8.encode('a file'),
+                  layout: FrameLayout.png,
+                )
+              : FrameData(width: 3, height: 2, bytes: pixels),
+        );
+        final data = await engine.frameBytes({'at': 1});
+        expect((data.width, data.height), (3, 2));
+        expect(data.bytes, pixels);
+        expect(data.layout, FrameLayout.bgra8Premultiplied);
+        final image = await engine.frameImage({'at': 2});
+        expect((image.width, image.height), (3, 2));
+        image.dispose();
+        expect(utf8.decode(await engine.framePng({'at': 3})), 'a file');
+        final straight = await engine.frameRgba({'at': 4});
+        expect((straight.width, straight.height), (3, 2));
+        expect(straight.bytes, pixels);
+        expect(straight.layout, FrameLayout.rgba8Straight);
+        expect(host.frames, [
+          (
+            handle: 7,
+            params: '{"at":1}',
+            layout: FrameLayout.bgra8Premultiplied,
+          ),
+          (
+            handle: 7,
+            params: '{"at":2}',
+            layout: FrameLayout.bgra8Premultiplied,
+          ),
+          (handle: 7, params: '{"at":3}', layout: FrameLayout.png),
+          (handle: 7, params: '{"at":4}', layout: FrameLayout.rgba8Straight),
+        ]);
+      },
+    );
 
     test(
       'a frame whose size does not agree with its bytes fails the call',
@@ -279,6 +308,29 @@ void main() {
       await first;
       expect(said, [2, 1]);
     });
+
+    for (final (name, then) in [
+      ('is taken away', null),
+      ('has another in its place', StandInHost.new),
+    ]) {
+      test('a frame its script takes its time with comes back once the host '
+          '$name', () async {
+        final engine = await started();
+        final answer = Completer<FrameData>();
+        host.onFrame((_) => answer.future);
+        final frame = engine.frameBytes({});
+        await pumpEventQueue();
+        host.uninstall();
+        final next = then?.call();
+        next?.install(binding.defaultBinaryMessenger.setMockMessageHandler);
+        final pixels = Uint8List.fromList([1, 2, 3, 4]);
+        answer.complete(FrameData(width: 1, height: 1, bytes: pixels));
+        expect((await frame).bytes, pixels);
+        // A block is the host's that answered it, whichever host answers now.
+        expect(host.taken, hasLength(1));
+        expect(next?.taken, next == null ? isNull : isEmpty);
+      });
+    }
 
     test('a script replaces the one before', () async {
       final engine = await started();
@@ -556,6 +608,77 @@ void main() {
     });
   });
 
+  test('what answers once the host is taken away, as a device does, is asked '
+      'for all that a Dart that has just started asks', () async {
+    await started();
+    host.uninstall();
+    await expectLater(
+      started(),
+      throwsA(
+        isA<InternalErrorException>().having(
+          (failure) => failure.message,
+          'message',
+          allOf(startsWith('channel-error'), contains(hostMethods.first)),
+        ),
+      ),
+    );
+  });
+
+  test('a host a test has done with is let go of by the collector, though its '
+      'session lives as long as the isolate', () async {
+    WeakReference<StandInHost> used() {
+      final mine = StandInHost()
+        ..install(binding.defaultBinaryMessenger.setMockMessageHandler)
+        ..onStart((_) => 3);
+      return WeakReference(mine);
+    }
+
+    final gone = used();
+    await started();
+    gone.target!.uninstall();
+    await collectHard();
+    expect(gone.target, isNull);
+  });
+
+  for (final another in [false, true]) {
+    test('a frame on its way when its host is let go of comes back'
+        '${another ? ', and another host has begun since' : ''}', () async {
+      final handOn = Completer<void>();
+      final pixels = Uint8List.fromList([1, 2, 3, 4]);
+      // A binding may hand an answer on later than the host gave it, and only the answer then holds anything of it.
+      WeakReference<StandInHost> used() {
+        final mine = StandInHost()
+          ..install(
+            (channel, handler) =>
+                binding.defaultBinaryMessenger.setMockMessageHandler(
+                  channel,
+                  handler == null || !channel.endsWith('.frame')
+                      ? handler
+                      : (message) => _after(handOn.future, handler(message)!),
+                ),
+          )
+          ..onStart((_) => 3)
+          ..onFrame((_) => FrameData(width: 1, height: 1, bytes: pixels));
+        return WeakReference(mine);
+      }
+
+      final gone = used();
+      final frame = (await started()).frameBytes({});
+      await pumpEventQueue();
+      gone.target!.uninstall();
+      await collectHard();
+      expect(gone.target, isNull);
+      if (another) {
+        StandInHost()
+          ..install(binding.defaultBinaryMessenger.setMockMessageHandler)
+          ..onStart((_) => 4);
+        await started();
+      }
+      handOn.complete();
+      expect((await frame).bytes, pixels);
+    });
+  }
+
   group('the host installed last', () {
     test('goes on answering when the one before is taken away', () async {
       final earlier = host;
@@ -650,6 +773,119 @@ void main() {
       expect([
         for (final own in ownLibraries(main))
           if ('${own.uri}'.contains('/testing')) '${own.uri}',
+      ], isEmpty);
+    });
+
+    /// Whether [element] is no author's. A field and what reads and sets it are marked by whichever of them is
+    /// written down.
+    bool isInternal(Element element) =>
+        element.metadata.hasInternal ||
+        switch (element) {
+          PropertyAccessorElement(:final variable) =>
+            variable.metadata.hasInternal,
+          PropertyInducingElement(:final getter?) =>
+            getter.metadata.hasInternal,
+          _ => false,
+        };
+
+    // What speaks the bridge's words is the core's own, whatever its name is: a member that is neither here nor
+    // internal is one a plugin's test may come to rest on.
+    test('shows an author these names of the testing library, these members of '
+        'the host and no other, and none of the rest in its docs', () {
+      expect(testing.exportNamespace.definedNames2.keys.toSet(), {
+        'FrameCall',
+        'HeldEngine',
+        'HeldJob',
+        'JobCall',
+        'McpCall',
+        'RequestCall',
+        'SetMockMessageHandler',
+        'StandInHost',
+        'StartCall',
+      });
+      final host =
+          testing.exportNamespace.definedNames2['StandInHost']! as ClassElement;
+      final members = host.children.where((member) => member.isPublic);
+      expect(
+        {
+          for (final member in members)
+            if (!isInternal(member)) member.displayName,
+        },
+        {
+          'StandInHost.new',
+          'install',
+          'uninstall',
+          'onStart',
+          'onRunning',
+          'onRequest',
+          'onMcp',
+          'onRecovery',
+          'onShutDown',
+          'onJob',
+          'onCancel',
+          'onJobs',
+          'onHeldJob',
+          'onFrame',
+          'reportProgress',
+          'starts',
+          'requests',
+          'mcpLines',
+          'jobs',
+          'frames',
+          'cancels',
+          'recoveries',
+          'shutDowns',
+        },
+      );
+      expect([
+        for (final member in members)
+          if (member.metadata.hasInternal &&
+              !'${member.documentationComment}'.contains('@nodoc'))
+            member.displayName,
+      ], isEmpty);
+    });
+
+    // A session is the bridge's, as a handler is: a plugin's test names neither, and reads of neither.
+    test('reads of no session in the testing library, in a name or in the '
+        'words about one', () {
+      final words = <String>[];
+      // What an author reads of a name besides its own words: the names and types of its parameters, a function type's
+      // among them, and what a typedef stands for.
+      String typed(DartType type) => switch (type) {
+        FunctionType(:final formalParameters, :final returnType) =>
+          '${type.getDisplayString()} ${typed(returnType)} '
+              '${[for (final parameter in formalParameters) '${parameter.name} ${typed(parameter.type)}'].join(' ')}',
+        RecordType(:final namedFields, :final positionalFields) =>
+          '${type.getDisplayString()} '
+              '${[for (final field in namedFields) '${field.name} ${typed(field.type)}'].join(' ')} '
+              '${[for (final field in positionalFields) typed(field.type)].join(' ')}',
+        _ => type.getDisplayString(),
+      };
+      String signature(Element element) => switch (element) {
+        ExecutableElement(:final formalParameters) => [
+          for (final parameter in formalParameters)
+            '${parameter.name} ${typed(parameter.type)}',
+        ].join(' '),
+        TypeAliasElement(:final aliasedType) => typed(aliasedType),
+        _ => '',
+      };
+      void read(Element element) {
+        if (element.isPublic && !isInternal(element)) {
+          words.add(
+            '${element.displayString()} ${signature(element)} '
+            '${element.documentationComment ?? ''}',
+          );
+          element.children.forEach(read);
+        }
+      }
+
+      // The library's own words are the first an author reads.
+      words.add(testing.documentationComment ?? '');
+      testing.exportNamespace.definedNames2.values.forEach(read);
+      expect(words, isNot(isEmpty));
+      expect([
+        for (final said in words)
+          if (said.toLowerCase().contains('session')) said,
       ], isEmpty);
     });
 

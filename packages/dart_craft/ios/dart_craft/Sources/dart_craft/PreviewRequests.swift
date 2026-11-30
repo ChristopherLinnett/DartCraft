@@ -4,8 +4,12 @@ import Foundation
 /// `BridgeEngine`, so the object a plugin's starter answers is all the core holds; an engine that does not is
 /// refused a preview by name.
 ///
-/// The core carries a preview's source from Dart to here and never reads it, and passes the request this answers to
-/// the engine's own `frame` as it is: the plugin alone knows what either holds.
+/// A plugin whose engine's method table has a `previewRequest` conforms to none of this: it answers
+/// `asPreviewingBridgeEngine()`, whose `EnginePreviewRequests` asks the engine. This is for an engine whose SDK
+/// answers no such request.
+///
+/// The core hands a preview's source from Dart to this as it is, and passes the request this answers to the engine's
+/// own `frame` as it is: whoever answers this alone knows what either holds.
 public protocol PreviewRequests: Sendable {
     /// The engine request that draws `source` at `seconds` with the content's own alpha and without its background,
     /// fitted inside `width` x `height` and never above the content's own pixels, with the content's own pixel size.

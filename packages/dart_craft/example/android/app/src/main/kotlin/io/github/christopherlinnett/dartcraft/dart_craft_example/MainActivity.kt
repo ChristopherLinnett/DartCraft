@@ -1,10 +1,12 @@
 package io.github.christopherlinnett.dartcraft.dart_craft_example
 
+import android.os.Debug
 import io.flutter.FlutterInjector
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugin.common.MethodChannel
+import io.github.christopherlinnett.dartcraft.CLibraryMemory
 
 class MainActivity : FlutterActivity() {
     private var second: FlutterEngine? = null
@@ -19,23 +21,31 @@ class MainActivity : FlutterActivity() {
         // and how they see what became of the stand-in engines each one started.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dart_craft_example/engines").setMethodCallHandler { call, result ->
             when (call.method) {
-                "spawn" -> spawn(result)
+                "spawn" -> spawn(call.argument<String>("entrypoint") ?: "secondEngine", result)
                 "destroy" -> {
                     second?.destroy()
                     second = null
                     result.success(null)
                 }
                 "standIns" -> result.success(mapOf("started" to StandInEngine.count, "ended" to StandInEngine.endedCount))
+                // What the C library's allocator holds, as the platform itself counts it, and how many blocks the native
+                // side has given back: a test asks before and after Dart isolates end, to see that nothing they were
+                // sent and did not take stays held, and that each block of it went back once.
+                "nativeHeap" -> result.success(Debug.getNativeHeapAllocatedSize())
+                "nativeFrees" -> result.success(CLibraryMemory.frees)
                 else -> result.notImplemented()
             }
         }
     }
 
     /**
-     * Starts a second Flutter engine on `secondEngine` of the example's Dart, and answers [result] with what that
-     * Dart found: the plugin attaches to the new Flutter engine as it does to the first, with a host of its own.
+     * Starts a second Flutter engine on [entrypoint] of the example's second engine, and answers [result] with what
+     * that Dart found: the plugin attaches to the new Flutter engine as it does to the first, with a host of its own.
      */
-    private fun spawn(result: MethodChannel.Result) {
+    private fun spawn(
+        entrypoint: String,
+        result: MethodChannel.Result,
+    ) {
         val engine = FlutterEngine(applicationContext)
         second = engine
         MethodChannel(engine.dartExecutor.binaryMessenger, "dart_craft_example/second").setMethodCallHandler { call, answered ->
@@ -50,7 +60,7 @@ class MainActivity : FlutterActivity() {
             DartExecutor.DartEntrypoint(
                 FlutterInjector.instance().flutterLoader().findAppBundlePath(),
                 "package:dart_craft_example/second_engine.dart",
-                "secondEngine",
+                entrypoint,
             ),
         )
     }

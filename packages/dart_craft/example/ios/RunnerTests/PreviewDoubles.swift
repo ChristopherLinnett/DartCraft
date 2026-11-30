@@ -56,6 +56,25 @@ final class FakeTextures: PreviewTextures, @unchecked Sendable {
     }
 }
 
+/// The pools the previews ask for, as a test watches them: each size a pool was asked for, and a size whose pool is
+/// made at another size instead, as CoreVideo makes it for a size it then refuses a buffer of.
+final class WatchedPools: @unchecked Sendable {
+    let asked = Shared<[PixelSize]>([])
+    private let instead = Shared<[(of: PixelSize, made: PixelSize)]>([])
+
+    /// Makes the pool of `size` as one of `made` pixels from now on.
+    func make(_ size: PixelSize, as made: PixelSize) { instead.change { $0.append((size, made)) } }
+
+    /// What the host makes its pools through.
+    var pools: PoolMaker {
+        { [self] size in
+            asked.change { $0.append(size) }
+            let made = instead.value.first { $0.of == size }?.made ?? size
+            return corePools(made)
+        }
+    }
+}
+
 /// Where the previews' draws begin in a test: on a task of no actor's, as on a device, or held back from beginning
 /// until the test lets them, as a busy device holds one back for a moment.
 final class HeldDraws: @unchecked Sendable {
@@ -63,12 +82,17 @@ final class HeldDraws: @unchecked Sendable {
     private var holding = false
     private var held: [@Sendable () async -> Void] = []
 
+    /// How many draws were begun, and how many of them ended: a test waits for the two counts to agree before it says
+    /// a draw did nothing, so a draw that is merely slow cannot slip past a count check while it is still in flight.
+    let started = Shared(0)
+
     /// How many have ended, with nothing left to draw: what a test waits for before it says a draw did nothing.
     let ended = Shared(0)
 
     /// What the host begins its draws through.
     var begin: PreviewDraws {
         { [self] work in
+            started.change { $0 += 1 }
             let draw: @Sendable () async -> Void = { [ended] in
                 await work()
                 ended.change { $0 += 1 }
@@ -192,14 +216,15 @@ final class Gate: @unchecked Sendable {
     func open() { opened.give(.success(())) }
 }
 
-/// The stand-in engine, which a test can hold while it builds a frame's request or renders the frame, and whose every
-/// frame it counts.
+/// The stand-in engine, which a test can hold while it builds a frame's request or renders the frame, whose every frame
+/// it counts, and which keeps the time of each request.
 final class WatchedEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
     let inner = StandInEngine()
     let gate = Shared<Gate?>(nil)
     let requestGate = Shared<Gate?>(nil)
     let frames = Shared(0)
     let requests = Shared(0)
+    let times = Shared<[Double]>([])
 
     func request(_ method: String, params: String) async throws -> String {
         try await inner.request(method, params: params)
@@ -217,6 +242,7 @@ final class WatchedEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
 
     func previewParams(source: Data, seconds: Double, width: Int, height: Int) async throws -> PreviewParams {
         requests.change { $0 += 1 }
+        times.change { $0.append(seconds) }
         let built = try await inner.previewParams(source: source, seconds: seconds, width: width, height: height)
         await requestGate.value?.pass()
         return built
