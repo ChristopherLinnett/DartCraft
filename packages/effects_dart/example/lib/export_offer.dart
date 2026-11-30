@@ -40,7 +40,13 @@ class _InterruptedExportOfferState extends State<InterruptedExportOffer> {
   bool _starting = false;
   Object? _failure;
 
+  // The buttons are turned off by the next build, not by this frame: activations
+  // dispatched before it all reach the handler of the build before, so each handler
+  // reads the state itself and only the first is taken.
   Future<void> _exportAgain() async {
+    if (_starting) {
+      return;
+    }
     setState(() => _starting = true);
     Object? failure;
     try {
@@ -57,6 +63,13 @@ class _InterruptedExportOfferState extends State<InterruptedExportOffer> {
     }
   }
 
+  void _decline() {
+    if (_starting) {
+      return;
+    }
+    setState(() => _gone = true);
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_gone || !InterruptedExportOffer.found(widget.recovery)) {
@@ -70,7 +83,7 @@ class _InterruptedExportOfferState extends State<InterruptedExportOffer> {
       ),
       actions: <Widget>[
         TextButton(
-          onPressed: _starting ? null : () => setState(() => _gone = true),
+          onPressed: _starting ? null : _decline,
           child: const Text('Not now'),
         ),
         TextButton(
