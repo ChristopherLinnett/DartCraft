@@ -54,12 +54,26 @@ List<({String name, bool answersAReply})> hostMethodsOf(String path) => [
 /// - A `String` parameter is one of the bridge's own words, never engine JSON, which crosses as `Uint8List`.
 /// - A method that answers a frame answers where it is, never its bytes as a `Uint8List`.
 /// - No method gives memory back: none is named for it, and none takes an address.
+/// - A method whose answer can hold the address of native memory, in a field of its own or of anything it holds, names
+///   the session it answers, as its first parameter: memory answered to no session is nobody's when its Dart is gone.
 List<String> bridgeProblems(String path) {
   final results = _parsed(path);
   final problems = <String>[
     for (final error in results.errors)
       'the definition does not parse: ${error.message}',
   ];
+  final classes = {for (final made in results.root.classes) made.name: made};
+  bool holdsAnAddress(TypeDeclaration type, [Set<String> within = const {}]) {
+    final name = type.baseName;
+    return type.typeArguments.any((of) => holdsAnAddress(of, within)) ||
+        !within.contains(name) &&
+            (classes[name]?.fields ?? []).any(
+              (field) =>
+                  field.name == 'address' ||
+                  holdsAnAddress(field.type, {...within, name}),
+            );
+  }
+
   for (final api in results.root.apis.whereType<AstHostApi>()) {
     for (final method in api.methods) {
       final name = '${api.name}.${method.name}';
@@ -91,6 +105,14 @@ List<String> bridgeProblems(String path) {
         problems.add(
           '$name: gives memory back, which only Dart does once a frame is '
           'answered',
+        );
+      }
+      final first = method.parameters.firstOrNull;
+      if (holdsAnAddress(method.returnType) &&
+          (first?.name != 'session' || first?.type.baseName != 'int')) {
+        problems.add(
+          '$name: can answer native memory, and does not name the session it '
+          'answers first',
         );
       }
       for (final parameter in method.parameters) {

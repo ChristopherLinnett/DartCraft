@@ -115,6 +115,24 @@ void main() {
       expect((await created()).handle.feed, PreviewFeed.gpu);
     });
 
+    test('a reply of a wrong shape is a typed error too', () async {
+      // The same rule as every other reply of the bridge: what crossed is checked, and a wrong
+      // shape is a typed error, here in the words of the preview that failed to be.
+      host.handlers['createPreview'] = (arguments) => ['text'];
+      await expectLater(
+        created(),
+        throwsA(
+          isA<InternalErrorException>().having(
+            (error) => error.message,
+            'message',
+            startsWith(
+              'the bridge answered a preview in a way this version cannot read:',
+            ),
+          ),
+        ),
+      );
+    });
+
     test(
       'asks whole pixels, at least one a side, and takes any size',
       () async {

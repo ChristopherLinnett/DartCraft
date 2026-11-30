@@ -105,19 +105,21 @@ typedef Crossing = Future<T> Function<T>(Future<T> Function() call);
 /// An app never makes one: the engine's own calls go through the shared bridge's.
 @internal
 final class Jobs {
-  /// The jobs that cross through [api] by [crossing], whose answers [replies] decodes, and that hear the native
-  /// side's reports from [events], which is listened to once.
+  /// The jobs that cross through [api] by [crossing], whose answers [replies] decodes and come to the session
+  /// [session] answers, and that hear the native side's reports from [events], which is listened to once.
   Jobs({
     required this._api,
     required this._crossing,
     required this._replies,
     required this._events,
+    required this._session,
   });
 
   final CraftBridgeApi _api;
   final Crossing _crossing;
   final Replies _replies;
   final Stream<JobEventMessage> Function() _events;
+  final int Function() _session;
 
   /// The jobs whose answer has not arrived, by id. A report for an id that is not here is dropped.
   final Map<int, CraftJob> _running = {};
@@ -144,7 +146,7 @@ final class Jobs {
     // The id comes first, so the job is known here before the native side can report anything about it.
     final id = await _crossing(_api.reserveJob);
     final job = _open(id, method);
-    _follow(job, () => _api.runJob(handle, id, method, params));
+    _follow(job, () => _api.runJob(_session(), handle, id, method, params));
     return job;
   }
 
@@ -162,7 +164,15 @@ final class Jobs {
     _listings.add(answered);
     final List<HeldJobMessage> listed;
     try {
-      listed = await _crossing(_api.listJobs);
+      listed = await _crossing(
+        () => readReply(
+          'the bridge answered the jobs it holds in a way this version cannot '
+          'read',
+          // The listing crosses as a view checked element by element as it is read, after the read
+          // is over: read it to its elements here, where a wrong element is this reply's wrong shape.
+          () async => (await _api.listJobs()).toList(growable: false),
+        ),
+      );
     } finally {
       _listings.remove(answered);
     }
@@ -183,7 +193,7 @@ final class Jobs {
 
   CraftJob _join(int id, String method) {
     final job = _open(id, method, onHeard: _joinedHeard);
-    _follow(job, () => _api.awaitJob(id));
+    _follow(job, () => _api.awaitJob(_session(), id));
     return job;
   }
 

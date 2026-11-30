@@ -32,14 +32,14 @@ import Testing
         let host = host(memory: memory)
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let frame = try await host.frame(
-            handle: handle, params: json(#"{"width":5,"height":3}"#), format: .bgra8Premultiplied)
+            session: theSession, handle: handle, params: json(#"{"width":5,"height":3}"#), format: .bgra8Premultiplied)
         #expect(frame.width == 5 && frame.height == 3 && frame.byteLength == 60)
         #expect(memory.bytes(at: frame.address) == pattern(5, 3))
         // The translucent pixel as the engine gave it: premultiplied, blue first.
         #expect(Array(memory.bytes(at: frame.address).prefix(4)) == [25, 50, 100, 128])
         #expect(memory.blocks.count == 1)
         #expect(memory.copiedOnMain.count == 1)
-        // The block is Dart's now: the native side never frees it.
+        // The block is the delivery's now, and Dart's once Dart takes it: the host never frees it.
         #expect(memory.frees.isEmpty)
     }
 
@@ -48,15 +48,18 @@ import Testing
         EngineRegistry.register("watched-frames") { _, _ in WatchedFrames(asked) }
         let host = host(memory: memory)
         let handle = try await host.startEngine(noun: "watched-frames", options: options)
-        _ = try await host.frame(handle: handle, params: json(#"{"width":2,"height":2}"#), format: .bgra8Premultiplied)
-        _ = try await host.frame(handle: handle, params: json(#"{"width":2,"height":2}"#), format: .png)
+        _ = try await host.frame(
+            session: theSession, handle: handle, params: json(#"{"width":2,"height":2}"#), format: .bgra8Premultiplied)
+        _ = try await host.frame(
+            session: theSession, handle: handle, params: json(#"{"width":2,"height":2}"#), format: .png)
         #expect(asked.values == [.bgra8Premultiplied, .png])
     }
 
     @Test func aPNGIsCopiedAsItIsWithTheSizeTheEngineGave() async throws {
         let host = host(memory: memory)
         let handle = try await host.startEngine(noun: standInNoun, options: options)
-        let frame = try await host.frame(handle: handle, params: json(#"{"width":640,"height":360}"#), format: .png)
+        let frame = try await host.frame(
+            session: theSession, handle: handle, params: json(#"{"width":640,"height":360}"#), format: .png)
         #expect(frame.width == 640 && frame.height == 360)
         #expect(frame.byteLength == Int64(StandInEngine.standInPNG.count))
         // Compared as a whole: a difference of two long runs of bytes takes the test library minutes to describe.
@@ -67,7 +70,8 @@ import Testing
     @Test @MainActor func theCopyRunsOffTheMainThread() async throws {
         let host = host(memory: memory)
         let handle = try await host.startEngine(noun: standInNoun, options: options)
-        _ = try await host.frame(handle: handle, params: json(#"{"width":4,"height":4}"#), format: .bgra8Premultiplied)
+        _ = try await host.frame(
+            session: theSession, handle: handle, params: json(#"{"width":4,"height":4}"#), format: .bgra8Premultiplied)
         #expect(memory.copiedOnMain == [false])
     }
 
@@ -79,7 +83,8 @@ import Testing
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let error = await failure {
             _ = try await host.frame(
-                handle: handle, params: json(#"{"width":5,"height":3}"#), format: .bgra8Premultiplied)
+                session: theSession, handle: handle,
+                params: json(#"{"width":5,"height":3}"#), format: .bgra8Premultiplied)
         }
         #expect(error?.code == "internal")
         #expect(error?.message?.hasPrefix("the native side failed: ") == true)
@@ -96,7 +101,8 @@ import Testing
         let params = Data(#"{"width":5,"height":3}"#.utf8)
         let call = Task {
             try await host.frame(
-                handle: handle, params: FlutterStandardTypedData(bytes: params), format: .bgra8Premultiplied
+                session: theSession, handle: handle, params: FlutterStandardTypedData(bytes: params),
+                format: .bgra8Premultiplied
             )
             .address
         }
@@ -124,7 +130,8 @@ import Testing
         let params = Data(#"{"width":5,"height":3}"#.utf8)
         let call = Task {
             try await host.frame(
-                handle: handle, params: FlutterStandardTypedData(bytes: params), format: .bgra8Premultiplied
+                session: theSession, handle: handle, params: FlutterStandardTypedData(bytes: params),
+                format: .bgra8Premultiplied
             )
             .address
         }
@@ -153,7 +160,8 @@ import Testing
         let params = Data(#"{"width":5,"height":3}"#.utf8)
         let call = Task {
             try await host.frame(
-                handle: handle, params: FlutterStandardTypedData(bytes: params), format: .bgra8Premultiplied
+                session: theSession, handle: handle, params: FlutterStandardTypedData(bytes: params),
+                format: .bgra8Premultiplied
             )
             .address
         }
@@ -170,7 +178,8 @@ import Testing
         // A frame asked for now finds no engine: it is refused before anything is rendered or allocated.
         let after = await failure {
             _ = try await host.frame(
-                handle: handle, params: json(#"{"width":5,"height":3}"#), format: .bgra8Premultiplied)
+                session: theSession, handle: handle,
+                params: json(#"{"width":5,"height":3}"#), format: .bgra8Premultiplied)
         }
         #expect(after?.message == "no engine is running under handle \(handle)")
         #expect(memory.blocks.count == 1)
@@ -182,7 +191,8 @@ import Testing
         let handle = try await host.startEngine(noun: "no-frames", options: options)
         let error = await failure {
             _ = try await host.frame(
-                handle: handle, params: json(#"{"width":5,"height":3}"#), format: .bgra8Premultiplied)
+                session: theSession, handle: handle,
+                params: json(#"{"width":5,"height":3}"#), format: .bgra8Premultiplied)
         }
         #expect(error?.code == "unsupported")
         #expect(error?.message == "this engine's plugin offers no frames")
@@ -196,7 +206,8 @@ import Testing
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let error = await failure {
             _ = try await host.frame(
-                handle: handle, params: json(#"{"width":5,"height":3}"#), format: .bgra8Premultiplied)
+                session: theSession, handle: handle,
+                params: json(#"{"width":5,"height":3}"#), format: .bgra8Premultiplied)
         }
         #expect(error?.code == "no-memory")
         #expect(error?.message == "there is no memory for a frame of 60 bytes")
@@ -258,7 +269,8 @@ import Testing
         let host = host(memory: memory)
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let error = await failure {
-            _ = try await host.frame(handle: handle, params: json(params), format: .bgra8Premultiplied)
+            _ = try await host.frame(
+                session: theSession, handle: handle, params: json(params), format: .bgra8Premultiplied)
         }
         #expect(error?.code == "bad-frame")
         #expect(error?.message == "the engine answered \(words) was asked for")
@@ -270,23 +282,28 @@ import Testing
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let wrong = await failure {
             _ = try await host.frame(
-                handle: handle, params: json(#"{"width":5,"height":3,"answerAs":"bgra8Premultiplied"}"#), format: .png)
+                session: theSession, handle: handle,
+                params: json(#"{"width":5,"height":3,"answerAs":"bgra8Premultiplied"}"#), format: .png)
         }
         #expect(
             wrong?.message
                 == "the engine answered a 5 by 3 frame of premultiplied BGRA in 16 bytes where PNG was asked for")
         let empty = await failure {
-            _ = try await host.frame(handle: handle, params: json(#"{"width":5,"height":3,"drop":16}"#), format: .png)
+            _ = try await host.frame(
+                session: theSession, handle: handle, params: json(#"{"width":5,"height":3,"drop":16}"#), format: .png)
         }
         #expect(empty?.message == "the engine answered a 5 by 3 frame of PNG in 0 bytes where PNG was asked for")
         let flat = await failure {
             _ = try await host.frame(
-                handle: handle, params: json(#"{"width":5,"height":3,"claimHeight":0}"#), format: .png)
+                session: theSession, handle: handle,
+                params: json(#"{"width":5,"height":3,"claimHeight":0}"#), format: .png
+            )
         }
         #expect(flat?.message == "the engine answered a 5 by 0 frame of PNG in 16 bytes where PNG was asked for")
         let thin = await failure {
             _ = try await host.frame(
-                handle: handle, params: json(#"{"width":5,"height":3,"claimWidth":0}"#), format: .png)
+                session: theSession, handle: handle,
+                params: json(#"{"width":5,"height":3,"claimWidth":0}"#), format: .png)
         }
         #expect(thin?.message == "the engine answered a 0 by 3 frame of PNG in 16 bytes where PNG was asked for")
         #expect(memory.blocks.isEmpty)
@@ -297,13 +314,14 @@ import Testing
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let error = await failure {
             _ = try await host.frame(
-                handle: handle, params: json(#"{"fail":{"kind":"notFound","detail":"no comp called main"}}"#),
+                session: theSession, handle: handle,
+                params: json(#"{"fail":{"kind":"notFound","detail":"no comp called main"}}"#),
                 format: .bgra8Premultiplied)
         }
         #expect(error?.code == "notFound")
         #expect(error?.message?.contains("no comp called main") == true)
         let unknown = await failure {
-            _ = try await host.frame(handle: 404, params: json("{}"), format: .bgra8Premultiplied)
+            _ = try await host.frame(session: theSession, handle: 404, params: json("{}"), format: .bgra8Premultiplied)
         }
         #expect(unknown?.code == "not-started")
         #expect(memory.blocks.isEmpty)

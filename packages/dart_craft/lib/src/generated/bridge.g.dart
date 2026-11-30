@@ -558,7 +558,7 @@ class HeldJobMessage {
 }
 
 /// A frame in native memory: where its bytes are, how many there are, and its size in pixels. The memory came
-/// from the C library's `malloc` and belongs to Dart once this is sent.
+/// from the C library's `malloc` and is Dart's once Dart takes it.
 class FrameMessage {
   FrameMessage({
     required this.address,
@@ -620,7 +620,7 @@ class FrameMessage {
 
 /// An engine's reply, as UTF-8 JSON, in one of two forms: [bytes], which the channel carries, for a reply of at most
 /// `nativeReplyBytes`, and otherwise [address], [byteLength] bytes of native memory from the C library's `malloc`
-/// that belong to Dart once this is sent, as a frame's do. Exactly one is there: a reply in [bytes] has the address 0 and
+/// that are Dart's once Dart takes them, as a frame's are. Exactly one is there: a reply in [bytes] has the address 0 and
 /// its length in [byteLength].
 class ReplyMessage {
   ReplyMessage({this.bytes, required this.address, required this.byteLength});
@@ -1149,6 +1149,70 @@ class PreviewEventMessage {
   }
 }
 
+/// A Dart isolate as the native side knows it: the number every call of it that can be answered with native memory
+/// names, and where the two C functions are that say what became of that memory.
+///
+/// They are functions and no methods because a message can be lost, late or overtaken by another, and whichever
+/// side then frees a block has to know that the other does not.
+class BlockSessionMessage {
+  BlockSessionMessage({
+    required this.session,
+    required this.take,
+    required this.end,
+  });
+
+  /// The session's number, which no other Dart isolate of the process has or has had.
+  int session;
+
+  /// Where `int32_t take(int64_t session, int64_t block)` is: it makes the block that a call of the session was
+  /// answered with Dart's, and answers 1, or 0 for a block that is not the session's to take.
+  int take;
+
+  /// Where `void end(void *session)` is, which a native finalizer calls when the session's isolate has ended: it
+  /// gives back every block the isolate was sent and did not take.
+  int end;
+
+  List<Object?> _toList() {
+    return <Object?>[session, take, end];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static BlockSessionMessage decode(Object result) {
+    result as List<Object?>;
+    return BlockSessionMessage(
+      session: result[0]! as int,
+      take: result[1]! as int,
+      end: result[2]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! BlockSessionMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(session, other.session) &&
+        _deepEquals(take, other.take) &&
+        _deepEquals(end, other.end);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'BlockSessionMessage(session: $session, take: $take, end: $end)';
+  }
+}
+
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
   @override
@@ -1219,6 +1283,9 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is PreviewEventMessage) {
       buffer.putUint8(149);
       writeValue(buffer, value.encode());
+    } else if (value is BlockSessionMessage) {
+      buffer.putUint8(150);
+      writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
     }
@@ -1273,6 +1340,8 @@ class _PigeonCodec extends StandardMessageCodec {
         return PreviewStatsMessage.decode(readValue(buffer)!);
       case 149:
         return PreviewEventMessage.decode(readValue(buffer)!);
+      case 150:
+        return BlockSessionMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -1343,6 +1412,25 @@ class CraftBridgeApi {
 
   final String pigeonVar_messageChannelSuffix;
 
+  /// Begins the session of the Dart isolate that asks, which its other calls name.
+  Future<BlockSessionMessage> beginSession() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.dart_craft.CraftBridgeApi.beginSession$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as BlockSessionMessage;
+  }
+
   /// Starts the engine of the Craft app registered under [noun] and answers the handle it is held under.
   Future<int> startEngine(String noun, StartMessage options) async {
     final pigeonVar_channelName =
@@ -1384,8 +1472,10 @@ class CraftBridgeApi {
         .cast<RunningEngineMessage>();
   }
 
-  /// Runs [method] on the engine under [handle]; [params] and the answer are UTF-8 JSON, the answer as a [ReplyMessage].
+  /// Runs [method] on the engine under [handle] for the Dart isolate of [session]; [params] and the answer are UTF-8
+  /// JSON, the answer as a [ReplyMessage].
   Future<ReplyMessage> request(
+    int session,
     int handle,
     String method,
     Uint8List params,
@@ -1398,7 +1488,7 @@ class CraftBridgeApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
-      <Object?>[handle, method, params],
+      <Object?>[session, handle, method, params],
     );
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
@@ -1411,7 +1501,7 @@ class CraftBridgeApi {
 
   /// Hands the engine one line of an MCP transport, as UTF-8; the answer is the one line it replies with, or `null`
   /// for a line that needs no reply.
-  Future<ReplyMessage?> mcp(int handle, Uint8List line) async {
+  Future<ReplyMessage?> mcp(int session, int handle, Uint8List line) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.dart_craft.CraftBridgeApi.mcp$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -1420,7 +1510,7 @@ class CraftBridgeApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
-      <Object?>[handle, line],
+      <Object?>[session, handle, line],
     );
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
@@ -1432,7 +1522,7 @@ class CraftBridgeApi {
   }
 
   /// What the engine's start did about the files a killed export left behind.
-  Future<RecoveryMessage> recovery(int handle) async {
+  Future<RecoveryMessage> recovery(int session, int handle) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.dart_craft.CraftBridgeApi.recovery$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -1441,7 +1531,7 @@ class CraftBridgeApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
-      <Object?>[handle],
+      <Object?>[session, handle],
     );
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
@@ -1495,6 +1585,7 @@ class CraftBridgeApi {
   /// the engine answers it with when it ends; [params] and the answer are UTF-8 JSON. Its progress is told through
   /// the job events meanwhile.
   Future<ReplyMessage> runJob(
+    int session,
     int handle,
     int job,
     String method,
@@ -1508,7 +1599,7 @@ class CraftBridgeApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
-      <Object?>[handle, job, method, params],
+      <Object?>[session, handle, job, method, params],
     );
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
@@ -1562,7 +1653,7 @@ class CraftBridgeApi {
 
   /// Answers what the held job [job] ends with, as [runJob] does for the Dart that started it: when it ends, or at
   /// once when it has ended.
-  Future<ReplyMessage> awaitJob(int job) async {
+  Future<ReplyMessage> awaitJob(int session, int job) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.dart_craft.CraftBridgeApi.awaitJob$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -1571,7 +1662,7 @@ class CraftBridgeApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
-      <Object?>[job],
+      <Object?>[session, job],
     );
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
@@ -1606,6 +1697,7 @@ class CraftBridgeApi {
   /// Renders one frame on the engine under [handle] as [format] and answers where it is; [params] is the frame's
   /// request as UTF-8 JSON, which only the engine reads.
   Future<FrameMessage> frame(
+    int session,
     int handle,
     Uint8List params,
     FrameFormatMessage format,
@@ -1618,7 +1710,7 @@ class CraftBridgeApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
-      <Object?>[handle, params, format],
+      <Object?>[session, handle, params, format],
     );
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
