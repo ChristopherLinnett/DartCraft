@@ -43,7 +43,7 @@ import Testing
         #expect(memory.frees.isEmpty)
     }
 
-    @Test func theEngineIsAskedForPremultipliedBGRAOrForAPNGAsDartAsked() async throws {
+    @Test func theEngineIsAskedForPremultipliedBGRAForStraightRGBAOrForAPNGAsDartAsked() async throws {
         let asked = AskedFormats()
         EngineRegistry.register("watched-frames") { _, _ in WatchedFrames(asked) }
         let host = host(memory: memory)
@@ -51,8 +51,22 @@ import Testing
         _ = try await host.frame(
             session: theSession, handle: handle, params: json(#"{"width":2,"height":2}"#), format: .bgra8Premultiplied)
         _ = try await host.frame(
+            session: theSession, handle: handle, params: json(#"{"width":2,"height":2}"#), format: .rgba8Straight)
+        _ = try await host.frame(
             session: theSession, handle: handle, params: json(#"{"width":2,"height":2}"#), format: .png)
-        #expect(asked.values == [.bgra8Premultiplied, .png])
+        #expect(asked.values == [.bgra8Premultiplied, .rgba8Straight, .png])
+    }
+
+    @Test func aStraightRGBAFrameIsCopiedAsItIsWithTheSizeTheEngineGave() async throws {
+        let host = host(memory: memory)
+        let handle = try await host.startEngine(noun: standInNoun, options: options)
+        let frame = try await host.frame(
+            session: theSession, handle: handle, params: json(#"{"width":5,"height":3}"#), format: .rgba8Straight)
+        #expect(frame.width == 5 && frame.height == 3 && frame.byteLength == 60)
+        // Nothing is converted on the way: the bytes are the ones the engine answered.
+        #expect(memory.bytes(at: frame.address) == pattern(5, 3))
+        #expect(memory.blocks.count == 1)
+        #expect(memory.frees.isEmpty)
     }
 
     @Test func aPNGIsCopiedAsItIsWithTheSizeTheEngineGave() async throws {
@@ -274,6 +288,30 @@ import Testing
         }
         #expect(error?.code == "bad-frame")
         #expect(error?.message == "the engine answered \(words) was asked for")
+        #expect(memory.blocks.isEmpty)
+    }
+
+    @Test(arguments: [
+        (#"{"width":5,"height":3,"drop":4}"#, "a 5 by 3 frame of straight RGBA in 56 bytes"),
+        (#"{"width":5,"height":3,"drop":1}"#, "a 5 by 3 frame of straight RGBA in 59 bytes"),
+        (#"{"width":5,"height":3,"claimWidth":6}"#, "a 6 by 3 frame of straight RGBA in 60 bytes"),
+        (#"{"width":5,"height":3,"claimHeight":0}"#, "a 5 by 0 frame of straight RGBA in 60 bytes"),
+        (
+            #"{"width":5,"height":3,"answerAs":"bgra8Premultiplied"}"#,
+            "a 5 by 3 frame of premultiplied BGRA in 60 bytes"
+        ),
+        (#"{"width":5,"height":3,"answerAs":"png"}"#, "a 5 by 3 frame of PNG in 60 bytes"),
+    ])
+    func eachBadSizeAndEachWrongFormatOfAStraightRGBAFrameIsRefusedBeforeAnythingIsAllocated(
+        params: String, words: String
+    ) async throws {
+        let host = host(memory: memory)
+        let handle = try await host.startEngine(noun: standInNoun, options: options)
+        let error = await failure {
+            _ = try await host.frame(session: theSession, handle: handle, params: json(params), format: .rgba8Straight)
+        }
+        #expect(error?.code == "bad-frame")
+        #expect(error?.message == "the engine answered \(words) where straight RGBA was asked for")
         #expect(memory.blocks.isEmpty)
     }
 

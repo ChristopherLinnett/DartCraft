@@ -219,8 +219,10 @@ enum class GpuChoiceMessage(val raw: Int) {
 enum class FrameFormatMessage(val raw: Int) {
   /** Rows of pixels, four bytes each in the order blue, green, red, alpha, the colours multiplied by the alpha. */
   BGRA8PREMULTIPLIED(0),
+  /** Rows of pixels, four bytes each in the order red, green, blue, alpha, the colours not multiplied by the alpha. */
+  RGBA8STRAIGHT(1),
   /** One PNG file. */
-  PNG(1);
+  PNG(2);
 
   companion object {
     private val pigeonValues = values()

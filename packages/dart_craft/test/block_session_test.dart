@@ -289,20 +289,27 @@ void main() {
       expect(blocks.counts, {1});
     });
 
-    test('a frame as bytes, as a PNG and as an image', () async {
+    test('a frame as bytes, straight, as a PNG and as an image', () async {
       final ours = await engine();
-      final frames = [frameOf(2, 2), frameOf(3, 3), frameOf(4, 4)];
+      final frames = [
+        frameOf(2, 2),
+        frameOf(2, 3),
+        frameOf(3, 3),
+        frameOf(4, 4),
+      ];
       var asked = 0;
       host.handlers['frame'] = (arguments) => [frames[asked++]];
       final bytes = await ours.frameBytes({});
+      final straight = await ours.frameRgba({});
       final png = await ours.framePng({});
       (await ours.frameImage({})).dispose();
       expect(bytes.bytes, hasLength(16));
+      expect(straight.bytes, hasLength(24));
       expect(png, hasLength(36));
       expect(host.taken, [
         for (final frame in frames) (host.session, frame.address),
       ]);
-      expect(freesWhenTaken.values, [0, 0, 0]);
+      expect(freesWhenTaken.values, [0, 0, 0, 0]);
       expect(blocks.frees(frames.last.address), 1);
     });
 
@@ -607,6 +614,7 @@ void main() {
       final ours = await engine();
       for (final ask in [
         () => ours.frameBytes({}),
+        () => ours.frameRgba({}),
         () => ours.framePng({}),
         () => ours.frameImage({}),
       ]) {

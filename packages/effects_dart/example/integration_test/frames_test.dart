@@ -1,13 +1,15 @@
 // The typed frame call on a device, against a real engine: a composition of a known colour read in
-// both forms, with the composition's alpha kept when asked, at the size, the time and the
+// every form, with the composition's alpha kept when asked, at the size, the time and the
 // composition that were named. Nothing in this file asks which platform it runs on.
 
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'pixels.dart';
 import 'support.dart';
 
 /// The size of the compositions these tests make.
@@ -20,7 +22,19 @@ const HexColor blue = HexColor('#2060c0');
 /// The colour of the second composition's solid.
 const HexColor green = HexColor('#20c060');
 
-/// Both forms of the frame call, asked for with the same arguments, each answering the frame's
+/// [rgba], straight red, green, blue and alpha pixels, in the layout the other forms are read in:
+/// the same four bytes of each pixel, put in the order blue, green, red and alpha. Nothing is
+/// computed, so an opaque pixel and a clear one read as the frame has them.
+FrameData asBgra(FrameData rgba) {
+  final Uint8List bgra = Uint8List.fromList(rgba.bytes);
+  for (int at = 0; at < bgra.length; at += FrameData.bytesPerPixel) {
+    bgra[at] = rgba.bytes[at + 2];
+    bgra[at + 2] = rgba.bytes[at];
+  }
+  return FrameData(width: rgba.width, height: rgba.height, bytes: bgra);
+}
+
+/// Every form of the frame call, asked for with the same arguments, each answering the frame's
 /// pixels as the one layout.
 final Map<String, Future<FrameData> Function(EffectsEngine, FrameAsk)> forms =
     <String, Future<FrameData> Function(EffectsEngine, FrameAsk)>{
@@ -32,6 +46,39 @@ final Map<String, Future<FrameData> Function(EffectsEngine, FrameAsk)> forms =
         scale: ask.scale,
         transparent: ask.transparent,
       ),
+      'as straight RGBA': (EffectsEngine engine, FrameAsk ask) async {
+        final FrameData frame = await engine.frameRgba(
+          comp: ask.comp,
+          time: ask.time,
+          frame: ask.frame,
+          maxSide: ask.maxSide,
+          scale: ask.scale,
+          transparent: ask.transparent,
+        );
+        expect(frame.layout, FrameLayout.rgba8Straight);
+        return asBgra(frame);
+      },
+      'as a PNG': (EffectsEngine engine, FrameAsk ask) async {
+        final Uint8List file = await engine.framePng(
+          comp: ask.comp,
+          time: ask.time,
+          frame: ask.frame,
+          maxSide: ask.maxSide,
+          scale: ask.scale,
+          transparent: ask.transparent,
+        );
+        final ui.Codec codec = await ui.instantiateImageCodec(file);
+        try {
+          final ui.Image image = (await codec.getNextFrame()).image;
+          try {
+            return await readBack(image);
+          } finally {
+            image.dispose();
+          }
+        } finally {
+          codec.dispose();
+        }
+      },
       'as an image': (EffectsEngine engine, FrameAsk ask) async {
         final ui.Image image = await engine.frameImage(
           comp: ask.comp,
@@ -281,6 +328,200 @@ void main() {
     });
   }
 
+  group('a half transparent frame', () {
+    /// The alpha a layer at 50 % opacity gives, to within what the engine's rounding moves it.
+    const int half = 128;
+    const int alphaTolerance = 2;
+    const int colourTolerance = 3;
+
+    late ItemReference comp;
+
+    setUp(() async {
+      comp = await makeFrames(
+        engine,
+        blue,
+        solidWidth: width ~/ 2,
+        solidHeight: height ~/ 2,
+      );
+      await engine.set(
+        path: 'transform/opacity',
+        layer: const ItemReference.index(1),
+        comp: comp,
+        value: 50,
+      );
+    });
+
+    test('keeps its colour straight in the straight RGBA form, where the '
+        'premultiplied form has the colour multiplied by the alpha', () async {
+      final FrameData straight = await engine.frameRgba(
+        comp: comp,
+        transparent: true,
+      );
+      final FrameData premultiplied = await engine.frameBytes(
+        comp: comp,
+        transparent: true,
+      );
+      final int at = ((height ~/ 2) * width + width ~/ 2) * 4;
+      final int rgb = int.parse(blue.value.substring(1), radix: 16);
+      final List<int> colour = <int>[
+        (rgb >> 16) & 0xff,
+        (rgb >> 8) & 0xff,
+        rgb & 0xff,
+      ];
+      final int alpha = straight.bytes[at + 3];
+      expect(alpha, closeTo(half, alphaTolerance));
+      expect(premultiplied.bytes[at + 3], alpha);
+      for (int channel = 0; channel < 3; channel++) {
+        expect(
+          straight.bytes[at + channel],
+          closeTo(colour[channel], colourTolerance),
+          reason: 'straight channel $channel',
+        );
+        // The premultiplied pixel holds blue, green, red: the same colour, each multiplied by the alpha.
+        expect(
+          premultiplied.bytes[at + 2 - channel],
+          closeTo(colour[channel] * alpha / 255, colourTolerance),
+          reason: 'premultiplied channel $channel',
+        );
+      }
+    });
+
+    test('is one picture in every layout: the premultiplied pixels are the '
+        'straight ones multiplied by their alpha, in the other order, and the '
+        'PNG decodes to them', () async {
+      // Turned, so that its edges hold alphas of every kind, beside pixels no layer draws.
+      await engine.set(
+        path: 'transform/rotation',
+        layer: const ItemReference.index(1),
+        comp: comp,
+        value: 17,
+      );
+      final FrameData straight = await engine.frameRgba(
+        comp: comp,
+        transparent: true,
+      );
+      final Set<int> alphas = <int>{
+        for (int at = 3; at < straight.bytes.length; at += 4)
+          straight.bytes[at],
+      };
+      expect(alphas, contains(0));
+      expect(alphas.length, greaterThan(8));
+      final Uint8List pixels = premultiplied(straight.bytes);
+      final FrameData frame = await engine.frameBytes(
+        comp: comp,
+        transparent: true,
+      );
+      expect(
+        frame.bytes,
+        asBgra(FrameData(width: width, height: height, bytes: pixels)).bytes,
+      );
+      final ui.Image picture = await decoded(
+        await engine.frame(<String, Object?>{
+          'comp': comp,
+          'transparent': true,
+        }, FrameLayout.png),
+      );
+      addTearDown(picture.dispose);
+      expect((picture.width, picture.height), (width, height));
+      expect(
+        pictureDifference(await pixelsOf(picture), pixels, width: width),
+        isNull,
+      );
+    });
+  });
+
+  group('the generic frame call', () {
+    test('answers each layout of the frame its parameters name, with the '
+        'picture\'s size', () async {
+      final ItemReference comp = await makeFrames(engine, blue);
+      final Map<String, Object?> params = <String, Object?>{
+        'comp': comp,
+        'maxSide': 160,
+        'transparent': true,
+      };
+      final FrameData straight = await engine.frame(
+        params,
+        FrameLayout.rgba8Straight,
+      );
+      expect(straight.layout, FrameLayout.rgba8Straight);
+      expect((straight.width, straight.height), (160, 90));
+      expect(
+        straight.bytes,
+        (await engine.frameRgba(
+          comp: comp,
+          maxSide: 160,
+          transparent: true,
+        )).bytes,
+        reason: 'the typed call is the generic one asked with its six keys',
+      );
+      final FrameData premultiplied = await engine.frame(
+        params,
+        FrameLayout.bgra8Premultiplied,
+      );
+      expect(pixelOf(premultiplied, 80, 45), isColor(blue));
+      final FrameData png = await engine.frame(params, FrameLayout.png);
+      expect(png.layout, FrameLayout.png);
+      expect((png.width, png.height), (160, 90));
+      final ui.Codec codec = await ui.instantiateImageCodec(png.bytes);
+      final ui.Image image = (await codec.getNextFrame()).image;
+      addTearDown(() {
+        image.dispose();
+        codec.dispose();
+      });
+      expect((image.width, image.height), (160, 90));
+    });
+
+    /// Expects the engine to refuse a frame asked for with [params], in every layout, with a
+    /// [Refusal] that says [words].
+    Future<void> refuses<Refusal extends CraftException>(
+      Map<String, Object?> params,
+      String words,
+    ) async {
+      for (final FrameLayout layout in FrameLayout.values) {
+        await expectLater(
+          engine.frame(params, layout),
+          throwsA(
+            isA<Refusal>().having(
+              (Refusal refusal) => refusal.message,
+              'message',
+              words,
+            ),
+          ),
+          reason: '$params as ${layout.name}',
+        );
+      }
+    }
+
+    test('is the engine\'s own typed refusal of a request it does not take, a '
+        'layout asked for by a key among them', () async {
+      await refuses<NotFoundException>(
+        const <String, Object?>{},
+        'no active composition: create one (execute_command comp.new) or open a project',
+      );
+      await makeFrames(engine, blue);
+      for (final String key in <String>['noSuchKey', 'format', 'values']) {
+        await refuses<InvalidParamsException>(<String, Object?>{
+          'time': 0,
+          key: 'png',
+        }, '`frame`: unknown parameter(s) `$key`');
+      }
+      await refuses<InvalidParamsException>(const <String, Object?>{
+        'time': 0,
+        'frame': 1,
+      }, '`frame`: give `time` or `frame`, not both');
+      await refuses<InvalidParamsException>(
+        const <String, Object?>{
+          'template': 'Card.ectemplate',
+          'frame': <String, Object?>{'comp': 1},
+        },
+        '`template.render`: `frame` cannot name `comp`: a template renders a new instance',
+      );
+      await refuses<NotFoundException>(const <String, Object?>{
+        'comp': 'no such composition',
+      }, 'no composition "no such composition" (see get_project)');
+    });
+  });
+
   test(
     'a frame is no change to the document: its history is as it was',
     () async {
@@ -294,6 +535,11 @@ void main() {
       final ui.Image image = await document.engine.frameImage(comp: comp);
       image.dispose();
       await document.engine.frameBytes(comp: comp);
+      await document.engine.frameRgba(comp: comp);
+      await document.engine.framePng(comp: comp);
+      await document.engine.frame(<String, Object?>{
+        'comp': comp,
+      }, FrameLayout.png);
       await document.refresh();
       expect(document.history.value!.steps, hasLength(steps));
     },

@@ -57,8 +57,8 @@ object CLibraryMemory : FrameMemory {
 private const val BYTES_PER_PIXEL = 4
 
 /**
- * Whether the bytes are exactly `height` rows of `width` pixels of four bytes, which is what a premultiplied BGRA frame
- * is. Divided, never multiplied, so that no size the engine names can overflow the check.
+ * Whether the bytes are exactly `height` rows of `width` pixels of four bytes, which is what a frame of either
+ * pixel layout is. Divided, never multiplied, so that no size the engine names can overflow the check.
  */
 internal val FrameBytes.holdsPixelRows: Boolean
     get() {
@@ -95,7 +95,7 @@ internal fun FrameBytes.copiedTo(
     val wide = width.toLong()
     val high = height.toLong()
     val sized =
-        if (asked == PixelFormat.BGRA8_PREMULTIPLIED) holdsPixelRows else wide > 0 && high > 0 && data.isNotEmpty()
+        if (asked == PixelFormat.PNG) wide > 0 && high > 0 && data.isNotEmpty() else holdsPixelRows
     if (format != asked || !sized) {
         throw FlutterError(
             "bad-frame",

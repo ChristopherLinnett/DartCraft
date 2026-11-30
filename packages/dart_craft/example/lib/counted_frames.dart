@@ -58,7 +58,7 @@ Future<HeldFrames> holdCountedFrames(int handle, int count) async {
       FrameFormatMessage.bgra8Premultiplied,
     );
     addresses.add(frame.address);
-    held.add(forms.data(frame).bytes);
+    held.add(forms.data(frame, FrameLayout.bgra8Premultiplied).bytes);
   }
   return (held: held, addresses: addresses);
 }

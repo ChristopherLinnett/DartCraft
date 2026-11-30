@@ -72,6 +72,10 @@ final Map<String, Future<Object?> Function(EffectsEngine)> everyCall =
       'mcp': (EffectsEngine e) => e.mcp('l'),
       'mcpJson': (EffectsEngine e) => e.mcpJson(<String, Object?>{'id': 1}),
       'frameBytes': (EffectsEngine e) => e.frameBytes(),
+      'frameRgba': (EffectsEngine e) => e.frameRgba(),
+      'framePng': (EffectsEngine e) => e.framePng(),
+      'frame': (EffectsEngine e) =>
+          e.frame(const <String, Object?>{}, FrameLayout.png),
       'frameImage': (EffectsEngine e) => e.frameImage(),
       'recovery': (EffectsEngine e) => e.recovery(),
       'shutDown': (EffectsEngine e) => e.shutDown(),
@@ -103,7 +107,8 @@ final class ThrowingTransport implements EngineTransport {
       throw failure;
 
   @override
-  Future<FrameData> frameBytes(Map<String, Object?> params) => throw failure;
+  Future<FrameData> frame(Map<String, Object?> params, FrameLayout layout) =>
+      throw failure;
 
   @override
   Future<ui.Image> frameImage(Map<String, Object?> params) => throw failure;
@@ -698,10 +703,26 @@ void main() {
   });
 
   group('frames', () {
-    /// Both forms of the one call, each asked for with the same arguments.
+    /// Every form of the one call, each asked for with the same arguments.
     final Map<String, Future<Object?> Function(EffectsEngine, FrameArguments)>
     forms = <String, Future<Object?> Function(EffectsEngine, FrameArguments)>{
       'bytes': (EffectsEngine e, FrameArguments a) => e.frameBytes(
+        comp: a.comp,
+        time: a.time,
+        frame: a.frame,
+        maxSide: a.maxSide,
+        scale: a.scale,
+        transparent: a.transparent,
+      ),
+      'straight RGBA': (EffectsEngine e, FrameArguments a) => e.frameRgba(
+        comp: a.comp,
+        time: a.time,
+        frame: a.frame,
+        maxSide: a.maxSide,
+        scale: a.scale,
+        transparent: a.transparent,
+      ),
+      'PNG': (EffectsEngine e, FrameArguments a) => e.framePng(
         comp: a.comp,
         time: a.time,
         frame: a.frame,
@@ -723,6 +744,18 @@ void main() {
       },
     };
 
+    /// The layout each form asks the transport for.
+    const Map<String, FrameLayout> layouts = <String, FrameLayout>{
+      'bytes': FrameLayout.bgra8Premultiplied,
+      'straight RGBA': FrameLayout.rgba8Straight,
+      'PNG': FrameLayout.png,
+      'image': FrameLayout.bgra8Premultiplied,
+    };
+
+    test('every form is held to the layout it asks for', () {
+      expect(layouts.keys, forms.keys);
+    });
+
     for (final MapEntry<
           String,
           Future<Object?> Function(EffectsEngine, FrameArguments)
@@ -730,6 +763,14 @@ void main() {
         form
         in forms.entries) {
       group('as ${form.key}', () {
+        test('asks the transport for its own layout', () async {
+          final RecordingTransport transport = RecordingTransport();
+          await form.value(EffectsEngine(transport), const FrameArguments());
+          expect(transport.life.frameLayouts, <FrameLayout>[
+            layouts[form.key]!,
+          ]);
+        });
+
         test('sends every key it is given, under the name the parent\'s '
             'SDKs send it by', () async {
           final RecordingTransport transport = RecordingTransport();
@@ -784,6 +825,60 @@ void main() {
         expect(frame, same(transport.life.frame));
       },
     );
+
+    test('answers straight pixels in their own layout, and a PNG as the bytes '
+        'of its file', () async {
+      final RecordingTransport transport = RecordingTransport();
+      final FrameData straight = await EffectsEngine(transport).frameRgba();
+      expect(straight.layout, FrameLayout.rgba8Straight);
+      expect(straight.bytes, transport.life.frame.bytes);
+      expect(
+        await EffectsEngine(transport).framePng(),
+        transport.life.frame.bytes,
+      );
+    });
+
+    group('through the generic call', () {
+      test(
+        'sends the parameters as they are, and the layout it is given',
+        () async {
+          final RecordingTransport transport = RecordingTransport();
+          const Map<String, Object?> params = <String, Object?>{
+            'template': 'Card',
+            'values': <String, Object?>{'Name': 'Sam'},
+            'frame': <String, Object?>{'time': 0},
+          };
+          for (final FrameLayout layout in FrameLayout.values) {
+            final FrameData frame = await EffectsEngine(transport)
+                .frame(params, layout);
+            expect(frame.layout, layout);
+          }
+          expect(transport.life.frames, everyElement(params));
+          expect(transport.life.frameLayouts, FrameLayout.values);
+          expect(transport.requests, isEmpty, reason: 'a frame is no request');
+        },
+      );
+
+      test(
+        'refuses what is not JSON, naming where, and sends nothing',
+        () async {
+          final RecordingTransport transport = RecordingTransport();
+          await expectLater(
+            EffectsEngine(transport).frame(<String, Object?>{
+              'values': <String, Object?>{'when': DateTime(2000)},
+            }, FrameLayout.png),
+            throwsA(
+              isA<InvalidParamsException>().having(
+                (InvalidParamsException e) => e.message,
+                'message',
+                'params.values.when is not JSON: DateTime',
+              ),
+            ),
+          );
+          expect(transport.life.frames, isEmpty);
+        },
+      );
+    });
 
     test('answers an image of the size the transport rendered', () async {
       final RecordingTransport transport = RecordingTransport();

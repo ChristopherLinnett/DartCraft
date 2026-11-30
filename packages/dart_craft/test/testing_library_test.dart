@@ -232,28 +232,50 @@ void main() {
       await shutDown;
     });
 
-    test('a frame comes back with its pixels and its size, as data and as an '
-        'image, and as a file\'s bytes', () async {
-      final engine = await started();
-      final pixels = Uint8List.fromList(List.generate(24, (index) => index));
-      host.onFrame(
-        (frame) => frame.asPng
-            ? FrameData(width: 3, height: 2, bytes: utf8.encode('a file'))
-            : FrameData(width: 3, height: 2, bytes: pixels),
-      );
-      final data = await engine.frameBytes({'at': 1});
-      expect((data.width, data.height), (3, 2));
-      expect(data.bytes, pixels);
-      final image = await engine.frameImage({'at': 2});
-      expect((image.width, image.height), (3, 2));
-      image.dispose();
-      expect(utf8.decode(await engine.framePng({'at': 3})), 'a file');
-      expect(host.frames, [
-        (handle: 7, params: '{"at":1}', asPng: false),
-        (handle: 7, params: '{"at":2}', asPng: false),
-        (handle: 7, params: '{"at":3}', asPng: true),
-      ]);
-    });
+    test(
+      'a frame comes back with its pixels and its size, as data, straight and '
+      'as an image, and as a file\'s bytes, each asked for in its layout',
+      () async {
+        final engine = await started();
+        final pixels = Uint8List.fromList(List.generate(24, (index) => index));
+        host.onFrame(
+          (frame) => frame.layout == FrameLayout.png
+              ? FrameData(
+                  width: 3,
+                  height: 2,
+                  bytes: utf8.encode('a file'),
+                  layout: FrameLayout.png,
+                )
+              : FrameData(width: 3, height: 2, bytes: pixels),
+        );
+        final data = await engine.frameBytes({'at': 1});
+        expect((data.width, data.height), (3, 2));
+        expect(data.bytes, pixels);
+        expect(data.layout, FrameLayout.bgra8Premultiplied);
+        final image = await engine.frameImage({'at': 2});
+        expect((image.width, image.height), (3, 2));
+        image.dispose();
+        expect(utf8.decode(await engine.framePng({'at': 3})), 'a file');
+        final straight = await engine.frameRgba({'at': 4});
+        expect((straight.width, straight.height), (3, 2));
+        expect(straight.bytes, pixels);
+        expect(straight.layout, FrameLayout.rgba8Straight);
+        expect(host.frames, [
+          (
+            handle: 7,
+            params: '{"at":1}',
+            layout: FrameLayout.bgra8Premultiplied,
+          ),
+          (
+            handle: 7,
+            params: '{"at":2}',
+            layout: FrameLayout.bgra8Premultiplied,
+          ),
+          (handle: 7, params: '{"at":3}', layout: FrameLayout.png),
+          (handle: 7, params: '{"at":4}', layout: FrameLayout.rgba8Straight),
+        ]);
+      },
+    );
 
     test(
       'a frame whose size does not agree with its bytes fails the call',

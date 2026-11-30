@@ -1,4 +1,5 @@
-// One frame an engine rendered, in the two forms Flutter takes image data in: its bytes, and an image.
+// One frame an engine rendered, in the forms Flutter takes image data in: its bytes, in the layout the app asked
+// for, and an image.
 //
 // The native side renders the frame, copies it once into memory from the C library's `malloc`, and answers where
 // that memory is. No pixel crosses the channel. The memory is Dart's from the moment a form takes it, and each
@@ -15,9 +16,44 @@ import 'generated/bridge.g.dart';
 import 'native_blocks.dart';
 import 'own_words.dart';
 
-/// One frame as its bytes: [height] rows of [width] pixels, four bytes a pixel in the order blue, green, red,
-/// alpha, each colour already multiplied by its alpha. `dart:ui` calls this layout `PixelFormat.bgra8888`, so the
-/// bytes go to Flutter's own decoders as they are, and an app that wants the pixels as data reads them here.
+/// How an engine lays a frame's bytes out, which is what an app asks for.
+enum FrameLayout {
+  /// Rows of [FrameData.width] pixels, [FrameData.height] of them, four bytes a pixel in the order blue, green, red,
+  /// alpha, each colour already multiplied by its alpha. `dart:ui` calls this layout `PixelFormat.bgra8888`, so the
+  /// bytes go to Flutter's own decoders as they are.
+  bgra8Premultiplied,
+
+  /// The same rows with four bytes a pixel in the order red, green, blue, alpha, the colours as the composition has
+  /// them, not multiplied by the alpha: a pixel half transparent keeps its full colour. The engine's core makes
+  /// this layout, and nothing here changes a byte of it. It is a layout to read or to encode, and none to draw from:
+  /// `dart:ui` reads the pixels it is handed as premultiplied ones, so a translucent pixel of this layout would come out
+  /// as another colour. An app draws from [bgra8Premultiplied], or asks for the frame as an image.
+  rgba8Straight,
+
+  /// One PNG file, as the engine encodes it: the frame's [FrameData.width] and [FrameData.height] are the picture's
+  /// size, and the bytes have no rows to read.
+  png,
+}
+
+/// The bridge's word for [layout], which the native side is asked for a frame in. No default: a layout added here
+/// does not compile until the bridge has a word for it.
+FrameFormatMessage bridgeFormatOf(FrameLayout layout) => switch (layout) {
+  FrameLayout.bgra8Premultiplied => FrameFormatMessage.bgra8Premultiplied,
+  FrameLayout.rgba8Straight => FrameFormatMessage.rgba8Straight,
+  FrameLayout.png => FrameFormatMessage.png,
+};
+
+/// The layout the bridge's word [format] stands for.
+FrameLayout layoutOfBridgeFormat(FrameFormatMessage format) => switch (format) {
+  FrameFormatMessage.bgra8Premultiplied => FrameLayout.bgra8Premultiplied,
+  FrameFormatMessage.rgba8Straight => FrameLayout.rgba8Straight,
+  FrameFormatMessage.png => FrameLayout.png,
+};
+
+/// One frame as its bytes, in the [layout] the app asked for. For the two pixel layouts: [height] rows of [width]
+/// pixels, four bytes a pixel, in the order the layout says. `dart:ui` calls the default one
+/// `PixelFormat.bgra8888`, so those bytes go to Flutter's own decoders as they are, and an app that wants the pixels
+/// as data reads them here.
 ///
 /// **What it costs.** The [bytes] of a frame an engine answered are a view of native memory, not a copy: making
 /// the view took the UI isolate 0.15 ms for 1080 by 1920 pixels and 0.24 ms for 2160 by 3840 on a Xiaomi 17 Pro
@@ -57,10 +93,14 @@ final class FrameData {
     required this.width,
     required this.height,
     required this.bytes,
+    this.layout = FrameLayout.bgra8Premultiplied,
   });
 
-  /// How many bytes one pixel takes: blue, green, red and alpha.
+  /// How many bytes one pixel of a pixel layout takes: four colour and alpha bytes.
   static const int bytesPerPixel = 4;
+
+  /// How [bytes] are laid out.
+  final FrameLayout layout;
 
   /// How many pixels wide the frame is.
   final int width;
@@ -70,13 +110,17 @@ final class FrameData {
 
   /// How many bytes one row takes, which is what a decoder asks for as `rowBytes`: [width] times
   /// [bytesPerPixel], with nothing between one row and the next.
-  int get rowBytes => width * bytesPerPixel;
+  ///
+  /// Throws an [UnsupportedError] for a [FrameLayout.png], which is a file and holds no rows.
+  int get rowBytes => layout == FrameLayout.png
+      ? throw UnsupportedError('a PNG frame has no rows')
+      : width * bytesPerPixel;
 
-  /// The pixels, row after row from the top, [rowBytes] to a row.
+  /// The pixels, row after row from the top, [rowBytes] to a row, or a PNG file's bytes for [FrameLayout.png].
   final Uint8List bytes;
 
   @override
-  String toString() => 'FrameData($width by $height)';
+  String toString() => 'FrameData($width by $height, ${layout.name})';
 }
 
 /// How a frame's pixels become an image without waiting: `dart:ui`'s `decodeImageFromPixelsSync`.
@@ -134,24 +178,20 @@ final class FrameForms {
   /// Throws an [InternalErrorException] when the C library has no `free` to find.
   void ready() => blocks.ready();
 
-  /// The bytes form of [frame]: a view of its memory that the C library's `free` finalizes, so the memory goes
-  /// when the collector takes the view and every view made of it. Nothing else ever frees it.
+  /// The bytes form of [frame], asked for as [layout]: a view of its memory that the C library's `free` finalizes,
+  /// so the memory goes when the collector takes the view and every view made of it. Nothing else ever frees it.
   ///
-  /// Throws an [InternalErrorException] for a frame that is not rows of four-byte pixels.
-  FrameData data(FrameMessage frame) {
-    final block = _taken(frame, pixels: true);
+  /// Throws an [InternalErrorException] for a frame with no bytes, and for a pixel layout whose bytes are not rows of
+  /// four-byte pixels.
+  FrameData data(FrameMessage frame, FrameLayout layout) {
+    final block = _taken(frame, pixels: layout != FrameLayout.png);
     return FrameData(
       width: frame.width,
       height: frame.height,
       bytes: _finalized(block, frame.byteLength),
+      layout: layout,
     );
   }
-
-  /// The bytes of an encoded [frame], such as a PNG file: the same finalized view as [data] makes.
-  ///
-  /// Throws an [InternalErrorException] for a frame with no bytes.
-  Uint8List encoded(FrameMessage frame) =>
-      _finalized(_taken(frame, pixels: false), frame.byteLength);
 
   /// The image form of [frame]: its pixels decoded into an image of Flutter's own, and its memory freed exactly
   /// once, as soon as the decode has copied them.

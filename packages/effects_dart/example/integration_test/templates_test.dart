@@ -776,6 +776,57 @@ void main() {
       ]);
     });
 
+    test(
+      'a template\'s frame, which only the generic call can ask for, changes '
+      'the document as an open does: with no refresh asked for, its slices '
+      'show the instance and its undo steps, and a frame of that instance '
+      'adds nothing more',
+      () async {
+        for (final FrameLayout layout in FrameLayout.values) {
+          final int before = steps().length;
+          final int held = document.compositions.value!.compositions.length;
+          // The round that follows the call tells the history of the steps the instance took.
+          final Future<void> told = nextChangeOf(document.history);
+          final FrameData frame = await document.engine.frame(<String, Object?>{
+            'template': folders.template.path,
+            'values': <String, Object?>{'Name': 'Sam'},
+            'frame': <String, Object?>{'time': 1, 'maxSide': 64},
+          }, layout);
+          await told;
+          expect((frame.width, frame.height, frame.layout), (64, 64, layout));
+          expect(
+            steps().skip(before),
+            containsAllInOrder(<String>['Import Template', 'Change Property']),
+          );
+          final List<CompositionSummary> compositions =
+              document.compositions.value!.compositions;
+          expect(compositions, hasLength(held + 2));
+          final int? active = document.activeComposition.value!.active;
+          expect(
+            compositions
+                .skip(held)
+                .map((CompositionSummary composition) => composition.id),
+            contains(active),
+          );
+
+          // The instance is what a frame of the active composition is of, and that frame is the same.
+          final List<String> after = steps();
+          final FrameData again = await document.engine.frame(<String, Object?>{
+            'time': 1,
+            'maxSide': 64,
+          }, layout);
+          expect(again.bytes, frame.bytes);
+          await document.refresh();
+          expect(steps(), after);
+          expect(
+            document.compositions.value!.compositions,
+            hasLength(compositions.length),
+          );
+        }
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+
     test('a render is an export of the jobs slice, from its start through its '
         'progress to its end, and its undo step shows once it ends', () async {
       expect(document.jobs.value!.exports, isEmpty);
