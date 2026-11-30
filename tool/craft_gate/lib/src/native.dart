@@ -112,9 +112,20 @@ Future<String?> androidMissing(Gate gate) async =>
 /// for the debug build, and runs its unit tests on the JVM.
 const _unitTests = 'testDebugUnitTest';
 
+/// The Gradle task that compiles an app's instrumented test Kotlin for the
+/// debug build and runs none of it: running it needs a device, which the
+/// stage runs none on. It costs the app's one Gradle run nothing to be
+/// measured by: at this pin, paired runs on a warm daemon whose tree is
+/// built — the unit tasks alone, and the same with this task added — differ
+/// by less than 0.2 seconds of a four-second run, and a forced recompile of
+/// the instrumented Kotlin still falls within that difference.
+const _instrumentedCompile = 'compileDebugAndroidTestKotlin';
+
 /// The `android` stage: in each app, the app's Kotlin and that of every
 /// plugin it builds compile against the parent at the pin, and their JVM unit
-/// tests run and pass.
+/// tests run and pass. An app that writes instrumented tests has their Kotlin
+/// compiled in the one run too, and none of it run: running it needs a
+/// device, which no run of the gate asks for.
 ///
 /// In each app of the repository Flutter first writes what git ignores of
 /// the Gradle build (`flutter build apk --config-only`: the wrapper, and
@@ -189,7 +200,14 @@ Future<bool> androidStage(Gate gate) async {
             taken.contains(package.name))
           package.name,
     ];
-    final tasks = [for (final project in projects) ':$project:$_unitTests'];
+    final unitTasks = [for (final project in projects) ':$project:$_unitTests'];
+    // An app that writes instrumented tests has their Kotlin compiled in the
+    // one run, by the one task that compiles and runs none of it: broken
+    // Kotlin there is a fault of this tree, and no device is asked for it.
+    final tasks = [
+      ...unitTasks,
+      if (_hasInstrumentedTests(app)) ':app:$_instrumentedCompile',
+    ];
     if (await gate.shell.run(
               'flutter',
               ['build', 'apk', '--config-only', '--no-pub'],
@@ -219,8 +237,8 @@ Future<bool> androidStage(Gate gate) async {
         gate.say(
           'gate: $_android: ${app.name} ran no JVM unit test: the results '
           'Gradle wrote under ${_kotlinResultsShown(gate, app)} for '
-          '${tasks.join(', ')} count none that ran, and a run whose tests total '
-          'none or were all skipped holds nothing',
+          '${unitTasks.join(', ')} count none that ran, and a run whose tests '
+          'total none or were all skipped holds nothing',
         );
         passed = false;
       }
@@ -228,6 +246,15 @@ Future<bool> androidStage(Gate gate) async {
   }
   return passed;
 }
+
+/// Whether the app has Kotlin of its own that runs on a device: the folder
+/// Flutter's template makes for instrumented test sources, where an app that
+/// writes them puts them. Flutter's resolution names nothing of them, so the
+/// folder is all there is to go by, and an app without one is built as if the
+/// task had never been thought of.
+bool _hasInstrumentedTests(Package app) =>
+    Directory(p.join(app.directory.path, _android, 'app', 'src', 'androidTest'))
+        .existsSync();
 
 /// The folder, under an app's own, where Gradle writes the JUnit results of
 /// the unit tests of [project], one of the app's Gradle projects. Flutter's
@@ -1124,6 +1151,13 @@ void _readCompiles(
 /// nothing else, is made once more ([_testsRun]). No other is. Ctrl-C ends the
 /// run once the tool that is running has, and gives the simulator back.
 ///
+/// The stage holds the simulator to its own run, from before it is booted to
+/// after what it booted is shut down, with a lock the folder of built parents
+/// names for the simulator's UDID ([_holdSimulator]): a second run naming the
+/// same simulator waits for it by name and, past [lockWait], fails it by name
+/// having installed and run nothing. A run that dies outright loses the lock
+/// with its process, so the next run finds the simulator free.
+///
 /// The tests run in the one simulator [simulatorVariable] names, with
 /// parallel testing off: with it on, Xcode runs them in clones of that
 /// simulator, which it makes for the run, and not in the one named.
@@ -1139,7 +1173,10 @@ void _readCompiles(
 /// and tool directives): that is code of the parent's build, in no built
 /// parent. And it runs the SwiftLint the machine has, since the release the
 /// parent pins is named only in the parent's own scripts.
-Future<bool> iosStage(Gate gate) async {
+Future<bool> iosStage(
+  Gate gate, {
+  Duration lockWait = _simulatorLockWait,
+}) async {
   final apps = _apps(gate, _ios);
   if (apps.isEmpty) return true;
   if (_noXcodeHere(gate) case final noXcode?) {
@@ -1164,74 +1201,87 @@ Future<bool> iosStage(Gate gate) async {
   if (udid == null) return false;
   final pinned = Parent.read(gate.root).shortCommit;
   var builtAll = true;
+  final held = await _holdSimulator(
+    gate,
+    parent.parent,
+    udid,
+    atMost: lockWait,
+  );
+  if (held == null) return false;
   final simulator = _TestSimulator(gate, udid);
   try {
-    await simulator.start();
-    for (final app in apps) {
-      if (simulator.interrupted) break;
-      final added = [
-        for (final file in xcodeResolutions(app))
-          if (!file.existsSync()) file,
-      ];
-      final bundle = _testResultBundle(app);
-      try {
-        if (!await gate.resolve(app) ||
-            simulator.interrupted ||
-            !_bundleCleared(gate, bundle) ||
-            await gate.shell.run(
-                  'flutter',
-                  [
-                    'build',
-                    'ios',
-                    '--config-only',
-                    '--simulator',
-                    '--debug',
-                    '--no-codesign',
-                    '--no-pub',
-                  ],
-                  directory: app.directory,
-                  environment: environment,
-                ) !=
-                0 ||
-            simulator.interrupted ||
-            !await _testsRun(
-              gate,
-              app,
-              simulator,
-              pinned,
-              bundle,
-              environment,
-            )) {
-          if (!simulator.interrupted) {
-            gate.say('gate: $_ios: ${app.name} failed');
+    try {
+      await simulator.start();
+      for (final app in apps) {
+        if (simulator.interrupted) break;
+        final added = [
+          for (final file in xcodeResolutions(app))
+            if (!file.existsSync()) file,
+        ];
+        final bundle = _testResultBundle(app);
+        try {
+          if (!await gate.resolve(app) ||
+              simulator.interrupted ||
+              !_bundleCleared(gate, bundle) ||
+              await gate.shell.run(
+                    'flutter',
+                    [
+                      'build',
+                      'ios',
+                      '--config-only',
+                      '--simulator',
+                      '--debug',
+                      '--no-codesign',
+                      '--no-pub',
+                    ],
+                    directory: app.directory,
+                    environment: environment,
+                  ) !=
+                  0 ||
+              simulator.interrupted ||
+              !await _testsRun(
+                gate,
+                app,
+                simulator,
+                pinned,
+                bundle,
+                environment,
+              )) {
+            if (!simulator.interrupted) {
+              gate.say('gate: $_ios: ${app.name} failed');
+            }
+            passed = false;
+            builtAll = false;
+          } else if (simulator.interrupted ||
+              !await _ranSwiftTests(gate, app, bundle) ||
+              !await suitesRan(
+                gate,
+                app,
+                () => _resultOf(gate, bundle.path, const [
+                  'test-results',
+                  'tests',
+                ]),
+              )) {
+            passed = false;
           }
-          passed = false;
-          builtAll = false;
-        } else if (simulator.interrupted ||
-            !await _ranSwiftTests(gate, app, bundle) ||
-            !await suitesRan(
-              gate,
-              app,
-              () =>
-                  _resultOf(gate, bundle.path, const ['test-results', 'tests']),
-            )) {
-          passed = false;
+        } finally {
+          if (!_takenOut(gate, added)) passed = false;
         }
-      } finally {
-        if (!_takenOut(gate, added)) passed = false;
       }
+    } finally {
+      await simulator.putBack();
     }
+    if (simulator.interrupted) return false;
+    if (builtAll) {
+      // The second build, in the parent's own language mode, of what the apps
+      // above build in the older one the manifest names: once for the run, in
+      // the first app's configured project, which the loop has just written.
+      passed = await _swiftSixHeld(gate, parent, apps.first, udid) && passed;
+    }
+    return passed;
   } finally {
-    await simulator.putBack();
+    await held.giveBack();
   }
-  if (simulator.interrupted) return false;
-  if (builtAll) {
-    // The second build, in the parent's own language mode, of what the apps
-    // above build in the older one the manifest names: once for the run, in
-    // the first app's configured project, which the loop has just written.
-    passed = await _swiftSixHeld(gate, parent, apps.first, udid) && passed;
-  }
-  return passed;
 }
 
 /// The error a simulator answers when it refuses to launch an app because it
@@ -1247,6 +1297,115 @@ const _busyCode = 6;
 /// machine that runs several gates at once, and a simulator that needs longer
 /// is not busy for a moment.
 const _simctlWait = Duration(minutes: 1);
+
+/// The longest a run waits for the simulator to be given back by the run of
+/// the gate that holds it. The wait has to outlast a whole run of the stage
+/// elsewhere: every app built and tested from nothing on a machine that also
+/// builds the other one, which at this pin is about an hour. Reaching the
+/// bound would mean a lock left behind by something that outlived its gate,
+/// which the lock cannot be: the operating system gives it back with the
+/// process that held it, whatever ended that.
+const _simulatorLockWait = Duration(hours: 2);
+
+/// How often a waiting run tries the lock again: one system call, asked a
+/// second apart, while the wait it shortens is measured in minutes.
+const _lockTryAgain = Duration(seconds: 1);
+
+/// The holding of the simulator [udid] for this one run of the gate, beside
+/// the built parents in [parents], or null after it said what stands in the
+/// way. The hold is an exclusive lock on a file the operating system names
+/// for the simulator, so a run that dies outright leaves it free, and it is
+/// what keeps two runs out of one simulator between the first install and the
+/// last read of a bundle. A run that finds the lock held says the simulator
+/// it waits for by name, and repeats itself each minute it goes on waiting;
+/// a run that has waited [atMost] fails the simulator by name, having
+/// installed and run nothing.
+Future<_SimulatorHeld?> _holdSimulator(
+  Gate gate,
+  Directory parents,
+  String udid, {
+  required Duration atMost,
+}) async {
+  final file = File(p.join(parents.path, 'simulator-$udid.lock'));
+  final RandomAccessFile lock;
+  try {
+    lock = await file.open(mode: FileMode.append);
+  } on FileSystemException {
+    gate.say(
+      'gate: $_ios: the simulator $udid cannot be held for this run: '
+      '${file.path} cannot be opened, so no run can tell which run has it',
+    );
+    return null;
+  }
+  final waiting = Stopwatch()..start();
+  var told = false;
+  var since = Duration.zero;
+  while (true) {
+    try {
+      await lock.lock(FileLock.exclusive);
+      return _SimulatorHeld(lock);
+    } on FileSystemException {
+      // Held by another run of the gate: what follows is for whoever waits.
+    }
+    if (!told) {
+      told = true;
+      gate.say(
+        'gate: $_ios: the simulator $udid is held by another run of the '
+        'gate, so this one waits for it to be given back',
+      );
+      since = Duration.zero;
+    }
+    if (waiting.elapsed >= atMost) {
+      await lock.close();
+      gate.say(
+        'gate: $_ios: the simulator $udid, named in $simulatorVariable, '
+        'was still held by another run of the gate after '
+        '${_waitedWords(atMost)}: nothing was installed and nothing was run',
+      );
+      return null;
+    }
+    final left = atMost - waiting.elapsed;
+    final again = left < _lockTryAgain ? left : _lockTryAgain;
+    await Future<void>.delayed(again);
+    since += again;
+    if (since >= const Duration(minutes: 1)) {
+      since = Duration.zero;
+      gate.say(
+        'gate: $_ios: still waiting for the simulator $udid, held by '
+        'another run of the gate, after ${_waitedWords(waiting.elapsed)}',
+      );
+    }
+  }
+}
+
+/// [held] as words a line can put after "after": the bound it measures is a
+/// round one, and a wait past it counts no milliseconds to anyone.
+String _waitedWords(Duration held) {
+  if (held.inMilliseconds % 1000 != 0) {
+    return '${held.inMilliseconds} milliseconds';
+  }
+  if (held.inSeconds % 60 != 0) return '${held.inSeconds} seconds';
+  if (held.inMinutes % 60 != 0) return '${held.inMinutes} minutes';
+  return '${held.inHours} hours';
+}
+
+/// The holding of a simulator by one run of the gate, as [_holdSimulator]
+/// took it. Giving it back frees the file's lock, which is the giving back
+/// whoever or whatever ends the run has of it.
+final class _SimulatorHeld {
+  _SimulatorHeld(this._lock);
+
+  final RandomAccessFile _lock;
+
+  Future<void> giveBack() async {
+    try {
+      await _lock.unlock();
+    } on FileSystemException {
+      // Nothing stands held to give back; closing is the giving back.
+    }
+    await _lock.close();
+  }
+}
 
 /// Runs `xcrun simctl` with [arguments], for [_simctlWait] at most. Answers
 /// why it did not do what it was asked, or null where it did, and its exit

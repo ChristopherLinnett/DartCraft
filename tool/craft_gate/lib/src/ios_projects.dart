@@ -362,8 +362,11 @@ Future<bool> _testFilesHeld(
 /// Whether every suite of the files that the test targets of [app] build ran:
 /// of the tests a file declares in a suite, and of each it declares in none,
 /// the run must report one that ran. [results] reads what `xcresulttool`
-/// reports of the run's tests, and is asked only when a test is declared. Says
-/// which suite did not, with the file that declares it.
+/// reports of the run's tests. Says which suite did not, with the file that
+/// declares it. And the same list is read the other way round: the bundle of
+/// the run may list no test these files did not declare, or what ran there is
+/// another tree's build — that is said too, with the test's name and the
+/// app's.
 ///
 /// A suite is asked after in each file that declares tests of it, so one that
 /// two files share, or two that share a name, are each held: what ran of the
@@ -406,8 +409,8 @@ Future<bool> suitesRan(
     );
     return false;
   }
-  if (files.every((suites) => suites.isEmpty)) return true;
-  final ran = testsThatRan(await results());
+  final read = await results();
+  final ran = testsThatRan(read);
   if (ran == null) {
     gate.say(
       'gate: ios: ${app.name}: its result bundle holds no list of tests '
@@ -415,6 +418,10 @@ Future<bool> suitesRan(
     );
     return false;
   }
+  final declared = {
+    for (final suites in files)
+      for (final suite in suites) ...suite.tests,
+  };
   var held = true;
   for (final (at, suites) in files.indexed) {
     for (final (:name, :tests) in suites) {
@@ -427,6 +434,14 @@ Future<bool> suitesRan(
       );
       held = false;
     }
+  }
+  for (final id in testsListed(read)!.difference(declared)) {
+    gate.say(
+      'gate: ios: ${app.name}: the test $id, listed by the result bundle '
+      'of the run, is declared in no Swift file its test targets build: what '
+      'ran there is another build, and its passing says nothing of this tree',
+    );
+    held = false;
   }
   return held;
 }

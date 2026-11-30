@@ -203,6 +203,24 @@ Set<String>? testsThatRan(Object? tests) {
   };
 }
 
+/// The tests the bundle's list of [tests] holds, by their identifiers: every
+/// test case with an identifier URL, which is every test the built bundle
+/// held — skipped ones and failed ones among them — and no failure outside a
+/// test, which Xcode lists as a case with no identifier URL. Null where
+/// [tests] is no reading of a run's tests.
+Set<String>? testsListed(Object? tests) {
+  final cases = testCases(tests);
+  if (cases == null) return null;
+  return {
+    for (final each in cases)
+      if (each case {
+        'nodeIdentifier': final String identifier,
+        'nodeIdentifierURL': _,
+      })
+        identifier,
+  };
+}
+
 /// A conversation with a language server over its input and its output, as
 /// the Language Server Protocol frames one: each message is JSON, after a
 /// header that gives its length.
