@@ -8,8 +8,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
-/// What the native side sent a Dart that ended, on a device: every block its Dart did not take goes back, once, and no
-/// block it took does. A block given back twice, or under a Dart that reads it, ends the process, and one that is not
+/// What the native side sent a Dart that ended, on a device: what its Dart did not take comes back, and no block it
+/// took does. Where a round left whole replies, its count of what came back is exact; where answers were on their
+/// way, the rounds are counted as one, since a process counts frees and cannot say which block came back or in
+/// which round. A block given back twice, or under a Dart that reads it, ends the process, and one that is not
 /// given back stays in the allocator's count. A hot restart, which no test can make, is `tool/hot_restart.dart`'s.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -67,41 +69,38 @@ void main() {
     );
   }, timeout: const Timeout(Duration(minutes: 5)));
 
-  test(
-    'a Flutter engine that ends with answers on their way to its Dart leaves '
-    'no block of them',
-    () async {
-      const rounds = 24;
-      await Future<void>.delayed(settle);
-      final before = await heap();
-      final freed = await freesOf(() async {
-        for (var round = 0; round < rounds; round++) {
-          await enginesChannel.invokeMapMethod<String, Object?>('spawn', {
-            'entrypoint': 'engineOfManyAnswers',
-          });
-          // Each round ends at another moment of the answers' way.
-          await Future<void>.delayed(Duration(milliseconds: 13 * (round % 8)));
-          await enginesChannel.invokeMethod<void>('destroy');
-        }
-      }, rounds);
-      // The count of a process's frees says at least how many blocks came back while these engines ended, and
-      // nothing more: it cannot name which block any one free was, so it cannot say each answer that was on its
-      // way came back exactly once and none twice. That holds block by block where the memory names every block:
-      // `every answer on its way when the engine goes, none taken, has its address freed once as its session ends`
-      // in `BlockDeliveryTest` on Android and `everyAnswerOnItsWayWhenTheEngineGoesNoneTakenHasItsAddressFreedOnceAsItsSessionEnds`
-      // in `BlockDeliveryTests` on iOS, each block handed over, the detach run, the session ended, and each
-      // address then given back once; beside them, `a block that Dart did not take goes back as its session ends,
-      // once` and its twin hold every form of answer when only the session ends. The heap bound is this device's
-      // real allocator saying no answer was left in it whole.
-      expect(freed, greaterThanOrEqualTo(rounds));
-      expect(
-        await heap() - before,
-        lessThan(rounds * manyAnswersBytes ~/ 4),
-        reason: 'at least $freed blocks were given back natively',
-      );
-    },
-    timeout: const Timeout(Duration(minutes: 5)),
-  );
+  test('a Flutter engine that ends with answers on their way to its Dart gives '
+      'back at least as many blocks as it had rounds over all of them, and its '
+      'heap did not grow past the bound', () async {
+    const rounds = 24;
+    await Future<void>.delayed(settle);
+    final before = await heap();
+    final freed = await freesOf(() async {
+      for (var round = 0; round < rounds; round++) {
+        await enginesChannel.invokeMapMethod<String, Object?>('spawn', {
+          'entrypoint': 'engineOfManyAnswers',
+        });
+        // Each round ends at another moment of the answers' way.
+        await Future<void>.delayed(Duration(milliseconds: 13 * (round % 8)));
+        await enginesChannel.invokeMethod<void>('destroy');
+      }
+    }, rounds);
+    // What these checks say, and no more: over all the rounds at least as many blocks were given back as there
+    // were rounds, and the heap did not grow past the bound. A process counts frees and cannot name which block
+    // any one of them was nor in which round it came back: one 4 MiB answer kept under the bound still passes
+    // here. Each block is held by its address where the host's own `detach` and `end` run before a memory that
+    // counts each one: `every answer on its way when the engine goes, none taken, has its address freed once as
+    // its session ends` in `BlockDeliveryTest` on Android and
+    // `everyAnswerOnItsWayWhenTheEngineGoesNoneTakenHasItsAddressFreedOnceAsItsSessionEnds` in
+    // `BlockDeliveryTests` on iOS, each handing over one answer of every form that carries a block, then
+    // detaching, ending the session, and finding each address freed once and no other freed at all.
+    expect(freed, greaterThanOrEqualTo(rounds));
+    expect(
+      await heap() - before,
+      lessThan(rounds * manyAnswersBytes ~/ 4),
+      reason: 'at least $freed blocks were given back natively',
+    );
+  }, timeout: const Timeout(Duration(minutes: 5)));
 
   test('the isolates of one Flutter engine each take the blocks sent to '
       'them, while the others begin and end', () async {
