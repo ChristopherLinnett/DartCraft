@@ -1834,37 +1834,38 @@ class PreviewTest : HostTesting() {
     @Test fun `with no worker free a cleanup's detach reaches the engine before an attach made after it, and the cleanup waits its limit and no longer`() {
         val door = GpuStandIn()
         val workers = HeldDispatcher()
-        val (asking, noun) = gpuDoor(door, detaching = workers)
-        val preview = created(of = pigeon { asking.startEngine(noun, options) }, on = asking)
+        val (asking, noun) = gpuDoor(door, answerMillis = SHORT_ANSWER_MILLIS, detaching = workers)
+        val handle = pigeon { asking.startEngine(noun, options) }
+        val preview = created(of = handle, on = asking)
         pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }
         val taken = surface
-        lateinit var drawing: CompletableFuture<PreviewShownMessage?>
         try {
             val began = System.nanoTime()
             main.begin { taken.watching!!.onSurfaceCleanup() }.get(WAIT_SECONDS, TimeUnit.SECONDS)
             val millis = (System.nanoTime() - began) / NANOS_IN_A_MILLI
             // The detach waits for a worker, which none is: the cleanup gives it up after its limit, and not after the
-            // engine's thirty seconds.
+            // engine's answer time.
             assertTrue("$millis ms", millis < MAIN_THREAD_BOUND_MILLIS)
             assertEquals(1, workers.waiting)
             assertEquals(0, door.detaches.get())
             assertTrue(trace.notes.any { "left to the engine" in it })
-            // The surface is back and the picture is drawn again before any worker is: its attach is the first thing the
-            // engine could be asked after the cleanup.
-            main.call { taken.watching!!.onSurfaceAvailable() }
-            drawing = CompletableFuture.supplyAsync { pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) } }
-            // A draw asks the engine to build its request before it takes the engine's lock, so this count is the draw
-            // reaching the lock's queue: the checks below are then of the draw waiting behind the detach, and not of
-            // elapsed time that a draw too slow to have started would survive as well.
-            eventually("the redraw the surface's return starts reaches the engine's lock") { door.requests.get() >= 2 }
-            assertFalse(drawing.isDone)
-            assertFalse("detach" in door.taken)
-            assertEquals(1, door.presents.size)
+            // The cleanup holds the engine's lock in its own frame while its detach waits for a worker, and this is
+            // what shows it: a second preview's attach asks for that same lock, is given up in its own typed words
+            // when the answer time runs out, and the engine is asked nothing meanwhile. A count of what a draw was
+            // about to ask proves less; this call needs the lock and answers with it, held.
+            val asked = door.taken.size
+            val error = failureWithin { asking.createPreview(SESSION, handle, size(540, 960)) }
+            assertEquals("gpu", error.code)
+            assertTrue(error.message!!, "did not answer the preview's attach" in error.message!!)
+            assertEquals(asked, door.taken.size)
+            assertEquals(0, door.detaches.get())
         } finally {
             workers.release()
         }
-        // The frame Dart asked for is drawn after the picture the return drew again, or in its place.
-        assertNotNull(drawing.answer())
+        // A worker arrives: the detach is made, and the lock passes the next attach only once its answer has come,
+        // so this create reaching the engine is itself what the detach was answered first. The engine's own words
+        // stand behind it: detach, detached, and only then the first attach after the cleanup, with nothing between.
+        assertEquals(PreviewFeedMessage.GPU, created(of = handle, on = asking).feed)
         val order = door.taken.toList()
         val begun = order.indexOf("detach")
         assertEquals(order.toString(), begun + 1, order.indexOf("detached"))

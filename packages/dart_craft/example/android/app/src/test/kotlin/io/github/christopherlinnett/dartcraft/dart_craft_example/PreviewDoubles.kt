@@ -416,12 +416,6 @@ class GpuStandIn(
     /** How many frames this engine was asked for, which a GPU preview never does. */
     val frames = AtomicInteger()
 
-    /**
-     * How many preview requests this engine was asked to build, for pictures and for frames alike. A draw asks for
-     * one before it takes the engine's lock, so a test can see a draw reach the lock rather than wait for it to.
-     */
-    val requests = AtomicInteger()
-
     /** How many detaches came, each of a window this engine held or of none. */
     val detaches = AtomicInteger()
 
@@ -538,7 +532,6 @@ class GpuStandIn(
         width: Int,
         height: Int,
     ): PreviewParams {
-        requests.incrementAndGet()
         // As the example's stand-in does, the content is the size asked, unless the test says what it is.
         val size = content ?: PixelSize(width, height)
         return PreviewParams("{}", size.width, size.height)
