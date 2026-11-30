@@ -59,9 +59,15 @@ const _testsVersion = 2;
 const _symbolsRequest = 'textDocument/documentSymbol';
 
 /// The kind a class is in that answer, and the kinds whose name stands before
-/// a name written inside them, so a class of one is named as a suite of it is.
+/// a name written inside them, so a class of one is named as a suite of it
+/// is. These are the protocol's own SymbolKind numbers, read from its
+/// definition: a class is 5, an enum 10, a struct 23. The protocol names no
+/// actor — the Swift server answers an actor's symbols as a class's — and no
+/// other kind holds a class the way these three can.
 const _classKind = 5;
-const _namingKinds = {_classKind, 12, 21, 23}; // Class, Actor, Enum, Struct
+const _enumKind = 10;
+const _structKind = 23;
+const _namingKinds = {_classKind, _enumKind, _structKind};
 
 /// How long the server has to answer for every file: it reads each by its
 /// syntax alone, in less than a second.
@@ -118,7 +124,15 @@ Future<DeclaredTests> _declaredIn(
   final capabilities = await server.ask('initialize', {
     'processId': null,
     'rootUri': null,
-    'capabilities': <String, Object?>{},
+    'capabilities': {
+      // The gate reads symbols nested: a class written inside a type is
+      // named under that type. The server is told so; a server with no
+      // hierarchy answers flat instead, and that answer is refused by name
+      // below — never read as if it were the nested one.
+      'textDocument': {
+        'documentSymbol': {'hierarchicalDocumentSymbolSupport': true},
+      },
+    },
   });
   if (capabilities case {
     'capabilities': {
@@ -154,13 +168,22 @@ Future<DeclaredTests> _declaredIn(
         );
       }
       declared.add(suites);
-      if (!_addClasses(
-        await server.ask(_symbolsRequest, {
-          'textDocument': {'uri': uri},
-        }),
-        '',
-        classes,
-      )) {
+      final symbols = await server.ask(_symbolsRequest, {
+        'textDocument': {'uri': uri},
+      });
+      if (_answeredFlat(symbols)) {
+        return (
+          files: null,
+          classes: null,
+          xctest: null,
+          problem:
+              'xcrun sourcekit-lsp answered its $_symbolsRequest of '
+              '${p.basename(file.path)} flat, which names a nested class '
+              'under its own name and not the name of the type it stands '
+              'in: the gate has said it reads the nested answer',
+        );
+      }
+      if (!_addClasses(symbols, '', classes)) {
         throw FormatException(
           'its $_symbolsRequest of ${p.basename(file.path)} answered no list '
           'of symbols',
@@ -178,6 +201,22 @@ Future<DeclaredTests> _declaredIn(
     problem:
         'xcrun sourcekit-lsp does not offer $_testsRequest version '
         '$_testsVersion, which is what the gate reads',
+  );
+}
+
+/// Whether [symbols] is a flat list of symbols: every one of them names and
+/// kinds itself, and none carries the place that only a nested symbol has.
+/// This is the answer of a server that has no hierarchy, however it was asked;
+/// reading it halfway would name a nested class under its own name and not
+/// the name of the type it stands in, so it is refused whole instead.
+bool _answeredFlat(Object? symbols) {
+  if (symbols is! List<Object?> || symbols.isEmpty) return false;
+  return symbols.every(
+    (item) =>
+        item is Map &&
+        item.containsKey('name') &&
+        item.containsKey('kind') &&
+        !item.containsKey('selectionRange'),
   );
 }
 

@@ -33,12 +33,15 @@ Map<String, Object?> listedSuiteAs(String name, String style) => {
 /// A stand-in for `sourcekit-lsp`: what it prints in answer to what is [said]
 /// to it, one message at a time. It lists the tests [testsOf] gives for a
 /// file, by the file's name, in version [version] of its answers, names the
-/// classes [classesOf] gives, and ends when it is told to exit.
+/// classes [classesOf] gives, hands the parameters of the `initialize` it is
+/// told to [toldInitialize], if anyone is asking, and ends when it is told
+/// to exit.
 Stream<List<int>> languageServer(
   Stream<List<int>> said,
   Object? Function(String file) testsOf, {
   int? version = 2,
   Object? Function(String file) classesOf = _noClasses,
+  void Function(Map<String, Object?> initialize)? toldInitialize,
 }) async* {
   await for (final message in said) {
     final asked = jsonDecode(
@@ -47,6 +50,9 @@ Stream<List<int>> languageServer(
     final id = asked['id'];
     switch (asked) {
       case {'method': 'initialize'}:
+        if (toldInitialize case final told?) {
+          told(asked['params'] as Map<String, Object?>);
+        }
         yield framed({
           'id': id,
           'result': {
@@ -85,11 +91,29 @@ Stream<List<int>> languageServer(
 
 List<Object?> _noClasses(String _) => const [];
 
+/// The place a symbol of a stand-in answer is written at: no reading here
+/// cares where, only that a nested answer says where it is at all.
+const _somewhere = {
+  'start': {'line': 0, 'character': 0},
+  'end': {'line': 0, 'character': 0},
+};
+
+/// A symbol named [name] of [kind], holding [children], as the nested answer
+/// of `textDocument/documentSymbol` writes one: with the place it stands at,
+/// which no symbol of a flat answer carries.
+Map<String, Object?> listedSymbol(
+  String name,
+  int kind, [
+  List<Object?>? children,
+]) => {
+  'name': name,
+  'kind': kind,
+  'range': _somewhere,
+  'selectionRange': _somewhere,
+  'children': children,
+};
+
 /// A class named [name] as a document symbols answer names one: the way the
 /// server writes a class of nothing, which is a leaf whose children are no
 /// children at all.
-Map<String, Object?> listedClass(String name) => {
-  'name': name,
-  'kind': 5,
-  'children': null,
-};
+Map<String, Object?> listedClass(String name) => listedSymbol(name, 5);

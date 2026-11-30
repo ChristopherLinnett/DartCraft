@@ -1335,7 +1335,10 @@ const _lockTryAgain = Duration(seconds: 1);
 /// installed and run nothing. Where [stoppingWhen] answers true — Ctrl-C has
 /// come, and the stage is stopping — the wait gives up too, and says nothing
 /// of its own: whatever hears the Ctrl-C has said what stopping means, and
-/// the run ends as a failure having installed and run nothing.
+/// the run ends as a failure having installed and run nothing. A lock won
+/// after a wait is looked at once more before it is handed over: a stop that
+/// came, or the bound that came due, while the run slept gives the hold
+/// straight back, and nothing of the simulator is asked or started.
 Future<_SimulatorHeld?> _holdSimulator(
   Gate gate,
   Directory parents,
@@ -1357,9 +1360,27 @@ Future<_SimulatorHeld?> _holdSimulator(
   final waiting = Stopwatch()..start();
   var told = false;
   var since = Duration.zero;
+  void toldLate() => gate.say(
+    'gate: $_ios: the simulator $udid, named in $simulatorVariable, '
+    'was still held by another run of the gate after '
+    '${_waitedWords(atMost)}: nothing was installed and nothing was run',
+  );
   while (true) {
     try {
       await lock.lock(FileLock.exclusive);
+      // What the wait watches is asked again of every lock this wait wins:
+      // a stop that came, or the bound that came due, while the run slept is
+      // not undone by the lock giving itself to it afterwards. Such a hold
+      // is given back at once, before the simulator is asked for anything.
+      if (stoppingWhen()) {
+        await _SimulatorHeld(lock).giveBack();
+        return null;
+      }
+      if (told && waiting.elapsed >= atMost) {
+        await _SimulatorHeld(lock).giveBack();
+        toldLate();
+        return null;
+      }
       return _SimulatorHeld(lock);
     } on FileSystemException {
       // Held by another run of the gate: what follows is for whoever waits.
@@ -1378,11 +1399,7 @@ Future<_SimulatorHeld?> _holdSimulator(
     }
     if (waiting.elapsed >= atMost) {
       await lock.close();
-      gate.say(
-        'gate: $_ios: the simulator $udid, named in $simulatorVariable, '
-        'was still held by another run of the gate after '
-        '${_waitedWords(atMost)}: nothing was installed and nothing was run',
-      );
+      toldLate();
       return null;
     }
     final left = atMost - waiting.elapsed;
@@ -1543,6 +1560,10 @@ final class _TestSimulator {
 
   Future<String?> _boot() async {
     final before = await _now();
+    // The listing is an ask with an await of its own, after the hold and
+    // before the boot: a stop that came while it was asked is heard here,
+    // so that a stopping run starts nothing of the simulator it now holds.
+    if (_interrupted) return 'the run was interrupted';
     if (before?.state != _booted) {
       final (:code, :fault) = await _simctl(_gate, ['boot', udid]);
       final now = await _now();
