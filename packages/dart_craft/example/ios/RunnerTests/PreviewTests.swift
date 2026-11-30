@@ -130,6 +130,13 @@ import UIKit
         if !holds() { throw Never_(what) }
     }
 
+    /// Waits until every draw begun so far has ended: everything a callback the test advanced started is finished,
+    /// so the counts read after this are of the draws there were going to be, without waiting elapsed time that a
+    /// draw merely slow could outlive.
+    private func noDrawsInFlight(_ what: String) async throws {
+        try await eventually(what) { self.draws.started.value == self.draws.ended.value }
+    }
+
     /// Everything told so far, once the main queue has sent what was posted to it.
     private func events() async -> [PreviewEventMessage] {
         await main.settle()
@@ -314,6 +321,7 @@ import UIKit
                 self.draws.ended.value == PreviewBuffers.threshold + 1 + waits
             }
         }
+        try await noDrawsInFlight("every asking of the pool the waits started has ended")
         #expect(engine.frames.value == frames && engine.requests.value == requests && drawnCount() == drawn)
         // Flutter lets its buffers go, and the picture is drawn once the wait has passed.
         held.removeAll()
@@ -324,6 +332,7 @@ import UIKit
         // Nothing waits any more: no further wait is posted.
         let waited = main.delays.value.count
         await main.advance(Preview.bufferWaitMillis * 4)
+        try await noDrawsInFlight("no callback the waits owed started a draw of its own")
         #expect(main.delays.value.count == waited && engine.frames.value == frames + 1)
     }
 
@@ -348,13 +357,13 @@ import UIKit
         // The first wait is due: the drop it waited for is no longer the newest, so it leaves the waiting alone and
         // the pool is asked nothing — not forty ms after the second drop, and the engine is asked nothing at all.
         await main.advance(40)
-        try await Task.sleep(for: .milliseconds(50))
+        try await noDrawsInFlight("the older wait's callback has finished whatever it began")
         #expect(draws.ended.value == PreviewBuffers.threshold + 2)
         #expect(engine.frames.value == PreviewBuffers.threshold && engine.requests.value == PreviewBuffers.threshold)
         // The second wait is due: it owns the waiting now and asks the pool alone, once and not twice.
         await main.advance(10)
         try await eventually("the pool was asked once") { self.draws.ended.value == PreviewBuffers.threshold + 3 }
-        try await Task.sleep(for: .milliseconds(50))
+        try await noDrawsInFlight("that one asking of the pool, and no other draw, has ended")
         #expect(draws.ended.value == PreviewBuffers.threshold + 3 && engine.frames.value == PreviewBuffers.threshold)
         // Flutter lets its buffers go: the one chain draws the picture, asking the engine for it once.
         let (frames, requests, drawn) = (engine.frames.value, engine.requests.value, drawnCount())

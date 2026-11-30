@@ -82,12 +82,17 @@ final class HeldDraws: @unchecked Sendable {
     private var holding = false
     private var held: [@Sendable () async -> Void] = []
 
+    /// How many draws were begun, and how many of them ended: a test waits for the two counts to agree before it says
+    /// a draw did nothing, so a draw that is merely slow cannot slip past a count check while it is still in flight.
+    let started = Shared(0)
+
     /// How many have ended, with nothing left to draw: what a test waits for before it says a draw did nothing.
     let ended = Shared(0)
 
     /// What the host begins its draws through.
     var begin: PreviewDraws {
         { [self] work in
+            started.change { $0 += 1 }
             let draw: @Sendable () async -> Void = { [ended] in
                 await work()
                 ended.change { $0 += 1 }

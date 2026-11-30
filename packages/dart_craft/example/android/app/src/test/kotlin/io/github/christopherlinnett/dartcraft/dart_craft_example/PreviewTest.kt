@@ -1853,8 +1853,11 @@ class PreviewTest : HostTesting() {
             // engine could be asked after the cleanup.
             main.call { taken.watching!!.onSurfaceAvailable() }
             drawing = CompletableFuture.supplyAsync { pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) } }
+            // A draw asks the engine to build its request before it takes the engine's lock, so this count is the draw
+            // reaching the lock's queue: the checks below are then of the draw waiting behind the detach, and not of
+            // elapsed time that a draw too slow to have started would survive as well.
+            eventually("the redraw the surface's return starts reaches the engine's lock") { door.requests.get() >= 2 }
             assertFalse(drawing.isDone)
-            Thread.sleep(SETTLE_MILLIS)
             assertFalse("detach" in door.taken)
             assertEquals(1, door.presents.size)
         } finally {
