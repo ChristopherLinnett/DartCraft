@@ -14,12 +14,14 @@
 // a file of the app's temporary folder, to `LC2 FRAMES STARTED`. The Dart that restarted must find each of them freed
 // exactly once, by the finalizers of the isolate group that held them, to `LC2 FRAMES DONE`.
 //
-// It is sent four large replies that it does not take, as a reply is that Flutter dropped, and says how many blocks the
-// native side has given back and how many bytes the allocator holds in a file of the same folder, to `CORE18 STARTED`.
-// From then on it asks another engine for large replies and frames without end, so some are on their way to it whenever
-// it is restarted. The Dart that restarted must find that the native side gave back the four, and none of them twice,
-// which would end the process, to `CORE18 DONE`. It says what the allocator holds more, which a restart that leaves
-// nothing adds to as well: 14 to 21 MiB either way on an Android emulator, and nothing on an iOS simulator.
+// It ends a second Flutter engine while large replies and frames are on their way to its Dart, and says how many
+// blocks the native side gave back of those answers, to `CORE18 TRAFFIC`. It is then sent four large replies that it
+// does not take, as a reply is that Flutter dropped, and says what the native side has given back and what the
+// allocator holds in a file of the app's temporary folder, to `CORE18 STARTED`. The Dart that was asked ended and
+// gave its answers back before that file was written, so from then on nothing in the process is left to free a block
+// but those four: the Dart that restarted must find the native side gave back those four and no other block, none of
+// them twice, which would end the process, to `CORE18 DONE`. It says what the allocator holds more, which a restart
+// that leaves nothing adds to as well.
 //
 // It also shuts down an engine twice while its end is held up for eight seconds, and is restarted meanwhile; the Dart
 // that restarted shuts that engine down a third time, which must answer only once the end is due, to `LC2 WAIT`.
@@ -145,37 +147,70 @@ Future<int> _nativeFrees() async =>
 Future<int> _nativeHeap() async =>
     (await enginesChannel.invokeMethod<int>('nativeHeap'))!;
 
-/// Is sent the replies this Dart does not take, and from then on has answers on their way to it, of an engine of their
-/// own, since the running job holds the other's one thread. The Dart that restarts ends it.
+/// Ends a Dart that has answers on their way to it, and then is sent the replies this Dart does not take, of an engine
+/// of their own, since the running job holds the other's one thread.
+///
+/// The answers are asked by a second Flutter engine, which is destroyed while some of them are on their way: theirs
+/// are given back there, by that Dart's end, which is the same end a restart's makes. That end is over and its frees
+/// have settled before this Dart writes the file the restart reads, so the blocks the restart must find given back
+/// are the left replies and only those, and its count is held to an equal one.
 Future<void> _leave() async {
+  await enginesChannel.invokeMapMethod<String, Object?>('spawn', {
+    'entrypoint': 'engineOfManyAnswers',
+  });
+  // The first batch of its answers is made, sent or taken by now: the rest are on their way when it goes.
+  await Future<void>.delayed(const Duration(milliseconds: 60));
+  final trafficFrees = await _nativeFrees();
+  final trafficHeap = await _nativeHeap();
+  await enginesChannel.invokeMethod<void>('destroy');
+  // The blocks go back as that Dart's engines and sessions end, and as the answers reach an isolate that runs no
+  // more. The count grows for a while and then settles.
+  final clock = Stopwatch()..start();
+  var seen = await _nativeFrees();
+  var settledAt = clock.elapsedMilliseconds;
+  while (clock.elapsedMilliseconds < 20000) {
+    final now = await _nativeFrees();
+    if (now != seen) {
+      seen = now;
+      settledAt = clock.elapsedMilliseconds;
+    } else if (clock.elapsedMilliseconds - settledAt >= 500) {
+      break;
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  final freed = seen - trafficFrees;
+  final grew = await _nativeHeap() - trafficHeap;
+  if (freed == 0) {
+    print(
+      'CORE18 FAILED no block of the answers on their way was given back '
+      'when the Dart that was asked ended',
+    );
+  } else if (grew >= manyAnswersBytes) {
+    print(
+      'CORE18 FAILED a block of the answers on their way stayed allocated: '
+      'the allocator holds ${grew ~/ 1024} KiB more than before them',
+    );
+  } else {
+    print(
+      'CORE18 TRAFFIC the native side gave back $freed blocks of the answers '
+      'that were on their way; the allocator holds ${grew ~/ 1024} KiB more '
+      'than before them',
+    );
+  }
   final asked = await CraftEngine.start(standInNoun);
   final heap = await _nativeHeap();
   final frees = await _nativeFrees();
   await leaveReplies(asked.handle, _leftReplies);
   final now = await _nativeFrees();
   await _leftFile.writeAsString('$now $heap ${asked.handle}');
-  final line = 'x' * leftReplyBytes;
-  for (var asker = 0; asker < manyAnswers; asker++) {
-    _askWithoutEnd(asked, line).ignore();
-  }
   print(
     'CORE18 STARTED left $_leftReplies replies untaken; the native side gave '
     'back ${now - frees} blocks meanwhile',
   );
 }
 
-/// Asks [engine] for a large reply and a frame held as bytes, one after the other and without end. Neither is decoded
-/// on an isolate of its own: the tool that restarts this Dart ends every other isolate first, and one that comes and
-/// goes meanwhile may hold it up.
-Future<void> _askWithoutEnd(CraftEngine engine, String line) async {
-  for (;;) {
-    await engine.mcp(line);
-    await engine.frameBytes({'width': 1024, 'height': 1024});
-  }
-}
-
-/// What the native side gave back of what it sent the Dart before: the replies that Dart did not take at the least, and
-/// beside them the answers that were on their way to it.
+/// What the native side gave back of what it sent the Dart before: the four replies that Dart did not take, and them
+/// alone — every Dart that had answers on its way had ended and given them back before that Dart wrote its file.
 Future<void> _leftAfterRestart() async {
   if (!_leftFile.existsSync()) {
     print('CORE18 NONE: no earlier Dart left replies');
@@ -197,9 +232,8 @@ Future<void> _leftAfterRestart() async {
   final freed = await _nativeFrees() - frees;
   final grew = await _nativeHeap() - heap;
   if (freed < _leftReplies) {
-    // The wait had its ten seconds and the answers kept coming: fewer than the left replies came
-    // back, which is the one thing this check exists to say no about. Frees past the four are the
-    // answers on their way, and stand.
+    // The wait had its ten seconds and nothing else came back: fewer blocks than the left replies
+    // are given back, which is the one thing this check exists to say no about.
     print(
       'CORE18 FAILED the native side gave back only $freed blocks of the '
       '$_leftReplies left; the allocator holds ${grew ~/ 1024} KiB more than '
@@ -207,10 +241,19 @@ Future<void> _leftAfterRestart() async {
     );
     return;
   }
+  if (freed > _leftReplies) {
+    // Something freed a block besides the four, after the Dart that could have died with answers on
+    // their way was done dying: the scenario is no longer the one the count reads.
+    print(
+      'CORE18 FAILED the native side gave back $freed blocks, more than the '
+      '$_leftReplies it left: something gave back a block beside them',
+    );
+    return;
+  }
   print(
-    'CORE18 FOUND the native side gave back $freed blocks since: the '
-    '$_leftReplies left and ${freed - _leftReplies} of the answers on their '
-    'way; the allocator holds ${grew ~/ 1024} KiB more than before them',
+    'CORE18 FOUND the native side gave back every one of the $_leftReplies '
+    'left replies, and none beside; the allocator holds ${grew ~/ 1024} KiB '
+    'more than before them',
   );
   print('CORE18 DONE');
 }

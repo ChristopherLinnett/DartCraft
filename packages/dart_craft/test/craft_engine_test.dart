@@ -514,5 +514,41 @@ void main() {
         );
       },
     );
+
+    test('an engine list whose list is of its shape and one element is not, '
+        'from a finding', () async {
+      // A message's list crosses as a view checked element by element as it
+      // is read, after the read is over: the list is read to its elements
+      // within the reading, where a wrong element is this reply's wrong shape.
+      host.handlers['runningEngines'] = (arguments) => [
+        ['text'],
+      ];
+      await expectLater(
+        bridge.runningEngines(),
+        refusedIn(
+          'the bridge answered which engines run in a way this version cannot read',
+        ),
+      );
+    });
+
+    test('a recovery report whose list holds what is no note', () async {
+      final engine = await started();
+      host.handlers['recovery'] = (arguments) => [
+        <Object?>[
+          <String>[],
+          <String>[],
+          <String>['no note'],
+          <String>[],
+          <String>[],
+          null,
+        ],
+      ];
+      await expectLater(
+        engine.recovery(),
+        refusedIn(
+          'the bridge answered a recovery report this version cannot read',
+        ),
+      );
+    });
   });
 }

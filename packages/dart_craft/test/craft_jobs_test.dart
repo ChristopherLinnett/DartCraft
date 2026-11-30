@@ -407,6 +407,28 @@ void main() {
       ]);
     });
 
+    test('a listing whose element is no job is a typed error too', () async {
+      // The listing crosses as a view checked element by element as it is read,
+      // after the read is over: it is read to its elements within the reading,
+      // where a wrong element is this reply's wrong shape, in its own words.
+      host.handlers['listJobs'] = (arguments) => [
+        ['text'],
+      ];
+      await expectLater(
+        (await engine()).jobs(),
+        throwsA(
+          isA<InternalErrorException>().having(
+            (error) => error.message,
+            'message',
+            startsWith(
+              'the bridge answered the jobs it holds in a way this version '
+              'cannot read:',
+            ),
+          ),
+        ),
+      );
+    });
+
     test('a found job is cancelled as any job is', () async {
       final found = await (await engine()).jobs();
       await found.first.cancel();

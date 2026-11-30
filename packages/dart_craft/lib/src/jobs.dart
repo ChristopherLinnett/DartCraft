@@ -164,7 +164,15 @@ final class Jobs {
     _listings.add(answered);
     final List<HeldJobMessage> listed;
     try {
-      listed = await _crossing(_api.listJobs);
+      listed = await _crossing(
+        () => readReply(
+          'the bridge answered the jobs it holds in a way this version cannot '
+          'read',
+          // The listing crosses as a view checked element by element as it is read, after the read
+          // is over: read it to its elements here, where a wrong element is this reply's wrong shape.
+          () async => (await _api.listJobs()).toList(growable: false),
+        ),
+      );
     } finally {
       _listings.remove(answered);
     }
