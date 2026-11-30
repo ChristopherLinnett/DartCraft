@@ -47,6 +47,19 @@ object CLibraryMemory : FrameMemory {
 
 private const val BYTES_PER_PIXEL = 4
 
+/**
+ * Whether the bytes are exactly `height` rows of `width` pixels of four bytes, which is what a premultiplied BGRA frame
+ * is. Divided, never multiplied, so that no size the engine names can overflow the check.
+ */
+internal val FrameBytes.holdsPixelRows: Boolean
+    get() {
+        val wide = width.toLong()
+        val high = height.toLong()
+        if (wide <= 0 || high <= 0 || data.isEmpty() || data.size % BYTES_PER_PIXEL != 0) return false
+        val pixels = (data.size / BYTES_PER_PIXEL).toLong()
+        return pixels % wide == 0L && pixels / wide == high
+    }
+
 /** What a format is called in a refusal. No `else`: a format the parent adds does not compile until it has a word. */
 private val PixelFormat.words: String
     get() =
@@ -72,14 +85,8 @@ internal fun FrameBytes.copiedTo(
 ): FrameMessage {
     val wide = width.toLong()
     val high = height.toLong()
-    // Rows of whole pixels: divided, never multiplied, so no size the engine names can overflow the check.
-    val pixels = (data.size / BYTES_PER_PIXEL).toLong()
     val sized =
-        wide > 0 &&
-            high > 0 &&
-            data.isNotEmpty() &&
-            (asked != PixelFormat.BGRA8_PREMULTIPLIED ||
-                (data.size % BYTES_PER_PIXEL == 0 && pixels % wide == 0L && pixels / wide == high))
+        if (asked == PixelFormat.BGRA8_PREMULTIPLIED) holdsPixelRows else wide > 0 && high > 0 && data.isNotEmpty()
     if (format != asked || !sized) {
         throw FlutterError(
             "bad-frame",

@@ -298,6 +298,67 @@ void main() {
       );
     });
 
+    test('says what the engine complained of when it ends early, though a program it started says it after the engine\'s end', () async {
+      final File engine = engineFile(
+        '#!/bin/sh\nread -r line\nexec 1>&-\n(sleep 0.3; echo "no room" >&2) &\n',
+      );
+      await expectLater(
+        () => replay(engine, <String>[call(1), call(2)], pause: noPause),
+        throwsA(
+          isA<RecordingFailure>().having(
+            (RecordingFailure failure) => failure.message,
+            'message',
+            'the engine ended after 0 of 2 lines: no room',
+          ),
+        ),
+      );
+    });
+
+    test('ends, through its own handle, an engine whose answers ended and that did not', () async {
+      // The fixture holds itself open on a file the test lets go of in teardown, not on a
+      // fixed lifetime: whatever delay the machine brings, the recorder's own TERM is what
+      // ends it while the test runs, and the marker its trap leaves is what says so.
+      final File engine = engineFile(
+        '#!/bin/bash\n'
+        'trap \'echo ended > "\$0.ended"; exit 3\' TERM\n'
+        'read -r line\n'
+        'exec 1>&-\n'
+        'touch "\$0.hold"\n'
+        'n=0\n'
+        'while [ -e "\$0.hold" ] && [ "\$n" -lt 200 ]; do\n'
+        '  n=\$((n + 1))\n'
+        '  sleep 0.1\n'
+        'done\n',
+      );
+      final File ended = File('${engine.path}.ended');
+      final File hold = File('${engine.path}.hold');
+      addTearDown(() {
+        // Let go of the fixture the recorder did not end, so it ends in its own time.
+        if (hold.existsSync()) {
+          hold.deleteSync();
+        }
+      });
+      await expectLater(
+        () => replay(
+          engine,
+          <String>[call(1), call(2)],
+          pause: noPause,
+          wait: const Duration(milliseconds: 700),
+        ),
+        throwsA(
+          isA<RecordingFailure>().having(
+            (RecordingFailure failure) => failure.message,
+            'message',
+            'the engine ended after 0 of 2 lines',
+          ),
+        ),
+      );
+      for (int tries = 0; tries < 50 && !ended.existsSync(); tries++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      expect(ended.existsSync(), isTrue, reason: 'the engine was asked to end');
+    });
+
     test('fails, naming the line, when the engine says nothing in the time it is given, and ends '
         'it through its own handle', () async {
       final File silent = File(p.join(engineFile().parent.path, 'silent'))

@@ -13,6 +13,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart_example/editor/common/card_asset.dart';
 import 'package:effects_dart_example/editor/common/editor_environment.dart';
 import 'package:effects_dart_example/editor/common/project_store.dart';
 import 'package:effects_dart_example/editor/editor_app.dart';
@@ -28,7 +29,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'card_files.dart';
 import 'editor_steps.dart';
 import 'parent_assets.dart';
 import 'support.dart';
@@ -316,6 +316,13 @@ void main() {
           () => shownOf(tester, name) != was,
           'the card answering $name after ${jsonEncode(fill)}',
         );
+        // A text answer is what was written, line for line: a field of one line takes
+        // every line break out of what it is given before the engine is told, and the
+        // card's own headline is two lines. A media field is not the path written but
+        // the item the engine made of it, so this holds of text alone.
+        if (control.label == textFieldLabel) {
+          expect(shownOf(tester, name), fill, reason: name);
+        }
         answered.add(
           '$name (${control.label}): wrote ${jsonEncode(fill)}, held '
           '${jsonEncode(was)}, the pane now shows '

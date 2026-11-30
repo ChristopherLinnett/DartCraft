@@ -82,8 +82,11 @@ class _TemplatesSectionState extends State<TemplatesSection> {
 
   /// Opens the template whose path the field holds, as it stands, wherever it lies.
   Future<void> _openWhatWasWritten() async {
-    final String path = _path.text.trim();
-    if (path.isEmpty || _busy) return;
+    // The path goes to the engine exactly as it was written: spaces are characters of a
+    // name like any others, and whether the path stands is the engine's to answer. Only
+    // the question of whether anything was written at all ignores the spaces.
+    final String path = _path.text;
+    if (path.trim().isEmpty || _busy) return;
     await _open(lastNameOf(path), Future<String>.value(path));
   }
 

@@ -1,9 +1,11 @@
 // What the integration tests of the example share: how long a test waits, how it waits for a
-// listenable, the folders an engine is started in, the files an export left in a folder, and the
-// composition of one solid that a test renders, exports or measures.
+// listenable, the folders an engine is started in, the files an export left in a folder, the
+// composition of one solid that a test renders, exports, previews or measures, and the pixels a test
+// reads back.
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/foundation.dart';
@@ -81,4 +83,46 @@ Future<ItemReference> makeSolidComposition(
   return ItemReference.id(
     ((made! as Map<String, Object?>)['comp']! as num).toInt(),
   );
+}
+
+/// One pixel as the frame answers it: blue, green, red and alpha, each colour multiplied by its alpha.
+typedef Pixel = ({int b, int g, int r, int a});
+
+/// The pixel at [x], [y] of [frame].
+Pixel pixelOf(FrameData frame, int x, int y) {
+  final int at = (y * frame.width + x) * FrameData.bytesPerPixel;
+  return (
+    b: frame.bytes[at],
+    g: frame.bytes[at + 1],
+    r: frame.bytes[at + 2],
+    a: frame.bytes[at + 3],
+  );
+}
+
+/// The pixels of [image] as the frame's own layout, read back after drawing it once: an image
+/// reaches the GPU when it is first drawn, and a read before that fails.
+Future<FrameData> readBack(ui.Image image) async {
+  final ui.PictureRecorder recorder = ui.PictureRecorder();
+  ui.Canvas(recorder).drawImage(image, ui.Offset.zero, ui.Paint());
+  final ui.Image drawn = await recorder.endRecording().toImage(
+    image.width,
+    image.height,
+  );
+  try {
+    final ByteData rgba = (await drawn.toByteData(
+      format: ui.ImageByteFormat.rawStraightRgba,
+    ))!;
+    // The pixels are premultiplied in the frame, and straight in the read back: a pixel whose alpha
+    // is 0 or 255 is the same in both.
+    final Uint8List bgra = Uint8List(rgba.lengthInBytes);
+    for (int at = 0; at < bgra.length; at += FrameData.bytesPerPixel) {
+      bgra[at] = rgba.getUint8(at + 2);
+      bgra[at + 1] = rgba.getUint8(at + 1);
+      bgra[at + 2] = rgba.getUint8(at);
+      bgra[at + 3] = rgba.getUint8(at + 3);
+    }
+    return FrameData(width: image.width, height: image.height, bytes: bgra);
+  } finally {
+    drawn.dispose();
+  }
 }

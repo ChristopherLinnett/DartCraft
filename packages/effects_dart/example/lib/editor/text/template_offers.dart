@@ -9,11 +9,9 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show rootBundle;
 
+import '../common/card_asset.dart';
 import '../common/last_name.dart';
 import '../common/project_store.dart';
-
-/// Where the app carries the birthday card the parent's own tools make, among the example's assets.
-const String cardAsset = 'assets/templates/Birthday Card.ectemplate';
 
 /// The name the card is offered by, which is what the template calls itself.
 const String cardName = 'Birthday Card';

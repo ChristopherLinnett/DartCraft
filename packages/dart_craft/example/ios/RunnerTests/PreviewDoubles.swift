@@ -192,14 +192,15 @@ final class Gate: @unchecked Sendable {
     func open() { opened.give(.success(())) }
 }
 
-/// The stand-in engine, which a test can hold while it builds a frame's request or renders the frame, and whose every
-/// frame it counts.
+/// The stand-in engine, which a test can hold while it builds a frame's request or renders the frame, whose every frame
+/// it counts, and which keeps the time of each request.
 final class WatchedEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
     let inner = StandInEngine()
     let gate = Shared<Gate?>(nil)
     let requestGate = Shared<Gate?>(nil)
     let frames = Shared(0)
     let requests = Shared(0)
+    let times = Shared<[Double]>([])
 
     func request(_ method: String, params: String) async throws -> String {
         try await inner.request(method, params: params)
@@ -217,6 +218,7 @@ final class WatchedEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
 
     func previewParams(source: Data, seconds: Double, width: Int, height: Int) async throws -> PreviewParams {
         requests.change { $0 += 1 }
+        times.change { $0.append(seconds) }
         let built = try await inner.previewParams(source: source, seconds: seconds, width: width, height: height)
         await requestGate.value?.pass()
         return built

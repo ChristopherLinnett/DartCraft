@@ -120,13 +120,15 @@ Map<String, Object?> listedLayer({
 };
 
 /// What an engine answers composition [comp], [width] across, holding one text layer for every name
-/// in [textNames] and a solid beside them.
+/// in [textNames] and a solid beside them, at [solidAt] in the list as it is answered.
 Map<String, Object?> compAnswer({
   required List<String> textNames,
   int comp = openComp,
   int width = 320,
+  int? solidAt,
 }) {
-  final List<String> names = <String>[...textNames, 'Backdrop'];
+  final List<String> names = <String>[...textNames];
+  names.insert(solidAt ?? names.length, 'Backdrop');
   return <String, Object?>{
     'id': comp,
     'name': 'Composition 1',
@@ -307,6 +309,15 @@ void main() {
     matching: find.byType(TextField),
   );
 
+  /// The field itself of the text layer [layer], beside its row of the list.
+  ApplyField fieldWidgetOf(WidgetTester tester, int layer) =>
+      tester.widget<ApplyField>(
+        find.descendant(
+          of: find.byKey(ValueKey<int>(layer)),
+          matching: find.byType(ApplyField),
+        ),
+      );
+
   /// The field the pane offers for the control [control].
   Finder fieldNamed(String control) => find.descendant(
     of: find.byKey(ValueKey<String>(control)),
@@ -370,14 +381,14 @@ void main() {
         return null;
       },
       tools: (String tool, Map<String, Object?> arguments) => switch (tool) {
-        'command_run' => noJobs,
-        'get_state' => stateAnswer(active: active),
-        'get_project' => projectAnswer(
+        EngineTools.commandRun => noJobs,
+        EngineTools.getState => stateAnswer(active: active),
+        EngineTools.getProject => projectAnswer(
           compName: active == null ? null : 'Composition 1',
           layerCount: textNames.length + 1,
         ),
-        'get_comp' => compAnswer(textNames: textNames, width: width),
-        'get_layer' => layerAnswer(
+        EngineTools.getComp => compAnswer(textNames: textNames, width: width),
+        EngineTools.getLayer => layerAnswer(
           layer: (arguments['layer']! as num).toInt(),
           name: textNames.isEmpty
               ? 'Text'
@@ -400,14 +411,67 @@ void main() {
 
         expect(find.byType(TextRow), findsOneWidget);
         expect(fieldOf(textLayer), findsOneWidget);
-        expect(
-          tester
-              .widget<ApplyField>(find.byKey(ValueKey<int>(textLayer)))
-              .engineText,
-          'Big news',
-        );
+        expect(fieldWidgetOf(tester, textLayer).engineText, 'Big news');
         expect(find.text('Backdrop'), findsNothing);
         expect(find.text('Add text'), findsOneWidget);
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets(
+      'when the engine answers the layers in another order, the row of a '
+      'layer keeps what was typed into its field and stays with its layer',
+      (WidgetTester tester) async {
+        final Map<int, String> texts = <int, String>{
+          2: 'First line',
+          3: 'Second line',
+        };
+        List<int> order = <int>[2, 3];
+        final StandInEngine engine = StandInEngine(
+          (String method, Map<String, Object?> request) => null,
+          tools: (String tool, Map<String, Object?> arguments) =>
+              switch (tool) {
+                EngineTools.commandRun => noJobs,
+                EngineTools.getState => stateAnswer(active: openComp),
+                EngineTools.getProject => projectAnswer(
+                  layerCount: order.length + 1,
+                ),
+                EngineTools.getComp => <String, Object?>{
+                  ...compAnswer(textNames: <String>[]),
+                  'layers': <Object?>[
+                    for (final int id in order)
+                      listedLayer(name: texts[id]!, id: id, type: 'Text'),
+                    listedLayer(name: 'Backdrop', id: 5, type: 'Solid'),
+                  ],
+                },
+                EngineTools.getLayer => layerAnswer(
+                  layer: (arguments['layer']! as num).toInt(),
+                  name: texts[(arguments['layer']! as num).toInt()]!,
+                  text: texts[(arguments['layer']! as num).toInt()]!,
+                ),
+                _ => null,
+              },
+        );
+        final ProjectSession session = (await tester.runAsync(
+          () => sessionOver(engine),
+        ))!;
+        await show(tester, session);
+        expect(find.byType(TextRow), findsNWidgets(2));
+
+        // Someone has the field of layer 2 open with an edit not yet finished.
+        await tester.enterText(fieldOf(2), 'Half-written');
+        await tester.pump();
+
+        // The engine answers the very layers listed in another order.
+        order = <int>[3, 2];
+        await round(tester, session);
+        await settle(tester);
+
+        // The row of layer 2 moved with its layer: what was typed stands in its
+        // field, and nothing of it went to the engine.
+        expect(shownIn(tester, fieldOf(2)), 'Half-written');
+        expect(shownIn(tester, fieldOf(3)), 'Second line');
+        expect(sentOf(engine, EngineCommandIds.textInsert), isEmpty);
         await session.document.dispose();
       },
     );
@@ -424,14 +488,16 @@ void main() {
           return null;
         },
         tools: (String tool, Map<String, Object?> arguments) => switch (tool) {
-          'command_run' => noJobs,
-          'get_state' => stateAnswer(active: names.isEmpty ? null : openComp),
-          'get_project' => projectAnswer(
+          EngineTools.commandRun => noJobs,
+          EngineTools.getState => stateAnswer(
+            active: names.isEmpty ? null : openComp,
+          ),
+          EngineTools.getProject => projectAnswer(
             compName: names.isEmpty ? null : 'Composition 1',
             layerCount: names.length,
           ),
-          'get_comp' => compAnswer(textNames: names),
-          'get_layer' => layerAnswer(
+          EngineTools.getComp => compAnswer(textNames: names),
+          EngineTools.getLayer => layerAnswer(
             layer: (arguments['layer']! as num).toInt(),
             name: 'Text',
           ),
@@ -542,12 +608,10 @@ void main() {
       await settle(tester);
 
       expect(find.textContaining('not a text layer'), findsOneWidget);
-      expect(
-        tester
-            .widget<ApplyField>(find.byKey(ValueKey<int>(textLayer)))
-            .engineText,
-        'Big news',
-      );
+      expect(fieldWidgetOf(tester, textLayer).engineText, 'Big news');
+      // The field itself shows what the engine holds again, not the refused edit: what
+      // its property says and what the person is shown are held apart.
+      expect(shownIn(tester, fieldOf(textLayer)), 'Big news');
       expect(engineText, 'Big news');
       expect(sentOf(engine, EngineCommandIds.textInsert), hasLength(1));
       await session.document.dispose();
@@ -760,11 +824,11 @@ void main() {
         return null;
       },
       tools: (String tool, Map<String, Object?> arguments) => switch (tool) {
-        'command_run' => noJobs,
-        'get_state' => stateAnswer(active: openComp),
-        'get_project' => projectAnswer(),
-        'get_comp' => compAnswer(textNames: <String>[]),
-        'get_layer' => layerAnswer(layer: 2, name: 'Backdrop'),
+        EngineTools.commandRun => noJobs,
+        EngineTools.getState => stateAnswer(active: openComp),
+        EngineTools.getProject => projectAnswer(),
+        EngineTools.getComp => compAnswer(textNames: <String>[]),
+        EngineTools.getLayer => layerAnswer(layer: 2, name: 'Backdrop'),
         _ => null,
       },
     );
@@ -841,6 +905,45 @@ void main() {
       },
     );
 
+    testWidgets('a text control holding two lines is shown with both lines and '
+        'written back with both', (WidgetTester tester) async {
+      controls = <Map<String, Object?>>[
+        controlAnswer(
+          name: 'Headline',
+          type: 'text',
+          value: 'Big news\ndrops today',
+        ),
+      ];
+      final (ProjectSession session, StandInEngine engine) = await opened(
+        tester,
+      );
+
+      // What the engine answers with its line break is shown with that line break.
+      expect(shownIn(tester, fieldNamed('Headline')), 'Big news\ndrops today');
+
+      // A finished edit of two lines is sent as it was written. A field of one line
+      // takes every line break out of the text it is given, and what it then holds is
+      // what a finished edit sends: such a field would send these two lines as one.
+      await tester.enterText(
+        fieldNamed('Headline'),
+        'Big news\ndrops today, written',
+      );
+      await tester.pump();
+      expect(
+        shownIn(tester, fieldNamed('Headline')),
+        'Big news\ndrops today, written',
+      );
+      await tapIt(tester, find.byTooltip('Write it'));
+      await settle(tester);
+
+      expect(sentOf(engine, EngineCommandIds.essentialSet), hasLength(1));
+      expect(
+        sentOf(engine, EngineCommandIds.essentialSet).single,
+        contains(r'"value":"Big news\ndrops today, written"'),
+      );
+      await session.document.dispose();
+    });
+
     testWidgets(
       'a colour control is filled with the colour as the engine writes '
       'one, and a number control with the number it counts',
@@ -916,6 +1019,15 @@ void main() {
       await settle(tester);
       expect(pathsOpened, <String>['/nowhere/else.ectemplate']);
 
+      // What the engine is given is what was written, with nothing taken off it:
+      // spaces end a name as much as any other character, and whether a path that
+      // stands is the engine's to answer.
+      await tester.enterText(pathField, '/nowhere/ends in space.ectemplate ');
+      await tester.pump();
+      await tester.tap(find.text('Open by path'));
+      await settle(tester);
+      expect(pathsOpened.last, '/nowhere/ends in space.ectemplate ');
+
       openRefused = IoException(
         'no such file /gone.ectemplate',
         message: 'template.open: no such file /gone.ectemplate',
@@ -928,9 +1040,9 @@ void main() {
         find.textContaining('no such file /gone.ectemplate'),
         findsOneWidget,
       );
-      // The card of the open before it is all that is shown: nothing new came in.
-      expect(pathsOpened, hasLength(2));
-      expect(find.byType(TemplateInstanceCard), findsOneWidget);
+      // The cards of the opens before it are all that is shown: nothing new came in.
+      expect(pathsOpened, hasLength(3));
+      expect(find.byType(TemplateInstanceCard), findsNWidgets(2));
       await session.document.dispose();
     });
 

@@ -188,10 +188,14 @@ class _ControlRow extends StatelessWidget {
     final String? number = numberOf(control.value);
     final String? colour = colourOf(control.value);
     if (type == textControlType && text != null) {
+      // A text control's value may take more than one line: a field of one line takes
+      // every line break out of the text it is given, and finishing it would write that
+      // loss back. The engine keeps every line break a control is given.
       return ApplyField(
         key: key,
         label: textFieldLabel,
         engineText: text,
+        multiline: true,
         busy: busy,
         finish: (String written) => write(written),
       );

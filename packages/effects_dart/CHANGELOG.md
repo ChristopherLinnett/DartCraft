@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+
+- Built against CraftBridge `11d2396c18b8`, moved from `9c2801979dac`. The API surface is unchanged.
+- The typed preview of a composition: `EffectsEngine.startPreview` answers `dart_craft`'s `PreviewController`, `compositionSource` is the source of a preview of a composition (the active one when none is named), and `CompositionPreviews.showComp` and `playComp` draw it, with `playComp` taking the frame rate, and for a loop the end, from the composition's own figures. Every composition time is a `double` in seconds. A transport of an app's own offers a preview by being a `PreviewingTransport`, and one that is none is refused as `UnsupportedException`. The plugin registers `asPreviewingBridgeEngine()`: the frame request each frame draws is the engine's own, and the plugin builds none.
+- The example editor's History part: undo and redo in the bar, each named by the step the engine would take, and a list of every step the engine holds, the one the document is in marked, where a tap goes to a step. What the engine answers or refuses a call with is what the editor says, an undo asked while a drag runs or while the editor has an export running included.
+
 ## 0.5.0
 
 - Built against CraftBridge `9c2801979dac`, moved from `b4d84897331f`. The API surface is unchanged.

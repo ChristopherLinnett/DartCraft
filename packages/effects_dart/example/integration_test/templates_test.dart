@@ -10,12 +10,12 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart_example/editor/common/card_asset.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 import 'card.dart';
-import 'card_files.dart';
 import 'parent_assets.dart';
 import 'support.dart';
 

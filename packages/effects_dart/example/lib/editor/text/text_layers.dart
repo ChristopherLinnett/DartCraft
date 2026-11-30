@@ -139,6 +139,10 @@ class _CompositionText extends StatelessWidget {
           children: <Widget>[
             for (final LayerState layer in text)
               TextRow(
+                // The row is the field's home: keyed by the layer, a reorder of the
+                // list moves the row with what it holds, instead of leaving it behind
+                // mid edit.
+                key: ValueKey<int>(layer.id),
                 session: session,
                 composition: composition,
                 layer: layer,

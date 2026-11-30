@@ -1,10 +1,11 @@
-// An export that outlives the app's foreground, proved on an Android device. From the example's
-// folder:
+// An export that outlives the app's foreground, proved on an Android device and on an iOS simulator.
+// From the example's folder:
 //
 //   dart run tool/run_background_export.dart -d <device> [finish] [cancel] [closed] [restart] [killed]
+//   dart run tool/run_background_export_ios.dart -d <simulator> [finish] [killed]
 //
-// The app starts an export under the example's own foreground service (`BackgroundExport`) and
-// says when it is under way, and the driver sends the app to the background. `finish`: the export
+// The app starts an export under the example's own foreground service, or asks iOS for its task
+// (`BackgroundExport`), and says when it is under way, and the driver sends the app to the background. `finish`: the export
 // runs to its end while the app is away, and the app says so only if it was in the background when
 // the export ended. `cancel`: the driver taps Cancel in the notification, and the export ends
 // cancelled and leaves none of its files. `closed`: the app's activity goes away, and its Flutter
@@ -13,8 +14,9 @@
 // export or its Dart ended, the driver reads that the service and the lock have, while the app
 // still runs. `killed` is two runs: the first ends its own process while the export has written
 // part of its files, as the system does a process that low memory takes, and the second starts the
-// engine again and finds the engine's journal has removed them. Nothing the library does is asked
-// to compensate for any of it.
+// engine again, finds the engine's journal has removed them, and taps the offer to export again that
+// is then on its screen (`InterruptedExportOffer`). Nothing the library does is asked to compensate
+// for any of it.
 
 // The lines are this program's output.
 // ignore_for_file: avoid_print
@@ -25,10 +27,15 @@ import 'dart:io';
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart_example/background_export.dart';
+import 'package:effects_dart_example/export_offer.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart'
+    show LiveWidgetController, find, FinderBase;
+import 'package:material_ui/material_ui.dart';
 
-import '../integration_test/support.dart' show foldersIn, framesOf;
+import '../integration_test/support.dart'
+    show filesStarting, foldersIn, framesOf, makeSolidComposition;
+
 import 'background_export_lines.dart';
 
 /// Which run of the proof this is.
@@ -39,7 +46,14 @@ const String flavor = String.fromEnvironment(
 
 /// The seconds of the exported composition: `finish` outlasts the driver's way to the background and
 /// ends within minutes even on a busy machine, and the others outlast whatever the driver does to them.
-int get exportSeconds => flavor == finishFlavor ? 40 : 600;
+/// A run that is given [secondsDefine] exports that many instead, as an iOS simulator needs: it gives no
+/// continued processing task, so what outlives the app's foreground there is the engine's own grace.
+int get exportSeconds =>
+    const int.fromEnvironment(secondsDefine, defaultValue: 0) > 0
+    ? const int.fromEnvironment(secondsDefine)
+    : flavor == finishFlavor
+    ? 40
+    : 600;
 
 /// How many layers of the exported composition carry a full-frame blur, which makes a frame cost
 /// enough that the export outlasts the driver even on an idle machine.
@@ -65,12 +79,9 @@ String containerPath() => outputFolder().parent.path;
 /// What the killed run leaves for the one that recovers: the files its export had written.
 File markerFile() => File('${containerPath()}/written.json');
 
-/// The names of the files of the output folder that start with the export's base name.
-List<String> writtenFiles() => <String>[
-  for (final FileSystemEntity entity in outputFolder().listSync())
-    if (entity is File && entity.uri.pathSegments.last.startsWith(outputBase))
-      entity.uri.pathSegments.last,
-]..sort();
+/// The names of the files of the output folder that start with [base], the base name of an export's files.
+List<String> writtenFiles([String base = outputBase]) =>
+    filesStarting(outputFolder(), base);
 
 /// Where the app is, as Flutter last told it.
 class _Foreground with WidgetsBindingObserver {
@@ -185,7 +196,10 @@ Future<void> start() async {
         orElse: () => const Progress(done: 0, total: 0),
       )
       .timeout(exportPatience);
-  say('$underWay ${export.job.id} frames ${framesOf(exportSeconds)}');
+  say(
+    '$underWay ${export.job.id} frames ${framesOf(exportSeconds)} '
+    '$systemTask${export.noSystemTask ?? systemTaskHeld}',
+  );
   if (flavor == closedFlavor || flavor == killFlavor) {
     await foreground.left;
     await Future<void>.delayed(beforeGoing);
@@ -257,11 +271,13 @@ Future<void> recover() async {
     for (final String name in leftByTheKill)
       if (!report.removed.any((String path) => path.endsWith('/$name'))) name,
   ];
-  final bool held =
+  final bool removedAll =
       written.isNotEmpty &&
       written.every(leftByTheKill.contains) &&
       unnamed.isEmpty &&
       left.isEmpty;
+  final bool offeredAgain = await offerAndExportAgain(document, report);
+  final bool held = removedAll && offeredAgain;
   say(
     '$proofWord RECOVERED the killed export had written ${written.length} files when it said so, '
     '${leftByTheKill.length} were on disk when the engine started, the engine '
@@ -269,4 +285,94 @@ Future<void> recover() async {
   );
   say(held ? proofHeld(flavor) : '$proofFailed $flavor did not hold');
   await document.dispose();
+}
+
+/// Shows the offer to export again that [report] makes, as the app shows it, and taps it as a person does, twice:
+/// first with no composition to export, which the offer says and stays, then with one, whose export runs under the
+/// service again and writes every frame. Answers whether all of that held, and the offer went with it.
+Future<bool> offerAndExportAgain(
+  EffectsDocument document,
+  Recovery report,
+) async {
+  int asked = 0;
+  bool whole = false;
+  Future<void> again() async {
+    asked++;
+    if (asked > 1) {
+      whole = await exportAgain(
+        document,
+        await makeSolidComposition(document.engine, againSeconds),
+      );
+    } else {
+      // The process that made the composition is gone, and with it the composition.
+      await exportAgain(document, const ItemReference.name('Export'));
+    }
+  }
+
+  runApp(
+    MaterialApp(
+      home: Scaffold(
+        body: InterruptedExportOffer(recovery: report, onExportAgain: again),
+      ),
+    ),
+  );
+  final LiveWidgetController screen = LiveWidgetController(
+    WidgetsBinding.instance,
+  );
+  final FinderBase<Element> button = find.text('Export again').hitTestable();
+  final bool shown = await comesTrue(() => button.evaluate().isNotEmpty);
+  say(
+    '$offered ${report.removed.length} files removed, the offer is on the screen: $shown',
+  );
+  if (!shown) {
+    return false;
+  }
+  await screen.tap(button);
+  final bool refused = await comesTrue(
+    () => find
+        .textContaining('The export could not be started again')
+        .hitTestable()
+        .evaluate()
+        .isNotEmpty,
+  );
+  await screen.tap(button);
+  final bool gone = await comesTrue(() => button.evaluate().isEmpty);
+  say(
+    '$proofWord OFFER with the composition gone it stays and says so: $refused, '
+    'taken up it goes: $gone',
+  );
+  return refused && gone && whole && asked == 2;
+}
+
+/// How long the proof waits for the offer to be on the screen, to say what it was refused, and to go.
+const Duration offerPatience = Duration(minutes: 2);
+
+/// Whether [holds] comes to answer `true` while the app goes on drawing, within [offerPatience].
+Future<bool> comesTrue(bool Function() holds) async {
+  final Stopwatch waited = Stopwatch()..start();
+  while (!holds()) {
+    if (waited.elapsed > offerPatience) {
+      return false;
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+  return true;
+}
+
+/// The seconds of the export the offer leads to.
+const int againSeconds = 2;
+
+/// Exports [comp] under the service once more, and answers whether every frame was written.
+Future<bool> exportAgain(EffectsDocument document, ItemReference comp) async {
+  final BackgroundExport export = await BackgroundExport.start(
+    () => document.engine.export(
+      comp: comp,
+      output: '${outputFolder().path}/$againBase.png',
+      format: RenderQueueAddFormat.png,
+    ),
+  );
+  await export.result;
+  final int frames = writtenFiles(againBase).length;
+  say('$proofWord EXPORTED-AGAIN $frames of ${framesOf(againSeconds)} frames');
+  return frames == framesOf(againSeconds);
 }

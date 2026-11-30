@@ -11,13 +11,15 @@ import 'craft_exception.dart';
 import 'generated/bridge.g.dart';
 import 'own_words.dart';
 
-/// What a preview shows, without its time: a Craft app's own request, which that app's plugin builds and reads.
-/// `dart_craft` carries it to the native side and never reads it.
+/// What a preview shows, without its time: a Craft app's own request, which that app's plugin builds and its native
+/// side or its engine reads. `dart_craft` carries it there and names no field of it.
 final class PreviewSource {
   /// [params] is the plugin's request as UTF-8 JSON, without any time.
   const PreviewSource(this.params);
 
-  /// The plugin's request as UTF-8 JSON, without any time.
+  /// The plugin's request as UTF-8 JSON, without any time, as `encodeJson` writes one. Where the engine answers its
+  /// own frame request (the core's `asPreviewingBridgeEngine`) it is a JSON object, which the engine reads and refuses
+  /// as it does the parameters of any call, with an [InvalidParamsException].
   final Uint8List params;
 }
 
@@ -343,8 +345,9 @@ final class PreviewController {
   /// clears it. [reportShown] false stops pushing `handle.shown` during the play. Rates of 0.5 and 2, [until] and
   /// [loop] have been measured on the iPhone only, and a negative rate on neither phone.
   ///
-  /// Throws an [InvalidParamsException] for a [framesPerSecond] that is not above zero or a number that is not
-  /// finite, and a [CraftException] when the first frame cannot be drawn.
+  /// Throws an [InvalidParamsException] for a [framesPerSecond] that is not above zero, a number that is not finite,
+  /// and a [from], [until] or [rate] that reaches a frame, or a speed, beyond what the native clocks hold, and a
+  /// [CraftException] when the first frame cannot be drawn.
   Future<PreviewPlayback> play(
     PreviewSource source, {
     required double from,
@@ -366,6 +369,29 @@ final class PreviewController {
       if (value != null && !value.isFinite) {
         throw _refused('$name is $value: it must be a finite number');
       }
+    }
+    // The native clocks hold a frame number as a 64-bit whole number, and a number past it ends an app on iOS: so a
+    // play's frames, and the frames its rate passes in a second, stay far inside it.
+    for (final (name, value) in [('from', from), ('until', until)]) {
+      if (value != null && (value * framesPerSecond).abs() > _mostFrames) {
+        throw _refused(
+          '$name is $value: at $framesPerSecond frames a second that is '
+          'beyond $_mostFrames frames',
+        );
+      }
+    }
+    // The clocks multiply the time a play has run by its rate before they multiply by its frames a second, so a rate
+    // alone must stay finite in that product however small the frames a second are.
+    if (rate.abs() > _mostRate) {
+      throw _refused(
+        'rate is $rate: it must be no more than $_mostRate either way',
+      );
+    }
+    if ((rate * framesPerSecond).abs() > _mostFramesPerSecond) {
+      throw _refused(
+        'rate is $rate: at $framesPerSecond frames a second that passes '
+        'more than $_mostFramesPerSecond frames a second',
+      );
     }
     final token = _asked(source);
     final earlier = _playing;
@@ -599,6 +625,13 @@ final class Previews {
 /// The most pixels a side is asked: more than any texture has, so that a size past it, an endless one included,
 /// is still a number the native side counts with.
 const int _mostPixels = 1 << 24;
+
+/// The furthest frame a play may start or end at, and the most frames its rate may pass in a second.
+const int _mostFrames = 1000000000000;
+const int _mostFramesPerSecond = 1000000;
+
+/// The fastest a play may run, either way, as a multiple of its own speed.
+const int _mostRate = 1000000;
 
 int _pixels(double length) =>
     length.isNaN ? 1 : length.clamp(1, _mostPixels.toDouble()).round();

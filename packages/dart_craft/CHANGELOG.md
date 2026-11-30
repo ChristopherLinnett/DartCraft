@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0
+
+- Built against CraftBridge `11d2396c18b8`, moved from `9c2801979dac`. The API surface is unchanged.
+- A plugin whose engine answers the parent's `previewRequest` (the effects plugin's does) answers `asPreviewingBridgeEngine()` on both platforms and writes no frame request: `EnginePreviewRequests` asks the engine for each frame's, from the source's fields with the time and the box added, and passes the engine's `requestText` on as it is. `asBridgeEngine(previewRequests)` is unchanged, for an engine that answers no such method, and the README says when a plugin author takes which.
+- A play whose `from` or `until` reaches a frame beyond a million million, or whose `rate` is above a million either way or passes more than a million frames a second, is refused as invalid parameters before anything is asked: the iOS clock holds a frame as a 64-bit whole number, and an app that asked for `1e300` was ended.
+- On iOS a preview whose content a plugin answers as more than 2,147,483,647 pixels on a side is refused as one with no pixels is: the arithmetic of the fit ended the app.
+- A preview frame whose width and height, multiplied, are more than a whole number holds is refused by the same words as one of other bytes, on both platforms: on iOS the product ended the app, and on Android it wrapped, and could equal the bytes' count.
+- On Android a play's `from` or `until` a last bit short of half a frame is the frame before it, as it is to `PreviewPlayback.timeAt` and on iOS: the pacer took it for the next.
+
 ## 0.5.0
 
 - A library for tests, `package:dart_craft/testing.dart`: its `StandInHost` stands in for the native side, so a test of a plugin built on `dart_craft`, or of an app, starts an engine with no device, scripts what each call of the engine and of its jobs answers, refusals and a job's progress among them, and reads what crossed. The main library does not export it, and it depends on no test framework, so an app that depends on this package resolves none for it. Previews are not scripted.
