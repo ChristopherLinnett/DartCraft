@@ -81,10 +81,13 @@ final class CraftJob {
   ///
   /// A cancel that reaches the native side before the job has ended there always ends it without an answer, on
   /// every platform: [result] fails with a [CancelledException], or with what the engine had already failed the
-  /// job with. That holds even where the engine had finished the job's work when it read the cancel: nothing is
-  /// left to stop or to delete then, so what the job wrote stays written, and an app that does not want it removes
-  /// it. A cancel that arrives after the job has ended changes nothing: the job keeps its answer. So an app
-  /// awaits [result] to learn which it was.
+  /// job with, whichever came first. That holds even where the engine had finished the job's work by the time the
+  /// cancel was read: the call looks for the cancel once more as it ends and throws a finished answer away, and
+  /// the engine's stop wind-down removes what it wrote even had it finished writing. Only a failure of the engine's
+  /// own stands over the cancel, and the app is told it. One thing the wind-down does not reach: a cancel that
+  /// meets an answer already on its way from a finished export finds what the engine wrote settled, and it stays —
+  /// an app that does not want it removes it. A cancel that arrives after the job has ended changes nothing: the
+  /// job keeps its answer. So an app awaits [result] to learn which it was.
   ///
   /// Cancelling is safe at any time and any number of times. The future completes when the native side has been
   /// told, which is before the job has stopped.

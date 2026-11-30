@@ -158,6 +158,9 @@ final class OnAWord: BridgeEngine, @unchecked Sendable {
         reached.say()
         await word.heard()
         if method == Self.fails { throw Self.failure }
+        // As the parent's call does: it reads the cancel once more as the work ends, and throws away the answer
+        // it has by then. The engine's own failure stands above, thrown before this.
+        if Task.isCancelled { throw CraftError.Cancelled }
         return #"{"finished":true}"#
     }
 

@@ -12,9 +12,9 @@ import os
 /// answer is given the same one.
 final class HostJobs: Sendable {
     private enum Held: Sendable {
+        /// `cancelled` says whether a cancel came before the job began: refusing that reservation is the bridge's own.
         case reserved(cancelled: Bool)
-        /// `cancelled` says whether a cancel reached the job while it ran.
-        case running(handle: Int64, method: String, work: Task<String, any Error>, cancelled: Bool)
+        case running(handle: Int64, method: String, work: Task<String, any Error>)
         /// Held only for its answer, which is what `work` ended with.
         case ended(handle: Int64, method: String, work: Task<String, any Error>)
     }
@@ -74,35 +74,35 @@ final class HostJobs: Sendable {
                 }
                 return try self.end(job, answered).get()
             }
-            held[job] = .running(handle: handle, method: method, work: work, cancelled: false)
+            held[job] = .running(handle: handle, method: method, work: work)
             return work
         }
         return try await work.value
     }
 
-    /// Ends `job` with what its engine `answered`, and answers how the job ended.
+    /// Ends `job` with what its call `answered`, and answers that.
     ///
-    /// A cancel that reached the job while it ran ends it as cancelled even when the engine answers it; what the
-    /// engine failed the job with stands. An engine that had finished the work when it read the cancel still
-    /// answers, and the parent's SDKs differ over that answer: the Kotlin call throws it away with its cancelled
-    /// coroutine, the Swift job keeps it. So the bridge decides, the same way on both platforms. A cancel takes the
-    /// lock this takes: it comes before the job's end and decides it, or after it and changes nothing.
+    /// A cancel that reached the job while it ran is settled by the parent's call, not here. Each parent's call
+    /// looks for the cancel once more as it ends and throws away a success it has by then: a job whose engine
+    /// answered it after the cancel was read ends as cancelled all the same, and only a failure of the engine's
+    /// own stands, thrown as it would have been. A cancel that comes once the call has answered changes nothing.
+    /// This passes on whichever answer the call gave, so no line of the bridge chooses between an answer and a
+    /// cancel. A cancel takes the lock this takes: it reaches the engine's call before the job's end, or comes
+    /// after it and changes nothing.
     ///
     /// The job stays held for its answer while its engine runs, behind at most `keptAnswers` others that ended
     /// unheard: nothing asks for a job through an engine that is gone.
     private func end(_ job: Int64, _ answered: Result<String, any Error>) -> Result<String, any Error> {
-        let cancelled = jobs.withLock { held -> Bool in
-            guard case .running(let handle, let method, let work, let cancelled) = held[job] else { return false }
+        jobs.withLock { held in
+            guard case .running(let handle, let method, let work) = held[job] else { return }
             if (try? engineOf(handle)) != nil {
                 held[job] = .ended(handle: handle, method: method, work: work)
                 for old in Self.unheard(held).dropLast(Self.keptAnswers) { held[old] = nil }
             } else {
                 held[job] = nil
             }
-            return cancelled
         }
         events.forget(job)
-        if cancelled, case .success = answered { return .failure(cancelledByTheBridge()) }
         return answered
     }
 
@@ -118,10 +118,11 @@ final class HostJobs: Sendable {
     func cancel(_ job: Int64) {
         jobs.withLock { held in
             switch held[job] {
+            // A job that has not begun is refused by the bridge itself when it begins: no engine has heard of it.
             case .reserved: held[job] = .reserved(cancelled: true)
-            case .running(let handle, let method, let work, _):
-                held[job] = .running(handle: handle, method: method, work: work, cancelled: true)
-                work.cancel()
+            // The cancel goes to the engine's call, which answers it; too late for a job that has ended, whose
+            // answer was settled when it did.
+            case .running(_, _, let work): work.cancel()
             case .ended, nil: break
             }
         }
@@ -132,7 +133,7 @@ final class HostJobs: Sendable {
         jobs.withLock { held in
             held.keys.sorted().compactMap { job in
                 switch held[job] {
-                case .running(let handle, let method, _, _), .ended(let handle, let method, _):
+                case .running(let handle, let method, _), .ended(let handle, let method, _):
                     return HeldJobMessage(job: job, handle: handle, method: method)
                 case .reserved, nil: return nil
                 }
@@ -144,7 +145,7 @@ final class HostJobs: Sendable {
     func join(_ job: Int64) async throws -> String {
         let work = jobs.withLock { held -> Task<String, any Error>? in
             switch held[job] {
-            case .running(_, _, let work, _), .ended(_, _, let work): return work
+            case .running(_, _, let work), .ended(_, _, let work): return work
             case .reserved, nil: return nil
             }
         }

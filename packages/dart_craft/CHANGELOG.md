@@ -8,6 +8,7 @@
 - On iOS a preview whose content a plugin answers as more than 2,147,483,647 pixels on a side is refused as one with no pixels is: the arithmetic of the fit ended the app.
 - A preview frame whose width and height, multiplied, are more than a whole number holds is refused by the same words as one of other bytes, on both platforms: on iOS the product ended the app, and on Android it wrapped, and could equal the bytes' count.
 - On Android a play's `from` or `until` a last bit short of half a frame is the frame before it, as it is to `PreviewPlayback.timeAt` and on iOS: the pacer took it for the next.
+- A cancel that reaches a job while its call runs ends it as cancelled even where its engine had finished the work and answered it: the parent's call reads the cancel once more as it ends and throws a finished answer away, and only a failure of the engine's own stands over the cancel. The hosts pass the call's answer on as it is; only a job cancelled before it ever began, which no engine heard of, is the bridge's own refusal.
 
 ## 0.5.0
 

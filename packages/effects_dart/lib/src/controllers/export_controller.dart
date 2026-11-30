@@ -39,10 +39,11 @@ import 'export_values.dart';
 /// refuses or fails it with is `ExportStatus.failure`, so a screen has one place to read it from.
 ///
 /// **A failed or cancelled export leaves no file at its output, and nothing here deletes one:**
-/// the engine removes what a stopped export had written, so a file an export left at its output is
-/// a finished one. The one cancelled export that leaves its file is one the engine had finished
-/// before it was told of the cancel, and an app that does not want that file removes it. Moving
-/// the finished file on, to the gallery for one, is the app's.
+/// the engine removes what a stopped export had written, even a file it had finished writing by the
+/// time the cancel was read, so a file an export left at its output is a finished one. The one
+/// cancelled export that leaves its file is one whose finished answer was already on its way when
+/// the cancel came, and an app that does not want that file removes it. Moving the finished file
+/// on, to the gallery for one, is the app's.
 ///
 /// **How an export ended is read from the answer or from [status], and nowhere else:** an app that
 /// awaits [start] and ignores what it answers is not told that the export failed.
@@ -105,10 +106,12 @@ final class ExportController extends DocumentController {
   /// export still starting it waits for the engine's job and stops that. It does nothing while no export is starting or
   /// running, nor once the controller is disposed of.
   ///
-  /// A cancel that reaches an export the engine has just finished finds nothing left to stop or to
-  /// delete: the finished file stays, and the export ends as [ExportStage.cancelled] all the same,
-  /// unless its answer is on its way already, and then it is [ExportStage.done]. An app that does
-  /// not want the file removes it.
+  /// A cancel that reaches an export the engine has just finished ends it as [ExportStage.cancelled]
+  /// all the same, and the engine removes what it wrote even had it finished writing: a finished
+  /// answer is thrown away as the call ends. Only an export whose answer has already arrived ends as
+  /// [ExportStage.done]. A cancel that reaches the instant before that, with the answer on its way
+  /// back, ends the export cancelled and finds the finished file settled where it is: an app that
+  /// does not want it removes it.
   ///
   /// Throws a `CraftException` when the engine could not be told. A start the engine refused is
   /// told by [start]'s answer: this answers quietly then.

@@ -73,7 +73,8 @@ the jobs still running, each with its progress, its result and its cancel, and t
 restarted, each with its result. A job found there is found again until its result has reached something that listens,
 so an app whose listing of another engine failed finds the end of every export on its next. A job's progress stream
 closes when its result arrives. A cancel that reaches a job before it has ended always ends it without an answer, on
-both platforms: as cancelled, or with what its engine had already failed it with.
+both platforms: as cancelled, or with what its engine had already failed it with — even where the engine had
+finished the work and answered it by then, whose finished answer the call throws away as it ends.
 
 ### What ends what
 
