@@ -101,22 +101,27 @@ void main() {
     expect(
       filesStarting(out, 'stopped'),
       isEmpty,
-      reason: 'the engine leaves no file of a stopped export',
+      reason:
+          'the engine read this cancel while it had work left, and its '
+          'wind-down removes what the export had written',
     );
   });
 
-  test('an export cancelled as it finishes is told as the engine answered it, '
-      'and each answer keeps its own file: a cancelled one leaves none, a done '
-      'one leaves the finished one', () async {
+  test('an export cancelled as it finishes is told as the engine answered it: '
+      'either ending may come, and a done one leaves its finished file, a '
+      'cancelled one what the engine left', () async {
     final (EffectsDocument document, ExportController exporter, Directory out) =
         await rig('export-last-');
     final ItemReference comp = await makeSolidComposition(document.engine, 4);
     // Where a cancel asked as the export writes its last frames lands against that export's end
     // is no moment a test can place without racing a clock: the export ends while the ask is on
     // its way, and the bridge gives every caller the one answer the engine's call ended with.
-    // So each round holds what is true of either answer, and says no more than that: an export
-    // told cancelled left no file, however near its end the cancel came; an export told done
-    // keeps its finished file at the output; either ending may come in any round.
+    // So each round holds what is true of either answer, and says no more than that: the export
+    // ends done or cancelled, never refused nor failed; an export told done keeps its finished
+    // file at the output; what an export told cancelled left at the output is the engine's own
+    // — no file where its wind-down read the cancel, its finished file where the answer had
+    // settled on its way before the cancel was read — and nothing here adds to it nor takes
+    // from it; either ending may come in any round.
     for (int round = 1; round <= 4; round++) {
       final File movie = File('${out.path}/last$round.mp4');
       final Future<ExportStatus> ended = exporter.start(
@@ -148,13 +153,21 @@ void main() {
             'and it ended ${answer.stage}: ${answer.failure}',
       );
       expect(
-        movie.existsSync(),
-        toldDone,
-        reason: toldDone
-            ? 'round $round: told done, its finished file stands at the output'
-            : 'round $round: told cancelled, the engine left no file however '
-                  'near its end the cancel came',
+        answer.output,
+        movie.path,
+        reason: 'round $round: the status names the output it was asked for',
       );
+      if (toldDone) {
+        expect(
+          movie.existsSync(),
+          isTrue,
+          reason:
+              'round $round: told done, its finished file stands at the output',
+        );
+      }
+      // What stands at the output of a round told cancelled is what the engine left, whatever
+      // way its own race fell; the controller deletes nothing, and claims nothing beyond the
+      // end it was told.
     }
   });
 

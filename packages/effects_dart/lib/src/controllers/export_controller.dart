@@ -38,13 +38,15 @@ import 'export_values.dart';
 /// **How an export ends is its status and the answer of [start], never a throw:** what the engine
 /// refuses or fails it with is `ExportStatus.failure`, so a screen has one place to read it from.
 ///
-/// **A failed or cancelled export leaves no file at its output, and nothing here deletes one:**
-/// the engine removes what a stopped export had written, even a file it had finished writing by the
-/// time the cancel was read, so a file an export left at its output is a finished one, and it
-/// belongs to an export that ended [ExportStage.done]. An export ends as the engine answered it,
-/// and a cancel too late to be read, once that answer has settled, ends nothing: the export ends
-/// done with its finished file, which an app that does not want it removes. Moving the finished
-/// file on, to the gallery for one, is the app's.
+/// **A failed export leaves no file at its output, and a cancelled one leaves none or its own
+/// finished file; nothing here deletes either:** the engine removes what a stopped export had
+/// written, even a file it had finished writing by the time the cancel was read. One thing that
+/// removal does not reach: a cancel that meets an answer already on its way from a finished export
+/// ends the export [ExportStage.cancelled] all the same, and finds what the engine wrote settled,
+/// and it stays. An export ends as the engine answered it, and a cancel too late to be read, once
+/// that answer has settled, ends nothing: the export ends [ExportStage.done] with its finished
+/// file. A file at the output, after either ending, is one an app that does not want it removes.
+/// Moving the finished file on, to the gallery for one, is the app's.
 ///
 /// **How an export ended is read from the answer or from [status], and nowhere else:** an app that
 /// awaits [start] and ignores what it answers is not told that the export failed.
@@ -103,17 +105,21 @@ final class ExportController extends DocumentController {
   }
 
   /// Asks the engine to stop the export. The export then ends as [ExportStage.cancelled], which
-  /// [start]'s answer and [status] tell, and the engine removes what it had written. For an
-  /// export still starting it waits for the engine's job and stops that. It does nothing while no export is starting or
+  /// [start]'s answer and [status] tell, and what the export had written the engine removes — save
+  /// the one instant its removal does not reach, below. For an export still starting it waits for
+  /// the engine's job and stops that. It does nothing while no export is starting or
   /// running, nor once the controller is disposed of.
   ///
   /// A cancel that reaches an export the engine has just finished ends it as [ExportStage.cancelled]
-  /// all the same, and the engine removes what it wrote even had it finished writing: the finished
-  /// answer is thrown away when the engine reads the cancel as its call ends. What a cancel cannot
-  /// take back is an answer the engine had already settled before it read the cancel: such an export
-  /// ends [ExportStage.done], with the finished file at its output, and an app that does not want
-  /// the file removes it. What an export ends with is the engine's answer to it, whichever of the
-  /// two the race left standing, and a file at the output belongs to an export that ended done.
+  /// all the same: the call looks for the cancel once more as it ends and throws the finished answer
+  /// away, and the engine removes what it wrote even had it finished writing. One thing that removal
+  /// does not reach: a cancel that meets an answer already on its way from a finished export finds
+  /// what the engine wrote settled, and it stays — that export ends [ExportStage.cancelled] with
+  /// its finished file at the output, and an app that does not want it removes it. What a cancel
+  /// cannot take back at all is an answer the engine had already settled before the cancel was
+  /// read: such an export ends [ExportStage.done], with the finished file. What an export ends with
+  /// is the engine's answer to it, whichever way the race fell, and nothing here deletes what the
+  /// engine left at the output, ended or not.
   ///
   /// Throws a `CraftException` when the engine could not be told. A start the engine refused is
   /// told by [start]'s answer: this answers quietly then.

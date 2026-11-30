@@ -138,8 +138,8 @@ final class StandInJob implements EngineJob {
   CraftException? cancelFailure;
 
   /// The answer a job had settled before a cancel was read, when set: a told cancel is counted and
-  /// stops nothing — the job ends with this answer, as a call whose answer was already on its way
-  /// when the cancel came ends with the work it had finished.
+  /// stops nothing — the job ends with this answer, as a call that had its answer settled before
+  /// the cancel reached it keeps the work it finished.
   Object? settledAnswer;
 
   @override

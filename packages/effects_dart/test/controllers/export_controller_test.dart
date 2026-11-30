@@ -220,6 +220,32 @@ void main() {
     expect(rig.controller.status.value, status);
   });
 
+  test('a cancel the call reads as it ends ends the export cancelled with the '
+      'finished file there: the controller invents no failure and deletes '
+      'nothing', () async {
+    final Directory folder = Directory.systemTemp.createTempSync('export-');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final String output = '${folder.path}/out.mp4';
+    final Future<ExportStatus> ended = rig.start(output: output);
+    await settle();
+    rig.job.report(30, 30);
+    // The engine finished and wrote the file; the cancel is read as the call ends, which throws
+    // the finished answer away, so the job ends cancelled with what the engine wrote settled at
+    // the output — the one thing the engine's wind-down did not reach. The controller was told
+    // a cancelled export and nothing more: it ends as it was told, names no failure, keeps the
+    // output it was given, and touches no file.
+    File(output).writeAsStringSync('the finished export');
+    await rig.controller.cancel();
+    expect(rig.job.cancels, 1);
+    final ExportStatus status = await ended;
+    expect(status.stage, ExportStage.cancelled);
+    expect(status.failure, isNull);
+    expect(status.output, output);
+    expect(status.progress, const Progress(done: 30, total: 30));
+    expect(File(output).readAsStringSync(), 'the finished export');
+    expect(rig.controller.status.value, status);
+  });
+
   test('a cancel while the export is starting stops its job once the engine '
       'has answered it', () async {
     final Completer<void> starts = rig.holdStarts();

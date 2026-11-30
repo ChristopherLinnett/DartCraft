@@ -383,7 +383,9 @@ void main() {
     expect(
       filesStarting(out, 'stopped'),
       isEmpty,
-      reason: 'the engine leaves no file of a stopped export',
+      reason:
+          'the engine read this cancel while it had work left, and its '
+          'wind-down removes what the export had written',
     );
   });
 
