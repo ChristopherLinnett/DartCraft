@@ -1,20 +1,24 @@
 // What a library of this package that holds something open for a document is told of it: its end,
-// where its history stands, when every slice has been read, and how many calls were made.
+// where its history stands, what the engine holds of a composition, when every slice has been read,
+// and how many calls were made.
 
 import 'dart:async';
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/state/document_life.dart';
-import 'package:effects_dart/src/state/reply_parsers.dart' show HistoryAnswer;
+import 'package:effects_dart/src/state/reply_parsers.dart'
+    show CompositionAnswer, HistoryAnswer;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/document_harness.dart';
 import '../support/exported_names.dart';
 import '../support/recorded_engine.dart';
+import '../support/reply_changes.dart';
 
 void main() {
   historyAndReads();
+  compositionAlone();
 
   test(
     'what a library of this package is told of a document is no public name: '
@@ -27,6 +31,7 @@ void main() {
           'DocumentCore',
           'DocumentDoor',
           'HistoryAnswer',
+          'CompositionAnswer',
           'EngineMethods',
         }),
         isEmpty,
@@ -77,6 +82,77 @@ void main() {
     expect(outcome, RefreshOutcome.disposed);
     expect(h.transport.lines, hasLength(lines), reason: 'no round any more');
     expect(project.count, 1);
+  });
+}
+
+void compositionAlone() {
+  group('a composition, read alone', () {
+    final String line = recorded('facts.fields.2.get_comp');
+
+    test(
+      'is the engine\'s answer for the id it is asked of, read in a line of '
+      'its own that asks for no round and that no slice is told of',
+      () async {
+        final Harness h = Harness();
+        final DocumentSlice<CompositionState> settings = h.document
+            .composition(1)
+            .settings;
+        final Calls told = Calls(settings);
+        await settle();
+        final int lines = h.transport.lines.length;
+        h.engine.composition(withField(line, <Object>['frameRate'], 24.0));
+        final CompositionAnswer now = await DocumentLife.composition(
+          h.document,
+          1,
+        );
+        await settle();
+        expect((now.id, now.settings.frameRate), (1, 24));
+        expect(settings.value?.frameRate, 30);
+        expect(told.count, 1);
+        expect(h.rounds.skip(lines), <List<String>>[
+          <String>['get_comp {"comp":1}'],
+        ]);
+      },
+    );
+
+    test('is the active one for none, and says which that is', () async {
+      final Harness h = Harness();
+      h.engine.answers(
+        'get_comp',
+        const <String, Object?>{},
+        asComposition(line, 177),
+      );
+      final CompositionAnswer active = await DocumentLife.composition(
+        h.document,
+        null,
+      );
+      expect((active.id, active.settings.frameRate), (177, 30));
+      expect(h.rounds.last, <String>['get_comp {}']);
+    });
+
+    test('throws the engine\'s refusal of one that is not there, and what the '
+        'read failed with', () async {
+      final Harness h = Harness();
+      h.engine.answers('get_comp', const <String, Object?>{
+        'comp': 999,
+      }, asToolResult('no composition 999', isError: true));
+      await expectLater(
+        DocumentLife.composition(h.document, 999),
+        throwsA(
+          isA<CommandFailedException>().having(
+            (CommandFailedException refused) => refused.message,
+            'message',
+            'get_comp: no composition 999',
+          ),
+        ),
+      );
+      const GpuException failure = GpuException('d', message: 'm');
+      h.transport.failure = failure;
+      await expectLater(
+        DocumentLife.composition(h.document, 1),
+        throwsA(same(failure)),
+      );
+    });
   });
 }
 

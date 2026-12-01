@@ -690,6 +690,22 @@ class PreviewTest : HostTesting() {
         assertEquals("unknown-preview", failure { host.showPreview(preview.preview, 5, source(), 0.0) }.code)
     }
 
+    @Test fun `ending a preview answers the request that waits null at once, and the one being drawn when it is done`() {
+        val preview = created()
+        val rendering = Gate().also { surface.loadGate = it }
+        val drawn = showing(preview, 1.0)
+        rendering.awaitArrival()
+        val replaced = showing(preview, 2.0)
+        val waiting = showing(preview, 3.0)
+        assertNull(replaced.answer())
+        pigeon { host.endPreview(preview.preview) }
+        assertNull(waiting.answer())
+        assertFalse(drawn.isDone)
+        surface.loadGate = null
+        rendering.open()
+        assertNull(drawn.answer())
+    }
+
     // ---- a surface lost without notice
 
     @Test fun `a write that fails is tried once more on a fresh surface, and a second failure loses the preview until a frame draws`() {
@@ -877,6 +893,41 @@ class PreviewTest : HostTesting() {
         assertEquals(2, surface.posts.size)
         assertEquals(last, pigeon { host.shownPreview(preview.preview) })
         assertEquals(last, pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) })
+    }
+
+    @Test fun `a stop with nothing playing answers the last frame drawn, as it was told, and waits for none that is being drawn`() {
+        val preview = created()
+        assertNull(pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) })
+        val drawn = show(preview, 1.0)
+        val rendering = Gate().also { surface.loadGate = it }
+        val next = showing(preview, 2.0)
+        rendering.awaitArrival()
+        assertEquals(drawn, pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) })
+        assertEquals(drawn, pigeon { host.shownPreview(preview.preview) })
+        surface.loadGate = null
+        rendering.open()
+        assertEquals(2L, next.answer()!!.drawn)
+        assertEquals(next.answer(), pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) })
+    }
+
+    @Test fun `a play that a stop, a newer play, the loss of its surface or an end comes before never starts, and says which`() {
+        val ends =
+            listOf<Pair<String, (PreviewMessage) -> Unit>>(
+                "it was stopped" to { pigeon { host.stopPreview(it.preview, tokens.incrementAndGet()) } },
+                "a newer play replaced it" to { played(it) },
+                "the platform took the surface" to { main.call { surface.watching!!.onSurfaceCleanup() } },
+                "the preview has ended" to { pigeon { host.endPreview(it.preview) } },
+                "the engine has ended" to { pigeon { host.shutDown(engine) } },
+            )
+        for ((why, end) in ends) {
+            val preview = created()
+            val starting = played(preview)
+            end(preview)
+            val ended = runCatching { starting.answer() }.exceptionOrNull()!!.cause as FlutterError
+            assertEquals("preview-play-ended", ended.code)
+            assertEquals("the play ended before its first frame was drawn: $why", ended.message)
+            assertNull(pigeon { runCatching { host.shownPreview(preview.preview) }.getOrNull() })
+        }
     }
 
     @Test fun `a frame of a play that a new size overtakes is drawn again at the new size while the play goes on`() {

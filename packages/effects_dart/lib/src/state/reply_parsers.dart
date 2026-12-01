@@ -105,14 +105,18 @@ final class ProjectAnswer {
   final CompositionsState compositions;
 }
 
-/// What a read of a composition holds: one value for each slice it backs.
+/// What a read of a composition holds: its id, and one value for each slice it backs.
 final class CompositionAnswer {
-  /// The composition of [settings], [layers] and [workArea].
+  /// The composition [id] of [settings], [layers] and [workArea].
   const CompositionAnswer({
+    required this.id,
     required this.settings,
     required this.layers,
     required this.workArea,
   });
+
+  /// The composition's id.
+  final int id;
 
   /// The composition's own figures.
   final CompositionState settings;
@@ -258,6 +262,7 @@ ProjectAnswer readProject(ReplyValue reply) {
 
 /// Reads the reply of a composition.
 CompositionAnswer readComposition(ReplyValue reply) => CompositionAnswer(
+  id: reply['id'].integer,
   settings: CompositionState(
     width: reply['width'].integer,
     height: reply['height'].integer,
