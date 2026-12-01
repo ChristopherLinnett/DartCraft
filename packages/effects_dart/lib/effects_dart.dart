@@ -16,6 +16,7 @@ export 'src/controllers/export_values.dart';
 export 'src/controllers/frame_pacer.dart' show FramePacer;
 export 'src/controllers/inspector_controller.dart' show InspectorController;
 export 'src/controllers/inspector_values.dart';
+export 'src/controllers/playback_controller.dart' show PlaybackController;
 export 'src/controllers/timeline_controller.dart' show TimelineController;
 export 'src/effects_engine.dart' show EffectsEngine;
 export 'src/export_calls.dart' show ExportCalls;

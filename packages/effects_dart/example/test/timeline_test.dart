@@ -381,6 +381,44 @@ void main() {
         );
       },
     );
+
+    testWidgets('that was scrolled out is dragged where it came back to, with '
+        'the values the layer took while it was away', (
+      WidgetTester tester,
+    ) async {
+      await show(
+        tester,
+        over: FakeComposition.named(<String>[
+          for (int layer = 0; layer < 40; layer++) 'L$layer',
+        ]),
+      );
+      downOf(tester).jumpTo(3000);
+      await settle(tester);
+      expect(find.text('L1'), findsNothing, reason: 'the row is away');
+      await elsewhere(tester, () => fake.layer(28).inPoint = 2);
+      downOf(tester).jumpTo(0);
+      await settle(tester);
+      final Rect start = barOf(tester, 'L1');
+      expect(
+        start.left,
+        closeTo(handleWidth + 2 * pixelsPerSecond(tester), 0.01),
+        reason: 'the row shows where the layer stands by now',
+      );
+      final TestGesture finger = await holdFinger(
+        tester,
+        start.center,
+        Offset(pixelsPerSecond(tester), 0),
+      );
+      await letGo(tester, finger);
+      expect(span(28), <double>[
+        3,
+        11,
+      ], reason: 'the drag moves the layer from where it came back at');
+      expect(
+        barOf(tester, 'L1').left,
+        closeTo(start.left + pixelsPerSecond(tester), 0.01),
+      );
+    });
   });
 
   for (final MapEntry<String, Size> screen in screens.entries) {
@@ -1939,15 +1977,33 @@ void main() {
         ..refusing.clear()
         ..slow.clear()
         ..commands.clear();
+      final int layerId = fake.layers
+          .firstWhere((FakeLayer held) => held.name == layer)
+          .id;
+      final List<double> was = span(layerId);
+      // A quarter of the way from its left, not at the centre: a layer whose end
+      // hangs past the composition's has its centre in the trim of that end, and a
+      // trim there is a real drag the measured clamp leaves where it was.
+      final Rect bar = barOf(tester, layer);
       await letGo(
         tester,
         await holdFinger(
           tester,
-          barOf(tester, layer).center,
-          const Offset(40, 0),
+          bar.centerLeft + Offset(bar.width / 4, 0),
+          Offset(pixelsPerSecond(tester), 0),
         ),
       );
-      expect(fake.commands, isNotEmpty, reason: 'the next drag is as any');
+      expect(
+        fake.commands,
+        contains(EngineCommandIds.layerTiming),
+        reason: 'the next drag is as any, and times a layer',
+      );
+      expect(
+        span(layerId),
+        isNot(was),
+        reason:
+            'and it moves the layer, which is what an undo of it can take back',
+      );
       expect(edits.value, isTrue);
       expect(tester.takeException(), isNull);
     }
@@ -2137,8 +2193,11 @@ void main() {
 
     for (final bool inView in <bool>[true, false]) {
       testWidgets('by a drag whose finger was lifted before another layer took '
-          'the id of its own, ${inView ? 'in view' : 'out of view'}, and the new '
-          'one is sent nothing of it', (WidgetTester tester) async {
+          'the id of its own, ${inView ? 'in view' : 'out of view'}, so that '
+          'a late call reaches a layer that took the place of the one it was '
+          'made for, and nothing of the drag after it', (
+        WidgetTester tester,
+      ) async {
         await show(
           tester,
           over: FakeComposition.named(<String>[
@@ -2172,6 +2231,13 @@ void main() {
         answer.complete();
         await settle(tester);
         expect(fake.commands, <String>[EngineCommandIds.layerTiming]);
+        // The engine resolves a call's layers when it works through it: a call that was made
+        // for the old layer is worked through after the new one took the id, and moves the
+        // new one — measured on the engine with a call sent to the id an undo gave back.
+        expect(span(28), <double>[
+          1,
+          11,
+        ], reason: 'the late call reaches its layers by id');
         if (!inView) {
           downOf(tester).jumpTo(0);
           await settle(tester);

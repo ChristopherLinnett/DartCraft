@@ -35,6 +35,7 @@ Object? valuesOf(Object answer) => switch (answer) {
   ],
   ProjectAnswer() => <Object?>[answer.project, answer.compositions],
   CompositionAnswer() => <Object?>[
+    answer.id,
     answer.settings,
     answer.layers,
     answer.workArea,

@@ -923,6 +923,16 @@ void main() {
             },
           ),
         ]) {
+      final String what = '$command $params';
+      // Everything an attempt could leave behind, taken now and weighed again before the
+      // next one, on both sides: a batch refused after a step of its own worked gives that
+      // step's changes back, its undo step among them — not only the layer's times.
+      final Object? compWas = await ask(EngineTools.getComp);
+      final Map<String, Object?> stateWas =
+          ((await ask(EngineTools.getState))! as Map<String, Object?>)['state']!
+              as Map<String, Object?>;
+      final List<Object?> stepsWere = await engineSteps(tester);
+      final int fakeSteps = fake.steps;
       final String words = refusalOf(() => fake.run(command, params));
       final String? engine = await tester.runAsync(
         () => askRefusal(
@@ -931,7 +941,34 @@ void main() {
           <String, Object?>{'id': command, 'params': params},
         ),
       );
-      expect(engine, startsWith(words), reason: '$command $params');
+      expect(engine, startsWith(words), reason: what);
+      expect(
+        await ask(EngineTools.getComp),
+        compWas,
+        reason: '$what: the composition',
+      );
+      expectSaid(
+        fake.read(EngineTools.getComp, const <String, Object?>{}),
+        compWas,
+        "$what: the fake's composition",
+      );
+      final Map<String, Object?> state =
+          ((await ask(EngineTools.getState))! as Map<String, Object?>)['state']!
+              as Map<String, Object?>;
+      final Map<String, Object?> fakeState =
+          (fake.read(EngineTools.getState, const <String, Object?>{})!
+                  as Map<String, Object?>)['state']!
+              as Map<String, Object?>;
+      for (final String figure in <String>['selected_layers', 'times']) {
+        expectSaid(state[figure], stateWas[figure], '$what, $figure');
+        expectSaid(
+          fakeState[figure],
+          stateWas[figure],
+          "$what: the fake's $figure",
+        );
+      }
+      expect(await engineSteps(tester), stepsWere, reason: '$what: the steps');
+      expect(fake.steps, fakeSteps, reason: "$what: the fake's steps");
     }
     expect(await ask(EngineTools.getComp), before);
     expectSaid(

@@ -123,7 +123,7 @@ final class FakeComposition {
         duration: 10,
         resolution: 'Auto',
         path: null,
-        layers: layers,
+        layers: _copies(layers),
         // The number before a solid's is its item's in the project, which a half that is split off
         // has none of.
         nextLayer: _firstLayer + _layerStep * layers.length - 1,
@@ -166,8 +166,13 @@ final class FakeComposition {
   set path(String path) => _held.path = path;
 
   /// The layers from the top one down.
+  ///
+  /// The fake holds its own layers throughout: what a test hands it, at the start or by this
+  /// setter, it takes a copy of, and what its getters give out are the fake's own. So a test
+  /// moves a layer of the fake through the fake, as the engine moves its own, and nothing a
+  /// test kept of what it handed in moves anything behind the fake.
   List<FakeLayer> get layers => _held.layers;
-  set layers(List<FakeLayer> layers) => _held.layers = layers;
+  set layers(List<FakeLayer> layers) => _held.layers = _copies(layers);
 
   /// The ids of the selected layers.
   List<int> get selected => _held.selected;
@@ -455,6 +460,11 @@ final class FakeComposition {
     _step('Split Layer', null, () {
       for (final FakeLayer layer in _layersOf(arguments).map(this.layer)) {
         if (time <= layer.inPoint || time >= layer.outPoint) continue;
+        // No live layer is left holding an id the half is about to take. An id whose layer has
+        // gone is given again, an undo's step back included — as the engine was measured to.
+        while (layers.any((FakeLayer live) => live.id == nextLayer)) {
+          nextLayer += _layerStep;
+        }
         final FakeLayer later = FakeLayer._(
           nextLayer,
           layer.name,

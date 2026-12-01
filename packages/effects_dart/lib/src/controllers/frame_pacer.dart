@@ -1,15 +1,16 @@
-// What paces a gesture: one callback as the next frame begins, and nothing kept when it is taken
-// back.
+// What paces a controller: one callback as the next frame begins, and nothing kept when it is
+// taken back.
 
 import 'package:flutter/scheduler.dart';
 
-/// What gives a gesture its frames: it calls back once, as the next frame begins.
+/// What gives a controller its frames: it calls back once, as the next frame begins.
 ///
-/// A [DocumentGesture] sends at most one call a frame, and this is what says when a frame is. It
-/// is asked only while a gesture has a value it has not sent yet, and every ask is either
-/// answered once or taken back, so nothing stays scheduled when no gesture is live.
+/// A [DocumentGesture] sends at most one call a frame, and a [PlaybackController] moves its playhead
+/// once a frame, and this is what says when a frame is. It is asked only while a gesture has a value
+/// it has not sent yet, or a play runs, and every ask is either answered once or taken back, so
+/// nothing stays scheduled when there is neither.
 ///
-/// [scheduler] is the one an app's gestures use. A test stands its own in and calls the frames
+/// [scheduler] is the one an app's controllers use. A test stands its own in and calls the frames
 /// itself, with no widget tree and no clock:
 ///
 /// ```dart

@@ -17,9 +17,9 @@ import 'frame_pacer.dart';
 /// the engine's typed error, thrown from the call's future. An export alone answers its end as a
 /// value that holds the error it failed with.
 ///
-/// `TimelineController`, `InspectorController` and `ExportController` are the three this package
-/// gives. A controller of an app's own extends this class and makes its gestures with
-/// [beginGesture], so that they end with it.
+/// `TimelineController`, `InspectorController`, `ExportController` and `PlaybackController` are the
+/// four this package gives. A controller of an app's own extends this class and makes its gestures
+/// with [beginGesture], so that they end with it.
 abstract base class DocumentController {
   /// A controller of [document], whose gestures are paced by [frames]: Flutter's scheduler
   /// unless a test, or an app that paces its own, gives another.
@@ -29,6 +29,10 @@ abstract base class DocumentController {
   final EffectsDocument document;
 
   final FramePacer _frames;
+
+  /// What paces whatever the controller does frame by frame, its gestures among it.
+  @protected
+  FramePacer get frames => _frames;
 
   /// The gestures made that have not ended.
   final Set<DocumentGesture<Object>> _open = <DocumentGesture<Object>>{};

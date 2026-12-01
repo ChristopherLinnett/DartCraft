@@ -6,12 +6,9 @@
 import 'corpus.dart';
 import 'scenario_runner.dart';
 
-/// The scenarios left out, by id, each with why the Dart door cannot make what it asks.
-const Map<String, String> scenariosLeftOut = <String, String>{
-  'T8':
-      'its step asks for the GPU, and this runner never holds a render on the GPU to the CPU\'s, '
-      'which is all that is asked of it',
-};
+/// The scenarios left out, by id, each with why the Dart door cannot make what it asks. None are:
+/// a step that asks for the GPU is made, and its file held to the CPU's render, by the runner.
+const Map<String, String> scenariosLeftOut = <String, String>{};
 
 /// What the runner makes of a corpus: the scenarios the plug-in runs, in the corpus's order, and the
 /// ones of them it leaves out, each with its reason.

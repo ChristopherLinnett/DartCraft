@@ -14,6 +14,7 @@ import '../own_words.dart';
 import 'composition_values.dart';
 import 'document_core.dart';
 import 'document_found.dart';
+import 'document_reads.dart';
 import 'document_slice.dart';
 import 'editor_values.dart';
 import 'history_values.dart';
@@ -525,7 +526,7 @@ final class EffectsDocument {
       );
     }
     final int changes = _core.door.changesMade;
-    final HistoryAnswer now = await _core.readHistoryAlone();
+    final HistoryAnswer now = await _core.readAlone(const ReadHistory());
     // Compared as the jump is handed on, with nothing in between: the index is the read's, and
     // names the state only as that read found the history.
     if (now.state != shown || _core.door.changesMade != changes) {

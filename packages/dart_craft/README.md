@@ -241,12 +241,21 @@ void main() {
   `onHeldJob` and `onFrame` each take a closure that is handed the call and answers it, at once or from a future. A reply
   is the engine's own JSON text. A `CraftException` the closure throws is the refusal the call fails with, such as
   `throw const NotFoundException('layer 3', message: 'not found: layer 3')`. `reportProgress` reports how far a job has
-  got. A call with no script answers nothing, as in an app with no native side.
+  got. A call with no script answers nothing, as in an app with no native side. The calls of a preview are scripted the
+  same way: `onPreviewCreate` answers the texture made, `onPreviewShow` the frame a show draws, `onPreviewPlay` when a
+  play started, `onPreviewSize` the size in use, and `onPreviewStop`, `onPreviewShown` and `onPreviewEnd` when their call
+  is answered. `reportPreview` tells what the native side tells unasked: where the preview stands, a later frame of a
+  play, the counts, the size in use.
 - **Reading.** `starts`, `requests`, `mcpLines`, `jobs`, `frames`, `cancels`, `recoveries` and `shutDowns` hold every call
-  of their kind, in order: its parameters as the JSON text that crossed, its handle, its job.
+  of their kind, in order: its parameters as the JSON text that crossed, its handle, its job. `previewCreates`,
+  `previewShows`, `previewPlays`, `previewStops`, `previewShownCalls`, `previewSizes` and `previewEnds` hold those of
+  previews.
 - **What a real host does that it does not** is told by `StandInHost` and by each of its members: above all, it refuses
-  nothing of its own (an engine that was shut down goes on answering its script), it answers calls on the test's own
-  isolate, and it makes no preview.
+  no call of an engine of its own accord (one that was shut down goes on answering its script), it answers calls on the
+  test's own isolate, and it draws no pixels and tells nothing of a preview by itself. A frame a show draws reaches
+  `handle.shown` with the show's answer, and any other with a report of it, or with the answer of a `stop` or a
+  `currentShown`. The status and the counts come with a report alone. Every way such a report ends, told, dropped or
+  refused, is written once, in the doc of `reportPreview`.
 
 The library depends on no test framework, so an app that depends on this package resolves none for it: a test hands the
 host the setter of its own binding's messenger. Install one host for each test, in `setUp` and before the test starts an

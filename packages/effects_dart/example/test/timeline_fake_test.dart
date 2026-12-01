@@ -58,55 +58,80 @@ Future<List<String>> replay(
       continue;
     }
     if (!made) continue;
-    // What is read of a reply is read as the answer to this request, and to no other.
-    expect(replies[at]['id'], steps[at]['id'], reason: 'line ${at + 1}');
     final Map<String, Object?> call =
         steps[at]['params']! as Map<String, Object?>;
     final Map<String, Object?> arguments =
         call['arguments']! as Map<String, Object?>;
-    final Map<String, Object?> result =
-        replies[at]['result']! as Map<String, Object?>;
-    final String text =
-        ((result['content']! as List<Object?>).single!
-                as Map<String, Object?>)['text']!
-            as String;
     final String where = '${held.last}, line ${at + 1}';
     final String tool = call['name']! as String;
+
+    /// This line's reply, judged whole before anything else is read of it: it answers the step
+    /// of its own line, and to no other; the engine refused it exactly when [refused] says the
+    /// model was refused; and what it holds is weighed against what the model answered — a
+    /// refusal by the words it says, an answer by [agreement], which by default is every figure
+    /// the model gives.
+    void judge({
+      required Object? given,
+      bool refused = false,
+      void Function(Object? given, Object? engine, String where) agreement =
+          expectSaid,
+    }) {
+      // What is read of a reply is read as the answer to this request, and to no other.
+      expect(replies[at]['id'], steps[at]['id'], reason: 'line ${at + 1}');
+      final Map<String, Object?> result =
+          replies[at]['result']! as Map<String, Object?>;
+      expect(
+        result['isError'],
+        refused ? isTrue : isNot(isTrue),
+        reason: 'line ${at + 1}',
+      );
+      final String text =
+          ((result['content']! as List<Object?>).single!
+                  as Map<String, Object?>)['text']!
+              as String;
+      if (refused) {
+        expect(given, text, reason: where);
+        return;
+      }
+      agreement(given, jsonDecode(text), where);
+    }
+
     if (tool != EngineTools.commandRun ||
         arguments['id'] == EngineCommandIds.jobsList) {
-      Object? engine = jsonDecode(text);
-      Object? given = await fake.read(tool, arguments);
+      final Object? given = await fake.read(tool, arguments);
       // What the session holds beside the one composition: the steps that made it, and the
       // project's other items.
       switch (tool) {
         case EngineTools.getState:
-          engine = (engine! as Map<String, Object?>)['state'];
-          given = (given! as Map<String, Object?>)['state'];
-          const List<String> figures = <String>[
-            'active_comp',
-            'selected_layers',
-            'times',
-          ];
-          given = <String, Object?>{
-            for (final String figure in figures)
-              figure: (given! as Map<String, Object?>)[figure],
-          };
+          judge(
+            given: (given! as Map<String, Object?>)['state'],
+            agreement: sayState,
+          );
         case EngineTools.history:
           // Six steps made the session's compositions.
-          engine = (engine! as Map<String, Object?>)['current'];
-          given = fake.steps + 6;
+          judge(
+            given: fake.steps + 6,
+            agreement: (Object? model, Object? engine, String where) => expect(
+              model,
+              (engine! as Map<String, Object?>)['current'],
+              reason: where,
+            ),
+          );
         case EngineTools.getProject:
-          continue;
+          // What the project says of this run — where it is saved, whether it is dirty — the
+          // model answers none of it; the reply is judged its id, its status and a payload.
+          judge(given: given, agreement: nothingOfTheRun);
+        default:
+          judge(given: given);
       }
-      expectSaid(given, engine, where);
       continue;
     }
-    final String command = arguments['id']! as String;
     final Map<String, Object?> params =
         arguments['params']! as Map<String, Object?>;
-    Object? answered;
+    Object? given;
+    bool refused = false;
     try {
-      answered = fake.run(command, <String, Object?>{
+      given = fake.run(arguments['id']! as String, <String, Object?>{
         ...params,
         if (params['steps'] case final List<Object?> batch)
           'steps': <RunStep>[
@@ -120,15 +145,55 @@ Future<List<String>> replay(
           ],
       });
     } on CraftException catch (refusal) {
-      expect(result['isError'], isTrue, reason: where);
-      expect(refusal.message, text, reason: where);
-      continue;
+      given = refusal.message;
+      refused = true;
     }
-    expect(result['isError'], isNot(isTrue), reason: where);
-    expectSaid(answered, jsonDecode(text), where);
+    judge(given: given, refused: refused);
   }
   return held;
 }
+
+/// Whether the model's reading of the state, [given], agrees with the engine's [engine]: the
+/// figures a timeline reads are compared as it reads them, and the composition the engine holds
+/// active has its time compared whole — its presence on each side with its value, so a model
+/// answering no time where the engine answered one, or the other way about, is a difference.
+/// The recording's other compositions stand aside by name: their entries in [engine] name those
+/// compositions and no comparison is made of them.
+void sayState(Object? given, Object? engine, String where) {
+  final Map<String, Object?> model = given! as Map<String, Object?>;
+  final Map<String, Object?> state =
+      (engine! as Map<String, Object?>)['state']! as Map<String, Object?>;
+  expectSaid(
+    <String, Object?>{
+      for (final String figure in const <String>[
+        'active_comp',
+        'selected_layers',
+      ])
+        figure: model[figure],
+    },
+    state,
+    where,
+  );
+  final Map<String, Object?> engineTimes =
+      state['times']! as Map<String, Object?>;
+  final Map<String, Object?> modelTimes =
+      model['times']! as Map<String, Object?>;
+  final String active = '${state['active_comp']}';
+  expect(
+    <String, Object?>{
+      for (final MapEntry<String, Object?> time in modelTimes.entries)
+        if (time.key == active) time.key: time.value,
+    },
+    <String, Object?>{
+      if (engineTimes.containsKey(active)) active: engineTimes[active],
+    },
+    reason: where,
+  );
+}
+
+/// An agreement that weighs no figure: what the project says is of the run, and the reply being
+/// there at all is all the model is held to.
+void nothingOfTheRun(Object? given, Object? engine, String where) {}
 
 /// Everything a round of a document reads of [fake].
 Future<Map<String, Object?>> readsOf(FakeComposition fake) async =>
@@ -290,6 +355,54 @@ void main() {
     final Object? made = split();
     fake.run(EngineCommandIds.editUndo, <String, Object?>{});
     expect(split(), made);
+  });
+
+  test('a split gives no id a live layer holds', () {
+    // The counter numbers from how many layers stand, and a test may write one down that sits
+    // exactly where the counter then stands. It is live, so the half takes the next id instead.
+    final FakeComposition fake = FakeComposition(<FakeLayer>[
+      FakeLayer(27, 'Live'),
+    ])..time = 5;
+    expect(fake.nextLayer, 27);
+    fake.run(EngineCommandIds.editSplitLayer, <String, Object?>{
+      'layers': <int>[27],
+    });
+    expect(
+      <int>{for (final FakeLayer layer in fake.layers) layer.id},
+      hasLength(2),
+      reason: 'the half took an id of its own, not the one a live layer holds',
+    );
+  });
+
+  test('the fake holds its own of the layers a test hands it', () {
+    final FakeLayer seed = FakeLayer(4, 'A');
+    final FakeComposition fake = FakeComposition(<FakeLayer>[seed]);
+    // A timing that names a missing layer beside a live one is refused; it moves neither the
+    // layer the fake holds nor the one it was handed.
+    expect(
+      refusalOf(
+        () => fake.run(EngineCommandIds.layerTiming, <String, Object?>{
+          'layers': <int>[4, 999],
+          'delta': 2,
+        }),
+      ),
+      'no layer 999 (use a layer id, "#n" or a name from comp.info)',
+    );
+    expect(fake.layer(4).inPoint, 0);
+    expect(
+      seed.inPoint,
+      0,
+      reason:
+          'the fake took its own copy in, so nothing moves it behind the fake',
+    );
+    // The setter takes its copies too, and what the fake gives out are its own: a test moves a
+    // layer of the fake through the fake, which is how the engine's own layers are moved.
+    final FakeLayer later = FakeLayer(5, 'B');
+    fake.layers = <FakeLayer>[later];
+    later.inPoint = 2;
+    expect(fake.layer(5).inPoint, 0);
+    fake.layer(5).outPoint = 8;
+    expect(fake.layers.single.outPoint, 8);
   });
 
   test('a command the engine would not take is not answered as made', () async {
