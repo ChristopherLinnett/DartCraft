@@ -13,8 +13,8 @@
 //   `times` answers every composition's own playhead and `project_selection` is the project's.
 // - `get_project`: nothing that is read. Its `activeComp`, `selectedLayers` and `time` are the
 //   active composition's, and no slice reads them.
-// - `get_comp`: nothing: it is always asked for a composition by its id, and its reply is the same
-//   whichever composition is active.
+// - `get_comp`: nothing in a round, which asks for a composition by its id: its reply is the same
+//   whichever composition is active. Asked for none it answers the active one, and which that is.
 // - `get_layer`: the values, and the `time` the reply says they are at, which are those at the
 //   playhead of the composition that is active, whichever composition the layer is in, unless the
 //   read gives `time`: a round gives it when the layer's composition is not the active one. The
@@ -132,19 +132,19 @@ final class ReadProject extends DocumentRead<ProjectAnswer> {
   ProjectAnswer parse(ReplyValue reply) => readProject(reply);
 }
 
-/// The read of one composition: its own figures, its layers and its work area.
+/// The read of one composition: its id, its own figures, its layers and its work area.
 final class ReadComposition extends DocumentRead<CompositionAnswer> {
-  /// The read of the composition [comp].
+  /// The read of the composition [comp], or of the active one.
   const ReadComposition(this.comp);
 
-  /// The composition's id.
-  final int comp;
+  /// The composition's id, or `null` for the active composition. A round names each it reads.
+  final int? comp;
 
   @override
   String get tool => EngineTools.getComp;
 
   @override
-  Map<String, Object?> get arguments => <String, Object?>{'comp': comp};
+  Map<String, Object?> get arguments => <String, Object?>{'comp': ?comp};
 
   @override
   CompositionAnswer parse(ReplyValue reply) => readComposition(reply);

@@ -799,6 +799,28 @@ import UIKit
         #expect(gone?.code == "unknown-preview")
     }
 
+    @Test func endingAPreviewAnswersTheRequestThatWaitsAtOnceAndTheOneBeingDrawnWhenItIsDone() async throws {
+        let preview = try await created()
+        let rendering = Gate()
+        engine.gate.value = rendering
+        let answered = Shared(false)
+        let drawn = showing(preview, 1)
+        let drawing = Task {
+            defer { answered.value = true }
+            return try await drawn.value
+        }
+        await rendering.arrival()
+        let replaced = showing(preview, 2)
+        let waiting = showing(preview, 3)
+        #expect(try await replaced.value == nil)
+        try await host.endPreview(preview: preview.preview)
+        #expect(try await waiting.value == nil)
+        #expect(!answered.value)
+        engine.gate.value = nil
+        rendering.open()
+        #expect(try await drawing.value == nil)
+    }
+
     // MARK: a play
 
     @Test func aPlayCountsFramesFromTheVsyncItStartedAtAndAnswersThatVsync() async throws {
@@ -941,6 +963,44 @@ import UIKit
         // The note is made when the play ends, with the frame that was still being drawn not yet counted.
         #expect(
             notes.value.contains { $0.hasPrefix("a play ended (it was stopped): it put 1 frames into the texture") })
+    }
+
+    @Test func aStopWithNothingPlayingAnswersTheLastFrameDrawnAndWaitsForNoneThatIsBeingDrawn() async throws {
+        let preview = try await created()
+        #expect(try await host.stopPreview(preview: preview.preview, token: nextToken()) == nil)
+        let drawn = try await show(preview, 1)
+        let rendering = Gate()
+        engine.gate.value = rendering
+        let next = showing(preview, 2)
+        await rendering.arrival()
+        #expect(try await host.stopPreview(preview: preview.preview, token: nextToken()) == drawn)
+        #expect(try await host.shownPreview(preview: preview.preview) == drawn)
+        engine.gate.value = nil
+        rendering.open()
+        let second = try await next.value
+        #expect(second?.drawn == 2)
+        #expect(try await host.stopPreview(preview: preview.preview, token: nextToken()) == second)
+    }
+
+    @Test func aPlayThatAStopANewerPlayALossOrAnEndComesBeforeNeverStartsAndSaysWhich() async throws {
+        let ends: [(String, (PreviewMessage) async throws -> Void)] = [
+            ("it was stopped", { _ = try await host.stopPreview(preview: $0.preview, token: nextToken()) }),
+            ("a newer play replaced it", { _ = try await played($0) }),
+            ("the app left the screen", { _ in await MainActor.run { previews.leftScreen() } }),
+            ("the preview has ended", { try await host.endPreview(preview: $0.preview) }),
+            ("the engine has ended", { _ in try await host.shutDown(handle: handle) }),
+        ]
+        for (why, end) in ends {
+            let preview = try await created()
+            let starting = try await played(preview)
+            try await end(preview)
+            let ended = await failure { _ = try await starting.value }
+            #expect(
+                ended?.code == "preview-play-ended"
+                    && ended?.message == "the play ended before its first frame was drawn: \(why)")
+            #expect(try await (try? host.shownPreview(preview: preview.preview)) ?? nil == nil)
+            await MainActor.run { previews.backOnScreen() }
+        }
     }
 
     @Test func aStopAnswersWhenTheAppLeavesFromUnderTheFrameItWaitsFor() async throws {
