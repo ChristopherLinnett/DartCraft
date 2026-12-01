@@ -961,6 +961,12 @@ void main() {
       );
     }
 
+    // What a part that is built shows in its pane, where the title is not it.
+    const Map<String, String> shows = <String, String>{
+      'Media': 'Import media',
+      'Inspector': 'Select a layer to see its properties',
+    };
+
     final List<EditorPart> withPane = <EditorPart>[
       for (final EditorPart part in editorParts)
         if (part.pane != null) part,
@@ -986,9 +992,7 @@ void main() {
           expect(
             find.descendant(
               of: find.byType(Card),
-              matching: find.text(
-                part.title == 'Media' ? 'Import media' : part.title,
-              ),
+              matching: find.text(shows[part.title] ?? part.title),
             ),
             findsOneWidget,
             reason: part.title,

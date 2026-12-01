@@ -128,6 +128,9 @@ final class StandInHistory {
   final List<String> _line;
   int _current;
 
+  /// The index of the state the document is in.
+  int get current => _current;
+
   /// What the engine's `history` tool answers.
   Map<String, Object?> get listing => <String, Object?>{
     'branches': 0,
