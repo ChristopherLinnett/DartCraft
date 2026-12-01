@@ -146,6 +146,22 @@ void main() {
     }
   }
 
+  /// Taps the empty corner behind an open [sheet], which dismisses it, and holds that the sheet
+  /// really is on its way away: its route stands no more as the front one straight after the tap,
+  /// even while the sheet itself still stands on the screen for a while longer. A test that tells
+  /// what a refusal says with the sheet half gone depends on this, and no finding of the sheet
+  /// among the widgets proves it.
+  Future<void> dismissSheet(WidgetTester tester, Finder sheet) async {
+    final ModalRoute<Object?> route = ModalRoute.of(tester.element(sheet))!;
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pump();
+    expect(
+      route.isCurrent,
+      isFalse,
+      reason: 'the dismissed sheet is not the route',
+    );
+  }
+
   /// A project that is open over an engine that [scene] stands in for, at a screen [width] wide. Its
   /// document reads a slice whose reply is longer than [heavyReadLength] only once no drag is under
   /// way.
@@ -822,12 +838,7 @@ void main() {
       await settle(tester);
       await tester.tap(find.text('Invert'));
       await apply.reached(tester);
-      final ModalRoute<Object?> sheet = ModalRoute.of(
-        tester.element(find.byType(AddEffectSheet)),
-      )!;
-      await tester.tapAt(const Offset(10, 10));
-      await tester.pump();
-      expect(sheet.isCurrent, isFalse);
+      await dismissSheet(tester, find.byType(AddEffectSheet));
       expect(find.byType(AddEffectSheet), findsOneWidget);
       apply.letGo();
       await settle(tester);
@@ -857,8 +868,7 @@ void main() {
         await settle(tester);
         await tester.tap(find.text('Invert'));
         await apply.reached(tester);
-        await tester.tapAt(const Offset(10, 10));
-        await tester.pump();
+        await dismissSheet(tester, find.byType(AddEffectSheet));
         if (gone) await tester.pumpAndSettle();
         expect(
           find.byType(AddEffectSheet),
@@ -1240,12 +1250,56 @@ void main() {
       expect(rig.edits.value, isTrue);
       expect(
         rig.scene.valueOf(opacityPath),
-        80,
-        reason: 'what the engine took, and not what it was not sent yet',
+        70,
+        reason: 'what the finger last showed, sent as a lift would send it',
       );
-      expect(rig.sentOf(EngineCommandIds.propSet), hasLength(1));
+      expect(rig.sentOf(EngineCommandIds.propSet), hasLength(2));
       await finger.up();
     });
+
+    testWidgets(
+      'a row taken away mid-drag ends the drag as a lift does: what the '
+      'finger last showed is sent, and the turn waits for all of it to settle',
+      (WidgetTester tester) async {
+        final Held set = Held();
+        final Rig rig = await open(
+          tester,
+          before: (String command, EngineJson params) async {
+            if (command == EngineCommandIds.propSet) await set.here();
+          },
+        );
+        final TestGesture finger = await tester.startGesture(
+          tester.getCenter(cell('100')),
+        );
+        await finger.moveBy(const Offset(-20, 0));
+        await finger.moveBy(const Offset(-20, 0));
+        await set.reached(tester);
+        await finger.moveBy(const Offset(-10, 0));
+        await tester.pump(const Duration(milliseconds: 20));
+        // The layer is deselected and the row goes away. The call it made last is unanswered,
+        // and one more value waits that no frame has sent — the round of a refresh does not
+        // wait for either, so nothing of the pane can be trusted yet.
+        rig.scene.select(<int>[]);
+        await rig.document.refresh();
+        await settle(tester);
+        expect(view(opacityPath), findsNothing);
+        expect(
+          rig.edits.value,
+          isFalse,
+          reason: 'the drag\'s write is unanswered',
+        );
+        expect(await rig.edits.run(() async {}), isFalse);
+        // The answer comes. The last value is sent after it, and only once its round has been
+        // read is the turn given back.
+        set.letGo();
+        await settle(tester);
+        expect(rig.sentOf(EngineCommandIds.propSet), hasLength(2));
+        expect(rig.scene.valueOf(opacityPath), 70);
+        // The turn is back and the document has read everything: nothing of the drag is open.
+        expect(rig.edits.value, isTrue);
+        expect(await rig.document.refresh(), RefreshOutcome.readEverything);
+      },
+    );
 
     testWidgets('whose number goes away while its row stays ends, so that the '
         'tree that says where the property is now is read', (
@@ -1646,8 +1700,7 @@ void main() {
         await tester.enterText(find.byType(TextField), 'abc');
         await tester.testTextInput.receiveAction(TextInputAction.done);
         await set.reached(tester);
-        await tester.tapAt(const Offset(10, 10));
-        await tester.pump();
+        await dismissSheet(tester, find.byType(BottomSheet));
         if (gone) await tester.pumpAndSettle();
         expect(find.byType(BottomSheet), gone ? findsNothing : findsOneWidget);
         set.letGo();
@@ -1790,7 +1843,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      await tester.tapAt(const Offset(10, 10));
+      await dismissSheet(tester, find.byType(BottomSheet));
       await tester.pumpAndSettle();
       expect(rig.calls, hasLength(rig.callsToOpen));
       expect(rig.edits.value, isTrue);
@@ -1862,7 +1915,7 @@ void main() {
           'Opacity',
         );
         tester.view.resetViewInsets();
-        await tester.tapAt(Offset(size.width / 2, 4));
+        await dismissSheet(tester, find.byType(BottomSheet));
         await tester.pumpAndSettle();
         await tester.ensureVisible(find.byTooltip('Add effect'));
         await tester.pumpAndSettle();
@@ -1902,7 +1955,7 @@ void main() {
       await tester.tap(cell('100'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '5');
-      await tester.tapAt(const Offset(10, 10));
+      await dismissSheet(tester, find.byType(BottomSheet));
       await tester.pumpAndSettle();
       expect(find.byType(TextField), findsNothing);
       await tester.tap(cell('100'));
@@ -2056,7 +2109,7 @@ void main() {
         final int? lines = tester
             .widget<TextField>(find.byType(TextField))
             .maxLines;
-        await tester.tapAt(const Offset(10, 10));
+        await dismissSheet(tester, find.byType(BottomSheet));
         await tester.pumpAndSettle();
         return lines;
       }

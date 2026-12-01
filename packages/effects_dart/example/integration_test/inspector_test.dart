@@ -442,29 +442,33 @@ void main() {
     expect(await inspected.keyTimes(opacityPath), <double>[2]);
 
     // An effect applied from the engine's own list turns the red solid to its opposite.
-    Future<void> addEffect(String name) => inspected.oneStep(
-      inspected.effectNames,
-      change: () async {
-        await inspected.tapIt(find.byTooltip('Add effect'));
-        await until(tester, find.byType(TextField));
-        await tester.enterText(find.byType(TextField), name);
-        await until(tester, find.widgetWithText(ListTile, name));
-        await inspected.tapIt(find.widgetWithText(ListTile, name));
-        await waitFor(
-          tester,
-          () => find.byType(BottomSheet).evaluate().isEmpty,
-          'the sheet that closes',
+    Future<void> addEffect(String name, {Future<void> Function()? after}) =>
+        inspected.oneStep(
+          inspected.effectNames,
+          change: () async {
+            await inspected.tapIt(find.byTooltip('Add effect'));
+            await until(tester, find.byType(TextField));
+            await tester.enterText(find.byType(TextField), name);
+            await until(tester, find.widgetWithText(ListTile, name));
+            await inspected.tapIt(find.widgetWithText(ListTile, name));
+            await waitFor(
+              tester,
+              () => find.byType(BottomSheet).evaluate().isEmpty,
+              'the sheet that closes',
+            );
+          },
+          shown: () async =>
+              expect(find.widgetWithText(ExpansionTile, name), findsOneWidget),
+          after: after,
         );
-      },
-      shown: () async =>
-          expect(find.widgetWithText(ExpansionTile, name), findsOneWidget),
-    );
 
     await playheadAt(0);
     await inspected.draws(0.5, 20);
-    await addEffect('Invert');
+    await addEffect(
+      'Invert',
+      after: () => inspected.draws(0.5, 20, inverted: true),
+    );
     expect(await inspected.effectNames(), <String>['Invert']);
-    await inspected.draws(0.5, 20, inverted: true);
     await addEffect('Gaussian Blur');
     expect(await inspected.effectNames(), <String>['Invert', 'Gaussian Blur']);
 

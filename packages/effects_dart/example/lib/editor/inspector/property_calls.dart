@@ -182,16 +182,16 @@ final class PropertyDrag<T extends Object> {
   );
 
   /// Ends the drag as it stands, for what the finger is on and is going away: no event of the
-  /// finger would end it. What the engine took stays.
+  /// finger would end it. It ends it as a lift would — `end` sends the last value the person
+  /// saw and completes only when the engine has answered every call and the document has read
+  /// what came of them — so the turn is kept until all of that has settled, and nothing starts
+  /// beside a write that has not been answered.
   ///
   /// Nothing is told before the next microtask: what goes away does so while the tree is built,
   /// when nothing else of it may be built again.
   void drop() => unawaited(
     _settle(() async {
       await Future<void>.value();
-      _gesture.dispose();
-      // The call it made last may be unanswered, and the round that follows it unread.
-      await _calls.scope.document.refresh();
       await _gesture.end();
       return null;
     }),

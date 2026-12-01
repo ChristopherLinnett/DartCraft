@@ -125,16 +125,21 @@ final class InspectorScene {
       EngineTools.getState => _editor,
       _ => _document[_key(tool, arguments)] ?? (throw _unread(tool, arguments)),
     };
-    final EngineJson answer = jsonDecode(jsonEncode(reply))! as EngineJson;
+    // The two reads that show what a property gives where the playhead stands work on a copy:
+    // they lay values of the scene's own over the reply, and nothing of that may land on the
+    // scene. What is answered, of every read, is one deep copy made in this one place once the
+    // reply is complete: what a reader holds is never a part of the scene for it to change,
+    // and a misread spoils its copy while the scene stands as it was.
+    final EngineJson working = jsonDecode(jsonEncode(reply))! as EngineJson;
     switch (tool) {
       case EngineTools.getProperty:
-        _readNow(answer);
+        _readNow(working);
       case EngineTools.getLayer:
-        answer['time'] = _seconds;
+        working['time'] = _seconds;
         for (final EngineJson node in _under(
-          answer['properties']! as EngineJson,
+          working['properties']! as EngineJson,
         )) {
-          if (_document[_propertyKey(answer['id']! as int, '${node['path']}')]
+          if (_document[_propertyKey(working['id']! as int, '${node['path']}')]
               case final EngineJson property) {
             node['value'] = _valueAt(property, _seconds);
             node.remove('keys');
@@ -156,15 +161,18 @@ final class InspectorScene {
           }
         }
     }
+    final EngineJson answer = jsonDecode(jsonEncode(working))! as EngineJson;
     misread?.call(tool, arguments, answer);
     return answer;
   }
 
   StandInRefusal _unread(String tool, EngineJson arguments) {
     final bool hasLayer = _trees(arguments['layer']! as int).isNotEmpty;
-    final String command = tool == EngineTools.getLayer
-        ? 'layer.tree'
-        : 'prop.get';
+    final String command = switch (tool) {
+      EngineTools.getLayer => EngineCommandIds.layerTree,
+      EngineTools.getProperty => EngineCommandIds.propGet,
+      _ => throw StateError('the scene reads no $tool that could be unread'),
+    };
     return StandInRefusal(
       'invalid parameters for `$command`: '
       '${hasLayer ? 'no property `${arguments['path']}`' : 'no layer ${arguments['layer']}'}',
@@ -378,11 +386,16 @@ final class InspectorScene {
   /// document whole.
   T _step<T>(String label, EngineJson params, T Function() change) {
     final String before = jsonEncode(_document);
+    // Which composition is active is no state of the history: a batch that opens one leaves it
+    // the active one even once its step is undone, as the engine at the pin answers. A step
+    // that fails leaves everything as it was, the editor's own state among it.
+    final Object? activeBefore = _state['active_comp'];
     final T answer;
     try {
       answer = change();
     } on Object {
       _restore(before);
+      _state['active_comp'] = activeBefore;
       rethrow;
     }
     final String after = jsonEncode(_document);
@@ -612,6 +625,11 @@ final class InspectorScene {
         switch (command) {
           case EngineCommandIds.compOpen:
             _inTheComposition(params);
+            // The engine answers getState with the opened composition as the active one, and
+            // stays so after the step's undo: the opening holds through, and it is the one
+            // wrapper of the step that puts this state straight — a refused batch gives it
+            // back with everything else.
+            _state['active_comp'] = sceneComposition;
             results.add(<String, Object?>{'comp': sceneComposition});
           case EngineCommandIds.keysSelect:
             final EngineJson named =
