@@ -256,7 +256,7 @@ void main() {
     await showPane(tester, 'Media');
     expect(mediaRow('sample_audio.wav'), findsOneWidget);
     expect(mediaRow('sample_video.mp4'), findsNothing);
-  });
+  }, timeout: testLimit);
 
   testWidgets('an undo while a drag runs is the engine\'s: it takes back the '
       'drag\'s step so far, and the drag goes on in a step of its own', (
@@ -309,7 +309,7 @@ void main() {
       findsOneWidget,
       reason: 'the step the undo took back is left behind by the drag\'s own',
     );
-  });
+  }, timeout: testLimit);
 
   testWidgets(
     'an undo asked while the app knows an export to be running takes back '
@@ -376,5 +376,6 @@ void main() {
       expect(current(tester), 'New Solid');
       expect(find.byTooltip('Redo Add to Render Queue'), findsOneWidget);
     },
+    timeout: testLimit,
   );
 }

@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'waits.dart';
+
 // The package's own test support, which counts frees by address: one definition of it.
 import '../../test/support/native_blocks.dart';
 
@@ -16,7 +18,10 @@ import '../../test/support/native_blocks.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  Future<CraftEngine> start() => CraftEngine.start(standInNoun);
+  Future<CraftEngine> start() => answered(
+    CraftEngine.start(standInNoun),
+    'a stand-in engine start to drive the bridge over the real channel',
+  );
 
   test('the example app starts an engine and shows its answer', () async {
     final engine = await start();
@@ -24,7 +29,7 @@ void main() {
       'hello': 'engine',
     });
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   test(
     'any method and any JSON cross, and text keeps its characters',
@@ -38,6 +43,7 @@ void main() {
       expect(await engine.request('echo', params), params);
       await engine.shutDown();
     },
+    timeout: testLimit,
   );
 
   test('a whole number crosses whole, whatever holds it', () async {
@@ -59,7 +65,7 @@ void main() {
       'scale': 2.5,
     });
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   test(
     'an mcp line crosses as UTF-8, and a line with no answer is null',
@@ -69,6 +75,7 @@ void main() {
       expect(await engine.mcp(''), isNull);
       await engine.shutDown();
     },
+    timeout: testLimit,
   );
 
   test('recovery reads the whole report', () async {
@@ -82,7 +89,7 @@ void main() {
     expect(report.failed, [const RecoveryNote(path: 'failed', reason: 'busy')]);
     expect(report.journal, ['journal']);
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   group(
     'every kind of refusal arrives as its type with the engine\'s words',
@@ -125,7 +132,7 @@ void main() {
             ),
           );
           await engine.shutDown();
-        });
+        }, timeout: testLimit);
       }
     },
   );
@@ -141,7 +148,7 @@ void main() {
         ),
       ),
     );
-  });
+  }, timeout: testLimit);
 
   test(
     'a call after shut down, on a handle that is not running, is not-started',
@@ -159,6 +166,7 @@ void main() {
         ),
       );
     },
+    timeout: testLimit,
   );
 
   test('a second start of one noun is a second engine', () async {
@@ -170,7 +178,7 @@ void main() {
     await first.shutDown();
     expect(await second.request('echo', {'n': 3}), {'n': 3});
     await second.shutDown();
-  });
+  }, timeout: testLimit);
 
   test(
     'a restarted Dart finds its running engine again by its handle',
@@ -187,6 +195,7 @@ void main() {
         isEmpty,
       );
     },
+    timeout: testLimit,
   );
 
   test('two 200 ms calls to two engines run together', () async {
@@ -200,7 +209,7 @@ void main() {
     expect(clock.elapsedMilliseconds, lessThan(300));
     await first.shutDown();
     await second.shutDown();
-  });
+  }, timeout: testLimit);
 
   test(
     'a 1 KB call answers at once while a 10 MB reply is on its way',
@@ -222,6 +231,7 @@ void main() {
       expect(fastest, lessThan(50));
       await engine.shutDown();
     },
+    timeout: testLimit,
   );
 
   test(
@@ -258,10 +268,13 @@ void main() {
       }
       await engine.shutDown();
     },
+    timeout: testLimit,
   );
 
-  Future<int> ended() async => (await enginesChannel
-      .invokeMapMethod<String, int>('standIns'))!['ended']!;
+  Future<int> ended() async => (await answered(
+    enginesChannel.invokeMapMethod<String, int>('standIns'),
+    'the stand-in counts of engines started and ended',
+  ))!['ended']!;
 
   // On iOS the plugin hears its detach as the Flutter engine deallocates, which must still happen: a plugin that kept
   // the Flutter engine alive would never hear it.
@@ -343,32 +356,37 @@ void main() {
     final after = await start();
     await after.shutDown();
     await mine.shutDown();
-  });
+  }, timeout: testLimit);
 
-  test('a Flutter engine whose context is destroyed while the app keeps the object '
-      'ends its engines, sends nothing more and never runs again', () async {
-    final mine = await start();
-    final endedBefore = await ended();
-    // Its job reports every 10 ms and its preview plays, so a send is on its way when the context goes.
-    await enginesChannel.invokeMapMethod<String, Object?>('spawn');
-    expect(
-      await enginesChannel.invokeMethod<bool>('destroyContextKept'),
-      isFalse,
-    );
-    final waited = Stopwatch()..start();
-    while (await ended() == endedBefore && waited.elapsed.inSeconds < 10) {
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    }
-    expect(await ended(), endedBefore + 1);
-    // What was under way when the context went has had time to reach the object that is still held.
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    expect(await enginesChannel.invokeMethod<bool>('secondAlive'), isTrue);
-    await enginesChannel.invokeMethod<void>('destroy');
-    await deallocated(waited);
-    expect(await ended(), endedBefore + 1);
-    expect(await mine.request('echo', {'still': true}), {'still': true});
-    await mine.shutDown();
-  }, skip: Platform.isIOS ? false : 'iOS alone has a context to destroy');
+  test(
+    'a Flutter engine whose context is destroyed while the app keeps the object '
+    'ends its engines, sends nothing more and never runs again',
+    () async {
+      final mine = await start();
+      final endedBefore = await ended();
+      // Its job reports every 10 ms and its preview plays, so a send is on its way when the context goes.
+      await enginesChannel.invokeMapMethod<String, Object?>('spawn');
+      expect(
+        await enginesChannel.invokeMethod<bool>('destroyContextKept'),
+        isFalse,
+      );
+      final waited = Stopwatch()..start();
+      while (await ended() == endedBefore && waited.elapsed.inSeconds < 10) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(await ended(), endedBefore + 1);
+      // What was under way when the context went has had time to reach the object that is still held.
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(await enginesChannel.invokeMethod<bool>('secondAlive'), isTrue);
+      await enginesChannel.invokeMethod<void>('destroy');
+      await deallocated(waited);
+      expect(await ended(), endedBefore + 1);
+      expect(await mine.request('echo', {'still': true}), {'still': true});
+      await mine.shutDown();
+    },
+    skip: Platform.isIOS ? false : 'iOS alone has a context to destroy',
+    timeout: testLimit,
+  );
 
   test(
     'a reply over the limit and one under it decode to the same tree',
@@ -382,5 +400,6 @@ void main() {
       expect((over! as String).length, replyInlineLimit + 1);
       await engine.shutDown();
     },
+    timeout: testLimit,
   );
 }

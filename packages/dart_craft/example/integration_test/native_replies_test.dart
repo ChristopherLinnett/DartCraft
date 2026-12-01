@@ -3,12 +3,17 @@ import 'package:dart_craft_example/main.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'waits.dart';
+
 /// A reply above `nativeReplyBytes` crosses as native memory, on a device, against the stand-in engine: whichever
 /// platform makes it, Dart decodes the same bytes, from the block, and the next call answers.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  Future<CraftEngine> start() => CraftEngine.start(standInNoun);
+  Future<CraftEngine> start() => answered(
+    CraftEngine.start(standInNoun),
+    'a stand-in engine start for replies that cross as memory',
+  );
 
   /// Text of two, three and four bytes a character, in pairs that no piece boundary of the native side may split, as
   /// long as [bytes] and a little more.
@@ -29,6 +34,7 @@ void main() {
       expect(await engine.request('echo', {'next': true}), {'next': true});
       await engine.shutDown();
     },
+    timeout: testLimit,
   );
 
   test('text of every width comes back as it went, from the block', () async {
@@ -36,7 +42,7 @@ void main() {
     final text = mixed(2 * nativeReplyBytes);
     expect(await engine.request('echo', {'text': text}), {'text': text});
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   test(
     'an mcp line, and a job result, above the size come back whole',
@@ -48,6 +54,7 @@ void main() {
       expect(((await job.result)! as String).length, 2 * nativeReplyBytes);
       await engine.shutDown();
     },
+    timeout: testLimit,
   );
 
   test(
@@ -60,5 +67,6 @@ void main() {
       }
       await engine.shutDown();
     },
+    timeout: testLimit,
   );
 }

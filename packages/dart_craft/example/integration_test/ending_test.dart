@@ -9,6 +9,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'waits.dart';
+
 /// What an engine's end is on a device, against the stand-in engine: a second shut down that succeeds and ends
 /// nothing, `recovery` as the parent's engine answers it after its end, and every other call refused as it is for
 /// a handle never started.
@@ -34,12 +36,21 @@ void main() {
     expect(after.refused, before.refused);
     expect(after.failed, before.failed);
     expect(after.journal, ['journal']);
-    expect(await CraftEngine.running(), isNot(anyElement(engine.handle)));
-  });
+    expect(
+      await answered(
+        CraftEngine.running(),
+        'the engines running after the twice-over ends',
+      ),
+      isNot(anyElement(engine.handle)),
+    );
+  }, timeout: testLimit);
 
   test('every other call of an ended engine is not-started', () async {
-    final engine = await CraftEngine.start(standInNoun);
-    await engine.shutDown();
+    final engine = await answered(
+      CraftEngine.start(standInNoun),
+      'a stand-in engine start to end before poking it',
+    );
+    await answered(engine.shutDown(), 'the end of the engine before the pokes');
     await expectLater(
       engine.request('echo', {}),
       throwsA(notStarted(engine.handle)),
@@ -57,33 +68,57 @@ void main() {
       PreviewController.create(engine, pixelSize: const Size(10, 10)),
       throwsA(notStarted(engine.handle)),
     );
-  });
+  }, timeout: testLimit);
 
   test('a job running at the end fails as cancelled, and one started after '
       'it as not-started', () async {
-    final engine = await CraftEngine.start(standInNoun);
-    final running = await engine.startJob('count', {'beats': 2000, 'ms': 5});
-    await running.progress.first;
-    await engine.shutDown();
+    final engine = await answered(
+      CraftEngine.start(standInNoun),
+      'a stand-in engine start to end while a job runs',
+    );
+    final running = await answered(
+      engine.startJob('count', {'beats': 2000, 'ms': 5}),
+      'a job of two thousand beats, to outlive its engine',
+    );
+    await answered(running.progress.first, 'the long job\'s first report');
+    await answered(
+      engine.shutDown(),
+      'the end of the engine with its job still running',
+    );
     await expectLater(running.result, throwsA(isA<CancelledException>()));
     await expectLater(
-      (await engine.startJob('count', {'beats': 1})).result,
+      (await answered(
+        engine.startJob('count', {'beats': 1}),
+        'a job asked after the engine ended',
+      )).result,
       throwsA(notStarted(engine.handle)),
     );
-  });
+  }, timeout: testLimit);
 
   test('a preview of an ended engine draws nothing and keeps its texture until '
       'it is disposed', () async {
-    final engine = await CraftEngine.start(standInNoun);
-    final preview = await PreviewController.create(
-      engine,
-      pixelSize: const Size(64, 64),
+    final engine = await answered(
+      CraftEngine.start(standInNoun),
+      'a stand-in engine start to end under a preview',
     );
-    final shown = await preview.show(standInSource(), seconds: 1);
-    await engine.shutDown();
-    while (preview.handle.status.value.state != PreviewState.unavailable) {
-      await Future<void>.delayed(const Duration(milliseconds: 10));
-    }
+    final preview = await answered(
+      PreviewController.create(engine, pixelSize: const Size(64, 64)),
+      'a preview of 64 by 64 pixels under that engine',
+    );
+    final shown = await answered(
+      preview.show(standInSource(), seconds: 1),
+      'the preview\'s frame of one second, drawn before the end',
+    );
+    await answered(
+      engine.shutDown(),
+      'the end of the engine that holds the preview',
+    );
+    await waitUntil(
+      () => preview.handle.status.value.state == PreviewState.unavailable,
+      'the preview saying unavailable once its engine ended',
+      standsAt: () => preview.handle.status.value,
+      every: const Duration(milliseconds: 10),
+    );
     await expectLater(
       preview.show(standInSource(), seconds: 2),
       throwsA(notStarted(engine.handle)),
@@ -92,11 +127,29 @@ void main() {
       preview.play(standInSource(), from: 0, framesPerSecond: 30),
       throwsA(notStarted(engine.handle)),
     );
-    expect((await preview.currentShown())?.seconds, shown?.seconds);
-    expect((await preview.stop())?.seconds, shown?.seconds);
-    await preview.setPixelSize(const Size(32, 32));
-    await preview.dispose();
-    await preview.dispose();
+    expect(
+      (await answered(
+        preview.currentShown(),
+        'the shown frame the ended preview still holds',
+      ))?.seconds,
+      shown?.seconds,
+    );
+    expect(
+      (await answered(
+        preview.stop(),
+        'the stop of the ended preview, answering the held frame',
+      ))?.seconds,
+      shown?.seconds,
+    );
+    await answered(
+      preview.setPixelSize(const Size(32, 32)),
+      'a size asked of the ended preview',
+    );
+    await answered(
+      preview.dispose(),
+      'the first end of the ended engine\'s preview',
+    );
+    await answered(preview.dispose(), 'the second end of that preview');
     expect(preview.handle.status.value.state, PreviewState.disposed);
     await expectLater(
       preview.show(standInSource(), seconds: 3),
@@ -108,65 +161,112 @@ void main() {
         ),
       ),
     );
-  });
+  }, timeout: testLimit);
 
   test('engines ended with a job running and a preview playing leave no job '
       'held and no pacer thread', () async {
     const probe = MethodChannel('dart_craft_example/probe');
     final handles = <int>{};
     for (var made = 0; made < 20; made++) {
-      final engine = await CraftEngine.start(standInNoun);
-      handles.add(engine.handle);
-      final preview = await PreviewController.create(
-        engine,
-        pixelSize: const Size(64, 64),
+      final engine = await answered(
+        CraftEngine.start(standInNoun),
+        'stand-in engine start number $made of the twenty',
       );
-      await preview.play(standInSource(), from: 0, framesPerSecond: 30);
-      final job = await engine.startJob('count', {'beats': 2000, 'ms': 5});
+      handles.add(engine.handle);
+      final preview = await answered(
+        PreviewController.create(engine, pixelSize: const Size(64, 64)),
+        'the preview of engine number $made, to play as it ends',
+      );
+      await answered(
+        preview.play(standInSource(), from: 0, framesPerSecond: 30),
+        'the play of engine number $made, to outlive it',
+      );
+      final job = await answered(
+        engine.startJob('count', {'beats': 2000, 'ms': 5}),
+        'the job of engine number $made, to outlive it',
+      );
       // Its first report says the job's own call has reached the engine, which a shut down could otherwise overtake.
-      await job.progress.first;
-      await engine.shutDown();
+      await answered(
+        job.progress.first,
+        'the first report of job number $made',
+      );
+      await answered(
+        engine.shutDown(),
+        'the end of engine number $made with its play and job live',
+      );
       await expectLater(job.result, throwsA(isA<CancelledException>()));
-      await preview.dispose();
+      await answered(
+        preview.dispose(),
+        'the end of the preview of engine number $made',
+      );
     }
     final clock = Stopwatch()..start();
-    while (await probe.invokeMethod<int>('pacerThreads') != 0 &&
+    while (await answered(
+              probe.invokeMethod<int>('pacerThreads'),
+              'the count of pacer threads still live',
+            ) !=
+            0 &&
         clock.elapsed.inSeconds < 10) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
-    expect(await probe.invokeMethod<int>('pacerThreads'), 0);
+    expect(
+      await answered(
+        probe.invokeMethod<int>('pacerThreads'),
+        'the count of pacer threads at the ten-second mark',
+      ),
+      0,
+    );
     expect([
-      for (final job in await CraftBridgeApi().listJobs()) job.handle,
+      for (final job in await answered(
+        CraftBridgeApi().listJobs(),
+        'the jobs still listed after the twenty ends',
+      ))
+        job.handle,
     ], isNot(anyElement(isIn(handles))));
     expect([
-      for (final engine in await CraftEngine.running()) engine.handle,
+      for (final engine in await answered(
+        CraftEngine.running(),
+        'the engines still running after the twenty ends',
+      ))
+        engine.handle,
     ], isNot(anyElement(isIn(handles))));
-  });
+  }, timeout: testLimit);
 
   test('many shut downs made while the first is still ending answer once the '
       'engine has stopped', () async {
-    final engine = await CraftEngine.start(standInNoun);
+    final engine = await answered(
+      CraftEngine.start(standInNoun),
+      'a stand-in engine start to shut down a hundred ways',
+    );
     // The engine's one thread is held for a second after the job's first report, and its end waits behind that.
-    final job = await engine.startJob('count', {
-      'beats': 1,
-      'ms': 0,
-      'hold': 1000,
-    });
+    final job = await answered(
+      engine.startJob('count', {'beats': 1, 'ms': 0, 'hold': 1000}),
+      'a job that holds the engine\'s thread for a second',
+    );
     job.result.ignore();
-    await job.progress.first;
+    await answered(job.progress.first, 'the holding job\'s first report');
     final clock = Stopwatch()..start();
-    final answered = <Duration>[];
+    final endedAt = <Duration>[];
     await Future.wait([
       for (var made = 0; made < 100; made++)
-        engine.shutDown().then((_) => answered.add(clock.elapsed)),
+        answered(
+          engine.shutDown(),
+          'shut down number $made of the hundred made mid-end',
+        ).then((_) => endedAt.add(clock.elapsed)),
     ]);
-    expect(answered, hasLength(100));
+    expect(endedAt, hasLength(100));
     expect(
-      answered.reduce((a, b) => a < b ? a : b),
+      endedAt.reduce((a, b) => a < b ? a : b),
       greaterThan(const Duration(milliseconds: 600)),
     );
-    expect(await CraftEngine.running(), isNot(anyElement(engine.handle)));
-  });
+    expect(
+      await answered(
+        CraftEngine.running(),
+        'the engines running after the hundred ends',
+      ),
+      isNot(anyElement(engine.handle)),
+    );
+  }, timeout: testLimit);
 
   test('a handle no engine was started under is not-started for a shut down '
       'and a recovery', () async {
@@ -189,27 +289,38 @@ void main() {
         ),
       );
     }
-  });
+  }, timeout: testLimit);
 
   test('two hundred engines started and ended leave none running, and every '
       'one ended once', () async {
-    Future<Map<String, int>?> counts() =>
-        enginesChannel.invokeMapMethod<String, int>('standIns');
-    final before = (await counts())!;
+    Future<Map<String, int>?> counts(String what) =>
+        answered(enginesChannel.invokeMapMethod<String, int>('standIns'), what);
+    final before = (await counts(
+      'the stand-in counts of starts and ends before the two hundred',
+    ))!;
     final started = [
       for (var made = 0; made < 200; made++)
-        await CraftEngine.start(standInNoun),
+        await answered(
+          CraftEngine.start(standInNoun),
+          'start number $made of the two hundred',
+        ),
     ];
     for (final engine in started) {
-      await engine.shutDown();
+      await answered(engine.shutDown(), 'one of the two hundred engine ends');
     }
     final handles = {for (final engine in started) engine.handle};
     expect(handles, hasLength(200));
     expect([
-      for (final engine in await CraftEngine.running()) engine.handle,
+      for (final engine in await answered(
+        CraftEngine.running(),
+        'the engines running after the two hundred ends',
+      ))
+        engine.handle,
     ], isNot(anyElement(isIn(handles))));
-    final after = (await counts())!;
+    final after = (await counts(
+      'the stand-in counts of starts and ends after the two hundred',
+    ))!;
     expect(after['started']! - before['started']!, 200);
     expect(after['ended']! - before['ended']!, 200);
-  });
+  }, timeout: testLimit);
 }

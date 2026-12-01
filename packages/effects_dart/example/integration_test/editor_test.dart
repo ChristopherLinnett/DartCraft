@@ -19,6 +19,8 @@ import 'package:material_ui/material_ui.dart';
 import 'editor_samples.dart';
 import 'editor_steps.dart';
 
+import 'waits.dart';
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -92,7 +94,7 @@ void main() {
     await start(tester);
     await openProject(tester, 'Holiday');
     await expectWhole(tester);
-  });
+  }, timeout: testLimit);
 
   testWidgets('a project whose folder has moved opens with its media '
       'present, as after an update of the app gives it another container', (
@@ -115,7 +117,7 @@ void main() {
       (await folderOf(tester, 'Moved')).projectFile.readAsStringSync(),
       isNot(contains('${scratch.path}/projects')),
     );
-  });
+  }, timeout: testLimit);
 
   testWidgets('a media file that is gone shows as missing, and the others as '
       'present', (WidgetTester tester) async {
@@ -137,7 +139,7 @@ void main() {
     ]) {
       expect(mediaDetail(tester, there), samples[there]);
     }
-  });
+  }, timeout: testLimit);
 
   testWidgets('leaving with changes asks, and discarding leaves the saved '
       'project as it was', (WidgetTester tester) async {
@@ -155,7 +157,7 @@ void main() {
     await tester.tap(find.text('Discard'));
     await openProject(tester, 'Draft');
     expect(find.text('No media in this project yet'), findsOneWidget);
-  });
+  }, timeout: testLimit);
 
   testWidgets('whether a project has changes to save is what the engine says '
       'now, not what was last read of it', (WidgetTester tester) async {
@@ -178,7 +180,7 @@ void main() {
     await session.save();
     expect(await session.hasUnsavedChanges(), isFalse);
     session.document.project.removeListener(listener);
-  });
+  }, timeout: testLimit);
 
   testWidgets('a file the engine takes for no media is refused in the '
       'engine\'s words and leaves no copy in the project', (
@@ -195,7 +197,7 @@ void main() {
       (await folderOf(tester, 'Refusal')).mediaDirectory.listSync(),
       isEmpty,
     );
-  });
+  }, timeout: testLimit);
 
   testWidgets('a project imported into another brings its media, beside media '
       'of the same names, and a kind the editor does not know shows too', (
@@ -228,7 +230,7 @@ void main() {
       'the media of the project imported',
     );
     expect(tester.takeException(), isNull);
-  });
+  }, timeout: testLimit);
 
   testWidgets('the editor starts its document as the only one: what runs '
       'already is ended first', (WidgetTester tester) async {
@@ -237,7 +239,7 @@ void main() {
     expect(await left.refresh(), RefreshOutcome.disposed);
     expect(await EffectsDocument.running(), <EffectsDocument>[document]);
     await document.dispose();
-  });
+  }, timeout: testLimit);
 
   testWidgets('the app tells its own folders, and an engine started in them '
       'writes and reads the projects there', (WidgetTester tester) async {
@@ -255,5 +257,5 @@ void main() {
     );
     await session.close();
     expect(folder.projectFile.existsSync(), isTrue);
-  });
+  }, timeout: testLimit);
 }

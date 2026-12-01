@@ -6,12 +6,17 @@ import 'package:dart_craft_example/main.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'waits.dart';
+
 /// The largest reply the bridge carries, on a device, against the stand-in engine: the reply is made in the app's own
 /// native memory, one call at a time, and the refusal is the native side's, before it copies anything.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  Future<CraftEngine> start() => CraftEngine.start(standInNoun);
+  Future<CraftEngine> start() => answered(
+    CraftEngine.start(standInNoun),
+    'a stand-in engine start for replies at the size limit',
+  );
 
   /// The largest reply the tests ask the stand-in for, whose size is chosen here alone: over the limit, and as far
   /// over it as the smallest heap the tests run on has room for. That is an emulator's 192 MiB, which has to hold the
@@ -31,13 +36,19 @@ void main() {
     int needed = 4 * maxReplyBytes,
   }) async {
     final engine = await start();
-    final memory = await engine.request('memory', {}) as Map?;
+    final memory = await answered(
+      engine.request('memory', {}),
+      'the app heap\'s own room, asked before the reply sizes',
+    ) as Map?;
     final heap = memory?['heapMax'];
     if (heap is int && heap < needed) {
       markTestSkipped(
         'the app heap is $heap bytes, under the $needed the test needs',
       );
-      await engine.shutDown();
+      await answered(
+        engine.shutDown(),
+        'the end of the engine that measured the heap',
+      );
       return null;
     }
     return engine;
@@ -64,7 +75,7 @@ void main() {
     final reply = await engine.request('big', replyOf(maxReplyBytes));
     expect((reply! as String).length, maxReplyBytes - 2);
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   test(
     'a reply over the limit is a typed error, and the next call answers',
@@ -74,7 +85,10 @@ void main() {
       );
       if (engine == null) return;
       if (Platform.isAndroid) {
-        await engine.request('hold', {'bytes': heldBeside});
+        await answered(
+          engine.request('hold', {'bytes': heldBeside}),
+          'the stand-in holding heap back before the oversized replies',
+        );
       }
       for (final size in [
         maxReplyBytes + 1,
@@ -90,6 +104,7 @@ void main() {
       expect(await engine.request('echo', {'next': true}), {'next': true});
       await engine.shutDown();
     },
+    timeout: testLimit,
   );
 
   test('an mcp reply over the limit is refused as a request is', () async {
@@ -100,7 +115,7 @@ void main() {
     await expectLater(engine.mcp(line), refusedAsTooLarge(maxReplyBytes + 1));
     expect(await engine.mcp('é'), 're:é');
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   test(
     'a command whose reply is refused has still changed the document',
@@ -114,6 +129,7 @@ void main() {
       expect(await engine.request('edits', {}), {'edits': 1});
       await engine.shutDown();
     },
+    timeout: testLimit,
   );
 
   test('a job\'s result over the limit fails the job, and the next job '
@@ -125,7 +141,7 @@ void main() {
     final next = await engine.startJob('echo', {'next': true});
     expect(await next.result, {'next': true});
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   test('a failure far longer than its limit crosses cut, with its '
       'kind', () async {
@@ -145,7 +161,7 @@ void main() {
     );
     expect(await engine.request('echo', {'next': true}), {'next': true});
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   test(
     'the count of a text\'s bytes is what this device\'s encoder makes',
@@ -160,6 +176,7 @@ void main() {
     skip: Platform.isAndroid
         ? false
         : 'Swift reads the count from the view its encoder writes',
+    timeout: testLimit,
   );
 
   test('a frame larger than a reply may be comes back, as only its address '
@@ -167,9 +184,12 @@ void main() {
     final engine = await start();
     const width = 2200;
     const height = 2000;
-    final frame = await engine.frameBytes({'width': width, 'height': height});
+    final frame = await answered(
+      engine.frameBytes({'width': width, 'height': height}),
+      'the frame of $width by $height pixels, of which only the address crosses',
+    );
     expect(frame.bytes.length, width * height * 4);
     expect(frame.bytes.length, greaterThan(maxReplyBytes));
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 }

@@ -4332,7 +4332,10 @@ void main() {
           lockFile(udid).path,
         ]);
         expect(
-          await utf8.decoder.bind(process.stdout).first,
+          await utf8.decoder
+              .bind(process.stdout)
+              .first
+              .timeout(const Duration(minutes: 1)),
           startsWith('locked'),
         );
         return process;
@@ -4366,7 +4369,7 @@ void main() {
           script.path,
           lockFile(udid).path,
         ]);
-        return await probe.exitCode == 0;
+        return await probe.exitCode.timeout(const Duration(minutes: 1)) == 0;
       }
 
       /// Whether [event] of the timeline is one of the stage having the

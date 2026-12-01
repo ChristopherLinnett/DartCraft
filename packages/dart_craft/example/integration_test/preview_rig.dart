@@ -7,6 +7,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'waits.dart';
+
 /// What the preview's integration tests share: an engine for each test, the previews made of it, and the way a
 /// preview's texture is laid out, read back as Flutter composited it, and compared with what it should hold.
 class PreviewRig {
@@ -26,21 +28,29 @@ class PreviewRig {
 
   /// Starts an engine before each test and ends it, and every preview made of it, after.
   void useHooks() {
-    setUp(() async => engine = await CraftEngine.start(standInNoun));
+    setUp(
+      () async => engine = await answered(
+        CraftEngine.start(standInNoun),
+        'the stand-in engine start',
+      ),
+    );
     tearDown(() async {
       for (final controller in controllers) {
-        await controller.dispose();
+        await answered(controller.dispose(), 'the end of a preview made');
       }
       controllers.clear();
-      await engine.shutDown();
+      await answered(engine.shutDown(), 'the end of the stand-in engine');
     });
   }
 
   /// A preview of [engine] asking a texture of [width] by [height] pixels.
   Future<PreviewController> preview(int width, int height) async {
-    final controller = await PreviewController.create(
-      engine,
-      pixelSize: Size(width.toDouble(), height.toDouble()),
+    final controller = await answered(
+      PreviewController.create(
+        engine,
+        pixelSize: Size(width.toDouble(), height.toDouble()),
+      ),
+      'the making of a preview of $width by $height pixels',
     );
     controllers.add(controller);
     return controller;

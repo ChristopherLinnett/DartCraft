@@ -147,6 +147,7 @@ void main() {
         expectPixel(pixelOf(frame, 2, 2), nothing, 'the frame\'s corner');
         expectPixel(texture.middle, middle, 'the texture beside the frame');
       },
+      timeout: testLimit,
     );
   }
 
@@ -167,7 +168,7 @@ void main() {
       solidPixel,
       'the texture\'s middle',
     );
-  });
+  }, timeout: testLimit);
 
   testWidgets('a play takes its frame rate and, for a loop, its end from the '
       'composition, as the engine answers them', (WidgetTester tester) async {
@@ -195,7 +196,7 @@ void main() {
       await controller.stop();
       await controller.dispose();
     }
-  });
+  }, timeout: testLimit);
 
   testWidgets('a play is of the composition, the start, the speed and the end '
       'it names, and reports what it shows only when it is asked to', (
@@ -261,7 +262,7 @@ void main() {
     expect(reported, isNot(contains(1)), reason: 'the play before is over');
     // A second at half the speed is half a second of the composition, with no end to stay at.
     expect(last, inInclusiveRange(2.8, 2.5 + longest / 2));
-  });
+  }, timeout: testLimit);
 
   testWidgets('a frame before a composition\'s start or at its end is drawn '
       'and holds nothing, as the engine\'s own frame there', (
@@ -299,7 +300,7 @@ void main() {
         'the frame\'s middle at $seconds s',
       );
     }
-  });
+  }, timeout: testLimit);
 
   testWidgets('what names no composition, and a source or a time that is no '
       'request, is the typed failure of its call, and the preview draws on', (
@@ -471,7 +472,7 @@ void main() {
       solidPixel,
       'the texture\'s middle',
     );
-  });
+  }, timeout: testLimit);
 
   testWidgets(
     'a composition resized while it is previewed is drawn at its new '
@@ -490,7 +491,10 @@ void main() {
       expect(controller.handle.pixelSize.value, const Size(640, 360));
 
       await controller.playComp(await figuresOf(comp), comp: comp, loop: true);
-      final Future<void> resized = nextChangeOf(controller.handle.pixelSize);
+      final Future<void> resized = nextChangeOf(
+        controller.handle.pixelSize,
+        what: 'the preview\'s pixel size, told next',
+      );
       await engine.comp.settings(comp: comp, width: 160, height: 90);
       await resized;
       expect(controller.handle.pixelSize.value, const Size(160, 90));
@@ -498,5 +502,6 @@ void main() {
       expect(controller.handle.textureId, texture);
       await controller.stop();
     },
+    timeout: testLimit,
   );
 }

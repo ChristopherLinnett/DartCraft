@@ -17,6 +17,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'waits.dart';
+
 // The package's own test support, which the tests of the package itself count frees with: one definition of it.
 import '../../test/support/native_blocks.dart';
 import '../../test/support/recording_messenger.dart';
@@ -47,14 +49,20 @@ Future<void> _drawOnce(WidgetTester tester, ui.Image image) async {
   }
 
   SchedulerBinding.instance.addTimingsCallback(timings);
-  await tester.pumpWidget(
-    Directionality(
-      textDirection: TextDirection.ltr,
-      child: RawImage(image: image),
-    ),
-  );
-  await rastered.future.timeout(const Duration(seconds: 20));
-  SchedulerBinding.instance.removeTimingsCallback(timings);
+  try {
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: RawImage(image: image),
+      ),
+    );
+    await answered(
+      rastered.future,
+      'the frame that first draws the image, reaching the GPU',
+    );
+  } finally {
+    SchedulerBinding.instance.removeTimingsCallback(timings);
+  }
 }
 
 /// The frame's request as the stand-in engine reads one.
@@ -71,20 +79,35 @@ void main() {
   group('a known frame with a translucent pixel', () {
     for (final (width, height) in [(5, 3), (64, 48), (301, 200)]) {
       test('arrives pixel for pixel as bytes, $width by $height', () async {
-        final engine = await CraftEngine.start(standInNoun);
-        final frame = await engine.frameBytes(_sized(width, height));
+        final engine = await answered(
+          CraftEngine.start(standInNoun),
+          'a stand-in engine start for the bytes of $width by $height',
+        );
+        final frame = await answered(
+          engine.frameBytes(_sized(width, height)),
+          'the frame answered as bytes, $width by $height',
+        );
         expect(frame.width, width);
         expect(frame.height, height);
         expect(frame.rowBytes, width * 4);
         expect(frame.bytes.sublist(0, 4), standInTranslucentPixel);
         expect(frame.bytes, standInFrame(width, height));
-        await engine.shutDown();
-      });
+        await answered(
+          engine.shutDown(),
+          'the end of the engine behind the bytes of $width by $height',
+        );
+      }, timeout: testLimit);
 
       testWidgets('arrives pixel for pixel as an image, read back once it has '
           'been drawn, $width by $height', (tester) async {
-        final engine = await CraftEngine.start(standInNoun);
-        final image = await engine.frameImage(_sized(width, height));
+        final engine = await answered(
+          CraftEngine.start(standInNoun),
+          'a stand-in engine start for the image of $width by $height',
+        );
+        final image = await answered(
+          engine.frameImage(_sized(width, height)),
+          'the frame answered as an image, $width by $height',
+        );
         expect(image.width, width);
         expect(image.height, height);
         await _drawOnce(tester, image);
@@ -95,8 +118,11 @@ void main() {
         expect(read, _asRgba(standInFrame(width, height)));
         await tester.pumpWidget(const SizedBox());
         image.dispose();
-        await engine.shutDown();
-      });
+        await answered(
+          engine.shutDown(),
+          'the end of the engine behind the image of $width by $height',
+        );
+      }, timeout: testLimit);
     }
   });
 
@@ -112,7 +138,7 @@ void main() {
       decodedAtOnce = 0;
       decodedByTheFallback = 0;
       final real = FrameForms();
-      return CraftBridge(
+      final start = CraftBridge(
         binaryMessenger: RecordingMessenger(
           ServicesBinding.instance.defaultBinaryMessenger,
           (frame) => blocks.watch(frame.address),
@@ -130,13 +156,17 @@ void main() {
           },
         ),
       ).startEngine(standInNoun);
+      return answered(start, 'the start of an engine whose frames are counted');
     }
 
     test('a hundred frames as bytes, dropped', () async {
       final engine = await counting();
       // Each frame is taken and let go inside a call of its own, so nothing of this test still holds the last one.
       Future<void> takeAndDrop() async {
-        final frame = await engine.frameBytes(_sized(16, 16));
+        final frame = await answered(
+          engine.frameBytes(_sized(16, 16)),
+          'one of the hundred frames taken as bytes',
+        );
         expect(frame.bytes.sublist(0, 4), standInTranslucentPixel);
       }
 
@@ -148,13 +178,19 @@ void main() {
       expect(blocks.counts, {1});
       await collectHard();
       expect(blocks.counts, {1});
-      await engine.shutDown();
-    });
+      await answered(
+        engine.shutDown(),
+        'the end of the counted engine after the hundred bytes',
+      );
+    }, timeout: testLimit);
 
     test('a hundred frames as images, disposed', () async {
       final engine = await counting();
       for (var taken = 0; taken < 100; taken++) {
-        (await engine.frameImage(_sized(16, 16))).dispose();
+        (await answered(
+          engine.frameImage(_sized(16, 16)),
+          'one of the hundred frames taken as images',
+        )).dispose();
       }
       expect(blocks.addresses, hasLength(100));
       expect(blocks.counts, {1});
@@ -167,14 +203,20 @@ void main() {
         'decoded at once: $decodedAtOnce, by the fallback: '
         '$decodedByTheFallback',
       );
-      await engine.shutDown();
-    });
+      await answered(
+        engine.shutDown(),
+        'the end of the counted engine after the hundred images',
+      );
+    }, timeout: testLimit);
 
     test('a frame held as bytes is not freed, and its view alone keeps it '
         'readable', () async {
       final engine = await counting();
       Uint8List? kept = Uint8List.sublistView(
-        (await engine.frameBytes(_sized(16, 16))).bytes,
+        (await answered(
+          engine.frameBytes(_sized(16, 16)),
+          'the frame whose bytes the test keeps a view of',
+        )).bytes,
         4,
         12,
       );
@@ -184,8 +226,11 @@ void main() {
       kept = null;
       await collectUntil(() => blocks.counts.contains(1));
       expect(blocks.counts, {1});
-      await engine.shutDown();
-    });
+      await answered(
+        engine.shutDown(),
+        'the end of the counted engine under a kept view',
+      );
+    }, timeout: testLimit);
   });
 
   test('a frame held as bytes when its engine is shut down is not freed by '
@@ -198,20 +243,32 @@ void main() {
       ),
       frames: FrameForms(free: countingFree),
     ).startEngine(standInNoun);
-    Uint8List? held = (await engine.frameBytes(_sized(16, 16))).bytes;
-    await engine.shutDown();
+    Uint8List? held = (await answered(
+      engine.frameBytes(_sized(16, 16)),
+      'the frame whose bytes outlive the engine\'s end',
+    )).bytes;
+    await answered(
+      engine.shutDown(),
+      'the end of the engine whose held frame outlives it',
+    );
     await collectHard();
     expect(blocks.counts, {0});
     expect(held, standInFrame(16, 16));
     held = null;
     await collectUntil(() => blocks.counts.contains(1));
     expect(blocks.counts, {1});
-  });
+  }, timeout: testLimit);
 
   test('straight RGBA arrives as the bytes the engine wrote, asked for as '
       'straight RGBA', () async {
-    final engine = await CraftEngine.start(standInNoun);
-    final frame = await engine.frameRgba(_sized(5, 3));
+    final engine = await answered(
+      CraftEngine.start(standInNoun),
+      'a stand-in engine start for straight RGBA',
+    );
+    final frame = await answered(
+      engine.frameRgba(_sized(5, 3)),
+      'the frame answered as straight RGBA, 5 by 3',
+    );
     expect((frame.width, frame.height), (5, 3));
     expect(frame.layout, FrameLayout.rgba8Straight);
     expect(frame.bytes, standInFrame(5, 3));
@@ -238,50 +295,89 @@ void main() {
         ),
       ),
     );
-    await engine.shutDown();
-  });
+    await answered(
+      engine.shutDown(),
+      'the end of the engine behind the straight RGBA frame',
+    );
+  }, timeout: testLimit);
 
   test('a PNG arrives as the bytes the engine wrote', () async {
-    final engine = await CraftEngine.start(standInNoun);
-    expect(await engine.framePng(_sized(640, 360)), standInPng);
-    await engine.shutDown();
-  });
+    final engine = await answered(
+      CraftEngine.start(standInNoun),
+      'a stand-in engine start for a PNG',
+    );
+    expect(
+      await answered(
+        engine.framePng(_sized(640, 360)),
+        'the PNG the engine wrote, 640 by 360',
+      ),
+      standInPng,
+    );
+    await answered(engine.shutDown(), 'the end of the engine behind the PNG');
+  }, timeout: testLimit);
 
   test(
     'a job and a frame are asked of the engine from IO workers',
     () async {
-      final engine = await CraftEngine.start(standInNoun);
-      expect(await (await engine.startJob('echo', {'a': 1})).result, {'a': 1});
-      await engine.frameBytes(_sized(5, 3));
+      final engine = await answered(
+        CraftEngine.start(standInNoun),
+        'a stand-in engine start for the thread watch',
+      );
+      final echo = await answered(
+        engine.startJob('echo', {'a': 1}),
+        'the echo job asked on the thread watch',
+      );
+      expect(await answered(echo.result, 'the echo job\'s own answer'), {
+        'a': 1,
+      });
+      await answered(
+        engine.frameBytes(_sized(5, 3)),
+        'the frame asked on the thread watch',
+      );
       // A test on a device cannot watch the bridge's threads, so the stand-in tells what it saw, as it does for
       // the bridge's other calls: the thread it was made on, the `recovery` its start reads, and the thread each of
       // its three calls was entered on, this one included; and what dispatched each of them.
       final threads =
-          (await engine.request('threads', {}))! as Map<String, Object?>;
+          (await answered(
+                engine.request('threads', {}),
+                'the answer of which threads a job and a frame ran on',
+              ))!
+              as Map<String, Object?>;
       expect(threads['seen'], hasLength(5));
       expect(threads['offIo'], isEmpty);
-      await engine.shutDown();
+      await answered(
+        engine.shutDown(),
+        'the end of the engine of the thread watch',
+      );
     },
     skip: Platform.isAndroid
         ? null
         : 'Swift runs an async call of an engine off every actor whoever makes it, so where a job or a frame '
               'was entered says nothing there; where a frame is copied is the host\'s own, which the Swift '
               'tests hold',
+    timeout: testLimit,
   );
 
   test(
     'the stand-in times the copy the native side makes of a frame',
     () async {
-      final engine = await CraftEngine.start(standInNoun);
-      final cost = await engine.request('copyCost', {
-        ..._sized(8, 8),
-        'reps': 3,
-      }) as Map<String, Object?>;
+      final engine = await answered(
+        CraftEngine.start(standInNoun),
+        'a stand-in engine start for the copy timing',
+      );
+      final cost = (await answered(
+        engine.request('copyCost', {..._sized(8, 8), 'reps': 3}),
+        'the timings of the native copy, three copies over',
+      )) as Map<String, Object?>;
       expect(cost['bytes'], 8 * 8 * 4);
       expect(cost['allocateMicros'], hasLength(3));
       expect(cost['copyMicros'], hasLength(3));
-      await engine.shutDown();
+      await answered(
+        engine.shutDown(),
+        'the end of the engine of the copy timing',
+      );
     },
+    timeout: testLimit,
   );
 
   group('what the engine answers wrongly is a typed error', () {
@@ -319,7 +415,10 @@ void main() {
     ];
     for (final (name, wrong, words) in cases) {
       test(name, () async {
-        final engine = await CraftEngine.start(standInNoun);
+        final engine = await answered(
+          CraftEngine.start(standInNoun),
+          'a stand-in engine start for the wrong answer $name',
+        );
         for (final ask in [engine.frameBytes, engine.frameImage]) {
           await expectLater(
             ask({..._sized(5, 3), ...wrong}),
@@ -333,12 +432,18 @@ void main() {
             ),
           );
         }
-        await engine.shutDown();
-      });
+        await answered(
+          engine.shutDown(),
+          'the end of the engine of the wrong answer $name',
+        );
+      }, timeout: testLimit);
     }
 
     test('pixels where a PNG was asked for', () async {
-      final engine = await CraftEngine.start(standInNoun);
+      final engine = await answered(
+        CraftEngine.start(standInNoun),
+        'a stand-in engine start for pixels asked as PNG',
+      );
       await expectLater(
         engine.framePng({..._sized(5, 3), 'answerAs': 'bgra8Premultiplied'}),
         throwsA(
@@ -350,12 +455,18 @@ void main() {
           ),
         ),
       );
-      await engine.shutDown();
-    });
+      await answered(
+        engine.shutDown(),
+        'the end of the engine asked for a PNG it answers with pixels',
+      );
+    }, timeout: testLimit);
   });
 
   test('what the engine refuses a frame with arrives as its type', () async {
-    final engine = await CraftEngine.start(standInNoun);
+    final engine = await answered(
+      CraftEngine.start(standInNoun),
+      'a stand-in engine start for a refused frame',
+    );
     final refused = {
       'fail': {'kind': 'notFound', 'detail': 'no comp called main'},
     };
@@ -376,7 +487,10 @@ void main() {
         ),
       );
     }
-    await engine.shutDown();
+    await answered(
+      engine.shutDown(),
+      'the end of the engine that refuses frames',
+    );
     await expectLater(
       engine.frameBytes(_sized(5, 3)),
       throwsA(
@@ -387,5 +501,5 @@ void main() {
         ),
       ),
     );
-  });
+  }, timeout: testLimit);
 }

@@ -1,0 +1,7 @@
+# The suite's own limit, in the one place the suite reads it. Every test
+# here starts tools of its own — shells, the gate's programs, git — and a
+# tool that hangs must end by the name of its test, waiting no longer than
+# a slowest-machine measurement with room over it: three minutes, against
+# the seconds the same fixtures take warm and the minutes they need cold.
+# The waits of production end by their own bounds, inside this one.
+timeout: 3m

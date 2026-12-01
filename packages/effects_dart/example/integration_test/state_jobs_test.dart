@@ -52,7 +52,11 @@ final class WatchedExport {
       if (waited.elapsed > within) {
         throw TimeoutException('the export never reached it: $states');
       }
-      await nextChangeOf(jobs, within: within);
+      await nextChangeOf(
+        jobs,
+        what: 'the export\'s task list, told next',
+        within: within,
+      );
     }
     return states.last;
   }
@@ -137,7 +141,7 @@ void main() {
     expect(after.canUndo, isTrue);
     expect(document.jobs.value!.exports.single.phase, ExportPhase.succeeded);
     expect(document.jobs.value!.isBusy, isFalse);
-  });
+  }, timeout: testLimit);
 
   test('an export that is cancelled is shown as cancelled, and leaves nothing '
       'behind', () async {
@@ -187,7 +191,7 @@ void main() {
     expect(<String>[
       for (final HistoryStep step in document.history.value!.steps) step.label,
     ], contains('Add to Render Queue'));
-  });
+  }, timeout: testLimit);
 
   test('of two exports started together the engine takes either first: each '
       'is shown by its own job, the one it has not begun with no progress, and '
@@ -296,7 +300,7 @@ void main() {
     );
     expect(filesStarting(out, 'first_'), hasLength(framesOf(seconds)));
     expect(filesStarting(out, 'second_'), hasLength(framesOf(seconds)));
-  });
+  }, timeout: testLimit);
 
   test('a movie exported through the typed call completes with a file the '
       'engine itself plays, and reports progress on the way', () async {
@@ -321,7 +325,10 @@ void main() {
     );
     final List<Progress> heard = <Progress>[];
     job.progress.listen(heard.add);
-    expect(await job.result.timeout(patience), isA<Map<Object?, Object?>>());
+    expect(
+      await answered(job.result, 'the movie export\'s own answer'),
+      isA<Map<Object?, Object?>>(),
+    );
 
     expect(heard, isNotEmpty, reason: 'the engine pushed progress');
     expect(heard.last.done, lessThanOrEqualTo(framesOf(seconds)));
@@ -349,7 +356,7 @@ void main() {
     expect(footage, containsPair('height', 360));
     expect(footage, containsPair('frames', framesOf(seconds)));
     expect(footage['codec'], startsWith('H.264'));
-  });
+  }, timeout: testLimit);
 
   test('a movie exported through the typed call and cancelled leaves no file '
       'at the output', () async {
@@ -385,7 +392,7 @@ void main() {
       isEmpty,
       reason: 'the engine leaves no file of a stopped export',
     );
-  });
+  }, timeout: testLimit);
 
   test('an export that fails part way is the engine\'s typed failure, and '
       'leaves none of the pictures it wrote', () async {
@@ -428,7 +435,7 @@ void main() {
       seen.addAll(names());
     });
     await expectLater(
-      job.result.timeout(patience),
+      answered(job.result, 'the export the engine failed'),
       throwsA(isA<CommandFailedException>()),
     );
     expect(
@@ -451,7 +458,7 @@ void main() {
       16,
       reason: 'the engine answers after the failed export',
     );
-  });
+  }, timeout: testLimit);
 
   for (final (String how, Future<void> Function(EffectsDocument) end)
       in <(String, Future<void> Function(EffectsDocument))>[
@@ -486,9 +493,12 @@ void main() {
             state.progress != null && state.progress!.done > 0,
       );
       final int told = watched.states.length;
-      await end(document).timeout(patience);
+      await answered(
+        end(document),
+        'the end of the document that runs an export',
+      );
       await expectLater(
-        job.result.timeout(patience),
+        answered(job.result, 'the export ended with its document'),
         throwsA(isA<CancelledException>()),
       );
       expect(
@@ -497,6 +507,6 @@ void main() {
         reason: 'the engine deletes what a stopped export had written',
       );
       expect(watched.states, hasLength(told), reason: 'told nothing more');
-    });
+    }, timeout: testLimit);
   }
 }

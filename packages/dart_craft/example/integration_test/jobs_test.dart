@@ -13,6 +13,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'waits.dart';
+
 /// A messenger whose Dart never gets to say that it heard a job's answer, as a Dart that restarts in that moment
 /// does not: everything else crosses as it does in an app.
 final class _NeverTells implements BinaryMessenger {
@@ -67,9 +69,14 @@ void main() {
   Future<void> settle() =>
       Future<void>.delayed(const Duration(milliseconds: 100));
 
+  Future<CraftEngine> start() => answered(
+    CraftEngine.start(standInNoun),
+    'a stand-in engine start for a job',
+  );
+
   test('a job reports its progress in order and ends with the engine\'s '
       'reply', () async {
-    final engine = await CraftEngine.start(standInNoun);
+    final engine = await start();
     // The test opens each report and waits for it before the next, so no report is overtaken and the job stays
     // open while its last report is on its way.
     final job = await engine.startJob('count', {
@@ -90,11 +97,11 @@ void main() {
     expect(reports.last, const Progress(done: 5, total: 5, secondsLeft: 0));
     expect([for (final report in reports) report.done], [1, 2, 3, 4, 5]);
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   test('a job that fails ends as the engine\'s refusal, after its '
       'progress', () async {
-    final engine = await CraftEngine.start(standInNoun);
+    final engine = await start();
     final job = await engine.startJob('count', {
       'beats': 2,
       'latch': 'refused',
@@ -120,10 +127,10 @@ void main() {
     await settle();
     expect(said, [1, 2, 'closed', 'failed']);
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   test('a cancelled job stops in the engine and ends as cancelled', () async {
-    final engine = await CraftEngine.start(standInNoun);
+    final engine = await start();
     final job = await engine.startJob('count', {
       'beats': 2000,
       'latch': 'stop',
@@ -143,11 +150,11 @@ void main() {
       'after': 'cancel',
     });
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   test('a job cancelled before its first report ends cleanly, having '
       'reported nothing', () async {
-    final engine = await CraftEngine.start(standInNoun);
+    final engine = await start();
     final job = await engine.startJob('count', {'beats': 5, 'latch': 'early'});
     final said = heard(job);
     // The engine waits at the first gate: the cancel finds the job before any report and wakes it there.
@@ -156,10 +163,10 @@ void main() {
     await settle();
     expect(said, ['closed', 'failed']);
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   test('a job cancelled after its last report ends cleanly', () async {
-    final engine = await CraftEngine.start(standInNoun);
+    final engine = await start();
     final job = await engine.startJob('count', {
       'beats': 2,
       'latch': 'lastreport',
@@ -190,11 +197,11 @@ void main() {
     // Cancelling again, now that it has ended, changes nothing.
     await job.cancel();
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   test('a job cancelled after its last report, whose engine then fails it, '
       'ends with the engine\'s failure', () async {
-    final engine = await CraftEngine.start(standInNoun);
+    final engine = await start();
     final job = await engine.startJob('count', {
       'beats': 2,
       'latch': 'lastrefusal',
@@ -224,11 +231,11 @@ void main() {
     await settle();
     expect(said, [1, 2, 'closed', 'failed']);
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   test('a hundred reports and the reply at once: none reaches the app after '
       'the result, and every one it gets is in order', () async {
-    final engine = await CraftEngine.start(standInNoun);
+    final engine = await start();
     var reports = 0;
     for (var run = 0; run < 20; run++) {
       final job = await engine.startJob('count', {'beats': 100});
@@ -248,11 +255,11 @@ void main() {
     // ignore: avoid_print
     print('reports heard before their result: $reports of 2000');
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   test('two jobs on two engines report each to its own', () async {
-    final first = await CraftEngine.start(standInNoun);
-    final second = await CraftEngine.start(standInNoun);
+    final first = await start();
+    final second = await start();
     final one = await first.startJob('count', {'beats': 4, 'latch': 'one'});
     final two = await second.startJob('count', {'beats': 3, 'latch': 'two'});
     expect(one.id, isNot(two.id));
@@ -280,11 +287,11 @@ void main() {
     expect(ofTwo, [1, 2, 3, 'closed', 'result']);
     await first.shutDown();
     await second.shutDown();
-  });
+  }, timeout: testLimit);
 
   test('after a restart of Dart the running job is found again, and its '
       'result arrives', () async {
-    final engine = await CraftEngine.start(standInNoun);
+    final engine = await start();
     final started = await engine.startJob('count', {
       'beats': 12,
       'latch': 'restart',
@@ -319,7 +326,7 @@ void main() {
     expect(dones.last, 12);
     expect(await again.jobs(), isEmpty);
     await again.shutDown();
-  });
+  }, timeout: testLimit);
 
   test('a job that ended with no Dart to hear its answer is found after a '
       'restart, with its result', () async {
@@ -328,7 +335,11 @@ void main() {
         ServicesBinding.instance.defaultBinaryMessenger,
       ),
     );
-    final engine = await gone.startEngine(standInNoun);
+    final engine = await answered(
+      gone.startEngine(standInNoun),
+      'a stand-in engine start on the Dart that cannot hear answers',
+    );
+
     final started = await engine.startJob('count', {
       'beats': 2,
       'latch': 'quiet',
@@ -351,15 +362,19 @@ void main() {
     expect(said, ['closed', 'result']);
     // That Dart tells the native side it heard the answer as the answer reaches it, and nothing answers the telling: the
     // test asks the native side until it has let the job go, and a side that never does fails the test by its limit.
-    while ((await CraftBridgeApi().listJobs()).any(
-      (held) => held.job == started.id,
-    )) {}
+    while ((await answered(
+      CraftBridgeApi().listJobs(),
+      'the jobs the native side still holds for the unheard answer',
+    )).any((held) => held.job == started.id)) {}
     expect(await jobsOfARestartedDart(), isEmpty);
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   test('a job found after a restart is cancelled as any job is', () async {
-    final engine = await CraftBridge().startEngine(standInNoun);
+    final engine = await answered(
+      CraftBridge().startEngine(standInNoun),
+      'a stand-in engine start to be found again after a restart',
+    );
     final started = await engine.startJob('count', {
       'beats': 2000,
       'latch': 'latefound',
@@ -376,11 +391,11 @@ void main() {
     await found.cancel();
     await expectLater(found.result, throwsA(isA<CancelledException>()));
     await again.shutDown();
-  });
+  }, timeout: testLimit);
 
   test('a job on an engine that has been shut down fails its result as '
       'not-started', () async {
-    final engine = await CraftEngine.start(standInNoun);
+    final engine = await start();
     await engine.shutDown();
     final job = await engine.startJob('count', {'beats': 1});
     await expectLater(
@@ -393,5 +408,5 @@ void main() {
         ),
       ),
     );
-  });
+  }, timeout: testLimit);
 }

@@ -1,0 +1,9 @@
+# The limit this whole package's tests hold themselves to, in the one place
+# every one of them stands under: plain tests of the integration folder read
+# it here, and it is the same span the waits file names for its tests, held
+# equal by a rule in `tool/craft_gate`. Longer than any wait can take, so
+# what ends a waiting test is a wait, saying what it waited for; a test that
+# outlives every wait of its own says so by its own name at this span.
+# The integration binding gives `testWidgets` tests no limit from here, so
+# those pass the same span themselves, from the waits file.
+timeout: 3m

@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'waits.dart';
+
 /// What the native side sent a Dart that ended, on a device: what its Dart did not take comes back, and no block it
 /// took does. Where a round left whole replies, its count of what came back is exact; where answers were on their
 /// way, the rounds are counted as one, since a process counts frees and cannot say which block came back or in
@@ -19,11 +21,20 @@ void main() {
   /// Long enough for an isolate that was told to end to have ended, and for what is freed late to have been.
   const settle = Duration(milliseconds: 500);
 
-  Future<int> heap() async =>
-      (await enginesChannel.invokeMethod<int>('nativeHeap'))!;
+  Future<int> heap() async => (await answered<int?>(
+    enginesChannel.invokeMethod<int>('nativeHeap'),
+    'the bytes the native side holds',
+  ))!;
 
-  Future<int> frees() async =>
-      (await enginesChannel.invokeMethod<int>('nativeFrees'))!;
+  Future<int> frees() async => (await answered<int?>(
+    enginesChannel.invokeMethod<int>('nativeFrees'),
+    'the count of blocks the native side has freed',
+  ))!;
+
+  Future<CraftEngine> start() => answered(
+    CraftEngine.start(standInNoun),
+    'a stand-in engine start beside the native free counts',
+  );
 
   /// How many blocks the native side gives back while [during] runs and a while after it, when [expected] are to be.
   Future<int> freesOf(Future<void> Function() during, int expected) async {
@@ -104,7 +115,7 @@ void main() {
 
   test('the isolates of one Flutter engine each take the blocks sent to '
       'them, while the others begin and end', () async {
-    final engine = await CraftEngine.start(standInNoun);
+    final engine = await start();
     final token = RootIsolateToken.instance!;
     final handle = engine.handle;
     final before = await frees();
@@ -123,11 +134,11 @@ void main() {
       reason: 'every block was taken by the isolate it was sent to',
     );
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   test('an isolate that ends gives back every block it did not take, and none '
       'of another isolate', () async {
-    final engine = await CraftEngine.start(standInNoun);
+    final engine = await start();
     final token = RootIsolateToken.instance!;
     final handle = engine.handle;
     const left = 4;
@@ -142,11 +153,11 @@ void main() {
     );
     expect(await _take(engine), _taken);
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   test('a job whose large answer its isolate left is found by another, whole, '
       'until it is heard', () async {
-    final engine = await CraftEngine.start(standInNoun);
+    final engine = await start();
     final token = RootIsolateToken.instance!;
     final handle = engine.handle;
     expect(
@@ -164,7 +175,7 @@ void main() {
     expect(await engine.jobs(), isEmpty);
     expect(await frees() - before, 0, reason: 'the answer was taken');
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 }
 
 Future<void> _leaveJobElsewhere(RootIsolateToken token, int handle) {

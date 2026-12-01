@@ -1,32 +1,15 @@
-// What the integration tests of the example share: how long a test waits, how it waits for a
-// listenable, the folders an engine is started in, the files an export left in a folder, the
-// composition of one solid that a test renders, exports, previews or measures, and the pixels a test
-// reads back.
+// What the integration tests of the example share: the folders an engine is started in, the files an
+// export left in a folder, the composition of one solid that a test renders, exports, previews or
+// measures, and the pixels a test reads back. The waits themselves — how long one may wait, and the
+// one helper of each kind of wait — stand in `waits.dart`, which this file hands on with its own.
 
-import 'dart:async';
+export 'waits.dart';
+
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
-import 'package:flutter/foundation.dart';
-
-/// How long a test waits for what an engine is sure to answer before it fails
-/// instead: nothing here is allowed to wait for good.
-const Duration patience = Duration(seconds: 30);
-
-/// Completes when [listenable] next tells its listeners, and fails rather than
-/// waits for good when it does not, within [within].
-Future<void> nextChangeOf(Listenable listenable, {Duration within = patience}) {
-  final Completer<void> told = Completer<void>();
-  void listener() {
-    if (!told.isCompleted) told.complete();
-  }
-
-  listenable.addListener(listener);
-  return told.future
-      .timeout(within)
-      .whenComplete(() => listenable.removeListener(listener));
-}
+import 'package:flutter/foundation.dart' show ByteData, Uint8List;
 
 /// Folders inside [container], laid out as an app that names its own does.
 Folders foldersIn(String container, {String? config}) => Folders(

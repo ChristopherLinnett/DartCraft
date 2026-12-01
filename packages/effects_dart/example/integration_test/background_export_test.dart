@@ -57,7 +57,7 @@ void main() {
     await export.result;
     expect(filesStarting(out, 'shot_'), hasLength(framesOf(seconds)));
     expect(reports, isNotEmpty);
-  });
+  }, timeout: testLimit);
 
   test('a background export that is cancelled fails with the cancel and '
       'leaves no file', () async {
@@ -77,7 +77,7 @@ void main() {
     await export.job.cancel();
     await expectLater(export.result, throwsA(isA<CancelledException>()));
     expect(filesStarting(out, 'stopped_'), isEmpty);
-  });
+  }, timeout: testLimit);
 
   // Android ends the process of an app that stops a foreground service it has asked for and not yet
   // brought to the foreground, so a fault here ends the run itself, at the latest when the next
@@ -116,5 +116,5 @@ void main() {
     );
     await export.result;
     expect(filesStarting(out, 'after_'), hasLength(framesOf(1)));
-  });
+  }, timeout: testLimit);
 }

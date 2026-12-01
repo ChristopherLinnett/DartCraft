@@ -38,7 +38,10 @@ void main() {
   Future<void> untilFramesWritten(ExportController exporter) async {
     while ((exporter.status.value.progress?.done ?? 0) == 0) {
       expect(exporter.status.value.isActive, isTrue, reason: 'ended too soon');
-      await nextChangeOf(exporter.status);
+      await nextChangeOf(
+        exporter.status,
+        what: 'the export controller\'s status, told next',
+      );
     }
   }
 
@@ -58,13 +61,14 @@ void main() {
     });
     final File movie = File('${out.path}/card.mp4');
 
-    final ExportStatus ended = await exporter
-        .start(
-          comp: comp,
-          output: movie.path,
-          format: RenderQueueAddFormat.h264,
-        )
-        .timeout(patience);
+    final ExportStatus ended = await answered(
+      exporter.start(
+        comp: comp,
+        output: movie.path,
+        format: RenderQueueAddFormat.h264,
+      ),
+      'the movie export, run to its end',
+    );
 
     expect(ended.stage, ExportStage.done);
     expect(ended.failure, isNull);
@@ -77,7 +81,7 @@ void main() {
     expect(reports, isNotEmpty, reason: 'the engine pushed progress');
     expect(movie.existsSync(), isTrue);
     expect(movie.lengthSync(), greaterThan(1000));
-  });
+  }, timeout: testLimit);
 
   test('a cancel leaves no file at the output, and the export ends '
       'cancelled', () async {
@@ -93,7 +97,10 @@ void main() {
     await untilFramesWritten(exporter);
 
     await exporter.cancel();
-    final ExportStatus status = await ended.timeout(patience);
+    final ExportStatus status = await answered(
+      ended,
+      'the cancelled export\'s end',
+    );
 
     expect(status.stage, ExportStage.cancelled);
     expect(status.failure, isNull);
@@ -102,7 +109,7 @@ void main() {
       isEmpty,
       reason: 'the engine leaves no file of a stopped export',
     );
-  });
+  }, timeout: testLimit);
 
   test('an export the engine refuses is answered as failed, with its typed '
       'failure, and leaves no file; the file of the export before it '
@@ -114,14 +121,15 @@ void main() {
       String output, {
       ItemReference? of,
       Map<String, Object?> extra = const <String, Object?>{},
-    }) => exporter
-        .start(
-          comp: of ?? comp,
-          output: output,
-          format: RenderQueueAddFormat.h264,
-          extra: extra,
-        )
-        .timeout(patience);
+    }) => answered(
+      exporter.start(
+        comp: of ?? comp,
+        output: output,
+        format: RenderQueueAddFormat.h264,
+        extra: extra,
+      ),
+      'an export asked of the controller',
+    );
 
     final ExportStatus done = await export('${out.path}/done.mp4');
     expect(done.stage, ExportStage.done);
@@ -151,7 +159,7 @@ void main() {
 
     expect(filesStarting(out, ''), <String>['done.mp4']);
     expect(File('${out.path}/done.mp4').lengthSync(), written);
-  });
+  }, timeout: testLimit);
 
   test('an engine that ends while it exports ends the export as cancelled, '
       'with no file left, and an export asked of it afterwards is answered as '
@@ -159,17 +167,21 @@ void main() {
     final (EffectsDocument document, ExportController exporter, Directory out) =
         await rig('export-ended-');
     final ItemReference comp = await makeSolidComposition(document.engine, 60);
-    Future<ExportStatus> export(String name) => exporter
-        .start(
-          comp: comp,
-          output: '${out.path}/$name.mp4',
-          format: RenderQueueAddFormat.h264,
-        )
-        .timeout(patience);
+    Future<ExportStatus> export(String name) => answered(
+      exporter.start(
+        comp: comp,
+        output: '${out.path}/$name.mp4',
+        format: RenderQueueAddFormat.h264,
+      ),
+      'the export that outlives its document',
+    );
     final Future<ExportStatus> ended = export('ended');
     await untilFramesWritten(exporter);
 
-    await document.dispose().timeout(patience);
+    await answered(
+      document.dispose(),
+      'the end of the document under a running export',
+    );
     expect((await ended).stage, ExportStage.cancelled);
     expect(filesStarting(out, ''), isEmpty);
 
@@ -184,5 +196,5 @@ void main() {
       ),
     );
     expect(filesStarting(out, ''), isEmpty);
-  });
+  }, timeout: testLimit);
 }

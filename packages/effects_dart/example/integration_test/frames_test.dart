@@ -198,7 +198,7 @@ void main() {
         expect(pixelOf(frame, width ~/ 2, height ~/ 2), isColor(blue));
         expect(pixelOf(frame, 0, 0), isColor(blue));
         expect(pixelOf(frame, width - 1, height - 1), isColor(blue));
-      });
+      }, timeout: testLimit);
 
       test('is of the composition that is named, and of the active one when '
           'none is', () async {
@@ -220,7 +220,7 @@ void main() {
           ),
           isColor(green),
         );
-      });
+      }, timeout: testLimit);
 
       test('keeps the composition\'s own alpha when it is transparent, and '
           'composites over its background when it is not', () async {
@@ -249,7 +249,7 @@ void main() {
         expect(pixelOf(kept, 0, 0), (b: 0, g: 0, r: 0, a: 0));
         expect(pixelOf(kept, width - 1, height - 1).a, 0);
         expect(pixelOf(kept, width ~/ 2, height ~/ 2), isColor(blue));
-      });
+      }, timeout: testLimit);
 
       test('is of the time that is named in seconds, or of the frame that is '
           'named, and of the current time with neither', () async {
@@ -294,7 +294,7 @@ void main() {
           FrameAsk(comp: comp, time: 1, transparent: true),
         );
         expect(between, inExclusiveRange(0, 255));
-      });
+      }, timeout: testLimit);
 
       test('is bounded by the longest side it is given, or by the fraction '
           'of its size', () async {
@@ -311,7 +311,7 @@ void main() {
         );
         expect((scaled.width, scaled.height), (80, 45));
         expect(pixelOf(scaled, 40, 22), isColor(blue));
-      });
+      }, timeout: testLimit);
 
       test('of a composition the engine does not have is a typed refusal, '
           'and the engine answers the next frame', () async {
@@ -324,7 +324,7 @@ void main() {
           pixelOf(await form.value(engine, FrameAsk(comp: comp)), 8, 8),
           isColor(blue),
         );
-      });
+      }, timeout: testLimit);
     });
   }
 
@@ -384,7 +384,7 @@ void main() {
           reason: 'premultiplied channel $channel',
         );
       }
-    });
+    }, timeout: testLimit);
 
     test('is one picture in every layout: the premultiplied pixels are the '
         'straight ones multiplied by their alpha, in the other order, and the '
@@ -427,7 +427,7 @@ void main() {
         pictureDifference(await pixelsOf(picture), pixels, width: width),
         isNull,
       );
-    });
+    }, timeout: testLimit);
   });
 
   group('the generic frame call', () {
@@ -469,7 +469,7 @@ void main() {
         codec.dispose();
       });
       expect((image.width, image.height), (160, 90));
-    });
+    }, timeout: testLimit);
 
     /// Expects the engine to refuse a frame asked for with [params], in every layout, with a
     /// [Refusal] that says [words].
@@ -519,7 +519,7 @@ void main() {
       await refuses<NotFoundException>(const <String, Object?>{
         'comp': 'no such composition',
       }, 'no composition "no such composition" (see get_project)');
-    });
+    }, timeout: testLimit);
   });
 
   test(
@@ -543,5 +543,6 @@ void main() {
       await document.refresh();
       expect(document.history.value!.steps, hasLength(steps));
     },
+    timeout: testLimit,
   );
 }

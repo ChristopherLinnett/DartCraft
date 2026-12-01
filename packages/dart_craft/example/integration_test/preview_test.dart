@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 import 'preview_rig.dart';
+import 'waits.dart';
 
 /// The preview on a device, against the stand-in engine: a real texture, the real feed and its threads, and
 /// Flutter's own `Texture` in a widget this test builds, read back as Flutter composited it.
@@ -34,7 +35,10 @@ void main() {
     expect(controller.handle.feed, PreviewFeed.frame);
     expect(controller.handle.status.value.state, PreviewState.starting);
     final source = standInSource();
-    final shown = await controller.show(source, seconds: 1.25);
+    final shown = await answered(
+      controller.show(source, seconds: 1.25),
+      'the first frame, the one showing 1.25 seconds',
+    );
     expect(shown!.source, same(source));
     expect(shown.seconds, 1.25);
     expect(controller.handle.pixelSize.value, const Size(270, 480));
@@ -55,8 +59,14 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     expect(controller.handle.status.value.state, PreviewState.ready);
     expect(controller.handle.shown.value, shown);
-    expect((await controller.currentShown())!.seconds, 1.25);
-  });
+    expect(
+      (await answered(
+        controller.currentShown(),
+        'the texture\'s own first shown frame',
+      ))!.seconds,
+      1.25,
+    );
+  }, timeout: testLimit);
 
   testWidgets(
     'with nothing behind it, the texture holds what the engine\'s own '
@@ -64,15 +74,21 @@ void main() {
     (tester) async {
       final controller = await preview(270, 480);
       final source = standInSource(width: 1080, height: 1440);
-      await controller.show(source, seconds: 1.5);
+      await answered(
+        controller.show(source, seconds: 1.5),
+        'the frame showing 1.5 seconds behind nothing',
+      );
       await mount(tester, controller);
       final inUse = controller.handle.pixelSize.value;
-      final frame = await standInFrameOf(
-        rig.engine,
-        source,
-        seconds: 1.5,
-        width: inUse.width.round(),
-        height: inUse.height.round(),
+      final frame = await answered(
+        standInFrameOf(
+          rig.engine,
+          source,
+          seconds: 1.5,
+          width: inUse.width.round(),
+          height: inUse.height.round(),
+        ),
+        'the frame asked directly of the stand-in at the size in use',
       );
       // Fitted inside the size in use, centred, with transparent bars above and below.
       expect((frame.width, frame.height, frame.rowBytes), (270, 360, 270 * 4));
@@ -89,6 +105,7 @@ void main() {
       // Pixel for pixel: the frame is put into the texture at its own size, so no level of any pixel may move.
       expect((off.mean, off.greatest), (0, 0));
     },
+    timeout: testLimit,
   );
 
   testWidgets('over tan, over tan and blue, and over black, the texture is the '
@@ -111,7 +128,10 @@ void main() {
     };
     for (final MapEntry(key: name, value: (behind, colourAt))
         in backgrounds.entries) {
-      await controller.show(standInSource(), seconds: 2);
+      await answered(
+        controller.show(standInSource(), seconds: 2),
+        'the frame showing 2 seconds behind $name',
+      );
       await mount(tester, controller, behind: behind);
       final over = expected(
         frameWidth: 270,
@@ -126,9 +146,12 @@ void main() {
       );
       // The same request without `transparent`: the engine's own background is in the frame, and the app's
       // colour no longer shows through it.
-      await controller.show(
-        standInSource(opaque: true, background: 0x203A8F),
-        seconds: 2,
+      await answered(
+        controller.show(
+          standInSource(opaque: true, background: 0x203A8F),
+          seconds: 2,
+        ),
+        'the opaque frame showing 2 seconds behind $name',
       );
       expect(
         difference(await shownIn(tester), over).mean,
@@ -136,7 +159,7 @@ void main() {
         reason: '$name, without the alpha',
       );
     }
-  });
+  }, timeout: testLimit);
 
   testWidgets('a size asked above the content settles at the content\'s own '
       'pixels, another aspect shows it centred between transparent bars, and '
@@ -146,7 +169,10 @@ void main() {
     final small = standInSource(width: 270, height: 480);
     final controller = await preview(1080, 1920);
     final textureId = controller.handle.textureId;
-    await controller.show(small, seconds: 1);
+    await answered(
+      controller.show(small, seconds: 1),
+      'the small content\'s frame showing 1 second',
+    );
     expect(controller.handle.pixelSize.value, const Size(270, 480));
     await mount(tester, controller);
     expect(
@@ -158,7 +184,10 @@ void main() {
     );
 
     // Wider than the content: the height limits the fit, and the bars are at the sides.
-    await controller.setPixelSize(const Size(400, 400));
+    await answered(
+      controller.setPixelSize(const Size(400, 400)),
+      'the size in use restated as 400 by 400 pixels',
+    );
     expect(controller.handle.pixelSize.value, const Size(400, 400));
     await tester.pump();
     final barred = await shownIn(tester);
@@ -179,9 +208,15 @@ void main() {
     expect(pixelAt(barred, 360, 200), [0, 0, 0, 0]);
 
     // Asked far above a content that is itself wider than tall: the width limits the fit.
-    await controller.setPixelSize(const Size(1200, 1200));
+    await answered(
+      controller.setPixelSize(const Size(1200, 1200)),
+      'the size in use restated as 1200 by 1200 pixels',
+    );
     final wide = standInSource(width: 480, height: 270);
-    await controller.show(wide, seconds: 3);
+    await answered(
+      controller.show(wide, seconds: 3),
+      'the wider content\'s frame showing 3 seconds',
+    );
     expect(controller.handle.pixelSize.value, const Size(480, 480));
     await tester.pump();
     final moved = await shownIn(tester);
@@ -202,16 +237,22 @@ void main() {
     expect(pixelAt(moved, 240, 20), [0, 0, 0, 0]);
     expect(pixelAt(moved, 240, 460), [0, 0, 0, 0]);
     expect(controller.handle.textureId, textureId);
-  });
+  }, timeout: testLimit);
 
   testWidgets('a new size reaches the next frame behind the same texture, at '
       'rest and while playing', (tester) async {
     final controller = await preview(270, 480);
     final textureId = controller.handle.textureId;
     final source = standInSource();
-    await controller.show(source, seconds: 1);
+    await answered(
+      controller.show(source, seconds: 1),
+      'the frame showing 1 second at the texture\'s first size',
+    );
     await mount(tester, controller);
-    await controller.setPixelSize(const Size(135, 240));
+    await answered(
+      controller.setPixelSize(const Size(135, 240)),
+      'the size in use halved behind the same texture',
+    );
     expect(controller.handle.pixelSize.value, const Size(135, 240));
     // At rest the last request is drawn again at the new size by itself.
     await tester.pump(const Duration(milliseconds: 300));
@@ -222,10 +263,19 @@ void main() {
       ),
       isThePicture,
     );
-    await controller.play(source, from: 0, framesPerSecond: 30);
-    await controller.setPixelSize(const Size(270, 480));
+    await answered(
+      controller.play(source, from: 0, framesPerSecond: 30),
+      'the play asked at the texture\'s halved size',
+    );
+    await answered(
+      controller.setPixelSize(const Size(270, 480)),
+      'the size in use put back to 270 by 480 pixels mid-play',
+    );
     await tester.pump(const Duration(milliseconds: 300));
-    final last = await controller.stop();
+    final last = await answered(
+      controller.stop(),
+      'the play\'s last frame, held by the stop',
+    );
     expect(controller.handle.pixelSize.value, const Size(270, 480));
     expect(
       difference(
@@ -235,7 +285,7 @@ void main() {
       isThePicture,
     );
     expect(controller.handle.textureId, textureId);
-  });
+  }, timeout: testLimit);
 
   testWidgets('requests made faster than frames are drawn coalesce to the '
       'newest', (tester) async {
@@ -243,7 +293,11 @@ void main() {
     // Each frame holds the engine for 40 ms, and twenty are asked at once.
     final source = standInSource(costMillis: 40);
     final answers = await Future.wait([
-      for (var n = 0; n < 20; n++) controller.show(source, seconds: n / 10),
+      for (var n = 0; n < 20; n++)
+        answered(
+          controller.show(source, seconds: n / 10),
+          'show number $n of the twenty asked at once',
+        ),
     ]);
     // The newest is always drawn, whatever became of the rest, and nothing older is drawn after something
     // newer: the native side tells the order they were asked in, on whichever of its threads each arrived.
@@ -264,7 +318,7 @@ void main() {
     expect(stats.drawn, drawn.length);
     expect(stats.replaced, 20 - drawn.length);
     expect(stats.late, 0);
-  });
+  }, timeout: testLimit);
 
   testWidgets('a play is paced natively: it answers its clock once the first '
       'frame is in the texture, draws every frame, and stops with the last '
@@ -275,18 +329,29 @@ void main() {
     controller.handle.shown.addListener(
       () => reports.add(controller.handle.shown.value!),
     );
-    final playback = await controller.play(
-      source,
-      from: 1,
-      framesPerSecond: 30,
+    final playback = await answered(
+      controller.play(source, from: 1, framesPerSecond: 30),
+      'the play asked from 1 second at thirty frames a second',
     );
     expect(playback.source, same(source));
     expect(playback.from, 1);
-    expect((await controller.currentShown())!.seconds, greaterThanOrEqualTo(1));
+    expect(
+      (await answered(
+        controller.currentShown(),
+        'the frame the play had reached by then',
+      ))!.seconds,
+      greaterThanOrEqualTo(1),
+    );
     await mount(tester, controller);
     await tester.pump(const Duration(seconds: 2));
-    final last = await controller.stop();
-    final drawnAtStop = (await controller.currentShown())!;
+    final last = await answered(
+      controller.stop(),
+      'the play\'s last frame, held by the stop after two seconds',
+    );
+    final drawnAtStop = await answered(
+      controller.currentShown(),
+      'the frame shown when the stop answered',
+    );
     expect(last, drawnAtStop);
     // Two seconds at thirty frames a second, less what a busy machine's emulator drops.
     expect(last!.seconds, greaterThan(2));
@@ -304,7 +369,13 @@ void main() {
     expect(reports.every((report) => identical(report.source, source)), isTrue);
     // Nothing is drawn or told after the stop has answered.
     await tester.pump(const Duration(milliseconds: 300));
-    expect(await controller.currentShown(), drawnAtStop);
+    expect(
+      await answered(
+        controller.currentShown(),
+        'the shown frame after the stop, which must not have moved',
+      ),
+      drawnAtStop,
+    );
     expect(controller.handle.shown.value, last);
     final picture = await shownIn(tester);
     final [red, green, _, _] = pixelAt(picture, 135, 5);
@@ -314,34 +385,47 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 1100));
     expect(controller.handle.stats.value.drawn, greaterThan(30));
-  });
+  }, timeout: testLimit);
 
   testWidgets('a play that does not report its frames leaves the report as it '
       'was until it is asked for', (tester) async {
     final controller = await preview(270, 480);
     final source = standInSource();
-    final before = await controller.show(source, seconds: 4);
+    final before = await answered(
+      controller.show(source, seconds: 4),
+      'the frame showing 4 seconds the unreported play starts from',
+    );
     await tester.pump(const Duration(milliseconds: 100));
-    await controller.play(
-      source,
-      from: 0,
-      framesPerSecond: 30,
-      reportShown: false,
+    await answered(
+      controller.play(source, from: 0, framesPerSecond: 30, reportShown: false),
+      'the play that reports nothing',
     );
     await tester.pump(const Duration(milliseconds: 500));
     expect(controller.handle.shown.value, before);
-    expect((await controller.stop())!.seconds, lessThan(4));
-  });
+    expect(
+      (await answered(
+        controller.stop(),
+        'the unreported play\'s last frame, held by the stop',
+      ))!.seconds,
+      lessThan(4),
+    );
+  }, timeout: testLimit);
 
   testWidgets('a request the engine refuses is a typed failure and leaves the '
       'status as it was, and the next one draws', (tester) async {
     final controller = await preview(270, 480);
-    await controller.show(standInSource(), seconds: 1);
+    await answered(
+      controller.show(standInSource(), seconds: 1),
+      'the drawn frame before the refusals',
+    );
     await tester.pump(const Duration(milliseconds: 100));
     await expectLater(
-      controller.show(
-        standInSource(fail: {'kind': 'notFound', 'detail': 'no composition'}),
-        seconds: 1,
+      answered(
+        controller.show(
+          standInSource(fail: {'kind': 'notFound', 'detail': 'no composition'}),
+          seconds: 1,
+        ),
+        'the show the engine is to refuse as no composition',
       ),
       throwsA(
         isA<NotFoundException>().having(
@@ -352,29 +436,41 @@ void main() {
       ),
     );
     await expectLater(
-      controller.play(
-        standInSource(fail: {'kind': 'notFound', 'detail': 'no composition'}),
-        from: 0,
-        framesPerSecond: 30,
+      answered(
+        controller.play(
+          standInSource(fail: {'kind': 'notFound', 'detail': 'no composition'}),
+          from: 0,
+          framesPerSecond: 30,
+        ),
+        'the play the engine is to refuse as no composition',
       ),
       throwsA(isA<NotFoundException>()),
     );
     await tester.pump(const Duration(milliseconds: 100));
     expect(controller.handle.status.value.state, PreviewState.ready);
-    expect((await controller.show(standInSource(), seconds: 2))!.seconds, 2);
-  });
+    expect(
+      (await answered(
+        controller.show(standInSource(), seconds: 2),
+        'the next show after the refusals, which draws',
+      ))!.seconds,
+      2,
+    );
+  }, timeout: testLimit);
 
   testWidgets('a play whose engine refuses its fifth frame ends, and the '
       'status says why until the next frame is drawn', (tester) async {
     final controller = await preview(270, 480);
     final status = controller.handle.status;
-    await controller.play(
-      standInSource(
-        fail: {'kind': 'notFound', 'detail': 'the layer is gone'},
-        failAfter: 4,
+    await answered(
+      controller.play(
+        standInSource(
+          fail: {'kind': 'notFound', 'detail': 'the layer is gone'},
+          failAfter: 4,
+        ),
+        from: 0,
+        framesPerSecond: 30,
       ),
-      from: 0,
-      framesPerSecond: 30,
+      'the play whose fifth frame the engine is to refuse',
     );
     // The reports are told as they come: the refusal is the second status, after the first frame's ready.
     for (var wait = 0; status.value.error == null && wait < 100; wait++) {
@@ -392,12 +488,15 @@ void main() {
     final lastDrawn = controller.handle.stats.value.drawn;
     await tester.pump(const Duration(milliseconds: 300));
     expect(controller.handle.stats.value.drawn, lastDrawn);
-    await controller.show(standInSource(), seconds: 2);
+    await answered(
+      controller.show(standInSource(), seconds: 2),
+      'the show that clears the refused play\'s error',
+    );
     for (var wait = 0; status.value.error != null && wait < 100; wait++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
     expect(status.value, const PreviewStatus(PreviewState.ready));
-  });
+  }, timeout: testLimit);
 
   testWidgets(
     'a preview\'s frames are asked of the engine from IO workers',
@@ -405,7 +504,11 @@ void main() {
       final controller = await preview(270, 480);
       await controller.show(standInSource(), seconds: 1);
       final threads =
-          (await rig.engine.request('threads', {}))! as Map<String, Object?>;
+          (await answered(
+                rig.engine.request('threads', {}),
+                'the answer of which threads the engine was used on',
+              ))!
+              as Map<String, Object?>;
       // The thread the engine was made on, and each call of it entered on: the `recovery` its start reads, the
       // preview's request and frame, and this one.
       expect(threads['seen'], hasLength(5));
@@ -414,6 +517,7 @@ void main() {
     // Swift runs an async call of an engine off every actor whoever makes it, so where a frame was asked says
     // nothing there; the Swift tests hold what the host does with a preview's calls.
     skip: !Platform.isAndroid,
+    timeout: testLimit,
   );
 
   testWidgets('two previews of one engine each hold their own picture', (
@@ -422,8 +526,14 @@ void main() {
     final first = await preview(270, 480);
     final second = await preview(135, 240);
     expect(second.handle.textureId, isNot(first.handle.textureId));
-    await first.show(standInSource(), seconds: 1);
-    await second.show(standInSource(), seconds: 2);
+    await answered(
+      first.show(standInSource(), seconds: 1),
+      'the first preview\'s own frame',
+    );
+    await answered(
+      second.show(standInSource(), seconds: 2),
+      'the second preview\'s own frame',
+    );
     await mount(tester, first);
     expect(
       difference(
@@ -440,14 +550,23 @@ void main() {
       ),
       isThePicture,
     );
-  });
+  }, timeout: testLimit);
 
   testWidgets('dispose at any moment ends the preview: with a frame being '
       'drawn, and during a play', (tester) async {
     final drawing = await preview(270, 480);
     final pending = drawing.show(standInSource(costMillis: 200), seconds: 1);
-    await drawing.dispose();
-    expect(await pending, isNull);
+    await answered(
+      drawing.dispose(),
+      'the end of the preview taken while its frame was being drawn',
+    );
+    expect(
+      await answered(
+        pending,
+        'the slow show, which the dispose answers with nothing',
+      ),
+      isNull,
+    );
     expect(drawing.handle.status.value.state, PreviewState.disposed);
     await expectLater(
       drawing.show(standInSource(), seconds: 1),
@@ -455,24 +574,36 @@ void main() {
     );
 
     final playing = await preview(270, 480);
-    await playing.play(standInSource(), from: 0, framesPerSecond: 60);
+    await answered(
+      playing.play(standInSource(), from: 0, framesPerSecond: 60),
+      'the play asked before the preview is ended mid-run',
+    );
     await mount(tester, playing);
     await tester.pump(const Duration(milliseconds: 200));
-    await playing.dispose();
+    await answered(
+      playing.dispose(),
+      'the end of the preview taken during a play',
+    );
     // The texture is gone from the registry; the widget that still names it draws nothing and nothing crashes.
     await tester.pump(const Duration(milliseconds: 300));
     expect(tester.takeException(), isNull);
-  });
+  }, timeout: testLimit);
 
   testWidgets('an engine that ends takes its previews with it', (tester) async {
-    final other = await CraftEngine.start(standInNoun);
-    final controller = await PreviewController.create(
-      other,
-      pixelSize: const Size(270, 480),
+    final other = await answered(
+      CraftEngine.start(standInNoun),
+      'the second stand-in engine\'s start',
+    );
+    final controller = await answered(
+      PreviewController.create(other, pixelSize: const Size(270, 480)),
+      'the making of the preview of the engine that will end',
     );
     rig.controllers.add(controller);
-    await controller.show(standInSource(), seconds: 1);
-    await other.shutDown();
+    await answered(
+      controller.show(standInSource(), seconds: 1),
+      'the frame drawn before the engine ends',
+    );
+    await answered(other.shutDown(), 'the end of the second engine');
     await tester.pump(const Duration(milliseconds: 200));
     expect(controller.handle.status.value.state, PreviewState.unavailable);
     await expectLater(
@@ -485,22 +616,31 @@ void main() {
         ),
       ),
     );
-  });
+  }, timeout: testLimit);
 
   testWidgets('the first preview a new Dart isolate asks for ends every '
       'preview of the isolate before, a second one ends nothing, and the new '
       'preview draws', (tester) async {
     final earlier = await preview(270, 480);
-    await earlier.play(standInSource(), from: 0, framesPerSecond: 30);
+    await answered(
+      earlier.play(standInSource(), from: 0, framesPerSecond: 30),
+      'the earlier preview\'s play, before the new isolate asks',
+    );
     // A bridge with a session of its own is what a Dart that restarted is to the native side.
     final restarted = CraftBridge(session: 1);
-    final found = (await restarted.runningEngines()).last;
-    final first = await PreviewController.create(
-      found,
-      pixelSize: const Size(270, 480),
+    final found = await answered(
+      restarted.runningEngines(),
+      'the engines this Flutter process found running',
+    ).then((found) => found.last);
+    final first = await answered(
+      PreviewController.create(found, pixelSize: const Size(270, 480)),
+      'the new isolate\'s first preview, which ends every preview before',
     );
     await expectLater(
-      earlier.currentShown(),
+      answered(
+        earlier.currentShown(),
+        'the earlier preview, which the new isolate ended natively',
+      ),
       throwsA(
         isA<InternalErrorException>().having(
           (error) => error.message,
@@ -509,12 +649,24 @@ void main() {
         ),
       ),
     );
-    final second = await PreviewController.create(
-      found,
-      pixelSize: const Size(135, 240),
+    final second = await answered(
+      PreviewController.create(found, pixelSize: const Size(135, 240)),
+      'the new isolate\'s second preview, which ends nothing',
     );
-    expect((await first.show(standInSource(), seconds: 1))!.seconds, 1);
-    expect((await second.show(standInSource(), seconds: 2))!.seconds, 2);
+    expect(
+      (await answered(
+        first.show(standInSource(), seconds: 1),
+        'the new isolate\'s first preview drawing',
+      ))!.seconds,
+      1,
+    );
+    expect(
+      (await answered(
+        second.show(standInSource(), seconds: 2),
+        'the new isolate\'s second preview drawing',
+      ))!.seconds,
+      2,
+    );
     await mount(tester, first);
     expect(
       difference(
@@ -523,13 +675,22 @@ void main() {
       ),
       isThePicture,
     );
-    await first.dispose();
-    await second.dispose();
+    await answered(
+      first.dispose(),
+      'the end of the new isolate\'s first preview',
+    );
+    await answered(
+      second.dispose(),
+      'the end of the new isolate\'s second preview',
+    );
     // The earlier isolate's controller was ended natively; its own dispose finds nothing to end.
     rig.controllers.remove(earlier);
     await expectLater(
-      earlier.dispose(),
+      answered(
+        earlier.dispose(),
+        'the earlier preview\'s own end, which found nothing to end',
+      ),
       throwsA(isA<InternalErrorException>()),
     );
-  });
+  }, timeout: testLimit);
 }

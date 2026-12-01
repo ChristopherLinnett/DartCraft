@@ -1033,7 +1033,10 @@ void main() {
           );
         },
         'a preview played and stopped': () async {
-          final Future<void> told = nextChangeOf(preview!.handle.shown);
+          final Future<void> told = nextChangeOf(
+            preview!.handle.shown,
+            what: 'the preview\'s shown frame, told next',
+          );
           await preview!.playComp(
             figures.value!,
             comp: previewed,
@@ -1065,7 +1068,7 @@ void main() {
       history: () => askTool(core.mcp, EngineTools.history),
       state: () => askTool(core.mcp, EngineTools.getState),
     );
-  });
+  }, timeout: testLimit);
 }
 
 /// The uid of the mask in the property tree of [answer]: the one group the engine marks as a mask.

@@ -240,7 +240,7 @@ void main() {
       final num blueItem = await itemNamed(engine, 'blue.png');
       expect(blueItem, isNot(redItem));
       expect(photo.value, blueItem);
-    });
+    }, timeout: testLimit);
 
     test('finds a control by its name in any case', () async {
       final TemplateInstance card = await openCard(
@@ -251,7 +251,7 @@ void main() {
       );
       await card.set('name', 'Lower');
       expect(controlNamed(await card.controls(), 'Name').value, 'Lower');
-    });
+    }, timeout: testLimit);
 
     test('refuses what the engine refuses, as the error of its kind, in its '
         'words', () async {
@@ -327,7 +327,7 @@ void main() {
         before,
         reason: 'a value that does not suit is refused before any import',
       );
-    });
+    }, timeout: testLimit);
 
     test('refuses a media file that does not import, in the words of the '
         'engine\'s own template runner, and sets nothing', () async {
@@ -365,7 +365,7 @@ void main() {
         await itemNamed(engine, 'red.png'),
         reason: 'the control still shows the picture before the refusals',
       );
-    });
+    }, timeout: testLimit);
 
     test('refuses a template the engine cannot read: one that is no template, '
         'one that is not there and one outside its folders', () async {
@@ -399,7 +399,7 @@ void main() {
           ),
         ),
       );
-    });
+    }, timeout: testLimit);
 
     test('refuses a call of the template methods that the typed calls do not '
         'make, through the generic doors, in the engine\'s words', () async {
@@ -442,7 +442,7 @@ void main() {
           throwsA(refusedAs<InvalidParamsException>(words)),
         );
       }
-    });
+    }, timeout: testLimit);
 
     test('renders the card to a file with progress, and answers where it '
         'wrote it', () async {
@@ -481,7 +481,7 @@ void main() {
           greaterThanOrEqualTo(reports[index - 1].done),
         );
       }
-    });
+    }, timeout: testLimit);
 
     test(
       'renders the frames of the card to the files the request names',
@@ -502,6 +502,7 @@ void main() {
             if (file.path.contains('/frame_')) file.path,
         ], hasLength(cardFrames));
       },
+      timeout: testLimit,
     );
 
     test('a render that is cancelled fails with a CancelledException and '
@@ -522,7 +523,7 @@ void main() {
       job.progress.listen((Progress report) {
         if (report.done > 0 && !started.isCompleted) started.complete();
       });
-      await started.future.timeout(patience);
+      await answered(started.future, 'the render\'s first report of work');
       await job.cancel();
       await expectLater(job.result, throwsA(isA<CancelledException>()));
       expect(
@@ -530,7 +531,7 @@ void main() {
         isEmpty,
         reason: 'the engine deletes what a stopped render had written',
       );
-    });
+    }, timeout: testLimit);
 
     test('lists a group and a comment of the template, which hold no value, '
         'in their place among the controls', () async {
@@ -565,7 +566,7 @@ void main() {
         expect(control.path, isNull);
         expect(control.value, isNull);
       }
-    });
+    }, timeout: testLimit);
 
     test('a control\'s path and the instance\'s layer reach its property '
         'through the engine\'s own read and write', () async {
@@ -595,7 +596,7 @@ void main() {
         time: 1,
       );
       expect(keyed['animated'], isTrue);
-    });
+    }, timeout: testLimit);
 
     test('a render over a file replaces it, and one that is cancelled '
         'removes what was at that name', () async {
@@ -632,11 +633,14 @@ void main() {
       cancelled.progress.listen((Progress report) {
         if (report.done > 0 && !started.isCompleted) started.complete();
       });
-      await started.future.timeout(patience);
+      await answered(
+        started.future,
+        'the cancelled render\'s first report of work',
+      );
       await cancelled.cancel();
       await expectLater(cancelled.result, throwsA(isA<CancelledException>()));
       expect(removed.existsSync(), isFalse);
-    });
+    }, timeout: testLimit);
 
     test('refuses a render request the engine refuses, as the failure of the '
         'job\'s result, in its words', () async {
@@ -689,7 +693,7 @@ void main() {
         await expectLater(job.result, throwsA(refused), reason: '$output');
       }
       expect(folders.out.listSync(), isEmpty);
-    });
+    }, timeout: testLimit);
   });
 
   group('through a document', () {
@@ -774,7 +778,7 @@ void main() {
         'Import',
         'Replace Media',
       ]);
-    });
+    }, timeout: testLimit);
 
     test(
       'a template\'s frame, which only the generic call can ask for, changes '
@@ -786,7 +790,10 @@ void main() {
           final int before = steps().length;
           final int held = document.compositions.value!.compositions.length;
           // The round that follows the call tells the history of the steps the instance took.
-          final Future<void> told = nextChangeOf(document.history);
+          final Future<void> told = nextChangeOf(
+            document.history,
+            what: 'the document\'s history, told next',
+          );
           final FrameData frame = await document.engine.frame(<String, Object?>{
             'template': folders.template.path,
             'values': <String, Object?>{'Name': 'Sam'},
@@ -864,7 +871,7 @@ void main() {
       expect(document.jobs.value!.exports.single.id, job.id);
       expect(document.jobs.value!.isBusy, isFalse);
       expect(steps(), contains('Add to Render Queue'));
-    });
+    }, timeout: testLimit);
 
     /// Matches the engine's own refusal of a composition that is not there.
     Matcher noComposition(TemplateInstance card) =>
@@ -896,7 +903,7 @@ void main() {
       }
       await card.set('Name', 'Back');
       expect(controlNamed(await card.controls(), 'Name').value, 'Back');
-    });
+    }, timeout: testLimit);
 
     test('a deleted composition\'s instance is refused while another is '
         'active, and that other is untouched', () async {
@@ -921,7 +928,7 @@ void main() {
       );
       await expectLater(deleted.controls(), throwsA(noComposition(deleted)));
       expect(controlNamed(await other.controls(), 'Name').overridden, isFalse);
-    });
+    }, timeout: testLimit);
 
     test('two open instances each keep to their own composition', () async {
       final EffectsEngine engine = document.engine;
@@ -936,7 +943,7 @@ void main() {
       await second.set('Name', 'Second');
       expect(controlNamed(await first.controls(), 'Name').value, 'First');
       expect(controlNamed(await second.controls(), 'Name').value, 'Second');
-    });
+    }, timeout: testLimit);
 
     test('an instance of an engine that ended is a typed refusal', () async {
       final TemplateInstance card = await document.engine.templates.open(
@@ -952,7 +959,7 @@ void main() {
         card.setMedia('Photo', red.path),
         throwsA(isA<CraftException>()),
       );
-    });
+    }, timeout: testLimit);
 
     test('a render started while an export runs and the export both finish, '
         'and the jobs slice holds both to their ends', () async {
@@ -986,6 +993,6 @@ void main() {
         document.jobs.value!.exports.map((ExportState state) => state.phase),
         everyElement(ExportPhase.succeeded),
       );
-    });
+    }, timeout: testLimit);
   });
 }

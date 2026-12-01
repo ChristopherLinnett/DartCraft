@@ -21,6 +21,8 @@ import 'conformance/left_out.dart';
 import 'conformance/scenario_runner.dart';
 import 'parent_assets.dart';
 
+import 'waits.dart';
+
 /// The path of a file of the corpus among the app's assets.
 String assetOf(String path) => '$corpusFolder/$path';
 
@@ -81,13 +83,16 @@ Future<void> main() async {
     expect(began, <String>[
       for (final Scenario scenario in plan.run) scenario.id,
     ]);
-  });
+  }, timeout: testLimit);
 }
 
 /// Declares the one test of a run that has no corpus to take, which fails saying [why]: there are then
 /// no scenarios to name.
-void refuse(String why) =>
-    test('the corpus is one this runner takes', () => fail(why));
+void refuse(String why) => test(
+  'the corpus is one this runner takes',
+  () => fail(why),
+  timeout: testLimit,
+);
 
 /// Runs [scenario] on engines of its own, and fails with everything it found wrong.
 Future<void> holdScenario(Scenario scenario) async {

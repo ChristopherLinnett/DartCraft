@@ -109,7 +109,7 @@ void main() {
     expect(valueIn<int>(read, 'width'), 640);
     expect(valueIn<int>(read, 'height'), 360);
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   test('a method of the engine other than exec crosses under its own name: a '
       'run of two steps, and the properties of the layer they made', () async {
@@ -135,7 +135,7 @@ void main() {
     );
     expect(properties['name'], 'Made by a run');
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   test('jsonNull crosses as JSON null: a property that names a layer is set '
       'to none, one undo gives the layer back, and a property that cannot '
@@ -197,7 +197,7 @@ void main() {
       ),
     );
     await document.dispose();
-  });
+  }, timeout: testLimit);
 
   test('the tour says what it says it does: a command as a method, an enum '
       'key, extra, ids read from replies, and a refusal caught by its '
@@ -221,7 +221,7 @@ void main() {
       lines.last,
       allOf(startsWith('make the layer first: '), contains('$absentLayer')),
     );
-  });
+  }, timeout: testLimit);
 
   group('a document over a started engine', () {
     test('holds the engine\'s state: a command made through the document '
@@ -239,7 +239,10 @@ void main() {
         const CompositionsState(<CompositionSummary>[]),
       );
 
-      final Future<void> changed = nextChangeOf(compositions);
+      final Future<void> changed = nextChangeOf(
+        compositions,
+        what: 'the compositions slice, told next',
+      );
       final int comp = valueIn<int>(
         await document.engine.comp.new_(
           name: 'Through the document',
@@ -279,7 +282,7 @@ void main() {
       expect(compositions.error.value, isNull);
       expect(document.error.value, isNull);
       await document.engine.shutDown();
-    });
+    }, timeout: testLimit);
 
     test('reads every slice from the engine\'s own replies: the project, the '
         'editor\'s state, a composition, a layer, its property tree and one '
@@ -356,7 +359,10 @@ void main() {
 
       // A call through the document changes the property, and the slice
       // follows it to what the engine answers now.
-      final Future<void> changed = nextChangeOf(property);
+      final Future<void> changed = nextChangeOf(
+        property,
+        what: 'the property tree, read next',
+      );
       await engine.set(
         path: opacity,
         layer: ItemReference.id(layer),
@@ -372,7 +378,7 @@ void main() {
       expect(property.error.value, isNull);
       expect(document.error.value, isNull);
       await engine.shutDown();
-    });
+    }, timeout: testLimit);
 
     test('ends as its engine is shut down through it: a refresh is answered '
         'that the document was disposed of, a call through it is the '
@@ -386,34 +392,50 @@ void main() {
       expect(await document.refresh(), RefreshOutcome.readEverything);
       final CompositionsState? last = compositions.value;
       expect(last!.compositions.single.name, 'Before the end');
-      final Recovery atStart = await document.engine.recovery().timeout(
-        patience,
+      final Recovery atStart = await answered(
+        document.engine.recovery(),
+        'what recovery answers an engine that has ended, as at the start',
       );
 
-      await document.engine.shutDown().timeout(patience);
+      await answered(
+        document.engine.shutDown(),
+        'the end of the engine under a document still held',
+      );
       expect(await CraftEngine.running(), hasLength(running));
       expect(
-        await document.refresh().timeout(patience),
+        await answered(
+          document.refresh(),
+          'a read asked of a document whose engine ended',
+        ),
         RefreshOutcome.disposed,
       );
       await expectLater(
-        makeComposition(document.engine, 'After the end').timeout(patience),
+        answered(
+          makeComposition(document.engine, 'After the end'),
+          'a composition asked of the ended engine',
+        ),
         failsAsShutDown,
       );
       // The two calls the parent's own engine answers after its end, through
       // the bridge: recovery tells the start's report back again, and this
       // dispose afterwards meets no error.
       expectRecoveryAgain(
-        await document.engine.recovery().timeout(patience),
+        await answered(
+          document.engine.recovery(),
+          'what recovery answers an engine that has ended',
+        ),
         atStart,
       );
-      await document.dispose().timeout(patience);
+      await answered(
+        document.dispose(),
+        'the end of the document whose engine ended first',
+      );
       // The state stays what the engine last answered, with no failure of a
       // read that was never made.
       expect(compositions.value, same(last));
       expect(compositions.error.value, isNull);
       expect(document.error.value, isNull);
-    });
+    }, timeout: testLimit);
 
     test('that is disposed of ends the engine it started, which the native '
         'side holds no more: a call through the document is the engine\'s '
@@ -428,29 +450,45 @@ void main() {
       expect(await document.refresh(), RefreshOutcome.readEverything);
       expect(await CraftEngine.running(), hasLength(running + 1));
       final CompositionsState? last = compositions.value;
-      final Recovery atStart = await document.engine.recovery().timeout(
-        patience,
+      final Recovery atStart = await answered(
+        document.engine.recovery(),
+        'what recovery answers an engine that has ended, as at the start',
       );
 
-      await document.dispose().timeout(patience);
+      await answered(
+        document.dispose(),
+        'the end of the document, taking its engine with it',
+      );
       expect(await CraftEngine.running(), hasLength(running));
       expect(await document.refresh(), RefreshOutcome.disposed);
       await expectLater(
-        compositionsOf(document.engine).timeout(patience),
+        answered(
+          compositionsOf(document.engine),
+          'the compositions asked of the ended engine',
+        ),
         failsAsShutDown,
       );
-      await document.dispose().timeout(patience);
+      await answered(
+        document.dispose(),
+        'a second dispose, asked for nothing more',
+      );
       // The parent's SDK answers a second shut down with nothing, and the
       // core keeps it: this shut down after the dispose succeeds and ends
       // nothing, and recovery tells the start's report back as it did.
-      await document.engine.shutDown().timeout(patience);
+      await answered(
+        document.engine.shutDown(),
+        'the second shut down, which the engine answers with nothing',
+      );
       expectRecoveryAgain(
-        await document.engine.recovery().timeout(patience),
+        await answered(
+          document.engine.recovery(),
+          'what recovery answers an engine that has ended',
+        ),
         atStart,
       );
       expect(compositions.value, same(last));
       expect(document.error.value, isNull);
-    });
+    }, timeout: testLimit);
 
     test('starts its engine in the folders, with the GPU choice and with the '
         'length an app gives it', () async {
@@ -476,7 +514,7 @@ void main() {
       final Recovery recovery = await document.engine.recovery();
       expect(recovery.removed, isEmpty);
       await document.engine.shutDown();
-    });
+    }, timeout: testLimit);
   });
 
   group('folders', () {
@@ -506,7 +544,7 @@ void main() {
           reason: working,
         );
       }
-    });
+    }, timeout: testLimit);
 
     test('a container that cannot be made is a typed failure that names it, '
         'and the next start still answers', () async {
@@ -532,7 +570,7 @@ void main() {
       );
       expect(await compositionsOf(engine), isEmpty);
       await engine.shutDown();
-    });
+    }, timeout: testLimit);
 
     test('a container where no app may write is a typed failure that names '
         'it', () async {
@@ -549,7 +587,7 @@ void main() {
           ),
         ),
       );
-    });
+    }, timeout: testLimit);
 
     test('a working folder outside the container is a typed failure that '
         'names both', () async {
@@ -566,7 +604,7 @@ void main() {
           ),
         ),
       );
-    });
+    }, timeout: testLimit);
   });
 
   group('the GPU choice reaches the engine, which reports how it renders', () {
@@ -579,7 +617,7 @@ void main() {
       );
       expect(valueIn<String>(await rendererOf(engine), 'active'), 'cpu');
       await engine.shutDown();
-    });
+    }, timeout: testLimit);
 
     test('asked for a GPU, it names the device it renders on, or says why '
         'it has none', () async {
@@ -597,7 +635,7 @@ void main() {
           fail('the engine renders on neither a GPU nor the CPU: $other');
       }
       await engine.shutDown();
-    });
+    }, timeout: testLimit);
   });
 
   test('a second start is a second engine, with a thread and a document of '
@@ -625,7 +663,7 @@ void main() {
     await first.shutDown();
     expect(await compositionsOf(second), <String>['In the second']);
     await second.shutDown();
-  });
+  }, timeout: testLimit);
 
   test('a start after a shut down is a new engine, and the one shut down '
       'answers no call but its report and a second shut down', () async {
@@ -656,7 +694,7 @@ void main() {
     // Nothing the ended one was asked reached the new one.
     expect(await compositionsOf(engine), <String>['After the shut down']);
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   test('a whole number reaches the engine whole, whatever holds it: steps '
       'held in a double are taken back', () async {
@@ -670,7 +708,7 @@ void main() {
     expect(valueIn<List<Object?>>(history, 'redo'), hasLength(2));
     expect(await compositionsOf(engine), <String>['One']);
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   test('a reply reaches Dart as the engine wrote it: a number written with a '
       'point is a double, and the keys are in the engine\'s order', () async {
@@ -695,7 +733,7 @@ void main() {
     expect(info.keys.toList(), orderedEquals(info.keys.toList()..sort()));
     expect(info.keys, containsAll(<String>['background', 'workArea']));
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   test('a line of the MCP transport crosses as text and as JSON, and a '
       'message that needs no reply has none', () async {
@@ -728,7 +766,7 @@ void main() {
       isNull,
     );
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   test('a reply too long to decode in place is decoded, both parses of it, '
       'to what a short one is, on another isolate than the one that asked, '
@@ -753,7 +791,7 @@ void main() {
       Isolate.current.debugName,
     );
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   test('a first start found nothing an export left behind', () async {
     final Directory scratch = Directory.systemTemp.createTempSync('recovery-');
@@ -768,7 +806,7 @@ void main() {
     expect(recovery.failed, isEmpty);
     expect(recovery.journal, isEmpty);
     await engine.shutDown();
-  });
+  }, timeout: testLimit);
 
   group('the parent\'s door for a frame and a job, on a real engine', () {
     late Directory scratch;
@@ -815,6 +853,7 @@ void main() {
         final List<int> png = await core.framePng(request);
         expect(png.take(4), <int>[0x89, 0x50, 0x4e, 0x47]);
       },
+      timeout: testLimit,
     );
 
     test('a job reports its progress and answers, and one that is cancelled '
@@ -830,7 +869,7 @@ void main() {
         heard.add,
       );
       expect(
-        await whole.result.timeout(patience),
+        await answered(whole.result, 'the whole movie export\'s own answer'),
         isA<Map<Object?, Object?>>(),
       );
       await listening.cancel();
@@ -846,13 +885,13 @@ void main() {
       );
       await Future.wait(<Future<void>>[cancelled.cancel(), cancelled.cancel()]);
       await expectLater(
-        cancelled.result.timeout(patience),
+        answered(cancelled.result, 'the cancelled movie export\'s end'),
         throwsA(isA<CancelledException>()),
       );
       await cancelled.cancel();
       expect(await core.jobs(), isEmpty);
       expect(await compositionsOf(engine), <String>['Calls']);
-    });
+    }, timeout: testLimit);
   });
 
   // The app itself comes last: it is the whole path at once, so when a part
@@ -874,5 +913,5 @@ void main() {
       find.text('the document holds: "Title card", 1920 by 1080, layers: 1'),
       findsOneWidget,
     );
-  });
+  }, timeout: testLimit);
 }
