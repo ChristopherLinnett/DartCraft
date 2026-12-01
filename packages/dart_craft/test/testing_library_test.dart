@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' show Size;
 
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
@@ -488,6 +489,292 @@ void main() {
     }
   });
 
+  group('a preview over the stand-in host', () {
+    // The host gives every preview a number of its own, from 1; each test here makes just the one, so it is 1.
+    const number = 1;
+    final source = PreviewSource(Uint8List.fromList('{"comp":1}'.codeUnits));
+
+    Future<PreviewController> made() async {
+      host.onPreviewCreate(
+        (create) => (
+          textureId: 41,
+          feed: PreviewFeed.frame,
+          width: create.width,
+          height: create.height,
+        ),
+      );
+      return PreviewController.create(
+        await started(),
+        pixelSize: const Size(540, 960),
+      );
+    }
+
+    test(
+      'a made preview is the texture, feed and size its script answered',
+      () async {
+        final preview = await made();
+        expect(preview.handle.textureId, 41);
+        expect(preview.handle.feed, PreviewFeed.frame);
+        expect(preview.handle.pixelSize.value, const Size(540, 960));
+        expect(preview.handle.status.value.state, PreviewState.starting);
+        await expectUnanswered(preview.show(source, seconds: 1));
+        await expectUnanswered(
+          preview.play(source, from: 0, framesPerSecond: 24),
+        );
+      },
+    );
+
+    test('a show answers the frame drawn at the time asked for', () async {
+      host.onPreviewShow(
+        (asked) => (seconds: asked.seconds, presentedMicros: 100),
+      );
+      final preview = await made();
+      final shown = await preview.show(source, seconds: 2.5);
+      expect(shown!.seconds, 2.5);
+      expect(shown.source, same(source));
+      expect(preview.handle.shown.value?.seconds, 2.5);
+    });
+
+    test(
+      'a show is held with its source and time, and a refusal crosses',
+      () async {
+        late PreviewShowCall held;
+        host.onPreviewShow((asked) {
+          held = asked;
+          return (seconds: asked.seconds, presentedMicros: 100);
+        });
+        final preview = await made();
+        await preview.show(source, seconds: 1.5);
+        expect(held.source, '{"comp":1}');
+        expect((held.seconds, held.preview), (1.5, number));
+        host.onPreviewShow(
+          (_) => throw NotFoundException('4', message: 'no comp 4'),
+        );
+        await expectLater(
+          preview.show(source, seconds: 1),
+          throwsA(isA<NotFoundException>()),
+        );
+      },
+    );
+
+    test(
+      'a play answers its clock, and the play is held as it was asked',
+      () async {
+        late PreviewPlayCall held;
+        host.onPreviewPlay((play) {
+          held = play;
+          return (startMicros: 250);
+        });
+        final preview = await made();
+        final playback = await preview.play(
+          source,
+          from: 1,
+          framesPerSecond: 10,
+          rate: 2,
+          until: 3,
+          loop: true,
+        );
+        expect(playback.startMicros, 250);
+        expect((held.from, held.framesPerSecond, held.rate), (1, 10, 2));
+        expect(held.until, 3.0);
+        expect(held.loop, isTrue);
+        expect(held.reportShown, isTrue);
+        expect(held.source, '{"comp":1}');
+      },
+    );
+
+    test(
+      'a stop answers the last frame drawn, under the newest token',
+      () async {
+        host
+          ..onPreviewShow(
+            (asked) => (seconds: asked.seconds, presentedMicros: 100),
+          )
+          ..onPreviewPlay((_) => (startMicros: 250))
+          ..onPreviewStop((stopped) {
+            expect(stopped.preview, number);
+            return (seconds: 4.25, presentedMicros: 999);
+          });
+        final preview = await made();
+        await preview.play(source, from: 0, framesPerSecond: 10);
+        final shown = await preview.stop();
+        expect(shown!.seconds, 4.25);
+        expect(preview.handle.shown.value?.seconds, 4.25);
+      },
+    );
+
+    test('a drawn answer names the newest ask, not an older one', () async {
+      host.onPreviewShow(
+        (asked) => (seconds: asked.seconds, presentedMicros: 100),
+      );
+      final newer = PreviewSource(Uint8List.fromList('{"comp":2}'.codeUnits));
+      final preview = await made();
+      await preview.show(source, seconds: 1);
+      final shown = await preview.show(newer, seconds: 2);
+      // What crossed is the second ask's frame, read back through its own source.
+      expect(shown!.source, same(newer));
+      expect(preview.handle.shown.value?.source, same(newer));
+    });
+
+    test(
+      'what a preview last drew is asked, with no call that draws',
+      () async {
+        host
+          ..onPreviewShow(
+            (asked) => (seconds: asked.seconds, presentedMicros: 100),
+          )
+          ..onPreviewShown((asked) => (seconds: 6.5, presentedMicros: 4000));
+        final preview = await made();
+        await preview.show(source, seconds: 1);
+        expect((await preview.currentShown())?.seconds, 6.5);
+      },
+    );
+
+    test(
+      'the end answers what is scripted, and the handle stands disposed',
+      () async {
+        var ended = 0;
+        host.onPreviewEnd((preview) => ended++);
+        final preview = await made();
+        await preview.dispose();
+        expect(ended, 1);
+        expect(preview.handle.status.value.state, PreviewState.disposed);
+      },
+    );
+
+    test(
+      'an end nothing scripts answers nothing, as every other kind does',
+      () async {
+        final preview = await made();
+        await expectUnanswered(preview.dispose());
+      },
+    );
+
+    test(
+      'reports reach the handle: its stand, a frame, its counts, its size',
+      () async {
+        host.onPreviewShow(
+          (asked) => (seconds: asked.seconds, presentedMicros: 90),
+        );
+        final preview = await made();
+        await preview.show(source, seconds: 0.5);
+        await host.reportPreview(
+          PreviewReport(
+            preview: number,
+            status: PreviewStatus(PreviewState.ready),
+          ),
+        );
+        expect(preview.handle.status.value.state, PreviewState.ready);
+        expect(preview.handle.status.value.error, isNull);
+        await host.reportPreview(
+          PreviewReport(
+            preview: number,
+            status: PreviewStatus(
+              PreviewState.lost,
+              error: GpuException('surface gone', message: 'gpu: surface gone'),
+            ),
+          ),
+        );
+        expect(preview.handle.status.value.state, PreviewState.lost);
+        expect(
+          preview.handle.status.value.error,
+          isA<GpuException>().having(
+            (e) => e.message,
+            'message',
+            'gpu: surface gone',
+          ),
+        );
+        await host.reportPreview(
+          PreviewReport(
+            preview: number,
+            shown: (seconds: 1.0, presentedMicros: 50, token: null),
+          ),
+        );
+        expect(preview.handle.shown.value?.seconds, 1.0);
+        await host.reportPreview(
+          PreviewReport(
+            preview: number,
+            stats: PreviewStats(replaced: 2, late: 1, renderMillis: 12),
+          ),
+        );
+        expect(
+          (
+            preview.handle.stats.value.replaced,
+            preview.handle.stats.value.late,
+            preview.handle.stats.value.renderMillis,
+          ),
+          (2, 1, 12.0),
+        );
+        await host.reportPreview(
+          PreviewReport(preview: number, size: const Size(640, 480)),
+        );
+        expect(preview.handle.pixelSize.value, const Size(640, 480));
+      },
+    );
+
+    test('a frame reported under a token no ask carried is dropped', () async {
+      final preview = await made();
+      await host.reportPreview(
+        PreviewReport(
+          preview: number,
+          shown: (seconds: 3.0, presentedMicros: 10, token: 99),
+        ),
+      );
+      expect(preview.handle.shown.value, isNull);
+    });
+
+    test('a report of a preview made in a zone that has ended is refused in '
+        'words, and waits for nothing', () async {
+      final preview = await _inAZoneThatEnds(made);
+      await expectLater(
+        host.reportPreview(
+          PreviewReport(
+            preview: number,
+            status: PreviewStatus(PreviewState.ready),
+          ),
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            startsWith('no preview heard the report'),
+          ),
+        ),
+      );
+      expect(preview.handle.status.value.state, PreviewState.starting);
+    });
+
+    test('a report over a host that has made no preview is dropped', () async {
+      await host.reportPreview(
+        PreviewReport(
+          preview: number,
+          status: PreviewStatus(PreviewState.ready),
+        ),
+      );
+    });
+
+    test('a report of a disposed preview is refused, for only the Dart side '
+        'ends one', () async {
+      await made();
+      await expectLater(
+        host.reportPreview(
+          PreviewReport(
+            preview: number,
+            status: PreviewStatus(PreviewState.disposed),
+          ),
+        ),
+        throwsA(
+          isA<ArgumentError>().having(
+            (error) => error.message,
+            'message',
+            'a disposed preview reports nothing: disposal belongs to the Dart '
+                'side alone',
+          ),
+        ),
+      );
+    });
+  });
+
   group('a call the native side refuses', () {
     for (final refusal in _refusals) {
       test('as ${refusal.runtimeType} (${refusal.message}) throws what the '
@@ -699,7 +986,7 @@ void main() {
       void elsewhere(String channel, Object? handler) =>
           handler == null ? given.remove(channel) : given.add(channel);
       host.install(elsewhere);
-      expect(given, hasLength(hostMethods.length + 1));
+      expect(given, hasLength(hostMethods.length + 2));
       StandInHost()
         ..install(binding.defaultBinaryMessenger.setMockMessageHandler)
         ..uninstall();
@@ -798,6 +1085,16 @@ void main() {
         'HeldJob',
         'JobCall',
         'McpCall',
+        'PreviewCreateCall',
+        'PreviewDrawn',
+        'PreviewFrameReport',
+        'PreviewMade',
+        'PreviewPlayCall',
+        'PreviewReport',
+        'PreviewShowCall',
+        'PreviewShownCall',
+        'PreviewStarted',
+        'PreviewStopCall',
         'RequestCall',
         'SetMockMessageHandler',
         'StandInHost',
@@ -826,7 +1123,14 @@ void main() {
           'onJobs',
           'onHeldJob',
           'onFrame',
+          'onPreviewCreate',
+          'onPreviewShow',
+          'onPreviewPlay',
+          'onPreviewStop',
+          'onPreviewShown',
+          'onPreviewEnd',
           'reportProgress',
+          'reportPreview',
           'starts',
           'requests',
           'mcpLines',

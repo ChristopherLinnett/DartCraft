@@ -241,12 +241,20 @@ void main() {
   `onHeldJob` and `onFrame` each take a closure that is handed the call and answers it, at once or from a future. A reply
   is the engine's own JSON text. A `CraftException` the closure throws is the refusal the call fails with, such as
   `throw const NotFoundException('layer 3', message: 'not found: layer 3')`. `reportProgress` reports how far a job has
-  got. A call with no script answers nothing, as in an app with no native side.
+  got. A call with no script answers nothing, as in an app with no native side. A preview is scripted the same way:
+  `onPreviewCreate`, `onPreviewShow`, `onPreviewPlay`, `onPreviewStop`, `onPreviewShown` and `onPreviewEnd` answer the
+  call each names with what it answers — the texture made, the frame drawn, the clock the play started on — and
+  `reportPreview`, awaited, tells what the native side reports while a play draws: the stand it now is in, a frame it
+  has drawn, its counts, or the size it holds, each heard by the preview controller's own listenable.
 - **Reading.** `starts`, `requests`, `mcpLines`, `jobs`, `frames`, `cancels`, `recoveries` and `shutDowns` hold every call
-  of their kind, in order: its parameters as the JSON text that crossed, its handle, its job.
+  of their kind, in order: its parameters as the JSON text that crossed, its handle, its job. A preview call reaches the
+  closure of its script, which is where a test holds what it asked.
 - **What a real host does that it does not** is told by `StandInHost` and by each of its members: above all, it refuses
   nothing of its own (an engine that was shut down goes on answering its script), it answers calls on the test's own
-  isolate, and it makes no preview.
+  isolate, and it draws no pixels: a preview's texture, frames and sizes are whatever its script answers, and a frame
+  exists when `reportPreview` says one does. What the real host keeps it keeps: a report of a preview nothing hears
+  throws a `StateError`, and reporting a preview disposed is an `ArgumentError`, since disposal belongs to the Dart side
+  alone.
 
 The library depends on no test framework, so an app that depends on this package resolves none for it: a test hands the
 host the setter of its own binding's messenger. Install one host for each test, in `setUp` and before the test starts an
