@@ -22,7 +22,12 @@ final class OpenedTemplate extends ChangeNotifier {
   /// as the template made it and filled afterwards. It is called [name].
   ///
   /// Throws what the engine refuses the open with, as a [CraftException]: a file that is no
-  /// template, one outside the folders the engine reads, or one it cannot read.
+  /// template, one outside the folders the engine reads, or one it cannot read. Nothing is opened
+  /// where the state an open would land in cannot be read beforehand: the open adds compositions and
+  /// moves what is active, and an open over a reading nobody could weigh could commit those changes
+  /// to a project that is not the one it was weighed against. Then, and where the document has
+  /// ended, a [Gone] says why, in the words the reads answered with, and nothing is asked of the
+  /// engine.
   static Future<OpenedTemplate> open(
     EffectsDocument document, {
     required String name,
@@ -30,9 +35,13 @@ final class OpenedTemplate extends ChangeNotifier {
   }) async {
     final OpenedTemplate opened = OpenedTemplate._(document, name);
     try {
-      await document.refresh();
+      if (await document.refresh() case RefreshOutcome.disposed) {
+        throw Gone('$name: ${projectClosed.words}, so it is not opened');
+      }
       opened._standsOn = opened._reading;
-      if (opened._standsOn == null) opened._letGo(opened._whyNot);
+      if (opened._standsOn == null) {
+        throw Gone('$name: ${opened._whyNot}, so it is not opened');
+      }
       opened._instance = await document.engine.templates.open(path);
     } on Object {
       opened.dispose();
@@ -100,7 +109,7 @@ final class OpenedTemplate extends ChangeNotifier {
   /// Weighs a reading that was asked for here. A document that has ended answers none.
   Future<void> _weighAnew() async {
     if (await _document.refresh() == RefreshOutcome.disposed) {
-      _letGo('the project has been closed');
+      _letGo(projectClosed.words);
     } else {
       _weigh();
     }

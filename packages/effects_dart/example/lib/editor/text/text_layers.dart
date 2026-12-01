@@ -155,27 +155,40 @@ class TextRow extends StatelessWidget {
   final bool busy;
 
   @override
-  Widget build(BuildContext context) => SliceView<LayerState>(
-    slice: () => document.composition(comp).layer(layer).row,
-    // The row is of its composition's read, whose refusal the list of them tells.
-    tells: false,
-    takes: (LayerState state) => <Object?>[state.name],
-    builder: (_, LayerState state) => SliceView<LayerPropertiesState>(
-      slice: () => treeOf(document, comp: comp, layer: layer),
-      about: state.name,
-      takes: (LayerPropertiesState tree) => <Object?>[textNodeOf(tree)?.value],
-      builder: (_, LayerPropertiesState tree) => switch (textOfTree(tree)) {
-        final String text => ApplyField(
-          label: state.name,
-          engineText: text,
-          busy: busy,
-          multiline: true,
-          finish: (String written) =>
-              writeText(document, comp: comp, layer: layer, text: written),
-        ),
-        // What the engine answers where it answers no text is shown as it answers it.
-        null => Text('${state.name}: ${valueWords(textNodeOf(tree)?.value)}'),
-      },
-    ),
-  );
+  Widget build(BuildContext context) {
+    // The one handle of the read the row shows its text of, held for twice: the slice itself, and
+    // the refusal of its read, which the field is told by. It is one object, as the state hands it
+    // out, and its identity is what is listened to.
+    final DocumentSlice<LayerPropertiesState> tree = treeOf(
+      document,
+      comp: comp,
+      layer: layer,
+    );
+    return SliceView<LayerState>(
+      slice: () => document.composition(comp).layer(layer).row,
+      // The row is of its composition's read, whose refusal the list of them tells.
+      tells: false,
+      takes: (LayerState state) => <Object?>[state.name],
+      builder: (_, LayerState state) => SliceView<LayerPropertiesState>(
+        slice: () => tree,
+        about: state.name,
+        takes: (LayerPropertiesState tree) => <Object?>[
+          textNodeOf(tree)?.value,
+        ],
+        builder: (_, LayerPropertiesState read) => switch (textOfTree(read)) {
+          final String text => ApplyField(
+            label: state.name,
+            engineText: text,
+            refused: tree.error,
+            busy: busy,
+            multiline: true,
+            finish: (String written) =>
+                writeText(document, comp: comp, layer: layer, text: written),
+          ),
+          // What the engine answers where it answers no text is shown as it answers it.
+          null => Text('${state.name}: ${valueWords(textNodeOf(read)?.value)}'),
+        },
+      ),
+    );
+  }
 }

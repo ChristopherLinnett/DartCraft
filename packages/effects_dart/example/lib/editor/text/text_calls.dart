@@ -22,6 +22,13 @@ const String firstCompositionName = 'Composition 1';
 /// text layer in a group of its own, one below the layer's own group.
 const int textTreeDepth = 2;
 
+/// One round of [document]'s state, told as a [Gone] where the round finds the document ended:
+/// what an ended document answers is what it heard while it lived, and its engine, or the
+/// transport it stood on, is owed nothing of a project that is closed.
+Future<void> roundOrGone(EffectsDocument document) async {
+  if (await document.refresh() == RefreshOutcome.disposed) throw projectClosed;
+}
+
 /// Adds a text layer to the composition [document] says is active, making one first when none is.
 ///
 /// Each call is one step of the engine's undo history: `comp.new` for the composition and
@@ -29,11 +36,12 @@ const int textTreeDepth = 2;
 /// text layer by default.
 ///
 /// Throws what the engine refuses the read of what is active with, and either call, as a
-/// [CraftException].
+/// [CraftException], and a [Gone] where the round finds the document ended, with nothing asked of
+/// the engine.
 Future<void> addTextLayer(EffectsDocument document) async {
   // Which composition is active is only true once a round has read it, and a read that failed says
   // nothing of it: either would else be taken for a project in which none is.
-  await document.refresh();
+  await roundOrGone(document);
   if (document.activeComposition.error.value
       case final CraftException failure) {
     throw failure;
@@ -56,8 +64,9 @@ Future<void> addTextLayer(EffectsDocument document) async {
 /// number of one that has gone for a place too. What another part asks of the engine after that
 /// reading, no read can tell.
 ///
-/// Throws what the engine refuses the reading or the edit with, as a [CraftException], and a [Gone]
-/// for a layer the document no longer lists, with nothing written.
+/// Throws what the engine refuses the reading or the edit with, as a [CraftException], and a
+/// [Gone] for a layer the document no longer lists or for a project that has been closed, with
+/// nothing written.
 Future<String?> writeText(
   EffectsDocument document, {
   required int comp,
@@ -68,7 +77,7 @@ Future<String?> writeText(
       .composition(comp)
       .layer(layer)
       .row;
-  await document.refresh();
+  await roundOrGone(document);
   if (row.error.value case final CraftException failure) throw failure;
   if (row.value == null) throw const Gone('its layer is not there any more');
   await document.engine.layer.setText(

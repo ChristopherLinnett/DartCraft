@@ -4,6 +4,7 @@
 
 import 'package:effects_dart/effects_dart.dart';
 
+import '../common/failure_words.dart';
 import 'value_words.dart';
 
 /// The type the engine gives a control whose value is written as text.
@@ -109,18 +110,55 @@ final class ControlField {
   /// setting, which is one step of its undo history, and a file by the two that
   /// [TemplateInstance.setMedia] makes.
   ///
-  /// Throws what the engine refuses with, as a [CraftException].
+  /// Throws what the engine refuses with, as a [CraftException]. A media file that imported and a
+  /// control that then refused it is told together: the import is a step of the engine's undo
+  /// history of its own, and nothing takes it back.
   Future<void> fill(
     TemplateInstance instance,
     TemplateControl control,
     String written,
   ) => switch (_value) {
-    null => instance.setMedia(control.name, written),
+    null => _mediaInto(instance, control, written),
     final Object Function(String) value => instance.set(
       control.name,
       value(written),
     ),
   };
+
+  /// Fills the media control [control] of [instance] with the file at [written], and tells a
+  /// refusal that came after the import — the control's own words beside the import that stands,
+  /// so what was committed is not hidden by what was refused. A refusal of the import itself says
+  /// nothing stands, and is left as the engine said it.
+  Future<void> _mediaInto(
+    TemplateInstance instance,
+    TemplateControl control,
+    String written,
+  ) async {
+    try {
+      await instance.setMedia(control.name, written);
+    } on CraftException catch (refusal) {
+      if (refusal is CommandFailedException &&
+          refusal.command == EngineCommandIds.fileImport) {
+        rethrow;
+      }
+      throw _ImportStands(refusal);
+    }
+  }
+}
+
+/// A media control's refusal of what was written after its file had imported: the engine keeps the
+/// import as a step of the undo history of its own, so the refusal is told beside what stands.
+final class _ImportStands implements Exception {
+  /// The control's refusal, in [refusal].
+  const _ImportStands(this.refusal);
+
+  /// What the control answered the fill with.
+  final CraftException refusal;
+
+  @override
+  String toString() =>
+      '${wordsOf(refusal)}. The file is imported in the project as a step of '
+      'its own and stands there until it is undone.';
 }
 
 /// The number [written] spells, or what was written where it spells none JSON has.

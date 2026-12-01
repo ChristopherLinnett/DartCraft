@@ -192,10 +192,12 @@ void main() {
     tree.addListener(heard);
     addTearDown(() => tree.removeListener(heard));
 
-    /// What the engine answers the layer's text is, by the read the pane reads it with.
-    Future<String> answerOf() async {
+    /// What the engine answers the layer's text is, by the read the pane reads it with, or `null`
+    /// where that read did not reach the tree. The answer is weighed as itself, so the empty text
+    /// tells the engine's answering `''` from a readback that never came.
+    Future<String?> answerOf() async {
       await tester.runAsync(document.refresh);
-      return textOfTree(tree.value) ?? '';
+      return textOfTree(tree.value);
     }
 
     expect(
@@ -225,7 +227,7 @@ void main() {
         () => document.history.value!.steps.length > states,
         'the step of ${jsonEncode(text)}',
       );
-      final String answered = await answerOf();
+      final String? answered = await answerOf();
       expect(
         document.history.value!.steps.length,
         states + 1,

@@ -344,24 +344,24 @@ void main() {
       );
     });
 
+    Future<void> undoAll() async {
+      Future<num> steps() async => switch (await engine.edit.history.list()) {
+        {'current': final num current} => current,
+        final Object? answered => fail('the history answered $answered'),
+      };
+      while (await steps() > 0) {
+        await engine.edit.undo();
+      }
+    }
+
+    Future<TemplateInstance> open() =>
+        engine.templates.open(folders.template.path);
+
+    String saved() => '${folders.container}/saved.ecproj';
+
     // `TemplateInstance.setMedia` is an import and a set of the item it made, and what the docs of it
     // say of the calls the engine takes between the two is the engine's own refusal of that set.
     group('refuses the set of an item whose import was followed by', () {
-      Future<void> undoAll() async {
-        Future<num> steps() async => switch (await engine.edit.history.list()) {
-          {'current': final num current} => current,
-          final Object? answered => fail('the history answered $answered'),
-        };
-        while (await steps() > 0) {
-          await engine.edit.undo();
-        }
-      }
-
-      Future<TemplateInstance> open() =>
-          engine.templates.open(folders.template.path);
-
-      String saved() => '${folders.container}/saved.ecproj';
-
       for (final (
             String what,
             Future<TemplateInstance?> Function() between,
@@ -450,6 +450,61 @@ void main() {
           if (before != null) expect(await photo(), before);
         });
       }
+    });
+
+    // The one case the refusals above leave, and the one exception the docs of `setMedia` name:
+    // a project in which the import's item id has been given out again. The engine took every
+    // refusal above from what the footage behind the number was; here the number itself comes
+    // back, on another footage, and the set that a pending fill sends lands on what it names now.
+    test('lets a set naming a reused item id land on the footage the id holds by then', () async {
+      final TemplateInstance card = await open();
+      final Object? firstItem = switch (await engine.file.import_(
+        paths: <String>[red.path],
+      )) {
+        {'items': [final Object? item]} => item,
+        final Object? answered => fail('the import answered $answered'),
+      };
+      await engine.essential.set_(
+        layer: card.layer,
+        control: const ItemReference.name('Photo'),
+        item: firstItem,
+        extra: <String, Object?>{'comp': card.comp},
+      );
+
+      // The open is undone and the template opened again, as in the refusals above; what differs
+      // is the import after it, which the engine gives the undone import's id again.
+      await undoAll();
+      final TemplateInstance again = await open();
+      expect(
+        (again.comp, again.layer),
+        (card.comp, card.layer),
+        reason: 'the engine gave the ids of the first open out again',
+      );
+      final Object? secondItem = switch (await engine.file.import_(
+        paths: <String>[blue.path],
+      )) {
+        {'items': [final Object? item]} => item,
+        final Object? answered => fail('the import answered $answered'),
+      };
+      expect(
+        secondItem,
+        firstItem,
+        reason: 'the engine gave the item id of the undone import out again',
+      );
+
+      // The set names the number, not the footage it first saw: it lands, on what the number
+      // names by then, which is all the docs of `setMedia` promise of a reused id.
+      await engine.essential.set_(
+        layer: card.layer,
+        control: const ItemReference.name('Photo'),
+        item: firstItem,
+        extra: <String, Object?>{'comp': card.comp},
+      );
+      expect(
+        controlNamed(await card.controls(), 'Photo').value,
+        await itemNamed(engine, 'blue.png'),
+        reason: 'the set wrote the footage the reused id had been given to',
+      );
     });
 
     test('refuses a template the engine cannot read: one that is no template, '

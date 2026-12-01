@@ -18,6 +18,7 @@ import 'package:effects_dart_example/editor/text/apply_field.dart';
 import 'package:effects_dart_example/editor/text/gone.dart';
 import 'package:effects_dart_example/editor/text/opened_template.dart';
 import 'package:effects_dart_example/editor/text/slice_view.dart';
+import 'package:effects_dart_example/editor/text/text_calls.dart';
 import 'package:effects_dart_example/editor/text/template_card.dart';
 import 'package:effects_dart_example/editor/text/template_fill.dart';
 import 'package:effects_dart_example/editor/text/text_layers.dart';
@@ -309,6 +310,17 @@ void main() {
   String asked(String method, Map<String, Object?> params) =>
       method == 'exec' ? params['command']! as String : method;
 
+  /// Runs [call] and answers what it threw, or `null` where it threw nothing: what a call of the
+  /// part refuses comes back through no `tester.runAsync`, so a refusal is caught to be seen.
+  Future<Object?> refused(Future<Object?> Function() call) async {
+    try {
+      await call();
+      return null;
+    } on Object catch (problem) {
+      return problem;
+    }
+  }
+
   /// The parameters a request carries: those of the command it names, or its own where it names none.
   Map<String, Object?> given(String method, Map<String, Object?> params) =>
       method == 'exec' ? params['params']! as Map<String, Object?> : params;
@@ -590,6 +602,59 @@ void main() {
       await session.document.dispose();
     });
 
+    testWidgets('no text layer is added to a project that has been closed, nor anything asked of the '
+        'engine that goes on living after it', (WidgetTester tester) async {
+      final StandInEngine engine = newsEngine();
+      final ProjectSession session = (await tester.runAsync(
+        () => sessionOver(engine),
+      ))!;
+      await tester.runAsync(session.document.dispose);
+
+      final Object? refusal = await tester.runAsync<Object?>(
+        () => refused(() => addTextLayer(session.document)),
+      );
+      expect(refusal, isA<Gone>());
+      expect(sentOf(engine, EngineCommandIds.compNew), isEmpty);
+      expect(sentOf(engine, EngineCommandIds.layerNewText), isEmpty);
+    });
+
+    testWidgets('no text is written into a layer of a project that has been closed, though its transport '
+        'stands ready to apply it', (WidgetTester tester) async {
+      final StandInEngine engine = newsEngine();
+      final ProjectSession session = (await tester.runAsync(
+        () => sessionOver(engine),
+      ))!;
+      final EffectsDocument document = session.document;
+      // The row is heard while it is listened to, as the pane listens to its own: what a closed
+      // document keeps is what it last heard while it lived, and a call that does not look for
+      // the end would take that for a living project.
+      document.composition(openComp).layer(textLayer).row.addListener(() {});
+      await tester.runAsync(document.refresh);
+      await tester.runAsync(
+        () => writeText(
+          document,
+          comp: openComp,
+          layer: textLayer,
+          text: 'Written while open',
+        ),
+      );
+      expect(sentOf(engine, EngineCommandIds.layerSetText), hasLength(1));
+      await tester.runAsync(document.dispose);
+
+      final Object? refusal = await tester.runAsync<Object?>(
+        () => refused(
+          () => writeText(
+            document,
+            comp: openComp,
+            layer: textLayer,
+            text: 'Written after the close',
+          ),
+        ),
+      );
+      expect(refusal, isA<Gone>());
+      expect(sentOf(engine, EngineCommandIds.layerSetText), hasLength(1));
+    });
+
     testWidgets('what is written in the field goes to the engine once, as the whole text of '
         'its layer in its composition, and nothing goes while the person is still '
         'typing', (WidgetTester tester) async {
@@ -784,6 +849,74 @@ void main() {
     );
 
     testWidgets(
+      'a scroll that begins outside the field leaves what was typed where it was, and asks for nothing',
+      (WidgetTester tester) async {
+        final StandInEngine engine = newsEngine();
+        final ProjectSession session = (await tester.runAsync(
+          () => sessionOver(engine),
+        ))!;
+        await show(tester, session);
+        await tester.tap(fieldOf(textLayer));
+        await tester.pump();
+        await tester.enterText(fieldOf(textLayer), 'Typed before the scroll');
+        await tester.pump();
+
+        // A finger that falls on the pane and travels is a scroll of the list, not a leaving of
+        // the field: the fall is not yet known to be a tap, and nothing is owed to the engine for
+        // a press that is still a maybe.
+        final Offset fell = tester.getCenter(find.text('Add text'));
+        final TestPointer scroll = TestPointer(7);
+        await tester.sendEventToBinding(scroll.down(fell));
+        await tester.pump();
+        await tester.sendEventToBinding(
+          scroll.move(fell + const Offset(0, -60)),
+        );
+        await tester.pump();
+        await tester.sendEventToBinding(scroll.up());
+        await settle(tester);
+
+        expect(sentOf(engine, EngineCommandIds.layerSetText), isEmpty);
+        expect(
+          tester.widget<TextField>(fieldOf(textLayer)).focusNode!.hasFocus,
+          isTrue,
+          reason: 'a scroll is not a leaving of the field',
+        );
+        expect(find.byTooltip('Write it'), findsOneWidget);
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets(
+      'a press that rose where it fell, elsewhere, is the field left, and what was typed is written',
+      (WidgetTester tester) async {
+        final StandInEngine engine = newsEngine();
+        final ProjectSession session = (await tester.runAsync(
+          () => sessionOver(engine),
+        ))!;
+        await show(tester, session);
+        await tester.tap(fieldOf(textLayer));
+        await tester.pump();
+        await tester.enterText(fieldOf(textLayer), 'Left by a press ended');
+        await tester.pump();
+
+        // A press that falls elsewhere and rises there without travelling is a tap completed
+        // elsewhere: the field is left then, and what it held is written.
+        final Offset fell = tester.getCenter(find.text('Add text'));
+        final TestPointer press = TestPointer(8);
+        await tester.sendEventToBinding(press.down(fell));
+        await tester.pump();
+        await tester.sendEventToBinding(press.up());
+        await settle(tester);
+
+        expect(
+          sentOf(engine, EngineCommandIds.layerSetText).single,
+          contains('"text":"Left by a press ended"'),
+        );
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets(
       'what the engine keeps of a write is what the field shows, though it '
       'is what it held before',
       (WidgetTester tester) async {
@@ -825,6 +958,96 @@ void main() {
       },
     );
 
+    testWidgets(
+      'what was typed stands under a read that answers it, and under a read '
+      'that answers something else, and what was typed is what is sent',
+      (WidgetTester tester) async {
+        final StandInEngine engine = newsEngine();
+        final ProjectSession session = (await tester.runAsync(
+          () => sessionOver(engine),
+        ))!;
+        await show(tester, session);
+        await tester.tap(fieldOf(textLayer));
+        await tester.pump();
+        await tester.enterText(fieldOf(textLayer), 'Typed over what is held');
+        await tester.pump();
+
+        // The engine comes to hold exactly what was typed. The field's text is the person's still:
+        // the engine was told nothing, and a read of what it holds meanwhile is the person's text
+        // answered back, not an answer that makes the text the engine's.
+        engineText = 'Typed over what is held';
+        await round(tester, session);
+        expect(find.byTooltip('Write it'), findsOneWidget);
+
+        // The engine comes to hold something else, from elsewhere: it is nobody's to show that
+        // over what was typed and not sent yet.
+        engineText = 'Answered from elsewhere';
+        await round(tester, session);
+        expect(shownIn(tester, fieldOf(textLayer)), 'Typed over what is held');
+
+        await tapIt(tester, find.byTooltip('Write it'));
+        await settle(tester);
+        expect(
+          sentOf(engine, EngineCommandIds.layerSetText).single,
+          contains('"text":"Typed over what is held"'),
+        );
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets(
+      'a write the engine sends back is given up to the next read that '
+      'succeeds, whose text is shown though it is the one last heard',
+      (WidgetTester tester) async {
+        // The engine keeps nothing of a text it is given: it answers what it held instead.
+        keeps = (String text) => 'Big news';
+        final StandInEngine engine = newsEngine();
+        final ProjectSession session = (await tester.runAsync(
+          () => sessionOver(engine),
+        ))!;
+        await show(tester, session);
+        await tester.enterText(fieldOf(textLayer), 'Typed, and sent back');
+        await tester.pump();
+        failLayer = true;
+        await tapIt(tester, find.byTooltip('Write it'));
+        await settle(tester);
+        expect(sentOf(engine, EngineCommandIds.layerSetText), hasLength(1));
+        expect(shownIn(tester, fieldOf(textLayer)), 'Typed, and sent back');
+
+        // The next read succeeds. The engine holds 'Big news' again — the very text the field heard
+        // before it was typed in: the read is told to the field all the same, and what was written
+        // gives way to what the engine answers.
+        failLayer = false;
+        await round(tester, session);
+        expect(shownIn(tester, fieldOf(textLayer)), 'Big news');
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets(
+      'a text typed back to what the engine holds is nobody\'s to write, and '
+      'the next read of the engine is shown as it reads',
+      (WidgetTester tester) async {
+        final StandInEngine engine = newsEngine();
+        final ProjectSession session = (await tester.runAsync(
+          () => sessionOver(engine),
+        ))!;
+        await show(tester, session);
+        await tester.enterText(fieldOf(textLayer), 'Half typed, then undone');
+        await tester.pump();
+        expect(find.byTooltip('Write it'), findsOneWidget);
+        await tester.enterText(fieldOf(textLayer), 'Big news');
+        await tester.pump();
+        expect(find.byTooltip('Write it'), findsNothing);
+
+        // Nothing is the person's any more: what the engine answers next is the engine's to show.
+        engineText = 'Answered from elsewhere';
+        await round(tester, session);
+        expect(shownIn(tester, fieldOf(textLayer)), 'Answered from elsewhere');
+        expect(sentOf(engine, EngineCommandIds.layerSetText), isEmpty);
+        await session.document.dispose();
+      },
+    );
     testWidgets(
       'what was typed back to what the engine held, after it came to hold '
       'something else, is the person\'s still',
@@ -1246,6 +1469,10 @@ void main() {
     late String? projectRefused;
     late bool dirty;
 
+    /// Where a test makes the engine refuse the pointing of a media control at what imported:
+    /// the import stands as a step of its own, and only the pointing is refused.
+    late bool mediaSetRefused;
+
     /// The text layers above the cards.
     late List<String> textNames;
 
@@ -1275,6 +1502,7 @@ void main() {
       keeps = (Object? written) => written;
       historyRefused = null;
       projectRefused = null;
+      mediaSetRefused = false;
       dirty = false;
       textNames = <String>[];
     });
@@ -1337,6 +1565,13 @@ void main() {
           // an answer held back that took nothing would let a test see a fill the engine
           // never made, and show a value the engine was never given.
           Object? took([Object? _]) {
+            if (params['item'] != null && mediaSetRefused) {
+              throw InvalidParamsException(
+                'invalid parameters for `essential.set`: replacement media '
+                'must be footage with video',
+                message: 'replacement media must be footage with video',
+              );
+            }
             if (params['item'] != null && !stepsNow().contains('Import')) {
               throw InvalidParamsException(
                 'invalid parameters for `essential.set`: replacement media '
@@ -1650,6 +1885,36 @@ void main() {
     });
 
     testWidgets(
+      'when a media file has imported and the control then refuses it, the '
+      'refusal is told beside the import that stands in the project',
+      (WidgetTester tester) async {
+        final (ProjectSession session, StandInEngine engine) = await opened(
+          tester,
+        );
+        mediaSetRefused = true;
+        await fill(tester, 'Photo', '/media/photo.png');
+        expect(sentOf(engine, EngineCommandIds.fileImport), hasLength(1));
+        expect(sentOf(engine, EngineCommandIds.essentialSet), hasLength(1));
+        expect(
+          find.textContaining('replacement media must be footage with video'),
+          findsOneWidget,
+          reason: 'the control says what it refused, in the engine\'s words',
+        );
+        expect(
+          find.textContaining('imported in the project as a step of its own'),
+          findsOneWidget,
+          reason: 'what the import committed stands in the line too',
+        );
+        expect(
+          shownIn(tester, fieldNamed('Photo')),
+          '162',
+          reason: 'the field is left with what the engine holds',
+        );
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets(
       'the path written is given to the engine exactly as it stands, '
       'and what it refuses the open with is told in its words, with the cards '
       'and what is typed in them where they were',
@@ -1912,7 +2177,7 @@ void main() {
       for (final bool before in <bool>[true, false]) {
         testWidgets(
           'an open whose read of the $which ${before ? 'before' : 'after'} it '
-          'failed is offered no card, and nothing is asked of what it made',
+          'failed ${before ? 'opens nothing and is told in its words' : 'is offered no card, and nothing is asked of what it made'}',
           (WidgetTester tester) async {
             final StandInEngine engine = cardEngine();
             final ProjectSession session = (await tester.runAsync(
@@ -1927,21 +2192,28 @@ void main() {
             }
             await openByPath(tester, '/cards/Birthday Card.ectemplate');
             await settle(tester);
-            expect(pathsOpened, hasLength(1));
-            expectGone(
-              engine,
-              const <String>[],
-              why: '$tool: no $which just now',
-            );
+            if (before) {
+              // What cannot be read before the open is not opened at all: the open would change
+              // the project and move what is active, and nothing would weigh what it changed.
+              expect(pathsOpened, isEmpty);
+              expect(find.textContaining('no $which just now'), findsOneWidget);
+            } else {
+              expect(pathsOpened, hasLength(1));
+              expectGone(
+                engine,
+                const <String>[],
+                why: '$tool: no $which just now',
+              );
 
-            refusing(null);
-            await round(tester, session);
-            await settle(tester);
-            expectGone(
-              engine,
-              const <String>[],
-              why: '$tool: no $which just now',
-            );
+              refusing(null);
+              await round(tester, session);
+              await settle(tester);
+              expectGone(
+                engine,
+                const <String>[],
+                why: '$tool: no $which just now',
+              );
+            }
             await session.document.dispose();
           },
         );
@@ -1978,40 +2250,60 @@ void main() {
       );
     }
 
-    testWidgets(
-      'an open that was let go before it was made gives its instance to no call',
-      (WidgetTester tester) async {
-        historyRefused = 'no history just now';
-        behindTheOpen = () => historyRefused = null;
-        final ProjectSession session = (await tester.runAsync(
-          () => sessionOver(cardEngine()),
-        ))!;
-        final OpenedTemplate made = (await tester.runAsync(
+    testWidgets('an open whose reading before it was refused opens nothing and says why in '
+        'the words the read was refused with', (WidgetTester tester) async {
+      historyRefused = 'no history just now';
+      final ProjectSession session = (await tester.runAsync(
+        () => sessionOver(cardEngine()),
+      ))!;
+      final Object? refusal = await tester.runAsync<Object?>(
+        () => refused(
           () => OpenedTemplate.open(
             session.document,
             name: 'Held',
             path: '/cards/Held.ectemplate',
           ),
-        ))!;
-        expect(pathsOpened, hasLength(1));
-        expect(made.instance, isNull);
-        await tester.runAsync(
-          () => expectLater(
-            made.ask((TemplateInstance instance) => instance.controls()),
-            throwsA(
-              isA<Gone>().having(
-                (Gone gone) => gone.words,
-                'words',
-                'Held: ${EngineTools.history}: no history just now, so nothing '
-                    'here reads or fills it',
-              ),
-            ),
+        ),
+      );
+      historyRefused = null;
+      expect(
+        refusal,
+        isA<Gone>().having(
+          (Gone gone) => gone.words,
+          'words',
+          'Held: ${EngineTools.history}: no history just now, so it is not opened',
+        ),
+      );
+      expect(pathsOpened, isEmpty);
+      await session.document.dispose();
+    });
+
+    testWidgets('an open of a document that has ended opens nothing, though its transport '
+        'stands ready to take it', (WidgetTester tester) async {
+      final StandInEngine engine = cardEngine();
+      final ProjectSession session = (await tester.runAsync(
+        () => sessionOver(engine),
+      ))!;
+      await tester.runAsync(session.document.dispose);
+      final Object? refusal = await tester.runAsync<Object?>(
+        () => refused(
+          () => OpenedTemplate.open(
+            session.document,
+            name: 'Held',
+            path: '/cards/Held.ectemplate',
           ),
-        );
-        made.dispose();
-        await session.document.dispose();
-      },
-    );
+        ),
+      );
+      expect(
+        refusal,
+        isA<Gone>().having(
+          (Gone gone) => gone.words,
+          'words',
+          'Held: ${projectClosed.words}, so it is not opened',
+        ),
+      );
+      expect(pathsOpened, isEmpty);
+    });
 
     testWidgets(
       'an open made while a burst of another part is open is offered its card',

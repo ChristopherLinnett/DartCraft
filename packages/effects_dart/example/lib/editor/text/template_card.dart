@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:effects_dart/effects_dart.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../common/failure_words.dart';
@@ -42,6 +43,11 @@ class _TemplateInstanceCardState extends State<TemplateInstanceCard> {
   List<TemplateControl>? _controls;
   String? _answer;
 
+  /// The refusal of the last read of the controls, and the signal of its changes: while it holds
+  /// one, nothing the engine answers of a control has been told; a read told lets it go.
+  final ValueNotifier<CraftException?> _refused =
+      ValueNotifier<CraftException?>(null);
+
   /// How many turns have not ended, and the end of the last of them.
   int _turns = 0;
   Future<void> _lastTurn = Future<void>.value();
@@ -50,6 +56,12 @@ class _TemplateInstanceCardState extends State<TemplateInstanceCard> {
   void initState() {
     super.initState();
     unawaited(_inTurn(_read));
+  }
+
+  @override
+  void dispose() {
+    _refused.dispose();
+    super.dispose();
   }
 
   /// Makes [calls] once those asked for before them have ended, so that no read lands beside a fill:
@@ -80,6 +92,7 @@ class _TemplateInstanceCardState extends State<TemplateInstanceCard> {
         setState(() {
           _controls = controls;
           _answer = null;
+          _refused.value = null;
         });
       }
       return controls;
@@ -88,6 +101,9 @@ class _TemplateInstanceCardState extends State<TemplateInstanceCard> {
     } on NotFoundException catch (gone) {
       answer = wordsOf(gone);
       widget.opened.goneIn(answer);
+    } on CraftException catch (failure) {
+      answer = wordsOf(failure);
+      _refused.value = failure;
     } on Object catch (failure) {
       answer = wordsOf(failure);
     }
@@ -145,6 +161,7 @@ class _TemplateInstanceCardState extends State<TemplateInstanceCard> {
             _ControlRow(
               control: control,
               busy: busy,
+              refused: _refused,
               fill: (ControlField field, String written) =>
                   _fill(control, field, written),
             )
@@ -164,11 +181,16 @@ class _ControlRow extends StatelessWidget {
   const _ControlRow({
     required this.control,
     required this.busy,
+    required this.refused,
     required this.fill,
   });
 
   final TemplateControl control;
   final bool busy;
+
+  /// The refusal of the last read of the controls, passed to the field beside them.
+  final ValueListenable<CraftException?> refused;
+
   final Future<String?> Function(ControlField field, String written) fill;
 
   @override
@@ -183,6 +205,7 @@ class _ControlRow extends StatelessWidget {
             key: ValueKey<String>(control.name),
             label: field.label,
             engineText: field.holds,
+            refused: refused,
             multiline: field.multiline,
             busy: busy,
             finish: (String written) => fill(field, written),
