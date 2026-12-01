@@ -21,13 +21,25 @@ typedef Answer = Object? Function(String method, Map<String, Object?> params);
 
 /// What a run of the runner is given, and what it started.
 final class Rig {
-  Rig({this.answer, this.line, this.frameIn, Map<String, List<int>>? files})
-    : files = files ?? <String, List<int>>{} {
+  Rig({
+    this.answer,
+    this.onTheCPU,
+    this.line,
+    this.frameIn,
+    this.frameInOnTheCPU,
+    Map<String, List<int>>? files,
+  }) : files = files ?? <String, List<int>>{} {
     root = Directory.systemTemp.createTempSync('conformance-runner-');
     addTearDown(() => root.deleteSync(recursive: true));
   }
 
   final Answer? answer;
+
+  /// What an engine started after the first answers with, and what it answers a frame with: the
+  /// runner makes a scenario held to the CPU's render twice, and its second making starts fresh
+  /// engines after the first's.
+  final Answer? onTheCPU;
+  final FrameData Function(FrameLayout layout)? frameInOnTheCPU;
   final String? Function(String line)? line;
 
   /// What the engine answers a frame with, by its layout.
@@ -41,16 +53,19 @@ final class Rig {
   /// The folders and the GPU choice each engine was started with.
   final List<(Folders, GpuChoice)> starts = <(Folders, GpuChoice)>[];
 
-  /// The start of an engine the next call of the runner makes.
+  /// The start of an engine the next call of the runner makes. An engine started in the folder of
+  /// the CPU's making answers with what the CPU's engine was told to answer with.
   Future<EffectsEngine> start(Folders folders, GpuChoice gpu) async {
     starts.add((folders, gpu));
+    final bool again = folders.container.endsWith(' on the CPU');
+    final Answer? answerOf = again ? onTheCPU ?? answer : answer;
     final RecordingTransport transport = RecordingTransport(
       answerRequest:
-          answer ??
+          answerOf ??
           (String method, Map<String, Object?> params) => <String, Object?>{},
       answerLine: line,
     );
-    transport.life.frameIn = frameIn;
+    transport.life.frameIn = again ? frameInOnTheCPU ?? frameIn : frameIn;
     transports.add(transport);
     return EffectsEngine(transport);
   }
@@ -92,6 +107,54 @@ Future<StandInJob> jobHeard(
     await Future<void>.delayed(Duration.zero);
   }
   return transport.life.jobs[index];
+}
+
+/// A half transparent pixel of no grey and one that is opaque, straight: what a straight pixel is
+/// and what a premultiplied one is differ in the first alone.
+const List<int> straight = <int>[255, 128, 64, 128, 10, 20, 30, 255];
+
+/// The engine's PNG of [straight], which no encoder of `dart:ui` makes: it takes premultiplied
+/// pixels, and a straight colour does not come back whole from one.
+final Uint8List png = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR42mP43+DQwCUi9x8AESADezeaFJsAAAAASUVORK5CYII=',
+);
+
+/// A frame of [bytes] in [layout], two pixels side by side.
+FrameData frame(FrameLayout layout, List<int> bytes) => FrameData(
+  width: 2,
+  height: 1,
+  bytes: Uint8List.fromList(bytes),
+  layout: layout,
+);
+
+/// The engine whose straight pixels are [rgba] and whose PNG is [file].
+FrameData Function(FrameLayout layout) answering({
+  List<int> rgba = straight,
+  List<int>? file,
+}) =>
+    (FrameLayout layout) =>
+        frame(layout, layout == FrameLayout.rgba8Straight ? rgba : file ?? png);
+
+/// A PNG of [levels], four to the pixel, every one opaque, which is what comes back whole from
+/// the decoder the comparison reads with: opaque pixels are the same straight and premultiplied.
+Future<Uint8List> opaquePng(int width, int height, List<int> levels) async {
+  final ui.ImmutableBuffer buffer = await ui.ImmutableBuffer.fromUint8List(
+    Uint8List.fromList(levels),
+  );
+  final ui.Codec codec = await ui.ImageDescriptor.raw(
+    buffer,
+    width: width,
+    height: height,
+    pixelFormat: ui.PixelFormat.rgba8888,
+  ).instantiateCodec();
+  final ui.Image image = (await codec.getNextFrame()).image;
+  final Uint8List file = Uint8List.sublistView(
+    (await image.toByteData(format: ui.ImageByteFormat.png))!,
+  );
+  image.dispose();
+  codec.dispose();
+  buffer.dispose();
+  return file;
 }
 
 void main() {
@@ -626,34 +689,6 @@ pointer = "/width"
 equals = 2
 ''';
 
-    /// A half transparent pixel of no grey and one that is opaque, straight: what a straight pixel is
-    /// and what a premultiplied one is differ in the first alone.
-    const List<int> straight = <int>[255, 128, 64, 128, 10, 20, 30, 255];
-
-    /// The engine's PNG of [straight], which no encoder of `dart:ui` makes: it takes premultiplied
-    /// pixels, and a straight colour does not come back whole from one.
-    final Uint8List png = base64Decode(
-      'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR42mP43+DQwCUi9x8AESADezeaFJsAAAAASUVORK5CYII=',
-    );
-
-    /// A frame of [bytes] in [layout], two pixels side by side.
-    FrameData frame(FrameLayout layout, List<int> bytes) => FrameData(
-      width: 2,
-      height: 1,
-      bytes: Uint8List.fromList(bytes),
-      layout: layout,
-    );
-
-    /// The engine whose straight pixels are [rgba] and whose PNG is [file].
-    FrameData Function(FrameLayout layout) answering({
-      List<int> rgba = straight,
-      List<int>? file,
-    }) =>
-        (FrameLayout layout) => frame(
-          layout,
-          layout == FrameLayout.rgba8Straight ? rgba : file ?? png,
-        );
-
     test('asks the engine for the frame with the folder written into its '
         'parameters, in the layout of its format, and writes the engine\'s own '
         'PNG as it is', () async {
@@ -1004,10 +1039,206 @@ params = [1]'''),
       ]);
       expect(rig.starts, isEmpty);
     });
+  });
 
-    test('a step that asks for the GPU fails by the scenario\'s id and sends '
-        'nothing', () async {
-      final Rig rig = Rig();
+  group('a scenario held to the CPU\'s render', () {
+    /// The engine's `info` where it renders on the GPU: its session names the adapter it holds,
+    /// and `/gpu` names the same.
+    Object? rendersOnTheGPU(String method, Map<String, Object?> params) =>
+        method != infoMethod
+        ? <String, Object?>{}
+        : <String, Object?>{
+            'project': <String, Object?>{
+              'renderer': <String, Object?>{'adapter': 'Apple M4'},
+            },
+            'gpu': 'Apple M4',
+          };
+
+    /// The engine's `info` where it renders on the CPU: no adapter is named, and `/gpu` says in
+    /// words what there is none of.
+    Object? rendersOnTheCPU(String method, Map<String, Object?> params) =>
+        method != infoMethod
+        ? <String, Object?>{}
+        : <String, Object?>{'gpu': 'no GPU on this machine'};
+
+    /// A scenario the corpus asks of the GPU and holds one file's pixels to a tolerance: the
+    /// runner makes it once as its step asks and once on the CPU. [before] holds whole steps
+    /// written before the one that asks for the GPU.
+    String renders({String tolerance = '', String before = ''}) => scenario('''
+$before[[scenario.step]]
+[scenario.step.host]
+gpu = true
+[[scenario.step.call]]
+kind = "frame"
+params = { time = 2 }
+format = "png"
+out = "frame.png"
+[[scenario.compare]]
+kind = "pixels"
+actual = "frame.png"
+reference = "frame.png"
+$tolerance''');
+
+    /// The corpus's own words for one tolerance of pixels, the cap left out when it is none.
+    String toleranceOf(int levels, double allowed, [int? cap]) =>
+        'tolerance = $levels\nallowed_fraction = $allowed'
+        '${cap == null ? '' : '\ncap = $cap'}';
+
+    /// A frame of [bytes] in [layout], [width] by [height].
+    FrameData sized(
+      int width,
+      int height,
+      FrameLayout layout,
+      List<int> bytes,
+    ) => FrameData(
+      width: width,
+      height: height,
+      bytes: Uint8List.fromList(bytes),
+      layout: layout,
+    );
+
+    /// The engine that answers a frame with the PNG of these opaque [levels], [width] by [height]:
+    /// opaque pixels are the same straight and premultiplied, so both layouts are one picture.
+    Future<FrameData Function(FrameLayout layout)> answeringPng(
+      int width,
+      int height,
+      List<int> levels,
+    ) async {
+      final Uint8List file = await opaquePng(width, height, levels);
+      return (FrameLayout layout) => sized(
+        width,
+        height,
+        layout,
+        layout == FrameLayout.png ? file : levels,
+      );
+    }
+
+    test(
+      'starts its engine on the GPU, asks it where it renders after the start '
+      'that started it, and makes the CPU\'s run in a folder of its own',
+      () async {
+        final Rig rig = Rig(
+          answer: rendersOnTheGPU,
+          onTheCPU: rendersOnTheCPU,
+          frameIn: answering(),
+        );
+        final Outcome outcome = await rig.run(renders());
+        expect(outcome.failures, isEmpty);
+        expect(
+          <GpuChoice>[for (final (Folders _, GpuChoice gpu) in rig.starts) gpu],
+          <GpuChoice>[GpuChoice.preferred, GpuChoice.cpuOnly],
+        );
+        final String container = Directory('${rig.root.path}/T1')
+            .resolveSymbolicLinksSync();
+        final String onTheCPU = Directory('${rig.root.path}/T1 on the CPU')
+            .resolveSymbolicLinksSync();
+        expect(rig.starts.last.$1.container, onTheCPU);
+        expect(File('$container/frame.png').readAsBytesSync(), png);
+        expect(File('$onTheCPU/frame.png').readAsBytesSync(), png);
+        // The only request of either run is where it renders: a frame crosses no request.
+        for (final RecordingTransport transport in rig.transports) {
+          expect(transport.requests.map((Sent sent) => sent.method), <String>[
+            infoMethod,
+          ]);
+        }
+        expect(outcome.rendersOn, <Object?>[
+          'Apple M4',
+          'no GPU on this machine',
+        ]);
+        expect(outcome.checks, 2);
+        expect(outcome.withheld, 0);
+      },
+    );
+
+    test('a step that does not ask for the GPU makes its own call and is told '
+        'nowhere: only the step that asked gives the engine\'s words, once a pass', () async {
+      final Rig rig = Rig(
+        answer: rendersOnTheGPU,
+        onTheCPU: rendersOnTheCPU,
+        frameIn: answering(),
+      );
+      final Outcome outcome = await rig.run(
+        renders(
+          before: '''
+[[scenario.step]]
+[[scenario.step.call]]
+kind = "request"
+method = "noop"
+''',
+        ),
+      );
+      expect(outcome.failures, isEmpty);
+      // Where each step that asked for the GPU rendered, and then where each rendered on the
+      // CPU's making: the step that never asked is in none of it, and its engine was never
+      // asked where it renders.
+      expect(outcome.rendersOn, <Object?>[
+        'Apple M4',
+        'no GPU on this machine',
+      ]);
+      expect(
+        rig.transports.first.requests.map((Sent sent) => sent.method),
+        <String>['noop'],
+      );
+      expect(outcome.steps, 2);
+    });
+
+    test(
+      'a step that asks for the GPU on an engine that renders on the CPU fails '
+      'by name, with the engine\'s words for why, and sends nothing else',
+      () async {
+        final Rig rig = Rig(answer: rendersOnTheCPU, frameIn: answering());
+        final Outcome outcome = await rig.run(renders());
+        expect(outcome.failures, <String>[
+          'step 0: the step needs the GPU, and the engine renders on the CPU: '
+              '"no GPU on this machine"',
+        ]);
+        expect(rig.starts.single.$2, GpuChoice.preferred);
+        expect(rig.transports.single.life.frames, isEmpty);
+        expect(outcome.steps, 0);
+      },
+    );
+
+    test('an engine that renders on the CPU and says nothing of why is told as '
+        'saying nothing of why', () async {
+      final Rig rig = Rig(
+        answer: (String method, Map<String, Object?> params) =>
+            <String, Object?>{},
+        frameIn: answering(),
+      );
+      final Outcome outcome = await rig.run(renders());
+      expect(outcome.failures, <String>[
+        'step 0: the step needs the GPU, and the engine renders on the CPU: '
+            'it says nothing of why',
+      ]);
+    });
+
+    test("the CPU's render made on the GPU fails by name, with the adapter the "
+        'engine names', () async {
+      final Rig rig = Rig(
+        answer: rendersOnTheGPU,
+        onTheCPU: rendersOnTheGPU,
+        frameIn: answering(),
+      );
+      final Outcome outcome = await rig.run(renders());
+      expect(outcome.failures, <String>[
+        'step 0: the step\'s render on the CPU is on the GPU, "Apple M4"',
+      ]);
+      expect(outcome.steps, 1);
+    });
+
+    test('a scenario that fails as the GPU made it is made on the CPU all the '
+        'same, and each failure tells which made it', () async {
+      Object? refusesOnTheGPU(String method, Map<String, Object?> params) {
+        if (method == infoMethod) return rendersOnTheGPU(method, params);
+        throw const NotFoundException('nothing', message: 'no such thing');
+      }
+
+      Object? refusesOnTheCPU(String method, Map<String, Object?> params) {
+        if (method == infoMethod) return rendersOnTheCPU(method, params);
+        throw const NotFoundException('nothing', message: 'no such thing');
+      }
+
+      final Rig rig = Rig(answer: refusesOnTheGPU, onTheCPU: refusesOnTheCPU);
       final Outcome outcome = await rig.run(
         scenario('''
 [[scenario.step]]
@@ -1015,14 +1246,109 @@ params = [1]'''),
 gpu = true
 [[scenario.step.call]]
 kind = "request"
-method = "info"'''),
+method = "open"
+[[scenario.compare]]
+kind = "pixels"
+actual = "frame.png"
+reference = "frame.png"'''),
       );
       expect(outcome.failures, <String>[
-        'T1 asks for the GPU, which this runner cannot make: it is left out, with its reason, '
-            'or it fails',
+        'step 0: the plug-in failed: no such thing',
+        'on the CPU: step 0: the plug-in failed: no such thing',
+        'frame.png: the step wrote no such file',
       ]);
-      expect(rig.starts, isEmpty);
+      expect(outcome.steps, 1);
     });
+
+    test(
+      'pixels past the tolerance in more than the allowed fraction fail by the '
+      'count and both percentages',
+      () async {
+        final List<int> ours = <int>[200, 20, 20, 255, 20, 200, 20, 255];
+        final List<int> theirs = <int>[202, 20, 20, 255, 20, 200, 20, 255];
+        final Rig rig = Rig(
+          answer: rendersOnTheGPU,
+          onTheCPU: rendersOnTheCPU,
+          frameIn: answering(rgba: ours, file: await opaquePng(2, 1, ours)),
+          frameInOnTheCPU: answering(
+            rgba: theirs,
+            file: await opaquePng(2, 1, theirs),
+          ),
+        );
+        final Outcome outcome = await rig.run(
+          renders(tolerance: toleranceOf(1, 0.003, 4)),
+        );
+        expect(outcome.failures, <String>[
+          "frame.png against the CPU's: 1 of 2 pixels are more than 1 levels "
+              "from the reference's: 50.000% where 0.300% is allowed",
+        ]);
+        expect(outcome.checks, 2);
+        expect(outcome.withheld, 0);
+      },
+    );
+
+    test(
+      'a pixel past the cap fails by its level and the cap alone, the fraction '
+      'holding within its allowance',
+      () async {
+        final List<int> ours = <int>[200, 20, 20, 255, 20, 200, 20, 255];
+        final List<int> theirs = <int>[195, 20, 20, 255, 20, 200, 20, 255];
+        final Rig rig = Rig(
+          answer: rendersOnTheGPU,
+          onTheCPU: rendersOnTheCPU,
+          frameIn: answering(rgba: ours, file: await opaquePng(2, 1, ours)),
+          frameInOnTheCPU: answering(
+            rgba: theirs,
+            file: await opaquePng(2, 1, theirs),
+          ),
+        );
+        final Outcome outcome = await rig.run(
+          renders(tolerance: toleranceOf(1, 1.0, 4)),
+        );
+        expect(outcome.failures, <String>[
+          "frame.png against the CPU's: a pixel is 5 levels from the "
+              "reference's, past the 4 allowed",
+        ]);
+      },
+    );
+
+    test('the cap is the tolerance when the corpus names none', () async {
+      final List<int> ours = <int>[200, 20, 20, 255, 20, 200, 20, 255];
+      final List<int> theirs = <int>[202, 20, 20, 255, 20, 200, 20, 255];
+      final Rig rig = Rig(
+        answer: rendersOnTheGPU,
+        onTheCPU: rendersOnTheCPU,
+        frameIn: answering(rgba: ours, file: await opaquePng(2, 1, ours)),
+        frameInOnTheCPU: answering(
+          rgba: theirs,
+          file: await opaquePng(2, 1, theirs),
+        ),
+      );
+      final Outcome outcome = await rig.run(
+        renders(tolerance: toleranceOf(1, 1.0)),
+      );
+      expect(outcome.failures, <String>[
+        "frame.png against the CPU's: a pixel is 2 levels from the "
+            "reference's, past the 1 allowed",
+      ]);
+    });
+
+    test(
+      'frames of different sizes are refused before a pixel is read',
+      () async {
+        final List<int> levels = <int>[200, 20, 20, 255, 20, 200, 20, 255];
+        final Rig rig = Rig(
+          answer: rendersOnTheGPU,
+          onTheCPU: rendersOnTheCPU,
+          frameIn: await answeringPng(2, 1, levels),
+          frameInOnTheCPU: await answeringPng(1, 2, levels),
+        );
+        final Outcome outcome = await rig.run(renders());
+        expect(outcome.failures, <String>[
+          "frame.png against the CPU's: size 2x1 is not the reference's 1x2",
+        ]);
+      },
+    );
   });
 
   group('the words of the corpus\'s own rules', () {

@@ -103,7 +103,9 @@ Future<void> holdScenario(Scenario scenario) async {
   // ignore: avoid_print
   print(
     '${scenario.id}: ${outcome.steps} steps, ${outcome.checks} checks made here, '
-    '${outcome.withheld} comparisons with the oracle left to the desktop runner',
+    '${outcome.withheld} comparisons with the oracle left to the desktop runner'
+    '${outcome.rendersOn.isEmpty ? '' : ', on the two passes the engine was asked and rendered on '
+              '${outcome.rendersOn.map(jsonEncode).join(' and then ')}'}',
   );
   expect(outcome.failures, isEmpty, reason: '${scenario.id} failed');
   expect(

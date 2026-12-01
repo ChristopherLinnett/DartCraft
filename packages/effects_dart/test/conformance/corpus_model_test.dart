@@ -133,6 +133,39 @@ reference = "a.ecproj"
         CompareKind.identical,
         CompareKind.json,
       ]);
+      expect(
+        read.compares[1].pixels,
+        const Tolerance(levels: 1, allowedFraction: 0.003, cap: 4),
+      );
+      expect(read.compares.first.pixels, isNull);
+    });
+
+    test('a pixels comparison takes the defaults of no tolerance when it names '
+        'none, and a cap of its tolerance when it names no cap', () {
+      final Scenario read = Corpus.parse(
+        scenario('''
+[[scenario.step]]
+[[scenario.step.call]]
+kind = "request"
+method = "info"
+[[scenario.compare]]
+kind = "pixels"
+actual = "a"
+reference = "a"
+[[scenario.compare]]
+kind = "pixels"
+actual = "b"
+reference = "b"
+tolerance = 2'''),
+      ).scenarios.single;
+      expect(
+        read.compares[0].pixels,
+        const Tolerance(levels: 0, allowedFraction: 0.0, cap: 0),
+      );
+      expect(
+        read.compares[1].pixels,
+        const Tolerance(levels: 2, allowedFraction: 0.0, cap: 2),
+      );
     });
 
     test('a call with no params has an empty object, and a scenario with no '
