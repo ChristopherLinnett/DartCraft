@@ -1,0 +1,146 @@
+// One template the pane has opened, and the one way to what the open made.
+
+import 'package:effects_dart/effects_dart.dart';
+import 'package:flutter/foundation.dart';
+
+import '../common/failure_words.dart';
+import 'edits_alone.dart';
+import 'gone.dart';
+
+/// A template opened in the project, offered while edits alone lie between the reading before its
+/// open and what the document reads now (`edits_alone.dart`), in a project found at one path. Any
+/// other reading, that of an undo of the card's own fill too, and none, lets it go for good: its
+/// listeners are told, and nothing reaches its instance any more.
+final class OpenedTemplate extends ChangeNotifier {
+  OpenedTemplate._(this._document, this.name) {
+    for (final Listenable read in _watched) {
+      read.addListener(_weigh);
+    }
+  }
+
+  /// Opens the template at [path] in [document]'s project, giving it no values: each control is left
+  /// as the template made it and filled afterwards. It is called [name].
+  ///
+  /// Throws what the engine refuses the open with, as a [CraftException]: a file that is no
+  /// template, one outside the folders the engine reads, or one it cannot read.
+  static Future<OpenedTemplate> open(
+    EffectsDocument document, {
+    required String name,
+    required String path,
+  }) async {
+    final OpenedTemplate opened = OpenedTemplate._(document, name);
+    try {
+      await document.refresh();
+      opened._standsOn = opened._reading;
+      if (opened._standsOn == null) opened._letGo(opened._whyNot);
+      opened._instance = await document.engine.templates.open(path);
+    } on Object {
+      opened.dispose();
+      rethrow;
+    }
+    return opened;
+  }
+
+  final EffectsDocument _document;
+
+  /// What the template is called.
+  final String name;
+
+  TemplateInstance? _instance;
+  _Reading? _standsOn;
+  String? _whyGone;
+
+  /// What the open made, or `null` from the moment it is not offered any more.
+  TemplateInstance? get instance => _whyGone == null ? _instance : null;
+
+  /// Why the open is not offered any more, in one line, or `null` while it is.
+  String? get whyGone => _whyGone;
+
+  List<Listenable> get _watched => <Listenable>[
+    _document.history,
+    _document.history.error,
+    _document.project,
+    _document.project.error,
+  ];
+
+  /// What the document reads now, or `null` where one of the reads was refused or not answered yet.
+  _Reading? get _reading {
+    final DocumentSlice<HistoryState> history = _document.history;
+    final DocumentSlice<ProjectState> project = _document.project;
+    if (history.error.value != null || project.error.value != null) return null;
+    return switch ((history.value, project.value)) {
+      (final HistoryState history, final ProjectState project) => (
+        history: history,
+        path: project.path,
+      ),
+      _ => null,
+    };
+  }
+
+  /// What a reading that lets the open go says of it: the words a read was refused in, where one was.
+  String get _whyNot =>
+      switch (_document.history.error.value ?? _document.project.error.value) {
+        final CraftException failure => wordsOf(failure),
+        null => 'something may have been undone, or the project replaced',
+      };
+
+  void _weigh() {
+    final _Reading? before = _standsOn;
+    if (before == null) return;
+    final _Reading? now = _reading;
+    if (now != null &&
+        now.path == before.path &&
+        editsAloneMade(now.history, before: before.history)) {
+      _standsOn = now;
+    } else {
+      _letGo(_whyNot);
+    }
+  }
+
+  /// Weighs a reading that was asked for here. A document that has ended answers none.
+  Future<void> _weighAnew() async {
+    if (await _document.refresh() == RefreshOutcome.disposed) {
+      _letGo('the project has been closed');
+    } else {
+      _weigh();
+    }
+  }
+
+  /// Makes [call] of the instance, once a reading asked for here has found the open to stand.
+  ///
+  /// Throws what [call] throws, and a [Gone] where the open does not stand, with nothing called.
+  Future<T> ask<T>(Future<T> Function(TemplateInstance instance) call) async {
+    await _weighAnew();
+    return switch (instance) {
+      final TemplateInstance instance => call(instance),
+      null => throw Gone(_whyGone ?? name),
+    };
+  }
+
+  /// Lets the open go in the engine's own [words], which say it does not hold the instance.
+  void goneIn(String words) => _letGo(words);
+
+  void _letGo(String why) {
+    if (_whyGone != null) return;
+    _forget(why);
+    notifyListeners();
+  }
+
+  void _forget(String why) {
+    _whyGone = '$name: $why, so nothing here reads or fills it';
+    _instance = null;
+    _standsOn = null;
+    for (final Listenable read in _watched) {
+      read.removeListener(_weigh);
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_whyGone == null) _forget('it was taken off this pane');
+    super.dispose();
+  }
+}
+
+/// What the document reads of where it stands: its history, and the path its project is found at.
+typedef _Reading = ({HistoryState history, String? path});

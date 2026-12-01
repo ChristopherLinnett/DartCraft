@@ -1,9 +1,10 @@
 // How a control of a template is filled: by the type the engine gives it, and never by its name.
-// Every control the engine answers a type for is filled the way that type says, in one call that is
-// one step of the engine's undo history; one it answers another type for is shown as one this editor
-// has no way of filling, with that type.
+// One the engine gives another type, and one whose value is not of the shape its type has, is shown
+// as one this editor has no way of filling, with that type and that value.
 
 import 'package:effects_dart/effects_dart.dart';
+
+import 'value_words.dart';
 
 /// The type the engine gives a control whose value is written as text.
 const String textControlType = 'text';
@@ -35,66 +36,95 @@ const String mediaFieldLabel = 'The file to put in it';
 const String cannotFillStart =
     'nothing here can fill it: the engine gives it the type ';
 
-/// Opens the template at [path] in the project [document] holds open, giving it no values: each
-/// control is left as the template made it and filled from the pane afterwards.
-///
-/// Throws what the engine refuses the open with, as a [CraftException]: a file that is no template,
-/// one outside the folders the engine reads, or one the engine cannot read.
-Future<TemplateInstance> openTemplate(EffectsDocument document, String path) =>
-    document.engine.templates.open(path);
-
-/// Writes [value] as what [control] holds, in one call of the engine's own control setting, so that
-/// one finished fill is one step of the engine's undo history.
-///
-/// Throws what the engine refuses with, as a [CraftException]: a value the control will not take,
-/// named in the engine's words, or an instance the engine no longer holds.
-Future<void> fillControl(
-  TemplateInstance instance,
-  TemplateControl control,
-  Object? value,
-) => instance.set(control.name, value);
-
-/// Gives [control] the file at [path], which the engine imports into the project and then puts in the
-/// control, as one pair of its own calls.
-///
-/// Throws what the engine refuses with, as a [CraftException], in its own words for a file it will
-/// not read or that is no footage, and for an instance it no longer holds.
-Future<void> fillMediaControl(
-  TemplateInstance instance,
-  TemplateControl control,
-  String path,
-) => instance.setMedia(control.name, path);
-
-/// The controls the engine answers for [instance], or what it answers instead: where it no longer
-/// holds the composition the instance was opened in, its own refusal is what is shown.
-Future<List<TemplateControl>> readControls(TemplateInstance instance) =>
-    instance.controls();
-
-/// The colour to send for [text]: as the engine writes a colour, when [text] is the digits it writes
-/// one with, and as it was written otherwise, so that a colour that is none is answered by the engine
-/// in its own words and not by this editor in its place.
-Object colourFromText(String text) =>
-    _isColourDigits(text) ? HexColor(text) : text;
-
-/// The number to send for [text]: as the engine counts it, when [text] is a number, and as it was
-/// written otherwise, so that a number that is none is answered by the engine in its own words.
-Object numberFromText(String text) => num.tryParse(text.trim()) ?? text;
-
 /// Why [control] is left unfilled here, with the type the engine gives it.
-String cannotFillWords(TemplateControl control) => wordsOfType(control.type);
+String cannotFillWords(TemplateControl control) =>
+    '$cannotFillStart${control.type ?? 'none'}';
 
-/// The words that say a control the engine answers the type [type] is one this pane has no way of
-/// filling: the same words the card of an instance shows, for a type asked of them directly.
-String wordsOfType(String? type) => '$cannotFillStart${type ?? 'none'}';
+/// The field a control is filled in.
+final class ControlField {
+  const ControlField._(
+    this.label,
+    this.holds,
+    this._value, {
+    this.multiline = false,
+  });
 
-/// Whether [text] is a colour spelled as the engine spells one: a hash and six or eight digits.
-bool _isColourDigits(String text) {
-  if (text.length != 7 && text.length != 9) return false;
-  if (text.codeUnitAt(0) != 0x23) return false;
-  for (final int unit in text.codeUnits.skip(1)) {
-    final bool digit = unit >= 0x30 && unit <= 0x39;
-    final bool letter = (unit | 0x20) >= 0x61 && (unit | 0x20) <= 0x66;
-    if (!digit && !letter) return false;
+  /// The field of [control], or `null` where there is no way of filling it here.
+  static ControlField? of(TemplateControl control) {
+    final Object? value = control.value;
+    // What is sent is what was written, where it is nothing the type has another form for: whether
+    // the control takes it is the engine's to say, in its own words.
+    return switch (control.type) {
+      textControlType => switch (textOf(value)) {
+        // A field of one line takes every line break out of what it is given, and the engine keeps
+        // every one a text control holds.
+        final String text => ControlField._(
+          textFieldLabel,
+          text,
+          (String written) => written,
+          multiline: true,
+        ),
+        null => null,
+      },
+      colourControlType => switch (colourOf(value)) {
+        final String colour => ControlField._(
+          colourFieldLabel,
+          colour,
+          HexColor.new,
+        ),
+        null => null,
+      },
+      numberControlType => switch (numberOf(value)) {
+        final String number => ControlField._(
+          numberFieldLabel,
+          number,
+          _numberIn,
+        ),
+        null => null,
+      },
+      // What the engine answers a media control holds is the item it made of the file, which it
+      // counts rather than spells: the field shows that answer, and asks for the file's path.
+      mediaControlType => ControlField._(
+        mediaFieldLabel,
+        textOf(value) ?? valueWords(value),
+        null,
+      ),
+      _ => null,
+    };
   }
-  return true;
+
+  /// What the field is called.
+  final String label;
+
+  /// What the engine answers the control holds, as the field shows it.
+  final String holds;
+
+  /// Whether the field takes more than one line.
+  final bool multiline;
+
+  /// What is sent for what was written, or `null` where what was written is a file's path.
+  final Object Function(String written)? _value;
+
+  /// Fills [control] of [instance] with what was [written]: in one call of the engine's own control
+  /// setting, which is one step of its undo history, and a file by the two that
+  /// [TemplateInstance.setMedia] makes.
+  ///
+  /// Throws what the engine refuses with, as a [CraftException].
+  Future<void> fill(
+    TemplateInstance instance,
+    TemplateControl control,
+    String written,
+  ) => switch (_value) {
+    null => instance.setMedia(control.name, written),
+    final Object Function(String) value => instance.set(
+      control.name,
+      value(written),
+    ),
+  };
 }
+
+/// The number [written] spells, or what was written where it spells none JSON has.
+Object _numberIn(String written) => switch (num.tryParse(written.trim())) {
+  final num number when number.isFinite => number,
+  _ => written,
+};

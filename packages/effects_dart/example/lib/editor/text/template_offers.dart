@@ -5,10 +5,8 @@
 // folders the engine says so itself.
 
 import 'dart:io';
-import 'dart:typed_data';
 
-import 'package:flutter/services.dart' show rootBundle;
-
+import '../common/asset_copy.dart';
 import '../common/card_asset.dart';
 import '../common/last_name.dart';
 import '../common/project_store.dart';
@@ -27,7 +25,8 @@ final class TemplateOffer {
 
   /// Puts the template in [folder] and answers the path the engine is given.
   ///
-  /// Throws what the file or the folder refuses it with, as a [FileSystemException].
+  /// Throws what the app's bundle says of an asset it does not hold, and what the folder or the file
+  /// refuses it with, as a [FileSystemException].
   final Future<String> Function(ProjectFolder folder) putIn;
 }
 
@@ -44,7 +43,6 @@ Future<String> putCarriedCardIn(ProjectFolder folder) async {
   final Directory into = Directory('${folder.directory.path}/templates');
   await into.create(recursive: true);
   final File file = File('${into.path}/${lastNameOf(cardAsset)}');
-  final ByteData bytes = await rootBundle.load(cardAsset);
-  await file.writeAsBytes(bytes.buffer.asUint8List(), flush: true);
+  await copyAsset(cardAsset, file);
   return file.path;
 }

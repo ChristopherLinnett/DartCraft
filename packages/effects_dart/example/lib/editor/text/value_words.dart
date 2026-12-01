@@ -8,19 +8,23 @@ String? textOf(Object? value) => value is String ? value : null;
 /// What the engine counts in [value], written as it counts it, or `null` where it answers no number.
 String? numberOf(Object? value) => value is num ? '$value' : null;
 
-/// The colour the engine answers in [value] as the digits it writes a colour with, or `null` where
-/// its value is not a colour as the engine gives one: three or four numbers, each the part of a
-/// colour, the last its alpha when it gives one.
+/// The colour the engine answers in [value] as the digits it reads a colour from: three parts or
+/// four, the fourth its alpha, each between nothing and everything. An alpha of everything is the
+/// one six digits stand for, and is left out.
+///
+/// It is `null` where the value is no such list, and where a part lies outside that range, as a
+/// colour brighter than white has one: no digits write it.
 String? colourOf(Object? value) {
-  if (value case final List<Object?> parts when parts.length >= 3) {
-    final List<String> digits = <String>[];
-    for (final Object? part in parts.take(3)) {
-      if (part is! num) return null;
-      digits.add(_twoDigitsOf(part));
-    }
-    return '#${digits.join()}';
+  if (value is! List<Object?> || value.length < 3 || value.length > 4) {
+    return null;
   }
-  return null;
+  final StringBuffer digits = StringBuffer('#');
+  for (final (int at, Object? part) in value.indexed) {
+    if (part is! num || !(part >= 0 && part <= 1)) return null;
+    if (at == 3 && part == 1) continue;
+    digits.write((part * 255).round().toRadixString(16).padLeft(2, '0'));
+  }
+  return '$digits';
 }
 
 /// What the engine answers, in words, for a value shown as it is answered rather than filled in.
@@ -28,9 +32,3 @@ String valueWords(Object? value) => switch (value) {
   null => 'nothing yet',
   final Object other => '$other',
 };
-
-/// The part of a colour as the engine counts it, written as two digits: it gives a part either as
-/// how much of it there is, between nothing and everything, or as a count of them.
-String _twoDigitsOf(num part) => (part is int ? part : (part * 255).round())
-    .toRadixString(16)
-    .padLeft(2, '0');

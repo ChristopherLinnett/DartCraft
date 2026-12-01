@@ -5,7 +5,7 @@ import 'dart:io';
 
 import 'package:effects_dart/effects_dart.dart';
 
-/// What [failure] is called where a pane shows it.
+/// What [failure] is called where a part shows it. A source's own code may throw anything.
 ///
 /// A [CraftException] holds what the engine answered, in its words, and nothing here is put in
 /// place of them: what the engine refuses, and why, is the engine's to say.

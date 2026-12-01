@@ -65,18 +65,8 @@ final class CardFolders {
   final Directory out;
 
   /// A picture of one colour, in the container, as a PNG the engine imports.
-  Future<File> picture(String name, ui.Color color) async {
-    final ui.PictureRecorder recorder = ui.PictureRecorder();
-    ui.Canvas(
-      recorder,
-    ).drawRect(const ui.Rect.fromLTWH(0, 0, 64, 64), ui.Paint()..color = color);
-    final ui.Image image = await recorder.endRecording().toImage(64, 64);
-    final ByteData? png = await image.toByteData(
-      format: ui.ImageByteFormat.png,
-    );
-    return File('$container/$name')
-      ..writeAsBytesSync(png!.buffer.asUint8List());
-  }
+  Future<File> picture(String name, ui.Color color) async =>
+      File('$container/$name')..writeAsBytesSync(await pngOf(color));
 }
 
 /// Starts an engine in [folders]' container, which ends with the test.
@@ -352,6 +342,114 @@ void main() {
         await itemNamed(engine, 'red.png'),
         reason: 'the control still shows the picture before the refusals',
       );
+    });
+
+    // `TemplateInstance.setMedia` is an import and a set of the item it made, and what the docs of it
+    // say of the calls the engine takes between the two is the engine's own refusal of that set.
+    group('refuses the set of an item whose import was followed by', () {
+      Future<void> undoAll() async {
+        Future<num> steps() async => switch (await engine.edit.history.list()) {
+          {'current': final num current} => current,
+          final Object? answered => fail('the history answered $answered'),
+        };
+        while (await steps() > 0) {
+          await engine.edit.undo();
+        }
+      }
+
+      Future<TemplateInstance> open() =>
+          engine.templates.open(folders.template.path);
+
+      String saved() => '${folders.container}/saved.ecproj';
+
+      for (final (
+            String what,
+            Future<TemplateInstance?> Function() between,
+            String words,
+          )
+          in <(String, Future<TemplateInstance?> Function(), String)>[
+            (
+              'an undo past the open',
+              () async {
+                await undoAll();
+                return null;
+              },
+              'no composition',
+            ),
+            (
+              'the same, and another open',
+              () async {
+                await undoAll();
+                return open();
+              },
+              'replacement media must be footage with video',
+            ),
+            (
+              'a new project',
+              () async {
+                await engine.file.newProject();
+                return null;
+              },
+              'no composition',
+            ),
+            (
+              'a new project, and another open',
+              () async {
+                await engine.file.newProject();
+                return open();
+              },
+              'replacement media must be footage with video',
+            ),
+            (
+              'the project opened as it was saved before the import',
+              () async {
+                await engine.file.open(path: saved());
+                return null;
+              },
+              'replacement media must be footage with video',
+            ),
+          ]) {
+        test(what, () async {
+          final TemplateInstance card = await open();
+          await engine.file.saveAs(path: saved());
+          final Object? imported = await engine.file.import_(
+            paths: <String>[red.path],
+          );
+          final Object? item = switch (imported) {
+            {'items': [final Object? item]} => item,
+            _ => fail('the import answered $imported'),
+          };
+          final TemplateInstance? again = await between();
+          if (again != null) {
+            expect(
+              (again.comp, again.layer),
+              (card.comp, card.layer),
+              reason: 'the engine gave the ids of the first open out again',
+            );
+          }
+          Future<Object?> photo() async =>
+              controlNamed(await card.controls(), 'Photo').value;
+          final Object? before = words == 'no composition'
+              ? null
+              : await photo();
+          await expectLater(
+            engine.essential.set_(
+              layer: card.layer,
+              control: const ItemReference.name('Photo'),
+              item: item,
+              extra: <String, Object?>{'comp': card.comp},
+            ),
+            throwsA(
+              isA<CraftException>().having(
+                (CraftException refusal) => refusal.message,
+                'message',
+                contains(words),
+              ),
+            ),
+          );
+          if (before != null) expect(await photo(), before);
+        });
+      }
     });
 
     test('refuses a template the engine cannot read: one that is no template, '

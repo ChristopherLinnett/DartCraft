@@ -2,14 +2,14 @@
 // is added and written in the pane's own field, one undo step per finished edit, and the parent's
 // Birthday Card is opened there and every control the engine answers a way of filling is filled the
 // way its own type says, each one shown in the frame the preview shows: the engine's own frame,
-// asked before and after each, since what a preview draws is those bytes.
+// asked before and after each, since what a preview draws is those bytes. And what lets a card go,
+// each with the engine's own answers: an undo, a jump, another project, an instance it does not hold.
 //
 // Nothing in this file asks which platform it runs on. The card is the parent's, put in
 // `assets/templates/` by `dart run tool/birthday_card.dart`, which the repository never commits.
 
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
@@ -24,7 +24,6 @@ import 'package:effects_dart_example/editor/text/template_offers.dart'
     show cardName;
 import 'package:effects_dart_example/editor/text/text_calls.dart';
 import 'package:effects_dart_example/editor/text/text_layers.dart';
-import 'package:effects_dart_example/editor/text/value_words.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -48,6 +47,8 @@ void main() {
   late String container;
 
   setUp(() {
+    // A tap that meets nothing of what it was meant for shows nothing of what that does.
+    WidgetController.hitTestWarningShouldBeFatal = true;
     scratch = Directory.systemTemp.createTempSync('text-');
     // The engine reads only the files of the folders it was started in, and it names a path with
     // every link resolved, as an Android app's `/data/user/0` is a link.
@@ -86,8 +87,17 @@ void main() {
   /// Opens the card the app carries, from the pane's own offer, and waits for its controls.
   Future<void> openCarriedCard(WidgetTester tester) async {
     expect(find.text(cardName), findsOneWidget);
-    await tester.tap(find.widgetWithText(TextButton, 'Open'));
-    await until(tester, find.byType(TemplateInstanceCard));
+    final Finder open = find.widgetWithText(TextButton, 'Open');
+    await tester.ensureVisible(open);
+    await tester.pumpAndSettle();
+    await tester.tap(open);
+    await until(
+      tester,
+      find.descendant(
+        of: find.byType(TemplateInstanceCard),
+        matching: find.byType(ApplyField),
+      ),
+    );
   }
 
   /// The one field of the one text row the pane shows.
@@ -105,6 +115,23 @@ void main() {
   /// What the field [field] holds in it right now.
   String shownIn(WidgetTester tester, Finder field) =>
       tester.widget<TextField>(field).controller!.text;
+
+  /// Writes [text] in [field] and presses [check], once each: with the controller the field has, as
+  /// every integration test of the editor writes, since a device's keyboard may answer the text it
+  /// opened with back over what a test has just typed.
+  Future<void> writeIn(
+    WidgetTester tester,
+    Finder field,
+    String text, {
+    required Finder check,
+  }) async {
+    tester.widget<TextField>(field).controller!.text = text;
+    await until(tester, check);
+    await tester.ensureVisible(check);
+    await tester.pumpAndSettle();
+    await tester.tap(check);
+    await tester.pump();
+  }
 
   /// The button of writing in the field of the control [control].
   Finder writeButtonOf(String control) => find.descendant(
@@ -157,7 +184,7 @@ void main() {
     final int comp = document.activeComposition.value!.active!;
     // The layer the pane made, and the tree the pane reads its text out of, held by a listener so
     // that the test sees what the engine answers and not only what the field was given.
-    final int layer = tester.widget<TextRow>(find.byType(TextRow)).layer.id;
+    final int layer = tester.widget<TextRow>(find.byType(TextRow)).layer;
     final DocumentSlice<LayerPropertiesState> tree = document
         .composition(comp)
         .layer(layer)
@@ -168,7 +195,7 @@ void main() {
     /// What the engine answers the layer's text is, by the read the pane reads it with.
     Future<String> answerOf() async {
       await tester.runAsync(document.refresh);
-      return textOf(textNodeOf(tree.value!)?.value) ?? '';
+      return textOfTree(tree.value) ?? '';
     }
 
     expect(
@@ -187,52 +214,17 @@ void main() {
       final FrameData before = await frameOf(tester, document, comp);
       final int states = document.history.value!.steps.length;
 
-      // A person taps into the field before they type in it, which is what takes the focus back to it
-      // after a finished edit left it. A device's keyboard answers, at least once, the text it held
-      // when it opened, which wipes what was just typed: what does not stand is typed again, as it is
-      // by anyone who sees nothing appear. And the standing word of whether the edit was made is the
-      // engine's own history: a typing and finishing that left no step is done again, whole, as it
-      // is by anyone whose first attempt came to nothing.
-      for (int attempt = 0; attempt < 3; attempt++) {
-        for (int turn = 0; turn < 5; turn++) {
-          await tester.tap(theTextField());
-          await tester.pump();
-          await tester.enterText(theTextField(), text);
-          await tester.pump();
-          if (shownIn(tester, theTextField()) == text) break;
-        }
-        // Say the edit is finished. The field shows a check while it holds something of the
-        // person's, and pressing it is what a person does to say so; where the field was already
-        // left and wrote itself on the way out there is nothing to press and nothing to ask twice.
-        final Finder write = find.byTooltip('Write it');
-        for (int turn = 0; turn < 20 && !write.evaluate().isNotEmpty; turn++) {
-          await tester.pump(const Duration(milliseconds: 100));
-        }
-        if (write.evaluate().isNotEmpty) {
-          await tester.ensureVisible(write);
-          await tester.pump();
-        }
-        // Scrolling to it can be what leaves the field, and a left field that holds something of
-        // the person's writes itself on the way out: then there is nothing to press, as there was
-        // nothing to press when the field had written before the person reached the check.
-        if (write.evaluate().isNotEmpty) {
-          await tester.tap(write);
-        } else {
-          tester.binding.focusManager.primaryFocus?.unfocus();
-          await tester.pump();
-        }
-        // The engine's own word of whether the edit was made is its history: the field holds what
-        // was typed from the moment it was typed, so nothing the field shows can prove a write.
-        for (
-          int turn = 0;
-          turn < 60 && document.history.value!.steps.length == states;
-          turn++
-        ) {
-          await tester.runAsync(document.refresh);
-          await tester.pump(const Duration(milliseconds: 100));
-        }
-        if (document.history.value!.steps.length != states) break;
-      }
+      await writeIn(
+        tester,
+        theTextField(),
+        text,
+        check: find.byTooltip('Write it'),
+      );
+      await waitFor(
+        tester,
+        () => document.history.value!.steps.length > states,
+        'the step of ${jsonEncode(text)}',
+      );
       final String answered = await answerOf();
       expect(
         document.history.value!.steps.length,
@@ -293,7 +285,8 @@ void main() {
     // says every control there is, and every one of them is accounted for by its own type.
     final TemplateInstance instance = tester
         .widget<TemplateInstanceCard>(find.byType(TemplateInstanceCard))
-        .instance;
+        .opened
+        .instance!;
     final List<TemplateControl> answered = (await tester.runAsync(
       instance.controls,
     ))!;
@@ -347,25 +340,12 @@ void main() {
       };
       final FrameData before = await frameOf(tester, document, comp);
 
-      // A device's keyboard may answer back the text it held when it opened and wipe what
-      // was just typed: what does not stand is typed again, as it is by anyone who sees
-      // nothing appear. And scrolling to the check can be what leaves the field, which
-      // then writes itself on the way out, leaving nothing to press.
-      final Finder write = writeButtonOf(name);
-      for (int turn = 0; turn < 5; turn++) {
-        await tester.enterText(fieldOfControl(name), fill);
-        await tester.pump();
-        if (!write.evaluate().isNotEmpty) continue;
-        await tester.ensureVisible(write);
-        await tester.pump();
-        if (write.evaluate().isNotEmpty) break;
-      }
-      if (write.evaluate().isNotEmpty) {
-        await tester.tap(write);
-      } else {
-        tester.binding.focusManager.primaryFocus?.unfocus();
-        await tester.pump();
-      }
+      await writeIn(
+        tester,
+        fieldOfControl(name),
+        fill,
+        check: writeButtonOf(name),
+      );
       // The pane is shown what the engine answers the control holds, and it is no longer what it
       // held: what the engine answers back of each type is told below, in its own words.
       await waitFor(
@@ -443,172 +423,226 @@ void main() {
   });
 
   testWidgets(
-    'a card is offered no longer once the document stands behind the state its '
-    'open landed on or the project it was opened in is replaced, and nothing '
-    'offers it again',
+    'a text is written to its own layer though another composition has become the '
+    'active one, whose layer at the same place keeps its own',
     (WidgetTester tester) async {
-      await parentAsset(cardAsset, stamp: stampAsset, command: cardCommand);
-      final EffectsDocument document = await openTextPane(tester, 'Gone');
-      await openCarriedCard(tester);
+      final EffectsDocument document = await openTextPane(tester, 'Two');
+      await tester.runAsync(() => addTextLayer(document));
       await tester.runAsync(document.refresh);
-      // The pane listens to the history now, but the test listens too, to read where the
-      // document stands between its own calls.
+      await until(tester, theTextField());
+      final TextRow row = tester.widget<TextRow>(find.byType(TextRow));
+      // A row that writes is one that is still read.
       void heard() {}
-      document.history.addListener(heard);
-      addTearDown(() => document.history.removeListener(heard));
-      final int landed = document.history.value!.current;
-      expect(fieldOfControl('Headline'), findsOneWidget);
+      final DocumentSlice<LayerState> read = document
+          .composition(row.comp)
+          .layer(row.layer)
+          .row;
+      read.addListener(heard);
+      addTearDown(() => read.removeListener(heard));
 
-      // Step back over the open, as a person undoing does. The engine refuses the undo that
-      // has none; the card is offered no more as soon as the document stands before the
-      // state the open landed on, in a line of its own, and nothing of it is read or filled.
-      for (
-        int back = 0;
-        back < 80 && document.history.value!.current >= landed;
-        back++
-      ) {
-        await tester.runAsync(document.undo);
-        await tester.runAsync(document.refresh);
+      // The other composition has as many text layers as the first one's layer counts up to.
+      await tester.runAsync(() => document.engine.comp.new_(name: 'The other'));
+      for (int layer = 0; layer < row.layer; layer++) {
+        await tester.runAsync(document.engine.layer.newText);
       }
-      expect(
-        document.history.value!.current,
-        lessThan(landed),
-        reason: 'the way back over the open was never taken',
-      );
-      await tester.pump();
-      expect(find.byType(TemplateInstanceCard), findsNothing);
-      expect(find.byType(ApplyField), findsNothing);
-      expect(
-        find.textContaining('nothing here reads or fills it'),
-        findsOneWidget,
-      );
-
-      // The way forward again, to that very state, is no way back. The redo comes over the
-      // state the open made, but it comes having passed the work that was taken back beside
-      // it, and the engine has been giving those ids out since the undo: what the open made
-      // is let go once, or not at all, so the card is not offered again and nothing of it is
-      // read.
-      for (
-        int forth = 0;
-        forth < 80 && document.history.value!.current < landed;
-        forth++
-      ) {
-        await tester.runAsync(document.redo);
-        await tester.runAsync(document.refresh);
-      }
-      expect(document.history.value!.current, landed);
-      await tester.pump();
-      expect(find.byType(TemplateInstanceCard), findsNothing);
-      expect(find.byType(ApplyField), findsNothing);
-      expect(
-        find.textContaining('nothing here reads or fills it'),
-        findsOneWidget,
-      );
-
-      // A new project replaces this one whole: the instance's ids are the new project's to
-      // give out again, and the card is offered no more, in its line, without a call.
-      await tester.runAsync(() => document.engine.file.newProject());
       await tester.runAsync(document.refresh);
-      await tester.pump();
-      expect(find.byType(TemplateInstanceCard), findsNothing);
-      expect(find.byType(ApplyField), findsNothing);
+      final int other = document.activeComposition.value!.active!;
+      expect(other, isNot(row.comp));
+
       expect(
-        find.textContaining('nothing here reads or fills it'),
-        findsOneWidget,
+        await tester.runAsync(
+          () => writeText(
+            document,
+            comp: row.comp,
+            layer: row.layer,
+            text: 'Its own',
+          ),
+        ),
+        anyOf(isNull, 'Its own'),
+      );
+      Future<List<Object?>> namesOf(int comp) async => switch (await document
+          .engine
+          .comp
+          .info(comp: ItemReference.id(comp))) {
+        {'layers': final List<Object?> layers} => <Object?>[
+          for (final Object? layer in layers)
+            if (layer case {'name': final Object? name}) name,
+        ],
+        final Object? answered => fail('comp.info answered $answered'),
+      };
+      // A text layer is called what its text says until it is given a name of its own.
+      expect(await tester.runAsync(() => namesOf(row.comp)), <String>[
+        'Its own',
+      ]);
+      expect(
+        await tester.runAsync(() => namesOf(other)),
+        isNot(contains('Its own')),
       );
     },
   );
+
+  /// That the one card of the pane is gone, and [lines] say why an open is not offered.
+  void expectGone({int lines = 1}) {
+    expect(find.byType(TemplateInstanceCard), findsNothing);
+    expect(find.byType(ApplyField), findsNothing);
+    expect(
+      find.textContaining('nothing here reads or fills it'),
+      findsNWidgets(lines),
+    );
+  }
+
+  /// Makes [call] of [document]'s engine, and draws what the round after it reads.
+  Future<void> made(
+    WidgetTester tester,
+    EffectsDocument document,
+    Future<Object?> Function() call,
+  ) async {
+    await tester.runAsync(call);
+    await tester.runAsync(document.refresh);
+    await tester.pump();
+  }
+
+  /// The project called [name], with the card the app carries opened in its pane of text.
+  Future<EffectsDocument> cardOpenedIn(WidgetTester tester, String name) async {
+    await parentAsset(cardAsset, stamp: stampAsset, command: cardCommand);
+    final EffectsDocument document = await openTextPane(tester, name);
+    await openCarriedCard(tester);
+    return document;
+  }
+
+  testWidgets('an undo lets a card go, and no redo brings it back', (
+    WidgetTester tester,
+  ) async {
+    final EffectsDocument document = await cardOpenedIn(tester, 'Undone');
+    await made(tester, document, document.undo);
+    expectGone();
+    await made(tester, document, document.redo);
+    expect(document.history.value!.canRedo, isFalse);
+    expectGone();
+  });
 
   testWidgets(
-    'a project opened again from its file stands at the very path its open '
-    'was made in, at steps of its own, and the card goes',
+    'a jump to another branch lets a card go, where that branch has an open of '
+    'its own with the same ids',
     (WidgetTester tester) async {
-      await parentAsset(cardAsset, stamp: stampAsset, command: cardCommand);
-      final EffectsDocument document = await openTextPane(tester, 'Reopened');
-      await openCarriedCard(tester);
-      await tester.runAsync(document.refresh);
-      final int landed = document.history.value!.current;
-      expect(landed, greaterThan(0), reason: 'the open made no steps');
-      expect(fieldOfControl('Headline'), findsOneWidget);
+      final EffectsDocument document = await cardOpenedIn(tester, 'Branches');
+      TemplateInstance shown() => tester
+          .widget<TemplateInstanceCard>(find.byType(TemplateInstanceCard))
+          .opened
+          .instance!;
+      final TemplateInstance first = shown();
+      await made(tester, document, () => first.set('Headline', 'The first'));
+      while (document.history.value!.canUndo) {
+        await made(tester, document, document.undo);
+      }
+      expectGone();
 
-      // The project is saved and opened again from that file: the same one, found at the very
-      // path it was found at, and the engine's history begun again, so that no place in it
-      // means what it meant. Nothing of what the answers now gives differs in kind from what
-      // they gave before the open, which is why an open is let go and not re-tested.
-      final String path = document.project.value!.path!;
-      await tester.runAsync(() => document.engine.file.save(path: path));
-      await tester.runAsync(() => document.engine.file.open(path: path));
-      await tester.runAsync(document.refresh);
-      await tester.pump();
+      await openCarriedCard(tester);
+      await until(tester, fieldOfControl('Headline'));
+      final TemplateInstance second = shown();
+      expect((second.comp, second.layer), (first.comp, first.layer));
+
+      final HistoryState before = document.history.value!;
+      await made(tester, document, () => document.goTo(before.steps.last));
+      final HistoryState now = document.history.value!;
+      expect(now.steps, hasLength(before.steps.length));
+      expect(now.branches, before.branches);
+      expect(now.steps[before.current].label, before.currentStep.label);
+      expectGone(lines: 2);
       expect(
-        document.project.value!.path,
-        path,
-        reason: 'the reopen moved the project',
-      );
-      expect(
-        document.history.value!.current,
-        0,
-        reason: 'the reopened project did not begin its history again',
-      );
-      expect(find.byType(TemplateInstanceCard), findsNothing);
-      expect(find.byType(ApplyField), findsNothing);
-      expect(
-        find.textContaining('nothing here reads or fills it'),
-        findsOneWidget,
+        (await tester.runAsync(first.controls))!.first.value,
+        'The first',
+        reason:
+            'the ids are the first open\'s again, which nothing has written to',
       );
     },
   );
+
+  testWidgets('a new project in this one\'s place lets a card go', (
+    WidgetTester tester,
+  ) async {
+    final EffectsDocument document = await cardOpenedIn(tester, 'Replaced');
+    await made(tester, document, () => document.engine.file.newProject());
+    expectGone();
+  });
+
+  testWidgets(
+    'the project opened again from its file, at the very path, lets a card go',
+    (WidgetTester tester) async {
+      final EffectsDocument document = await cardOpenedIn(tester, 'Reopened');
+      final String path = document.project.value!.path!;
+      await made(tester, document, () => document.engine.file.save(path: path));
+      expect(find.byType(TemplateInstanceCard), findsOneWidget);
+      await made(tester, document, () => document.engine.file.open(path: path));
+      expect(document.project.value!.path, path);
+      expect(document.history.value!.canUndo, isFalse);
+      expectGone();
+    },
+  );
+
+  testWidgets('a card opened and filled past the steps the engine keeps stays, and is filled '
+      'again', (WidgetTester tester) async {
+    await parentAsset(cardAsset, stamp: stampAsset, command: cardCommand);
+    final EffectsDocument document = await openTextPane(tester, 'Long');
+    await made(
+      tester,
+      document,
+      () => document.engine.comp.new_(name: 'Steps'),
+    );
+    int kept = 0;
+    // Edits until one more adds no state: the engine keeps as many as it will.
+    while (document.history.value!.steps.length > kept) {
+      kept = document.history.value!.steps.length;
+      await made(tester, document, document.engine.layer.newNull);
+    }
+    await openCarriedCard(tester);
+    for (final (String control, String text) in <(String, String)>[
+      ('Headline', 'Kept'),
+      ('Handle', '@kept'),
+    ]) {
+      await writeIn(
+        tester,
+        fieldOfControl(control),
+        text,
+        check: writeButtonOf(control),
+      );
+      await waitFor(
+        tester,
+        () => shownOf(tester, control) == text,
+        'the card answering $control after ${jsonEncode(text)}',
+      );
+    }
+    expect(document.history.value!.steps, hasLength(kept));
+    expect(find.byType(TemplateInstanceCard), findsOneWidget);
+  });
 
   testWidgets(
     'an instance the engine no longer holds is shown gone, in the words '
     'the engine answers it gone with',
     (WidgetTester tester) async {
-      await parentAsset(cardAsset, stamp: stampAsset, command: cardCommand);
-      final EffectsDocument document = await openTextPane(tester, 'Away');
-      await openCarriedCard(tester);
-      await tester.runAsync(document.refresh);
+      final EffectsDocument document = await cardOpenedIn(tester, 'Away');
       final int comp = document.activeComposition.value!.active!;
       // A Set crosses no JSON: the engine's keys take lists, and the ids go as a list.
-      await tester.runAsync(
+      await made(
+        tester,
+        document,
         () => document.engine.project.delete(
           items: <Object>[ItemReference.id(comp)],
         ),
       );
-      await tester.runAsync(document.refresh);
-      // The card stands at first: what the history stands at has not moved, and the pane
-      // keeps it offered until someone asks what the engine now answers of the instance.
-      await tester.pump();
+      // The card stands at first: a deletion is an edit, and what the engine holds of the instance
+      // is asked of it when someone asks.
       expect(find.byType(TemplateInstanceCard), findsOneWidget);
       final Finder read = find.byTooltip('Read its controls');
       await tester.ensureVisible(read);
-      await tester.pump();
+      await tester.pumpAndSettle();
       await tester.tap(read);
       await waitFor(
         tester,
         () => find.textContaining(goneWords).evaluate().isNotEmpty,
         'the card shown gone',
       );
-      // The engine's own words, and nothing filled. What it answers instead of controls is what
-      // stands, in the line the open leaves behind: an instance the engine does not hold is one
-      // nothing here reads or fills, and no field is put in its place.
-      expect(find.byType(ApplyField), findsNothing);
-      expect(find.byType(TemplateInstanceCard), findsNothing);
-      expect(
-        find.textContaining('nothing here reads or fills it'),
-        findsOneWidget,
-      );
+      expectGone();
     },
   );
-}
-
-/// The bytes of a PNG of [color], 64 pixels square: a file a media control can be given, so long as
-/// it lies where the engine reads.
-Future<Uint8List> pngOf(ui.Color color) async {
-  final ui.PictureRecorder recorder = ui.PictureRecorder();
-  ui.Canvas(
-    recorder,
-  ).drawRect(const ui.Rect.fromLTWH(0, 0, 64, 64), ui.Paint()..color = color);
-  final ui.Image image = await recorder.endRecording().toImage(64, 64);
-  return (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer
-      .asUint8List();
 }

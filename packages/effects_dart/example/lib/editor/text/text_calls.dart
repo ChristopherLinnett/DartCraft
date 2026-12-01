@@ -4,7 +4,8 @@
 
 import 'package:effects_dart/effects_dart.dart';
 
-import '../common/project_session.dart';
+import 'gone.dart';
+import 'value_words.dart';
 
 /// The engine's word for a layer that is text, as its composition lists it.
 const String textLayerType = 'Text';
@@ -13,55 +14,89 @@ const String textLayerType = 'Text';
 /// property tree.
 const String textPropertyType = 'text';
 
-/// What a composition is called when this part makes the first one a project has, which it only
-/// does because a text layer needs a composition to be in and a project that was just made has
-/// none.
+/// What a composition is called when this part makes one, which it only does because a text layer
+/// is added to the composition that is active and none is.
 const String firstCompositionName = 'Composition 1';
 
 /// How many groups deep a layer's tree is read to find its text: the engine answers the text of a
 /// text layer in a group of its own, one below the layer's own group.
 const int textTreeDepth = 2;
 
-/// Adds a text layer to the composition the document says is active, making that composition
-/// first when the project has none.
+/// Adds a text layer to the composition [document] says is active, making one first when none is.
 ///
-/// Each step is the engine's own, so each is one step of its undo history: `comp.new` for the
-/// composition and `layer.newText` for the layer, which the engine fills with the text and the
-/// name it gives a new text layer by default.
+/// Each call is one step of the engine's undo history: `comp.new` for the composition and
+/// `layer.newText` for the layer, which the engine fills with the text and the name it gives a new
+/// text layer by default.
 ///
-/// Throws what the engine refuses either call with, as a [CraftException].
-Future<void> addTextLayer(ProjectSession session) async {
-  final EffectsDocument document = session.document;
-  // Which composition is active is only true once a round has read it, so the round is asked for
-  // rather than an answer that has not come yet taken for a project with no composition.
+/// Throws what the engine refuses the read of what is active with, and either call, as a
+/// [CraftException].
+Future<void> addTextLayer(EffectsDocument document) async {
+  // Which composition is active is only true once a round has read it, and a read that failed says
+  // nothing of it: either would else be taken for a project in which none is.
   await document.refresh();
+  if (document.activeComposition.error.value
+      case final CraftException failure) {
+    throw failure;
+  }
   if (document.activeComposition.value?.active == null) {
     await document.engine.comp.new_(name: firstCompositionName);
   }
   await document.engine.layer.newText();
 }
 
-/// Makes [text] the whole text of the layer [layer], over what it held before, which is [over].
+/// Makes [text] the whole text of the layer [layer] of the composition [comp], whatever it holds,
+/// in one step of the engine's undo history, and answers what the engine answers the layer holds
+/// then, or `null` where it was not read.
 ///
-/// It is one call of the engine's own text editing, over the whole text rather than what differs
-/// between the two, so that one finished edit is one step of its undo history whatever was typed
-/// in between. A text the engine takes back is put back by whoever called this, since nothing
-/// here was changed then.
+/// The composition is named because the engine reads a layer with none in the one that is active,
+/// and takes a number that is no layer's id there for a place in it: a text written as another
+/// composition becomes the active one would land in a layer of that one.
 ///
-/// Throws what the engine refuses the edit with, as a [CraftException]: what the layer will not
-/// take, and the layer or the composition that is no longer there.
-Future<void> writeText(
-  ProjectSession session, {
+/// Nor is a layer named that a reading asked for here does not list, since the engine takes the
+/// number of one that has gone for a place too. What another part asks of the engine after that
+/// reading, no read can tell.
+///
+/// Throws what the engine refuses the reading or the edit with, as a [CraftException], and a [Gone]
+/// for a layer the document no longer lists, with nothing written.
+Future<String?> writeText(
+  EffectsDocument document, {
+  required int comp,
   required int layer,
   required String text,
-  required String over,
-}) => session.document.engine.text.insert(
-  layer: layer,
-  text: text,
-  // The engine counts a text by its characters, and takes a place past its end for its end, so
-  // the whole of what the layer holds is named by these two.
-  range: <int>[0, over.length],
-);
+}) async {
+  final DocumentSlice<LayerState> row = document
+      .composition(comp)
+      .layer(layer)
+      .row;
+  await document.refresh();
+  if (row.error.value case final CraftException failure) throw failure;
+  if (row.value == null) throw const Gone('its layer is not there any more');
+  await document.engine.layer.setText(
+    layer: layer,
+    text: text,
+    extra: <String, Object?>{'comp': ItemReference.id(comp)},
+  );
+  final DocumentSlice<LayerPropertiesState> tree = treeOf(
+    document,
+    comp: comp,
+    layer: layer,
+  );
+  final bool read =
+      await document.refresh() == RefreshOutcome.readEverything &&
+      tree.error.value == null;
+  return read ? textOfTree(tree.value) : null;
+}
+
+/// The tree the text of the layer [layer] of the composition [comp] is read from.
+DocumentSlice<LayerPropertiesState> treeOf(
+  EffectsDocument document, {
+  required int comp,
+  required int layer,
+}) => document.composition(comp).layer(layer).properties(depth: textTreeDepth);
+
+/// The text [tree] answers its layer holds, or `null` where it answers none.
+String? textOfTree(LayerPropertiesState? tree) =>
+    tree == null ? null : textOf(textNodeOf(tree)?.value);
 
 /// The node of [tree] the engine keeps a layer's text in, or `null` when its tree answers none.
 ///

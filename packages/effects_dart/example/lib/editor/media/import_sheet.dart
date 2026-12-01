@@ -1,10 +1,9 @@
 import 'dart:async';
-import 'dart:io';
 
-import 'package:effects_dart/effects_dart.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../common/editor_environment.dart';
+import '../common/failure_words.dart';
 import '../common/media_source.dart';
 import '../common/project_session.dart';
 import 'media_icons.dart';
@@ -64,7 +63,7 @@ class _ImportSheetState extends State<ImportSheet> {
     try {
       await importMedia(widget.session, offer);
     } on Object catch (failure) {
-      _sayFailed(messenger, _wordsOf(failure));
+      _sayFailed(messenger, wordsOf(failure));
       return;
     }
     messenger.showSnackBar(SnackBar(content: Text('Imported ${offer.name}')));
@@ -74,13 +73,6 @@ class _ImportSheetState extends State<ImportSheet> {
   /// Whether the sheet is the page on top: one that was dismissed is there until it has slid away,
   /// and a pop would then take the page under it.
   bool get _isOnTop => ModalRoute.of(context)?.isCurrent ?? false;
-
-  /// What a failure is called to the person. A source's own code may throw anything.
-  String _wordsOf(Object failure) => switch (failure) {
-    final CraftException refusal => refusal.message,
-    final FileSystemException fault => '${fault.message}: ${fault.path}',
-    _ => '$failure',
-  };
 
   void _sayFailed(ScaffoldMessengerState messenger, String words) {
     if (mounted && _isOnTop) {
@@ -116,7 +108,7 @@ class _ImportSheetState extends State<ImportSheet> {
               builder: (_, AsyncSnapshot<List<MediaOffer>> snapshot) => Column(
                 children: <Widget>[
                   if (snapshot.error case final Object failure)
-                    Text(_wordsOf(failure)),
+                    Text(wordsOf(failure)),
                   for (final MediaOffer offer
                       in snapshot.data ?? <MediaOffer>[])
                     ListTile(

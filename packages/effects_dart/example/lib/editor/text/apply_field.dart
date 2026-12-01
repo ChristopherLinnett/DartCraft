@@ -1,25 +1,24 @@
 // A field of the pane that writes to the project when the person finishes with it, and never while
 // they are still typing: what they wrote is sent once, on the keyboard's done, on the check, or when
-// the field loses the focus, and what the engine answers back is what the field then shows.
+// the field is left, and what the engine answers of it is what the field then shows.
 
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import 'failure_words.dart';
+import '../common/failure_words.dart';
+import 'slice_view.dart';
 
 /// A field whose text belongs to the project and is written to it once per finished edit.
 ///
-/// [engineText] is what the engine answers now. While the field holds something of the person's that
-/// has not been written it keeps it, whatever else is read meanwhile; when they say it is finished, or
-/// when it loses the focus, what it holds is sent by [finish] and the field leaves the focus, so that
-/// the keyboard that held it says nothing more. The field is left with what was written until the
-/// engine answers otherwise, which it is shown as soon as nothing of theirs is waiting. A text the
-/// engine will not take is answered in its own words under the field, and the field is put back to
-/// what the engine holds, since nothing was changed.
+/// It shows [engineText] while it holds nothing of the person's. What they type stays, whatever is
+/// read meanwhile, until they say it is finished or leave the field, by a tap anywhere else among
+/// others: it is sent then, by [finish], and the field is left, so that the keyboard that held it
+/// says nothing more. What [finish] answers is what the field shows from there, and what it throws
+/// is told under the field, which is put back to [engineText], since nothing was changed.
 class ApplyField extends StatefulWidget {
   /// A field called [label], holding [engineText] until the person changes it, finished by
-  /// [finish], which is given what was written and throws what the engine refused it with.
+  /// [finish].
   const ApplyField({
     super.key,
     required this.label,
@@ -35,11 +34,12 @@ class ApplyField extends StatefulWidget {
   /// What the engine answers the value is now.
   final String engineText;
 
-  /// Writes [text] to the project. It is the engine's own call, and throws what the engine refuses
-  /// it with.
-  final Future<void> Function(String text) finish;
+  /// Writes [text] to the project, and answers what the engine answers the value is then, or `null`
+  /// where it was not read: what was written stands until it is. Throws what the engine refuses the
+  /// write with.
+  final Future<String?> Function(String text) finish;
 
-  /// Whether a write is already under way, which keeps the field from starting a second one.
+  /// Whether the pane is making a call, for which the field takes no typing.
   final bool busy;
 
   /// Whether the text may take more than one line.
@@ -53,9 +53,12 @@ class _ApplyFieldState extends State<ApplyField> {
   final TextEditingController _field = TextEditingController();
   final FocusNode _focus = FocusNode();
   String? _refusal;
-  String? _sent;
-  String _shown = '';
-  bool _busy = false;
+
+  /// What the engine was last heard to hold. What the field holds beside it is the person's.
+  late String _held;
+
+  /// Whether a finished edit is on its way.
+  bool _sending = false;
 
   @override
   void initState() {
@@ -68,12 +71,13 @@ class _ApplyFieldState extends State<ApplyField> {
   void didUpdateWidget(ApplyField oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.engineText == oldWidget.engineText) return;
-    // What the engine answers is what the field shows, as soon as nothing the person typed is still
-    // waiting to be written: typing that was never sent is never written over by a read that came in
-    // beside it, whether or not the field still has the focus.
-    final bool typedAndNotWritten = _waitingToBeWritten;
-    _sent = null;
-    if (!typedAndNotWritten) _show(widget.engineText);
+    if (_isWaiting) {
+      // What was typed is written over by no read. It is weighed against what the engine holds now:
+      // typed back to what the engine held before, it is the person's still.
+      _held = widget.engineText;
+    } else {
+      _show(widget.engineText);
+    }
   }
 
   @override
@@ -85,7 +89,7 @@ class _ApplyFieldState extends State<ApplyField> {
   }
 
   void _show(String text) {
-    _shown = text;
+    _held = text;
     _field.value = TextEditingValue(
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
@@ -96,9 +100,8 @@ class _ApplyFieldState extends State<ApplyField> {
     if (!_focus.hasFocus) unawaited(_finish());
   }
 
-  /// Whether the field holds something the person put in it that the project has not been given:
-  /// neither what the field was last shown with nor what was sent is what it holds now.
-  bool get _waitingToBeWritten => _field.text != _shown && _field.text != _sent;
+  /// Whether the field holds something of the person's, on its way to the project or not yet.
+  bool get _isWaiting => _field.text != _held;
 
   /// Sends what the field holds, once. Whatever else says the edit is finished in the same moment
   /// finds it already sent and asks the engine for nothing.
@@ -106,48 +109,47 @@ class _ApplyFieldState extends State<ApplyField> {
   /// Saying the edit is finished also leaves the field: what it held has been said, and a keyboard
   /// still holding it can answer some text of its own back over what the engine is being told.
   Future<void> _finish() async {
-    if (_busy || !_waitingToBeWritten) return;
+    if (_sending || !_isWaiting) return;
     final String written = _field.text;
     setState(() {
-      _busy = true;
+      _sending = true;
       _refusal = null;
-      _sent = written;
     });
     _focus.unfocus();
+    String? refusal;
     try {
-      await widget.finish(written);
+      final String? answer = await widget.finish(written);
       if (!mounted) return;
-      // The engine has it, and the round it answered will show what it says the value is.
-      _show(written);
+      _show(answer ?? written);
     } on Object catch (failure) {
       if (!mounted) return;
-      // Nothing was changed, so the field goes back to what the engine holds, and says why in the
-      // engine's words.
-      _sent = null;
       _show(widget.engineText);
-      setState(() => _refusal = wordsOf(failure));
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      refusal = wordsOf(failure);
     }
+    setState(() {
+      _sending = false;
+      _refusal = refusal;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final bool busy = _busy || widget.busy;
+    final bool busy = _sending || widget.busy;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         ValueListenableBuilder<TextEditingValue>(
           valueListenable: _field,
-          builder: (_, TextEditingValue value, _) => TextField(
+          builder: (_, _, _) => TextField(
             controller: _field,
             focusNode: _focus,
             enabled: !busy,
             maxLines: widget.multiline ? null : 1,
+            onTapOutside: (_) => _focus.unfocus(),
             decoration: InputDecoration(
               labelText: widget.label,
               // What was written says itself that it is waiting to be written to the project.
-              suffixIcon: value.text != _shown && value.text != _sent
+              suffixIcon: _isWaiting && !_sending
                   ? IconButton(
                       icon: const Icon(Icons.check),
                       tooltip: 'Write it',
@@ -158,14 +160,7 @@ class _ApplyFieldState extends State<ApplyField> {
             onSubmitted: (_) => unawaited(_finish()),
           ),
         ),
-        if (_refusal case final String words)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Text(
-              words,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          ),
+        RefusalSlot(words: _refusal),
       ],
     );
   }
