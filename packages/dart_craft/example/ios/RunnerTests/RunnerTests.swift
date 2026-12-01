@@ -1,3 +1,4 @@
+import CraftBridge
 import Flutter
 import Testing
 import UIKit
@@ -90,6 +91,68 @@ import UIKit
         }
         #expect(error?.code == "internal")
         #expect(error?.message?.hasPrefix("the native side failed: ") == true)
+    }
+
+    // MARK: the folders the platform answers for itself
+
+    @Test func theCallAnswersTheFoldersTheHostResolvesForItself() async throws {
+        #expect(sameFolders(try await host().appDefaultFolders(), .appDefault))
+    }
+
+    @Test func theCallAnswersAnotherHostsOwnFoldersNotThisOnes() async throws {
+        let here = Folders(
+            container: "/here", bundle: nil, config: "/here/config", cache: "/here/cache",
+            models: "/here/models", staged: "/here/staged", plugins: nil, fonts: [])
+        let there = Folders(
+            container: "/there", bundle: "/there/bundle", config: "/there/config", cache: "/there/cache",
+            models: "/there/models", staged: "/there/staged", plugins: nil, fonts: ["/there/font"])
+        #expect(sameFolders(try await host(defaultFolders: { here }).appDefaultFolders(), here))
+        #expect(sameFolders(try await host(defaultFolders: { there }).appDefaultFolders(), there))
+    }
+
+    @Test func theCallCreatesNothingItAnswers() async throws {
+        let room = URL.temporaryDirectory.appending(
+            path: "default-folders-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: room, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: room) }
+        let working = ["config", "cache", "models", "staged"].map {
+            room.appending(path: $0, directoryHint: .isDirectory).path
+        }
+        let folders = Folders(
+            container: room.path, bundle: nil, config: working[0], cache: working[1],
+            models: working[2], staged: working[3], plugins: nil, fonts: [])
+        _ = try await host(defaultFolders: { folders }).appDefaultFolders()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: room.path).isEmpty)
+    }
+
+    @Test func aStartNamingNoFoldersReadsTheOneResolverTheCallAnswers() async throws {
+        let elsewhere = Folders(
+            container: "/z", bundle: "/z/bundle", config: "/z/config", cache: "/z/cache", models: "/z/models",
+            staged: "/z/staged", plugins: nil, fonts: ["/z/font"])
+        let host = host(defaultFolders: { elsewhere })
+        let answered = try await host.appDefaultFolders()
+        #expect(sameFolders(answered, elsewhere))
+        let handle = try await host.startEngine(noun: standInNoun, options: options)
+        let reply = try await host.request(
+            session: theSession, handle: handle, method: "startFolders", params: json("{}"))
+        let startedIn = try #require(
+            JSONSerialization.jsonObject(with: Data(text(reply).utf8)) as? [String: Any])
+        #expect(startedIn["container"] as? String == answered.container)
+        #expect(startedIn["bundle"] as? String == answered.bundle)
+        #expect(startedIn["config"] as? String == answered.config)
+        #expect(startedIn["cache"] as? String == answered.cache)
+        #expect(startedIn["models"] as? String == answered.models)
+        #expect(startedIn["staged"] as? String == answered.staged)
+        #expect(startedIn["plugins"] is NSNull && answered.plugins == nil)
+        #expect(startedIn["fonts"] as? [String] == answered.fonts)
+    }
+
+    /// Whether `answer` carries each folder of `folders` as its own.
+    private func sameFolders(_ answer: FoldersMessage, _ folders: Folders) -> Bool {
+        answer.container == folders.container && answer.bundle == folders.bundle
+            && answer.config == folders.config && answer.cache == folders.cache
+            && answer.models == folders.models && answer.staged == folders.staged
+            && answer.plugins == folders.plugins && answer.fonts == folders.fonts
     }
 
     // MARK: engines

@@ -67,6 +67,10 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
         try await bridged { self.delivery.begin() }
     }
 
+    func appDefaultFolders() async throws -> FoldersMessage {
+        FoldersMessage(self.defaultFolders())
+    }
+
     func startEngine(noun: String, options: StartMessage) async throws -> Int64 {
         try await bridged {
             guard let starter = EngineRegistry.starter(for: noun) else {
@@ -359,5 +363,13 @@ extension Folders {
         self.init(
             container: message.container, bundle: message.bundle, config: message.config, cache: message.cache,
             models: message.models, staged: message.staged, plugins: message.plugins, fonts: message.fonts)
+    }
+}
+
+extension FoldersMessage {
+    init(_ folders: Folders) {
+        self.init(
+            container: folders.container, bundle: folders.bundle, config: folders.config, cache: folders.cache,
+            models: folders.models, staged: folders.staged, plugins: folders.plugins, fonts: folders.fonts)
     }
 }

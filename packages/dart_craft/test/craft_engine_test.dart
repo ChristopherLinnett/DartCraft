@@ -550,5 +550,41 @@ void main() {
         ),
       );
     });
+
+    test('default folders answered where the message goes', () async {
+      host.handlers['appDefaultFolders'] = (arguments) => ['text'];
+      await expectLater(
+        bridge.appDefaultFolders(),
+        refusedIn(
+          'the bridge answered the default folders in a way this version cannot '
+          'read',
+        ),
+      );
+    });
+
+    test('default folders whose font list holds what is no path', () async {
+      // The message's font list crosses as a view checked element by element as
+      // it is read, after the read is over: it is read to its elements within
+      // the reading, where a wrong element is this reply's wrong shape.
+      host.handlers['appDefaultFolders'] = (arguments) => [
+        <Object?>[
+          '/c',
+          null,
+          '/c/config',
+          '/c/cache',
+          '/c/models',
+          '/c/staged',
+          null,
+          <Object?>['/f', 3],
+        ],
+      ];
+      await expectLater(
+        bridge.appDefaultFolders(),
+        refusedIn(
+          'the bridge answered the default folders in a way this version cannot '
+          'read',
+        ),
+      );
+    });
   });
 }

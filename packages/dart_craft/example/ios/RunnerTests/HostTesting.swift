@@ -14,11 +14,12 @@ extension HostTesting {
 
     func host(
         events: JobEventSender = JobEventSender(), memory: any FrameMemory = CLibraryMemory(),
-        delivery: BlockDelivery = begunDelivery(), encode: @escaping @Sendable (String) -> Data = { Data($0.utf8) }
+        delivery: BlockDelivery = begunDelivery(), encode: @escaping @Sendable (String) -> Data = { Data($0.utf8) },
+        defaultFolders: @escaping @Sendable () -> Folders = { .appDefault }
     ) -> CraftBridgeHost {
         StandInEngine.register()
         return CraftBridgeHost(
-            defaultFolders: { .appDefault }, encodeReply: encode, events: events, memory: memory, delivery: delivery)
+            defaultFolders: defaultFolders, encodeReply: encode, events: events, memory: memory, delivery: delivery)
     }
 
     func json(_ text: String) -> FlutterStandardTypedData {

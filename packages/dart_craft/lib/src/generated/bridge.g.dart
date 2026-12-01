@@ -1434,6 +1434,26 @@ class CraftBridgeApi {
     return pigeonVar_replyValue! as BlockSessionMessage;
   }
 
+  /// The folders this host resolves for itself as the ones a start takes when it names none, answered as a
+  /// start takes them.
+  Future<FoldersMessage> appDefaultFolders() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.dart_craft.CraftBridgeApi.appDefaultFolders$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as FoldersMessage;
+  }
+
   /// Starts the engine of the Craft app registered under [noun] and answers the handle it is held under.
   Future<int> startEngine(String noun, StartMessage options) async {
     final pigeonVar_channelName =

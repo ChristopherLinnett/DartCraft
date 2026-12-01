@@ -39,6 +39,7 @@ const _jobEvents = 'dev.flutter.pigeon.dart_craft.CraftBridgeEvents.jobEvents';
 /// Every host method of the bridge, in the order its definition writes them.
 const hostMethods = [
   'beginSession',
+  'appDefaultFolders',
   'startEngine',
   'runningEngines',
   'request',
@@ -282,6 +283,14 @@ final class StandInHost {
     installed.setHandler(_jobEvents, null);
   }
 
+  /// Says what the host resolves as the folders a start takes when it names none, which
+  /// `Folders.appDefault` answers.
+  ///
+  /// A real host answers what the platform gives it, and never calls anything else to do it: a test
+  /// that says these folders says all the host does for the call.
+  void onDefaultFolders(FutureOr<Folders> Function() answer) =>
+      _on('appDefaultFolders', (_) async => foldersMessage(await answer()));
+
   /// Says what a start answers: the handle the engine is held under.
   ///
   /// A real host gives each engine a handle no other engine of the process has had, so a test that starts two answers
@@ -490,18 +499,7 @@ StartCall _start(List<Object?> arguments) {
   final folders = options.folders;
   return (
     noun: arguments[0]! as String,
-    folders: folders == null
-        ? null
-        : Folders(
-            container: folders.container,
-            bundle: folders.bundle,
-            config: folders.config,
-            cache: folders.cache,
-            models: folders.models,
-            staged: folders.staged,
-            plugins: folders.plugins,
-            fonts: folders.fonts,
-          ),
+    folders: folders == null ? null : foldersFromMessage(folders),
     gpu: switch (options.gpu) {
       GpuChoiceMessage.preferred => GpuChoice.preferred,
       GpuChoiceMessage.cpuOnly => GpuChoice.cpuOnly,

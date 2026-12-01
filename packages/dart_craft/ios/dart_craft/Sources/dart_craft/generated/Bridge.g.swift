@@ -1457,6 +1457,9 @@ class PreviewEventsStreamHandler: PigeonEventChannelWrapper<PreviewEventMessage>
 protocol CraftBridgeApi {
   /// Begins the session of the Dart isolate that asks, which its other calls name.
   func beginSession() async throws -> BlockSessionMessage
+  /// The folders this host resolves for itself as the ones a start takes when it names none, answered as a
+  /// start takes them.
+  func appDefaultFolders() async throws -> FoldersMessage
   /// Starts the engine of the Craft app registered under [noun] and answers the handle it is held under.
   func startEngine(noun: String, options: StartMessage) async throws -> Int64
   /// The engines this Flutter engine started that are still running, so a Dart that restarted finds them again.
@@ -1545,6 +1548,25 @@ class CraftBridgeApiSetup {
       }
     } else {
       beginSessionChannel.setMessageHandler(nil)
+    }
+    /// The folders this host resolves for itself as the ones a start takes when it names none, answered as a
+    /// start takes them.
+    let appDefaultFoldersChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.appDefaultFolders\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.appDefaultFolders\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      appDefaultFoldersChannel.setMessageHandler { _, reply in
+        Task {
+          do {
+            let result = try await api.appDefaultFolders()
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      appDefaultFoldersChannel.setMessageHandler(nil)
     }
     /// Starts the engine of the Craft app registered under [noun] and answers the handle it is held under.
     let startEngineChannel = taskQueue == nil

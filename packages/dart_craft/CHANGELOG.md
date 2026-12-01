@@ -2,6 +2,7 @@
 
 ## 0.6.0
 
+- `Folders.appDefault()` answers the folders a start takes when it names none, as a start takes them: one bridge method, `appDefaultFolders`, reads each platform's own resolver and adds nothing, so an app can put a file where the engine will read it and start there, or start from the default and change one folder. It starts nothing and creates nothing; where no host is registered it fails as every other call does, as `channel-error`. The stand-in host answers the folders a test gives it, through `onDefaultFolders`.
 - Built against CraftBridge `11d2396c18b8`, moved from `9c2801979dac`. The API surface is unchanged.
 - A plugin whose engine answers the parent's `previewRequest` (the effects plugin's does) answers `asPreviewingBridgeEngine()` on both platforms and writes no frame request: `EnginePreviewRequests` asks the engine for each frame's, from the source's fields with the time and the box added, and passes the engine's `requestText` on as it is. `asBridgeEngine(previewRequests)` is unchanged, for an engine that answers no such method, and the README says when a plugin author takes which.
 - A play whose `from` or `until` reaches a frame beyond a million million, or whose `rate` is above a million either way or passes more than a million frames a second, is refused as invalid parameters before anything is asked: the iOS clock holds a frame as a 64-bit whole number, and an app that asked for `1e300` was ended.
