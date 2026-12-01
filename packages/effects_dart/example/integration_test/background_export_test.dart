@@ -79,16 +79,10 @@ void main() {
     // unit tests that hold it, not this device run.
     await export.job.progress.firstWhere((Progress report) => report.done > 0);
     await export.job.cancel();
-    bool toldCancelled = false;
-    try {
-      await export.result;
-    } on CancelledException {
-      toldCancelled = true;
-    }
     await expectEndedExport(
       out: out,
       name: 'stopped.png',
-      endedDone: !toldCancelled,
+      endedDone: await endsDone(export.result),
       pngFrames: framesOf(40),
     );
   });

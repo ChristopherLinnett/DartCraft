@@ -90,7 +90,7 @@ public struct ParentEngineDoor: Sendable {
     /// - **Frames.** The format and the bytes cross as they are: the frame's `Data` is the one the parent made, with
     ///   no copy of its pixels.
     /// - **A job.** Starts the parent's job with `progress` passed through, and awaits its answer. Cancelling the
-    ///   task that awaits cancels the parent's job, so the call throws `CraftError.Cancelled`.
+    ///   task that awaits cancels the parent's job, and the call ends as that job does.
     /// - **Recovery,** field by field; **shutDown** and **mcp** as they are.
     /// - **Errors.** Whatever the door throws is rethrown unchanged.
     public func asBridgeEngine() -> any BridgeEngine {

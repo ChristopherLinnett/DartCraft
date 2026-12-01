@@ -20,8 +20,9 @@ import kotlinx.coroutines.CancellationException
  * A failure that is no refusal of the parent's is the internal kind, in its own words, so nothing a body throws
  * reaches Dart as anything else.
  *
- * A cancelled coroutine is the `cancelled` kind: in the engine's words when the engine answered the cancel, which
- * the parent hands over as the cancellation's cause, and in the bridge's own when the cancellation carried no
+ * A cancelled coroutine is what the engine answered, which the parent hands over as the cancellation's cause: the
+ * `cancelled` kind in the engine's words when the engine answered the cancel, and the kind of the engine's own
+ * failure when it had failed. It is the `cancelled` kind in the bridge's own words when the cancellation carried no
  * words of the engine's — a cancel that came before the engine could say anything, or one that met an answer with
  * nothing to carry.
  *

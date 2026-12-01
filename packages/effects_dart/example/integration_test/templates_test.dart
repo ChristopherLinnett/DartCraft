@@ -526,16 +526,10 @@ void main() {
       });
       await started.future.timeout(patience);
       await job.cancel();
-      bool toldCancelled = false;
-      try {
-        await job.result.timeout(patience);
-      } on CancelledException {
-        toldCancelled = true;
-      }
       await expectEndedExport(
         out: folders.out,
         name: 'stopped.png',
-        endedDone: !toldCancelled,
+        endedDone: await endsDone(job.result),
         pngFrames: cardFrames * 4,
       );
     });
@@ -645,12 +639,6 @@ void main() {
       });
       await started.future.timeout(patience);
       await asked.cancel();
-      bool toldCancelled = false;
-      try {
-        await asked.result.timeout(patience);
-      } on CancelledException {
-        toldCancelled = true;
-      }
       // The render had reached that name — a frame was reported — so the planted file before it
       // is one the render took over, and none of it may stand. What may stand there is what the
       // helper holds, by the contract: none of the render, or the render whole; and whatever
@@ -659,7 +647,7 @@ void main() {
       await expectEndedExport(
         out: folders.out,
         name: 'removed.mp4',
-        endedDone: !toldCancelled,
+        endedDone: await endsDone(asked.result),
         movie: (
           engine: engine,
           width: 1080,

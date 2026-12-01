@@ -1,8 +1,8 @@
 // An export on a device, through the document: a real engine, a real export of a short
 // composition, the jobs slice from the start of the export through its progress to its end, the
-// history's own step for it afterwards, an export that is cancelled, one that fails part way, two
-// started together, and one whose document ends while it runs. Nothing in this file asks which
-// platform it runs on.
+// history's own step for it afterwards, an export that is cancelled, one that is cancelled before
+// its turn, one that fails part way, two started together, and one whose document ends while it
+// runs. Nothing in this file asks which platform it runs on.
 
 import 'dart:async';
 import 'dart:io';
@@ -165,27 +165,19 @@ void main() {
     // it having landed before that end.
     await watched.until((ExportState state) => (state.progress?.done ?? 0) > 0);
     await job.cancel();
-    bool toldCancelled = false;
-    try {
-      await job.result.timeout(patience);
-    } on CancelledException {
-      toldCancelled = true;
-    }
+    final bool done = await endsDone(job.result);
     final ExportState ended = await watched.until(
       (ExportState state) => !state.isRunning,
     );
 
     // The slice tells the ending the job was answered with. Which ending fell is what the result
     // told, not what any report said; `CraftJob.cancel`'s docs hold how a cancelled job ends.
-    expect(
-      ended.phase,
-      toldCancelled ? ExportPhase.cancelled : ExportPhase.succeeded,
-    );
+    expect(ended.phase, done ? ExportPhase.succeeded : ExportPhase.cancelled);
     expect(ended.failure, isNull);
     await expectEndedExport(
       out: out,
       name: 'stopped.png',
-      endedDone: !toldCancelled,
+      endedDone: done,
       pngFrames: framesOf(40),
     );
     await document.refresh();
@@ -381,17 +373,12 @@ void main() {
         (ExportState state) => (state.progress?.done ?? 0) > 0,
       );
       await job.cancel();
-      bool toldCancelled = false;
-      try {
-        await job.result.timeout(patience);
-      } on CancelledException {
-        toldCancelled = true;
-      }
+      final bool done = await endsDone(job.result);
       await watched.until((ExportState state) => !state.isRunning);
       await expectEndedExport(
         out: out,
         name: 'stopped.mp4',
-        endedDone: !toldCancelled,
+        endedDone: done,
         movie: (
           engine: document.engine,
           width: 640,
@@ -402,56 +389,68 @@ void main() {
     },
   );
 
-  test('a cancel met before the export reached the output leaves the file '
-      'standing there byte for byte as it was', () async {
+  test('an export cancelled while it waits behind another is never begun: the '
+      'file at its output stands byte for byte as it was, and the history '
+      'holds no step of it', () async {
     final Directory scratch = Directory.systemTemp.createTempSync('untouched-');
     addTearDown(() => scratch.deleteSync(recursive: true));
     final String container = '${scratch.path}/container';
-    final EffectsEngine engine = await EffectsEngine.start(
+    final EffectsDocument document = await EffectsDocument.start(
       folders: foldersIn(container),
       gpu: GpuChoice.cpuOnly,
     );
-    addTearDown(engine.shutDown);
+    addTearDown(document.dispose);
     final Directory out = Directory('$container/out')
       ..createSync(recursive: true);
-    // A file stands at the export's output before the export, and the export ends long before
-    // it renders its first full-HD frame — the frame the cancel lands in renders for a good
-    // while yet, so the export never reaches this name and cannot touch what stands there.
-    final ItemReference comp = await makeSolidComposition(
-      engine,
-      60,
-      width: 1920,
-      height: 1080,
-    );
-    final File waiting = File('${out.path}/waiting.mp4');
+    final ItemReference comp = await makeSolidComposition(document.engine, 120);
+    final File standing = File('${out.path}/standing.mp4');
     final Uint8List bytes = Uint8List.fromList(
       List<int>.generate(4096, (int i) => i % 251),
     );
-    waiting.writeAsBytesSync(bytes);
+    standing.writeAsBytesSync(bytes);
 
-    // The earliest end Dart can bring about: the cancel goes out as the job's start is
-    // answered, so it is read while the call runs. The bridge's own earlier moment — refusing
-    // the call of a job already cancelled, where the engine hears nothing and no output can be
-    // touched at all — is no moment Dart can order, since the call is dispatched before any
-    // cancel can cross; it is held in the hosts' own tests.
-    final EngineJob job = await engine.export(
+    // The engine renders one export at a time, so one that is asked for while another renders
+    // waits its turn, and a cancel told before the other is asked to end is there when the turn
+    // comes.
+    final EngineJob rendering = await document.engine.export(
       comp: comp,
-      output: waiting.path,
+      output: '${out.path}/rendering.png',
+      format: RenderQueueAddFormat.png,
+    );
+    await rendering.progress
+        .firstWhere((Progress report) => report.done > 0)
+        .timeout(patience);
+    final EngineJob waiting = await document.engine.export(
+      comp: comp,
+      output: standing.path,
       format: RenderQueueAddFormat.h264,
     );
-    await job.cancel();
+    await waiting.cancel();
+    await rendering.cancel();
+    await endsDone(rendering.result);
     await expectLater(
-      job.result.timeout(patience),
+      waiting.result.timeout(patience),
       throwsA(isA<CancelledException>()),
     );
 
+    // An export the engine has begun makes its step whatever becomes of it, so one step is the
+    // engine's own word that it began the rendering export alone.
+    await document.refresh();
     expect(
-      waiting.readAsBytesSync(),
+      <String>[
+        for (final HistoryStep step in document.history.value!.steps)
+          step.label,
+      ].where((String label) => label == 'Add to Render Queue'),
+      hasLength(1),
+      reason: 'the engine began the export that waited',
+    );
+    expect(
+      standing.readAsBytesSync(),
       equals(bytes),
       reason: 'the export never reached the file, so it stands as it was',
     );
-    expect(filesStarting(out, 'waiting'), <String>[
-      'waiting.mp4',
+    expect(filesStarting(out, 'standing'), <String>[
+      'standing.mp4',
     ], reason: 'and the export wrote nothing else at the output');
   });
 
@@ -557,23 +556,16 @@ void main() {
         // end that meets an answer already on its way leaves the export its answer.
         (ExportState state) => (state.progress?.done ?? 0) > 0,
       );
+      // Counted in the turn the end is asked in, which is the turn the document ends in: a
+      // document that tells its export's end after its own has told more by the job's result.
+      final int told = watched.states.length;
       await end(document).timeout(patience);
-      bool toldCancelled = false;
-      try {
-        await job.result.timeout(patience);
-      } on CancelledException {
-        toldCancelled = true;
-      }
       await expectEndedExport(
         out: out,
         name: 'ended.png',
-        endedDone: !toldCancelled,
+        endedDone: await endsDone(job.result),
         pngFrames: framesOf(40),
       );
-      // A document that has ended tells nothing more of its export, whichever ending it had:
-      // what it was told by the time the end was answered is all the slice will ever hold.
-      final int told = watched.states.length;
-      await Future<void>.delayed(const Duration(milliseconds: 400));
       expect(watched.states, hasLength(told), reason: 'told nothing more');
     });
   }

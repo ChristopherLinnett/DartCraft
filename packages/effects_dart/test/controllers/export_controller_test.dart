@@ -209,13 +209,35 @@ void main() {
     rig.job.report(30, 30);
     // The job had settled its answer before the cancel came, so the cancel finds nothing to
     // stop: the controller ends the export as it is told and decides nothing of its own.
-    rig.job.settledAnswer = <String, Object?>{'frames': 30};
+    final StandInJob job = rig.job;
+    job.settled = () => job.finish(<String, Object?>{'frames': 30});
     await rig.controller.cancel();
     expect(rig.job.cancels, 1);
     final ExportStatus status = await ended;
     expect(status.stage, ExportStage.done);
     expect(status.failure, isNull);
     expect(status.result, <String, Object?>{'frames': 30});
+    expect(rig.controller.status.value, status);
+  });
+
+  test('a cancel that reaches a job the engine has failed ends nothing: the '
+      'export ends failed, with the engine\'s failure', () async {
+    final Future<ExportStatus> ended = rig.start();
+    await settle();
+    rig.job.report(12, 30);
+    // The engine's own failure stands over a cancel, so it is what the controller is told.
+    const IoException failure = IoException(
+      'the disk is full',
+      message: 'io: the disk is full',
+    );
+    final StandInJob job = rig.job;
+    job.settled = () => job.fail(failure);
+    await rig.controller.cancel();
+    expect(rig.job.cancels, 1);
+    final ExportStatus status = await ended;
+    expect(status.stage, ExportStage.failed);
+    expect(status.failure, failure);
+    expect(status.result, isNull);
     expect(rig.controller.status.value, status);
   });
 

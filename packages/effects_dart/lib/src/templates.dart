@@ -99,8 +99,7 @@ extension TemplateCalls on TemplatesCommands {
   /// engine's `template.render`, and answers the render as a job once it is under way, as
   /// `engine.export` does for an export: [EngineJob.progress] reports how far it has got,
   /// [EngineJob.result] is the engine's answer, whose `warnings` are those of an open, or the
-  /// failure it ended with, and [EngineJob.cancel] stops it and clears what it had written, which
-  /// fails the result with a [CancelledException].
+  /// failure it ended with, and [EngineJob.cancel] stops it, as an export's does.
   ///
   /// [output] is the engine's render request, as `export` takes one, but for the composition: the
   /// `output` file and its `format`, a word the render queue knows a format by. Unlike [open] a
@@ -113,13 +112,12 @@ extension TemplateCalls on TemplatesCommands {
   /// compositions and the render's own undo steps afterwards.
   ///
   /// The engine writes only inside the folders it was started in, and refuses an `output` that
-  /// would overwrite the template. A file already at `output` stands until the render writes it: a
-  /// cancel met before the render began to write leaves it exactly as it was, and a cancel once it
-  /// had removes what stands at that name, the file from before included — a cancelled render
-  /// leaves none of what it wrote, or its whole finished render, at the endings `export`'s doc
-  /// says for its output. The engine renders one export at a time, as `export` does: of a render and
-  /// another job started together it takes either first. An engine of a document's holds the
-  /// render in the document's `jobs` slice, from now to its end, as an export is held.
+  /// would overwrite the template. What stands at `output` once the render has ended, a file that
+  /// was there before it among it, is what the docs of `EffectsEngine.export` say of an export's
+  /// output: an app that wants to keep a file renders to a new name. The engine renders one
+  /// export at a time, as `export` does: of a render and another job started together it takes
+  /// either first. An engine of a document's holds the render in the document's `jobs` slice,
+  /// from now to its end, as an export is held.
   ///
   /// Throws an [InvalidParamsException] that names where [values] or [output] holds something
   /// that is not JSON, before anything is started. What the engine refuses the render with is the

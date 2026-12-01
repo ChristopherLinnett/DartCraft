@@ -46,7 +46,8 @@ interface BridgeEngine {
      *
      * Cancelling the coroutine this runs in stops the work in the engine. The call still waits for the engine to
      * wind the work down, and then ends as a cancelled coroutine does, with a `CancellationException` whose cause
-     * is what the engine answered: the parent's `requestWithProgress` is this call.
+     * is what the engine answered: the parent's `requestWithProgress` is this call. The job ends with whatever the
+     * call ends with: an answer it had when the cancel came is thrown away by the call itself, or is the job's.
      */
     suspend fun job(
         method: String,

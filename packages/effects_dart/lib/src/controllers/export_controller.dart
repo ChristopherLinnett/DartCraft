@@ -33,15 +33,16 @@ import 'export_values.dart';
 /// [ExportStage.starting] through [ExportStage.running], with the engine's progress, to
 /// [ExportStage.done], [ExportStage.failed] or [ExportStage.cancelled]. It holds one export at a
 /// time, the one the screen shows. The document's `jobs` slice shows the same export, beside every
-/// other that was started through the document. An export makes an undo step, a cancelled one too.
+/// other that was started through the document. An export the engine has begun makes an undo step,
+/// a cancelled one too.
 ///
 /// **How an export ends is its status and the answer of [start], never a throw:** what the engine
 /// refuses or fails it with is `ExportStatus.failure`, so a screen has one place to read it from.
 ///
-/// **A failed export leaves no file at its output, and a cancelled one leaves none of what it
-/// wrote, or its whole finished file; nothing here deletes either:** what stands at the output,
-/// and at which moment, is told once in `EffectsEngine.export`'s docs. A file at the output,
-/// after either ending, is one an app that does not want it removes.
+/// **A cancelled export leaves none of what it wrote, or its whole finished file, and nothing here
+/// deletes a file:** what stands at the output of an export that has ended, and at which moment,
+/// is told once in `EffectsEngine.export`'s docs. A file at the output, after any ending, is one
+/// an app that does not want it removes.
 /// Moving the finished file on, to the gallery for one, is the app's.
 ///
 /// **How an export ended is read from the answer or from [status], and nowhere else:** an app that
@@ -100,12 +101,12 @@ final class ExportController extends DocumentController {
     return run.ending.future;
   }
 
-  /// Asks the engine to stop the export. The export then ends as [ExportStage.cancelled] or
-  /// [ExportStage.done], whichever ending the stop met, as [start]'s answer and [status] tell;
-  /// what each leaves at the output is told once in `EffectsEngine.export`'s docs, not here, and
-  /// this controller deletes no file. For an export still starting it waits for the engine's job
-  /// and stops that. It does nothing while no export is starting or running, nor once the
-  /// controller is disposed of.
+  /// Asks the engine to stop the export. The export then ends as [ExportStage.cancelled],
+  /// [ExportStage.done] or [ExportStage.failed], whichever ending the stop met, as [start]'s
+  /// answer and [status] tell; what each leaves at the output is told once in
+  /// `EffectsEngine.export`'s docs, not here, and this controller deletes no file. For an export
+  /// still starting it waits for the engine's job and stops that. It does nothing while no export
+  /// is starting or running, nor once the controller is disposed of.
   ///
   /// Throws a `CraftException` when the engine could not be told. A start the engine refused is
   /// told by [start]'s answer: this answers quietly then.

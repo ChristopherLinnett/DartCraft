@@ -38,6 +38,7 @@ import '../integration_test/state_engine_test.dart'
 import '../integration_test/state_jobs_test.dart' show WatchedExport;
 import '../integration_test/support.dart'
     show
+        endsDone,
         expectEndedExport,
         filesStarting,
         foldersIn,
@@ -431,29 +432,20 @@ Future<void> disposedUnderTheExport(
     isNotEmpty,
     reason: 'the export had written frames when its document ended',
   );
+  // Counted in the turn the document ends in: one that tells its export's end after its own has
+  // told more by the job's result.
+  final int told = watched.states.length;
   await document.dispose();
-  bool toldCancelled = false;
-  try {
-    await job.result.timeout(exportPatience);
-  } on CancelledException {
-    toldCancelled = true;
-  }
-  say(
-    toldCancelled
-        ? 'CANCELLED the job\'s result'
-        : 'ANSWERED the job\'s result',
-  );
+  final bool done = await endsDone(job.result, within: exportPatience);
+  say(done ? 'ANSWERED the job\'s result' : 'CANCELLED the job\'s result');
   // The helper holds the output to the contract: none of the sequence, or its whole finished
   // frames — which of the two endings the end met is what the docs of CraftJob.cancel say.
   await expectEndedExport(
     out: outputFolder(),
     name: '$outputBase.png',
-    endedDone: !toldCancelled,
+    endedDone: done,
     pngFrames: framesOf(exportSeconds),
   );
-  // A document that has ended tells nothing more of its export, whichever ending it was told.
-  final int told = watched.states.length;
-  await Future<void>.delayed(const Duration(milliseconds: 400));
   expect(watched.states, hasLength(told), reason: 'told nothing more');
   await expectLater(
     core.mcp('{}'),

@@ -55,6 +55,21 @@ List<String> filesStarting(Directory folder, String prefix) => <String>[
 /// makes it with.
 int framesOf(int seconds) => seconds * 30;
 
+/// Whether the job that answers [result] ended done, and `false` when it ended cancelled: the two
+/// ends a job asked to end may have. Any other end is thrown as it is, and so is a wait that
+/// outlasts [within].
+Future<bool> endsDone(
+  Future<Object?> result, {
+  Duration within = patience,
+}) async {
+  try {
+    await result.timeout(within);
+    return true;
+  } on CancelledException {
+    return false;
+  }
+}
+
 /// Everything a test may hold of the end of an export it asked to end, which every test that ends
 /// an export holds the same way. Which of its two endings an ask meets is no moment a report
 /// before the ask could tell: the export answers done, or cancelled, and [endedDone] says which
