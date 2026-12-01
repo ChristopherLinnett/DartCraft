@@ -3,7 +3,11 @@ import 'dart:async';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../common/edit_turn.dart';
+import 'close_sheet.dart';
 import 'refusal.dart';
+import 'said.dart';
+import 'when_free.dart';
 
 /// One effect the engine can apply, as its registry lists it.
 typedef EffectChoice = ({String id, String name, String category});
@@ -25,13 +29,22 @@ List<EffectChoice> effectChoicesIn(Object? reply) => <EffectChoice>[
 /// tapped.
 class AddEffectSheet extends StatefulWidget {
   /// A sheet over [engine]'s effects that adds one by calling [add] with its id.
-  const AddEffectSheet({super.key, required this.engine, required this.add});
+  const AddEffectSheet({
+    super.key,
+    required this.engine,
+    required this.edits,
+    required this.add,
+  });
 
   /// The engine whose registry is listed.
   final EffectsEngine engine;
 
-  /// Adds the effect with the given id to the layer.
-  final Future<Object?> Function(String effect) add;
+  /// The turn to change the project.
+  final EditTurn edits;
+
+  /// Adds the effect with the given id to the layer, and answers what there is to say of it, or
+  /// `null` when it was added.
+  final Future<String?> Function(String effect) add;
 
   @override
   State<AddEffectSheet> createState() => _AddEffectSheetState();
@@ -69,15 +82,18 @@ class _AddEffectSheetState extends State<AddEffectSheet> {
     // A second tap, before the sheet has gone, is not a second effect.
     if (_adding) return;
     _adding = true;
-    final String? refused = await refusalOf(() => widget.add(choice.id));
+    final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(
+      context,
+    );
+    final String? refused = await widget.add(choice.id);
     _adding = refused == null;
-    if (!mounted) return;
-    if (refused != null) {
+    if (refused == null) {
+      if (mounted) closeSheet(context);
+    } else if (mounted && sheetIsOpen(context)) {
       setState(() => _refusal = refused);
-    } else if (ModalRoute.of(context)?.isCurrent ?? false) {
-      // One that was dismissed meanwhile is there until it has slid away, and a pop would then take
-      // the page under it.
-      Navigator.of(context).pop();
+    } else {
+      // A sheet that was dismissed meanwhile says nothing to anyone.
+      sayBelow(messenger, refused);
     }
   }
 
@@ -102,10 +118,7 @@ class _AddEffectSheetState extends State<AddEffectSheet> {
           if (_refusal case final String words)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Text(
-                words,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
+              child: Said(words),
             ),
           Expanded(
             child: switch (_choices) {
@@ -119,10 +132,16 @@ class _AddEffectSheetState extends State<AddEffectSheet> {
               final List<EffectChoice> choices => ListView(
                 children: <Widget>[
                   for (final EffectChoice choice in choices)
-                    ListTile(
-                      title: Text(choice.name),
-                      subtitle: Text(choice.category),
-                      onTap: () => unawaited(_add(choice)),
+                    WhenFree(
+                      edits: widget.edits,
+                      builder:
+                          (BuildContext context, bool mayPress, Widget? _) =>
+                              ListTile(
+                                title: Text(choice.name),
+                                subtitle: Text(choice.category),
+                                enabled: mayPress,
+                                onTap: () => unawaited(_add(choice)),
+                              ),
                     ),
                 ],
               ),

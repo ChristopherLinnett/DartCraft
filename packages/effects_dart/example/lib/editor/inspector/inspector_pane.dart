@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import '../common/project_session.dart';
 import 'layer_inspector.dart';
 import 'layer_scope.dart';
-import 'property_calls.dart';
 
 /// The properties of the layers that are selected in the open project's active composition.
 class InspectorPane extends StatefulWidget {
@@ -22,8 +21,6 @@ class _InspectorPaneState extends State<InspectorPane> {
   late final InspectorController _inspector = InspectorController(
     widget.session.document,
   );
-
-  final OneDrag _drag = OneDrag();
 
   @override
   void dispose() {
@@ -50,7 +47,7 @@ class _InspectorPaneState extends State<InspectorPane> {
                   key: ValueKey<(int, int)>((shown.composition, layer)),
                   scope: LayerScope(
                     inspector: _inspector,
-                    drag: _drag,
+                    edits: widget.session.edits,
                     composition: shown.composition,
                     layer: layer,
                   ),

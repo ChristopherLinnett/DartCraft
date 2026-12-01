@@ -91,7 +91,7 @@ class _Reading extends StatelessWidget {
     listenable: tree,
     builder: (BuildContext context, Widget? _) => Padding(
       padding: const EdgeInsets.all(12),
-      child: switch (tree.failure) {
+      child: switch (tree.failure.value) {
         final CraftException failure => Text(failure.message),
         null when tree.isGone => const SizedBox.shrink(),
         null => const LinearProgressIndicator(),

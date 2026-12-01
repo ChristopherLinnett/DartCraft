@@ -8,8 +8,10 @@ import 'keyframe_list.dart';
 import 'layer_scope.dart';
 import 'property_calls.dart';
 import 'property_outline.dart';
+import 'said.dart';
 import 'value_editor.dart';
 import 'value_words.dart';
+import 'when_free.dart';
 
 /// One property of a layer, with its value and its keyframes, which asks the document for the
 /// property's own slice, so that it is built again when this property changes and not when
@@ -34,11 +36,9 @@ class _PropertyRowState extends State<PropertyRow> {
   );
 
   late final PropertyCalls _calls = PropertyCalls(
-    inspector: widget.scope.inspector,
-    drag: widget.scope.drag,
-    composition: widget.scope.composition,
-    layer: widget.scope.layer,
+    scope: widget.scope,
     path: widget.node.path,
+    read: _slice,
   );
 
   /// What the row was last built from.
@@ -52,8 +52,8 @@ class _PropertyRowState extends State<PropertyRow> {
 
   @override
   void dispose() {
-    _slice.dispose();
     _calls.dispose();
+    _slice.dispose();
     super.dispose();
   }
 
@@ -68,7 +68,7 @@ class _PropertyRowState extends State<PropertyRow> {
   void _changed() {
     final ({PropertyState? state, CraftException? failure})? built = _built;
     if (built == null ||
-        built.failure != _slice.failure ||
+        built.failure != _slice.failure.value ||
         !_shownAlike(built.state, _state)) {
       setState(() {});
     }
@@ -83,7 +83,7 @@ class _PropertyRowState extends State<PropertyRow> {
   @override
   Widget build(BuildContext context) {
     final PropertyState? state = _state;
-    final CraftException? failure = _slice.failure;
+    final CraftException? failure = _slice.failure.value;
     _built = (state: state, failure: failure);
     return ListenableBuilder(
       listenable: _calls,
@@ -116,8 +116,7 @@ bool _shownAlike(PropertyState? a, PropertyState? b) => a == null || b == null
           );
 
 /// What a property shows: its name, its value as a control that changes it, what its expression
-/// gives, a button that adds a keyframe, the keyframes it has, and what the engine said of the
-/// last call.
+/// gives, a button that adds a keyframe, the keyframes it has, and what was said of the last edit.
 class PropertyView extends StatelessWidget {
   /// The view of [node] whose slice holds [state], which is `null` until it has been read.
   const PropertyView({
@@ -135,7 +134,7 @@ class PropertyView extends StatelessWidget {
   /// What the property's slice holds.
   final PropertyState? state;
 
-  /// What changes the property, and what the engine said of it.
+  /// What changes the property, and what was said of it.
   final PropertyCalls calls;
 
   /// Adds a keyframe at the playhead.
@@ -159,12 +158,19 @@ class PropertyView extends StatelessWidget {
               children: <Widget>[
                 Expanded(child: Text(node.name)),
                 if (now != null)
-                  IconButton(
-                    tooltip: 'Add keyframe at the playhead',
-                    icon: Icon(
-                      now.animated ? Icons.diamond : Icons.diamond_outlined,
-                    ),
-                    onPressed: onAddKeyframe,
+                  WhenFree(
+                    edits: calls.scope.edits,
+                    read: calls.read,
+                    builder: (BuildContext context, bool mayPress, Widget? _) =>
+                        IconButton(
+                          tooltip: 'Add keyframe at the playhead',
+                          icon: Icon(
+                            now.animated
+                                ? Icons.diamond
+                                : Icons.diamond_outlined,
+                          ),
+                          onPressed: mayPress ? onAddKeyframe : null,
+                        ),
                   ),
               ],
             ),
@@ -176,21 +182,16 @@ class PropertyView extends StatelessWidget {
                 value: calls.draggedValue ?? now.value,
                 calls: calls,
               ),
-              // A read that failed while an older one left a value standing holds the value as
-              // it was and tells the failure in words: the pane says in its own voice that what
-              // it shows is not what the engine answers now.
+              // The value stands as it was read before, and the words say that it is not what the
+              // engine holds now.
               if (failure case final CraftException refused)
-                _Words(refused.message),
+                Said(refused.message),
             ],
             // What the engine shows is what the expression gives, whatever the property itself holds.
             if (now?.expression != null)
               Text('Its expression gives ${valueWords(now?.evaluated)}'),
-            if (now?.expressionError case final String words) _Words(words),
-            if (calls.refusal case final String words) _Words(words),
-            if (calls.warning case final String words) _Words(words),
-            // A drag taken from the finger that could not take its own step back says so: the
-            // document may not be as it was, and the pane is the one to tell it.
-            if (calls.unrestored case final String words) _Words(words),
+            if (now?.expressionError case final String words) Said(words),
+            if (calls.words case final String words) Said(words),
             if (now != null && now.keys.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
@@ -201,25 +202,4 @@ class PropertyView extends StatelessWidget {
       ),
     );
   }
-}
-
-/// What the engine said of a property or of a call on it.
-class _Words extends StatelessWidget {
-  const _Words(this.words);
-
-  final String words;
-
-  // Told as it comes, since it stands where a person who hears the screen is not.
-  @override
-  Widget build(BuildContext context) => Semantics(
-    container: true,
-    liveRegion: true,
-    child: Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Text(
-        words,
-        style: TextStyle(color: Theme.of(context).colorScheme.error),
-      ),
-    ),
-  );
 }

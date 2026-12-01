@@ -64,19 +64,6 @@ final class InspectorController extends DocumentController {
   /// says.
   static const String removeKeyframeStepName = 'Delete Keyframes';
 
-  /// The `keys` of a request that selects the keyframe at [time] seconds, on [clock], of the
-  /// property at [path] of [layer]: the one way this package writes the keyframes a
-  /// [EngineCommandIds.keysSelect] selects, whether it sends the command itself or names the
-  /// keyframe in a step of a batch. The choice of [clock] goes beside the keys, as the command
-  /// takes it, and not in them.
-  static List<Object?> keySelection({
-    required int layer,
-    required String path,
-    required double time,
-  }) => <Object?>[
-    <String, Object?>{'layer': layer, 'path': path, 'time': time},
-  ];
-
   late final _SelectedLayers _selected = _SelectedLayers(document);
 
   /// The layers an inspector shows: those selected in the active composition, or `null` when no
@@ -268,9 +255,11 @@ final class InspectorController extends DocumentController {
         RunStep(
           EngineCommandIds.keysSelect,
           // A step of a batch is data, which no typed call writes: the keys the command takes are
-          // written here, by the one writer of a keyframe selection.
+          // written here.
           params: <String, Object?>{
-            'keys': keySelection(layer: layer, path: path, time: time),
+            'keys': <Object?>[
+              <String, Object?>{'layer': layer, 'path': path, 'time': time},
+            ],
             'timeBase': clock._toSelect,
           },
         ),

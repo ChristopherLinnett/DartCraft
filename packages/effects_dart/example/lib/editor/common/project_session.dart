@@ -1,5 +1,6 @@
 import 'package:effects_dart/effects_dart.dart';
 
+import 'edit_turn.dart';
 import 'project_store.dart';
 
 /// Starts the document an editor works in, which holds its own engine.
@@ -17,6 +18,9 @@ final class ProjectSession {
 
   /// The document of the engine the project is open in.
   final EffectsDocument document;
+
+  /// The turn to change the project, which its panes share.
+  final EditTurn edits = EditTurn();
 
   /// Opens the project of [folder] in a document that [start] gives. A project that has no saved
   /// document yet, as one just made, is made in it and saved, which names the file the later saves

@@ -10,6 +10,7 @@ import 'property_outline.dart';
 import 'type_sheet.dart';
 import 'value_box.dart';
 import 'value_words.dart';
+import 'when_free.dart';
 
 /// The names of a vector's parts, in the order the engine lists them, by the engine's word for the
 /// property's type.
@@ -18,13 +19,6 @@ const Map<String, List<String>> _axes = <String, List<String>>{
   'vec3': <String>['x', 'y', 'z'],
   'color': <String>['r', 'g', 'b', 'a'],
 };
-
-/// What a text typed for a number is given to the engine as: the number it is, and the text itself
-/// when it is none that JSON has, for the engine to refuse in its own words.
-Object numberOrText(String typed) {
-  final double? number = double.tryParse(typed);
-  return number != null && number.isFinite ? number : typed;
-}
 
 /// What changes one property's value, by the property's type: numbers that are dragged or typed, a
 /// switch, a menu of its choices or of the composition's layers, a text, and for a type the editor
@@ -50,8 +44,8 @@ class ValueEditor extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => switch ((node.type, value)) {
-    ('scalar', final num number) => _numberCell(
-      calls,
+    ('scalar', final num number) => NumberCell(
+      calls: calls,
       name: node.name,
       value: number.toDouble(),
       from: number,
@@ -73,7 +67,16 @@ class ValueEditor extends StatelessWidget {
       child: MergeSemantics(
         child: Semantics(
           label: node.name,
-          child: Switch(value: on, onChanged: calls.set),
+          child: WhenFree(
+            edits: calls.scope.edits,
+            read: calls.read,
+            builder: (BuildContext context, bool mayPress, Widget? _) => Switch(
+              value: on,
+              onChanged: mayPress
+                  ? (bool on) => unawaited(calls.set(on))
+                  : null,
+            ),
+          ),
         ),
       ),
     ),
@@ -98,34 +101,6 @@ class ValueEditor extends StatelessWidget {
     _ => Text(valueWords(value), maxLines: 2, overflow: TextOverflow.ellipsis),
   };
 }
-
-/// The cell of one number that the property [calls] changes is made of. A number is given to the
-/// engine as what [whole] makes of it, the property's whole value, and [from] is the one it holds.
-NumberCell _numberCell(
-  PropertyCalls calls, {
-  required String name,
-  required double value,
-  required Object from,
-  required Object Function(Object number) whole,
-  String? label,
-}) => NumberCell(
-  name: name,
-  label: label,
-  value: value,
-  onScrub: () {
-    final PropertyDrag<Object>? drag = calls.beginDrag(from);
-    return drag == null
-        ? null
-        : (
-            to: (double number) => drag.update(whole(number)),
-            end: drag.end,
-            cancel: drag.cancel,
-            drop: drag.drop,
-          );
-  },
-  onTyped: (String typed) => calls.set(whole(numberOrText(typed))),
-  onStepped: (double number) => calls.set(whole(number)),
-);
 
 /// The parts of a vector or a colour, each a number of its own. A drag or typing of one part sets
 /// the whole vector, with the others as they are.
@@ -163,8 +138,8 @@ class _Vector extends StatelessWidget {
         Expanded(
           child: Padding(
             padding: const EdgeInsets.only(right: 4),
-            child: _numberCell(
-              calls,
+            child: NumberCell(
+              calls: calls,
               name: axes.length > at ? '$name ${axes[at]}' : name,
               label: axes.length > at ? axes[at] : null,
               value: parts[at],
@@ -198,21 +173,28 @@ class _Menu extends StatelessWidget {
   Widget build(BuildContext context) => MergeSemantics(
     child: Semantics(
       label: name,
-      child: DropdownButton<PropertyOption>(
-        isExpanded: true,
-        value: choices
-            .where((PropertyOption choice) => choice.value == value)
-            .firstOrNull,
-        items: <DropdownMenuItem<PropertyOption>>[
-          for (final PropertyOption choice in choices)
-            DropdownMenuItem<PropertyOption>(
-              value: choice,
-              child: Text(choice.label, overflow: TextOverflow.ellipsis),
+      child: WhenFree(
+        edits: calls.scope.edits,
+        read: calls.read,
+        builder: (BuildContext context, bool mayPress, Widget? _) =>
+            DropdownButton<PropertyOption>(
+              isExpanded: true,
+              value: choices
+                  .where((PropertyOption choice) => choice.value == value)
+                  .firstOrNull,
+              items: <DropdownMenuItem<PropertyOption>>[
+                for (final PropertyOption choice in choices)
+                  DropdownMenuItem<PropertyOption>(
+                    value: choice,
+                    child: Text(choice.label, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: mayPress
+                  ? (PropertyOption? picked) {
+                      if (picked != null) unawaited(calls.set(picked.value));
+                    }
+                  : null,
             ),
-        ],
-        onChanged: (PropertyOption? picked) {
-          if (picked != null) unawaited(calls.set(picked.value));
-        },
       ),
     ),
   );
@@ -237,8 +219,8 @@ class _LayerMenu extends StatefulWidget {
 class _LayerMenuState extends State<_LayerMenu> {
   late final HeldSlice<CompositionLayers> _layers =
       HeldSlice<CompositionLayers>(
-        () => widget.calls.inspector.document
-            .composition(widget.calls.composition)
+        () => widget.calls.scope.document
+            .composition(widget.calls.scope.composition)
             .layers,
       );
 
@@ -287,15 +269,14 @@ class _Text extends StatelessWidget {
   final bool lines;
   final PropertyCalls calls;
 
-  Future<void> _type(BuildContext context) async {
-    final String? typed = await askForText(
-      context,
-      title: name,
-      text: text,
-      lines: lines,
-    );
-    if (typed != null && context.mounted) unawaited(calls.set(typed));
-  }
+  Future<void> _type(BuildContext context) => askForText(
+    context,
+    title: name,
+    text: text,
+    edits: calls.scope.edits,
+    give: calls.set,
+    lines: lines,
+  );
 
   @override
   Widget build(BuildContext context) => MergeSemantics(

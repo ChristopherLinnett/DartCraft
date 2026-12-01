@@ -22,11 +22,15 @@ final class HeldSlice<T extends Object> extends ChangeNotifier
 
   bool _wasRead = false;
 
+  final ValueNotifier<CraftException?> _failure =
+      ValueNotifier<CraftException?>(null);
+
   @override
   T? get value => _slice.value ?? _kept;
 
-  /// Why the slice could not be read, or `null`.
-  CraftException? get failure => _slice.error.value;
+  /// Why the slice could not be read, or `null`. While it could not, [value] is what the engine
+  /// answered before, and not what it holds now.
+  ValueListenable<CraftException?> get failure => _failure;
 
   /// Whether what the slice holds is not there any more.
   bool get isGone => _slice.isClosed;
@@ -39,25 +43,27 @@ final class HeldSlice<T extends Object> extends ChangeNotifier
     // One that something else listens to has been read already, and tells nobody of it again.
     if (_wasRead) {
       _kept = null;
-      notifyListeners();
+      _tell();
     }
   }
 
   @override
   void dispose() {
     _leave();
+    _failure.dispose();
     super.dispose();
   }
 
   void _follow() {
     _slice = _ask()..addListener(_changed);
-    _slice.error.addListener(notifyListeners);
+    _slice.error.addListener(_tell);
     _wasRead = _slice.value != null;
+    _failure.value = _slice.error.value;
   }
 
   void _leave() {
     _slice.removeListener(_changed);
-    _slice.error.removeListener(notifyListeners);
+    _slice.error.removeListener(_tell);
   }
 
   void _changed() {
@@ -73,6 +79,11 @@ final class HeldSlice<T extends Object> extends ChangeNotifier
         _follow();
       }
     }
+    _tell();
+  }
+
+  void _tell() {
+    _failure.value = _slice.error.value;
     notifyListeners();
   }
 }

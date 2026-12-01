@@ -3,8 +3,11 @@ import 'dart:async';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../common/edit_turn.dart';
+import 'finger_drag.dart';
 import 'property_calls.dart';
 import 'value_words.dart';
+import 'when_free.dart';
 
 /// How many logical pixels of a sideways drag are one second of a keyframe's time.
 const double pixelsPerSecond = 60;
@@ -35,7 +38,8 @@ class KeyframeList extends StatelessWidget {
   );
 }
 
-/// One keyframe, as a chip a person drags and removes.
+/// One keyframe, as a chip a person drags, beside the button that removes it: the button is no part
+/// of what is dragged, since the finger that presses it takes no turn until it is lifted.
 class KeyframeChip extends StatefulWidget {
   /// The chip of [keyframe], which [calls] moves and removes.
   const KeyframeChip({super.key, required this.keyframe, required this.calls});
@@ -57,54 +61,85 @@ class _KeyframeChipState extends State<KeyframeChip> {
   /// its neighbours, and may be before the composition starts or after its end.
   double _dragged = 0;
 
-  @override
-  void dispose() {
-    _drag?.drop();
-    super.dispose();
+  PropertyDrag<double>? _begin(EditHold hold) {
+    _dragged = widget.keyframe.compTime;
+    return _drag = widget.calls.beginKeyframeMove(_dragged, hold);
   }
 
-  void _end() => unawaited(_drag?.end());
-
-  // A touch that is taken away ends the recognizer's drag as one that was lifted does, so it is
-  // told of here, which is before that.
-  void _cancel(PointerCancelEvent _) => unawaited(_drag?.cancel());
+  void _move(double by) {
+    _dragged += by / pixelsPerSecond;
+    _drag?.update(_dragged);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final PropertyCalls calls = widget.calls;
     final PropertyKeyframe keyframe = widget.keyframe;
     final double at = keyframe.compTime;
     // The drag's own time is shown until the property's slice has caught up with it.
     final double time = _drag?.value ?? at;
     String words(double time) => '${shortNumber(time)} s';
-    return Listener(
-      onPointerCancel: _cancel,
-      child: GestureDetector(
-        excludeFromSemantics: true,
-        onHorizontalDragStart: (_) {
-          _dragged = at;
-          _drag = widget.calls.beginKeyframeMove(at);
-        },
-        onHorizontalDragUpdate: (DragUpdateDetails drag) {
-          _dragged += drag.delta.dx / pixelsPerSecond;
-          _drag?.update(_dragged);
-        },
-        onHorizontalDragEnd: (_) => _end(),
-        child: InputChip(
-          label: Semantics(
-            label: 'Keyframe, ${valueWords(keyframe.value)}',
-            value: words(time),
-            increasedValue: words(time + keyframeStep),
-            decreasedValue: words(time - keyframeStep),
-            onIncrease: () =>
-                unawaited(widget.calls.moveKeyframe(at, at + keyframeStep)),
-            onDecrease: () =>
-                unawaited(widget.calls.moveKeyframe(at, at - keyframeStep)),
-            excludeSemantics: true,
-            child: Text('${words(time)}: ${valueWords(keyframe.value)}'),
+    void step(double by) => unawaited(calls.moveKeyframe(at, at + by));
+    return Material(
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Flexible(
+            child: WhenFree(
+              edits: calls.scope.edits,
+              read: calls.read,
+              builder: (BuildContext context, bool mayPress, Widget? label) =>
+                  Semantics(
+                    label: 'Keyframe, ${valueWords(keyframe.value)}',
+                    value: words(time),
+                    increasedValue: words(time + keyframeStep),
+                    decreasedValue: words(time - keyframeStep),
+                    onIncrease: mayPress ? () => step(keyframeStep) : null,
+                    onDecrease: mayPress ? () => step(-keyframeStep) : null,
+                    excludeSemantics: true,
+                    child: label,
+                  ),
+              child: FingerDrag(
+                edits: calls.scope.edits,
+                begin: _begin,
+                moved: _move,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: kMinInteractiveDimension,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 12),
+                    child: Align(
+                      widthFactor: 1,
+                      heightFactor: 1,
+                      child: Text(
+                        '${words(time)}: ${valueWords(keyframe.value)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
-          onDeleted: () => unawaited(widget.calls.removeKeyframe(at)),
-          deleteButtonTooltipMessage: 'Remove keyframe',
-        ),
+          WhenFree(
+            edits: calls.scope.edits,
+            read: calls.read,
+            builder: (BuildContext context, bool mayPress, Widget? _) =>
+                IconButton(
+                  tooltip: 'Remove keyframe',
+                  icon: const Icon(Icons.close),
+                  iconSize: 18,
+                  onPressed: mayPress
+                      ? () => unawaited(calls.removeKeyframe(at))
+                      : null,
+                ),
+          ),
+        ],
       ),
     );
   }

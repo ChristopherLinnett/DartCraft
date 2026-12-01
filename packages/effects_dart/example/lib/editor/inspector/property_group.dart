@@ -44,7 +44,7 @@ class PropertyNodes extends StatelessWidget {
           listenable: tree,
           builder: (BuildContext context, Widget? _) => Padding(
             padding: const EdgeInsets.all(12),
-            child: Text(tree.failure?.message ?? 'Reading…'),
+            child: Text(tree.failure.value?.message ?? 'Reading…'),
           ),
         ),
       for (final OutlineNode node in group.children ?? <OutlineNode>[])

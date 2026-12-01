@@ -66,6 +66,49 @@ void expectReadWhenPresent<R extends Object>(
   }
 }
 
+/// Fails unless [read], given [line] with the value at each of [paths] in turn no list of as many
+/// numbers as [count] says in words, refuses the reply by the name of what is wrong. The line holds
+/// such a list there.
+void expectNumbers<R extends Object>(
+  DocumentRead<R> read,
+  String line,
+  int count,
+  String words,
+  List<List<Object>> paths,
+) {
+  final List<Object?> numbers = List<Object?>.filled(count, 1.5);
+  for (final List<Object> path in paths) {
+    for (final (List<Object?> given, String came, String where, String expected)
+        in <(List<Object?>, String, String, String)>[
+          (<Object?>[], 'a list', '', 'a list of $words numbers'),
+          (numbers.sublist(1), 'a list', '', 'a list of $words numbers'),
+          (
+            <Object?>[...numbers, 1.5],
+            'a list',
+            '',
+            'a list of $words numbers',
+          ),
+          (
+            <Object?>[...numbers.sublist(1), 'left'],
+            'text',
+            '[${count - 1}]',
+            'a number',
+          ),
+        ]) {
+      expect(
+        () => parse(read, withField(line, path, given)),
+        throwsA(
+          internalError(
+            '`${read.tool}`: the engine replied with $came for '
+            '`${named(path)}$where` where $expected was expected',
+          ),
+        ),
+        reason: '${named(path)} as $given',
+      );
+    }
+  }
+}
+
 LayerState layer(int id, int index, String name, String type, String label) =>
     LayerState(
       id: id,
@@ -473,34 +516,12 @@ void main() {
       expect(parse(read, withField(line, <Object>['time'], 3.5)).time, 3.5);
     });
 
-    test('what a vector answers in the tree is its numbers, counted, in the '
-        'value and in every key\'s', () {
-      // The recorded tree's Position is a vec3, which the engine lists as
-      // three numbers, and it answers the same in a node's value as in its
-      // keys: at any other count the reply is not what it said it was.
-      final Map<List<Object>, String> wrong = <List<Object>, String>{
-        <Object>[...position, 'value']:
-            '`get_layer`: the engine replied with a list for '
-            '`properties.children[2].children[1].value` where a list of '
-            'three numbers was expected',
-        <Object>[...position, 'keys', 0, 'value']:
-            '`get_layer`: the engine replied with a list for '
-            '`properties.children[2].children[1].keys[0].value` where a '
-            'list of three numbers was expected',
-      };
-      wrong.forEach((List<Object> path, String words) {
-        for (final Object? given in <Object?>[
-          <Object?>[],
-          <Object?>[1.0, 0.0],
-          <Object?>[1.0, 0.0, 0.0, 1.0],
-        ]) {
-          expect(
-            () => parse(read, withField(line, path, given)),
-            throwsA(internalError(words)),
-            reason: '$path as $given',
-          );
-        }
-      });
+    test('is refused when a vector in it, a value or a keyframe\'s, is not as '
+        'many numbers as the vector has parts', () {
+      expectNumbers(read, line, 3, 'three', <List<Object>>[
+        <Object>[...position, 'value'],
+        <Object>[...position, 'keys', 0, 'value'],
+      ]);
     });
 
     test('holds what the engine answered', () {
@@ -823,55 +844,30 @@ void main() {
       );
     });
 
-    test('what a vector or a colour answers is its numbers, counted, in the '
-        'value and in every key\'s', () {
-      // The recorded property is a vec3, which the engine lists as three numbers.
-      expect(parse(read, line).value, <double>[10, 5, 0]);
-      final Map<List<Object>, String> wrong = <List<Object>, String>{
-        <Object>['value']:
-            '`get_property`: the engine replied with a list for `value` where '
-            'a list of three numbers was expected',
-        <Object>['keys', 0, 'value']:
-            '`get_property`: the engine replied with a list for '
-            '`keys[0].value` where a list of three numbers was expected',
-      };
-      wrong.forEach((List<Object> path, String words) {
-        for (final Object? given in <Object?>[
-          <Object?>[],
-          <Object?>[1.0, 0.0],
-          <Object?>[1.0, 0.0, 0.0, 1.0],
-        ]) {
-          expect(
-            () => parse(read, withField(line, path, given)),
-            throwsA(internalError(words)),
-            reason: '$path as $given',
-          );
-        }
-      });
-      // A colour is what the engine answers as four numbers, and it holds them
-      // as they stand, refused at any other count. The key the recording holds
-      // is one of the vec3, so it is set aside for a read that is only about
-      // the value's own count.
-      String colour(Object? value) => withField(
-        withField(withField(line, <Object>['type'], 'color'), <Object>[
-          'keys',
-        ], <Object?>[]),
+    test('is refused when a vector or a colour, its value or a keyframe\'s, is '
+        'not as many numbers as the type has parts', () {
+      // The recorded property is a vec3, and so are its keyframes.
+      final PropertyState recordedOne = parse(read, line);
+      expect(recordedOne.value, <double>[10, 5, 0]);
+      final List<List<Object>> values = <List<Object>>[
         <Object>['value'],
-        value,
-      );
-      expect(
-        parse(read, colour(<Object?>[1.0, 0.0, 0.0, 1.0])).value,
-        <Object?>[1.0, 0.0, 0.0, 1.0],
-      );
-      expect(
-        () => parse(read, colour(<Object?>[1.0, 0.0])),
-        throwsA(
-          internalError(
-            '`get_property`: the engine replied with a list for `value` where '
-            'a list of four numbers was expected',
-          ),
-        ),
-      );
+        for (int at = 0; at < recordedOne.keys.length; at++)
+          <Object>['keys', at, 'value'],
+      ];
+      for (final (String type, int count, String words)
+          in <(String, int, String)>[
+            ('vec2', 2, 'two'),
+            ('vec3', 3, 'three'),
+            ('color', 4, 'four'),
+          ]) {
+        final List<Object?> numbers = List<Object?>.filled(count, 0.5);
+        String given = withField(line, <Object>['type'], type);
+        for (final List<Object> path in values) {
+          given = withField(given, path, numbers);
+        }
+        expect(parse(read, given).value, numbers, reason: type);
+        expectNumbers(read, given, count, words, values);
+      }
     });
 
     test('reads every field by its name', () {

@@ -9,6 +9,8 @@ import 'layer_scope.dart';
 import 'property_outline.dart';
 import 'property_group.dart';
 import 'refusal.dart';
+import 'said.dart';
+import 'when_free.dart';
 
 /// A layer's effects: the instances it has, in their order, each with buttons that move it up and
 /// down and remove it, and a button that adds another.
@@ -55,15 +57,30 @@ class EffectsSection extends StatelessWidget {
                 isScrollControlled: true,
                 builder: (_) => AddEffectSheet(
                   engine: scope.document.engine,
-                  add: (String effect) => scope.inspector.addEffect(
-                    composition: scope.composition,
-                    layer: scope.layer,
-                    effect: effect,
+                  edits: scope.edits,
+                  add: (String effect) => scope.change(
+                    () => scope.inspector.addEffect(
+                      composition: scope.composition,
+                      layer: scope.layer,
+                      effect: effect,
+                    ),
                   ),
                 ),
               ),
             ),
           ),
+        ),
+        // While the tree cannot be read its effects are the ones it listed before, and none of them
+        // can be moved or removed.
+        ValueListenableBuilder<CraftException?>(
+          valueListenable: tree.failure,
+          builder: (BuildContext context, CraftException? failure, Widget? _) =>
+              failure == null
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Said(failure.message),
+                ),
         ),
         if (instances.isEmpty)
           const Padding(
@@ -102,7 +119,8 @@ class EffectTile extends StatelessWidget {
   /// The layer.
   final LayerScope scope;
 
-  /// The layer's property tree, which the effect's own group tells of a refusal of as it does.
+  /// The layer's property tree, whose order the buttons are made of, and which the effect's own group
+  /// tells of a refusal of as it does.
   final HeldSlice<LayerPropertiesState> tree;
 
   /// The instance, as the layer's outline lists it.
@@ -117,19 +135,50 @@ class EffectTile extends StatelessWidget {
   /// Has the layer's tree read deeper, for a group the read did not reach into.
   final VoidCallback onDeeper;
 
-  /// Tells what the engine refused a call with, in its words.
-  Future<void> _told(
+  /// Makes [call], and says what there is to say of it.
+  Future<void> _change(
     BuildContext context,
     Future<Object?> Function() call,
   ) async {
     final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(
       context,
     );
-    final String? refused = await refusalOf(call);
-    if (refused != null) {
-      messenger?.showSnackBar(SnackBar(content: Text(refused)));
-    }
+    sayBelow(messenger, await scope.change(call));
   }
+
+  /// The button that moves the instance to the [place]th of the layer's effects, counted from 1.
+  Widget _move(BuildContext context, String where, IconData icon, int place) =>
+      _button(
+        context,
+        tooltip: 'Move ${effect.name} $where',
+        icon: icon,
+        call: place < 1 || place > count
+            ? null
+            : () => scope.inspector.reorderEffect(
+                composition: scope.composition,
+                layer: scope.layer,
+                effect: effect.uid,
+                index: place,
+              ),
+      );
+
+  Widget _button(
+    BuildContext context, {
+    required String tooltip,
+    required IconData icon,
+    required Future<Object?> Function()? call,
+  }) => WhenFree(
+    edits: scope.edits,
+    read: tree,
+    builder: (BuildContext _, bool mayPress, Widget? _) => IconButton(
+      tooltip: tooltip,
+      icon: Icon(icon),
+      iconSize: 20,
+      onPressed: call == null || !mayPress
+          ? null
+          : () => unawaited(_change(context, call)),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => ExpansionTile(
@@ -137,46 +186,16 @@ class EffectTile extends StatelessWidget {
     trailing: Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        _Button(
-          tooltip: 'Move ${effect.name} up',
-          icon: Icons.arrow_upward,
-          onPressed: index == 0
-              ? null
-              : () => _told(
-                  context,
-                  () => scope.inspector.reorderEffect(
-                    composition: scope.composition,
-                    layer: scope.layer,
-                    effect: effect.uid,
-                    index: index,
-                  ),
-                ),
-        ),
-        _Button(
-          tooltip: 'Move ${effect.name} down',
-          icon: Icons.arrow_downward,
-          onPressed: index == count - 1
-              ? null
-              : () => _told(
-                  context,
-                  () => scope.inspector.reorderEffect(
-                    composition: scope.composition,
-                    layer: scope.layer,
-                    effect: effect.uid,
-                    index: index + 2,
-                  ),
-                ),
-        ),
-        _Button(
+        _move(context, 'up', Icons.arrow_upward, index),
+        _move(context, 'down', Icons.arrow_downward, index + 2),
+        _button(
+          context,
           tooltip: 'Remove ${effect.name}',
           icon: Icons.delete_outline,
-          onPressed: () => _told(
-            context,
-            () => scope.inspector.removeEffect(
-              composition: scope.composition,
-              layer: scope.layer,
-              effect: effect.uid,
-            ),
+          call: () => scope.inspector.removeEffect(
+            composition: scope.composition,
+            layer: scope.layer,
+            effect: effect.uid,
           ),
         ),
       ],
@@ -189,25 +208,5 @@ class EffectTile extends StatelessWidget {
         onDeeper: onDeeper,
       ),
     ],
-  );
-}
-
-class _Button extends StatelessWidget {
-  const _Button({
-    required this.tooltip,
-    required this.icon,
-    required this.onPressed,
-  });
-
-  final String tooltip;
-  final IconData icon;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) => IconButton(
-    tooltip: tooltip,
-    icon: Icon(icon),
-    iconSize: 20,
-    onPressed: onPressed,
   );
 }

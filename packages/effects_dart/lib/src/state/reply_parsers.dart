@@ -304,36 +304,25 @@ PropertyState readProperty(ReplyValue reply) {
   );
 }
 
-/// The value of a property the engine calls [type]. What the engine lists as numbers is counted,
-/// so a reply that lists another count is no value of the type and is refused like any other of
-/// the wrong shape: a vector holds one number for each part, a colour one for each channel with
-/// its alpha beside. Every other kind is held as the JSON it is, with its parts untouched.
-Object? _valueOfType(ReplyValue value, String type) {
+/// The value of a property the engine calls [type], which is `null` for a group's: a vector or a
+/// colour is a list of as many numbers as it has parts, and any other value is the JSON it is.
+Object? _valueOfType(ReplyValue value, String? type) {
   // A field that is not there is refused as absent, before it is weighed against any type.
   if (identical(value.value, absentFromReply)) {
     return value.json;
   }
   return switch (type) {
-    'vec2' => _exactly(
-      value,
-      2,
-      (ReplyValue part) => part.json,
-      'a list of two numbers',
-    ),
-    'vec3' => _exactly(
-      value,
-      3,
-      (ReplyValue part) => part.json,
-      'a list of three numbers',
-    ),
-    'color' => _exactly(
-      value,
-      4,
-      (ReplyValue part) => part.json,
-      'a list of four numbers',
-    ),
+    'vec2' => _exactly(value, 2, _numberAsWritten, 'a list of two numbers'),
+    'vec3' => _exactly(value, 3, _numberAsWritten, 'a list of three numbers'),
+    'color' => _exactly(value, 4, _numberAsWritten, 'a list of four numbers'),
     _ => value.json,
   };
+}
+
+/// The number [value] must be, as the reply writes it.
+Object? _numberAsWritten(ReplyValue value) {
+  value.number;
+  return value.json;
 }
 
 int _integer(ReplyValue value) => value.integer;
@@ -492,21 +481,21 @@ LayerState _layer(ReplyValue layer) {
 PropertyNode _node(ReplyValue node) {
   final ReplyValue? children = node.optional('children');
   final bool group = children != null;
-  final String nodeType = group ? '' : node['type'].text;
+  final String? type = group ? null : node['type'].text;
   return PropertyNode(
     path: node['path'].text,
     name: node['name'].text,
     match: node['match'].text,
     uid: node['uid'].integer,
-    type: group ? null : nodeType,
-    value: group ? null : _valueOfType(node['value'], nodeType),
+    type: type,
+    value: group ? null : _valueOfType(node['value'], type),
     keys:
         node
             .optional('keys')
             ?.each(
               (ReplyValue key) => PropertyKey(
                 time: key['time'].number,
-                value: _valueOfType(key['value'], nodeType),
+                value: _valueOfType(key['value'], type),
                 inInterpolation: key['in'].text,
                 outInterpolation: key['out'].text,
               ),
