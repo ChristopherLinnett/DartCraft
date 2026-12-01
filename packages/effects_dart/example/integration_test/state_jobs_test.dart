@@ -59,8 +59,13 @@ final class WatchedExport {
 }
 
 /// Whether [file] holds exactly [bytes] still: how a test tells a file that stands as it stood
-/// before an export from one the export wrote.
+/// before an export from one the export wrote. A file that is not there does not stand untouched:
+/// a cancelled export that had reached it took it away with what it wrote, and that ending is the
+/// other arm's to weigh, which is what a false answer here sends it to.
 bool standsUntouched(File file, List<int> bytes) {
+  if (!file.existsSync()) {
+    return false;
+  }
   final Uint8List read = file.readAsBytesSync();
   if (read.length != bytes.length) {
     return false;
@@ -75,6 +80,24 @@ bool standsUntouched(File file, List<int> bytes) {
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  test('standsUntouched tells the file that stands as it stood from another file at '
+      'its path and from none', () {
+    final Directory scratch = Directory.systemTemp.createTempSync('stands-');
+    addTearDown(() => scratch.deleteSync(recursive: true));
+    final File file = File('${scratch.path}/stood');
+    final List<int> bytes = List<int>.generate(64, (int at) => at % 7);
+    // The file as it stood.
+    file.writeAsBytesSync(bytes);
+    expect(standsUntouched(file, bytes), isTrue);
+    // Another file at its path: as long as the file that stood, with one byte other than
+    // the byte that stood at its place.
+    file.writeAsBytesSync(<int>[1, ...bytes.skip(1)]);
+    expect(standsUntouched(file, bytes), isFalse);
+    // None at its path, as a cancelled export that had reached it leaves the output.
+    file.deleteSync();
+    expect(standsUntouched(file, bytes), isFalse);
+  });
 
   test('an export started through the document is shown from its start, '
       'through its progress, to its end, and the history then shows the '
