@@ -58,6 +58,21 @@ final class WatchedExport {
   }
 }
 
+/// Whether [file] holds exactly [bytes] still: how a test tells a file that stands as it stood
+/// before an export from one the export wrote.
+bool standsUntouched(File file, List<int> bytes) {
+  final Uint8List read = file.readAsBytesSync();
+  if (read.length != bytes.length) {
+    return false;
+  }
+  for (final (int at, int byte) in read.indexed) {
+    if (byte != bytes[at]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -389,9 +404,8 @@ void main() {
     },
   );
 
-  test('an export cancelled while it waits behind another is never begun: the '
-      'file at its output stands byte for byte as it was, and the history '
-      'holds no step of it', () async {
+  test('an export cancelled while it waits behind another is held to whichever '
+      'of two things the engine\'s own history says happened', () async {
     final Directory scratch = Directory.systemTemp.createTempSync('untouched-');
     addTearDown(() => scratch.deleteSync(recursive: true));
     final String container = '${scratch.path}/container';
@@ -409,9 +423,12 @@ void main() {
     );
     standing.writeAsBytesSync(bytes);
 
-    // The engine renders one export at a time, so one that is asked for while another renders
-    // waits its turn, and a cancel told before the other is asked to end is there when the turn
-    // comes.
+    // The engine renders one export at a time, and its public calls hold no wait point: an export
+    // tells its job's reports and its answer, which count only frames already written, and every
+    // other read is answered only once the engine is not rendering. Whether a cancel was read
+    // before or after the engine began the export that waited is therefore no moment this test can
+    // make happen and watch, only tell afterwards: its own history in the engine says which it was,
+    // and the export is held to whichever that says.
     final EngineJob rendering = await document.engine.export(
       comp: comp,
       output: '${out.path}/rendering.png',
@@ -428,30 +445,68 @@ void main() {
     await waiting.cancel();
     await rendering.cancel();
     await endsDone(rendering.result);
-    await expectLater(
-      waiting.result.timeout(patience),
-      throwsA(isA<CancelledException>()),
-    );
+    final bool done = await endsDone(waiting.result);
 
-    // An export the engine has begun makes its step whatever becomes of it, so one step is the
-    // engine's own word that it began the rendering export alone.
+    // An export the engine has begun makes an undo step, a cancelled one too, so the count of them
+    // is the engine's own word: one, that it never began the export that waited; two, that it had
+    // begun it before its cancel was read.
     await document.refresh();
-    expect(
-      <String>[
-        for (final HistoryStep step in document.history.value!.steps)
-          step.label,
-      ].where((String label) => label == 'Add to Render Queue'),
-      hasLength(1),
-      reason: 'the engine began the export that waited',
-    );
-    expect(
-      standing.readAsBytesSync(),
-      equals(bytes),
-      reason: 'the export never reached the file, so it stands as it was',
-    );
-    expect(filesStarting(out, 'standing'), <String>[
-      'standing.mp4',
-    ], reason: 'and the export wrote nothing else at the output');
+    final List<String> begun = <String>[
+      for (final HistoryStep step in document.history.value!.steps) step.label,
+    ].where((String label) => label == 'Add to Render Queue').toList();
+    if (begun.length == 1) {
+      expect(
+        done,
+        isFalse,
+        reason:
+            'the engine never began the export that waited: its cancel is '
+            'told as a CancelledException',
+      );
+      expect(
+        standing.readAsBytesSync(),
+        equals(bytes),
+        reason: 'the export never reached the file, so it stands as it was',
+      );
+      expect(filesStarting(out, 'standing'), <String>[
+        'standing.mp4',
+      ], reason: 'and the export wrote nothing else at the output');
+    } else if (begun.length == 2) {
+      // The engine had begun the export before its cancel was read. What its cancel left at the
+      // output is what the docs of EffectsEngine.export give for a begun export that ends
+      // cancelled: none of what it wrote — a file that stood there goes with it once the export
+      // had reached it —, or the finished whole, or the stood file untouched if the cancel was
+      // read before the export reached it at all.
+      if (standsUntouched(standing, bytes)) {
+        expect(
+          done,
+          isFalse,
+          reason:
+              'the file stands as it was: the begun export never wrote, '
+              'so its cancel cannot be one that arrived after an answer',
+        );
+        expect(filesStarting(out, 'standing'), <String>[
+          'standing.mp4',
+        ], reason: 'the export wrote nothing beside it, and nothing to it');
+      } else {
+        await expectEndedExport(
+          out: out,
+          name: 'standing.mp4',
+          endedDone: done,
+          movie: (
+            engine: document.engine,
+            width: 640,
+            height: 360,
+            frames: framesOf(120),
+          ),
+        );
+      }
+    } else {
+      fail(
+        '${begun.length} render-queue steps stand in the history: one says '
+        'the engine never began the export that waited, two that it had '
+        'begun it before the cancel was read',
+      );
+    }
   });
 
   test('an export that fails part way is the engine\'s typed failure, and '

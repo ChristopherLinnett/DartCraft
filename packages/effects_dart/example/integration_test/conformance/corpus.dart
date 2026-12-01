@@ -726,22 +726,53 @@ enum CompareKind {
   json,
 }
 
-/// A comparison of two files the steps wrote: [reference] the oracle's, [actual] the plug-in's. How
-/// the two are held to each other is the desktop's, so a phone reads it and keeps none of it.
+/// How far two PNGs' straight RGBA pixels may be apart: a pixel is over when any channel is more
+/// than [levels] from the reference's, no more than [allowedFraction] of the pixels may be over,
+/// and no channel may be more than [cap] from it. The defaults are the corpus's, as the desktop
+/// runner reads them.
+final class Tolerance {
+  const Tolerance({
+    required this.levels,
+    required this.allowedFraction,
+    required this.cap,
+  });
+
+  /// How far a channel may be from the reference's before its pixel is over.
+  final int levels;
+
+  /// The fraction of the pixels that may be over.
+  final double allowedFraction;
+
+  /// How far any channel may be from the reference's at all.
+  final int cap;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Tolerance &&
+      other.levels == levels &&
+      other.allowedFraction == allowedFraction &&
+      other.cap == cap;
+
+  @override
+  int get hashCode => Object.hash(levels, allowedFraction, cap);
+}
+
+/// A comparison of two files the steps wrote: [reference] the oracle's, [actual] the plug-in's.
+/// How the two are held to each other is the desktop's, so a phone reads it; only a pixels
+/// comparison's tolerance the phone makes of its own, holding a render on the GPU to the CPU's.
 final class Compare {
   const Compare._({
     required this.kind,
     required this.actual,
     required this.reference,
+    required this.pixels,
   });
 
   factory Compare._read(_Table table) {
     final CompareKind kind = table.kind(CompareKind.values);
-    final Compare compare = Compare._(
-      kind: kind,
-      actual: table.take<String>('actual'),
-      reference: table.take<String>('reference'),
-    );
+    final String actual = table.take<String>('actual');
+    final String reference = table.take<String>('reference');
+    Tolerance? pixels;
     switch (kind) {
       case CompareKind.identical || CompareKind.json:
         break;
@@ -751,13 +782,21 @@ final class Compare {
           ..count('reference_frame')
           ..maybe<bool>('exact');
       case CompareKind.pixels:
-        table
-          ..level('tolerance')
-          ..maybe<num>('allowed_fraction')
-          ..level('cap');
+        final int levels = table.level('tolerance') ?? 0;
+        pixels = Tolerance(
+          levels: levels,
+          allowedFraction:
+              table.maybe<num>('allowed_fraction')?.toDouble() ?? 0.0,
+          cap: table.level('cap') ?? levels,
+        );
     }
     table.done();
-    return compare;
+    return Compare._(
+      kind: kind,
+      actual: actual,
+      reference: reference,
+      pixels: pixels,
+    );
   }
 
   /// What the comparison compares.
@@ -768,6 +807,10 @@ final class Compare {
 
   /// The oracle's file, relative to its scenario's folder.
   final String reference;
+
+  /// The two PNGs' pixels held to a tolerance, the compositor's rule for a render on the GPU
+  /// against the CPU's, or null for any other kind of comparison.
+  final Tolerance? pixels;
 }
 
 /// The names a folder holds when the steps are done, and no others.
