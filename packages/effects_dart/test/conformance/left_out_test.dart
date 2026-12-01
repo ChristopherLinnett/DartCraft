@@ -113,13 +113,17 @@ void main() {
   );
 
   test(
-    'a scenario that asks for the GPU and is not named fails the plan by its '
-    'id',
+    'a scenario that asks for the GPU is run, and may not be left out for it',
     () {
+      final Plan plan = Plan.of(
+        Corpus.parse(scenario(gpu, id: 'T28')),
+        <String, String>{},
+      );
+      expect(plan.run.map((Scenario s) => s.id), <String>['T28']);
+      expect(plan.leftOut, isEmpty);
       expect(
-        refusalOf(scenario(gpu, id: 'T28'), <String, String>{}),
-        'T28 asks for the GPU, which this runner cannot make: run it or name it, with its reason, '
-        'among the scenarios left out',
+        refusalOf(scenario(gpu, id: 'T28'), <String, String>{'T28': 'the GPU'}),
+        'T28 is left out, and the runner can run it: take it out of the list',
       );
     },
   );
@@ -183,8 +187,7 @@ void main() {
     );
   });
 
-  test('every scenario the runner leaves out has a reason', () {
-    expect(scenariosLeftOut, isNotEmpty);
+  test('every scenario the runner leaves out says why in its name', () {
     for (final MapEntry<String, String> left in scenariosLeftOut.entries) {
       expect(left.value, isNotEmpty, reason: '${left.key} says why');
     }

@@ -35,7 +35,8 @@ let standInNoun = "stand-in"
 ///   `bundle`, `config`, `cache`, `models`, `staged`, `plugins` and `fonts`. It is how a test reads, from the engine
 ///   itself, where the host started it.
 /// - `makeFile` (`name`): makes a file of that last part of `name` in the `config` folder it was started in and
-///   answers its path under `path`. It makes nothing before it is asked to.
+///   answers its path under `path`. A name already there is refused with the `invalidParams` kind, and nothing is
+///   overwritten. It makes nothing before it is asked to.
 /// - anything else: refuses with the `notFound` kind.
 ///
 /// As a job, `count` (`beats`, `ms`, `hold`, `latch`, `fail`) reports `beats` times, pausing `ms` before each report
@@ -127,10 +128,14 @@ final class StandInEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
 
     func job(_ method: String, params: String, progress: @escaping ProgressHandler) async throws -> String {
         // As the parent's job does: a cancel of the awaiting task is handed to the work, which reads it at its next
-        // report, and the work's own answer is what the call ends with.
+        // report; and as the work ends the call reads the cancel once more, so an answer given after that read is
+        // thrown away and the cancel is what the call ends with. A failure of the engine's own stands, and it is
+        // thrown before this last look.
         let stop = Flag()
         return try await withTaskCancellationHandler {
-            try await onEngineQueue { try self.work(method, params, stop, progress) }
+            let answered = try await onEngineQueue { try self.work(method, params, stop, progress) }
+            if stop.isSet { throw CraftError.Cancelled }
+            return answered
         } onCancel: {
             stop.set()
         }
@@ -335,7 +340,10 @@ final class StandInEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
             .appendingPathComponent(name.components(separatedBy: "/").last ?? name)
         try FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data("made\n".utf8).write(to: file)
+        if FileManager.default.fileExists(atPath: file.path) {
+            throw CraftError.InvalidParams(detail: "a file called \(name) is there already")
+        }
+        try Data("made\n".utf8).write(to: file, options: .withoutOverwriting)
         return try json(["path": file.path])
     }
 

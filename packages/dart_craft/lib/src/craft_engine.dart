@@ -44,9 +44,10 @@ import 'replies.dart';
 /// one no room, the older engine's [recovery] is refused as `not-started`, and its [shutDown] still succeeds.
 ///
 /// What the engine was doing ends with it. A job running at the end fails its [CraftJob.result] with a
-/// [CancelledException], and a job started after the end with the `not-started` refusal. A preview's status becomes
-/// [PreviewState.unavailable] and its play ends: its `show` and `play` are refused as `not-started`, while its last
-/// frame, its size and its `dispose` still answer, and it holds its texture until it is disposed.
+/// [CancelledException], or with what the engine had failed it with by then, and a job started after the end with the
+/// `not-started` refusal. A preview's status becomes [PreviewState.unavailable] and its play ends: its `show` and
+/// `play` are refused as `not-started`, while its last frame, its size and its `dispose` still answer, and it holds
+/// its texture until it is disposed.
 ///
 /// The calls are made on the engine's own thread and encoded off the platform thread, so a slow call never holds
 /// the UI up or another engine's call back. A reply larger than [replyInlineLimit] bytes is decoded on another

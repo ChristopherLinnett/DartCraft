@@ -40,6 +40,10 @@ final class Folders {
   /// The call starts nothing and creates nothing: the host reads the folders the system gives it
   /// and answers them, making no folder of its own, and no engine runs because it is asked.
   ///
+  /// None of the working folders is an app's own to keep files in beside the engine's, and on an
+  /// iOS device nothing can be put beside them at the container's top anyway: what an app keeps of
+  /// its own belongs to a folder of the app's own, which this answer does not name.
+  ///
   /// Throws a [CraftException] as every other call of the bridge does; where the platform answers
   /// nothing, as where no host is registered, the failure is an [InternalErrorException] whose
   /// message begins `channel-error`.

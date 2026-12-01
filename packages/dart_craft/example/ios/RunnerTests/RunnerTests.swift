@@ -105,7 +105,7 @@ import UIKit
             models: "/here/models", staged: "/here/staged", plugins: nil, fonts: [])
         let there = Folders(
             container: "/there", bundle: "/there/bundle", config: "/there/config", cache: "/there/cache",
-            models: "/there/models", staged: "/there/staged", plugins: nil, fonts: ["/there/font"])
+            models: "/there/models", staged: "/there/staged", plugins: "/there/plugins", fonts: ["/there/font"])
         #expect(sameFolders(try await host(defaultFolders: { here }).appDefaultFolders(), here))
         #expect(sameFolders(try await host(defaultFolders: { there }).appDefaultFolders(), there))
     }
@@ -128,7 +128,7 @@ import UIKit
     @Test func aStartNamingNoFoldersReadsTheOneResolverTheCallAnswers() async throws {
         let elsewhere = Folders(
             container: "/z", bundle: "/z/bundle", config: "/z/config", cache: "/z/cache", models: "/z/models",
-            staged: "/z/staged", plugins: nil, fonts: ["/z/font"])
+            staged: "/z/staged", plugins: "/z/plugins", fonts: ["/z/font"])
         let host = host(defaultFolders: { elsewhere })
         let answered = try await host.appDefaultFolders()
         #expect(sameFolders(answered, elsewhere))
@@ -143,7 +143,7 @@ import UIKit
         #expect(startedIn["cache"] as? String == answered.cache)
         #expect(startedIn["models"] as? String == answered.models)
         #expect(startedIn["staged"] as? String == answered.staged)
-        #expect(startedIn["plugins"] is NSNull && answered.plugins == nil)
+        #expect(startedIn["plugins"] as? String == answered.plugins)
         #expect(startedIn["fonts"] as? [String] == answered.fonts)
     }
 

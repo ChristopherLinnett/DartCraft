@@ -1,6 +1,8 @@
 // The export controller on a device: a real engine, an export that completes with the finished
-// file at its output, one that is cancelled and leaves no file, what the engine refuses, and an
-// engine that ends while it exports. Nothing in this file asks which platform it runs on.
+// file at its output, one asked to end and told as it ended, holding its output to the contract
+// of an ended export, one cancelled as it finishes and told as the engine answered it, what the
+// engine refuses, and an engine that ends while it exports. Nothing in this file asks which
+// platform it runs on.
 
 import 'dart:io';
 
@@ -33,8 +35,11 @@ void main() {
     return (document, exporter, out);
   }
 
-  /// Completes once [exporter]'s export has reported frames written, the one report that says its
-  /// render is under way, and fails when the export ended before one.
+  /// Completes once [exporter]'s export has reported a frame written, so a cancel or an end asked
+  /// after it meets an export that is rendering and not one still waiting — and fails when the
+  /// export ended before such a report. What a report counts is one frame counted: it says nothing
+  /// of where a cancel asked after it lands against the export's end, and no test below leans
+  /// on it having landed before that end.
   Future<void> untilFramesWritten(ExportController exporter) async {
     while ((exporter.status.value.progress?.done ?? 0) == 0) {
       expect(exporter.status.value.isActive, isTrue, reason: 'ended too soon');
@@ -79,8 +84,8 @@ void main() {
     expect(movie.lengthSync(), greaterThan(1000));
   });
 
-  test('a cancel leaves no file at the output, and the export ends '
-      'cancelled', () async {
+  test('a cancel ends the export as it was answered, and the output holds '
+      'none or the finished file', () async {
     final (EffectsDocument document, ExportController exporter, Directory out) =
         await rig('export-cancel-');
     final ItemReference comp = await makeSolidComposition(document.engine, 60);
@@ -95,13 +100,90 @@ void main() {
     await exporter.cancel();
     final ExportStatus status = await ended.timeout(patience);
 
-    expect(status.stage, ExportStage.cancelled);
-    expect(status.failure, isNull);
+    // The controller answers the end it was given — done, or cancelled, whichever moment the
+    // ask's arrival met, as the docs of EffectsEngine.export say — and the helper holds the
+    // output to what that ending leaves, reading a standing movie back through the engine.
     expect(
-      filesStarting(out, 'stopped'),
-      isEmpty,
-      reason: 'the engine leaves no file of a stopped export',
+      status.stage,
+      anyOf(ExportStage.done, ExportStage.cancelled),
+      reason: 'the engine neither refused nor failed this export',
     );
+    expect(status.failure, isNull);
+    expect(status.output, movie.path);
+    await expectEndedExport(
+      out: out,
+      name: 'stopped.mp4',
+      endedDone: status.stage == ExportStage.done,
+      movie: (
+        engine: document.engine,
+        width: 640,
+        height: 360,
+        frames: framesOf(60),
+      ),
+    );
+  });
+
+  test('an export cancelled as it finishes is told as the engine answered it: '
+      'either ending may come, and a done one leaves its finished file, a '
+      'cancelled one what the engine left', () async {
+    final (EffectsDocument document, ExportController exporter, Directory out) =
+        await rig('export-last-');
+    final ItemReference comp = await makeSolidComposition(document.engine, 4);
+    // Where an ask meets the end of an export that finishes while the ask is on its way is no
+    // moment a test can place without racing a clock, and the bridge gives every caller the one
+    // answer the engine's call ended with. So each round holds what is true of either answer and
+    // says no more than that: done or cancelled, never refused nor failed, and the output held
+    // to the contract the docs of EffectsEngine.export say; either ending may come in any round.
+    for (int round = 1; round <= 4; round++) {
+      final File movie = File('${out.path}/last$round.mp4');
+      final Future<ExportStatus> ended = exporter.start(
+        comp: comp,
+        output: movie.path,
+        format: RenderQueueAddFormat.h264,
+      );
+      // The last thing a listener can be given before the end: the first report that counts the
+      // engine's own total done. The answer may have arrived already, which is the same race.
+      while (true) {
+        final ExportStatus shown = exporter.status.value;
+        final Progress? progress = shown.progress;
+        if (!shown.isActive ||
+            (progress != null &&
+                progress.total > 0 &&
+                progress.done == progress.total)) {
+          break;
+        }
+        await nextChangeOf(exporter.status);
+      }
+      await exporter.cancel();
+      final ExportStatus answer = await ended.timeout(patience);
+      final bool toldDone = answer.stage == ExportStage.done;
+      expect(
+        toldDone || answer.stage == ExportStage.cancelled,
+        isTrue,
+        reason:
+            'round $round: the engine neither refused nor failed this export, '
+            'and it ended ${answer.stage}: ${answer.failure}',
+      );
+      expect(
+        answer.output,
+        movie.path,
+        reason: 'round $round: the status names the output it was asked for',
+      );
+      // What stands at the output of either ending is what the contract leaves — none of the
+      // export, or its whole finished movie — and a movie that stands is read back through the
+      // engine, so a part of one fails by name.
+      await expectEndedExport(
+        out: out,
+        name: 'last$round.mp4',
+        endedDone: toldDone,
+        movie: (
+          engine: document.engine,
+          width: 640,
+          height: 360,
+          frames: framesOf(4),
+        ),
+      );
+    }
   });
 
   test('an export the engine refuses is answered as failed, with its typed '
@@ -153,9 +235,9 @@ void main() {
     expect(File('${out.path}/done.mp4').lengthSync(), written);
   });
 
-  test('an engine that ends while it exports ends the export as cancelled, '
-      'with no file left, and an export asked of it afterwards is answered as '
-      'failed', () async {
+  test('an engine that ends while it exports ends the export as it was '
+      'answered, holds the output to none or the finished file, and an '
+      'export asked of it afterwards is answered as failed', () async {
     final (EffectsDocument document, ExportController exporter, Directory out) =
         await rig('export-ended-');
     final ItemReference comp = await makeSolidComposition(document.engine, 60);
@@ -170,8 +252,28 @@ void main() {
     await untilFramesWritten(exporter);
 
     await document.dispose().timeout(patience);
-    expect((await ended).stage, ExportStage.cancelled);
-    expect(filesStarting(out, ''), isEmpty);
+    // The end of the engine meets the export's call, and the export ends as it was answered —
+    // which of the two endings that is, and what each leaves at the output, the docs of
+    // EffectsEngine.export say; the helper holds the output to that contract.
+    final ExportStatus answer = await ended;
+    expect(
+      answer.stage,
+      anyOf(ExportStage.done, ExportStage.cancelled),
+      reason: 'the engine neither refused nor failed this export',
+    );
+    // The export's own engine is ended; a fresh one over the same folders reads whatever
+    // stands at the output, as any app could.
+    final EffectsEngine reader = await EffectsEngine.start(
+      folders: foldersIn(out.parent.path),
+      gpu: GpuChoice.cpuOnly,
+    );
+    addTearDown(reader.shutDown);
+    await expectEndedExport(
+      out: out,
+      name: 'ended.mp4',
+      endedDone: answer.stage == ExportStage.done,
+      movie: (engine: reader, width: 640, height: 360, frames: framesOf(60)),
+    );
 
     final ExportStatus after = await export('after');
     expect(after.stage, ExportStage.failed);
@@ -183,6 +285,8 @@ void main() {
         startsWith('not-started'),
       ),
     );
-    expect(filesStarting(out, ''), isEmpty);
+    // The refused export never started, so it wrote nothing of its own; whatever the export
+    // before it left at its own name is its own, and asked of nothing here.
+    expect(filesStarting(out, 'after'), isEmpty);
   });
 }

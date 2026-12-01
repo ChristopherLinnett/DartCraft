@@ -62,8 +62,8 @@ void main() {
           ..onStart((_) => 5)
           ..onShutDown((_) {});
         final engine = await CraftEngine.start('stand-in', folders: answered);
+        addTearDown(engine.shutDown);
         expect(host.starts.single.folders, answered);
-        await engine.shutDown();
       },
     );
 

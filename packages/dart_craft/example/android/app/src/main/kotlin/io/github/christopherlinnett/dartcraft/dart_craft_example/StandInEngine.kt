@@ -107,7 +107,8 @@ val ioWorkerName: String by lazy {
  *   `bundle`, `config`, `cache`, `models`, `staged`, `plugins` and `fonts`. It is how a test reads, from the engine
  *   itself, where the host started it.
  * - `makeFile` (`name`): makes a file of that last part of `name` in the `config` folder it was started in and
- *   answers its path under `path`. It makes nothing before it is asked to.
+ *   answers its path under `path`. A name already there is refused with the `invalidParams` kind, and nothing is
+ *   overwritten. It makes nothing before it is asked to.
  * - anything else: refuses with the `notFound` kind.
  *
  * As a job, `count` (`beats`, `ms`, `hold`, `latch`, `fail`) reports `beats` times, pausing `ms` before each report
@@ -500,6 +501,10 @@ class StandInEngine(
         val folders = requireNotNull(startFolders) { "no engine was started to be asked this" }
         val file = File(folders.config, name.substringAfterLast('/'))
         file.parentFile?.mkdirs()
+        if (!file.createNewFile()) {
+            val detail = "a file called ${file.name} is there already"
+            throw InvalidParamsException(detail, "invalidParams: $detail")
+        }
         file.writeText("made\n")
         return JSONObject().put("path", file.path).toString()
     }

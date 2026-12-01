@@ -142,11 +142,15 @@ class BridgeHostTest : HostTesting() {
 
     @Test fun `the call makes no folder of what it answers`() {
         val room = Files.createTempDirectory("default-folders").toFile()
-        val nowhere =
-            Folders(room.path, null, "${room.path}/config", "${room.path}/cache", "${room.path}/models", "${room.path}/staged", null, emptyList())
-        val host = host(defaultFolders = { nowhere })
-        assertEquals(nowhere.container, pigeon { host.appDefaultFolders() }.container)
-        assertTrue(room.list().orEmpty().isEmpty())
+        try {
+            val nowhere =
+                Folders(room.path, null, "${room.path}/config", "${room.path}/cache", "${room.path}/models", "${room.path}/staged", null, emptyList())
+            val host = host(defaultFolders = { nowhere })
+            assertEquals(nowhere.container, pigeon { host.appDefaultFolders() }.container)
+            assertTrue(room.list().orEmpty().isEmpty())
+        } finally {
+            room.deleteRecursively()
+        }
     }
 
     // ---- engines
