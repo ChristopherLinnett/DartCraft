@@ -207,9 +207,8 @@ void main() {
     final Future<ExportStatus> ended = rig.start();
     await settle();
     rig.job.report(30, 30);
-    // The work is done and its answer settled as the cancel comes: the cancel is told — the
-    // engine hears it — and finds nothing to stop, and the job answers the work it had finished.
-    // What the export ends with is that answer, and the controller is not the one who decides.
+    // The job had settled its answer before the cancel came, so the cancel finds nothing to
+    // stop: the controller ends the export as it is told and decides nothing of its own.
     rig.job.settledAnswer = <String, Object?>{'frames': 30};
     await rig.controller.cancel();
     expect(rig.job.cancels, 1);
@@ -229,11 +228,10 @@ void main() {
     final Future<ExportStatus> ended = rig.start(output: output);
     await settle();
     rig.job.report(30, 30);
-    // The engine finished and wrote the file; the cancel is read as the call ends, which throws
-    // the finished answer away, so the job ends cancelled with what the engine wrote settled at
-    // the output — the one thing the engine's wind-down did not reach. The controller was told
-    // a cancelled export and nothing more: it ends as it was told, names no failure, keeps the
-    // output it was given, and touches no file.
+    // The job ends cancelled over its finished answer, which leaves that answer's file at the
+    // output — what a cancelled export leaves is told once in the docs of EffectsEngine.export.
+    // The controller was told a cancelled export and nothing more: it names no failure and
+    // touches no file.
     File(output).writeAsStringSync('the finished export');
     await rig.controller.cancel();
     expect(rig.job.cancels, 1);

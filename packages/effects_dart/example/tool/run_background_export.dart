@@ -353,9 +353,8 @@ Future<bool> _letGo(
   return let;
 }
 
-/// Answers whether the export's output holds its end as the contract gives it: no file of the
-/// export at all, or the finished sequence of [frames] frames — an export whose end was asked
-/// leaves nothing, or what it had finished, and never part of a sequence.
+/// Answers whether the export's output holds its end as the contract gives it: no file of
+/// the export, or the whole finished sequence of [frames] frames, and never part of one.
 Future<bool> _outputLeft(Device device, int frames) async {
   final bool held = await eventually(() async {
     final int left = (await device.exportFiles()).length;

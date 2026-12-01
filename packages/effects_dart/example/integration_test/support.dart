@@ -56,36 +56,29 @@ List<String> filesStarting(Directory folder, String prefix) => <String>[
 int framesOf(int seconds) => seconds * 30;
 
 /// Everything a test may hold of the end of an export it asked to end, which every test that ends
-/// an export holds the same way. An export asked to end ends one of two ways, and no report the
-/// engine gave before the ask can tell a test in advance which it will be: no report says where an
-/// ask made after it lands against an export that may answer done before the ask is read. A cancel
-/// read while the call runs ends the export as cancelled even where the engine finished the work
-/// and answered it, and the engine's wind-down removes what the export had written, even had it
-/// finished writing; an ask that meets an answer already on its way from a finished export ends
-/// cancelled with that finished file standing at the output; and an ask read too late to catch
-/// anything changes nothing, and the export ends done with its file. So: an export asked to end
-/// ends cancelled, and then its output holds no file, or the finished file, and never part of one;
-/// or it ends done, and its output holds the finished file. [endedDone] says which of the two the
-/// test was answered, from the end it was given and never from a report.
+/// an export holds the same way. Which of its two endings an ask meets is no moment a report
+/// before the ask could tell: the export answers done, or cancelled, and [endedDone] says which
+/// it was, from the end the test was given and never from a report. What the output then holds is
+/// the contract the docs of EffectsEngine.export say: none of what the export wrote, or its whole
+/// finished file — never part of one, and never a second file beside it.
 ///
-/// How a finished output is told from a part of one differs by the format a test exports to:
+/// How an output is told differs by the format a test exports to:
 ///
 /// - a PNG sequence, for which [pngFrames] gives the count, is told by its frames and its last
 ///   one: a finished sequence holds [pngFrames] frames beside the name the export was given, with
 ///   the file of frame [pngFrames] among them; a sequence of fewer frames is part of one, and is
 ///   named as such here.
-/// - a movie is told by nothing a test of this package can see: it has no player, and the engine
-///   answers nothing about a file it has left. So a movie's output is held to its one file — for
-///   an export told done, the file standing there, and for one told cancelled, that file either
-///   standing or gone, with nothing beside it under its name. A standing file of a cancelled
-///   export is the finished file by the contract above, and that no test here can tell it from a
-///   part of one, or from nothing more than its name and presence, is why this holds no more.
-void expectEndedExport({
+/// - a movie is told by the engine itself: with [movie] — an [EffectsEngine] that sees the folder
+///   and the figures of the whole file, given as `width`, `height` and `frames` — every file
+///   standing at the output is read back by expectFinishedMovie, so a part of a movie, or another
+///   file at that name, fails by name.
+Future<void> expectEndedExport({
   required Directory out,
   required String name,
   required bool endedDone,
   int? pngFrames,
-}) {
+  ({EffectsEngine engine, int width, int height, int frames})? movie,
+}) async {
   if (pngFrames case final int frames) {
     final String base = name.substring(0, name.length - '.png'.length);
     final String lastFrame = '${base}_${frames.toString().padLeft(5, '0')}.png';
@@ -125,6 +118,50 @@ void expectEndedExport({
           'of one, and never a second file',
     );
   }
+  if (movie != null && written.isNotEmpty) {
+    await expectFinishedMovie(
+      movie.engine,
+      path: '${out.path}/$name',
+      width: movie.width,
+      height: movie.height,
+      frames: movie.frames,
+    );
+  }
+}
+
+/// Reads the file at [path] back through [engine] — imported as footage, its metadata asked —
+/// and holds it to a finished movie: video, not missing, [width] by [height], exactly [frames]
+/// frames, and H.264. This is how a movie standing at an export's output is told to be that
+/// export's own whole file: a truncated movie answers other frames or no footage, and a file
+/// that is no movie at all is not imported as footage, and either fails here by name.
+Future<void> expectFinishedMovie(
+  EffectsEngine engine, {
+  required String path,
+  required int width,
+  required int height,
+  required int frames,
+}) async {
+  final Object? imported = await engine.file.import_(paths: <String>[path]);
+  final Object? item =
+      ((imported! as Map<String, Object?>)['items']! as List<Object?>).single;
+  final Map<String, Object?> probed =
+      (await engine.item.metadata(
+            item: ItemReference.id((item! as num).toInt()),
+          ))!
+          as Map<String, Object?>;
+  final Map<String, Object?> footage = probed['item']! as Map<String, Object?>;
+  expect(footage, containsPair('hasVideo', true));
+  expect(footage, containsPair('missing', false));
+  expect(footage, containsPair('width', width));
+  expect(footage, containsPair('height', height));
+  expect(
+    footage,
+    containsPair('frames', frames),
+    reason:
+        'a movie standing at an export\'s output is that export\'s whole '
+        'file, with every frame it was asked to render',
+  );
+  expect(footage['codec'], startsWith('H.264'));
 }
 
 /// Makes a composition named [name] in [engine], of [seconds] seconds at 30 frames a second and

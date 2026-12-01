@@ -85,7 +85,7 @@ void main() {
     } on CancelledException {
       toldCancelled = true;
     }
-    expectEndedExport(
+    await expectEndedExport(
       out: out,
       name: 'stopped.png',
       endedDone: !toldCancelled,

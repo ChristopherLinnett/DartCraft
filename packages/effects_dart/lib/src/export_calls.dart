@@ -33,16 +33,27 @@ extension ExportCalls on EffectsEngine {
   /// of the three typed arguments.
   ///
   /// The engine writes only inside the folders it was started in, so an [output] elsewhere fails
-  /// the job's result, in the engine's words. A job that completes has written the finished file,
-  /// one that fails leaves none, and one that is cancelled leaves none or its own finished file:
-  /// the call looks for the cancel once more as it ends and ends the job cancelled even where the
-  /// work had finished, and the engine deletes what a stopped export had written, even a file it
-  /// finished writing as the cancel reached it — the settled file that a met answer finds is the
-  /// one thing that deletion does not reach. A cancel too late to be read, once the finished answer
-  /// has settled, changes nothing: the job completed and its file stands. A cancelled job that left
-  /// a file left its finished one, and an app that does not want the file at the output removes it,
-  /// of whichever ending. Nothing here deletes anything. It renders one export at a time: of two
-  /// started together it takes either first, and the other reports nothing until it begins. The
+  /// the job's result, in the engine's words. What stands at [output] once the export has ended
+  /// is said once, here, in the order of time, at the four moments `CraftJob.cancel`'s docs give
+  /// for the job:
+  ///
+  /// - Before the export's call reaches the host the bridge refuses it: nothing of the export is
+  ///   written, and a file that stood at [output] stands untouched.
+  /// - While the call runs a cancel read then ends the export cancelled, and the engine removes
+  ///   what the export had written — even a file it finished writing as the cancel was read — so
+  ///   the output holds none of it. A file standing there was not written, never reached, and
+  ///   stays as it was.
+  /// - In the instant the engine's answer is on its way to the call the export ends cancelled all
+  ///   the same and finds the finished work already settled: its finished file stands at
+  ///   [output], and nothing removes it.
+  /// - Once the call has answered the cancel changes nothing: the export ends done and its file
+  ///   stands.
+  ///
+  /// The rule in one sentence: a cancelled export leaves none of what it wrote, or its whole
+  /// finished file — never part of one —, a failed one leaves none, and a file that stood at
+  /// [output] before the export and was never written stands untouched. The file standing at the
+  /// output of either ending is removed by an app that does not want it. Nothing here deletes
+  /// anything. It renders one export at a time: of two started together it takes either first, and the other reports nothing until it begins. The
   /// job's answer overtakes the reports sent just before it, so the last report heard need not
   /// count every frame done. The export makes an undo step, a cancelled one too.
   ///

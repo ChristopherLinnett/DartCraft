@@ -175,16 +175,14 @@ void main() {
       (ExportState state) => !state.isRunning,
     );
 
-    // The slice tells the ending the job was answered with, and an ending is one of two: a cancel
-    // read while the call runs ends the job cancelled even where the engine had answered it, and
-    // an ask that misses the end leaves the job with its answer. Which fell here is what the
-    // result told, not what any report said.
+    // The slice tells the ending the job was answered with. Which ending fell is what the result
+    // told, not what any report said; `CraftJob.cancel`'s docs hold how a cancelled job ends.
     expect(
       ended.phase,
       toldCancelled ? ExportPhase.cancelled : ExportPhase.succeeded,
     );
     expect(ended.failure, isNull);
-    expectEndedExport(
+    await expectEndedExport(
       out: out,
       name: 'stopped.png',
       endedDone: !toldCancelled,
@@ -340,25 +338,14 @@ void main() {
     expect(head.length, greaterThan(1000));
     // An MP4 file's first box is its `ftyp`.
     expect(String.fromCharCodes(head.sublist(4, 8)), 'ftyp');
-    // The engine imports it as footage of the composition's own size and length.
-    final Object? imported = await engine.file.import_(
-      paths: <String>[movie.path],
+    // The engine's own read says it is a finished movie of the composition's figures.
+    await expectFinishedMovie(
+      engine,
+      path: movie.path,
+      width: 640,
+      height: 360,
+      frames: framesOf(seconds),
     );
-    final Object? item =
-        ((imported! as Map<String, Object?>)['items']! as List<Object?>).single;
-    final Map<String, Object?> probed =
-        (await engine.item.metadata(
-              item: ItemReference.id((item! as num).toInt()),
-            ))!
-            as Map<String, Object?>;
-    final Map<String, Object?> footage =
-        probed['item']! as Map<String, Object?>;
-    expect(footage, containsPair('hasVideo', true));
-    expect(footage, containsPair('missing', false));
-    expect(footage, containsPair('width', 640));
-    expect(footage, containsPair('height', 360));
-    expect(footage, containsPair('frames', framesOf(seconds)));
-    expect(footage['codec'], startsWith('H.264'));
   });
 
   test(
@@ -401,13 +388,72 @@ void main() {
         toldCancelled = true;
       }
       await watched.until((ExportState state) => !state.isRunning);
-      expectEndedExport(
+      await expectEndedExport(
         out: out,
         name: 'stopped.mp4',
         endedDone: !toldCancelled,
+        movie: (
+          engine: document.engine,
+          width: 640,
+          height: 360,
+          frames: framesOf(60),
+        ),
       );
     },
   );
+
+  test('a cancel met before the export reached the output leaves the file '
+      'standing there byte for byte as it was', () async {
+    final Directory scratch = Directory.systemTemp.createTempSync('untouched-');
+    addTearDown(() => scratch.deleteSync(recursive: true));
+    final String container = '${scratch.path}/container';
+    final EffectsEngine engine = await EffectsEngine.start(
+      folders: foldersIn(container),
+      gpu: GpuChoice.cpuOnly,
+    );
+    addTearDown(engine.shutDown);
+    final Directory out = Directory('$container/out')
+      ..createSync(recursive: true);
+    // A file stands at the export's output before the export, and the export ends long before
+    // it renders its first full-HD frame — the frame the cancel lands in renders for a good
+    // while yet, so the export never reaches this name and cannot touch what stands there.
+    final ItemReference comp = await makeSolidComposition(
+      engine,
+      60,
+      width: 1920,
+      height: 1080,
+    );
+    final File waiting = File('${out.path}/waiting.mp4');
+    final Uint8List bytes = Uint8List.fromList(
+      List<int>.generate(4096, (int i) => i % 251),
+    );
+    waiting.writeAsBytesSync(bytes);
+
+    // The earliest end Dart can bring about: the cancel goes out as the job's start is
+    // answered, so it is read while the call runs. The bridge's own earlier moment — refusing
+    // the call of a job already cancelled, where the engine hears nothing and no output can be
+    // touched at all — is no moment Dart can order, since the call is dispatched before any
+    // cancel can cross; it is held in the hosts' own tests.
+    final EngineJob job = await engine.export(
+      comp: comp,
+      output: waiting.path,
+      format: RenderQueueAddFormat.h264,
+    );
+    await job.cancel();
+    await expectLater(
+      job.result.timeout(patience),
+      throwsA(isA<CancelledException>()),
+    );
+
+    expect(
+      waiting.readAsBytesSync(),
+      equals(bytes),
+      reason: 'the export never reached the file, so it stands as it was',
+    );
+    expect(filesStarting(out, 'waiting'), <String>[
+      'waiting.mp4',
+    ], reason: 'and the export wrote nothing else at the output');
+  });
 
   test('an export that fails part way is the engine\'s typed failure, and '
       'leaves none of the pictures it wrote', () async {
@@ -518,7 +564,7 @@ void main() {
       } on CancelledException {
         toldCancelled = true;
       }
-      expectEndedExport(
+      await expectEndedExport(
         out: out,
         name: 'ended.png',
         endedDone: !toldCancelled,

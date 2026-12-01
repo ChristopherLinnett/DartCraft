@@ -443,10 +443,9 @@ Future<void> disposedUnderTheExport(
         ? 'CANCELLED the job\'s result'
         : 'ANSWERED the job\'s result',
   );
-  // The wind-down of the ended engine takes back what the export had written, even a sequence
-  // finished writing; only an answer already on its way when the end was read keeps the frames,
-  // and then it keeps the whole of them. Part of a sequence is what no ending leaves.
-  expectEndedExport(
+  // The helper holds the output to the contract: none of the sequence, or its whole finished
+  // frames — which of the two endings the end met is what the docs of CraftJob.cancel say.
+  await expectEndedExport(
     out: outputFolder(),
     name: '$outputBase.png',
     endedDone: !toldCancelled,

@@ -27,12 +27,9 @@ enum ExportStage {
   /// the output.
   failed,
 
-  /// It was stopped, by `cancel` or by the end of its engine, and it left no file at the output, or
-  /// its own finished one: the engine removes what a stopped export had written, even a file it had
-  /// finished writing by the time the cancel was read, but a cancel that meets an answer already on
-  /// its way from a finished export finds what the engine wrote settled, and it stays. A cancel too
-  /// late to be read, once the engine's answer has settled, ends nothing: the export ends
-  /// [ExportStage.done] with its finished file, which an app that does not want it removes.
+  /// It was stopped, by `cancel` or by the end of its engine, and it left none of what it wrote at
+  /// the output, or its whole finished file: an export ends as the engine answered it, and
+  /// `EffectsEngine.export`'s docs say which of the two stands, and at which moment.
   cancelled;
 
   /// The stage of an export that stands in [phase], as a document's `jobs` slice tells it.

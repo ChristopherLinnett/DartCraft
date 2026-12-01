@@ -223,11 +223,8 @@ Future<void> start() async {
   final bool away = foreground.away;
   final List<String> files = writtenFiles();
   WidgetsBinding.instance.removeObserver(foreground);
-  // The two endings an export asked to end may be told with, held as the contract gives them:
-  // an export told done holds the whole sequence it wrote at its output, and an export told
-  // cancelled holds nothing — the wind-down takes back what it had written, even a sequence
-  // finished writing — or the whole sequence standing, kept by the one answer that had settled
-  // before the ask was read. A part of a sequence at the output is what no ending may leave.
+  // The output holds none of the export, or its whole finished sequence, whichever ending
+  // the ask met: what ends with what is told once in the docs of EffectsEngine.export.
   final bool finished = failure == null;
   final bool whole = files.length == framesOf(exportSeconds);
   final bool held = flavor == finishFlavor

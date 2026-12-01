@@ -113,9 +113,11 @@ extension TemplateCalls on TemplatesCommands {
   /// compositions and the render's own undo steps afterwards.
   ///
   /// The engine writes only inside the folders it was started in, and refuses an `output` that
-  /// would overwrite the template. A file already at `output` is replaced, and a cancelled render
-  /// removes what is at that name, so the file that was there before is gone too: render to a new
-  /// name to keep it. The engine renders one export at a time, as `export` does: of a render and
+  /// would overwrite the template. A file already at `output` stands until the render writes it: a
+  /// cancel met before the render began to write leaves it exactly as it was, and a cancel once it
+  /// had removes what stands at that name, the file from before included — a cancelled render
+  /// leaves none of what it wrote, or its whole finished render, at the endings `export`'s doc
+  /// says for its output. The engine renders one export at a time, as `export` does: of a render and
   /// another job started together it takes either first. An engine of a document's holds the
   /// render in the document's `jobs` slice, from now to its end, as an export is held.
   ///

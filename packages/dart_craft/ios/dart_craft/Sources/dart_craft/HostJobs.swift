@@ -82,13 +82,14 @@ final class HostJobs: Sendable {
 
     /// Ends `job` with what its call `answered`, and answers that.
     ///
-    /// A cancel that reached the job while it ran is settled by the parent's call, not here. Each parent's call
-    /// looks for the cancel once more as it ends and throws away a success it has by then: a job whose engine
-    /// answered it after the cancel was read ends as cancelled all the same, and only a failure of the engine's
-    /// own stands, thrown as it would have been. A cancel that comes once the call has answered changes nothing.
-    /// This passes on whichever answer the call gave, so no line of the bridge chooses between an answer and a
-    /// cancel. A cancel takes the lock this takes: it reaches the engine's call before the job's end, or comes
-    /// after it and changes nothing.
+    /// A cancel that reached the job's call while that call ran is settled by the parent, not here. Each
+    /// parent's call looks for the cancel once more as it ends and throws away a finished answer: a job whose
+    /// engine answered it after the cancel was read ends as `CraftError.Cancelled` all the same, and a failure
+    /// of the engine's own stands as itself, answered above that read and so never rewritten into a
+    /// cancellation. A cancel that comes once the call has answered changes nothing, here as everywhere. This
+    /// passes on whichever answer the call gave, so no line of the bridge chooses between an answer and a
+    /// cancel. A cancel takes the lock this takes: it reaches the call before it answers, or comes after it and
+    /// changes nothing.
     ///
     /// The job stays held for its answer while its engine runs, behind at most `keptAnswers` others that ended
     /// unheard: nothing asks for a job through an engine that is gone.

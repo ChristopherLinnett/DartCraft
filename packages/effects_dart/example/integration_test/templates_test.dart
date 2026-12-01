@@ -532,7 +532,7 @@ void main() {
       } on CancelledException {
         toldCancelled = true;
       }
-      expectEndedExport(
+      await expectEndedExport(
         out: folders.out,
         name: 'stopped.png',
         endedDone: !toldCancelled,
@@ -617,10 +617,13 @@ void main() {
         output: <String, Object?>{'output': replaced.path, 'format': 'h264'},
       );
       await over.result;
-      expect(
-        replaced.lengthSync(),
-        greaterThan('the file before'.length),
-        reason: 'the render wrote its own file at that name',
+      // The render's own whole card stands at the name it replaced: the engine's read says so.
+      await expectFinishedMovie(
+        engine,
+        path: replaced.path,
+        width: 1080,
+        height: 1080,
+        frames: cardFrames,
       );
 
       final File removed = File('${folders.out.path}/removed.mp4')
@@ -648,15 +651,21 @@ void main() {
       } on CancelledException {
         toldCancelled = true;
       }
-      // What stands at that name after a render asked to end is the contract the helper holds:
-      // nothing of the render, or the render whole — never part of it. A file that stands there
-      // of a cancelled round is whole by that contract; no test of movies here can tell it from
-      // a part, and none says the name must be empty, which is what the ask itself could never
-      // know from where it stood.
-      expectEndedExport(
+      // The render had reached that name — a frame was reported — so the planted file before it
+      // is one the render took over, and none of it may stand. What may stand there is what the
+      // helper holds, by the contract: none of the render, or the render whole; and whatever
+      // stands is read back through the engine, so a part of the render — or a file that was
+      // never one — fails by name.
+      await expectEndedExport(
         out: folders.out,
         name: 'removed.mp4',
         endedDone: !toldCancelled,
+        movie: (
+          engine: engine,
+          width: 1080,
+          height: 1080,
+          frames: cardFrames * 4,
+        ),
       );
     });
 
