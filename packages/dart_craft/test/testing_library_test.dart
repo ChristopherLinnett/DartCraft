@@ -1062,10 +1062,19 @@ void main() {
       await host.reportPreview(
         const PreviewReport(preview: number + 1, status: ready),
       );
-      // Nor is there anybody to hear one of a host that was taken away.
-      host.uninstall();
-      await stands(PreviewState.ready);
       expect(preview.handle.status.value.state, PreviewState.starting);
+    });
+
+    test('a report of a preview the host holds while nothing hears the '
+        'events is dropped', () async {
+      final preview = await made();
+      await stands(PreviewState.ready);
+      expect(preview.handle.status.value.state, PreviewState.ready);
+      // The host keeps holding the preview and stops hearing the events:
+      // nothing tells it again until the first listen.
+      host.uninstall();
+      await stands(PreviewState.lost);
+      expect(preview.handle.status.value.state, PreviewState.ready);
     });
 
     test('a frame of a preview that has ended is no frame to report, and is '

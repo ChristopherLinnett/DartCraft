@@ -254,10 +254,8 @@ void main() {
   no call of an engine of its own accord (one that was shut down goes on answering its script), it answers calls on the
   test's own isolate, and it draws no pixels and tells nothing of a preview by itself. A frame a show draws reaches
   `handle.shown` with the show's answer, and any other with a report of it, or with the answer of a `stop` or a
-  `currentShown`. The status and the counts come with a report alone. A report of a preview the host does not hold,
-  because none was made or it has ended, is dropped. One that nothing can hear any more, because the host's first
-  preview was made in a test that has ended, throws a `StateError`, and one that says the preview is disposed, which its
-  Dart side alone makes it, an `ArgumentError`.
+  `currentShown`. The status and the counts come with a report alone. Every way such a report ends, told, dropped or
+  refused, is written once, in the doc of `reportPreview`.
 
 The library depends on no test framework, so an app that depends on this package resolves none for it: a test hands the
 host the setter of its own binding's messenger. Install one host for each test, in `setUp` and before the test starts an

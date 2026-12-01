@@ -755,19 +755,25 @@ final class StandInHost {
         return null;
       });
 
-  /// Reports [report], as the native side tells it unasked, and completes once the preview's listenables have heard it.
-  /// A report of a preview that this host does not hold, because none was made under that number or it has ended, is
-  /// dropped.
+  /// Reports [report], as the native side tells it unasked. Every way a report ends is written here once, in the
+  /// order the host reads them:
   ///
-  /// - A status that is [PreviewState.lost] or [PreviewState.unavailable], or that carries an error, ends the play under
-  ///   way, as what a real one tells it for does. The listenables are not told [PreviewState.disposed] but by
-  ///   [PreviewController.dispose], so reporting it throws an [ArgumentError].
-  /// - A frame is drawn as it is reported, and counted: it is the play's under way, and else the texture's own picture
-  ///   drawn again. One of a play that asked for no reports is drawn and told to nobody. With no play and nothing drawn
-  ///   there is none to report, which throws a [StateError].
-  ///
-  /// Throws a [StateError] when nothing that runs now can hear it: the host's first preview was made in an earlier test
-  /// ([install]), or in a `runAsync` this call is outside of.
+  /// - A status reporting [PreviewState.disposed] throws an [ArgumentError] before anything else is read, whether or
+  ///   not the preview is held or heard: a preview is disposed by its Dart side alone, [PreviewController.dispose],
+  ///   and never reported one.
+  /// - Dropped, completing as if it had told, drawing nothing and throwing nothing: when the host holds no preview
+  ///   under its number, because none was made under it or it has ended, and when it holds one while nothing hears
+  ///   the preview events, which is so before anything has listened and again after [uninstall], which stops the
+  ///   hearing and leaves the previews it holds.
+  /// - A frame throws a [StateError] when the preview has no play under way to draw it and has drawn nothing that
+  ///   it would draw again: there is none to report.
+  /// - A report nothing that runs now can hear throws a [StateError]: the host's first preview was made in an
+  ///   earlier test ([install]), or in a `runAsync` this call is outside of.
+  /// - Told: the preview's listenables hear its status, its frame, its counts and its size, and the call completes
+  ///   once they have heard. A status that is [PreviewState.lost] or [PreviewState.unavailable], or that carries an
+  ///   error, ends the play under way, as what a real one tells it for does. A frame is drawn as it is reported, and
+  ///   counted: it is the play's under way, and else the texture's own picture drawn again; one of a play that
+  ///   asked for no reports is drawn and told to nobody.
   Future<void> reportPreview(PreviewReport report) async {
     final status = report.status;
     final told = status == null ? null : _statusMessage(status);
