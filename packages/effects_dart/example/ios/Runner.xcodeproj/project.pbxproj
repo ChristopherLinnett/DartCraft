@@ -10,6 +10,7 @@
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		A1C400010000000000000001 /* ExportRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C400020000000000000001 /* ExportRules.swift */; };
 		A1C400010000000000000002 /* ExportChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C400020000000000000002 /* ExportChannel.swift */; };
+		A1C400030000000000000001 /* GalleryChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C400040000000000000001 /* GalleryChannel.swift */; };
 		A1C400010000000000000003 /* ExportRulesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C400020000000000000003 /* ExportRulesTests.swift */; };
 		A1C400010000000000000004 /* ExportChannelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C400020000000000000004 /* ExportChannelTests.swift */; };
 		331C808B294A63AB00263BE5 /* EffectsDartPluginTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* EffectsDartPluginTests.swift */; };
@@ -50,6 +51,7 @@
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
 		A1C400020000000000000001 /* ExportRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportRules.swift; sourceTree = "<group>"; };
 		A1C400020000000000000002 /* ExportChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportChannel.swift; sourceTree = "<group>"; };
+		A1C400040000000000000001 /* GalleryChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GalleryChannel.swift; sourceTree = "<group>"; };
 		A1C400020000000000000003 /* ExportRulesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportRulesTests.swift; sourceTree = "<group>"; };
 		A1C400020000000000000004 /* ExportChannelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportChannelTests.swift; sourceTree = "<group>"; };
 		331C807B294A618700263BE5 /* EffectsDartPluginTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EffectsDartPluginTests.swift; sourceTree = "<group>"; };
@@ -141,6 +143,7 @@
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				A1C400020000000000000001 /* ExportRules.swift */,
 				A1C400020000000000000002 /* ExportChannel.swift */,
+				A1C400040000000000000001 /* GalleryChannel.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
 			path = Runner;
@@ -306,6 +309,7 @@
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				A1C400010000000000000001 /* ExportRules.swift in Sources */,
 				A1C400010000000000000002 /* ExportChannel.swift in Sources */,
+				A1C400030000000000000001 /* GalleryChannel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

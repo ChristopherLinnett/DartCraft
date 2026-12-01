@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
-import 'package:effects_dart_example/background_export.dart';
+import 'package:effects_dart_example/editor/export/background_export.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

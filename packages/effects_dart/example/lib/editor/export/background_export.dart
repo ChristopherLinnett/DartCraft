@@ -100,6 +100,16 @@ final class BackgroundExport {
     }
   }
 
+  /// Gives the service's one place back to the next asking. A test that mocks the service's own
+  /// channel cannot answer its end the way the platform does, so the notice of an end may reach
+  /// the app after the test that made it has ended; each test then ends where it stands, and the
+  /// next begins with the place free. No app path calls this.
+  @visibleForTesting
+  static void endServiceForTests() {
+    exportServiceChannel.setMethodCallHandler(null);
+    _serviceTaken = false;
+  }
+
   /// Whether the platform's native side is the example's own service: Android's foreground service, or
   /// iOS's continued processing task.
   static bool get _platformHasService =>
