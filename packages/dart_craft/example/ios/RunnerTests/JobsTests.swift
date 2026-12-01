@@ -312,7 +312,7 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
         #expect(asked.values.isEmpty)
     }
 
-    @Test func aJobCancelledAfterItsLastReportEndsAsCancelledInTheBridgesWords() async throws {
+    @Test func aJobCancelledAfterItsLastReportEndsAsCancelledInTheParentWords() async throws {
         let host = host(events: sender)
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let gate = StandInEngine.latch("lastreport")
@@ -323,15 +323,16 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
         try await heardEvents(heard) { events in events.contains { $0.done == 2 } }
         // The engine waits once more before its answer: the cancel comes to a job that has reported everything and has not answered yet.
         try await host.cancelJob(job: job)
-        // The engine reads its cancel at a report, so this job ran to its end and its engine answered it. The cancel
-        // reached the job while it ran, so the job ends as cancelled all the same, as it does on Android.
+        // The job ran to its end, and the cancel reaches the call as it ends: the call throws the finished answer
+        // away and ends the job as cancelled all the same, in the parent's word for a cancel. The bridge passes
+        // that word on.
         let error = await failure(of: call)
         #expect(error?.code == "cancelled")
-        #expect(error?.message == "the call was cancelled")
+        #expect(error?.message == CraftError.Cancelled.errorDescription)
         #expect((error?.details as? [String: String])?.isEmpty == true)
         // A call that joins it is told the same.
         let joined = await failure { _ = try await joinedAnswer(host, job) }
-        #expect(joined?.message == "the call was cancelled")
+        #expect(joined?.message == CraftError.Cancelled.errorDescription)
     }
 
     @Test func aCancelThatComesAfterAJobHasEndedLeavesItItsAnswer() async throws {
@@ -599,7 +600,8 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
 
     /// Sets a cancel against the end of a job, `rounds` times: the cancel first, the end first, and both at once. The
     /// engine ends each job as `method` says when the test says so, whatever was cancelled meanwhile: the work was
-    /// done when the cancel was read. Answers what the callers were told, by how the cancel and the end met, and
+    /// done when the cancel was read, and the call reads the cancel once more as it ends, so a finished answer
+    /// after it is thrown away. Answers what the callers were told, by how the cancel and the end met, and
     /// records an issue unless every caller of one job is told the same.
     private func met(_ noun: String, _ method: String, rounds: Int) async throws -> [Set<String>] {
         let engine = OnAWord()
@@ -652,11 +654,29 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
 
     @Test func aCancelThatMeetsAJobsEndGivesEveryCallerOneOutcome() async throws {
         let finished = #"{"finished":true}"#
-        let cancelled = "cancelled: the call was cancelled"
+        let cancelledWord = CraftError.Cancelled.errorDescription ?? ""
+        let cancelled = "cancelled: \(cancelledWord)"
         let outcomes = try await met("ends-on-a-word", OnAWord.answers, rounds: 90)
         #expect(outcomes[0] == [cancelled])
         #expect(outcomes[1] == [finished])
         #expect(outcomes[2].subtracting([finished, cancelled]).isEmpty)
+    }
+
+    @Test func aJobAnsweredAfterItsCancelByAnEngineThatKeepsItsAnswerIsToldAsAnswered() async throws {
+        let engine = KeepsItsAnswer()
+        EngineRegistry.register("keeps-its-answer") { _, _ in engine }
+        let host = host(events: sender)
+        let handle = try await host.startEngine(noun: "keeps-its-answer", options: options)
+        let (job, call) = try await start(host, handle, "export", "{}")
+        try await heardWord(engine.reached)
+        // The cancel first, wholly: the job is stopped, and only then does the call answer the work
+        // it had finished. That success is what every caller of the job is told; neither host nor
+        // bridge is to choose between it and the cancel.
+        try await host.cancelJob(job: job)
+        engine.word.say()
+        #expect(try await call.value == #"{"finished":true}"#)
+        // A call that joins it is told the same.
+        #expect(text(try await joinedAnswer(host, job)) == #"{"finished":true}"#)
     }
 
     @Test func whatAnEngineFailedAJobWithStandsOverACancelWhicheverCameFirst() async throws {

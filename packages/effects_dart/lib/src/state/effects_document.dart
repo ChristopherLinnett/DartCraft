@@ -245,9 +245,8 @@ final class EffectsDocument {
   ///
   /// **Who holds the engine.** A found document is its engine's one holder, as one made by [start]
   /// is, whichever way the engine was started, `EffectsEngine.start` among them: [dispose] ends
-  /// the document and the engine, and so does `shutDown` of [engine]. An export running then ends
-  /// with the engine, which cancels it and deletes what it had written, and the document tells
-  /// nothing more of it.
+  /// the document and the engine, and so does `shutDown` of [engine]. An export running then is
+  /// stopped with the engine, as a cancel stops it, and the document tells nothing more of it.
   ///
   /// **One document for one engine, within an isolate.** An engine whose document has not ended
   /// is answered with that document, the one [start] made among them, however often and however
@@ -465,12 +464,12 @@ final class EffectsDocument {
   /// Of two started together the engine may begin either first, so the one it has not begun is the one
   /// shown with no progress, whichever it is.
   /// A round follows each end, and the history then shows the export's own step, which the engine
-  /// makes for a cancelled export too.
+  /// makes for every export it has begun, a cancelled one too.
   ///
   /// When the document ends, what it shows of an export is told to nobody any more. A document that
-  /// holds its engine ends the engine, which ends a running export with it as a cancel does: the
-  /// job's result fails with a [CancelledException], and the engine deletes what the export had
-  /// written. A document made over a transport leaves its exports running, each to its job.
+  /// holds its engine ends the engine, which stops a running export as a cancel does: the job's
+  /// result says how the export ended, and `EffectsEngine.export`'s docs what stands at its
+  /// output. A document made over a transport leaves its exports running, each to its job.
   DocumentSlice<JobsState> get jobs => _core.jobs;
 
   /// Takes the last step of the history back, as the engine's `edit.undo` does, and answers the

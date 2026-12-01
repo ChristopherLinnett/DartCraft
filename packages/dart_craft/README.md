@@ -72,14 +72,14 @@ The native side runs the job, so it outlives the Dart code that started it: afte
 the jobs still running, each with its progress, its result and its cancel, and the jobs that ended while the code
 restarted, each with its result. A job found there is found again until its result has reached something that listens,
 so an app whose listing of another engine failed finds the end of every export on its next. A job's progress stream
-closes when its result arrives. A cancel that reaches a job before it has ended always ends it without an answer, on
-both platforms: as cancelled, or with what its engine had already failed it with.
+closes when its result arrives. A cancel is handed to the call that runs the job: `CraftJob.cancel` says how the job
+then ends, moment by moment.
 
 ### What ends what
 
 | What happens | Engines | Jobs | Previews | Frames held as bytes |
 |---|---|---|---|---|
-| `engine.shutDown()` | that engine ends | one still running fails with a `CancelledException`, the answers it kept are dropped, and one started later fails as `not-started` | its previews are `unavailable`, their plays over; each holds its texture until it is disposed | still read right, and still freed by the collector |
+| `engine.shutDown()` | that engine ends | one still running fails with a `CancelledException`, or with what its engine had failed it with by then, the answers it kept are dropped, and one started later fails as `not-started` | its previews are `unavailable`, their plays over; each holds its texture until it is disposed | still read right, and still freed by the collector |
 | a hot restart of Dart | all run on, found again by `CraftEngine.running()` | run on, found again by `engine.jobs()`, with their results | the first preview the new isolate makes ends every one of the isolate before | freed, each block once, as the old isolate group shuts down |
 | `preview.dispose()` | none | none | that preview, its texture and its play | none |
 | the Flutter engine detaches (an Android activity finishes, or an iOS app destroys a Flutter engine's context or lets it go, the process living on) | every engine it started ends, and no other Flutter engine's; the next one's plugin finds none | end with them | end with it | freed by their finalizers when its Dart's isolate group ends |

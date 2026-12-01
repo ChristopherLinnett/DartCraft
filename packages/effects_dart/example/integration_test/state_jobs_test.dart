@@ -1,8 +1,8 @@
 // An export on a device, through the document: a real engine, a real export of a short
 // composition, the jobs slice from the start of the export through its progress to its end, the
-// history's own step for it afterwards, an export that is cancelled, one that fails part way, two
-// started together, and one whose document ends while it runs. Nothing in this file asks which
-// platform it runs on.
+// history's own step for it afterwards, an export that is cancelled, one that is cancelled before
+// its turn, one that fails part way, two started together, and one whose document ends while it
+// runs. Nothing in this file asks which platform it runs on.
 
 import 'dart:async';
 import 'dart:io';
@@ -58,8 +58,46 @@ final class WatchedExport {
   }
 }
 
+/// Whether [file] holds exactly [bytes] still: how a test tells a file that stands as it stood
+/// before an export from one the export wrote. A file that is not there does not stand untouched:
+/// a cancelled export that had reached it took it away with what it wrote, and that ending is the
+/// other arm's to weigh, which is what a false answer here sends it to.
+bool standsUntouched(File file, List<int> bytes) {
+  if (!file.existsSync()) {
+    return false;
+  }
+  final Uint8List read = file.readAsBytesSync();
+  if (read.length != bytes.length) {
+    return false;
+  }
+  for (final (int at, int byte) in read.indexed) {
+    if (byte != bytes[at]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  test('standsUntouched tells the file that stands as it stood from another file at '
+      'its path and from none', () {
+    final Directory scratch = Directory.systemTemp.createTempSync('stands-');
+    addTearDown(() => scratch.deleteSync(recursive: true));
+    final File file = File('${scratch.path}/stood');
+    final List<int> bytes = List<int>.generate(64, (int at) => at % 7);
+    // The file as it stood.
+    file.writeAsBytesSync(bytes);
+    expect(standsUntouched(file, bytes), isTrue);
+    // Another file at its path: as long as the file that stood, with one byte other than
+    // the byte that stood at its place.
+    file.writeAsBytesSync(<int>[1, ...bytes.skip(1)]);
+    expect(standsUntouched(file, bytes), isFalse);
+    // None at its path, as a cancelled export that had reached it leaves the output.
+    file.deleteSync();
+    expect(standsUntouched(file, bytes), isFalse);
+  });
 
   test('an export started through the document is shown from its start, '
       'through its progress, to its end, and the history then shows the '
@@ -139,8 +177,8 @@ void main() {
     expect(document.jobs.value!.isBusy, isFalse);
   });
 
-  test('an export that is cancelled is shown as cancelled, and leaves nothing '
-      'behind', () async {
+  test('an export asked to end while it renders is shown as it ended, and '
+      'holds its output to nothing or the finished sequence', () async {
     final Directory scratch = Directory.systemTemp.createTempSync('cancel-');
     addTearDown(() => scratch.deleteSync(recursive: true));
     final String container = '${scratch.path}/container';
@@ -159,31 +197,31 @@ void main() {
       output: '${out.path}/stopped.png',
       format: RenderQueueAddFormat.png,
     );
-    // Only a report that counts frames already written says the render is under way.
-    await watched.until(
-      (ExportState state) =>
-          state.progress != null &&
-          state.progress!.total > 0 &&
-          state.progress!.done > 0,
-    );
+    // The first report that counts a frame written, so the cancel below meets a rendering
+    // export rather than a waiting one. What it says is only that a frame was counted: it says
+    // nothing of where the cancel lands against the export's end, and nothing below leans on
+    // it having landed before that end.
+    await watched.until((ExportState state) => (state.progress?.done ?? 0) > 0);
     await job.cancel();
-    await expectLater(job.result, throwsA(isA<CancelledException>()));
+    final bool done = await endsDone(job.result);
     final ExportState ended = await watched.until(
       (ExportState state) => !state.isRunning,
     );
 
-    expect(ended.phase, ExportPhase.cancelled);
+    // The slice tells the ending the job was answered with. Which ending fell is what the result
+    // told, not what any report said; `CraftJob.cancel`'s docs hold how a cancelled job ends.
+    expect(ended.phase, done ? ExportPhase.succeeded : ExportPhase.cancelled);
     expect(ended.failure, isNull);
-    expect(ended.progress!.done, lessThan(ended.progress!.total));
-    expect(
-      filesStarting(out, 'stopped_'),
-      isEmpty,
-      reason: 'the engine deletes what a stopped export had written',
+    await expectEndedExport(
+      out: out,
+      name: 'stopped.png',
+      endedDone: done,
+      pngFrames: framesOf(40),
     );
     await document.refresh();
-    expect(document.jobs.value!.exports.single.phase, ExportPhase.cancelled);
+    expect(document.jobs.value!.exports.single.phase, ended.phase);
     // The engine makes the export's own undo step for a stopped export too: the round that follows
-    // its end is the one that shows it.
+    // its end is the one that shows it. An export that answered done made its step as it ended.
     expect(<String>[
       for (final HistoryStep step in document.history.value!.steps) step.label,
     ], contains('Add to Render Queue'));
@@ -330,30 +368,68 @@ void main() {
     expect(head.length, greaterThan(1000));
     // An MP4 file's first box is its `ftyp`.
     expect(String.fromCharCodes(head.sublist(4, 8)), 'ftyp');
-    // The engine imports it as footage of the composition's own size and length.
-    final Object? imported = await engine.file.import_(
-      paths: <String>[movie.path],
+    // The engine's own read says it is a finished movie of the composition's figures.
+    await expectFinishedMovie(
+      engine,
+      path: movie.path,
+      width: 640,
+      height: 360,
+      frames: framesOf(seconds),
     );
-    final Object? item =
-        ((imported! as Map<String, Object?>)['items']! as List<Object?>).single;
-    final Map<String, Object?> probed =
-        (await engine.item.metadata(
-              item: ItemReference.id((item! as num).toInt()),
-            ))!
-            as Map<String, Object?>;
-    final Map<String, Object?> footage =
-        probed['item']! as Map<String, Object?>;
-    expect(footage, containsPair('hasVideo', true));
-    expect(footage, containsPair('missing', false));
-    expect(footage, containsPair('width', 640));
-    expect(footage, containsPair('height', 360));
-    expect(footage, containsPair('frames', framesOf(seconds)));
-    expect(footage['codec'], startsWith('H.264'));
   });
 
-  test('a movie exported through the typed call and cancelled leaves no file '
-      'at the output', () async {
-    final Directory scratch = Directory.systemTemp.createTempSync('stopped-');
+  test(
+    'a movie exported through the typed call and asked to end ends as it '
+    'was answered, and holds its output to nothing or the finished movie',
+    () async {
+      final Directory scratch = Directory.systemTemp.createTempSync('stopped-');
+      addTearDown(() => scratch.deleteSync(recursive: true));
+      final String container = '${scratch.path}/container';
+      final EffectsDocument document = await EffectsDocument.start(
+        folders: foldersIn(container),
+        gpu: GpuChoice.cpuOnly,
+      );
+      addTearDown(document.dispose);
+      final Directory out = Directory('$container/out')
+        ..createSync(recursive: true);
+      final ItemReference comp = await makeSolidComposition(
+        document.engine,
+        60,
+      );
+      await document.refresh();
+
+      final WatchedExport watched = WatchedExport(document.jobs);
+      final EngineJob job = await document.engine.export(
+        comp: comp,
+        output: '${out.path}/stopped.mp4',
+        format: RenderQueueAddFormat.h264,
+      );
+      // The first report that counts a frame written, so the cancel below meets a rendering
+      // export: what a report counts is one frame counted, nothing of where the cancel lands
+      // against the export's end, and the two endings below hold either way it lands.
+      await watched.until(
+        (ExportState state) => (state.progress?.done ?? 0) > 0,
+      );
+      await job.cancel();
+      final bool done = await endsDone(job.result);
+      await watched.until((ExportState state) => !state.isRunning);
+      await expectEndedExport(
+        out: out,
+        name: 'stopped.mp4',
+        endedDone: done,
+        movie: (
+          engine: document.engine,
+          width: 640,
+          height: 360,
+          frames: framesOf(60),
+        ),
+      );
+    },
+  );
+
+  test('an export cancelled while it waits behind another is held to whichever '
+      'of two things the engine\'s own history says happened', () async {
+    final Directory scratch = Directory.systemTemp.createTempSync('untouched-');
     addTearDown(() => scratch.deleteSync(recursive: true));
     final String container = '${scratch.path}/container';
     final EffectsDocument document = await EffectsDocument.start(
@@ -363,28 +439,97 @@ void main() {
     addTearDown(document.dispose);
     final Directory out = Directory('$container/out')
       ..createSync(recursive: true);
-    final ItemReference comp = await makeSolidComposition(document.engine, 60);
-    await document.refresh();
+    final ItemReference comp = await makeSolidComposition(document.engine, 120);
+    final File standing = File('${out.path}/standing.mp4');
+    final Uint8List bytes = Uint8List.fromList(
+      List<int>.generate(4096, (int i) => i % 251),
+    );
+    standing.writeAsBytesSync(bytes);
 
-    final WatchedExport watched = WatchedExport(document.jobs);
-    final EngineJob job = await document.engine.export(
+    // The engine renders one export at a time, and its public calls hold no wait point: an export
+    // tells its job's reports and its answer, which count only frames already written, and every
+    // other read is answered only once the engine is not rendering. Whether a cancel was read
+    // before or after the engine began the export that waited is therefore no moment this test can
+    // make happen and watch, only tell afterwards: its own history in the engine says which it was,
+    // and the export is held to whichever that says.
+    final EngineJob rendering = await document.engine.export(
       comp: comp,
-      output: '${out.path}/stopped.mp4',
+      output: '${out.path}/rendering.png',
+      format: RenderQueueAddFormat.png,
+    );
+    await rendering.progress
+        .firstWhere((Progress report) => report.done > 0)
+        .timeout(patience);
+    final EngineJob waiting = await document.engine.export(
+      comp: comp,
+      output: standing.path,
       format: RenderQueueAddFormat.h264,
     );
-    await watched.until(
-      (ExportState state) =>
-          state.progress != null &&
-          state.progress!.total > 0 &&
-          state.progress!.done > 0,
-    );
-    await job.cancel();
-    await expectLater(job.result, throwsA(isA<CancelledException>()));
-    expect(
-      filesStarting(out, 'stopped'),
-      isEmpty,
-      reason: 'the engine leaves no file of a stopped export',
-    );
+    await waiting.cancel();
+    await rendering.cancel();
+    await endsDone(rendering.result);
+    final bool done = await endsDone(waiting.result);
+
+    // An export the engine has begun makes an undo step, a cancelled one too, so the count of them
+    // is the engine's own word: one, that it never began the export that waited; two, that it had
+    // begun it before its cancel was read.
+    await document.refresh();
+    final List<String> begun = <String>[
+      for (final HistoryStep step in document.history.value!.steps) step.label,
+    ].where((String label) => label == 'Add to Render Queue').toList();
+    if (begun.length == 1) {
+      expect(
+        done,
+        isFalse,
+        reason:
+            'the engine never began the export that waited: its cancel is '
+            'told as a CancelledException',
+      );
+      expect(
+        standing.readAsBytesSync(),
+        equals(bytes),
+        reason: 'the export never reached the file, so it stands as it was',
+      );
+      expect(filesStarting(out, 'standing'), <String>[
+        'standing.mp4',
+      ], reason: 'and the export wrote nothing else at the output');
+    } else if (begun.length == 2) {
+      // The engine had begun the export before its cancel was read. What its cancel left at the
+      // output is what the docs of EffectsEngine.export give for a begun export that ends
+      // cancelled: none of what it wrote — a file that stood there goes with it once the export
+      // had reached it —, or the finished whole, or the stood file untouched if the cancel was
+      // read before the export reached it at all.
+      if (standsUntouched(standing, bytes)) {
+        expect(
+          done,
+          isFalse,
+          reason:
+              'the file stands as it was: the begun export never wrote, '
+              'so its cancel cannot be one that arrived after an answer',
+        );
+        expect(filesStarting(out, 'standing'), <String>[
+          'standing.mp4',
+        ], reason: 'the export wrote nothing beside it, and nothing to it');
+      } else {
+        await expectEndedExport(
+          out: out,
+          name: 'standing.mp4',
+          endedDone: done,
+          movie: (
+            engine: document.engine,
+            width: 640,
+            height: 360,
+            frames: framesOf(120),
+          ),
+        );
+      }
+    } else {
+      fail(
+        '${begun.length} render-queue steps stand in the history: one says '
+        'the engine never began the export that waited, two that it had '
+        'begun it before the cancel was read',
+      );
+    }
   });
 
   test('an export that fails part way is the engine\'s typed failure, and '
@@ -462,8 +607,9 @@ void main() {
         ),
       ]) {
     test('a document that started its engine and ends by $how while its '
-        'export runs ends the export with the engine: the job is cancelled, '
-        'nothing it wrote is left, and nothing more is told', () async {
+        'export runs ends the export with the engine: the job ends as it was '
+        'answered, its output holds nothing or the finished sequence, and '
+        'nothing more is told', () async {
       final Directory scratch = Directory.systemTemp.createTempSync('end-');
       addTearDown(() => scratch.deleteSync(recursive: true));
       final String container = '${scratch.path}/container';
@@ -482,19 +628,21 @@ void main() {
         format: RenderQueueAddFormat.png,
       );
       await watched.until(
-        (ExportState state) =>
-            state.progress != null && state.progress!.done > 0,
+        // The first report that counts a frame written, so the end below meets a rendering
+        // export. It is no proof of where the end lands against the export's own answer, and
+        // what follows asks no such proof: an end that meets a running call cancels it, and an
+        // end that meets an answer already on its way leaves the export its answer.
+        (ExportState state) => (state.progress?.done ?? 0) > 0,
       );
+      // Counted in the turn the end is asked in, which is the turn the document ends in: a
+      // document that tells its export's end after its own has told more by the job's result.
       final int told = watched.states.length;
       await end(document).timeout(patience);
-      await expectLater(
-        job.result.timeout(patience),
-        throwsA(isA<CancelledException>()),
-      );
-      expect(
-        filesStarting(out, 'ended_'),
-        isEmpty,
-        reason: 'the engine deletes what a stopped export had written',
+      await expectEndedExport(
+        out: out,
+        name: 'ended.png',
+        endedDone: await endsDone(job.result),
+        pngFrames: framesOf(40),
       );
       expect(watched.states, hasLength(told), reason: 'told nothing more');
     });
