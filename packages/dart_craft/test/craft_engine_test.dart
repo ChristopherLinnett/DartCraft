@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:dart_craft/dart_craft.dart';
 import 'package:dart_craft/src/craft_engine.dart';
@@ -486,6 +485,40 @@ void main() {
       ),
     );
 
+    // The stand-in's answer with a message's raw `fields` under that message's own codec tag,
+    // through the stand-in's own handler path. What the codec writes for a message is the tag of
+    // its kind and then whatever its `encode` answers, so `fields` can hold what no message built
+    // here can hold: a list with an element of another kind, or one field fewer than the declared
+    // shape. The folders answer and the recovery report cross their wrong shapes through this one
+    // door; what crossed comes back as the message, its lists views checked element by element
+    // where they are read.
+    Object crossedMessage(Object kind, List<Object?> fields) => switch (kind) {
+      final FoldersMessage folders => _CrossedFolders(folders, fields),
+      final RecoveryMessage report => _CrossedRecovery(report, fields),
+      final Object other => throw UnsupportedError(
+        'a ${other.runtimeType} answers no wrong shape through here',
+      ),
+    };
+
+    // Any whole message of each kind stands for its codec tag; the crossed fields are the reply.
+    final foldersKind = FoldersMessage(
+      container: '/c',
+      bundle: null,
+      config: '/c/config',
+      cache: '/c/cache',
+      models: '/c/models',
+      staged: '/c/staged',
+      plugins: null,
+      fonts: const [],
+    );
+    final reportKind = RecoveryMessage(
+      removed: const [],
+      untouched: const [],
+      refused: const [],
+      failed: const [],
+      journal: const [],
+    );
+
     test('a session answered where the message goes, from a start', () async {
       host.handlers['beginSession'] = (arguments) => ['text'];
       await expectLater(
@@ -532,16 +565,18 @@ void main() {
     });
 
     test('a recovery report whose list holds what is no note', () async {
+      // The report crosses under its own codec tag, so nothing refuses it before its lists are
+      // read: the refusal must come from the element the codec's view finds where it is read.
       final engine = await started();
       host.handlers['recovery'] = (arguments) => [
-        <Object?>[
+        crossedMessage(reportKind, <Object?>[
           <String>[],
           <String>[],
-          <String>['no note'],
+          <Object?>['no note'],
           <String>[],
           <String>[],
           null,
-        ],
+        ]),
       ];
       await expectLater(
         engine.recovery(),
@@ -550,5 +585,109 @@ void main() {
         ),
       );
     });
+
+    test('default folders answered where the message goes', () async {
+      host.handlers['appDefaultFolders'] = (arguments) => ['text'];
+      await expectLater(
+        bridge.appDefaultFolders(),
+        refusedIn(
+          'the bridge answered the default folders in a way this version cannot '
+          'read',
+        ),
+      );
+    });
+
+    test(
+      'default folders answered a message short of its last field',
+      () async {
+        // Seven fields under the folders message's tag: what crosses is a tagged folders message,
+        // and the decode of it reads past the list that crossed. That is the reply's own wrong
+        // shape, and it is refused in the reply's words like any other.
+        host.handlers['appDefaultFolders'] = (arguments) => [
+          crossedMessage(foldersKind, <Object?>[
+            '/c',
+            null,
+            '/c/config',
+            '/c/cache',
+            '/c/models',
+            '/c/staged',
+            null,
+          ]),
+        ];
+        await expectLater(
+          bridge.appDefaultFolders(),
+          refusedIn(
+            'the bridge answered the default folders in a way this version cannot '
+            'read',
+          ),
+        );
+      },
+    );
+
+    test('default folders whose font list holds what is no path', () async {
+      // The message crosses under its own codec tag, so nothing refuses it before the font list
+      // is read: the list crosses raw, one element is not a path, and the reading reads it to its
+      // elements, where a wrong element is this reply's wrong shape.
+      host.handlers['appDefaultFolders'] = (arguments) => [
+        crossedMessage(foldersKind, <Object?>[
+          '/c',
+          null,
+          '/c/config',
+          '/c/cache',
+          '/c/models',
+          '/c/staged',
+          null,
+          <Object?>['/f', 3],
+        ]),
+      ];
+      await expectLater(
+        bridge.appDefaultFolders(),
+        refusedIn(
+          'the bridge answered the default folders in a way this version cannot '
+          'read',
+        ),
+      );
+    });
   });
+}
+
+/// A folders message that answers raw `fields` under the folders message's own codec tag. The
+/// codec takes a message's tag from its kind and its fields from `encode`, so a crossed message
+/// carries what no message built here can; the sample rides along for the tag, and its own fields
+/// never cross.
+class _CrossedFolders extends FoldersMessage {
+  _CrossedFolders(FoldersMessage sample, this._fields)
+    : super(
+        container: sample.container,
+        bundle: sample.bundle,
+        config: sample.config,
+        cache: sample.cache,
+        models: sample.models,
+        staged: sample.staged,
+        plugins: sample.plugins,
+        fonts: sample.fonts,
+      );
+
+  final List<Object?> _fields;
+
+  @override
+  Object encode() => _fields;
+}
+
+/// A recovery report answering raw `fields`, the same door as [_CrossedFolders], the other
+/// message.
+class _CrossedRecovery extends RecoveryMessage {
+  _CrossedRecovery(RecoveryMessage sample, this._fields)
+    : super(
+        removed: sample.removed,
+        untouched: sample.untouched,
+        refused: sample.refused,
+        failed: sample.failed,
+        journal: sample.journal,
+      );
+
+  final List<Object?> _fields;
+
+  @override
+  Object encode() => _fields;
 }

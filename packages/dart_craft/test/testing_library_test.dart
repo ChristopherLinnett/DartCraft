@@ -1226,6 +1226,7 @@ void main() {
         await expectUnanswered(engine.jobs());
         await expectUnanswered(engine.frameBytes({}));
         await expectUnanswered(CraftEngine.running());
+        await expectUnanswered(Folders.appDefault());
         expect(
           (
             host.requests.length,
@@ -1470,6 +1471,7 @@ void main() {
           'StandInHost.new',
           'install',
           'uninstall',
+          'onDefaultFolders',
           'onStart',
           'onRunning',
           'onRequest',
