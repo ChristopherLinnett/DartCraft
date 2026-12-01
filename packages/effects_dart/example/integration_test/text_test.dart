@@ -442,79 +442,122 @@ void main() {
     expect(fields.evaluate().length, filled.length);
   });
 
-  testWidgets('a card is offered no longer once the document stands behind the state its '
-      'open landed on or the project it was opened in is replaced, and is offered '
-      'again once the way back is taken', (WidgetTester tester) async {
-    await parentAsset(cardAsset, stamp: stampAsset, command: cardCommand);
-    final EffectsDocument document = await openTextPane(tester, 'Gone');
-    await openCarriedCard(tester);
-    await tester.runAsync(document.refresh);
-    // The pane listens to the history now, but the test listens too, to read where the
-    // document stands between its own calls.
-    void heard() {}
-    document.history.addListener(heard);
-    addTearDown(() => document.history.removeListener(heard));
-    final int landed = document.history.value!.current;
-    expect(fieldOfControl('Headline'), findsOneWidget);
-
-    // Step back over the open, as a person undoing does. The engine refuses the undo that
-    // has none; the card is offered no more as soon as the document stands before the
-    // state the open landed on, in a line of its own, and nothing of it is read or filled.
-    for (
-      int back = 0;
-      back < 80 && document.history.value!.current >= landed;
-      back++
-    ) {
-      await tester.runAsync(document.undo);
+  testWidgets(
+    'a card is offered no longer once the document stands behind the state its '
+    'open landed on or the project it was opened in is replaced, and nothing '
+    'offers it again',
+    (WidgetTester tester) async {
+      await parentAsset(cardAsset, stamp: stampAsset, command: cardCommand);
+      final EffectsDocument document = await openTextPane(tester, 'Gone');
+      await openCarriedCard(tester);
       await tester.runAsync(document.refresh);
-    }
-    expect(
-      document.history.value!.current,
-      lessThan(landed),
-      reason: 'the way back over the open was never taken',
-    );
-    await tester.pump();
-    expect(find.byType(TemplateInstanceCard), findsNothing);
-    expect(find.byType(ApplyField), findsNothing);
-    expect(
-      find.textContaining('nothing here reads or fills it'),
-      findsOneWidget,
-    );
+      // The pane listens to the history now, but the test listens too, to read where the
+      // document stands between its own calls.
+      void heard() {}
+      document.history.addListener(heard);
+      addTearDown(() => document.history.removeListener(heard));
+      final int landed = document.history.value!.current;
+      expect(fieldOfControl('Headline'), findsOneWidget);
 
-    // The way forward again, to that very state: the open stands behind the present one
-    // once more, and the card comes back and reads what the engine holds of it.
-    for (
-      int forth = 0;
-      forth < 80 && document.history.value!.current < landed;
-      forth++
-    ) {
-      await tester.runAsync(document.redo);
+      // Step back over the open, as a person undoing does. The engine refuses the undo that
+      // has none; the card is offered no more as soon as the document stands before the
+      // state the open landed on, in a line of its own, and nothing of it is read or filled.
+      for (
+        int back = 0;
+        back < 80 && document.history.value!.current >= landed;
+        back++
+      ) {
+        await tester.runAsync(document.undo);
+        await tester.runAsync(document.refresh);
+      }
+      expect(
+        document.history.value!.current,
+        lessThan(landed),
+        reason: 'the way back over the open was never taken',
+      );
+      await tester.pump();
+      expect(find.byType(TemplateInstanceCard), findsNothing);
+      expect(find.byType(ApplyField), findsNothing);
+      expect(
+        find.textContaining('nothing here reads or fills it'),
+        findsOneWidget,
+      );
+
+      // The way forward again, to that very state, is no way back. The redo comes over the
+      // state the open made, but it comes having passed the work that was taken back beside
+      // it, and the engine has been giving those ids out since the undo: what the open made
+      // is let go once, or not at all, so the card is not offered again and nothing of it is
+      // read.
+      for (
+        int forth = 0;
+        forth < 80 && document.history.value!.current < landed;
+        forth++
+      ) {
+        await tester.runAsync(document.redo);
+        await tester.runAsync(document.refresh);
+      }
+      expect(document.history.value!.current, landed);
+      await tester.pump();
+      expect(find.byType(TemplateInstanceCard), findsNothing);
+      expect(find.byType(ApplyField), findsNothing);
+      expect(
+        find.textContaining('nothing here reads or fills it'),
+        findsOneWidget,
+      );
+
+      // A new project replaces this one whole: the instance's ids are the new project's to
+      // give out again, and the card is offered no more, in its line, without a call.
+      await tester.runAsync(() => document.engine.file.newProject());
       await tester.runAsync(document.refresh);
-    }
-    expect(document.history.value!.current, landed);
-    await tester.pump();
-    expect(find.byType(TemplateInstanceCard), findsOneWidget);
-    expect(find.textContaining('nothing here reads or fills it'), findsNothing);
-    // The card that comes back has to ask what the engine holds of the instance again:
-    // its fields stand once that answer is in, as they did when it first opened.
-    await waitFor(
-      tester,
-      () => fieldOfControl('Headline').evaluate().isNotEmpty,
-      'the re-offered card reading its controls',
-    );
+      await tester.pump();
+      expect(find.byType(TemplateInstanceCard), findsNothing);
+      expect(find.byType(ApplyField), findsNothing);
+      expect(
+        find.textContaining('nothing here reads or fills it'),
+        findsOneWidget,
+      );
+    },
+  );
 
-    // A new project replaces this one whole: the instance's ids are the new project's to
-    // give out again, and the card is offered no more, in its line, without a call.
-    await tester.runAsync(() => document.engine.file.newProject());
-    await tester.runAsync(document.refresh);
-    await tester.pump();
-    expect(find.byType(TemplateInstanceCard), findsNothing);
-    expect(find.byType(ApplyField), findsNothing);
-    expect(
-      find.textContaining('nothing here reads or fills it'),
-      findsOneWidget,
-    );
-  });
+  testWidgets(
+    'a project opened again from its file stands at the very path its open '
+    'was made in, at steps of its own, and the card goes',
+    (WidgetTester tester) async {
+      await parentAsset(cardAsset, stamp: stampAsset, command: cardCommand);
+      final EffectsDocument document = await openTextPane(tester, 'Reopened');
+      await openCarriedCard(tester);
+      await tester.runAsync(document.refresh);
+      final int landed = document.history.value!.current;
+      expect(landed, greaterThan(0), reason: 'the open made no steps');
+      expect(fieldOfControl('Headline'), findsOneWidget);
+
+      // The project is saved and opened again from that file: the same one, found at the very
+      // path it was found at, and the engine's history begun again, so that no place in it
+      // means what it meant. Nothing of what the answers now gives differs in kind from what
+      // they gave before the open, which is why an open is let go and not re-tested.
+      final String path = document.project.value!.path!;
+      await tester.runAsync(() => document.engine.file.save(path: path));
+      await tester.runAsync(() => document.engine.file.open(path: path));
+      await tester.runAsync(document.refresh);
+      await tester.pump();
+      expect(
+        document.project.value!.path,
+        path,
+        reason: 'the reopen moved the project',
+      );
+      expect(
+        document.history.value!.current,
+        0,
+        reason: 'the reopened project did not begin its history again',
+      );
+      expect(find.byType(TemplateInstanceCard), findsNothing);
+      expect(find.byType(ApplyField), findsNothing);
+      expect(
+        find.textContaining('nothing here reads or fills it'),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets(
     'an instance the engine no longer holds is shown gone, in the words '
@@ -545,10 +588,15 @@ void main() {
         () => find.textContaining(goneWords).evaluate().isNotEmpty,
         'the card shown gone',
       );
-      // The engine's own words, and nothing filled: what it answers instead of controls is what the
-      // card shows, with nothing put in its place.
+      // The engine's own words, and nothing filled. What it answers instead of controls is what
+      // stands, in the line the open leaves behind: an instance the engine does not hold is one
+      // nothing here reads or fills, and no field is put in its place.
       expect(find.byType(ApplyField), findsNothing);
-      expect(find.byType(TemplateInstanceCard), findsOneWidget);
+      expect(find.byType(TemplateInstanceCard), findsNothing);
+      expect(
+        find.textContaining('nothing here reads or fills it'),
+        findsOneWidget,
+      );
     },
   );
 }

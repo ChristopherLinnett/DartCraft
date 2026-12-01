@@ -118,7 +118,10 @@ final class StandInRefusal implements Exception {
 /// The undo history of an engine, as a stand-in keeps it: what the engine's `history` tool lists, and
 /// what its `edit.undo`, `edit.redo` and `edit.history.goto` do to it.
 ///
-/// Its states lie on one working line, in the order they were made, and the first is `Original`.
+/// The states on the working line lie in the order they were made, and the first is `Original`. What
+/// an edit after an undo leaves behind is kept as a branch, listed after the line and deeper than it,
+/// exactly as the engine lists it: the new state takes the place the undone one held and may be
+/// called exactly what it was called, which is why a place and a label name a place and not a step.
 final class StandInHistory {
   /// A history whose states are called [labels], the document being in the last of them.
   StandInHistory(List<String> labels)
@@ -126,34 +129,91 @@ final class StandInHistory {
       _current = labels.length - 1;
 
   final List<String> _line;
+
+  /// The states an edit after an undo left behind, in the order the engine lists them: the
+  /// history keeps them as one branch.
+  final List<String> _left = <String>[];
+
   int _current;
 
   /// What the engine's `history` tool answers.
   Map<String, Object?> get listing => <String, Object?>{
-    'branches': 0,
+    'branches': _left.isEmpty ? 0 : 1,
     'current': _current,
     'states': <Object?>[
       for (int index = 0; index < _line.length; index++)
-        <String, Object?>{
-          'current': index == _current,
-          'depth': 0,
-          'future': index > _current,
-          'id': 's$index',
-          'index': index,
-          'label': _line[index],
-          'line': true,
-          'parent': index == 0 ? null : index - 1,
-        },
+        _state(
+          index: index,
+          label: _line[index],
+          depth: 0,
+          line: true,
+          future: index > _current,
+        ),
+      for (int index = 0; index < _left.length; index++)
+        _state(
+          index: _line.length + index,
+          label: _left[index],
+          depth: 1,
+          line: false,
+          future: false,
+        ),
     ],
   };
 
-  /// What an edit that is called [label] does: it makes a state after the current one, and what lay
-  /// ahead of it is gone.
+  Map<String, Object?> _state({
+    required int index,
+    required String label,
+    required int depth,
+    required bool line,
+    required bool future,
+  }) => <String, Object?>{
+    'current': line && index == _current,
+    'depth': depth,
+    'future': future,
+    'id': 's$index',
+    'index': index,
+    'label': label,
+    'line': line,
+    'parent': index == 0 ? null : index - 1,
+  };
+
+  /// What an edit that is called [label] does: it makes a state after the current one, and what
+  /// lay ahead of it is left behind, as the engine leaves it, as a branch it keeps.
   void edit(String label) {
-    _line
-      ..removeRange(_current + 1, _line.length)
-      ..add(label);
+    if (_current < _line.length - 1) {
+      _left.addAll(_line.sublist(_current + 1));
+      _line.removeRange(_current + 1, _line.length);
+    }
+    _line.add(label);
     _current++;
+  }
+
+  /// What an undo does: the document steps back along the line, and what it stepped over stays.
+  void undo() {
+    if (_current == 0) {
+      throw refused(EngineCommandIds.editUndo, 'nothing to undo');
+    }
+    _current--;
+  }
+
+  /// What a redo does: the document steps forward again over what an undo stepped over, the line
+  /// being as it was while nothing was edited in between.
+  void redo() {
+    if (_current == _line.length - 1) {
+      throw refused(EngineCommandIds.editRedo, 'nothing to redo');
+    }
+    _current++;
+  }
+
+  /// What opening the project again from its file does: the history begins again, in one state
+  /// called `Original`, in a project found at the very path the one it replaced stood at. The
+  /// states the last project made are not listed at all, and no place of them means what it meant.
+  void startedAnew() {
+    _line
+      ..clear()
+      ..add('Original');
+    _left.clear();
+    _current = 0;
   }
 
   /// What the engine's tool [name] answers, as `tools` of a [StandInEngine] asks it.
@@ -171,13 +231,20 @@ final class StandInHistory {
   Object? command(String command, Map<String, Object?> params) {
     switch (command) {
       case EngineCommandIds.editUndo:
-        if (_current == 0) throw refused(command, 'nothing to undo');
-        return <String, Object?>{'undone': _line[_current--]};
+        if (_current == 0) {
+          throw refused(EngineCommandIds.editUndo, 'nothing to undo');
+        }
+        // The engine answers the step it took back, not the state it arrived at.
+        final String taken = _line[_current];
+        undo();
+        return <String, Object?>{'undone': taken};
       case EngineCommandIds.editRedo:
         if (_current == _line.length - 1) {
-          throw refused(command, 'nothing to redo');
+          throw refused(EngineCommandIds.editRedo, 'nothing to redo');
         }
-        return <String, Object?>{'redone': _line[++_current]};
+        final String coming = _line[_current + 1];
+        redo();
+        return <String, Object?>{'redone': coming};
       case EngineCommandIds.editHistoryGoto:
         _current = params['index']! as int;
         return <String, Object?>{'label': _line[_current]};

@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../common/project_session.dart';
 import 'apply_field.dart';
 import 'failure_words.dart';
+import 'refusal_slot.dart';
 import 'text_calls.dart';
 import 'value_words.dart';
 
@@ -74,14 +75,9 @@ class _TextLayersState extends State<TextLayers> {
         icon: const Icon(Icons.title),
         label: const Text('Add text'),
       ),
-      if (_answer case final String words)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Text(
-            words,
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-        ),
+      // The answer in its own slot, and the list in its own, so that what a call answered
+      // never moves the fields that are standing to be written in.
+      RefusalSlot(words: _answer),
       _TextLayerList(session: widget.session, busy: _busy),
     ],
   );
@@ -113,12 +109,14 @@ class _TextLayerList extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             // Where the read of what is active failed, the composition this slice last had
-            // stands on as the answer it is, beside the refusal of the read that failed.
-            if (active.error.value case final CraftException failure)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Text(wordsOf(failure)),
-              ),
+            // stands on as the answer it is, beside the refusal of the read that failed, each
+            // in the slot it keeps whether or not there is anything to tell.
+            RefusalSlot(
+              words: switch (active.error.value) {
+                final CraftException failure => wordsOf(failure),
+                null => null,
+              },
+            ),
             _CompositionText(
               session: session,
               composition: document.composition(comp),
@@ -181,20 +179,20 @@ class _CompositionText extends StatelessWidget {
                 ],
               );
         // The listing the engine last answered stands on beside the refusal of the one that
-        // failed: what it holds is what the engine was last asked and answered.
-        if (layers.error.value case final CraftException failure) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Text(wordsOf(failure)),
-              ),
-              kept,
-            ],
-          );
-        }
-        return kept;
+        // failed: what it holds is what the engine was last asked and answered. Both hold their
+        // slots, so a listing that fails in the middle of an edit leaves the edit where it was.
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            RefusalSlot(
+              words: switch (layers.error.value) {
+                final CraftException failure => wordsOf(failure),
+                null => null,
+              },
+            ),
+            kept,
+          ],
+        );
       },
     );
   }
@@ -265,20 +263,21 @@ class TextRow extends StatelessWidget {
                 ),
               );
         // The text the engine last answered stands in the field beside the refusal of the
-        // read that failed, as a failed read stands wherever it is shown.
-        if (tree.error.value case final CraftException failure) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Text('${layer.name}: ${wordsOf(failure)}'),
-              ),
-              kept,
-            ],
-          );
-        }
-        return kept;
+        // read that failed, as a failed read stands wherever it is shown: the field is not
+        // moved out of its place, so what was written into it and the focus it holds stay.
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            RefusalSlot(
+              words: switch (tree.error.value) {
+                final CraftException failure =>
+                  '${layer.name}: ${wordsOf(failure)}',
+                null => null,
+              },
+            ),
+            kept,
+          ],
+        );
       },
     );
   }

@@ -385,9 +385,14 @@ void main() {
           return <String, Object?>{'inserted': true};
         }
         if (command == EngineCommandIds.layerNewText) {
-          if (addHeld case final Future<Object?> held) return held;
-          textNames.add('Text');
-          return <String, Object?>{'layer': 9};
+          // What the call answers and what the project holds afterwards are one thing: a
+          // call held up answers the new layer, and the layer is there, when it ends.
+          Object? answered() {
+            textNames.add('Text');
+            return <String, Object?>{'layer': 9};
+          }
+
+          return addHeld ?? answered();
         }
         if (command == EngineCommandIds.compNew) {
           return <String, Object?>{'comp': openComp};
@@ -881,6 +886,45 @@ void main() {
         await session.document.dispose();
       },
     );
+
+    for (final (String which, void Function(bool) refusing)
+        in <(String, void Function(bool))>[
+          ('what the editor has open', (bool on) => failState = on),
+          ("a composition's listing", (bool on) => failComp = on),
+          ("a layer's tree", (bool on) => failLayer = on),
+        ]) {
+      testWidgets(
+        'a read of $which that fails in the middle of an edit leaves the field '
+        'where it was, with what was written in it and the focus it holds',
+        (WidgetTester tester) async {
+          final ProjectSession session = (await tester.runAsync(
+            () => sessionOver(newsEngine()),
+          ))!;
+          await show(tester, session);
+          await tester.enterText(fieldOf(textLayer), 'Half an ed');
+          await tester.pump();
+          final Object field = tester.element(fieldOf(textLayer));
+          final Object? focus = tester.binding.focusManager.primaryFocus;
+
+          // One slot holds what the read last answered and one its refusal, so the field is
+          // not lifted out of its place by a read that failed: the same field, holding what
+          // was written in it and the focus it stood in.
+          refusing(true);
+          await round(tester, session);
+          await settle(tester);
+          expect(tester.element(fieldOf(textLayer)), same(field));
+          expect(shownIn(tester, fieldOf(textLayer)), 'Half an ed');
+          expect(tester.binding.focusManager.primaryFocus, same(focus));
+
+          refusing(false);
+          await round(tester, session);
+          await settle(tester);
+          expect(tester.element(fieldOf(textLayer)), same(field));
+          expect(shownIn(tester, fieldOf(textLayer)), 'Half an ed');
+          await session.document.dispose();
+        },
+      );
+    }
   });
 
   group('the templates of a project', () {
@@ -902,6 +946,11 @@ void main() {
     /// fill awaiting its `essential.set`.
     late Future<Object?>? openHeld;
     late Future<Object?>? fillHeld;
+
+    /// Words a round is refused its history and its project by, where a test makes one of
+    /// those reads fail: what it stands for is the refusal of that one read, and nothing else.
+    late String? historyRefused;
+    late String? projectRefused;
 
     setUp(() {
       controls = <Map<String, Object?>>[
@@ -930,6 +979,8 @@ void main() {
       projectPath = '/words/Words/project.ecproj';
       openHeld = null;
       fillHeld = null;
+      historyRefused = null;
+      projectRefused = null;
     });
 
     /// An engine that opens a template at any path as composition 7 of one layer 8, answering
@@ -980,7 +1031,6 @@ void main() {
           writes.add(
             '${params['control']} ${params['value'] ?? params['item']}',
           );
-          if (fillHeld case final Future<Object?> held) return held;
           // The control is named by a reference, as every such call names one: its plain
           // name is what the answers of controls go by.
           final Object named = params['control']!;
@@ -989,18 +1039,27 @@ void main() {
               : named;
           // What the engine answers a control holds is what the last fill gave it, until the
           // read after the fill says so: a fill answers nothing of its own.
-          if (params['value'] case final Object? written) {
-            controls.firstWhere(
-              (Map<String, Object?> c) => c['name'] == control,
-            )['value'] = written;
+          void took() {
+            // What the engine answers a media control holds is the item it made of the file, so
+            // the answer after a fill names that item and not the one the card was opened with.
+            final Object? written = params['value'] ?? params['item'];
+            if (written != null) {
+              controls.firstWhere(
+                (Map<String, Object?> c) => c['name'] == control,
+              )['value'] = written;
+            }
           }
-          // What the engine answers a media control holds is the item it made of the file, so the
-          // answer after a fill names that item and not the one the card was opened with.
-          if (params['item'] case final num item) {
-            controls.firstWhere(
-              (Map<String, Object?> c) => c['name'] == control,
-            )['value'] = item;
+
+          // A fill held up takes what it takes when it ends, and answers nothing until then:
+          // an answer held back that took nothing would let a test see a fill the engine
+          // never made, and show a value the engine was never given.
+          if (fillHeld case final Future<Object?> held) {
+            return held.then((Object? answer) {
+              took();
+              return answer;
+            });
           }
+          took();
           return null;
         }
         if (command == EngineCommandIds.fileImport) {
@@ -1013,9 +1072,15 @@ void main() {
       },
       tools: (String tool, Map<String, Object?> arguments) => switch (tool) {
         EngineTools.commandRun => noJobs,
-        EngineTools.history => history.listing,
+        EngineTools.history =>
+          historyRefused != null
+              ? throw StandInRefusal(historyRefused!)
+              : history.listing,
         EngineTools.getState => stateAnswer(active: openComp),
-        EngineTools.getProject => projectAnswer(path: projectPath),
+        EngineTools.getProject =>
+          projectRefused != null
+              ? throw StandInRefusal(projectRefused!)
+              : projectAnswer(path: projectPath),
         EngineTools.getComp => compAnswer(textNames: <String>[]),
         EngineTools.getLayer => layerAnswer(layer: 2, name: 'Backdrop'),
         _ => null,
@@ -1253,8 +1318,42 @@ void main() {
     });
 
     testWidgets(
+      'a read of the controls that fails leaves the controls the card '
+      'last answered where they were, and what was written in them',
+      (WidgetTester tester) async {
+        final (ProjectSession session, _) = await opened(tester);
+        final Object headline = tester.element(fieldNamed('Headline'));
+        await tester.enterText(fieldNamed('Headline'), 'Half an ed');
+        await tester.pump();
+
+        // The fill went, and the read after it was refused with nothing of the instance said:
+        // what the card last answered stands where it was, with what was written in it, and the
+        // refusal is told beside it rather than in the place of any of it.
+        instanceRefused = CommandFailedException(
+          'essential.instance',
+          'the engine is busy',
+          message: 'essential.instance: the engine is busy',
+        );
+        await tapIt(tester, find.byTooltip('Write it'));
+        await settle(tester);
+        expect(find.textContaining('the engine is busy'), findsOneWidget);
+        expect(tester.element(fieldNamed('Headline')), same(headline));
+        expect(shownIn(tester, fieldNamed('Headline')), 'Half an ed');
+
+        // The read answering again changes nothing of where anything stands, either.
+        instanceRefused = null;
+        await tapIt(tester, find.byTooltip('Read its controls'));
+        await settle(tester);
+        expect(find.textContaining('the engine is busy'), findsNothing);
+        expect(tester.element(fieldNamed('Headline')), same(headline));
+        expect(shownIn(tester, fieldNamed('Headline')), 'Half an ed');
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets(
       'a card is offered no longer once the history stands before the state '
-      'its open landed on, and is offered again once the way is back',
+      'its open landed on, and nothing offers it again',
       (WidgetTester tester) async {
         final (ProjectSession session, StandInEngine engine) = await opened(
           tester,
@@ -1272,6 +1371,20 @@ void main() {
         await settle(tester);
         expect(find.byType(TemplateInstanceCard), findsNothing);
         expect(find.byType(ApplyField), findsNothing);
+        expect(find.textContaining('an undo took it back'), findsOneWidget);
+        expect(
+          sentOf(engine, EngineCommandIds.essentialInstance),
+          hasLength(reads),
+          reason: 'the card that was let go made a call of its own',
+        );
+
+        // The way back is no way back. A redo comes over the very state the open made, but
+        // it comes having passed the work that was taken back beside it, and what the open
+        // made is not offered again: an instance is let go once, or not at all.
+        await tester.runAsync(session.document.redo);
+        await settle(tester);
+        expect(find.byType(TemplateInstanceCard), findsNothing);
+        expect(fieldNamed('Headline'), findsNothing);
         expect(
           find.textContaining('nothing here reads or fills it'),
           findsOneWidget,
@@ -1279,22 +1392,166 @@ void main() {
         expect(
           sentOf(engine, EngineCommandIds.essentialInstance),
           hasLength(reads),
-          reason: 'the withdrawn card made a call of its own',
+          reason: 'a card that is gone has nothing to read',
         );
-
-        // A redo back to that very state says the open stands behind the present one
-        // again: the card comes back, and reads what the engine holds of it again.
-        await tester.runAsync(session.document.redo);
-        await settle(tester);
-        expect(find.byType(TemplateInstanceCard), findsOneWidget);
-        expect(
-          find.textContaining('nothing here reads or fills it'),
-          findsNothing,
-        );
-        expect(fieldNamed('Headline'), findsOneWidget);
         await session.document.dispose();
       },
     );
+
+    testWidgets(
+      'a step of another branch that wears the open\'s own place and its very '
+      'label is not the step its open landed on',
+      (WidgetTester tester) async {
+        final (ProjectSession session, StandInEngine engine) = await opened(
+          tester,
+        );
+        final int reads = sentOf(
+          engine,
+          EngineCommandIds.essentialInstance,
+        ).length;
+        final int landed = session.document.history.value!.current;
+        expect(
+          session.document.history.value!.steps[landed].label,
+          'Change Property',
+        );
+
+        // The document moved twice while no round was asked of it: back past the state the
+        // open made, and a new edit made there, called as the open's own last step was
+        // called. One round then reads both at once, and what it reads back is the very
+        // shape the open landed in: that place, on the working line, under that very label,
+        // with the document standing in it. What the open stood through and what it was
+        // handed cannot be told apart in that answer by anything but the branch the
+        // history keeps, and it is on that the card is let go.
+        history.undo();
+        history.edit('Change Property');
+        await round(tester, session);
+        await settle(tester);
+        final HistoryState readBack = session.document.history.value!;
+        expect(readBack.current, landed);
+        expect(readBack.steps[landed].label, 'Change Property');
+        expect(readBack.steps[landed].depth, 0);
+        expect(readBack.steps[landed].isCurrent, isTrue);
+        expect(find.byType(TemplateInstanceCard), findsNothing);
+        expect(
+          find.textContaining('the history moved between two of its reads'),
+          findsOneWidget,
+        );
+        expect(
+          sentOf(engine, EngineCommandIds.essentialInstance),
+          hasLength(reads),
+          reason: 'the card that was let go made a call of its own',
+        );
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets(
+      'a project opened again from its file stands at the very path its open was '
+      'made in, at steps of its own, and the card goes',
+      (WidgetTester tester) async {
+        final (ProjectSession session, StandInEngine engine) = await opened(
+          tester,
+        );
+        expect(session.document.project.value!.path, projectPath);
+        final int reads = sentOf(
+          engine,
+          EngineCommandIds.essentialInstance,
+        ).length;
+
+        // The project is opened again from the file it was opened from: found where it was
+        // found, and its history begun again, so no place in it means what it meant before.
+        history.startedAnew();
+        await round(tester, session);
+        await settle(tester);
+        expect(session.document.project.value!.path, projectPath);
+        expect(find.byType(TemplateInstanceCard), findsNothing);
+        expect(
+          find.textContaining('the step it landed on is another step now'),
+          findsOneWidget,
+        );
+        expect(
+          sentOf(engine, EngineCommandIds.essentialInstance),
+          hasLength(reads),
+          reason: 'the card that was let go made a call of its own',
+        );
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets('an open whose own read of the state it left failed is offered no card at '
+        'all, and its reading well afterwards makes none', (WidgetTester tester) async {
+      final StandInEngine engine = cardEngine();
+      final ProjectSession session = (await tester.runAsync(
+        () => sessionOver(engine),
+      ))!;
+      await show(tester, session);
+
+      // The open is made, and the round after it is refused its history: where the open
+      // landed is not known, and a card is not offered against a guess at one.
+      historyRefused = 'no history just now';
+      await tester.enterText(pathField, '/cards/Held.ectemplate');
+      await tester.tap(find.text('Open by path'));
+      await settle(tester);
+      expect(pathsOpened, <String>['/cards/Held.ectemplate']);
+      expect(find.byType(TemplateInstanceCard), findsNothing);
+      expect(
+        find.textContaining('the state its open left was never read back'),
+        findsOneWidget,
+      );
+
+      // The history reads well again, and says where the open landed: the open was let go
+      // at the round that could not read it, and is not picked back up.
+      historyRefused = null;
+      await round(tester, session);
+      await settle(tester);
+      expect(session.document.history.value, isNotNull);
+      expect(find.byType(TemplateInstanceCard), findsNothing);
+      expect(
+        find.textContaining('the state its open left was never read back'),
+        findsOneWidget,
+      );
+      await session.document.dispose();
+    });
+
+    for (final (String which, void Function(String?) refusing)
+        in <(String, void Function(String?))>[
+          ('history', (String? words) => historyRefused = words),
+          ('project', (String? words) => projectRefused = words),
+        ]) {
+      testWidgets(
+        'a failed read of the $which takes the card off, and reading well offers '
+        'it no more',
+        (WidgetTester tester) async {
+          final (ProjectSession session, StandInEngine engine) = await opened(
+            tester,
+          );
+          expect(fieldNamed('Headline'), findsOneWidget);
+          final int reads = sentOf(
+            engine,
+            EngineCommandIds.essentialInstance,
+          ).length;
+
+          // Nothing of the document can be weighed while one of its reads is refused, and
+          // what cannot be weighed for an open is taken as the open being gone.
+          refusing('no $which for you');
+          await round(tester, session);
+          await settle(tester);
+          expect(find.byType(TemplateInstanceCard), findsNothing);
+          expect(find.textContaining('could not be read'), findsOneWidget);
+          expect(
+            sentOf(engine, EngineCommandIds.essentialInstance),
+            hasLength(reads),
+            reason: 'the card that was let go made a call of its own',
+          );
+
+          refusing(null);
+          await round(tester, session);
+          await settle(tester);
+          expect(find.byType(TemplateInstanceCard), findsNothing);
+          await session.document.dispose();
+        },
+      );
+    }
 
     testWidgets(
       'a card is offered no longer once the project it was opened in is found '
@@ -1395,10 +1652,55 @@ void main() {
         // was given: what the card now holds is what came after the fill.
         held.complete(null);
         await settle(tester);
+        // What the engine answers the control holding, and not only what the field was left
+        // showing: the read after the fill is what the card now stands on, and it answers the
+        // value the fill gave, which a fill held up takes as any other fill takes.
+        expect(
+          tester
+              .widget<ApplyField>(find.byKey(ValueKey<String>('Headline')))
+              .engineText,
+          'Busy all the way',
+        );
         expect(shownIn(tester, fieldNamed('Headline')), 'Busy all the way');
         expect(tester.widget<IconButton>(read).onPressed, isNotNull);
         await session.document.dispose();
       },
     );
+  });
+
+  group('the shape a failed read is shown in', () {
+    /// The panes that show a read that failed beside the answer that read last gave.
+    const List<String> panes = <String>[
+      'lib/editor/text/text_layers.dart',
+      'lib/editor/text/template_card.dart',
+      'lib/editor/text/templates_section.dart',
+    ];
+
+    test('each of them tells a refusal in a slot of its own, and never by '
+        'wrapping what was kept in what a refusal brings', () {
+      for (final String pane in panes) {
+        final String source = File(pane).readAsStringSync();
+        // The slot is there whether it has anything to say or not: a refusal that comes and
+        // goes comes and goes with the luck of a read, and everything beside it moves with it.
+        expect(
+          RegExp(r'\bRefusalSlot\(').hasMatch(source),
+          isTrue,
+          reason: '$pane shows a refusal without a slot of its own',
+        );
+        expect(
+          RegExp(r'\bif \([^;]*\)\s*(\{\s*)?RefusalSlot\(').hasMatch(source),
+          isFalse,
+          reason: '$pane puts the slot there only when the read failed',
+        );
+        // And what a read kept keeps its own place: nothing wraps it in a column that is
+        // there only while another read is refused, which is how a field comes to move.
+        expect(
+          RegExp(r'case final CraftException \w+\) \{\s*return Column\(')
+              .hasMatch(source),
+          isFalse,
+          reason: '$pane wraps what a read kept in what a refusal brings',
+        );
+      }
+    });
   });
 }

@@ -9,21 +9,27 @@ import 'package:material_ui/material_ui.dart';
 
 import 'apply_field.dart';
 import 'failure_words.dart';
+import 'refusal_slot.dart';
 import 'template_fill.dart';
 import 'value_words.dart';
 
 /// One opened template, as the engine answers it.
 ///
 /// Its controls are read when the card is first shown and again whenever the person asks, and are
-/// left as the engine answered them: where the answer is that the instance is no longer there, that
-/// is what the card shows, in the words the engine answered it with.
+/// left as the engine answered them: a read that fails leaves what it last answered standing, with
+/// its refusal told beside it, and nothing of the card moves. Where the answer is that the engine
+/// no longer holds the instance at all, the card says so in the words it answered it with and asks
+/// the pane to let the open go: what those ids name now is the engine's to say, and the card that
+/// would read or fill them is offered no more.
 class TemplateInstanceCard extends StatefulWidget {
-  /// The card of the opened [instance], called [name], which [onForgotten] takes off the pane.
+  /// The card of the opened [instance], called [name], which [onForgotten] takes off the pane and
+  /// [onGone] tells the pane the engine does not hold any more.
   const TemplateInstanceCard({
     super.key,
     required this.instance,
     required this.name,
     this.onForgotten,
+    this.onGone,
   });
 
   /// The opened template, as the engine answered it when it was opened.
@@ -35,6 +41,11 @@ class TemplateInstanceCard extends StatefulWidget {
   /// Called when the person takes the card off the pane. Nothing of the project is changed: what the
   /// engine holds of the instance is the engine's.
   final VoidCallback? onForgotten;
+
+  /// Called with what the engine answered, once, when a read says the engine no longer holds the
+  /// instance. The card cannot let the open go of its own accord: what stood behind it is the
+  /// pane's to say, and it is the pane that drops the instance for good.
+  final void Function(String words)? onGone;
 
   @override
   State<TemplateInstanceCard> createState() => _TemplateInstanceCardState();
@@ -80,11 +91,15 @@ class _TemplateInstanceCardState extends State<TemplateInstanceCard> {
     } on Object catch (failure) {
       if (!mounted) return;
       // What the engine says of the instance is said here as it says it, with nothing put in its
-      // place: it may hold the composition under something else, or not at all.
-      setState(() {
-        _controls = null;
-        _answer = wordsOf(failure);
-      });
+      // place. What the read last answered stands on beside the refusal: a read that failed has
+      // answered nothing of the controls, so nothing of them is lost by it. Where the engine says
+      // it does not hold the instance, what its ids name now is the engine's to say, and the pane
+      // is told to let the open go rather than the card being kept up beside words.
+      if (failure is NotFoundException) {
+        widget.onGone?.call(wordsOf(failure));
+        return;
+      }
+      setState(() => _answer = wordsOf(failure));
     }
   }
 
@@ -134,14 +149,9 @@ class _TemplateInstanceCardState extends State<TemplateInstanceCard> {
               ),
           ],
         ),
-        if (_answer case final String words)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Text(
-              words,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          ),
+        // The refusal in its own slot, and the controls in theirs, so that a read that failed
+        // moves no field of what it answered before.
+        RefusalSlot(words: _answer),
         if (_busy && _controls == null)
           const Padding(
             padding: EdgeInsets.all(8),
