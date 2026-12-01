@@ -3,6 +3,7 @@
 // what the timeline shows. An undo after each gives back the state the engine had.
 
 import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart_example/editor/common/edit_turn.dart';
 import 'package:effects_dart_example/editor/timeline/bar_places.dart';
 import 'package:effects_dart_example/editor/timeline/layer_row.dart';
 import 'package:effects_dart_example/editor/timeline/timeline_pane.dart';
@@ -12,7 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../test/timeline_fake.dart' show FakeComposition, expectSaid;
+import '../test/timeline_fake.dart' show FakeComposition, expectSaid, refusalOf;
 import 'editor_steps.dart';
 import 'engine_questions.dart';
 import 'timeline_steps.dart';
@@ -21,6 +22,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   late EffectsDocument document;
+  late EditTurn edits;
   late int composition;
   late CompositionSlices slices;
 
@@ -52,10 +54,13 @@ void main() {
       await made?.call();
     });
     slices = document.composition(composition);
+    edits = EditTurn();
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: SafeArea(child: TimelinePane(document: document)),
+          body: SafeArea(
+            child: TimelinePane(document: document, edits: edits),
+          ),
         ),
       ),
     );
@@ -180,19 +185,48 @@ void main() {
     }
   }
 
-  /// Waits until the timeline holds [what], and then until the engine's layers are as [expected]
-  /// says, which is what the call the timeline made has done by then.
+  /// Waits until [done], which [reason] says of what a finger did, and until that has settled, so
+  /// that the next one begins what it is for.
+  Future<void> settled(
+    WidgetTester tester,
+    bool Function() done,
+    String reason,
+  ) async {
+    await waitFor(tester, done, reason);
+    await waitFor(tester, () => edits.value, 'the end of $reason');
+    await tester.pumpAndSettle();
+  }
+
+  /// Waits until the timeline holds [what] and what made it has settled, and holds that the engine's
+  /// layers are what the timeline shows.
   Future<List<Map<String, Object?>>> after(
     WidgetTester tester,
     bool Function(List<LayerState> layers) what,
     String reason,
   ) async {
-    await waitFor(tester, () => what(timelineLayers()), reason);
-    await tester.pumpAndSettle();
+    await settled(tester, () => what(timelineLayers()), reason);
     final List<Map<String, Object?>> held = await engineLayers(tester);
     expectAgree(tester, held);
     return held;
   }
+
+  /// Puts the playhead at [seconds] by a tap on the ruler.
+  Future<void> putPlayhead(WidgetTester tester, double seconds) async {
+    await tester.tapAt(rulerAt(tester, seconds));
+    await settled(
+      tester,
+      () => document.playhead.value?.secondsOf(composition) == seconds,
+      'the playhead at $seconds',
+    );
+  }
+
+  /// Waits until the layers of [ids], which are [what], are selected and no other.
+  Future<void> selected(WidgetTester tester, List<int> ids, String what) =>
+      settled(
+        tester,
+        () => listEquals(document.selection.value?.active.layers, ids),
+        'the selection of $what',
+      );
 
   /// Takes the last step back, and holds that the engine has what it had before the step.
   Future<void> undoTo(
@@ -287,20 +321,9 @@ void main() {
     await show(tester);
     final List<Map<String, Object?>> before = await engineLayers(tester);
 
-    await tester.tapAt(rulerAt(tester, 4));
-    await waitFor(
-      tester,
-      () => document.playhead.value?.secondsOf(composition) == 4,
-      'the playhead',
-    );
+    await putPlayhead(tester, 4);
     await tapBar(tester, 'B');
-    await waitFor(
-      tester,
-      () => listEquals(document.selection.value?.active.layers, <int>[
-        timelineLayers()[1].id,
-      ]),
-      'the selection of B alone',
-    );
+    await selected(tester, <int>[timelineLayers()[1].id], 'B alone');
     await tester.tap(find.widgetWithText(TextButton, 'Split'));
     final List<Map<String, Object?>> held = await after(
       tester,
@@ -507,23 +530,12 @@ void main() {
       );
 
       final double cut = name == 'Late' ? 9 : 5;
-      await tester.tapAt(rulerAt(tester, cut));
-      await waitFor(
-        tester,
-        () => document.playhead.value?.secondsOf(composition) == cut,
-        'the playhead',
-      );
+      await putPlayhead(tester, cut);
       await tester.tapAt(
         tester.getRect(find.byType(LayerRow).at(row)).centerLeft +
             Offset(handleWidth + (places.moveFrom + places.moveTo) / 2, 0),
       );
-      await waitFor(
-        tester,
-        () => listEquals(document.selection.value?.active.layers, <int>[
-          timelineLayers()[row].id,
-        ]),
-        'the selection of $name alone',
-      );
+      await selected(tester, <int>[timelineLayers()[row].id], '$name alone');
       await tester.tap(find.widgetWithText(TextButton, 'Split'));
       final List<Map<String, Object?>> halves = await after(
         tester,
@@ -541,24 +553,17 @@ void main() {
       await undoTo(tester, before);
 
       // A key's time is told by the playhead, which a split was made at.
-      await tester.tapAt(rulerAt(tester, 0));
-      await waitFor(
-        tester,
-        () => document.playhead.value?.secondsOf(composition) == 0,
-        'the playhead',
-      );
-      await tester.pumpAndSettle();
+      await putPlayhead(tester, 0);
       expect(await engineTrees(tester), equals(trees), reason: 'a split');
 
       final int to = row == order.length - 1 ? row - 1 : row + 1;
       await reorderBy(tester, row, to - row);
       if (name == 'Locked') {
-        await waitFor(
+        await settled(
           tester,
           () => find.textContaining('is locked').evaluate().isNotEmpty,
           'what the engine refuses',
         );
-        await tester.pumpAndSettle();
         expect(await engineLayers(tester), equals(before));
         expectAgree(tester, before);
         expect(await engineSteps(tester), steps);
@@ -595,30 +600,29 @@ void main() {
       final List<Object?> steps = await engineSteps(tester);
       final int only = before.single['id']! as int;
 
-      // A cut is made in what is chosen, and what it chose is what it cut — nothing at all when it
-      // cut nothing. So each attempt takes the layer again after the playhead moves: were it left
-      // unchosen the attempts would leave the layer as it was and prove nothing of the edges.
+      // A cut is made in what is selected, and leaves selected what it made: nothing at all when it
+      // made nothing. So each attempt selects the layer again, and the engine has taken the cut once
+      // the selection is another: a tap that reached nothing would leave the layer selected.
       Future<void> cutAt(double seconds) async {
-        await tester.tapAt(rulerAt(tester, seconds));
-        await waitFor(
-          tester,
-          () => document.playhead.value?.secondsOf(composition) == seconds,
-          'the playhead at $seconds',
-        );
+        await putPlayhead(tester, seconds);
         await tester.tapAt(barOf(tester, 'A').center);
-        await waitFor(
-          tester,
-          () => document.selection.value?.active.layers.contains(only) ?? false,
-          '$only chosen at $seconds',
-        );
+        await selected(tester, <int>[only], 'A at $seconds');
         await tester.tap(find.widgetWithText(TextButton, 'Split'));
-        await tester.pumpAndSettle();
-        await tester.runAsync(document.refresh);
-        await tester.pumpAndSettle();
+        await settled(
+          tester,
+          () =>
+              !listEquals(document.selection.value?.active.layers, <int>[only]),
+          'the cut at $seconds',
+        );
       }
 
       for (final double at in <double>[1, 2, 8, 9]) {
         await cutAt(at);
+        expect(
+          document.selection.value?.active.layers,
+          isEmpty,
+          reason: 'the cut at $at made no layer',
+        );
         expect(await engineLayers(tester), equals(before), reason: 'at $at');
         expect(await engineSteps(tester), steps, reason: 'at $at');
         expect(find.byType(LayerRow), findsOneWidget);
@@ -691,12 +695,11 @@ void main() {
       final List<Map<String, Object?>> before = await engineLayers(tester);
       BarPlaces places = placesOf(tester, 0);
       await dragAt(tester, 0, (places.moveFrom + places.moveTo) / 2, 9);
-      await waitFor(
+      await settled(
         tester,
         () => timelineLayers().first.inPoint == 13,
         'the layer past the end',
       );
-      await tester.pumpAndSettle();
       expect((await engineLayers(tester)).first['in'], 13);
       places = placesOf(tester, 0);
       await dragAt(tester, 0, (places.moveFrom + places.moveTo) / 2, -9);
@@ -804,6 +807,14 @@ void main() {
               },
             ),
           (EngineCommandIds.timeSet, <String, Object?>{'time': 0}),
+          // A split that cuts nothing leaves nothing selected, and a selection no layer it was not
+          // given.
+          (
+            EngineCommandIds.layerSelect,
+            <String, Object?>{
+              'layers': <int>[top, 999],
+            },
+          ),
           (
             EngineCommandIds.editSplitLayer,
             <String, Object?>{
@@ -842,6 +853,92 @@ void main() {
         reason: '$what: the steps beside those that made the composition',
       );
     }
+
+    // What the one refuses the other does, in the words the model gives, and neither has changed.
+    final Object? before = await ask(EngineTools.getComp);
+    for (final (String command, Map<String, Object?> params)
+        in <(String, Map<String, Object?>)>[
+          timing(<String, Object?>{'outdelta': 1}),
+          timing(<String, Object?>{'delta': 1, 'by': 1}),
+          timing(<String, Object?>{
+            'delta': 1,
+            'layers': <int>[middle, 999],
+          }),
+          (
+            EngineCommandIds.layerArrange,
+            <String, Object?>{
+              'layers': <int>[top, 999],
+              'to': 'back',
+            },
+          ),
+          (
+            EngineCommandIds.layerTiming,
+            <String, Object?>{
+              'layers': <int>[top],
+              'delta': 1,
+              'comp': 999,
+            },
+          ),
+          (
+            EngineCommandIds.layerArrange,
+            <String, Object?>{
+              'layers': <int>[top],
+              'place': 1,
+            },
+          ),
+          (
+            EngineCommandIds.layerSelect,
+            <String, Object?>{
+              'layers': <int>[top],
+              'ids': top,
+            },
+          ),
+          (EngineCommandIds.timeSet, <String, Object?>{'seconds': 1}),
+          (
+            EngineCommandIds.editSplitLayer,
+            <String, Object?>{
+              'layers': <int>[top, 999],
+            },
+          ),
+          (
+            EngineCommandIds.engineBatch,
+            <String, Object?>{
+              'label': 'Two',
+              'steps': <RunStep>[
+                RunStep(
+                  EngineCommandIds.layerTiming,
+                  params: <String, Object?>{
+                    'layers': <int>[top],
+                    'delta': 1,
+                  },
+                ),
+                RunStep(
+                  EngineCommandIds.layerTiming,
+                  params: <String, Object?>{
+                    'layers': <int>[999],
+                    'delta': 1,
+                  },
+                ),
+              ],
+            },
+          ),
+        ]) {
+      final String words = refusalOf(() => fake.run(command, params));
+      final String? engine = await tester.runAsync(
+        () => askRefusal(
+          document.engine.mcp,
+          EngineTools.commandRun,
+          <String, Object?>{'id': command, 'params': params},
+        ),
+      );
+      expect(engine, startsWith(words), reason: '$command $params');
+    }
+    expect(await ask(EngineTools.getComp), before);
+    expectSaid(
+      fake.read(EngineTools.getComp, const <String, Object?>{}),
+      before,
+      'after what was refused',
+    );
   });
 }
 

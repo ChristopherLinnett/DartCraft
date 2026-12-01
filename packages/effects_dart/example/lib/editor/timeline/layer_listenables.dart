@@ -47,9 +47,8 @@ final class LayerOrder extends Derived<CompositionLayers, List<int>> {
     value = ids;
   }
 
-  /// Shows the engine's order from here on, unless another drop than [dropped] is shown.
-  void follow(List<int> dropped) {
-    if (!identical(dropped, _dropped)) return;
+  /// Shows the engine's order from here on.
+  void follow() {
     _dropped = null;
     read();
   }

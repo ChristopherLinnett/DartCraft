@@ -182,8 +182,8 @@ base class RecordingTransport implements EngineTransport {
       answerStartJob(life, method, params, failure: failure);
 
   @override
-  Future<FrameData> frameBytes(Map<String, Object?> params) =>
-      answerFrameBytes(life, params, failure: failure);
+  Future<FrameData> frame(Map<String, Object?> params, FrameLayout layout) =>
+      answerFrame(life, params, layout, failure: failure);
 
   @override
   Future<ui.Image> frameImage(Map<String, Object?> params) =>

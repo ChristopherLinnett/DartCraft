@@ -1,34 +1,35 @@
+import 'dart:async';
+
 import 'package:effects_dart/effects_dart.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'time_scale.dart';
 
-/// Where a composition's playhead is, in seconds: where a finger has put it, while the engine has
-/// not answered that yet, and where the engine has it otherwise.
+/// Where a composition's playhead is, in seconds: where it was put, while the engine has not
+/// answered that yet, and where the engine has it otherwise.
 final class Playhead extends ValueNotifier<double> {
-  /// The playhead of [composition], the active one of [_document], whose moves the engine refuses
-  /// are told to [_onFailure].
-  Playhead(this._document, this.composition, this._onFailure) : super(0) {
+  /// The playhead of [composition], the active one of [_document].
+  Playhead(this._document, this.composition) : super(0) {
     _document.playhead.addListener(_show);
     _show();
   }
 
   final EffectsDocument _document;
-  final void Function(CraftException failure) _onFailure;
 
   /// The composition's id.
   final int composition;
 
-  /// The gesture of the finger that is down, and the last one there was, which shows a value for
-  /// as long as the engine has not answered it.
-  DocumentGesture<double>? _down, _last;
+  /// The last gesture there was, which shows a value for as long as the engine has not answered it.
+  DocumentGesture<double>? _last;
 
   void _show() => value =
       _last?.pending.value ??
       _document.playhead.value?.secondsOf(composition) ??
       0;
 
-  DocumentGesture<double> _begin() {
+  /// Begins a gesture that puts the playhead at each value it is given, in seconds, and shows it
+  /// there meanwhile.
+  DocumentGesture<double> begin() {
     _last?.pending.removeListener(_show);
     return _last = DocumentGesture<double>(
       _document,
@@ -36,23 +37,12 @@ final class Playhead extends ValueNotifier<double> {
     )..pending.addListener(_show);
   }
 
-  /// Puts the playhead at [seconds], as a finger that is down does on each event.
-  void put(double seconds) => (_down ??= _begin()).update(seconds);
-
-  /// Ends what the finger does: the playhead is where it was last put.
-  Future<void> letGo() async {
-    final DocumentGesture<double>? gesture = _down;
-    _down = null;
-    try {
-      await gesture?.end();
-    } on CraftException catch (failure) {
-      _onFailure(failure);
-    }
-  }
+  /// Puts the playhead at [seconds], and completes once the document has read where the engine has
+  /// it. Throws what the engine refuses it with.
+  Future<void> put(double seconds) => (begin()..update(seconds)).end();
 
   @override
   void dispose() {
-    _down?.dispose();
     _last?.pending.removeListener(_show);
     _document.playhead.removeListener(_show);
     super.dispose();

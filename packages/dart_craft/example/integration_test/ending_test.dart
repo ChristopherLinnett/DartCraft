@@ -172,7 +172,10 @@ void main() {
       'and a recovery', () async {
     final api = CraftBridgeApi();
     const never = 987654321;
-    for (final call in [() => api.shutDown(never), () => api.recovery(never)]) {
+    for (final call in [
+      () => api.shutDown(never),
+      () => api.recovery(0, never),
+    ]) {
       await expectLater(
         call(),
         throwsA(

@@ -9,6 +9,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../engine_job.dart';
 import '../engine_methods.dart';
 import '../engine_transport.dart';
+import '../frame_request.dart';
 import '../preview_transport.dart';
 import 'document_core.dart';
 import 'effects_document.dart';
@@ -160,21 +161,26 @@ final class DocumentDoor implements EngineTransport, PreviewingTransport {
         return job;
       });
 
-  // A frame is rendered and handed over, and changes nothing in the document: the document does
-  // not read again.
   @override
-  Future<FrameData> frameBytes(Map<String, Object?> params) async {
-    try {
-      return await _transport.frameBytes(params);
-    } finally {
-      readAnswered();
-    }
-  }
+  Future<FrameData> frame(Map<String, Object?> params, FrameLayout layout) =>
+      _rendering(params, () => _transport.frame(params, layout));
 
   @override
-  Future<ui.Image> frameImage(Map<String, Object?> params) async {
+  Future<ui.Image> frameImage(Map<String, Object?> params) =>
+      _rendering(params, () => _transport.frameImage(params));
+
+  /// Makes [render], the call of a frame asked for with [params]. A frame of a composition is
+  /// rendered and handed over, and the document does not read again; one asked for in any other way
+  /// may change the document, as a template's does, which leaves its instance in it.
+  Future<T> _rendering<T>(
+    Map<String, Object?> params,
+    Future<T> Function() render,
+  ) async {
+    if (!changesNothing(params)) {
+      return changing(render);
+    }
     try {
-      return await _transport.frameImage(params);
+      return await render();
     } finally {
       readAnswered();
     }

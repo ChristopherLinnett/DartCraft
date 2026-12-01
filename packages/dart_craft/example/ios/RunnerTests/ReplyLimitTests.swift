@@ -31,7 +31,7 @@ import Testing
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         // The stand-in's reply is the letters between two quotes.
         let reply = try await host.request(
-            handle: handle, method: "big", params: json(#"{"bytes":\#(maxReplyBytes - 2)}"#))
+            session: theSession, handle: handle, method: "big", params: json(#"{"bytes":\#(maxReplyBytes - 2)}"#))
         #expect(reply.byteLength == Int64(maxReplyBytes))
     }
 
@@ -40,7 +40,7 @@ import Testing
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let error = await failure {
             _ = try await host.request(
-                handle: handle, method: "big", params: json(#"{"bytes":\#(maxReplyBytes - 1)}"#))
+                session: theSession, handle: handle, method: "big", params: json(#"{"bytes":\#(maxReplyBytes - 1)}"#))
         }
         #expect(error?.code == "reply-too-large")
         #expect(error?.message == words(maxReplyBytes + 1))
@@ -54,10 +54,10 @@ import Testing
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let error = await failure {
             _ = try await host.request(
-                handle: handle, method: "edit", params: json(#"{"bytes":\#(maxReplyBytes * 2)}"#))
+                session: theSession, handle: handle, method: "edit", params: json(#"{"bytes":\#(maxReplyBytes * 2)}"#))
         }
         #expect(error?.code == "reply-too-large")
-        let edits = try await host.request(handle: handle, method: "edits", params: json("{}"))
+        let edits = try await host.request(session: theSession, handle: handle, method: "edits", params: json("{}"))
         #expect(text(edits) == #"{"edits":1}"#)
     }
 
@@ -66,9 +66,10 @@ import Testing
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         _ = await failure {
             _ = try await host.request(
-                handle: handle, method: "big", params: json(#"{"bytes":\#(maxReplyBytes * 2)}"#))
+                session: theSession, handle: handle, method: "big", params: json(#"{"bytes":\#(maxReplyBytes * 2)}"#))
         }
-        let reply = try await host.request(handle: handle, method: "echo", params: json(#"{"after":true}"#))
+        let reply = try await host.request(
+            session: theSession, handle: handle, method: "echo", params: json(#"{"after":true}"#))
         #expect(text(reply) == #"{"after":true}"#)
         #expect(encoded.count == 1)
     }
@@ -81,10 +82,12 @@ import Testing
         let params = #"{"a":"\#(String(repeating: "é", count: letters + 1))"}"#
         let size = params.utf8.count
         #expect(params.count < maxReplyBytes && size > maxReplyBytes)
-        let error = await failure { _ = try await host.request(handle: handle, method: "echo", params: json(params)) }
+        let error = await failure {
+            _ = try await host.request(session: theSession, handle: handle, method: "echo", params: json(params))
+        }
         #expect(error?.message == words(size))
         let fits = #"{"a":"\#(String(repeating: "é", count: letters - 10))"}"#
-        let reply = try await host.request(handle: handle, method: "echo", params: json(fits))
+        let reply = try await host.request(session: theSession, handle: handle, method: "echo", params: json(fits))
         #expect(reply.byteLength == Int64(fits.utf8.count))
     }
 
@@ -95,9 +98,13 @@ import Testing
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         // The stand-in answers `re:` and the line.
         let atLimit = String(repeating: "x", count: maxReplyBytes - 3)
-        #expect(try await host.mcp(handle: handle, line: json(atLimit))?.byteLength == Int64(maxReplyBytes))
+        #expect(
+            try await host.mcp(session: theSession, handle: handle, line: json(atLimit))?.byteLength
+                == Int64(maxReplyBytes))
         let encodedBefore = encoded.count
-        let error = await failure { _ = try await host.mcp(handle: handle, line: json(atLimit + "x")) }
+        let error = await failure {
+            _ = try await host.mcp(session: theSession, handle: handle, line: json(atLimit + "x"))
+        }
         #expect(error?.code == "reply-too-large")
         #expect(error?.message == words(maxReplyBytes + 1))
         #expect(encoded.count == encodedBefore)
@@ -111,18 +118,20 @@ import Testing
         let job = try await host.reserveJob()
         let error = await failure {
             _ = try await host.runJob(
-                handle: handle, job: job, method: "big", params: json(#"{"bytes":\#(maxReplyBytes - 1)}"#))
+                session: theSession, handle: handle, job: job, method: "big",
+                params: json(#"{"bytes":\#(maxReplyBytes - 1)}"#))
         }
         #expect(error?.code == "reply-too-large")
         #expect(error?.message == words(maxReplyBytes + 1))
         #expect(encoded.count == 0)
         // A Dart that restarted joins the job the host still holds, and is told the same.
-        let joined = await failure { _ = try await host.awaitJob(job: job) }
+        let joined = await failure { _ = try await host.awaitJob(session: theSession, job: job) }
         #expect(joined?.message == words(maxReplyBytes + 1))
         #expect(encoded.count == 0)
         try await host.forgetJob(job: job)
         let next = try await host.reserveJob()
-        let reply = try await host.runJob(handle: handle, job: next, method: "echo", params: json("{}"))
+        let reply = try await host.runJob(
+            session: theSession, handle: handle, job: next, method: "echo", params: json("{}"))
         #expect(text(reply) == "{}")
     }
 
@@ -131,7 +140,9 @@ import Testing
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let job = try await host.reserveJob()
         let reply = try await host.runJob(
-            handle: handle, job: job, method: "big", params: json(#"{"bytes":\#(maxReplyBytes - 2)}"#))
+            session: theSession, handle: handle, job: job,
+            method: "big", params: json(#"{"bytes":\#(maxReplyBytes - 2)}"#)
+        )
         #expect(reply.byteLength == Int64(maxReplyBytes))
     }
 
@@ -145,7 +156,7 @@ import Testing
         let long = String(repeating: "é", count: maxFailureTextBytes)
         let error = await failure {
             _ = try await host.request(
-                handle: handle, method: "fail",
+                session: theSession, handle: handle, method: "fail",
                 params: json(#"{"kind":"commandFailed","detail":"\#(long)","command":"\#(long)","step":3}"#))
         }
         #expect(error?.code == "commandFailed")
@@ -164,9 +175,10 @@ import Testing
         let long = String(repeating: "x", count: maxFailureTextBytes * 2)
         let ran = await failure {
             _ = try await host.runJob(
-                handle: handle, job: job, method: "fail", params: json(#"{"kind":"notFound","detail":"\#(long)"}"#))
+                session: theSession, handle: handle, job: job, method: "fail",
+                params: json(#"{"kind":"notFound","detail":"\#(long)"}"#))
         }
-        let joined = await failure { _ = try await host.awaitJob(job: job) }
+        let joined = await failure { _ = try await host.awaitJob(session: theSession, job: job) }
         let detail = (ran?.details as? [String: any Sendable])?["detail"] as? String
         #expect(detail?.utf8.count == maxFailureTextBytes)
         #expect(detail == (joined?.details as? [String: any Sendable])?["detail"] as? String)
@@ -202,7 +214,7 @@ import Testing
         EngineRegistry.register("failing-start") { _, _ in throw CraftError.NotFound(detail: long) }
         let host = host()
         let handle = try await host.startEngine(noun: "refusing-mcp", options: options)
-        let refused = await failure { _ = try await host.mcp(handle: handle, line: json("{}")) }
+        let refused = await failure { _ = try await host.mcp(session: theSession, handle: handle, line: json("{}")) }
         let notStarted = await failure { _ = try await host.startEngine(noun: "failing-start", options: options) }
         for error in [refused, notStarted] {
             #expect(error?.code == "notFound")
@@ -244,7 +256,7 @@ import Testing
         // The start succeeded, and the refusal is made again each time the report is asked for.
         let handle = try await host.startEngine(noun: "long-recovery", options: options)
         for _ in 0..<2 {
-            let error = await failure { _ = try await host.recovery(handle: handle) }
+            let error = await failure { _ = try await host.recovery(session: theSession, handle: handle) }
             #expect(error?.code == "reply-too-large")
             #expect(error?.message == words(maxReplyBytes + 1))
         }
@@ -259,7 +271,7 @@ import Testing
         try await host.shutDown(handle: handle)
         // The report the host remembers is held to the limit as what a live engine answers is.
         for _ in 0..<2 {
-            let error = await failure { _ = try await host.recovery(handle: handle) }
+            let error = await failure { _ = try await host.recovery(session: theSession, handle: handle) }
             #expect(error?.code == "reply-too-large")
             #expect(error?.message == words(maxReplyBytes + 1))
         }
@@ -273,11 +285,11 @@ import Testing
         // is clean, as the report is no failure of it; and the words the host remembers answer as the same bytes,
         // of the same kind, however often they are asked.
         let handle = try await host.startEngine(noun: "long-recovery-fails", options: options)
-        let before = await failure { _ = try await host.recovery(handle: handle) }
+        let before = await failure { _ = try await host.recovery(session: theSession, handle: handle) }
         try await host.shutDown(handle: handle)
         try await host.shutDown(handle: handle)
-        let after = await failure { _ = try await host.recovery(handle: handle) }
-        let again = await failure { _ = try await host.recovery(handle: handle) }
+        let after = await failure { _ = try await host.recovery(session: theSession, handle: handle) }
+        let again = await failure { _ = try await host.recovery(session: theSession, handle: handle) }
         #expect(before?.code == "io")
         for error in [before, after, again] {
             #expect(error?.code == "io")
@@ -300,7 +312,8 @@ import Testing
         let host = host(memory: memory)
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let frame = try await host.frame(
-            handle: handle, params: json(#"{"width":2200,"height":2000}"#), format: .bgra8Premultiplied)
+            session: theSession, handle: handle, params: json(#"{"width":2200,"height":2000}"#),
+            format: .bgra8Premultiplied)
         #expect(frame.byteLength == 2200 * 2000 * 4)
         #expect(Int(frame.byteLength) > maxReplyBytes)
     }

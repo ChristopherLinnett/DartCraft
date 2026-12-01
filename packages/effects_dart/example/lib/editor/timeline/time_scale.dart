@@ -34,11 +34,17 @@ final class TimeScale {
   /// The gap between two marks of a ruler, in seconds, that keeps marks at least [minGap] pixels
   /// apart: the smallest of 1, 2 and 5 times a power of ten, a fraction of a second too, that does.
   double markGap({double minGap = 64}) {
-    final double wanted = minGap / pixelsPerSecond;
-    final double decade = pow(10, (log(wanted) / ln10).floor()).toDouble();
-    return <double>[1, 2, 5]
-        .map((double step) => decade * step)
-        .firstWhere((double gap) => gap >= wanted, orElse: () => decade * 10);
+    // A logarithm is rounded, so the decade it names is the gap's or the one before it.
+    double decade = pow(
+      10,
+      (log(minGap / pixelsPerSecond) / ln10).floor(),
+    ).toDouble();
+    while (true) {
+      for (final double step in const <double>[1, 2, 5]) {
+        if (xOf(decade * step) >= minGap) return decade * step;
+      }
+      decade *= 10;
+    }
   }
 
   /// The label of the mark at [seconds] of a ruler whose marks are [gap] apart, with as many

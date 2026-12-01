@@ -111,11 +111,12 @@ val ioWorkerName: String by lazy {
  * The `openLatch` request, answered before the engine's thread because the job is holding it, opens a gate from Dart.
  * Any other method runs as a job just as it runs as a request, and reports nothing.
  *
- * Its frame is `width` by `height` pixels of premultiplied BGRA: the pixel at x, y is blue `7x + 1`, green
- * `13y + 2`, red `x + y + 3`, each the low byte, and opaque; the first pixel alone is translucent, the straight
- * colour (200, 100, 50) at an alpha of 128, which is the bytes 25, 50, 100, 128. Asked for a PNG it answers
- * [STAND_IN_PNG]. `claimWidth`, `claimHeight`, `drop` (bytes left off the end) and `answerAs` (`png`,
- * `rgba8Straight` or `bgra8Premultiplied`) make the answer wrong in that way, and `fail` refuses the frame.
+ * Its frame is `width` by `height` pixels of premultiplied BGRA: the pixel at x, y is blue `7x + 1`, green `13y + 2`,
+ * red `x + y + 3`, each the low byte, and opaque; the first pixel alone is translucent, the straight colour (200, 100,
+ * 50) at an alpha of 128, which is the bytes 25, 50, 100, 128. Asked for straight RGBA it answers the same bytes under
+ * that name, and asked for a PNG [STAND_IN_PNG]. `claimWidth`, `claimHeight`, `drop` (bytes left off the end) and
+ * `answerAs` (`png`, `rgba8Straight` or `bgra8Premultiplied`) make the answer wrong in that way, and `fail` refuses the
+ * frame.
  *
  * It can be previewed, and a request that carries a `preview` is a preview's frame, which answers [StandInPicture]
  * and none of the above. A preview's source is its own JSON: `width` and `height`, the pixel size of what it draws

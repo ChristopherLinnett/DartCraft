@@ -39,8 +39,8 @@ final class BrokenTransport implements EngineTransport {
       answerStartJob(_life, method, params);
 
   @override
-  Future<FrameData> frameBytes(Map<String, Object?> params) =>
-      answerFrameBytes(_life, params);
+  Future<FrameData> frame(Map<String, Object?> params, FrameLayout layout) =>
+      answerFrame(_life, params, layout);
 
   @override
   Future<ui.Image> frameImage(Map<String, Object?> params) =>

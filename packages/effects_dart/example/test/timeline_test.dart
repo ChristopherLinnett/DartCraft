@@ -3,14 +3,20 @@
 // it over a real engine.
 
 import 'dart:async';
+import 'dart:math';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart_example/editor/common/edit_turn.dart';
 import 'package:effects_dart_example/editor/timeline/bar_places.dart';
 import 'package:effects_dart_example/editor/timeline/layer_row.dart';
 import 'package:effects_dart_example/editor/timeline/playhead.dart';
+import 'package:effects_dart_example/editor/timeline/row_lift.dart';
 import 'package:effects_dart_example/editor/timeline/time_ruler.dart';
 import 'package:effects_dart_example/editor/timeline/time_scale.dart';
 import 'package:effects_dart_example/editor/timeline/timeline_pane.dart';
+import 'package:effects_dart_example/editor/timeline/timeline_scope.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -57,9 +63,41 @@ void main() {
     expect(const TimeScale(34.2).markGap(minGap: 30), 1);
     expect(
       const TimeScale(0.00006399999999999998).markGap(),
-      closeTo(1e6, 1e-3),
-      reason: 'a gap whose power of ten is a rounding below it',
+      closeTo(2e6, 1e-3),
+      reason: 'a million seconds is a rounding short of the width',
     );
+  });
+
+  test('a ruler\'s gap is at least what a mark needs, and the one below it is '
+      'not, at any scale', () {
+    final Random random = Random(204);
+    // Scales that lie anywhere, and those where a step is as wide as a mark needs, or a last bit
+    // to either side of it, which is where a rounding shows.
+    final List<double> scales = <double>[
+      for (int made = 0; made < 20000; made++)
+        pow(10, random.nextDouble() * 18 - 9).toDouble(),
+      for (int decade = -9; decade <= 9; decade++)
+        for (final int step in <int>[1, 2, 5])
+          for (final double nudge in <double>[-1e-16, 0, 1e-16])
+            64 / (step * pow(10.0, decade)) * (1 + 2 * nudge),
+    ];
+    for (final double perSecond in scales) {
+      final TimeScale scale = TimeScale(perSecond);
+      final double gap = scale.markGap();
+      expect(scale.xOf(gap), greaterThanOrEqualTo(64), reason: '$scale');
+      final double decade = pow(
+        10,
+        (log(gap) / ln10 + 1e-9).floor(),
+      ).toDouble();
+      final int step = (gap / decade).round();
+      final double below = switch (step) {
+        1 => decade / 2,
+        2 => decade,
+        5 => decade * 2,
+        _ => throw TestFailure('$scale has a gap of $gap'),
+      };
+      expect(scale.xOf(below), lessThan(64), reason: '$scale, $gap');
+    }
   });
 
   test('the labels of a ruler tell two marks apart', () {
@@ -137,6 +175,7 @@ void main() {
 
   late FakeComposition fake;
   late EffectsDocument document;
+  late EditTurn edits;
   late List<int> built;
 
   /// Shows the timeline of [over], a composition of three layers, A on top, unless a test says
@@ -145,6 +184,7 @@ void main() {
     WidgetTester tester, {
     Size size = const Size(390, 844),
     FakeComposition? over,
+    Widget Function(Widget pane)? around,
   }) async {
     tester.view
       ..physicalSize = size
@@ -156,12 +196,17 @@ void main() {
     // test that shows twice would else leave the first of them running.
     final EffectsDocument shown = document;
     addTearDown(() => tester.runAsync(shown.dispose));
+    edits = EditTurn();
     built = <int>[];
+    final Widget pane = TimelinePane(
+      document: document,
+      edits: edits,
+      onRowBuilt: built.add,
+    );
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: TimelinePane(document: document, onRowBuilt: built.add),
-        ),
+      RepaintBoundary(
+        key: const ValueKey<String>('the screen'),
+        child: MaterialApp(home: Scaffold(body: around?.call(pane) ?? pane)),
       ),
     );
     await settle(tester);
@@ -193,6 +238,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     return finger;
   }
+
+  /// The row that is lifted, as it is carried over the others.
+  final Finder carried = find.descendant(
+    of: find.byWidgetPredicate(
+      (Widget widget) => widget is Material && widget.elevation == 6,
+    ),
+    matching: find.byType(LayerRow),
+  );
+
+  /// The names of the layers, from the top one down, as the engine has them.
+  List<String> namesOf(FakeComposition fake) => <String>[
+    for (final FakeLayer layer in fake.layers) layer.name,
+  ];
 
   /// Where the line of the playhead is drawn.
   double lineX(WidgetTester tester) => tester
@@ -236,6 +294,44 @@ void main() {
     }
   }
 
+  /// The semantics under the timeline, each label with what can be done with it.
+  Map<String, SemanticsNode> nodesOf(WidgetTester tester) {
+    final Map<String, SemanticsNode> found = <String, SemanticsNode>{};
+    void read(SemanticsNode node) {
+      final SemanticsData data = node.getSemanticsData();
+      if (data.label.isNotEmpty) found[data.label] = node;
+      for (final SemanticsAction scroll in <SemanticsAction>[
+        SemanticsAction.scrollLeft,
+        SemanticsAction.scrollRight,
+      ]) {
+        // The rows are as wide as the screen here, so nothing scrolls along time.
+        expect(
+          data.hasAction(scroll),
+          isFalse,
+          reason: 'a drag of "${data.label}" told as a scroll names no place',
+        );
+      }
+      node.visitChildren((SemanticsNode child) {
+        read(child);
+        return true;
+      });
+    }
+
+    read(tester.getSemantics(find.byType(TimelinePane)));
+    return found;
+  }
+
+  void act(SemanticsNode node, SemanticsAction action, [String? custom]) =>
+      node.owner!.performAction(
+        node.id,
+        action,
+        custom == null
+            ? null
+            : CustomSemanticsAction.getIdentifier(
+                CustomSemanticsAction(label: custom),
+              ),
+      );
+
   Future<void> letGo(WidgetTester tester, TestGesture finger) async {
     await finger.up();
     await settle(tester);
@@ -263,6 +359,28 @@ void main() {
         expect(barOf(tester, 'A').left, closeTo(handleWidth, 0.01));
       });
     }
+
+    testWidgets(
+      'that were scrolled out of view come back as they are by then',
+      (WidgetTester tester) async {
+        await show(
+          tester,
+          over: FakeComposition.named(<String>[
+            for (int layer = 0; layer < 100; layer++) 'L$layer',
+          ]),
+        );
+        downOf(tester).jumpTo(3000);
+        await settle(tester);
+        expect(find.text('L1'), findsNothing);
+        await elsewhere(tester, () => fake.layer(28).inPoint = 2);
+        downOf(tester).jumpTo(0);
+        await settle(tester);
+        expect(
+          barOf(tester, 'L1').left,
+          closeTo(handleWidth + 2 * pixelsPerSecond(tester), 0.01),
+        );
+      },
+    );
   });
 
   for (final MapEntry<String, Size> screen in screens.entries) {
@@ -871,7 +989,9 @@ void main() {
       await settle(tester);
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: TimelinePane(document: other)),
+          home: Scaffold(
+            body: TimelinePane(document: other, edits: EditTurn()),
+          ),
         ),
       );
       await settle(tester);
@@ -931,136 +1051,6 @@ void main() {
       expect(span(28), <double>[2, 12]);
     });
 
-    testWidgets('goes by what its finger moves, whatever a second one does on '
-        'the same row', (WidgetTester tester) async {
-      await show(tester);
-      final double second = pixelsPerSecond(tester);
-      final Rect start = barOf(tester, 'B');
-      final TestGesture finger = await holdFinger(
-        tester,
-        start.center,
-        Offset(second, 0),
-      );
-      await settle(tester);
-
-      final TestGesture beside = await tester.startGesture(
-        start.center - Offset(2 * second, 0),
-      );
-      await tester.pump(const Duration(milliseconds: 20));
-      await beside.up();
-      await settle(tester);
-      expect(span(28), <double>[1, 11], reason: 'a finger on the bar');
-
-      for (final double by in <double>[0, 60]) {
-        final TestGesture onTrim = await tester.startGesture(
-          barOf(tester, 'B').centerRight - const Offset(50, 0),
-        );
-        await tester.pump(const Duration(milliseconds: 20));
-        await onTrim.moveBy(Offset(-by, 0));
-        await settle(tester);
-        await onTrim.up();
-        await settle(tester);
-        expect(span(28), <double>[1, 11], reason: 'on a trim, moved by $by');
-      }
-      await finger.moveBy(Offset(second, 0));
-      await letGo(tester, finger);
-      expect(span(28), <double>[2, 12]);
-      expect(fake.steps, 1);
-    });
-
-    testWidgets(
-      'is moved and ended by its own finger alone, when two are on one grip',
-      (WidgetTester tester) async {
-        await show(tester);
-        final double second = pixelsPerSecond(tester);
-        final Offset grip = barOf(tester, 'B').center;
-        final TestGesture own = await holdFinger(
-          tester,
-          grip,
-          Offset(second, 0),
-        );
-        await settle(tester);
-        expect(span(28), <double>[1, 11]);
-
-        // Another finger on the very place the first one took the bar by: its own drag is refused,
-        // since one drag goes on at a time, so what it moves is not more of the first finger's drag.
-        final TestGesture other = await tester.startGesture(grip);
-        await other.moveBy(Offset(3 * second, 0));
-        await settle(tester);
-        expect(span(28), <double>[
-          1,
-          11,
-        ], reason: 'another finger moved the bar by three seconds');
-
-        // And its going away is not the end of the drag: the bar still shows the first finger's.
-        await other.up();
-        await settle(tester);
-        expect(
-          barOf(tester, 'B').left,
-          closeTo(handleWidth + second, 0.01),
-          reason: 'the drag is the first finger\'s yet',
-        );
-
-        await own.moveBy(Offset(second, 0));
-        await letGo(tester, own);
-        expect(span(28), <double>[2, 12]);
-        expect(fake.steps, 1, reason: 'one drag, one undo step');
-      },
-    );
-
-    testWidgets('goes on when the system takes another finger away', (
-      WidgetTester tester,
-    ) async {
-      await show(tester);
-      final double second = pixelsPerSecond(tester);
-      final Offset grip = barOf(tester, 'B').center;
-      final TestGesture own = await holdFinger(tester, grip, Offset(second, 0));
-      final TestGesture other = await tester.startGesture(grip);
-      await tester.pump(const Duration(milliseconds: 20));
-      await other.cancel();
-      await settle(tester);
-      expect(
-        barOf(tester, 'B').left,
-        closeTo(handleWidth + second, 0.01),
-        reason: 'the taking away of another finger is no cancel',
-      );
-      await own.moveBy(Offset(second, 0));
-      await letGo(tester, own);
-      expect(span(28), <double>[2, 12]);
-    });
-
-    testWidgets('that comes and goes while the one before is still being answered goes as a step of '
-        'its own', (WidgetTester tester) async {
-      await show(tester);
-      final double second = pixelsPerSecond(tester);
-      final Offset grip = barOf(tester, 'B').center;
-      final Completer<void> answer = Completer<void>();
-      fake.slow[EngineCommandIds.layerTiming] = answer.future;
-      final TestGesture first = await holdFinger(
-        tester,
-        grip,
-        Offset(second, 0),
-      );
-      await letGo(tester, first);
-
-      // The drag before is still unanswered, so no gesture can be made of this finger: it moves the
-      // bar by two seconds and goes before the answer comes.
-      final TestGesture next = await holdFinger(
-        tester,
-        grip,
-        Offset(2 * second, 0),
-      );
-      await letGo(tester, next);
-      expect(span(28), <double>[0, 10], reason: 'nothing is answered yet');
-
-      // What the second finger moved is not lost: it goes as a call of its own once the engine is
-      // free of the one before, of the layer as the engine has it then.
-      answer.complete();
-      await settle(tester);
-      expect(span(28), <double>[3, 13], reason: 'one second, then two more');
-      expect(fake.steps, 2, reason: 'each drag is one undo step');
-    });
-
     testWidgets('that the system takes away, with another call made beside it, says what it could '
         'not take back', (WidgetTester tester) async {
       await show(tester);
@@ -1115,35 +1105,6 @@ void main() {
       expect(span(4), <double>[4, 14]);
       expect(span(28), <double>[0, 10]);
       expect(fake.steps, 1, reason: 'one drag, one undo step');
-    });
-
-    testWidgets('that begins before the one before has ended starts from where '
-        'that one left the layer', (WidgetTester tester) async {
-      await show(tester);
-      final double second = pixelsPerSecond(tester);
-      final Completer<void> answer = Completer<void>();
-      fake.slow[EngineCommandIds.layerTiming] = answer.future;
-      final Offset middle = barOf(tester, 'B').center;
-      final TestGesture first = await holdFinger(
-        tester,
-        middle,
-        Offset(second, 0),
-      );
-      await letGo(tester, first);
-      final TestGesture next = await holdFinger(
-        tester,
-        middle,
-        Offset(second * 2, 0),
-      );
-      await settle(tester);
-      expect(span(28), <double>[0, 10], reason: 'nothing is answered yet');
-      expect(barOf(tester, 'B').left, closeTo(handleWidth + second, 0.01));
-      answer.complete();
-      await settle(tester);
-      await next.moveBy(Offset(second, 0));
-      await letGo(tester, next);
-      expect(span(28), <double>[4, 14]);
-      expect(fake.steps, 2);
     });
 
     testWidgets('whose finger has been lifted sends its last value, though its '
@@ -1253,14 +1214,1323 @@ void main() {
     });
   });
 
-  group('a row that is dropped', () {
+  group('one edit at a time', () {
+    /// The platforms a recognizer follows several fingers on one place in another way on.
+    const TargetPlatformVariant bothPlatforms = TargetPlatformVariant(
+      <TargetPlatform>{TargetPlatform.android, TargetPlatform.iOS},
+    );
+
+    for (final String where in <String>['the same grip', 'another row']) {
+      testWidgets(
+        'a drag goes by its own finger\'s movement while others are down on '
+        '$where, and what they do begins nothing',
+        (WidgetTester tester) async {
+          await show(tester);
+          final double second = pixelsPerSecond(tester);
+          final Offset grip = barOf(tester, 'B').center;
+          final Offset beside = where == 'the same grip'
+              ? grip
+              : barOf(tester, 'A').center;
+          final TestGesture own = await tester.startGesture(grip);
+
+          // One that comes down before the first has gone far enough for a drag begins none of its
+          // own, and not the first one's either.
+          final TestGesture before = await tester.startGesture(beside);
+          await before.moveBy(Offset(3 * second, 0));
+          await settle(tester);
+          expect(fake.commands, isEmpty);
+          expect(barOf(tester, 'B').center, grip);
+
+          await own.moveBy(Offset(second, 0));
+          await settle(tester);
+          expect(span(28), <double>[1, 11]);
+          await before.moveBy(Offset(-2 * second, 0));
+          await own.moveBy(Offset(second, 0));
+          await settle(tester);
+          expect(span(28), <double>[2, 12]);
+
+          // One that comes down while the first drags.
+          final TestGesture after = await tester.startGesture(beside);
+          await own.moveBy(Offset(second / 2, 0));
+          await after.moveBy(Offset(-3 * second, 0));
+          await own.moveBy(Offset(second / 2, 0));
+          await settle(tester);
+          expect(span(28), <double>[3, 13]);
+          expect(
+            barOf(tester, 'B').center.dx,
+            closeTo(grip.dx + 3 * second, 1e-6),
+          );
+
+          // Their going is no end of the first one's drag, and no tap of theirs.
+          await after.up();
+          await before.cancel();
+          await settle(tester);
+          expect(edits.value, isFalse);
+          await own.moveBy(Offset(second, 0));
+          await letGo(tester, own);
+          expect(span(28), <double>[4, 14]);
+          expect(span(4), <double>[0, 10]);
+          expect(fake.steps, 1, reason: 'one drag, one undo step');
+          expect(fake.commands.toSet(), <String>{EngineCommandIds.layerTiming});
+          expect(find.byType(SnackBar), findsNothing);
+          expect(edits.value, isTrue);
+        },
+        variant: bothPlatforms,
+      );
+    }
+
     testWidgets(
-      'stays where it was dropped while the engine has not answered',
+      'a finger that came down while the turn was taken begins no drag '
+      'of one that comes down after it',
       (WidgetTester tester) async {
         await show(tester);
-        final Completer<void> first = Completer<void>();
-        final Completer<void> second = Completer<void>();
-        fake.slow[EngineCommandIds.layerArrange] = first.future;
+        final Offset grip = barOf(tester, 'B').center;
+        final EditHold hold = edits.take()!;
+        final TestGesture before = await tester.startGesture(grip);
+        hold.giveBack();
+        await settle(tester);
+        final TestGesture after = await tester.startGesture(grip);
+        await before.moveBy(Offset(3 * pixelsPerSecond(tester), 0));
+        // Too little for a drag of its own.
+        await after.moveBy(const Offset(10, 0));
+        await settle(tester);
+        expect(fake.commands, isEmpty);
+        expect(barOf(tester, 'B').center, grip);
+        await before.up();
+        await letGo(tester, after);
+        expect(edits.value, isTrue);
+      },
+      variant: bothPlatforms,
+    );
+
+    testWidgets('a drag counts what its finger went before it was one', (
+      WidgetTester tester,
+    ) async {
+      await show(tester);
+      final Rect start = barOf(tester, 'B');
+      final TestGesture finger = await tester.startGesture(start.center);
+      // Less than a finger has to go for a drag, so nothing shows yet.
+      for (int step = 0; step < 3; step++) {
+        await finger.moveBy(const Offset(5, 1));
+        await tester.pump();
+        expect(barOf(tester, 'B'), start);
+      }
+      await finger.moveBy(const Offset(5, 1));
+      await tester.pump();
+      final double frame = pixelsPerSecond(tester) / fake.frameRate;
+      expect(
+        barOf(tester, 'B').left - start.left,
+        closeTo((20 / frame).round() * frame, 1e-6),
+        reason: 'the bar is under the finger, to the frame',
+      );
+      await letGo(tester, finger);
+    });
+
+    testWidgets('a drag in a row laid out anew meanwhile goes on as the row is '
+        'now', (WidgetTester tester) async {
+      await show(tester);
+      final double second = pixelsPerSecond(tester);
+      final TestGesture finger = await holdFinger(
+        tester,
+        barOf(tester, 'B').center,
+        Offset(second, 0),
+      );
+      await zoomIn(tester);
+      await finger.moveBy(Offset(2 * second, 0));
+      await letGo(tester, finger);
+      expect(span(28), <double>[
+        2,
+        12,
+      ], reason: 'twice as many pixels a second');
+    });
+
+    testWidgets('a trackpad\'s pan over a bar scrolls the rows and drags no '
+        'layer', (WidgetTester tester) async {
+      await show(tester);
+      await zoomIn(tester);
+      final double at = acrossOf(tester).pixels;
+      // A finger was here before: a pan has no finger of its own, and goes by none that was.
+      await letGo(
+        tester,
+        await holdFinger(tester, barOf(tester, 'A').center, const Offset(1, 0)),
+      );
+      fake.commands.clear();
+      final TestGesture pad = await tester.createGesture(
+        kind: PointerDeviceKind.trackpad,
+      );
+      final Offset over = Offset(200, barOf(tester, 'A').center.dy);
+      await pad.panZoomStart(over);
+      for (double pan = -20; pan >= -100; pan -= 20) {
+        await pad.panZoomUpdate(over, pan: Offset(pan, 0));
+      }
+      await pad.panZoomEnd();
+      await settle(tester);
+      expect(acrossOf(tester).pixels, greaterThan(at + 50));
+      expect(fake.commands, isEmpty);
+      expect(edits.value, isTrue);
+    });
+
+    testWidgets('the rows are scrolled from a bar while a call has the turn', (
+      WidgetTester tester,
+    ) async {
+      await show(
+        tester,
+        over: FakeComposition.named(<String>[
+          for (int layer = 0; layer < 100; layer++) 'L$layer',
+        ]),
+      );
+      // Also once a finger was down to change something, and has gone.
+      for (final double drags in <double>[0, 60]) {
+        await letGo(
+          tester,
+          await holdFinger(
+            tester,
+            barOf(tester, 'L5').center,
+            Offset(drags, 0),
+          ),
+        );
+        fake.commands.clear();
+        final EditHold hold = edits.take()!;
+        await tester.dragFrom(
+          barOf(tester, 'L5').center,
+          const Offset(0, -200),
+        );
+        await settle(tester);
+        expect(downOf(tester).pixels, greaterThan(100));
+        hold.giveBack();
+        await settle(tester);
+        expect(fake.commands, isEmpty);
+        expect(edits.value, isTrue);
+        downOf(tester).jumpTo(0);
+        await settle(tester);
+      }
+    });
+
+    /// What a finger is put on, the way it is moved there, and the command it changes something by.
+    final Map<String, (Offset Function(WidgetTester tester), Offset, String)>
+    places = <String, (Offset Function(WidgetTester), Offset, String)>{
+      'a bar': (
+        (WidgetTester tester) => barOf(tester, 'A').center,
+        const Offset(40, 0),
+        EngineCommandIds.layerTiming,
+      ),
+      'a bar\'s start': (
+        (WidgetTester tester) =>
+            barOf(tester, 'A').centerLeft + const Offset(4, 0),
+        const Offset(40, 0),
+        EngineCommandIds.layerTiming,
+      ),
+      'a bar\'s end': (
+        (WidgetTester tester) =>
+            barOf(tester, 'A').centerRight - const Offset(4, 0),
+        const Offset(-40, 0),
+        EngineCommandIds.layerTiming,
+      ),
+      'a handle': (
+        (WidgetTester tester) => tester.getCenter(handleOf(0)),
+        const Offset(0, rowHeight * 1.5),
+        EngineCommandIds.layerArrange,
+      ),
+      'the ruler': (
+        (WidgetTester tester) => rulerAt(tester, 5),
+        const Offset(40, 0),
+        EngineCommandIds.timeSet,
+      ),
+    };
+
+    places.forEach((
+      String name,
+      (Offset Function(WidgetTester tester), Offset, String) place,
+    ) {
+      final (
+        Offset Function(WidgetTester tester) at,
+        Offset by,
+        String command,
+      ) = place;
+      testWidgets(
+        'a finger that comes down on $name while an edit has the turn '
+        'begins nothing, then or later',
+        (WidgetTester tester) async {
+          await show(tester);
+
+          /// Presses [finger], long enough for a row to lift, moves it and lifts it.
+          Future<void> whole(TestGesture finger) async {
+            await tester.pump(kLongPressTimeout + const Duration(seconds: 1));
+            await finger.moveBy(by);
+            await tester.pump(const Duration(milliseconds: 50));
+            await finger.moveBy(by / 8);
+            await letGo(tester, finger);
+            await tester.pumpAndSettle();
+          }
+
+          // The whole of it while the turn is taken.
+          EditHold hold = edits.take()!;
+          await whole(await tester.startGesture(at(tester)));
+          // A tap that ends once the turn is free, and a drag that begins then: before the frame that
+          // shows it is, and after it.
+          final TestGesture tap = await tester.startGesture(at(tester));
+          hold.giveBack();
+          await letGo(tester, tap);
+          for (final bool shown in <bool>[false, true]) {
+            hold = edits.take()!;
+            if (shown) await tester.pump();
+            final TestGesture finger = await tester.startGesture(at(tester));
+            hold.giveBack();
+            if (shown) await tester.pump();
+            expect(carried, findsNothing);
+            await whole(finger);
+          }
+          expect(fake.commands, isEmpty);
+          expect(edits.value, isTrue);
+          expect(find.byType(SnackBar), findsNothing);
+
+          // And one that comes down while it is free is as any.
+          await whole(await tester.startGesture(at(tester)));
+          expect(fake.commands.toSet(), <String>{command});
+          expect(edits.value, isTrue);
+        },
+      );
+    });
+
+    testWidgets('a handle lifts no row while a bar is dragged, and a bar is not '
+        'dragged while a row is lifted', (WidgetTester tester) async {
+      await show(tester);
+      final double second = pixelsPerSecond(tester);
+      final TestGesture drag = await holdFinger(
+        tester,
+        barOf(tester, 'B').center,
+        Offset(second, 0),
+      );
+      await settle(tester);
+      TestGesture other = await lift(tester, 0, rowHeight * 0.75);
+      expect(carried, findsNothing);
+      await letGo(tester, other);
+      await drag.moveBy(Offset(second, 0));
+      await letGo(tester, drag);
+      expect(span(28), <double>[2, 12]);
+      expect(namesOf(fake), <String>['A', 'B', 'C']);
+      expect(fake.steps, 1, reason: 'no other step came between its calls');
+
+      final TestGesture row = await lift(tester, 0, rowHeight * 0.75);
+      expect(carried, findsOneWidget);
+      other = await holdFinger(
+        tester,
+        barOf(tester, 'C').center,
+        Offset(second, 0),
+      );
+      await letGo(tester, other);
+      expect(span(52), <double>[0, 10]);
+      // A finger on another handle does not let go of the row that is carried.
+      other = await lift(tester, 1, 0);
+      expect(carried, findsOneWidget);
+      await other.up();
+      await tester.pump();
+      expect(carried, findsOneWidget);
+      await row.up();
+      await tester.pumpAndSettle();
+      await settle(tester);
+      expect(namesOf(fake), <String>['B', 'A', 'C']);
+      expect(edits.value, isTrue);
+    });
+
+    testWidgets('a press on a handle lifts nothing once an edit has begun, the '
+        'layers are in another order, or the row is out of view', (
+      WidgetTester tester,
+    ) async {
+      for (final (String what, Future<void> Function() meanwhile)
+          in <(String, Future<void> Function())>[
+            ('an edit', () async => addTearDown(edits.take()!.giveBack)),
+            // No frame comes before the press is long enough.
+            (
+              'another order',
+              () => tester.runAsync(() {
+                fake.layers.insert(0, fake.layers.removeLast());
+                return document.refresh();
+              }),
+            ),
+            (
+              'a layer less',
+              () => elsewhere(tester, () => fake.layers.removeAt(0)),
+            ),
+            (
+              'out of view',
+              () {
+                downOf(tester).jumpTo(3000);
+                return tester.pump();
+              },
+            ),
+          ]) {
+        await show(
+          tester,
+          over: FakeComposition.named(<String>[
+            for (int layer = 0; layer < 100; layer++) 'L$layer',
+          ]),
+        );
+        final TestGesture finger = await tester.startGesture(
+          tester.getCenter(handleOf(0)),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+        await meanwhile();
+        final bool isFree = edits.value;
+        expect(isFree, what != 'an edit');
+        await tester.pump(kLongPressTimeout);
+        expect(carried, findsNothing, reason: what);
+        await finger.moveBy(const Offset(0, rowHeight * 0.75));
+        await finger.up();
+        await tester.pumpAndSettle();
+        await settle(tester);
+        expect(tester.takeException(), isNull, reason: what);
+        expect(fake.commands, isEmpty, reason: what);
+        expect(edits.value, isFree, reason: what);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('what would change something is shown to be out of reach while '
+        'an edit has the turn, and no row is built again by it', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await show(tester);
+      await tester.tapAt(barOf(tester, 'A').center);
+      await settle(tester);
+
+      /// What a screen reader is offered of each, by its label.
+      Map<String, (bool enabled, Set<SemanticsAction>)> offered() =>
+          nodesOf(tester).map((String label, SemanticsNode node) {
+            final SemanticsData data = node.getSemanticsData();
+            return MapEntry<String, (bool, Set<SemanticsAction>)>(label, (
+              data.flagsCollection.isEnabled != ui.Tristate.isFalse,
+              <SemanticsAction>{
+                for (final SemanticsAction action in SemanticsAction.values)
+                  if (data.hasAction(action)) action,
+              },
+            ));
+          });
+      VoidCallback? split() => tester
+          .widget<TextButton>(find.widgetWithText(TextButton, 'Split'))
+          .onPressed;
+      final Map<String, (bool, Set<SemanticsAction>)> free = offered();
+      expect(split(), isNotNull);
+      expect(free['Split']!.$1, isTrue);
+      const Set<SemanticsAction> changes = <SemanticsAction>{
+        SemanticsAction.tap,
+        SemanticsAction.increase,
+        SemanticsAction.decrease,
+        SemanticsAction.customAction,
+      };
+      const List<String> labels = <String>[
+        'Playhead',
+        'A',
+        'Reorder A',
+        'B',
+        'Reorder B',
+        'Split',
+      ];
+      for (final String label in labels) {
+        expect(
+          free[label]!.$2.intersection(changes),
+          isNotEmpty,
+          reason: label,
+        );
+      }
+      built.clear();
+      final Set<int> inRows = <int>{};
+      final VoidCallback stop = countRows(inRows);
+      addTearDown(stop);
+
+      final EditHold hold = edits.take()!;
+      await tester.pump();
+      await tester.pump();
+      final Map<String, (bool, Set<SemanticsAction>)> taken = offered();
+      expect(split(), isNull);
+      expect(taken['Split']!.$1, isFalse, reason: 'told as disabled');
+      for (final String label in labels) {
+        expect(taken[label]!.$2.intersection(changes), isEmpty, reason: label);
+      }
+
+      hold.giveBack();
+      await tester.pump();
+      await tester.pump();
+      stop();
+      expect(split(), isNotNull);
+      expect(
+        offered().map(
+          (String label, (bool, Set<SemanticsAction>) of) =>
+              MapEntry<String, String>(label, '$of'),
+        ),
+        free.map(
+          (String label, (bool, Set<SemanticsAction>) of) =>
+              MapEntry<String, String>(label, '$of'),
+        ),
+      );
+      expect(built, isEmpty);
+      expect(inRows, isEmpty);
+      handle.dispose();
+    });
+
+    testWidgets(
+      'a press that comes before the frame that shows it out of reach '
+      'makes no edit, and says so',
+      (WidgetTester tester) async {
+        final SemanticsHandle handle = tester.ensureSemantics();
+        await show(tester);
+        await tester.tapAt(barOf(tester, 'A').center);
+        await settle(tester);
+        await elsewhere(tester, () => fake.time = 4);
+        fake.commands.clear();
+        final VoidCallback split = tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Split'))
+            .onPressed!;
+        final Map<String, SemanticsNode> nodes = nodesOf(tester);
+        const String busy = 'Another change is still being made.';
+        for (final VoidCallback press in <VoidCallback>[
+          split,
+          () => act(nodes['A']!, SemanticsAction.tap),
+          () => act(
+            nodes['B']!,
+            SemanticsAction.customAction,
+            'Move to the playhead',
+          ),
+          () =>
+              act(nodes['Reorder B']!, SemanticsAction.customAction, 'Move up'),
+          () => act(nodes['Playhead']!, SemanticsAction.increase),
+        ]) {
+          final EditHold hold = edits.take()!;
+          press();
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
+          expect(find.text(busy), findsOneWidget);
+          hold.giveBack();
+          await settle(tester);
+          ScaffoldMessenger.of(tester.element(find.byType(TimelinePane)))
+              .clearSnackBars();
+          await tester.pumpAndSettle();
+        }
+        expect(fake.commands, isEmpty);
+        expect(namesOf(fake), <String>['A', 'B', 'C']);
+
+        // Two presses of one frame are one edit.
+        split();
+        split();
+        await settle(tester);
+        expect(fake.layers, hasLength(4));
+        expect(fake.steps, 1);
+        handle.dispose();
+      },
+    );
+
+    testWidgets('a row that is lifted keeps the turn from an action that comes '
+        'before the frame that shows it', (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await show(tester);
+      final SemanticsNode reorder = nodesOf(tester)['Reorder C']!;
+      final TestGesture finger = await tester.startGesture(
+        tester.getCenter(handleOf(0)),
+      );
+      await tester.binding.delayed(kLongPressTimeout);
+      expect(edits.value, isFalse, reason: 'it is lifted');
+      act(reorder, SemanticsAction.customAction, 'Move up');
+      await settle(tester);
+      expect(find.text('Another change is still being made.'), findsOneWidget);
+      expect(fake.commands, isEmpty);
+      expect(carried, findsOneWidget);
+      await finger.moveBy(const Offset(0, rowHeight * 0.75));
+      await finger.up();
+      await tester.pumpAndSettle();
+      await settle(tester);
+      expect(namesOf(fake), <String>['B', 'A', 'C']);
+      expect(edits.value, isTrue);
+      handle.dispose();
+    });
+
+    testWidgets(
+      'a press that comes before the frame that shows other layers, or '
+      'another project, does nothing to them, and says so',
+      (WidgetTester tester) async {
+        final SemanticsHandle handle = tester.ensureSemantics();
+        const String stale =
+            'The project has changed meanwhile: nothing was done.';
+        VoidCallback? split() => tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Split'))
+            .onPressed;
+        for (final (String what, VoidCallback change, List<String> presses)
+            in <(String, VoidCallback, List<String>)>[
+              (
+                'the project is another',
+                () => fake.path = '/projects/other.ecproj',
+                <String>[
+                  'Split',
+                  'A',
+                  'Move',
+                  'Reorder',
+                  'Playhead',
+                  'ruler',
+                  'bar',
+                ],
+              ),
+              (
+                'the layers are in another order',
+                () => fake.layers.insert(0, fake.layers.removeLast()),
+                <String>['Reorder'],
+              ),
+            ]) {
+          for (final String press in presses) {
+            await show(tester);
+            await elsewhere(
+              tester,
+              () => fake
+                ..time = 4
+                ..selected = <int>[28],
+            );
+            final VoidCallback pressed = split()!;
+            final Map<String, SemanticsNode> nodes = nodesOf(tester);
+            final TestGesture? finger = switch (press) {
+              'ruler' => await tester.startGesture(rulerAt(tester, 5)),
+              'bar' => await tester.startGesture(barOf(tester, 'A').center),
+              _ => null,
+            };
+            change();
+            await tester.runAsync(document.refresh);
+            switch (press) {
+              case 'Split':
+                pressed();
+              case 'A':
+                act(nodes['A']!, SemanticsAction.tap);
+              case 'Move':
+                act(
+                  nodes['B']!,
+                  SemanticsAction.customAction,
+                  'Move to the playhead',
+                );
+              case 'Reorder':
+                act(
+                  nodes['Reorder B']!,
+                  SemanticsAction.customAction,
+                  'Move up',
+                );
+              case 'Playhead':
+                act(nodes['Playhead']!, SemanticsAction.increase);
+              case _:
+                await finger!.up();
+            }
+            await settle(tester);
+            expect(fake.commands, isEmpty, reason: '$what: $press');
+            expect(find.text(stale), findsOneWidget, reason: '$what: $press');
+            expect(edits.value, isTrue, reason: '$what: $press');
+            expect(tester.takeException(), isNull, reason: '$what: $press');
+            await tester.pumpWidget(const SizedBox());
+          }
+        }
+        handle.dispose();
+      },
+    );
+
+    testWidgets(
+      'a drag that begins before the frame that shows another project '
+      'changes nothing of that',
+      (WidgetTester tester) async {
+        for (final Offset Function() at in <Offset Function()>[
+          () => rulerAt(tester, 5),
+          () => barOf(tester, 'A').center,
+        ]) {
+          await show(tester);
+          final TestGesture finger = await tester.startGesture(at());
+          fake.path = '/projects/other.ecproj';
+          await tester.runAsync(document.refresh);
+          await finger.moveBy(const Offset(40, 0));
+          // The frame a drag would send its first value in.
+          await settle(tester);
+          await finger.moveBy(const Offset(40, 0));
+          await letGo(tester, finger);
+          expect(fake.commands, isEmpty);
+          expect(edits.value, isTrue);
+          await tester.pumpWidget(const SizedBox());
+        }
+      },
+    );
+
+    testWidgets('a tap on a layer whose id another has taken selects none', (
+      WidgetTester tester,
+    ) async {
+      await show(tester);
+      final TestGesture finger = await tester.startGesture(
+        barOf(tester, 'B').center,
+      );
+      await tester.runAsync(() async {
+        fake.layers.removeAt(1);
+        await document.refresh();
+        fake.layers.insert(1, FakeLayer(28, 'New'));
+        await document.refresh();
+      });
+      await letGo(tester, finger);
+      expect(fake.commands, isEmpty);
+      expect(edits.value, isTrue);
+    });
+
+    testWidgets(
+      'Split cuts what is selected as it is pressed, and an action to '
+      'the playhead moves the layer from where it is',
+      (WidgetTester tester) async {
+        final SemanticsHandle handle = tester.ensureSemantics();
+        await show(tester);
+        await elsewhere(
+          tester,
+          () => fake
+            ..time = 4
+            ..selected = <int>[4],
+        );
+        final VoidCallback split = tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Split'))
+            .onPressed!;
+        // Read by the document, and not shown yet.
+        fake.selected = <int>[28];
+        await tester.runAsync(document.refresh);
+        split();
+        await settle(tester);
+        expect(namesOf(fake), <String>['A', 'B', 'B', 'C']);
+
+        final SemanticsNode row = nodesOf(tester)['C']!;
+        fake.layer(52).inPoint = 1;
+        await tester.runAsync(document.refresh);
+        act(row, SemanticsAction.customAction, 'Move to the playhead');
+        await settle(tester);
+        expect(span(52), <double>[4, 13]);
+        handle.dispose();
+      },
+    );
+
+    testWidgets(
+      'a tap has the turn until the selection it makes has been read',
+      (WidgetTester tester) async {
+        await show(tester);
+        await elsewhere(
+          tester,
+          () => fake
+            ..time = 4
+            ..selected = <int>[4],
+        );
+        final Completer<void> answer = Completer<void>();
+        fake.slow[EngineCommandIds.layerSelect] = answer.future;
+        await tester.tapAt(barOf(tester, 'B').center);
+        await settle(tester);
+        expect(edits.value, isFalse);
+        await tester.tap(
+          find.widgetWithText(TextButton, 'Split'),
+          warnIfMissed: false,
+        );
+        await settle(tester);
+        expect(fake.commands, isEmpty);
+        answer.complete();
+        await settle(tester);
+        expect(edits.value, isTrue);
+        await tester.tap(find.widgetWithText(TextButton, 'Split'));
+        await settle(tester);
+        expect(namesOf(fake), <String>['A', 'B', 'B', 'C']);
+      },
+    );
+  });
+
+  group('the turn is given back', () {
+    /// Holds that no edit has the turn, and that the next one is made.
+    Future<void> expectFree(WidgetTester tester, {String layer = 'A'}) async {
+      expect(edits.value, isTrue);
+      fake
+        ..refusing.clear()
+        ..slow.clear()
+        ..commands.clear();
+      await letGo(
+        tester,
+        await holdFinger(
+          tester,
+          barOf(tester, layer).center,
+          const Offset(40, 0),
+        ),
+      );
+      expect(fake.commands, isNotEmpty, reason: 'the next drag is as any');
+      expect(edits.value, isTrue);
+      expect(tester.takeException(), isNull);
+    }
+
+    /// Puts a finger on the bar of B, and has it drag for a second when [drags].
+    Future<TestGesture> fingerOnB(
+      WidgetTester tester, {
+      required bool drags,
+    }) async {
+      final TestGesture finger = await tester.startGesture(
+        barOf(tester, 'B').center,
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+      if (drags) {
+        await finger.moveBy(Offset(pixelsPerSecond(tester), 0));
+        await settle(tester);
+        expect(span(28), <double>[1, 11]);
+      }
+      expect(edits.value, isFalse);
+      return finger;
+    }
+
+    testWidgets('by a press that became no drag, wherever it was', (
+      WidgetTester tester,
+    ) async {
+      await show(tester);
+      for (final Offset at in <Offset>[
+        barOf(tester, 'B').center,
+        barOf(tester, 'B').centerLeft + const Offset(4, 0),
+        barOf(tester, 'B').centerRight - const Offset(4, 0),
+        rulerAt(tester, 4),
+      ]) {
+        final TestGesture finger = await tester.startGesture(at);
+        await tester.pump(kLongPressTimeout);
+        expect(edits.value, isFalse);
+        await letGo(tester, finger);
+        await expectFree(tester);
+      }
+      // A press of a handle that lifts nothing takes no turn at all.
+      final TestGesture finger = await tester.startGesture(
+        tester.getCenter(handleOf(0)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(edits.value, isTrue);
+      await letGo(tester, finger);
+      await expectFree(tester);
+    });
+
+    testWidgets('by a finger that scrolls the list from a bar', (
+      WidgetTester tester,
+    ) async {
+      await show(
+        tester,
+        over: FakeComposition.named(<String>[
+          for (int layer = 0; layer < 100; layer++) 'L$layer',
+        ]),
+      );
+      final TestGesture finger = await tester.startGesture(
+        barOf(tester, 'L5').center,
+      );
+      await finger.moveBy(const Offset(0, -30));
+      await finger.moveBy(const Offset(0, -30));
+      await tester.pump();
+      expect(downOf(tester).pixels, greaterThan(0));
+      expect(edits.value, isFalse);
+      await letGo(tester, finger);
+      await expectFree(tester, layer: 'L5');
+    });
+
+    testWidgets('by a drag once its last call has been answered and read', (
+      WidgetTester tester,
+    ) async {
+      await show(tester);
+      final Completer<void> answer = Completer<void>();
+      fake.slow[EngineCommandIds.layerTiming] = answer.future;
+      final TestGesture finger = await holdFinger(
+        tester,
+        barOf(tester, 'B').center,
+        Offset(pixelsPerSecond(tester), 0),
+      );
+      await settle(tester);
+      await finger.moveBy(Offset(pixelsPerSecond(tester), 0));
+      await letGo(tester, finger);
+      expect(edits.value, isFalse);
+      final Completer<void> read = Completer<void>();
+      fake.slowRead = read.future;
+      answer.complete();
+      await settle(tester);
+      expect(span(28), <double>[2, 12]);
+      expect(edits.value, isFalse, reason: 'the document has not read it yet');
+      read.complete();
+      await settle(tester);
+      expect(fake.steps, 1);
+      await expectFree(tester);
+    });
+
+    for (final bool drags in <bool>[true, false]) {
+      final String what = drags ? 'a drag' : 'a press';
+
+      testWidgets('by $what the system takes away', (
+        WidgetTester tester,
+      ) async {
+        await show(tester);
+        final TestGesture finger = await fingerOnB(tester, drags: drags);
+        await finger.cancel();
+        await settle(tester);
+        expect(span(28), <double>[0, 10]);
+        await expectFree(tester);
+      });
+
+      testWidgets('by $what whose layer goes', (WidgetTester tester) async {
+        await show(tester);
+        final TestGesture finger = await fingerOnB(tester, drags: drags);
+        await elsewhere(
+          tester,
+          () => fake.layers.removeWhere((FakeLayer layer) => layer.id == 28),
+        );
+        expect(edits.value, isTrue, reason: 'the finger is still down');
+        await finger.moveBy(Offset(pixelsPerSecond(tester), 0));
+        await letGo(tester, finger);
+        await expectFree(tester);
+      });
+
+      for (final bool framed in <bool>[true, false]) {
+        testWidgets('by $what whose layer another has taken the id of, '
+            '${framed ? 'with a frame' : 'with no frame'} before the finger '
+            'moves on, and the new layer takes none of it', (
+          WidgetTester tester,
+        ) async {
+          await show(tester);
+          final TestGesture finger = await fingerOnB(tester, drags: drags);
+          await tester.runAsync(() async {
+            final FakeLayer gone = fake.layers.removeAt(1);
+            await document.refresh();
+            fake.layers.insert(1, FakeLayer(gone.id, 'New'));
+            await document.refresh();
+          });
+          fake.commands.clear();
+          if (framed) await settle(tester);
+          await finger.moveBy(Offset(2 * pixelsPerSecond(tester), 0));
+          await settle(tester);
+          expect(find.text('New'), findsOneWidget);
+          expect(edits.value, isTrue, reason: 'the finger is still down');
+          expect(
+            barOf(tester, 'New').left,
+            closeTo(handleWidth, 0.01),
+            reason: 'drawn where the new layer is',
+          );
+          await finger.moveBy(Offset(pixelsPerSecond(tester), 0));
+          await letGo(tester, finger);
+          expect(fake.commands, isEmpty);
+          expect(span(28), <double>[0, 10]);
+          await expectFree(tester, layer: 'New');
+        });
+      }
+
+      testWidgets('by $what whose pane goes', (WidgetTester tester) async {
+        await show(tester);
+        final TestGesture finger = await fingerOnB(tester, drags: drags);
+        await tester.pumpWidget(const SizedBox());
+        await settle(tester);
+        expect(edits.value, isTrue, reason: 'the finger is still down');
+        await finger.moveBy(const Offset(60, 0));
+        await letGo(tester, finger);
+        expect(edits.value, isTrue);
+        expect(tester.takeException(), isNull);
+      });
+
+      for (final bool taken in <bool>[false, true]) {
+        testWidgets('by $what whose document ends before its finger is '
+            '${taken ? 'taken away' : 'lifted'}', (WidgetTester tester) async {
+          await show(tester);
+          final TestGesture finger = await fingerOnB(tester, drags: drags);
+          fake.commands.clear();
+          await tester.runAsync(document.dispose);
+          await tester.pump();
+          await finger.moveBy(const Offset(60, 0));
+          await (taken ? finger.cancel() : finger.up());
+          await settle(tester);
+          expect(edits.value, isTrue);
+          expect(fake.commands, isEmpty);
+          expect(find.byType(SnackBar), findsNothing);
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
+
+    for (final bool inView in <bool>[true, false]) {
+      testWidgets('by a drag whose finger was lifted before another layer took '
+          'the id of its own, ${inView ? 'in view' : 'out of view'}, and the new '
+          'one is sent nothing of it', (WidgetTester tester) async {
+        await show(
+          tester,
+          over: FakeComposition.named(<String>[
+            'A',
+            'B',
+            for (int layer = 0; layer < 100; layer++) 'L$layer',
+          ]),
+        );
+        final Completer<void> answer = Completer<void>();
+        fake.slow[EngineCommandIds.layerTiming] = answer.future;
+        final TestGesture finger = await holdFinger(
+          tester,
+          barOf(tester, 'B').center,
+          Offset(pixelsPerSecond(tester), 0),
+        );
+        await settle(tester);
+        // The last value waits for the answer of the call before it.
+        await finger.moveBy(Offset(pixelsPerSecond(tester), 0));
+        await letGo(tester, finger);
+        expect(edits.value, isFalse);
+        if (!inView) {
+          downOf(tester).jumpTo(3000);
+          await settle(tester);
+        }
+        await tester.runAsync(() async {
+          fake.layers.removeAt(1);
+          await document.refresh();
+          fake.layers.insert(1, FakeLayer(28, 'New'));
+          await document.refresh();
+        });
+        answer.complete();
+        await settle(tester);
+        expect(fake.commands, <String>[EngineCommandIds.layerTiming]);
+        if (!inView) {
+          downOf(tester).jumpTo(0);
+          await settle(tester);
+        }
+        await expectFree(tester);
+      });
+    }
+
+    testWidgets(
+      'by a drag that ended with its layer, once the document has read '
+      'after it',
+      (WidgetTester tester) async {
+        await show(tester);
+        final TestGesture finger = await fingerOnB(tester, drags: true);
+        final Completer<void> answer = Completer<void>();
+        fake.slow[EngineCommandIds.layerTiming] = answer.future;
+        await finger.moveBy(const Offset(60, 0));
+        await letGo(tester, finger);
+        expect(edits.value, isFalse);
+        // The round that finds the layer gone is answered, and the one after it is held back.
+        final Completer<void> read = Completer<void>();
+        final DocumentSlice<CompositionLayers> layers = document
+            .composition(FakeComposition.id)
+            .layers;
+        void hold() => fake.slowRead = read.future;
+        layers.addListener(hold);
+        addTearDown(() => layers.removeListener(hold));
+        fake.layers.removeAt(1);
+        unawaited(document.refresh());
+        await settle(tester);
+        expect(find.byType(LayerRow), findsNWidgets(2));
+        expect(edits.value, isFalse);
+        read.complete();
+        await settle(tester);
+        expect(edits.value, isTrue);
+        fake.slowRead = null;
+        answer.complete();
+        await settle(tester);
+        await expectFree(tester);
+      },
+    );
+
+    testWidgets('by a drag taken away before its layer goes, of which there is '
+        'nothing to tell', (WidgetTester tester) async {
+      await show(tester);
+      final Completer<void> answer = Completer<void>();
+      fake.slow[EngineCommandIds.layerTiming] = answer.future;
+      final TestGesture finger = await holdFinger(
+        tester,
+        barOf(tester, 'B').center,
+        Offset(pixelsPerSecond(tester), 0),
+      );
+      await settle(tester);
+      // The take-back waits for the answer.
+      await finger.cancel();
+      await settle(tester);
+      expect(edits.value, isFalse);
+      await elsewhere(tester, () => fake.layers.removeAt(1));
+      await elsewhere(
+        tester,
+        () => fake.layers.insert(1, FakeLayer(28, 'New')),
+      );
+      answer.complete();
+      await settle(tester);
+      expect(find.byType(SnackBar), findsNothing);
+      await expectFree(tester);
+    });
+
+    testWidgets('by a drag whose pane goes as a call of it is out, once the '
+        'document has read what that did', (WidgetTester tester) async {
+      await show(tester);
+      final TestGesture finger = await fingerOnB(tester, drags: true);
+      final Completer<void> read = Completer<void>();
+      fake.slowRead = read.future;
+      // Something reads the composition when the pane no longer does.
+      final DocumentSlice<CompositionState> settings = document
+          .composition(FakeComposition.id)
+          .settings;
+      void listen() {}
+      settings.addListener(listen);
+      addTearDown(() => settings.removeListener(listen));
+      await finger.moveBy(const Offset(60, 0));
+      await tester.pumpWidget(const SizedBox());
+      await settle(tester);
+      expect(edits.value, isFalse);
+      read.complete();
+      await settle(tester);
+      expect(edits.value, isTrue);
+      await letGo(tester, finger);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('by a drag the engine refuses, once its finger is lifted', (
+      WidgetTester tester,
+    ) async {
+      await show(tester);
+      final TestGesture finger = await fingerOnB(tester, drags: true);
+      fake.refusing[EngineCommandIds.layerTiming] =
+          const CommandFailedException(
+            EngineCommandIds.layerTiming,
+            'no such layer',
+            message: 'layer.timing: no such layer',
+          );
+      await finger.moveBy(Offset(pixelsPerSecond(tester), 0));
+      await settle(tester);
+      expect(find.text('layer.timing: no such layer'), findsOneWidget);
+      expect(edits.value, isFalse, reason: 'the finger is still down');
+      await finger.moveBy(Offset(pixelsPerSecond(tester), 0));
+      await letGo(tester, finger);
+      expect(span(28), <double>[1, 11]);
+      await expectFree(tester);
+    });
+
+    /// What is pressed or dropped and made by one call, and the call's command.
+    final Map<String, Future<void> Function(WidgetTester tester)> calls =
+        <String, Future<void> Function(WidgetTester tester)>{
+          EngineCommandIds.engineBatch: (WidgetTester tester) async {
+            await elsewhere(
+              tester,
+              () => fake
+                ..time = 4
+                ..selected = <int>[28],
+            );
+            await tester.tap(find.widgetWithText(TextButton, 'Split'));
+          },
+          EngineCommandIds.layerArrange: (WidgetTester tester) =>
+              reorderBy(tester, 0, 2),
+          EngineCommandIds.layerSelect: (WidgetTester tester) =>
+              tester.tapAt(barOf(tester, 'B').center),
+          EngineCommandIds.timeSet: (WidgetTester tester) =>
+              tester.tapAt(rulerAt(tester, 4)),
+        };
+    calls.forEach((
+      String command,
+      Future<void> Function(WidgetTester tester) make,
+    ) {
+      testWidgets('by $command once it has been answered and read, or refused, '
+          'though the pane goes meanwhile', (WidgetTester tester) async {
+        for (final (bool refused, bool gone) in <(bool, bool)>[
+          (false, false),
+          (true, false),
+          (false, true),
+          (true, true),
+        ]) {
+          final String how = 'refused $refused, gone $gone';
+          await show(tester);
+          await make(tester);
+          await settle(tester);
+          // The same with the engine holding its answer back, and then the read.
+          if (refused) {
+            fake.refusing[command] = CommandFailedException(
+              command,
+              'no',
+              message: '$command: no',
+            );
+          }
+          final Completer<void> answer = Completer<void>();
+          fake.slow[command] = answer.future;
+          await make(tester);
+          await settle(tester);
+          expect(edits.value, isFalse, reason: how);
+          if (gone) await tester.pumpWidget(const SizedBox());
+          final Completer<void> read = Completer<void>();
+          if (!gone) fake.slowRead = read.future;
+          answer.complete();
+          await settle(tester);
+          if (!gone) {
+            expect(edits.value, isFalse, reason: '$how: it is not read yet');
+          }
+          read.complete();
+          await settle(tester);
+          expect(edits.value, isTrue, reason: how);
+          expect(
+            find.text('$command: no'),
+            refused && !gone ? findsOneWidget : findsNothing,
+          );
+          if (!gone) await expectFree(tester);
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump(const Duration(seconds: 10));
+        }
+      });
+    });
+
+    testWidgets(
+      'by a row that is dropped where it was, taken away by the system, '
+      'or put back as the layers change or its pane goes',
+      (WidgetTester tester) async {
+        for (final (String how, Future<void> Function(TestGesture finger) end)
+            in <(String, Future<void> Function(TestGesture finger))>[
+              ('dropped', (TestGesture finger) => finger.up()),
+              ('taken away', (TestGesture finger) => finger.cancel()),
+              (
+                'the layers change',
+                (_) => elsewhere(
+                  tester,
+                  () => fake.layers.add(fake.layers.removeAt(0)),
+                ),
+              ),
+              (
+                'a layer goes',
+                (_) => elsewhere(tester, () => fake.layers.removeLast()),
+              ),
+              ('the pane goes', (_) => tester.pumpWidget(const SizedBox())),
+              ('the document ends', (_) => tester.runAsync(document.dispose)),
+            ]) {
+          await show(tester);
+          // Before the first frame it is carried in, and after some.
+          for (final double by in <double>[0, 10]) {
+            if (how != 'dropped' && how != 'taken away' && by > 0) continue;
+            final TestGesture finger = await lift(tester, 0, by);
+            expect(carried, findsOneWidget, reason: how);
+            expect(edits.value, isFalse, reason: how);
+            await end(finger);
+            await tester.pumpAndSettle();
+            await settle(tester);
+            if (how == 'the document ends') {
+              await finger.up();
+              await tester.pumpAndSettle();
+            }
+            expect(edits.value, isTrue, reason: how);
+            expect(fake.commands, isEmpty, reason: how);
+            expect(carried, findsNothing, reason: how);
+            if (how == 'dropped' || how == 'taken away') {
+              await expectFree(tester);
+              fake.commands.clear();
+            }
+          }
+          expect(tester.takeException(), isNull, reason: how);
+          await tester.pumpWidget(const SizedBox());
+        }
+      },
+    );
+
+    testWidgets(
+      'by a row that is lifted and let go of with no frame in between',
+      (WidgetTester tester) async {
+        await show(tester);
+        final TestGesture finger = await tester.startGesture(
+          tester.getCenter(handleOf(0)),
+        );
+        await tester.pump(kLongPressTimeout - const Duration(milliseconds: 1));
+        expect(edits.value, isTrue);
+        await tester.binding.delayed(const Duration(milliseconds: 2));
+        expect(edits.value, isFalse, reason: 'it is lifted');
+        await finger.cancel();
+        expect(edits.value, isTrue);
+        await settle(tester);
+        expect(carried, findsNothing);
+        await expectFree(tester);
+      },
+    );
+
+    testWidgets('by a press that the list lifts nothing for', (
+      WidgetTester tester,
+    ) async {
+      await show(tester);
+      final TimelineScope scope = TimelineScope(
+        document: document,
+        edits: edits,
+        composition: FakeComposition.id,
+        report: (_) {},
+      );
+      addTearDown(scope.dispose);
+      for (final Drag? Function(Offset at) lift in <Drag? Function(Offset at)>[
+        (_) => null,
+        (_) => throw StateError('the list has no such row'),
+      ]) {
+        bool? isFree;
+        final RowLift press = RowLift(scope, () => true)
+          ..onStart = (Offset at) {
+            isFree = edits.value;
+            return lift(at);
+          };
+        press.addPointer(const PointerDownEvent(pointer: 100));
+        GestureBinding.instance.gestureArena.close(100);
+        await tester.pump(kLongPressTimeout);
+        expect(isFree, isFalse);
+        expect(edits.value, isTrue);
+        press.dispose();
+      }
+      expect(tester.takeException(), isStateError);
+    });
+
+    testWidgets('by a drag along the ruler, however it ends', (
+      WidgetTester tester,
+    ) async {
+      for (final (String how, Future<void> Function(TestGesture finger) end)
+          in <(String, Future<void> Function(TestGesture finger))>[
+            ('lifted', (TestGesture finger) => finger.up()),
+            ('taken away', (TestGesture finger) => finger.cancel()),
+            (
+              'refused',
+              (TestGesture finger) async {
+                fake.refusing[EngineCommandIds.timeSet] =
+                    const CommandFailedException(
+                      EngineCommandIds.timeSet,
+                      'no',
+                      message: 'time.set: no',
+                    );
+                await finger.moveBy(const Offset(40, 0));
+                await settle(tester);
+                expect(find.text('time.set: no'), findsOneWidget);
+                expect(edits.value, isFalse, reason: 'the finger is down');
+                await finger.up();
+              },
+            ),
+            ('the pane goes', (_) => tester.pumpWidget(const SizedBox())),
+            (
+              'the document ends',
+              (TestGesture finger) async {
+                await tester.runAsync(document.dispose);
+                await finger.up();
+              },
+            ),
+            (
+              'the project is another',
+              (TestGesture finger) async {
+                fake.path = '/projects/other.ecproj';
+                await tester.runAsync(document.refresh);
+                // Before the frame that shows the other project's timeline, and after it.
+                await finger.moveBy(const Offset(40, 0));
+                await settle(tester);
+                expect(edits.value, isTrue, reason: 'the finger is still down');
+                await finger.moveBy(const Offset(40, 0));
+                await finger.up();
+              },
+            ),
+          ]) {
+        await show(tester);
+        final TestGesture finger = await holdFinger(
+          tester,
+          rulerAt(tester, 5),
+          Offset(pixelsPerSecond(tester) * 2, 0),
+        );
+        await settle(tester);
+        expect(fake.time, closeTo(7, 0.001), reason: how);
+        expect(edits.value, isFalse, reason: how);
+        await end(finger);
+        await settle(tester);
+        expect(edits.value, isTrue, reason: how);
+        expect(fake.time, closeTo(7, 0.001), reason: how);
+        if (how != 'the pane goes' && how != 'the document ends') {
+          await expectFree(tester);
+        }
+        expect(tester.takeException(), isNull, reason: how);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 10));
+      }
+    });
+  });
+
+  group('a row that is dropped', () {
+    testWidgets(
+      'stays where it was dropped while the engine has not answered, and no '
+      'other is lifted until it has',
+      (WidgetTester tester) async {
+        await show(tester);
+        final Completer<void> answer = Completer<void>();
+        fake.slow[EngineCommandIds.layerArrange] = answer.future;
         await reorderBy(tester, 0, 2);
         await settle(tester);
         List<String> shown() => <String>['A', 'B', 'C']
@@ -1269,22 +2539,23 @@ void main() {
                 barOf(tester, a).top.compareTo(barOf(tester, b).top),
           );
         expect(shown(), <String>['B', 'C', 'A']);
-        fake.slow[EngineCommandIds.layerArrange] = second.future;
+
+        // The place a second row would go to is one of an order the engine may refuse.
+        final TestGesture other = await lift(tester, 0, rowHeight * 0.75);
+        expect(carried, findsNothing);
+        answer.complete();
+        await settle(tester);
+        await letGo(tester, other);
+        expect(shown(), <String>['B', 'C', 'A']);
+
         await reorderBy(tester, 0, 1);
         await settle(tester);
         expect(shown(), <String>['C', 'B', 'A']);
-        expect(fake.commands, isEmpty);
-        first.complete();
-        await settle(tester);
-        expect(fake.commands, hasLength(1));
-        expect(shown(), <String>['C', 'B', 'A'], reason: 'the second drop');
-        second.complete();
-        await settle(tester);
-        expect(shown(), <String>['C', 'B', 'A']);
-        expect(
-          <String>[for (final FakeLayer layer in fake.layers) layer.name],
-          <String>['C', 'B', 'A'],
-        );
+        expect(namesOf(fake), <String>['C', 'B', 'A']);
+        expect(fake.commands, <String>[
+          EngineCommandIds.layerArrange,
+          EngineCommandIds.layerArrange,
+        ]);
       },
     );
 
@@ -1321,69 +2592,77 @@ void main() {
     testWidgets('is carried over its own pane alone', (
       WidgetTester tester,
     ) async {
-      await show(tester);
-      await zoomIn(tester);
-      final TestGesture finger = await lift(tester, 0, 20);
-      expect(
-        find.descendant(
-          of: find.byType(CompositionTimeline),
-          matching: find.byType(LayerRow),
+      // The pane is part of the screen, so that there is a place beside it on each side.
+      const Rect area = Rect.fromLTRB(40, 200, 350, 600);
+      await show(
+        tester,
+        around: (Widget pane) => ColoredBox(
+          color: const Color(0xFF00FF00),
+          child: Stack(
+            children: <Widget>[Positioned.fromRect(rect: area, child: pane)],
+          ),
         ),
-        findsNWidgets(3),
       );
+      await zoomIn(tester);
+
+      /// Where the picture of the screen differs from [other], as what is seen of it.
+      Future<ByteData> picture() async => (await tester.runAsync(() async {
+        final ui.Image image = await tester
+            .renderObject<RenderRepaintBoundary>(
+              find.byKey(const ValueKey<String>('the screen')),
+            )
+            .toImage();
+        final ByteData? bytes = await image.toByteData();
+        image.dispose();
+        return bytes;
+      }))!;
+      final ByteData before = await picture();
+      final TestGesture finger = await lift(tester, 1, 0);
+      expect(carried, findsOneWidget);
+
+      for (final Offset to in <Offset>[
+        Offset(195, area.top - 60),
+        Offset(195, area.bottom + 60),
+      ]) {
+        await finger.moveTo(to);
+        await tester.pump(const Duration(milliseconds: 400));
+        final Rect row = tester.getRect(carried);
+        expect(area.contains(row.topLeft), isFalse, reason: '$to');
+        expect(row.width, greaterThan(area.width), reason: 'as wide as a zoom');
+        final ByteData now = await picture();
+        bool changed(int x, int y) =>
+            now.getUint32((y * 390 + x) * 4) !=
+            before.getUint32((y * 390 + x) * 4);
+        bool inside = false;
+        for (int y = 0; y < 844; y++) {
+          for (int x = 0; x < 390; x++) {
+            if (!changed(x, y)) continue;
+            expect(
+              area.contains(Offset(x.toDouble(), y.toDouble())),
+              isTrue,
+              reason: 'painted at $x, $y with the finger at $to',
+            );
+            inside = true;
+          }
+        }
+        expect(inside, isTrue, reason: 'the rows make room for it');
+      }
       await finger.up();
       await tester.pumpAndSettle();
+      await settle(tester);
     });
   });
 
   group('a screen reader', () {
-    /// The semantics under the timeline, each label with what can be done with it.
-    Map<String, SemanticsNode> nodes(WidgetTester tester) {
-      final Map<String, SemanticsNode> found = <String, SemanticsNode>{};
-      void read(SemanticsNode node) {
-        final SemanticsData data = node.getSemanticsData();
-        if (data.label.isNotEmpty) found[data.label] = node;
-        for (final SemanticsAction scroll in <SemanticsAction>[
-          SemanticsAction.scrollLeft,
-          SemanticsAction.scrollRight,
-        ]) {
-          // The rows are as wide as the screen here, so nothing scrolls along time.
-          expect(
-            data.hasAction(scroll),
-            isFalse,
-            reason: 'a drag of "${data.label}" told as a scroll names no place',
-          );
-        }
-        node.visitChildren((SemanticsNode child) {
-          read(child);
-          return true;
-        });
-      }
-
-      read(tester.getSemantics(find.byType(TimelinePane)));
-      return found;
-    }
-
-    void act(SemanticsNode node, SemanticsAction action, [String? custom]) =>
-        node.owner!.performAction(
-          node.id,
-          action,
-          custom == null
-              ? null
-              : CustomSemanticsAction.getIdentifier(
-                  CustomSemanticsAction(label: custom),
-                ),
-        );
-
     testWidgets('does each of the operations, with what names its layer and '
         'its place', (WidgetTester tester) async {
       final SemanticsHandle handle = tester.ensureSemantics();
       await show(tester);
       expect(
-        nodes(tester).keys,
+        nodesOf(tester).keys,
         containsAll(<String>['Playhead', 'A', 'Reorder A', 'B', 'Reorder B']),
       );
-      final SemanticsNode playhead = nodes(tester)['Playhead']!;
+      final SemanticsNode playhead = nodesOf(tester)['Playhead']!;
       expect(playhead.value, '0.00 seconds');
       expect(playhead.increasedValue, '2.00 seconds');
       for (int press = 0; press < 2; press++) {
@@ -1394,13 +2673,13 @@ void main() {
       act(playhead, SemanticsAction.decrease);
       await settle(tester);
       expect(fake.time, closeTo(2, 1e-9));
-      expect(nodes(tester)['Playhead']!.value, '2.00 seconds');
+      expect(nodesOf(tester)['Playhead']!.value, '2.00 seconds');
 
       const SemanticsAction custom = SemanticsAction.customAction;
-      act(nodes(tester)['A']!, custom, 'Trim the start to the playhead');
+      act(nodesOf(tester)['A']!, custom, 'Trim the start to the playhead');
       await settle(tester);
       expect(span(4), <double>[2, 10]);
-      act(nodes(tester)['B']!, custom, 'Trim the end to the playhead');
+      act(nodesOf(tester)['B']!, custom, 'Trim the end to the playhead');
       await settle(tester);
       expect(span(28), <double>[0, 2]);
       await elsewhere(
@@ -1409,15 +2688,15 @@ void main() {
           ..inPoint = 1
           ..outPoint = 11,
       );
-      act(nodes(tester)['C']!, custom, 'Move to the playhead');
+      act(nodesOf(tester)['C']!, custom, 'Move to the playhead');
       await settle(tester);
       expect(span(52), <double>[2, 12]);
 
-      act(nodes(tester)['C']!, SemanticsAction.tap);
+      act(nodesOf(tester)['C']!, SemanticsAction.tap);
       await settle(tester);
       expect(fake.selected, <int>[52]);
       expect(
-        nodes(tester)['C'],
+        nodesOf(tester)['C'],
         matchesSemantics(
           label: 'C',
           hasSelectedState: true,
@@ -1432,11 +2711,17 @@ void main() {
       );
       act(playhead, SemanticsAction.increase);
       await settle(tester);
-      await tester.tap(find.widgetWithText(TextButton, 'Split'));
+      final SemanticsNode split = nodesOf(tester)['Split']!;
+      expect(
+        split.getSemanticsData().hasAction(SemanticsAction.tap),
+        isTrue,
+        reason: 'a press a screen reader can make',
+      );
+      act(split, SemanticsAction.tap);
       await settle(tester);
       expect(fake.layers, hasLength(4));
 
-      act(nodes(tester)['Reorder A']!, custom, 'Move down');
+      act(nodesOf(tester)['Reorder A']!, custom, 'Move down');
       await settle(tester);
       expect(
         <String>[for (final FakeLayer layer in fake.layers) layer.name],
@@ -1455,7 +2740,7 @@ void main() {
             message: 'layer.timing: no such layer',
           );
       act(
-        nodes(tester)['A']!,
+        nodesOf(tester)['A']!,
         SemanticsAction.customAction,
         'Move to the playhead',
       );
@@ -1723,7 +3008,7 @@ void main() {
         size: const Size(320, 640),
         over: FakeComposition.named(<String>['A'])
           ..duration = 3600
-          ..timeSet = 3599.5,
+          ..time = 3599.5,
       );
       expect(tester.takeException(), isNull);
       final Finder time = find.text('3599.50 s');

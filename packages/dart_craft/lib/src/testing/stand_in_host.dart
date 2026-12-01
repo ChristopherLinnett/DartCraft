@@ -38,6 +38,7 @@ const _jobEvents = 'dev.flutter.pigeon.dart_craft.CraftBridgeEvents.jobEvents';
 
 /// Every host method of the bridge, in the order its definition writes them.
 const hostMethods = [
+  'beginSession',
   'startEngine',
   'runningEngines',
   'request',
@@ -86,9 +87,10 @@ typedef McpCall = ({int handle, String line});
 /// text that crossed.
 typedef JobCall = ({int handle, int id, String method, String params});
 
-/// A frame asked of the engine `handle`: its `params` as the JSON text that crossed, and whether it was asked for as a
-/// PNG file's bytes ([CraftEngine.framePng]) rather than as pixels.
-typedef FrameCall = ({int handle, String params, bool asPng});
+/// A frame asked of the engine `handle`: its `params` as the JSON text that crossed, and the `layout` it was asked for
+/// in ([CraftEngine.frameBytes] asks for premultiplied pixels, [CraftEngine.frameRgba] for straight ones,
+/// [CraftEngine.framePng] for a PNG file).
+typedef FrameCall = ({int handle, String params, FrameLayout layout});
 
 /// An engine the native side holds, as [CraftEngine.running] lists it: its `handle` and its `noun`.
 typedef HeldEngine = ({int handle, String noun});
@@ -138,6 +140,29 @@ final class StandInHost {
   /// How many turns of the microtask queue a report is waited for. One that is heard is heard in three.
   static const _turnsToHear = 100;
 
+  /// The hosts that began a session, by its number, each held weakly: a block is the host's that answered it, and the
+  /// host that answers now is not always that one. A host a test has done with is let go of by the collector, though a
+  /// session it began lives as long as the isolate does.
+  static final Map<int, WeakReference<StandInHost>> _beganBy = {};
+
+  /// What takes a block for a session, which is a C function: the native side tells Dart where it is, and Dart calls
+  /// it before it reads a byte of a block. The one function serves every host, which it finds by the session, so no
+  /// host is kept by it: a function that is made for a host holds the host, and its calls, for as long as the isolate
+  /// lives. A host that is gone has nobody to ask and refuses nothing: an answer of it can still be on its way, and
+  /// its block is whoever's it reaches.
+  static final NativeCallable<Int32 Function(Int64, Int64)> _take =
+      NativeCallable.isolateLocal((int session, int block) {
+        final host = _beganBy[session]?.target;
+        host?.taken.add((session, block));
+        return host?.has(block) ?? true ? 1 : 0;
+      }, exceptionalReturn: 0)..keepIsolateAlive = false;
+
+  /// A host that answers nothing until it is scripted, and stands in for nothing until it is installed.
+  StandInHost() {
+    // What Dart asks of its own accord is no call of a test's, and no test scripts it.
+    _on('beginSession', (_) => begun);
+  }
+
   int _lastJob = 0;
   bool _isListenedTo = false;
 
@@ -149,6 +174,41 @@ final class StandInHost {
   @internal
   final Map<String, FutureOr<Object?> Function(List<Object?> arguments)>
   handlers = {};
+
+  /// The number of the session this host last began, which every call that can be answered with a block names first.
+  ///
+  /// @nodoc
+  @internal
+  int session = 0;
+
+  /// The blocks Dart took so far, each with the session it took it for.
+  ///
+  /// @nodoc
+  @internal
+  final List<(int session, int block)> taken = [];
+
+  /// What a take answers: whether this host still had the block. It does unless a test says otherwise.
+  ///
+  /// @nodoc
+  @internal
+  bool Function(int block) has = (block) => true;
+
+  /// A session this host begins: a number of its own, which is the one byte the session's end gives back as its
+  /// isolate ends, since the C library's `free` is the function that ends it and nothing else of a platform is asked
+  /// for. The number of each is its own so that no byte is freed twice.
+  ///
+  /// @nodoc
+  @internal
+  BlockSessionMessage get begun {
+    session = cLibraryMalloc()(1).address;
+    _beganBy.removeWhere((_, began) => began.target == null);
+    _beganBy[session] = WeakReference(this);
+    return BlockSessionMessage(
+      session: session,
+      take: _take.nativeFunction.address,
+      end: cLibraryFree().address,
+    );
+  }
 
   /// Every call made so far: the method's name in the bridge, and the arguments it carried.
   ///
@@ -214,6 +274,8 @@ final class StandInHost {
     }
     _installed = null;
     _isListenedTo = false;
+    // A session begun here is no other native side's, as a device's own, which would refuse each block made for it.
+    startBridgeAnew();
     for (final method in hostMethods) {
       installed.setHandler('$channelPrefix$method', null);
     }
@@ -321,12 +383,13 @@ final class StandInHost {
     );
   }
 
-  /// Says what a frame answers. [CraftEngine.frameBytes] and [CraftEngine.frameImage] take its pixels, and
-  /// [CraftEngine.framePng] its bytes as they are, with whatever size the frame says.
+  /// Says what a frame answers. [CraftEngine.frameBytes], [CraftEngine.frameRgba] and [CraftEngine.frameImage] take
+  /// its pixels, and [CraftEngine.framePng] its bytes as they are, with whatever size the frame says.
   ///
   /// The bytes cross as a real frame's do, as native memory the engine's side of Dart gives back. Pixels are four bytes
   /// each, and a frame whose size does not agree with its bytes fails the call. A real host renders the frame it was
-  /// asked for; here the size and the pixels are the script's.
+  /// asked for; here the size and the pixels are the script's, and they cross as the layout that was asked for, whatever
+  /// [FrameData.layout] the script's frame says.
   void onFrame(FutureOr<FrameData> Function(FrameCall frame) answer) =>
       _on('frame', (arguments) async {
         final frame = await answer(_frame(arguments));
@@ -446,34 +509,36 @@ StartCall _start(List<Object?> arguments) {
   );
 }
 
+// A call of the six that can be answered with a block names its session first, which a reader skips.
+
 RequestCall _request(List<Object?> arguments) => (
-  handle: arguments[0]! as int,
-  method: arguments[1]! as String,
-  params: _text(arguments[2]),
-);
-
-McpCall _mcp(List<Object?> arguments) =>
-    (handle: arguments[0]! as int, line: _text(arguments[1]));
-
-int _recovery(List<Object?> arguments) => arguments[0]! as int;
-
-int _shutDown(List<Object?> arguments) => arguments[0]! as int;
-
-JobCall _job(List<Object?> arguments) => (
-  handle: arguments[0]! as int,
-  id: arguments[1]! as int,
+  handle: arguments[1]! as int,
   method: arguments[2]! as String,
   params: _text(arguments[3]),
 );
 
+McpCall _mcp(List<Object?> arguments) =>
+    (handle: arguments[1]! as int, line: _text(arguments[2]));
+
+int _recovery(List<Object?> arguments) => arguments[1]! as int;
+
+int _shutDown(List<Object?> arguments) => arguments[0]! as int;
+
+JobCall _job(List<Object?> arguments) => (
+  handle: arguments[1]! as int,
+  id: arguments[2]! as int,
+  method: arguments[3]! as String,
+  params: _text(arguments[4]),
+);
+
 int _cancelled(List<Object?> arguments) => arguments[0]! as int;
 
-int _held(List<Object?> arguments) => arguments[0]! as int;
+int _held(List<Object?> arguments) => arguments[1]! as int;
 
 FrameCall _frame(List<Object?> arguments) => (
-  handle: arguments[0]! as int,
-  params: _text(arguments[1]),
-  asPng: arguments[2]! as FrameFormatMessage == FrameFormatMessage.png,
+  handle: arguments[1]! as int,
+  params: _text(arguments[2]),
+  layout: layoutOfBridgeFormat(arguments[3]! as FrameFormatMessage),
 );
 
 String _text(Object? carried) => utf8.decode(carried! as Uint8List);

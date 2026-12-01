@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:effects_dart/effects_dart.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'bar_places.dart';
+import 'finger_drag.dart';
 import 'layer_listenables.dart';
+import 'one_finger.dart';
+import 'row_lift.dart';
 import 'time_scale.dart';
 import 'timeline_scope.dart';
 
@@ -20,26 +22,43 @@ const double handleWidth = fingerSize;
 /// What a drag on a row does to its layer.
 enum _Grab { move, trimIn, trimOut }
 
-/// A drag of a layer: what it does, the gesture that sends it, and the layer as it was when the
-/// drag began, which the gesture's `pending` is added to.
-typedef _Drag = ({
-  _Grab grab,
-  DocumentGesture<double> gesture,
-  LayerState origin,
-});
-
-/// A finger that is down on a row: which pointer it is, the place it took the bar by, how far it
-/// has gone since, and the drag it makes, once it makes one.
-final class _Finger {
-  _Finger(this.grab, this.pointer);
+/// A finger's drag of a layer, which moves its gesture as far as the finger moves.
+final class _LayerDrag extends FingerDrag {
+  _LayerDrag(
+    TimelineScope scope,
+    super.of,
+    this.grab,
+    this.origin, {
+    required super.gesture,
+    required this._secondsAt,
+  }) : super(document: scope.document, report: scope.report);
 
   final _Grab grab;
 
-  /// The pointer this finger is, which is the only one that moves its drag or ends it.
-  final int pointer;
+  /// The layer as it was when the drag began, which the gesture's `pending` is added to.
+  final LayerState origin;
 
-  double seconds = 0;
-  _Drag? drag;
+  /// How long a movement along the row is, as the row is laid out now.
+  final double Function(double pixels) _secondsAt;
+
+  double _seconds = 0;
+
+  @override
+  void move(Offset by, Offset at) =>
+      gesture.update(_seconds += _secondsAt(by.dx));
+
+  /// Takes the drag back, and tells when it may not: another call was made beside the drag's, and
+  /// undoing would take that one's step back instead, so what the drag did stands.
+  @override
+  Future<void> takeAway() async {
+    if (!gesture.isLive) return ended(gesture.end);
+    await ended(() async {
+      if (await gesture.cancel() || wasDropped) return;
+      report(
+        'The drag was taken away, and what it had moved could not be undone.',
+      );
+    });
+  }
 }
 
 /// One layer of the composition as a row of the timeline: a handle to reorder it by, and a bar over
@@ -48,11 +67,12 @@ final class _Finger {
 /// The row is built again when its layer changes, while a drag of it goes on, and when its layer is
 /// selected or let go; and not when another layer changes.
 class LayerRow extends StatefulWidget {
-  /// The row of [layer], the [index]th of the list it is in.
+  /// The row of [layer], which [slice] holds, the [index]th of the list it is in.
   const LayerRow({
     super.key,
     required this.scope,
     required this.layer,
+    required this.slice,
     required this.index,
     required this.scale,
     required this.width,
@@ -65,6 +85,10 @@ class LayerRow extends StatefulWidget {
 
   /// The layer's id.
   final int layer;
+
+  /// What the document holds of the layer. A layer that takes the id of one that is gone has a
+  /// slice of its own, and so a row of its own, with a key of its own.
+  final DocumentSlice<LayerState> slice;
 
   /// The row's place in the list it is reordered in.
   final int index;
@@ -88,7 +112,7 @@ class LayerRow extends StatefulWidget {
 
 class _LayerRowState extends State<LayerRow> {
   late final TimelineScope _scope = widget.scope;
-  late DocumentSlice<LayerState> _slice = _scope.row(widget.layer);
+  late final DocumentSlice<LayerState> _slice = widget.slice;
   late final Derived<SelectionState, bool> _selected =
       Derived<SelectionState, bool>(
         _scope.document.selection,
@@ -96,151 +120,68 @@ class _LayerRowState extends State<LayerRow> {
             held?.active.layers.contains(widget.layer) ?? false,
       );
 
-  /// The finger that drags the bar, while one does.
-  _Finger? _finger;
-
   /// The last drag of the row, which shows a value until the document has read what it did.
-  _Drag? _drag;
-
-  @override
-  void didUpdateWidget(LayerRow old) {
-    super.didUpdateWidget(old);
-    // The engine gives the id of a layer that is gone to the next one it makes, and the row may
-    // not have left the list in between: the slice of the one that is gone has closed for good.
-    if (_slice.isClosed) _slice = _scope.row(widget.layer);
-  }
+  _LayerDrag? _drag;
 
   @override
   void dispose() {
-    // A drag whose finger has been lifted ends by itself, with its last value sent.
-    if (_drag?.gesture case final gesture? when gesture.isLive) {
-      gesture.dispose();
-    }
     _selected.dispose();
     super.dispose();
   }
 
-  /// The finger of the event being told to this row: the raw events reach it before the drag
-  /// recognizer is told of them, so the drag callback fired in the same breath is of that finger.
-  /// A drag's own callbacks name no finger, and another finger on the same place must be known.
-  int? _dispatching;
-
-  /// Takes the drag of the finger that came down on [grab], unless a finger is dragging a layer
-  /// already: the engine makes one undo step of the calls that follow each other, so two drags do
-  /// not run at once.
-  void _down(_Grab grab) {
-    final int? pointer = _dispatching;
-    if (pointer == null || _scope.isDragging) return;
-    _finger = _Finger(grab, pointer);
-  }
-
-  /// Moves the drag of the finger it was begun by, by [pixels]. Another finger on the same place is
-  /// another finger: its own drag is refused, and it moves this one not.
-  void _move(_Grab grab, double pixels) {
-    final _Finger? finger = _finger;
-    if (finger == null ||
-        finger.grab != grab ||
-        _dispatching != finger.pointer) {
-      return;
-    }
-    finger.seconds += widget.scale.secondsAt(pixels);
-    // A finger that comes down before the drag before it has ended makes its own once it has.
-    (finger.drag ??= _begin(grab))?.gesture.update(finger.seconds);
-  }
-
-  _Drag? _begin(_Grab grab) {
+  _LayerDrag? _begin(_Grab grab) {
     final LayerState? origin = _slice.value;
-    if (origin == null || !_scope.isFree) return null;
+    if (origin == null) return null;
     final begin = switch (grab) {
       _Grab.move => _scope.timeline.beginMove,
       _Grab.trimIn => _scope.timeline.beginTrimIn,
       _Grab.trimOut => _scope.timeline.beginTrimOut,
     };
-    final DocumentGesture<double> gesture = begin(
-      composition: _scope.composition,
-      layers: <int>[widget.layer],
-      frameRate: widget.frameRate,
+    final _LayerDrag drag = _LayerDrag(
+      _scope,
+      _slice,
+      grab,
+      origin,
+      gesture: begin(
+        composition: _scope.composition,
+        layers: <int>[widget.layer],
+        frameRate: widget.frameRate,
+      ),
+      secondsAt: (double pixels) => widget.scale.secondsAt(pixels),
     );
-    // The gesture ends when the engine refuses a call of it, wherever the finger is then: the
-    // refusal is told when it comes, and not when the finger is lifted.
-    final void Function(String line) report = _scope.report;
-    gesture.error.addListener(() {
-      if (gesture.error.value case final CraftException failure) {
-        report(failure.message);
-      }
-    });
-    _scope.begin(gesture);
-    final _Drag drag = (grab: grab, gesture: gesture, origin: origin);
+    _scope.drag = drag;
     setState(() => _drag = drag);
     return drag;
   }
 
-  /// Ends what the finger of [pointer] does on [grab], as [how] says. A drag the engine's refusal
-  /// has ended has told it already, and is not ended again here.
-  ///
-  /// A cancel gives back what the drag did, and answers `false` when it may not: another call was
-  /// made beside the drag's, and undoing would take that one's step back instead. What the drag did
-  /// then stands, which is the person's to know, so it is told.
-  ///
-  /// A drag that never began, because no gesture could be made while the timeline was still
-  /// answering the one before, has nothing to give back. A lift of it sends what the finger moved
-  /// as a call of its own, which the engine answers after that one, of the layer as it is then; the
-  /// system taking the touch away asked for nothing, so it sends nothing.
-  Future<void> _lift(
-    _Grab grab,
-    int pointer, {
-    required Future<Object?> Function(DocumentGesture<double> gesture) how,
-    required bool keep,
-  }) async {
-    final _Finger? finger = _finger;
-    if (finger == null || finger.grab != grab || finger.pointer != pointer) {
-      return;
-    }
-    _finger = null;
-    if (finger.drag case final _Drag drag) {
-      if (!drag.gesture.isLive) return;
-      try {
-        if (await how(drag.gesture) case false) {
-          _scope.report(
-            'The drag was taken away, and what it had moved could not be undone.',
-          );
-        }
-      } on CraftException {
-        // The gesture's `error` has told it.
-      }
-      return;
-    }
-    if (!keep || finger.seconds == 0 || _slice.value == null) return;
-    await _scope.run(
-      () => switch (grab) {
-        _Grab.move => _scope.timeline.move(
-          composition: _scope.composition,
-          layers: <int>[widget.layer],
-          by: finger.seconds,
-        ),
-        _Grab.trimIn => _scope.timeline.trim(
-          composition: _scope.composition,
-          layers: <int>[widget.layer],
-          inBy: finger.seconds,
-        ),
-        _Grab.trimOut => _scope.timeline.trim(
-          composition: _scope.composition,
-          layers: <int>[widget.layer],
-          outBy: finger.seconds,
-        ),
-      },
-    );
-  }
-
   void _select() => unawaited(
-    _scope.run(
+    _scope.edit(
+      _slice,
       () => _scope.document.engine.layer.select(layers: <int>[widget.layer]),
     ),
   );
 
-  /// Makes [call], a move or a trim of the layer, with the time the playhead is at.
-  VoidCallback _atPlayhead(Future<void> Function(double seconds) call) =>
-      () => unawaited(_scope.run(() => call(_scope.playhead.value)));
+  /// Makes [call], a move or a trim of the layer, with the time the playhead is at and the layer
+  /// as it is.
+  VoidCallback _atPlayhead(
+    Future<void> Function(double seconds, LayerState layer) call,
+  ) => () {
+    final LayerState? layer = _slice.value;
+    if (layer == null) return _scope.reportStale();
+    unawaited(_scope.edit(_slice, () => call(_scope.playhead.value, layer)));
+  };
+
+  /// Takes a finger that comes down on the handle for one that lifts the row, while no edit has the
+  /// turn: one that comes down meanwhile lifts nothing, then or later.
+  void _press(PointerDownEvent down) {
+    if (!_scope.edits.value) return;
+    SliverReorderableList.maybeOf(context)?.startItemDragReorder(
+      index: widget.index,
+      event: down,
+      recognizer: RowLift(_scope, () => mounted)
+        ..gestureSettings = MediaQuery.maybeGestureSettingsOf(context),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -271,8 +212,8 @@ class _LayerRowState extends State<LayerRow> {
     across: _scope.across,
     from: 0,
     width: handleWidth,
-    child: ReorderableDelayedDragStartListener(
-      index: widget.index,
+    child: Listener(
+      onPointerDown: _press,
       child: ColoredBox(
         color: Theme.of(context).colorScheme.surface,
         child: Icon(Icons.drag_handle, semanticLabel: 'Reorder $name'),
@@ -283,7 +224,7 @@ class _LayerRowState extends State<LayerRow> {
   Widget _bar(BuildContext context, LayerState layer) {
     // While a drag shows a value the layer is as it was when the drag began, and the value is the
     // whole of the drag so far: the slice may hold some of it already.
-    final _Drag? drag = _drag;
+    final _LayerDrag? drag = _drag;
     final double? shift = drag?.gesture.pending.value;
     final LayerState shown = shift == null ? layer : drag!.origin;
     double inPoint = shown.inPoint;
@@ -354,7 +295,7 @@ class _LayerRowState extends State<LayerRow> {
                 const CustomSemanticsAction(
                   label: 'Move to the playhead',
                 ): _atPlayhead(
-                  (double seconds) => _scope.timeline.move(
+                  (double seconds, LayerState layer) => _scope.timeline.move(
                     composition: _scope.composition,
                     layers: <int>[widget.layer],
                     by: seconds - layer.inPoint,
@@ -363,7 +304,7 @@ class _LayerRowState extends State<LayerRow> {
                 const CustomSemanticsAction(
                   label: 'Trim the start to the playhead',
                 ): _atPlayhead(
-                  (double seconds) => _scope.timeline.trim(
+                  (double seconds, _) => _scope.timeline.trim(
                     composition: _scope.composition,
                     layers: <int>[widget.layer],
                     inPoint: seconds,
@@ -372,7 +313,7 @@ class _LayerRowState extends State<LayerRow> {
                 const CustomSemanticsAction(
                   label: 'Trim the end to the playhead',
                 ): _atPlayhead(
-                  (double seconds) => _scope.timeline.trim(
+                  (double seconds, _) => _scope.timeline.trim(
                     composition: _scope.composition,
                     layers: <int>[widget.layer],
                     outPoint: seconds,
@@ -422,46 +363,11 @@ class _LayerRowState extends State<LayerRow> {
     width: to - from,
     top: 0,
     bottom: 0,
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      // A drag told to a screen reader as a scroll would name no place: the bar's own semantics
-      // are what it moves and trims the layer by.
-      excludeFromSemantics: true,
-      // A drag measures from where the finger came down, so that what the finger crossed before
-      // the drag was told is not lost. What it adds up is what its own finger moves by: another
-      // finger that comes down on the bar is another finger, and moves the drag not.
-      dragStartBehavior: DragStartBehavior.down,
-      onTap: _select,
-      onHorizontalDragStart: (_) => _down(grab),
-      onHorizontalDragUpdate: (DragUpdateDetails move) =>
-          _move(grab, move.delta.dx),
-      // The drag's own callbacks say nothing of which finger they are of, so the fingers are heard
-      // here instead, and this place is inside the recognizer so that a raw event is heard before
-      // the recognizer is told of it. A finger's own lift ends the drag it began; the system takes
-      // a finger away for a call or the app's going to the background, and ends that finger's drag
-      // alone.
-      child: Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerDown: (PointerDownEvent down) => _dispatching = down.pointer,
-        onPointerMove: (PointerMoveEvent move) => _dispatching = move.pointer,
-        onPointerUp: (PointerUpEvent up) => unawaited(
-          _lift(
-            grab,
-            up.pointer,
-            how: (DocumentGesture<double> gesture) => gesture.end(),
-            keep: true,
-          ),
-        ),
-        onPointerCancel: (PointerCancelEvent gone) => unawaited(
-          _lift(
-            grab,
-            gone.pointer,
-            how: (DocumentGesture<double> gesture) => gesture.cancel(),
-            keep: false,
-          ),
-        ),
-        child: child,
-      ),
+    child: OneFinger(
+      scope: _scope,
+      onTap: (_) => _select(),
+      onDrag: () => _begin(grab),
+      child: child,
     ),
   );
 }

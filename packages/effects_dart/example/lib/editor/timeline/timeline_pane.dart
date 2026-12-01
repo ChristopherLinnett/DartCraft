@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../common/edit_turn.dart';
 import 'bar_places.dart';
 import 'layer_listenables.dart';
 import 'layer_row.dart';
@@ -17,12 +18,20 @@ const double zoomStep = 2;
 
 /// The layers of the composition that is active in [document], as rows over time.
 class TimelinePane extends StatelessWidget {
-  /// The timeline of [document]. [onRowBuilt] is called with a layer's id each time its row is
-  /// built, which a test counts rebuilds with.
-  const TimelinePane({super.key, required this.document, this.onRowBuilt});
+  /// The timeline of [document], which it changes as [edits] says. [onRowBuilt] is called with a
+  /// layer's id each time its row is built, which a test counts rebuilds with.
+  const TimelinePane({
+    super.key,
+    required this.document,
+    required this.edits,
+    this.onRowBuilt,
+  });
 
   /// The document of the project that is open.
   final EffectsDocument document;
+
+  /// The turn to change the project.
+  final EditTurn edits;
 
   /// Called each time a row's picture is built.
   final void Function(int layer)? onRowBuilt;
@@ -32,14 +41,21 @@ class TimelinePane extends StatelessWidget {
     // What it listens to is the document's.
     key: ObjectKey(document),
     document: document,
+    edits: edits,
     onRowBuilt: onRowBuilt,
   );
 }
 
 class _ActiveTimeline extends StatefulWidget {
-  const _ActiveTimeline({super.key, required this.document, this.onRowBuilt});
+  const _ActiveTimeline({
+    super.key,
+    required this.document,
+    required this.edits,
+    this.onRowBuilt,
+  });
 
   final EffectsDocument document;
+  final EditTurn edits;
   final void Function(int layer)? onRowBuilt;
 
   @override
@@ -73,6 +89,7 @@ class _ActiveTimelineState extends State<_ActiveTimeline> {
         : CompositionTimeline(
             key: ValueKey<(int, int)>((composition, _left)),
             document: widget.document,
+            edits: widget.edits,
             composition: composition,
             onClosed: () => setState(() => _left++),
             onRowBuilt: widget.onRowBuilt,
@@ -104,10 +121,11 @@ class _Unread extends StatelessWidget {
 /// One composition's timeline: a toolbar, a ruler with the playhead over it, and a row for each
 /// layer.
 class CompositionTimeline extends StatefulWidget {
-  /// The timeline of [composition] in [document].
+  /// The timeline of [composition] in [document], which it changes as [edits] says.
   const CompositionTimeline({
     super.key,
     required this.document,
+    required this.edits,
     required this.composition,
     required this.onClosed,
     this.onRowBuilt,
@@ -115,6 +133,9 @@ class CompositionTimeline extends StatefulWidget {
 
   /// The document the composition is in.
   final EffectsDocument document;
+
+  /// The turn to change the project.
+  final EditTurn edits;
 
   /// The composition's id.
   final int composition;
@@ -133,6 +154,7 @@ class CompositionTimeline extends StatefulWidget {
 class _CompositionTimelineState extends State<CompositionTimeline> {
   late final TimelineScope _scope = TimelineScope(
     document: widget.document,
+    edits: widget.edits,
     composition: widget.composition,
     report: _report,
   );
@@ -185,20 +207,34 @@ class _CompositionTimelineState extends State<CompositionTimeline> {
     across.jumpTo((middle - pixels / 2).clamp(0, pixels * (to - 1)));
   }
 
-  Future<void> _reorder(int from, int place) async {
-    final List<int> ids = <int>[..._scope.order.value];
-    final int layer = ids.removeAt(from);
-    ids.insert(place, layer);
-    _scope.order.show(ids);
-    await _scope.run(
-      () => _scope.timeline.reorder(
-        composition: _scope.composition,
-        layers: <int>[layer],
-        index: place + 1,
-      ),
+  /// The turn as the row that is being dropped has it, or the one that was dropped last had it.
+  EditHold? _dropped;
+
+  /// Puts the layer of the row at [from] of [shown] at [place], and shows it there meanwhile.
+  Future<void> _reorder(List<int> shown, int from, int place) async {
+    // The list says which rows it was asked of by their places as it was built.
+    if (!identical(shown, _scope.order.value)) return _scope.reportStale();
+    // A row that was lifted hands the turn on to the call its drop is.
+    _dropped?.giveBack();
+    final int layer = shown[from];
+    await _scope.edit(
+      _scope.settings,
+      () {
+        _scope.order.show(
+          <int>[...shown]
+            ..removeAt(from)
+            ..insert(place, layer),
+        );
+        return _scope.timeline.reorder(
+          composition: _scope.composition,
+          layers: <int>[layer],
+          index: place + 1,
+        );
+      },
+      onRead: () {
+        if (mounted) _scope.order.follow();
+      },
     );
-    await _scope.document.refresh();
-    if (mounted) _scope.order.follow(ids);
   }
 
   @override
@@ -232,43 +268,48 @@ class _CompositionTimelineState extends State<CompositionTimeline> {
           onZoomOut: zoom > 1 ? () => zoomBy(1 / zoomStep) : null,
           onZoomIn: zoom < most ? () => zoomBy(zoomStep) : null,
         ),
-        // A row that is lifted is carried over this pane alone, however wide the zoom makes it.
         Expanded(
-          child: Overlay.wrap(
-            child: SingleChildScrollView(
-              controller: _scope.across,
-              scrollDirection: Axis.horizontal,
-              child: SizedBox(
-                width: handleWidth + pixels * zoom,
-                child: Stack(
-                  children: <Widget>[
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        Padding(
-                          padding: const EdgeInsets.only(left: handleWidth),
-                          child: TimeRuler(
-                            playhead: _scope.playhead,
-                            duration: timebase.duration,
-                            scale: scale,
-                            across: _scope.across,
+          // A screen reader is offered nothing that would be no edit while another has the turn.
+          child: ValueListenableBuilder<bool>(
+            valueListenable: _scope.edits,
+            builder: (BuildContext context, bool isFree, Widget? rows) =>
+                Semantics(blockUserActions: !isFree, child: rows),
+            // A row that is lifted is carried over this pane alone, however wide the zoom makes it.
+            child: Overlay.wrap(
+              child: SingleChildScrollView(
+                controller: _scope.across,
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(
+                  width: handleWidth + pixels * zoom,
+                  child: Stack(
+                    children: <Widget>[
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          Padding(
+                            padding: const EdgeInsets.only(left: handleWidth),
+                            child: TimeRuler(
+                              scope: _scope,
+                              duration: timebase.duration,
+                              scale: scale,
+                            ),
                           ),
-                        ),
-                        Expanded(
-                          child: _rows(
-                            scale,
-                            pixels * zoom,
-                            timebase.frameRate,
+                          Expanded(
+                            child: _rows(
+                              scale,
+                              pixels * zoom,
+                              timebase.frameRate,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    PlayheadLine(
-                      playhead: _scope.playhead,
-                      scale: scale,
-                      offset: handleWidth,
-                    ),
-                  ],
+                        ],
+                      ),
+                      PlayheadLine(
+                        playhead: _scope.playhead,
+                        scale: scale,
+                        offset: handleWidth,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -288,8 +329,9 @@ class _CompositionTimelineState extends State<CompositionTimeline> {
                   key: _list,
                   itemExtent: rowHeight,
                   itemCount: ids.length,
+                  onReorderEnd: (_) => _dropped = _scope.lift,
                   onReorderItem: (int from, int place) =>
-                      unawaited(_reorder(from, place)),
+                      unawaited(_reorder(ids, from, place)),
                   proxyDecorator: (Widget row, _, _) =>
                       Material(elevation: 6, child: row),
                   itemBuilder: (BuildContext context, int index) =>
@@ -317,10 +359,12 @@ class _CompositionTimelineState extends State<CompositionTimeline> {
             made.onBuilt == widget.onRowBuilt) {
       return made;
     }
+    final DocumentSlice<LayerState> slice = _scope.row(layer);
     return _rowsMade[layer] = LayerRow(
-      key: _RowKey(_scope, layer),
+      key: _RowKey(_scope, slice),
       scope: _scope,
       layer: layer,
+      slice: slice,
       index: index,
       scale: scale,
       width: width,
@@ -331,20 +375,23 @@ class _CompositionTimelineState extends State<CompositionTimeline> {
 }
 
 /// The key of a layer's row in one timeline, which the row keeps its state by as it is lifted, and
-/// as it comes to stand at another place.
+/// as it comes to stand at another place. It is the layer's slice, which is the layer's alone: the
+/// engine gives the id of a layer that is gone to the next one it makes.
 @optionalTypeArgs
 final class _RowKey extends GlobalObjectKey {
-  const _RowKey(this.scope, this.layer) : super(layer);
+  const _RowKey(this.scope, super.slice);
 
   final TimelineScope scope;
-  final int layer;
 
   @override
   bool operator ==(Object other) =>
-      other is _RowKey && identical(other.scope, scope) && other.layer == layer;
+      other is _RowKey &&
+      identical(other.scope, scope) &&
+      identical(other.value, value);
 
   @override
-  int get hashCode => Object.hash(identityHashCode(scope), layer);
+  int get hashCode =>
+      Object.hash(identityHashCode(scope), identityHashCode(value));
 }
 
 /// A button as big as a finger, which an icon button is not by its size alone.
@@ -396,29 +443,32 @@ class _Toolbar extends StatelessWidget {
         ),
       ),
       ListenableBuilder(
-        listenable: scope.document.selection,
-        builder: (BuildContext context, _) {
-          final List<int> selected =
-              scope.document.selection.value?.active.layers ?? const <int>[];
-          return TextButton.icon(
-            style: TextButton.styleFrom(
-              minimumSize: const Size.square(fingerSize),
-            ),
-            onPressed: selected.isEmpty
-                ? null
-                : () => unawaited(
-                    scope.run(
-                      () => scope.timeline.split(
-                        composition: scope.composition,
-                        layers: selected,
-                      ),
-                    ),
-                  ),
-            icon: const Icon(Icons.content_cut),
-            label: const Text('Split'),
-          );
-        },
+        listenable: Listenable.merge(<Listenable>[
+          scope.document.selection,
+          scope.edits,
+        ]),
+        builder: (BuildContext context, _) => TextButton.icon(
+          style: TextButton.styleFrom(
+            minimumSize: const Size.square(fingerSize),
+          ),
+          onPressed: _selected.isEmpty || !scope.edits.value ? null : _split,
+          icon: const Icon(Icons.content_cut),
+          label: const Text('Split'),
+        ),
       ),
     ],
+  );
+
+  List<int> get _selected =>
+      scope.document.selection.value?.active.layers ?? const <int>[];
+
+  void _split() => unawaited(
+    scope.edit(
+      scope.settings,
+      () => scope.timeline.split(
+        composition: scope.composition,
+        layers: _selected,
+      ),
+    ),
   );
 }
