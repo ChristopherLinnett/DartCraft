@@ -329,8 +329,18 @@ String? readKeyframeWarning(ReplyValue keyframe) {
   return switch (advised.value) {
     final String words => words,
     final Object? came =>
-      'The engine gave a warning this package does not read: ${jsonEncode(came)}',
+      'The engine gave a warning this package does not read: ${_asItCame(came)}',
   };
+}
+
+/// [came] as JSON where JSON can say it, and as Dart writes it where it cannot (a number that is
+/// not finite, anywhere in it): telling the advice must never fail the call it is about.
+String _asItCame(Object? came) {
+  try {
+    return jsonEncode(came);
+  } on JsonUnsupportedObjectError {
+    return '$came';
+  }
 }
 
 /// The value of a property the engine calls [type], which is `null` for a group's: a vector or a

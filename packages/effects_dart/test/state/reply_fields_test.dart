@@ -870,6 +870,25 @@ void main() {
       }
     });
 
+    test('a warning holding a number JSON cannot write is told as Dart writes '
+        'it, and never fails the read it is about', () {
+      // A reply the engine's transport decodes never holds such a number, but the
+      // advice is told whatever it holds: telling it must not turn what the
+      // engine did into a failure.
+      for (final (Object given, String told) in <(Object, String)>[
+        (double.nan, 'NaN'),
+        (<String, Object?>{'at': double.infinity}, '{at: Infinity}'),
+      ]) {
+        expect(
+          readKeyframeWarning(
+            ReplyValue('get_property', <String, Object?>{'warning': given}),
+          ),
+          'The engine gave a warning this package does not read: $told',
+          reason: '$given',
+        );
+      }
+    });
+
     test('stands when a keyframe\'s warning is of any shape, the reader told '
         'what came when it is not the words the engine answers it with', () {
       // The warning is the engine's advice about what it did, not the read's own
