@@ -15,7 +15,7 @@ import 'package:effects_dart_example/editor/common/media_source.dart';
 import 'package:effects_dart_example/editor/common/project_session.dart';
 import 'package:effects_dart_example/editor/common/project_store.dart';
 import 'package:effects_dart_example/editor/editor_app.dart';
-import 'package:effects_dart_example/editor/media/media_importer.dart';
+import 'package:effects_dart_example/editor/common/media_importer.dart';
 import 'package:effects_dart_example/editor/shell/parts.dart';
 import 'package:effects_dart_example/editor/shell/workspace_layout.dart';
 import 'package:effects_dart_example/editor/shell/workspace_screen.dart';
@@ -234,7 +234,9 @@ void main() {
         'which stays', () async {
       final StandInEngine engine = StandInEngine((_, _) => imported);
       final ProjectSession session = await sessionOver(engine);
-      await importMedia(session, offerOf('clip.mp4'));
+      final ImportMade made = await importMedia(session, offerOf('clip.mp4'));
+      expect(made.items, <Object?>[1], reason: 'the engine answered one item');
+      expect(made.merged, isFalse);
       final Directory media = session.folder.mediaDirectory;
       expect(filesIn(media), <String>['clip.mp4']);
       expect(sentTo(engine).last, <String, Object?>{
@@ -352,7 +354,12 @@ void main() {
           },
         ),
       );
-      await importMedia(session, offerOf('other.ecproj'));
+      final ImportMade made = await importMedia(
+        session,
+        offerOf('other.ecproj'),
+      );
+      expect(made.items, isEmpty);
+      expect(made.merged, isTrue);
       expect(filesIn(session.folder.mediaDirectory), <String>['other.ecproj']);
     });
 
@@ -961,6 +968,12 @@ void main() {
       );
     }
 
+    // What a part that is built shows in its pane, where the title is not it.
+    const Map<String, String> shows = <String, String>{
+      'Media': 'Import media',
+      'Inspector': 'Select a layer to see its properties',
+    };
+
     final List<EditorPart> withPane = <EditorPart>[
       for (final EditorPart part in editorParts)
         if (part.pane != null) part,
@@ -986,9 +999,7 @@ void main() {
           expect(
             find.descendant(
               of: find.byType(Card),
-              matching: find.text(
-                part.title == 'Media' ? 'Import media' : part.title,
-              ),
+              matching: find.text(shows[part.title] ?? part.title),
             ),
             findsOneWidget,
             reason: part.title,

@@ -42,14 +42,14 @@ class ReplyLimitTest : HostTesting() {
         val host = counting()
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
         // The stand-in's reply is the letters between two quotes.
-        val reply = pigeon { host.request(handle, "big", json("""{"bytes":${MAX_REPLY_BYTES - 2}}""")) }
+        val reply = pigeon { host.request(SESSION, handle, "big", json("""{"bytes":${MAX_REPLY_BYTES - 2}}""")) }
         assertEquals(MAX_REPLY_BYTES.toLong(), reply.byteLength)
     }
 
     @Test fun `a reply one byte over the limit is refused by name, size and limit, and never copied`() {
         val host = counting()
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val error = failure { host.request(handle, "big", json("""{"bytes":${MAX_REPLY_BYTES - 1}}""")) }
+        val error = failure { host.request(SESSION, handle, "big", json("""{"bytes":${MAX_REPLY_BYTES - 1}}""")) }
         assertEquals("reply-too-large", error.code)
         assertEquals(words(MAX_REPLY_BYTES + 1), error.message)
         assertEquals(mapOf("size" to MAX_REPLY_BYTES + 1L, "limit" to MAX_REPLY_BYTES.toLong()), error.details)
@@ -59,16 +59,16 @@ class ReplyLimitTest : HostTesting() {
     @Test fun `a command whose reply is refused has still changed the document`() {
         val host = counting()
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val error = failure { host.request(handle, "edit", json("""{"bytes":${MAX_REPLY_BYTES * 2}}""")) }
+        val error = failure { host.request(SESSION, handle, "edit", json("""{"bytes":${MAX_REPLY_BYTES * 2}}""")) }
         assertEquals("reply-too-large", error.code)
-        assertEquals("""{"edits":1}""", pigeon { host.request(handle, "edits", json("{}")) }.text())
+        assertEquals("""{"edits":1}""", pigeon { host.request(SESSION, handle, "edits", json("{}")) }.text())
     }
 
     @Test fun `the engine goes on after a refusal and the next call answers`() {
         val host = counting()
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        failure { host.request(handle, "big", json("""{"bytes":${MAX_REPLY_BYTES * 2}}""")) }
-        assertEquals("""{"after":true}""", pigeon { host.request(handle, "echo", json("""{"after":true}""")) }.text())
+        failure { host.request(SESSION, handle, "big", json("""{"bytes":${MAX_REPLY_BYTES * 2}}""")) }
+        assertEquals("""{"after":true}""", pigeon { host.request(SESSION, handle, "echo", json("""{"after":true}""")) }.text())
         assertEquals(1, encoded.get())
     }
 
@@ -81,9 +81,9 @@ class ReplyLimitTest : HostTesting() {
         val params = """{"a":"$text"}"""
         val size = params.utf8Length()
         assertTrue(params.length < MAX_REPLY_BYTES && size > MAX_REPLY_BYTES)
-        assertEquals(words(size.toInt()), failure { host.request(handle, "echo", json(params)) }.message)
+        assertEquals(words(size.toInt()), failure { host.request(SESSION, handle, "echo", json(params)) }.message)
         val fits = """{"a":"${"é".repeat(letters - 10)}"}"""
-        assertEquals(fits.utf8Length(), pigeon { host.request(handle, "echo", json(fits)) }.byteLength)
+        assertEquals(fits.utf8Length(), pigeon { host.request(SESSION, handle, "echo", json(fits)) }.byteLength)
     }
 
     // ---- an mcp line
@@ -93,9 +93,9 @@ class ReplyLimitTest : HostTesting() {
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
         // The stand-in answers `re:` and the line.
         val atLimit = "x".repeat(MAX_REPLY_BYTES - 3)
-        assertEquals(MAX_REPLY_BYTES.toLong(), pigeon { host.mcp(handle, json(atLimit)) }!!.byteLength)
+        assertEquals(MAX_REPLY_BYTES.toLong(), pigeon { host.mcp(SESSION, handle, json(atLimit)) }!!.byteLength)
         val encodedBefore = encoded.get()
-        val error = failure { host.mcp(handle, json(atLimit + "x")) }
+        val error = failure { host.mcp(SESSION, handle, json(atLimit + "x")) }
         assertEquals("reply-too-large", error.code)
         assertEquals(words(MAX_REPLY_BYTES + 1), error.message)
         assertEquals(encodedBefore, encoded.get())
@@ -107,23 +107,23 @@ class ReplyLimitTest : HostTesting() {
         val host = counting()
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
         val job = pigeon { host.reserveJob() }
-        val error = failure { host.runJob(handle, job, "big", json("""{"bytes":${MAX_REPLY_BYTES - 1}}""")) }
+        val error = failure { host.runJob(SESSION, handle, job, "big", json("""{"bytes":${MAX_REPLY_BYTES - 1}}""")) }
         assertEquals("reply-too-large", error.code)
         assertEquals(words(MAX_REPLY_BYTES + 1), error.message)
         assertEquals(0, encoded.get())
         // A Dart that restarted joins the job the host still holds, and is told the same.
-        assertEquals(words(MAX_REPLY_BYTES + 1), failure { host.awaitJob(job) }.message)
+        assertEquals(words(MAX_REPLY_BYTES + 1), failure { host.awaitJob(SESSION, job) }.message)
         assertEquals(0, encoded.get())
         pigeon { host.forgetJob(job) }
         val next = pigeon { host.reserveJob() }
-        assertEquals("{}", pigeon { host.runJob(handle, next, "echo", json("{}")) }.text())
+        assertEquals("{}", pigeon { host.runJob(SESSION, handle, next, "echo", json("{}")) }.text())
     }
 
     @Test fun `a job's result of exactly the limit crosses`() {
         val host = counting()
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
         val job = pigeon { host.reserveJob() }
-        assertEquals(MAX_REPLY_BYTES.toLong(), pigeon { host.runJob(handle, job, "big", json("""{"bytes":${MAX_REPLY_BYTES - 2}}""")) }.byteLength)
+        assertEquals(MAX_REPLY_BYTES.toLong(), pigeon { host.runJob(SESSION, handle, job, "big", json("""{"bytes":${MAX_REPLY_BYTES - 2}}""")) }.byteLength)
     }
 
     // ---- a frame is no reply
@@ -132,7 +132,7 @@ class ReplyLimitTest : HostTesting() {
         val memory = CountingMemory()
         val host = host(memory = memory)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val frame = pigeon { host.frame(handle, json("""{"width":2200,"height":2000}"""), FrameFormatMessage.BGRA8PREMULTIPLIED) }
+        val frame = pigeon { host.frame(SESSION, handle, json("""{"width":2200,"height":2000}"""), FrameFormatMessage.BGRA8PREMULTIPLIED) }
         assertEquals(2200L * 2000 * 4, frame.byteLength)
         assertTrue(frame.byteLength > MAX_REPLY_BYTES)
     }
@@ -147,7 +147,7 @@ class ReplyLimitTest : HostTesting() {
         val long = "é".repeat(MAX_FAILURE_TEXT_BYTES)
         val error =
             failure {
-                host.request(handle, "fail", json("""{"kind":"commandFailed","detail":"$long","command":"$long","step":3}"""))
+                host.request(SESSION, handle, "fail", json("""{"kind":"commandFailed","detail":"$long","command":"$long","step":3}"""))
             }
         assertEquals("commandFailed", error.code)
         val parts = error.details as Map<*, *>
@@ -163,8 +163,8 @@ class ReplyLimitTest : HostTesting() {
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
         val job = pigeon { host.reserveJob() }
         val params = json("""{"kind":"notFound","detail":"${"x".repeat(MAX_FAILURE_TEXT_BYTES * 2)}"}""")
-        val ran = failure { host.runJob(handle, job, "fail", params) }
-        val joined = failure { host.awaitJob(job) }
+        val ran = failure { host.runJob(SESSION, handle, job, "fail", params) }
+        val joined = failure { host.awaitJob(SESSION, job) }
         val detail = (ran.details as Map<*, *>)["detail"] as String
         assertEquals(MAX_FAILURE_TEXT_BYTES.toLong(), detail.utf8Length())
         assertEquals(detail, (joined.details as Map<*, *>)["detail"])
@@ -209,7 +209,7 @@ class ReplyLimitTest : HostTesting() {
         EngineRegistry.register("failing-start") { _, _, _ -> throw NotFoundException(long, long) }
         val host = host()
         val handle = pigeon { host.startEngine("refusing-mcp", options) }
-        val refused = failure { host.mcp(handle, json("{}")) }
+        val refused = failure { host.mcp(SESSION, handle, json("{}")) }
         val notStarted = failure { host.startEngine("failing-start", options) }
         for (error in listOf(refused, notStarted)) {
             assertEquals("notFound", error.code)
@@ -264,7 +264,7 @@ class ReplyLimitTest : HostTesting() {
         // The start succeeded, and the refusal is made again each time the report is asked for.
         val handle = pigeon { host.startEngine("long-recovery", options) }
         repeat(2) {
-            val error = failure { host.recovery(handle) }
+            val error = failure { host.recovery(SESSION, handle) }
             assertEquals("reply-too-large", error.code)
             assertEquals(words(MAX_REPLY_BYTES + 1), error.message)
         }
@@ -279,7 +279,7 @@ class ReplyLimitTest : HostTesting() {
         pigeon { host.shutDown(handle) }
         // The report the host remembers is held to the limit as what a live engine answers is.
         repeat(2) {
-            val error = failure { host.recovery(handle) }
+            val error = failure { host.recovery(SESSION, handle) }
             assertEquals("reply-too-large", error.code)
             assertEquals(words(MAX_REPLY_BYTES + 1), error.message)
         }
@@ -297,11 +297,11 @@ class ReplyLimitTest : HostTesting() {
         // is clean, as the report is no failure of it; and the words the host remembers answer as the same bytes,
         // of the same kind, however often they are asked.
         val handle = pigeon { host.startEngine("long-recovery-fails", options) }
-        val before = failure { host.recovery(handle) }
+        val before = failure { host.recovery(SESSION, handle) }
         pigeon { host.shutDown(handle) }
         pigeon { host.shutDown(handle) }
-        val after = failure { host.recovery(handle) }
-        val again = failure { host.recovery(handle) }
+        val after = failure { host.recovery(SESSION, handle) }
+        val again = failure { host.recovery(SESSION, handle) }
         for (error in listOf(before, after, again)) {
             assertEquals("io", error.code)
             assertTrue(error.message!!.endsWith(cut))

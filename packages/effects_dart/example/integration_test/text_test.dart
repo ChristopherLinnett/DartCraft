@@ -389,6 +389,29 @@ void main() {
       reason: 'a control the engine answered a type for stands unfiled',
     );
 
+    // What the media control stands for is the project's own copy of the file: the pane copied it
+    // into the project's media folder and asked the engine to import the copy, so the original,
+    // anywhere else on the machine, can go and the card still shows the picture.
+    final List<File> copies = projects
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((File file) => file.path.endsWith('/media/photo.png'))
+        .toList();
+    expect(
+      copies,
+      hasLength(1),
+      reason: 'the file was not copied into the project once',
+    );
+    final FrameData standing = await frameOf(tester, document, comp);
+    picture.deleteSync();
+    await tester.runAsync(document.refresh);
+    expect(
+      (await frameOf(tester, document, comp)).bytes,
+      standing.bytes,
+      reason:
+          'the frame is made of the project\'s copy, not of the original file',
+    );
+
     // Every control the engine answered is accounted for: the fillable ones above, each
     // in the field its type says; the rest shown on the card as ones there is no filling
     // here, each with the words of its own type, and no more such words than those
@@ -559,6 +582,40 @@ void main() {
       );
     },
   );
+
+  testWidgets('a composition made for a first text layer and the layer ride one undo '
+      'step, and one undo takes the pair back', (WidgetTester tester) async {
+    final EffectsDocument document = await openTextPane(tester, 'Paired');
+    void heard() {}
+    document.history.addListener(heard);
+    addTearDown(() => document.history.removeListener(heard));
+
+    await tester.tap(find.text('Add text'));
+    await until(tester, theTextField());
+    expect(
+      document.history.value!.steps.length,
+      2,
+      reason:
+          'the composition and its layer were made in one step of the history',
+    );
+    expect(
+      document.history.value!.currentStep.label,
+      'Add text',
+      reason: 'the step says what it added',
+    );
+
+    await made(tester, document, document.undo);
+    expect(
+      document.activeComposition.value!.active,
+      isNull,
+      reason: 'one undo took the composition and its layer back together',
+    );
+    expect(
+      find.text('Add text'),
+      findsOneWidget,
+      reason: 'the pane says again that nothing is open to write in',
+    );
+  });
 
   testWidgets('a new project in this one\'s place lets a card go', (
     WidgetTester tester,

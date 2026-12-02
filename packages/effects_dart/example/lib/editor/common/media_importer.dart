@@ -2,9 +2,9 @@ import 'dart:io';
 
 import 'package:effects_dart/effects_dart.dart';
 
-import '../common/last_name.dart';
-import '../common/media_source.dart';
-import '../common/project_session.dart';
+import 'last_name.dart';
+import 'media_source.dart';
+import 'project_session.dart';
 
 /// The engine declined a file: [reasons] are its own words, one for each.
 final class MediaRefused implements Exception {
@@ -21,34 +21,43 @@ final class MediaRefused implements Exception {
   String toString() => '$name was not imported: ${reasons.join('; ')}';
 }
 
-/// Imports [offer] into the project of [session]: the editor's copy of the file goes in the
-/// project's media folder, and the engine imports that copy, so the saved project keeps finding it.
+/// What the engine made of an imported file: the items it made of it, as it gave them, and whether
+/// the file was instead a whole project the engine merged into this one and so made no item of at
+/// all. A merged file has no items.
+typedef ImportMade = ({List<Object?> items, bool merged});
+
+/// Imports [offer] into the project of [session], and answers what the engine made of the file.
+///
+/// The editor's copy of the file goes in the project's media folder, and the engine imports that
+/// copy, so the saved project keeps finding it.
 ///
 /// A file the engine does not take is not a failed call: its reasons come in the reply, and are
 /// thrown as a [MediaRefused], with the copy removed. What the engine refuses the call with, as a
 /// [CraftException], and what the copy fails with are thrown as they are, and remove it too. The
-/// copy of a file the engine made anything of stays, since the project names it.
-Future<void> importMedia(ProjectSession session, MediaOffer offer) async {
+/// copy of a file the engine made anything of stays, since the project names it, even where what
+/// the file was put to afterwards refused it.
+Future<ImportMade> importMedia(ProjectSession session, MediaOffer offer) async {
   final Directory folder = session.folder.mediaDirectory;
   await folder.create(recursive: true);
   final File copy = await _freshFile(folder, offer.name);
   var imported = false;
   try {
     await offer.copyTo(copy);
-    _requireTaken(
+    final ImportMade made = _requireTaken(
       offer.name,
       await session.document.engine.file.import_(paths: <String>[copy.path]),
     );
     imported = true;
+    return made;
   } finally {
     if (!imported && await copy.exists()) await copy.delete();
   }
 }
 
-/// Throws a [MediaRefused] unless [reply], the engine's to the import of the file called [name],
-/// says that it made something of it: an item for a file of media, and no item but a project for
-/// a file that is one, which the engine merges into the project.
-void _requireTaken(String name, Object? reply) {
+/// What the engine made, as [reply] — its answer to the import of the file called [name] — says,
+/// or throws a [MediaRefused] where it made nothing: items for a file of media, and no item but a
+/// project for a file that is one, which the engine merges into the project.
+ImportMade _requireTaken(String name, Object? reply) {
   if (reply case {
     'items': final List<Object?> items,
     'errors': final List<Object?> errors,
@@ -57,7 +66,7 @@ void _requireTaken(String name, Object? reply) {
       final List<Object?> projects => projects.isNotEmpty,
       _ => false,
     };
-    if (items.isNotEmpty || merged) return;
+    if (items.isNotEmpty || merged) return (items: items, merged: merged);
     throw MediaRefused(name, <String>[
       if (errors.isEmpty) 'the engine made nothing of it',
       for (final Object? error in errors) '$error',

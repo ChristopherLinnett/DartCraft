@@ -5,8 +5,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' show Size;
 
 import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/dart/element/type.dart';
 import 'package:craft_gate/craft_gate.dart';
 import 'package:dart_craft/dart_craft.dart';
 import 'package:dart_craft/src/testing/stand_in_host.dart'
@@ -16,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
 import 'support/bridge_rules.dart';
+import 'support/native_blocks.dart' show collectHard;
 import 'support/public_api.dart';
 import 'support/second_hosts.dart';
 
@@ -72,6 +75,11 @@ Future<T> _inAZoneThatEnds<T>(Future<T> Function() body) async {
   hasEnded = true;
   return answer;
 }
+
+/// [answer], handed on once [handOn] completes. A function of its own, so that what waits holds these two and nothing
+/// else of whoever asked.
+Future<ByteData?> _after(Future<void> handOn, Future<ByteData?> answer) =>
+    answer.then((answered) => handOn.then((_) => answered));
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
@@ -225,28 +233,50 @@ void main() {
       await shutDown;
     });
 
-    test('a frame comes back with its pixels and its size, as data and as an '
-        'image, and as a file\'s bytes', () async {
-      final engine = await started();
-      final pixels = Uint8List.fromList(List.generate(24, (index) => index));
-      host.onFrame(
-        (frame) => frame.asPng
-            ? FrameData(width: 3, height: 2, bytes: utf8.encode('a file'))
-            : FrameData(width: 3, height: 2, bytes: pixels),
-      );
-      final data = await engine.frameBytes({'at': 1});
-      expect((data.width, data.height), (3, 2));
-      expect(data.bytes, pixels);
-      final image = await engine.frameImage({'at': 2});
-      expect((image.width, image.height), (3, 2));
-      image.dispose();
-      expect(utf8.decode(await engine.framePng({'at': 3})), 'a file');
-      expect(host.frames, [
-        (handle: 7, params: '{"at":1}', asPng: false),
-        (handle: 7, params: '{"at":2}', asPng: false),
-        (handle: 7, params: '{"at":3}', asPng: true),
-      ]);
-    });
+    test(
+      'a frame comes back with its pixels and its size, as data, straight and '
+      'as an image, and as a file\'s bytes, each asked for in its layout',
+      () async {
+        final engine = await started();
+        final pixels = Uint8List.fromList(List.generate(24, (index) => index));
+        host.onFrame(
+          (frame) => frame.layout == FrameLayout.png
+              ? FrameData(
+                  width: 3,
+                  height: 2,
+                  bytes: utf8.encode('a file'),
+                  layout: FrameLayout.png,
+                )
+              : FrameData(width: 3, height: 2, bytes: pixels),
+        );
+        final data = await engine.frameBytes({'at': 1});
+        expect((data.width, data.height), (3, 2));
+        expect(data.bytes, pixels);
+        expect(data.layout, FrameLayout.bgra8Premultiplied);
+        final image = await engine.frameImage({'at': 2});
+        expect((image.width, image.height), (3, 2));
+        image.dispose();
+        expect(utf8.decode(await engine.framePng({'at': 3})), 'a file');
+        final straight = await engine.frameRgba({'at': 4});
+        expect((straight.width, straight.height), (3, 2));
+        expect(straight.bytes, pixels);
+        expect(straight.layout, FrameLayout.rgba8Straight);
+        expect(host.frames, [
+          (
+            handle: 7,
+            params: '{"at":1}',
+            layout: FrameLayout.bgra8Premultiplied,
+          ),
+          (
+            handle: 7,
+            params: '{"at":2}',
+            layout: FrameLayout.bgra8Premultiplied,
+          ),
+          (handle: 7, params: '{"at":3}', layout: FrameLayout.png),
+          (handle: 7, params: '{"at":4}', layout: FrameLayout.rgba8Straight),
+        ]);
+      },
+    );
 
     test(
       'a frame whose size does not agree with its bytes fails the call',
@@ -279,6 +309,29 @@ void main() {
       await first;
       expect(said, [2, 1]);
     });
+
+    for (final (name, then) in [
+      ('is taken away', null),
+      ('has another in its place', StandInHost.new),
+    ]) {
+      test('a frame its script takes its time with comes back once the host '
+          '$name', () async {
+        final engine = await started();
+        final answer = Completer<FrameData>();
+        host.onFrame((_) => answer.future);
+        final frame = engine.frameBytes({});
+        await pumpEventQueue();
+        host.uninstall();
+        final next = then?.call();
+        next?.install(binding.defaultBinaryMessenger.setMockMessageHandler);
+        final pixels = Uint8List.fromList([1, 2, 3, 4]);
+        answer.complete(FrameData(width: 1, height: 1, bytes: pixels));
+        expect((await frame).bytes, pixels);
+        // A block is the host's that answered it, whichever host answers now.
+        expect(host.taken, hasLength(1));
+        expect(next?.taken, next == null ? isNull : isEmpty);
+      });
+    }
 
     test('a script replaces the one before', () async {
       final engine = await started();
@@ -436,6 +489,652 @@ void main() {
     }
   });
 
+  group('a preview over the stand-in host', () {
+    // The host numbers the previews of a test from 1, and each of these makes one.
+    const number = 1;
+    final source = PreviewSource(Uint8List.fromList('{"comp":1}'.codeUnits));
+    final other = PreviewSource(Uint8List.fromList('{"comp":2}'.codeUnits));
+
+    Future<PreviewController> made() async {
+      host.onPreviewCreate(
+        (create) =>
+            (textureId: 41, feed: PreviewFeed.gpu, width: 270, height: 480),
+      );
+      return PreviewController.create(
+        await started(),
+        pixelSize: const Size(540, 960),
+      );
+    }
+
+    /// A preview whose shows draw what they ask, at the moment of their time in microseconds, and whose stop, and whose
+    /// question after the frame last drawn, are answered.
+    Future<PreviewController> drawing() async {
+      host
+        ..onPreviewShow(
+          (show) => (
+            seconds: show.seconds,
+            presentedMicros: (show.seconds * 1000000).round(),
+          ),
+        )
+        ..onPreviewStop((_) {})
+        ..onPreviewShown((_) {});
+      return made();
+    }
+
+    /// Has the preview told to stand at [state], for [error] when it failed.
+    Future<void> stands(PreviewState state, [CraftException? error]) =>
+        host.reportPreview(
+          PreviewReport(
+            preview: number,
+            status: PreviewStatus(state, error: error),
+          ),
+        );
+
+    /// Has the preview report the frame at [seconds], drawn at [micros].
+    Future<void> drew(double seconds, int micros) => host.reportPreview(
+      PreviewReport(
+        preview: number,
+        shown: (seconds: seconds, presentedMicros: micros),
+      ),
+    );
+
+    /// How many frames the preview has drawn, as it tells its counts.
+    Future<int> drawnBy(PreviewController preview) async {
+      await host.reportPreview(
+        const PreviewReport(preview: number, stats: PreviewStats()),
+      );
+      return preview.handle.stats.value.drawn;
+    }
+
+    /// Puts a host that answers a start, and nothing else, in the place of the one before.
+    void anotherHost() => host = StandInHost()
+      ..install(binding.defaultBinaryMessenger.setMockMessageHandler)
+      ..onStart((_) => 7);
+
+    const noComposition = NotFoundException('1', message: 'no composition 1');
+
+    /// A show of [seconds] that is being drawn until the completer it is drawn by completes.
+    (Completer<void>, Future<PreviewShown?>) beingDrawn(
+      PreviewController preview,
+      double seconds,
+    ) {
+      final drawn = Completer<void>();
+      host.onPreviewShow((show) async {
+        if (show.seconds == seconds) {
+          await drawn.future;
+        }
+        return (seconds: show.seconds, presentedMicros: 100);
+      });
+      return (drawn, preview.show(source, seconds: seconds));
+    }
+
+    Matcher isOver(String why) => throwsA(
+      isA<InternalErrorException>().having(
+        (failure) => failure.message,
+        'message',
+        'preview-play-ended: the play ended before its first frame was drawn: '
+            '$why',
+      ),
+    );
+
+    test('is the texture, the feed and the size its script answers, and is '
+        'asked for on its engine at the size asked', () async {
+      final preview = await made();
+      expect(
+        (preview.handle.textureId, preview.handle.feed),
+        (41, PreviewFeed.gpu),
+      );
+      expect(preview.handle.pixelSize.value, const Size(270, 480));
+      expect(
+        preview.handle.status.value,
+        const PreviewStatus(PreviewState.starting),
+      );
+      expect(host.previewCreates, [(handle: 7, width: 540, height: 960)]);
+    });
+
+    test('answers nothing where a call has no script, and holds every call '
+        'all the same', () async {
+      final preview = await made();
+      await expectUnanswered(preview.show(source, seconds: 1.5));
+      await expectUnanswered(
+        preview.play(
+          other,
+          from: 1,
+          framesPerSecond: 24,
+          rate: -2,
+          until: 3,
+          loop: true,
+          reportShown: false,
+        ),
+      );
+      await expectUnanswered(preview.stop());
+      await expectUnanswered(preview.currentShown());
+      await expectUnanswered(preview.setPixelSize(const Size(20, 10)));
+      await expectUnanswered(preview.dispose());
+      expect(host.previewShows, [
+        (preview: number, source: '{"comp":1}', seconds: 1.5),
+      ]);
+      expect(host.previewPlays, [
+        (
+          preview: number,
+          source: '{"comp":2}',
+          from: 1.0,
+          framesPerSecond: 24.0,
+          rate: -2.0,
+          until: 3.0,
+          loop: true,
+          reportShown: false,
+        ),
+      ]);
+      expect(host.previewStops, [number]);
+      expect(host.previewShownCalls, [number]);
+      expect(host.previewSizes, [(preview: number, width: 20, height: 10)]);
+      expect(host.previewEnds, [number]);
+    });
+
+    test('hands each call to its script, and a refusal the script throws '
+        'is the call\'s', () async {
+      final asked = <Object>[];
+      Never refuse(Object call) {
+        asked.add(call);
+        throw const GpuException('no device', message: 'gpu: no device');
+      }
+
+      host
+        ..onPreviewShow(refuse)
+        ..onPreviewPlay(refuse)
+        ..onPreviewStop(refuse)
+        ..onPreviewShown(refuse)
+        ..onPreviewSize(refuse)
+        ..onPreviewEnd(refuse);
+      final preview = await made();
+      for (final call in <Future<Object?> Function()>[
+        () => preview.show(source, seconds: 2),
+        () => preview.play(source, from: 2, framesPerSecond: 24),
+        preview.stop,
+        preview.currentShown,
+        () => preview.setPixelSize(const Size(20, 10)),
+        preview.dispose,
+      ]) {
+        await expectLater(
+          call(),
+          throwsA(
+            isA<GpuException>().having(
+              (refused) => refused.message,
+              'message',
+              'gpu: no device',
+            ),
+          ),
+        );
+      }
+      expect(asked, [
+        host.previewShows.single,
+        host.previewPlays.single,
+        number,
+        number,
+        host.previewSizes.single,
+        number,
+      ]);
+    });
+
+    test('answers a show with the frame it drew, of its own source', () async {
+      final preview = await drawing();
+      final shown = await preview.show(source, seconds: 2.5);
+      expect(shown?.source, same(source));
+      expect((shown?.seconds, shown?.presentedMicros), (2.5, 2500000));
+      expect(preview.handle.shown.value, shown);
+      host.onPreviewShow((_) => null);
+      expect(await preview.show(other, seconds: 3), isNull);
+      expect(preview.handle.shown.value, shown);
+    });
+
+    test('a newer request replaces the one waiting, and never the one being '
+        'drawn', () async {
+      final preview = await drawing();
+      final (firstDrawn, first) = beingDrawn(preview, 1);
+      final second = preview.show(other, seconds: 2);
+      final third = preview.show(other, seconds: 3);
+      expect(await second, isNull);
+      expect(preview.handle.shown.value, isNull);
+      firstDrawn.complete();
+      expect((await first)?.source, same(source));
+      expect((await third)?.seconds, 3);
+      expect(preview.handle.shown.value, await third);
+      expect(host.previewShows.map((show) => show.seconds), [1, 2, 3]);
+      // The one that was replaced was never drawn.
+      await host.reportPreview(
+        const PreviewReport(preview: number, stats: PreviewStats(replaced: 1)),
+      );
+      expect(
+        preview.handle.stats.value,
+        const PreviewStats(drawn: 2, replaced: 1),
+      );
+    });
+
+    test('a show asked as the one before it is answered is drawn after the '
+        'one that waited for it', () async {
+      final preview = await drawing();
+      final (firstDrawn, first) = beingDrawn(preview, 1);
+      final drawn = <double>[];
+      preview.handle.shown.addListener(
+        () => drawn.add(preview.handle.shown.value!.seconds),
+      );
+      final second = preview.show(source, seconds: 2);
+      firstDrawn.complete();
+      await first;
+      await Future.wait([second, preview.show(source, seconds: 3)]);
+      expect(drawn, [1, 2, 3]);
+    });
+
+    test(
+      'a show that is refused leaves its turn to the one that waits',
+      () async {
+        final preview = await drawing();
+        final refused = Completer<PreviewDrawn>();
+        host.onPreviewShow(
+          (show) => show.seconds == 1
+              ? refused.future
+              : (seconds: show.seconds, presentedMicros: 100),
+        );
+        final first = preview.show(source, seconds: 1);
+        final second = preview.show(source, seconds: 2);
+        final failed = expectLater(first, throwsA(isA<NotFoundException>()));
+        refused.completeError(const NotFoundException('1', message: 'no 1'));
+        await failed;
+        expect((await second)?.seconds, 2);
+      },
+    );
+
+    test('a play is answered with the moment it started at once its first '
+        'frame is in the texture', () async {
+      final preview = await drawing();
+      final start = Completer<PreviewStarted>();
+      host.onPreviewPlay((_) => start.future);
+      final playing = preview.play(
+        source,
+        from: 1.04,
+        framesPerSecond: 10,
+        rate: 2,
+      );
+      expect(await preview.currentShown(), isNull);
+      start.complete((startMicros: 250));
+      final playback = await playing;
+      expect((playback.startMicros, playback.from), (250, 1.04));
+      final first = await preview.currentShown();
+      expect(first?.source, same(source));
+      // The frame nearest to where it plays from.
+      expect((first?.seconds, first?.presentedMicros), (1.0, 250));
+    });
+
+    test('a stop answers the last frame drawn, as does the question after it, '
+        'and neither draws one', () async {
+      final preview = await drawing();
+      host.onPreviewPlay((_) => (startMicros: 250));
+      expect(await preview.stop(), isNull);
+      await preview.show(other, seconds: 1);
+      await preview.play(source, from: 2, framesPerSecond: 10);
+      await drew(2.5, 500250);
+      final last = await preview.stop();
+      expect(last?.source, same(source));
+      expect((last?.seconds, last?.presentedMicros), (2.5, 500250));
+      expect(await preview.currentShown(), last);
+      expect(await preview.stop(), last);
+      expect(await drawnBy(preview), 3);
+    });
+
+    test('a stop with nothing playing answers the last frame drawn, as it was '
+        'told, and waits for none that is being drawn', () async {
+      final preview = await drawing();
+      final before = await preview.show(other, seconds: 1);
+      final (secondDrawn, second) = beingDrawn(preview, 2);
+      expect(await preview.stop(), before);
+      secondDrawn.complete();
+      expect((await second)?.source, same(source));
+      expect((await preview.stop())?.seconds, 2);
+    });
+
+    test(
+      'a stop, and the question after the frame last drawn, answer the one '
+      'drawn as they were asked, whatever is drawn before their answer',
+      () async {
+        final preview = await drawing();
+        host.onPreviewPlay((_) => (startMicros: 250));
+        await preview.play(source, from: 2, framesPerSecond: 10);
+        final first = await preview.currentShown();
+        final answered = Completer<void>();
+        host
+          ..onPreviewStop((_) => answered.future)
+          ..onPreviewShown((_) => answered.future);
+        final stopping = preview.stop();
+        final asking = preview.currentShown();
+        await preview.play(other, from: 4, framesPerSecond: 10);
+        answered.complete();
+        expect(await stopping, first);
+        expect(await asking, first);
+        expect(first?.source, same(source));
+        expect(first?.seconds, 2);
+        expect(preview.handle.shown.value, first);
+      },
+    );
+
+    test('a play that a stop, a newer play, the preview\'s end or the loss of '
+        'its surface comes before never starts', () async {
+      for (final (why, ends)
+          in <(String, Future<void> Function(PreviewController))>[
+            ('it was stopped', (preview) => preview.stop()),
+            (
+              'a newer play replaced it',
+              (preview) async {
+                host.onPreviewPlay((_) => (startMicros: 9));
+                await preview.play(other, from: 4, framesPerSecond: 10);
+              },
+            ),
+            (
+              'the preview has ended',
+              (preview) {
+                host.onPreviewEnd((_) {});
+                return preview.dispose();
+              },
+            ),
+            (
+              'the platform took the surface',
+              (preview) => stands(PreviewState.lost),
+            ),
+            (
+              'the engine has ended',
+              (preview) => stands(PreviewState.unavailable),
+            ),
+          ]) {
+        anotherHost();
+        final preview = await drawing();
+        final start = Completer<PreviewStarted>();
+        host.onPreviewPlay((_) => start.future);
+        final failed = expectLater(
+          preview.play(source, from: 0, framesPerSecond: 10),
+          isOver(why),
+          reason: why,
+        );
+        await ends(preview);
+        await failed;
+        // What its script answers later draws nothing.
+        start.complete((startMicros: 250));
+        await pumpEventQueue();
+        if (why != 'the preview has ended') {
+          expect(
+            (await preview.currentShown())?.seconds,
+            why == 'a newer play replaced it' ? 4 : null,
+            reason: why,
+          );
+        }
+      }
+    });
+
+    test('a refusal told of an earlier play leaves one that has not started '
+        'to its start', () async {
+      final preview = await drawing();
+      final start = Completer<PreviewStarted>();
+      host.onPreviewPlay((_) => start.future);
+      final playing = preview.play(source, from: 0, framesPerSecond: 10);
+      await stands(PreviewState.ready, noComposition);
+      start.complete((startMicros: 250));
+      expect((await playing).startMicros, 250);
+    });
+
+    test('a play that is over draws no frame: what is drawn after it is the '
+        'texture\'s own picture, which is told', () async {
+      for (final (how, ends)
+          in <(String, Future<void> Function(PreviewController))>[
+            ('stopped', (preview) => preview.stop()),
+            (
+              'refused a frame',
+              (preview) => stands(PreviewState.ready, noComposition),
+            ),
+            ('lost', (preview) => stands(PreviewState.lost)),
+            (
+              'without an engine',
+              (preview) => stands(PreviewState.unavailable),
+            ),
+            (
+              'in the place of one that is refused',
+              (preview) async {
+                host.onPreviewPlay(
+                  (_) => throw const GpuException('gone', message: 'gpu: gone'),
+                );
+                await expectLater(
+                  preview.play(other, from: 0, framesPerSecond: 10),
+                  throwsA(isA<GpuException>()),
+                );
+              },
+            ),
+          ]) {
+        anotherHost();
+        host.onPreviewPlay((_) => (startMicros: 250));
+        final preview = await drawing();
+        await preview.play(
+          source,
+          from: 0,
+          framesPerSecond: 10,
+          reportShown: false,
+        );
+        // What is told of the play's, as the newest of the preview's, is asked for before it is over.
+        await preview.currentShown();
+        await ends(preview);
+        await drew(0.1, 300);
+        expect(preview.handle.shown.value?.seconds, 0.1, reason: how);
+        expect(preview.handle.shown.value?.source, same(source), reason: how);
+      }
+    });
+
+    test('a report\'s frame is the play\'s while one is under way, and the '
+        'texture\'s own picture drawn again after it', () async {
+      final preview = await drawing();
+      host.onPreviewPlay((_) => (startMicros: 250));
+      Future<PreviewSource?> reported(double seconds) async {
+        await drew(seconds, 300);
+        expect(preview.handle.shown.value?.seconds, seconds);
+        return preview.handle.shown.value?.source;
+      }
+
+      await preview.play(source, from: 0, framesPerSecond: 10);
+      expect(await reported(0.1), same(source));
+      await preview.show(other, seconds: 5);
+      expect(await reported(0.2), same(source));
+      await preview.show(other, seconds: 5);
+      await preview.stop();
+      expect(await reported(5), same(other));
+    });
+
+    test('a play that does not report its frames tells none, and still '
+        'answers the newest when asked', () async {
+      final preview = await drawing();
+      host.onPreviewPlay((_) => (startMicros: 250));
+      await preview.play(
+        source,
+        from: 0,
+        framesPerSecond: 10,
+        reportShown: false,
+      );
+      await drew(0.1, 100250);
+      expect(preview.handle.shown.value, isNull);
+      expect((await preview.currentShown())?.seconds, 0.1);
+    });
+
+    test('a preview that has drawn nothing has no frame to report', () async {
+      await drawing();
+      await expectLater(
+        drew(1, 1),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            'the preview draws no frame unasked: nothing plays, and nothing '
+                'was drawn that it would draw again',
+          ),
+        ),
+      );
+    });
+
+    test('ending a preview answers the requests that wait and are being drawn '
+        'null, and it is held no more', () async {
+      host.onPreviewEnd((_) {});
+      final preview = await drawing();
+      final (firstDrawn, first) = beingDrawn(preview, 1);
+      final second = preview.show(source, seconds: 2);
+      final ending = preview.dispose();
+      expect(await second, isNull);
+      firstDrawn.complete();
+      expect(await first, isNull);
+      await ending;
+      expect(
+        preview.handle.status.value,
+        const PreviewStatus(PreviewState.disposed),
+      );
+      await host.reportPreview(
+        const PreviewReport(preview: number, size: Size(1, 1)),
+      );
+      expect(preview.handle.pixelSize.value, const Size(270, 480));
+    });
+
+    test('a new size is the one its script answers', () async {
+      host.onPreviewSize((asked) => Size(asked.width / 2, asked.height / 2));
+      final preview = await made();
+      await preview.setPixelSize(const Size(640, 480));
+      expect(preview.handle.pixelSize.value, const Size(320, 240));
+    });
+
+    test('a report reaches the handle, each part of it and any of them '
+        'together', () async {
+      const lost = GpuException('surface gone', message: 'gpu: surface gone');
+      final preview = await drawing();
+      final handle = preview.handle;
+      await preview.show(source, seconds: 0.5);
+      await host.reportPreview(
+        const PreviewReport(
+          preview: number,
+          status: PreviewStatus(PreviewState.ready),
+          shown: (seconds: 0.5, presentedMicros: 50),
+          stats: PreviewStats(drawn: 9, replaced: 2, late: 1, renderMillis: 12),
+          size: Size(640, 480),
+        ),
+      );
+      expect(handle.status.value, const PreviewStatus(PreviewState.ready));
+      expect(handle.shown.value?.presentedMicros, 50);
+      // The host counts the frames it drew.
+      expect(
+        handle.stats.value,
+        const PreviewStats(drawn: 2, replaced: 2, late: 1, renderMillis: 12),
+      );
+      expect(handle.pixelSize.value, const Size(640, 480));
+      for (final state in [
+        PreviewState.lost,
+        PreviewState.unavailable,
+        PreviewState.starting,
+        PreviewState.ready,
+      ]) {
+        await stands(state, lost);
+        expect(handle.status.value.state, state);
+        expect(_told(handle.status.value.error!), _told(lost));
+      }
+      expect(handle.shown.value?.presentedMicros, 50);
+      expect(handle.pixelSize.value, const Size(640, 480));
+    });
+
+    test('a report of a preview made in a zone that has ended is refused in '
+        'words, and waits for nothing', () async {
+      final preview = await _inAZoneThatEnds(made);
+      await expectLater(
+        stands(PreviewState.ready),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            startsWith('no preview heard the report'),
+          ),
+        ),
+      );
+      expect(preview.handle.status.value.state, PreviewState.starting);
+    });
+
+    test('a report of a preview the host does not hold is dropped', () async {
+      const ready = PreviewStatus(PreviewState.ready);
+      await stands(PreviewState.ready);
+      final preview = await made();
+      await host.reportPreview(
+        const PreviewReport(preview: number + 1, status: ready),
+      );
+      expect(preview.handle.status.value.state, PreviewState.starting);
+    });
+
+    test('a report of a preview the host holds while nothing hears the '
+        'events is dropped', () async {
+      final preview = await made();
+      await stands(PreviewState.ready);
+      expect(preview.handle.status.value.state, PreviewState.ready);
+      // The host keeps holding the preview and stops hearing the events:
+      // nothing tells it again until the first listen.
+      host.uninstall();
+      await stands(PreviewState.lost);
+      expect(preview.handle.status.value.state, PreviewState.ready);
+    });
+
+    test('a frame of a preview that has ended is no frame to report, and is '
+        'dropped', () async {
+      host.onPreviewEnd((_) {});
+      final preview = await made();
+      await preview.dispose();
+      await drew(1, 1);
+      expect(preview.handle.shown.value, isNull);
+    });
+
+    test('a call of a preview the host does not hold is refused as a real host '
+        'refuses it', () async {
+      final preview = await drawing();
+      final another = StandInHost()
+        ..install(binding.defaultBinaryMessenger.setMockMessageHandler)
+        ..onPreviewShow((_) => (seconds: 1.0, presentedMicros: 1))
+        ..onPreviewPlay((_) => (startMicros: 1))
+        ..onPreviewStop((_) {})
+        ..onPreviewShown((_) {})
+        ..onPreviewSize((_) => const Size(1, 1))
+        ..onPreviewEnd((_) {});
+      addTearDown(another.uninstall);
+      for (final call in <Future<Object?> Function()>[
+        () => preview.show(source, seconds: 1),
+        () => preview.play(source, from: 0, framesPerSecond: 10),
+        preview.stop,
+        preview.currentShown,
+        () => preview.setPixelSize(const Size(2, 2)),
+        preview.dispose,
+      ]) {
+        await expectLater(
+          call(),
+          throwsA(
+            isA<InternalErrorException>().having(
+              (refused) => refused.message,
+              'message',
+              'unknown-preview: no preview is held under id $number',
+            ),
+          ),
+        );
+      }
+    });
+
+    test('a preview is never reported disposed, for its Dart side alone '
+        'disposes of one', () async {
+      await expectLater(
+        stands(PreviewState.disposed),
+        throwsA(
+          isA<ArgumentError>().having(
+            (error) => error.message,
+            'message',
+            'a preview is never reported disposed: its Dart side alone '
+                'disposes of it',
+          ),
+        ),
+      );
+    });
+  });
+
   group('a call the native side refuses', () {
     for (final refusal in _refusals) {
       test('as ${refusal.runtimeType} (${refusal.message}) throws what the '
@@ -527,6 +1226,7 @@ void main() {
         await expectUnanswered(engine.jobs());
         await expectUnanswered(engine.frameBytes({}));
         await expectUnanswered(CraftEngine.running());
+        await expectUnanswered(Folders.appDefault());
         expect(
           (
             host.requests.length,
@@ -556,6 +1256,77 @@ void main() {
     });
   });
 
+  test('what answers once the host is taken away, as a device does, is asked '
+      'for all that a Dart that has just started asks', () async {
+    await started();
+    host.uninstall();
+    await expectLater(
+      started(),
+      throwsA(
+        isA<InternalErrorException>().having(
+          (failure) => failure.message,
+          'message',
+          allOf(startsWith('channel-error'), contains(hostMethods.first)),
+        ),
+      ),
+    );
+  });
+
+  test('a host a test has done with is let go of by the collector, though its '
+      'session lives as long as the isolate', () async {
+    WeakReference<StandInHost> used() {
+      final mine = StandInHost()
+        ..install(binding.defaultBinaryMessenger.setMockMessageHandler)
+        ..onStart((_) => 3);
+      return WeakReference(mine);
+    }
+
+    final gone = used();
+    await started();
+    gone.target!.uninstall();
+    await collectHard();
+    expect(gone.target, isNull);
+  });
+
+  for (final another in [false, true]) {
+    test('a frame on its way when its host is let go of comes back'
+        '${another ? ', and another host has begun since' : ''}', () async {
+      final handOn = Completer<void>();
+      final pixels = Uint8List.fromList([1, 2, 3, 4]);
+      // A binding may hand an answer on later than the host gave it, and only the answer then holds anything of it.
+      WeakReference<StandInHost> used() {
+        final mine = StandInHost()
+          ..install(
+            (channel, handler) =>
+                binding.defaultBinaryMessenger.setMockMessageHandler(
+                  channel,
+                  handler == null || !channel.endsWith('.frame')
+                      ? handler
+                      : (message) => _after(handOn.future, handler(message)!),
+                ),
+          )
+          ..onStart((_) => 3)
+          ..onFrame((_) => FrameData(width: 1, height: 1, bytes: pixels));
+        return WeakReference(mine);
+      }
+
+      final gone = used();
+      final frame = (await started()).frameBytes({});
+      await pumpEventQueue();
+      gone.target!.uninstall();
+      await collectHard();
+      expect(gone.target, isNull);
+      if (another) {
+        StandInHost()
+          ..install(binding.defaultBinaryMessenger.setMockMessageHandler)
+          ..onStart((_) => 4);
+        await started();
+      }
+      handOn.complete();
+      expect((await frame).bytes, pixels);
+    });
+  }
+
   group('the host installed last', () {
     test('goes on answering when the one before is taken away', () async {
       final earlier = host;
@@ -576,7 +1347,7 @@ void main() {
       void elsewhere(String channel, Object? handler) =>
           handler == null ? given.remove(channel) : given.add(channel);
       host.install(elsewhere);
-      expect(given, hasLength(hostMethods.length + 1));
+      expect(given, hasLength(hostMethods.length + 2));
       StandInHost()
         ..install(binding.defaultBinaryMessenger.setMockMessageHandler)
         ..uninstall();
@@ -650,6 +1421,143 @@ void main() {
       expect([
         for (final own in ownLibraries(main))
           if ('${own.uri}'.contains('/testing')) '${own.uri}',
+      ], isEmpty);
+    });
+
+    /// Whether [element] is no author's. A field and what reads and sets it are marked by whichever of them is
+    /// written down.
+    bool isInternal(Element element) =>
+        element.metadata.hasInternal ||
+        switch (element) {
+          PropertyAccessorElement(:final variable) =>
+            variable.metadata.hasInternal,
+          PropertyInducingElement(:final getter?) =>
+            getter.metadata.hasInternal,
+          _ => false,
+        };
+
+    // What speaks the bridge's words is the core's own, whatever its name is: a member that is neither here nor
+    // internal is one a plugin's test may come to rest on.
+    test('shows an author these names of the testing library, these members of '
+        'the host and no other, and none of the rest in its docs', () {
+      expect(testing.exportNamespace.definedNames2.keys.toSet(), {
+        'FrameCall',
+        'HeldEngine',
+        'HeldJob',
+        'JobCall',
+        'McpCall',
+        'PreviewCreateCall',
+        'PreviewDrawn',
+        'PreviewMade',
+        'PreviewPlayCall',
+        'PreviewReport',
+        'PreviewShowCall',
+        'PreviewSizeCall',
+        'PreviewStarted',
+        'RequestCall',
+        'SetMockMessageHandler',
+        'StandInHost',
+        'StartCall',
+      });
+      final host =
+          testing.exportNamespace.definedNames2['StandInHost']! as ClassElement;
+      final members = host.children.where((member) => member.isPublic);
+      expect(
+        {
+          for (final member in members)
+            if (!isInternal(member)) member.displayName,
+        },
+        {
+          'StandInHost.new',
+          'install',
+          'uninstall',
+          'onDefaultFolders',
+          'onStart',
+          'onRunning',
+          'onRequest',
+          'onMcp',
+          'onRecovery',
+          'onShutDown',
+          'onJob',
+          'onCancel',
+          'onJobs',
+          'onHeldJob',
+          'onFrame',
+          'onPreviewCreate',
+          'onPreviewShow',
+          'onPreviewPlay',
+          'onPreviewStop',
+          'onPreviewShown',
+          'onPreviewSize',
+          'onPreviewEnd',
+          'reportProgress',
+          'reportPreview',
+          'starts',
+          'requests',
+          'mcpLines',
+          'jobs',
+          'frames',
+          'cancels',
+          'recoveries',
+          'shutDowns',
+          'previewCreates',
+          'previewShows',
+          'previewPlays',
+          'previewStops',
+          'previewShownCalls',
+          'previewSizes',
+          'previewEnds',
+        },
+      );
+      expect([
+        for (final member in members)
+          if (member.metadata.hasInternal &&
+              !'${member.documentationComment}'.contains('@nodoc'))
+            member.displayName,
+      ], isEmpty);
+    });
+
+    // A session is the bridge's, as a handler is: a plugin's test names neither, and reads of neither.
+    test('reads of no session in the testing library, in a name or in the '
+        'words about one', () {
+      final words = <String>[];
+      // What an author reads of a name besides its own words: the names and types of its parameters, a function type's
+      // among them, and what a typedef stands for.
+      String typed(DartType type) => switch (type) {
+        FunctionType(:final formalParameters, :final returnType) =>
+          '${type.getDisplayString()} ${typed(returnType)} '
+              '${[for (final parameter in formalParameters) '${parameter.name} ${typed(parameter.type)}'].join(' ')}',
+        RecordType(:final namedFields, :final positionalFields) =>
+          '${type.getDisplayString()} '
+              '${[for (final field in namedFields) '${field.name} ${typed(field.type)}'].join(' ')} '
+              '${[for (final field in positionalFields) typed(field.type)].join(' ')}',
+        _ => type.getDisplayString(),
+      };
+      String signature(Element element) => switch (element) {
+        ExecutableElement(:final formalParameters) => [
+          for (final parameter in formalParameters)
+            '${parameter.name} ${typed(parameter.type)}',
+        ].join(' '),
+        TypeAliasElement(:final aliasedType) => typed(aliasedType),
+        _ => '',
+      };
+      void read(Element element) {
+        if (element.isPublic && !isInternal(element)) {
+          words.add(
+            '${element.displayString()} ${signature(element)} '
+            '${element.documentationComment ?? ''}',
+          );
+          element.children.forEach(read);
+        }
+      }
+
+      // The library's own words are the first an author reads.
+      words.add(testing.documentationComment ?? '');
+      testing.exportNamespace.definedNames2.values.forEach(read);
+      expect(words, isNot(isEmpty));
+      expect([
+        for (final said in words)
+          if (said.toLowerCase().contains('session')) said,
       ], isEmpty);
     });
 

@@ -3,14 +3,20 @@
 // result checked, as the parent's Swift and Kotlin runners do on a phone. The oracle, the
 // EffectCraft command line, is a program of the desktop, so what the corpus holds the two sides to
 // each other for (`same`, and the comparisons of files) is the desktop runner's; here a
-// comparison's file must be there and hold something. Nothing here asks which platform it runs on.
+// comparison's file must be there and hold something, and where the corpus holds a file's pixels
+// to a tolerance the runner makes the CPU's render itself and holds the GPU's to it: a scenario
+// whose steps ask for the GPU runs once as they ask and once on the CPU, in a folder of its own.
+// A frame is held to one thing more, which needs no oracle: it is one picture, whichever layout it
+// is asked for in. Nothing here asks which platform it runs on.
 
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
 
+import '../pixels.dart';
 import '../support.dart' show namesIn;
 import 'corpus.dart';
 
@@ -38,11 +44,16 @@ final class Outcome {
   /// The steps that ran.
   int steps = 0;
 
-  /// The expectations and folder rules made, and the files a comparison names that were there.
+  /// The expectations and folder rules made, the files a comparison names that were there, and the
+  /// files held to the CPU's render.
   int checks = 0;
 
   /// The comparisons with the oracle's output or files, which the desktop runner makes.
   int withheld = 0;
+
+  /// Where each step that asked for the GPU rendered, as the engine's `info` says, and then where
+  /// each rendered when the scenario was made on the CPU.
+  final List<Object?> rendersOn = <Object?>[];
 }
 
 /// Starts the engine of one step in [folders], asking for a GPU as [gpu] says.
@@ -54,26 +65,56 @@ typedef StartEngine = Future<EffectsEngine> Function(
 /// The bytes of a file of the corpus, by its path from the corpus file's folder.
 typedef ReadCorpusFile = Future<List<int>> Function(String path);
 
-/// Why this runner makes no part of [scenario], or null when it can make every call: a frame is
-/// written as a file in a form `EffectsEngine` does not answer, its requests take an object and
-/// nothing else, and a step that asks for the GPU is held to the CPU's render, which this runner does
-/// not make.
+/// Why this runner makes no part of [scenario], or null when it can make every call: its requests
+/// and its frames take an object and nothing else. A step that asks for the GPU is runnable: the
+/// runner makes the CPU's render the scenario is held to itself.
 String? unrunnableBy(Scenario scenario) {
   for (final Step step in scenario.steps) {
-    if (step.host?.gpu ?? false) return 'asks for the GPU';
     for (final Call call in step.calls) {
       switch (call) {
-        case FrameCall():
-          return 'makes a frame call';
+        case FrameCall(:final Object? params)
+            when params is! Map<Object?, Object?>:
+          return 'sends frame parameters that are no object';
         case RequestCall(:final String method, :final Object? params)
             when params is! Map<Object?, Object?>:
           return 'sends `$method` parameters that are no object';
-        case RequestCall() || McpCall():
+        case RequestCall() || FrameCall() || McpCall():
           break;
       }
     }
   }
   return null;
+}
+
+/// Whether the runner holds a scenario's files to the CPU's render: its steps ask for the GPU, and
+/// a comparison holds a file to the compositor's tolerance for a render on the GPU against the
+/// CPU's, which is how the oracle renders. Such a scenario is made a second time, on the CPU, in a
+/// folder of its own.
+bool heldToTheCPU(Scenario scenario) =>
+    scenario.steps.any((Step step) => step.host?.gpu ?? false) &&
+    scenario.compares.any((Compare compare) => compare.pixels != null);
+
+/// The engine's method-table method that says where it renders — `info`, which no command is, so
+/// the facade writes no constant for it and it is named as the parent's runners name it, the way
+/// `template.open` is named where it is sent.
+const String infoMethod = 'info';
+
+/// Why a step cannot be judged, given the engine's `info`, when it does not render where [onTheGPU]
+/// says: a step that asked for the GPU on a machine with none would run on the CPU and pass, and a
+/// CPU's render made on the GPU would hold the GPU's render to itself. The engine renders on the
+/// GPU when its session names the adapter it holds (`/project/renderer/adapter`, EffectCraft's own
+/// record); `/gpu` names the adapter or says in words why there is none, a start that found no
+/// adapter included, so it alone cannot tell the two apart.
+String? rendererFailure(Object? info, {required bool onTheGPU}) {
+  final Object? adapter = valueAt(info, '/project/renderer/adapter').value;
+  if (onTheGPU) {
+    if (adapter is String) return null;
+    final (:bool found, :Object? value) = valueAt(info, '/gpu');
+    return 'the step needs the GPU, and the engine renders on the CPU: '
+        '${found ? shown(value) : 'it says nothing of why'}';
+  }
+  if (adapter == null) return null;
+  return "the step's render on the CPU is on the GPU, ${shown(adapter)}";
 }
 
 /// The folders of an engine whose container is [container]: the working folders sit inside it, each
@@ -197,8 +238,10 @@ final class ScenarioRunner {
   final ReadCorpusFile read;
 
   /// Runs every step of [scenario] in a folder of its own in [root], and checks what the corpus
-  /// says of the outputs and the folder. Every failure is found, not only the first: a step that
-  /// cannot run ends the scenario, since what it should have written is not there to check.
+  /// says of the outputs and the folder. A scenario held to the CPU's render is made a second time,
+  /// on the CPU, in a folder of its own named for it, and its pixels comparisons are made there
+  /// against the CPU's files. Every failure is found, not only the first: a step that cannot run
+  /// ends the scenario, since what it should have written is not there to check.
   Future<Outcome> run(Scenario scenario) async {
     final Outcome outcome = Outcome();
     final String? unrunnable = unrunnableBy(scenario);
@@ -213,26 +256,30 @@ final class ScenarioRunner {
       ..createSync(recursive: true);
     // The engine refuses a folder it reaches through a link, and an Android app's data folder has one.
     final String container = folder.resolveSymbolicLinksSync();
+    Directory? onTheCPU;
+    if (heldToTheCPU(scenario)) {
+      onTheCPU = Directory('${root.path}/${scenario.id} on the CPU')
+        ..createSync(recursive: true);
+    }
     try {
-      for (final Fixture fixture in scenario.fixtures) {
-        await _place(fixture, container);
-      }
-      final List<List<Object?>> outputs = <List<Object?>>[];
-      for (final (int index, Step step) in scenario.steps.indexed) {
-        final _Printed printed = await _step(step, index, container, outcome);
-        outputs.add(printed.documents);
-        outcome.steps = outputs.length;
-        final bool judgesKind = scenario.expects.any(
-          (Expect expect) => expect.step == index && expect.pointer == '/kind',
+      final made = await _steps(scenario, container, outcome.failures);
+      outcome.steps = made.outputs.length;
+      outcome.rendersOn.addAll(made.rendersOn);
+      if (onTheCPU case final Directory cpu) {
+        final List<String> failures = <String>[];
+        final again = await _steps(
+          scenario,
+          cpu.resolveSymbolicLinksSync(),
+          failures,
+          gpu: false,
         );
-        if (printed.failed case final CraftException failed when !judgesKind) {
-          outcome.failures.add(
-            'step $index: the plug-in failed: ${failed.message}',
-          );
-        }
+        outcome.failures.addAll(
+          failures.map((String failure) => 'on the CPU: $failure'),
+        );
+        outcome.rendersOn.addAll(again.rendersOn);
       }
       for (final Expect expect in scenario.expects) {
-        final String? failure = failureOf(expect, outputs);
+        final String? failure = failureOf(expect, made.outputs);
         if (failure != null) outcome.failures.add(failure);
       }
       for (final Folder rule in scenario.folders) {
@@ -240,18 +287,125 @@ final class ScenarioRunner {
         if (failure != null) outcome.failures.add(failure);
       }
       for (final Compare compare in scenario.compares) {
-        final String? failure = compareFailure(compare, container);
-        if (failure != null) outcome.failures.add(failure);
+        outcome.failures.addAll(
+          await compareFailures(compare, container, onTheCPU: onTheCPU?.path),
+        );
       }
+      final int madeHere = onTheCPU == null
+          ? 0
+          : scenario.compares
+                .where((Compare compare) => compare.pixels != null)
+                .length;
       outcome.checks =
           scenario.expects.length +
           scenario.folders.length +
-          scenario.compares.length;
-      outcome.withheld = scenario.sames.length + scenario.compares.length;
+          scenario.compares.length +
+          madeHere;
+      outcome.withheld =
+          scenario.sames.length + scenario.compares.length - madeHere;
     } on RunnerFailure catch (failure) {
       outcome.failures.add(failure.message);
     }
     return outcome;
+  }
+
+  /// Every step of [scenario] made in [container], which starts with the scenario's fixtures, each
+  /// step on the GPU its host asks for unless [gpu] is false: what each step printed, where each
+  /// that asked for the GPU rendered, and the failures of the plug-in told to [failures]. Without
+  /// the oracle to say a call should fail, only the scenario's own reading of its failure (`/kind`)
+  /// makes one an answer; any other is the plug-in failing. A step that cannot be judged throws.
+  Future<({List<List<Object?>> outputs, List<Object?> rendersOn})> _steps(
+    Scenario scenario,
+    String container,
+    List<String> failures, {
+    bool gpu = true,
+  }) async {
+    for (final Fixture fixture in scenario.fixtures) {
+      await _place(fixture, container);
+    }
+    final List<List<Object?>> outputs = <List<Object?>>[];
+    final List<Object?> rendersOn = <Object?>[];
+    for (final (int index, Step step) in scenario.steps.indexed) {
+      final _Printed printed = await _step(
+        step,
+        index,
+        container,
+        failures,
+        gpu: gpu && (step.host?.gpu ?? false),
+      );
+      outputs.add(printed.documents);
+      if (step.host?.gpu ?? false) rendersOn.add(printed.rendersOn);
+      final bool judgesKind = scenario.expects.any(
+        (Expect expect) => expect.step == index && expect.pointer == '/kind',
+      );
+      if (printed.failed case final CraftException failed when !judgesKind) {
+        failures.add('step $index: the plug-in failed: ${failed.message}');
+      }
+    }
+    return (outputs: outputs, rendersOn: rendersOn);
+  }
+
+  /// One step: an engine started afresh over the scenario's folder, on the GPU when [gpu] says, the
+  /// step's calls made on it in order, and the documents of the last call's answer, or of the first
+  /// failure, which ends the step. A step whose host asks for the GPU first asks the engine, after
+  /// the start that started it, where it renders, and the step is not judged from there when it
+  /// renders elsewhere: what it would print on the wrong side would be judged for the right one.
+  /// The engine ends with the step, and one that does not end cleanly is a failure [failures] is
+  /// told of. Throws a [RunnerFailure] that names the step when it cannot be judged.
+  Future<_Printed> _step(
+    Step step,
+    int index,
+    String container,
+    List<String> failures, {
+    required bool gpu,
+  }) async {
+    final EffectsEngine engine;
+    try {
+      engine = await start(
+        engineFolders(container, plugins: step.host?.plugins),
+        gpu ? GpuChoice.preferred : GpuChoice.cpuOnly,
+      );
+    } on CraftException catch (error) {
+      return (
+        documents: <Object?>[documentOf(error)],
+        failed: error,
+        rendersOn: null,
+      );
+    }
+    try {
+      Object? rendersOn;
+      if (step.host?.gpu ?? false) {
+        final Object? info = await engine.request(
+          infoMethod,
+          const <String, Object?>{},
+        );
+        if (rendererFailure(info, onTheGPU: gpu) case final String elsewhere) {
+          throw RunnerFailure(elsewhere);
+        }
+        rendersOn = valueAt(info, '/gpu').value;
+      }
+      List<Object?> documents = const <Object?>[];
+      for (final Call call in step.calls) {
+        documents = await _make(call, engine, container, step.stdin);
+      }
+      return (documents: documents, failed: null, rendersOn: rendersOn);
+    } on CraftException catch (error) {
+      return (
+        documents: <Object?>[documentOf(error)],
+        failed: error,
+        rendersOn: null,
+      );
+    } on RunnerFailure catch (failure) {
+      throw RunnerFailure('step $index: ${failure.message}');
+    } finally {
+      try {
+        await engine.shutDown();
+      } on CraftException catch (error) {
+        failures.add(
+          'step $index: the engine did not end cleanly: ${error.message}',
+        );
+      }
+    }
   }
 
   /// Copies [fixture] from the corpus's folder into [container], with the folder's path written
@@ -266,46 +420,6 @@ final class ScenarioRunner {
       );
     } else {
       placed.writeAsBytesSync(bytes);
-    }
-  }
-
-  /// One step: an engine started afresh over the scenario's folder, the step's calls made on it in
-  /// order, and the documents of the last call's answer, or of the first failure, which ends the
-  /// step. The engine ends with the step, and one that does not end cleanly is a failure [outcome]
-  /// is told of. Throws a [RunnerFailure] that names the step when it cannot be judged.
-  Future<_Printed> _step(
-    Step step,
-    int index,
-    String container,
-    Outcome outcome,
-  ) async {
-    final EffectsEngine engine;
-    try {
-      engine = await start(
-        engineFolders(container, plugins: step.host?.plugins),
-        GpuChoice.cpuOnly,
-      );
-    } on CraftException catch (error) {
-      return (documents: <Object?>[documentOf(error)], failed: error);
-    }
-    try {
-      List<Object?> documents = const <Object?>[];
-      for (final Call call in step.calls) {
-        documents = await _make(call, engine, container, step.stdin);
-      }
-      return (documents: documents, failed: null);
-    } on CraftException catch (error) {
-      return (documents: <Object?>[documentOf(error)], failed: error);
-    } on RunnerFailure catch (failure) {
-      throw RunnerFailure('step $index: ${failure.message}');
-    } finally {
-      try {
-        await engine.shutDown();
-      } on CraftException catch (error) {
-        outcome.failures.add(
-          'step $index: the engine did not end cleanly: ${error.message}',
-        );
-      }
     }
   }
 
@@ -330,10 +444,129 @@ final class ScenarioRunner {
                 case final String reply)
               _replyOf(reply),
         ];
-      case FrameCall():
-        throw const RunnerFailure(
-          'a frame call is one this runner cannot make',
+      case FrameCall(
+        :final Object? params,
+        :final FrameFormat format,
+        :final String out,
+      ):
+        final Map<String, Object?> sent = _fields(params, container);
+        final FrameData frame = await engine.frame(sent, _layoutOf(format));
+        final ui.Image picture = await _pictureOf(frame);
+        try {
+          await _holdToOtherLayout(engine, sent, frame, picture);
+          await _write(container, out, switch (format) {
+            FrameFormat.png => frame.bytes,
+            FrameFormat.rgba8 => await pixelsOf(
+              picture,
+              format: ui.ImageByteFormat.png,
+            ),
+          });
+        } finally {
+          picture.dispose();
+        }
+        return <Object?>[
+          <String, Object?>{'width': frame.width, 'height': frame.height},
+        ];
+    }
+  }
+
+  /// The layout the engine is asked for a frame of [format] in: exhaustive, so a format the corpus
+  /// gains is named here before this builds.
+  static FrameLayout _layoutOf(FrameFormat format) => switch (format) {
+    FrameFormat.png => FrameLayout.png,
+    FrameFormat.rgba8 => FrameLayout.rgba8Straight,
+  };
+
+  /// Holds [frame], asked for with [sent] and shown as [picture], to the same frame asked for in the
+  /// other layout a corpus's frame is written from. A file that is there and holds something says
+  /// nothing of its pixels, and only the desktop has the oracle's, but the engine's PNG and its straight
+  /// pixels cross to Dart each in its own way, so an answer that is wrong in one of them is another
+  /// picture than the other's. The two answers are held to one picture only when they answer one
+  /// shape: the same pixels side by side and one above the other are the same bytes.
+  static Future<void> _holdToOtherLayout(
+    EffectsEngine engine,
+    Map<String, Object?> sent,
+    FrameData frame,
+    ui.Image picture,
+  ) async {
+    final FrameData other = await engine.frame(
+      _otherLayoutRequest(sent),
+      frame.layout == FrameLayout.png
+          ? FrameLayout.rgba8Straight
+          : FrameLayout.png,
+    );
+    final ui.Image otherPicture = await _pictureOf(other);
+    try {
+      if ((other.width, other.height) != (frame.width, frame.height)) {
+        throw RunnerFailure(
+          'the frame as ${frame.layout.name} is ${frame.width} by ${frame.height}, '
+          'and as ${other.layout.name} it is ${other.width} by ${other.height}',
         );
+      }
+      final String? difference = pictureDifference(
+        await pixelsOf(picture),
+        await pixelsOf(otherPicture),
+        width: frame.width,
+      );
+      if (difference != null) {
+        throw RunnerFailure(
+          'the frame as ${frame.layout.name} is not the frame as ${other.layout.name}: $difference',
+        );
+      }
+    } finally {
+      otherPicture.dispose();
+    }
+  }
+
+  /// The request to ask the other layout with. A frame of a composition is a read and its request
+  /// is asked again whole. A template's frame is a change: it makes an instance in the document and
+  /// leaves it there, so asking the other layout with the same request would import the template
+  /// once more, leave the scenario holding a second instance, and move the active composition onto
+  /// it. The instance the first frame left is the active composition, so the other layout is asked
+  /// with the frame parameters alone — the request the frame carries under `frame` — which render
+  /// the same picture from the first instance.
+  static Map<String, Object?> _otherLayoutRequest(Map<String, Object?> sent) {
+    if (sent['template'] != null) {
+      if (sent['frame'] case final Map<Object?, Object?> parameters) {
+        return <String, Object?>{
+          for (final MapEntry<Object?, Object?> entry in parameters.entries)
+            '${entry.key}': entry.value,
+        };
+      }
+    }
+    return sent;
+  }
+
+  /// The picture [frame] holds, as the platform's renderer reads it, which must be of the size the
+  /// frame says it is.
+  static Future<ui.Image> _pictureOf(FrameData frame) async {
+    final ui.Image picture;
+    try {
+      picture = await decoded(frame);
+    } on Exception catch (error) {
+      throw RunnerFailure('cannot read the ${frame.layout.name}: $error');
+    }
+    if ((picture.width, picture.height) != (frame.width, frame.height)) {
+      final String found = '${picture.width} by ${picture.height}';
+      picture.dispose();
+      throw RunnerFailure(
+        'the ${frame.layout.name} is $found, and the frame says ${frame.width} by ${frame.height}',
+      );
+    }
+    return picture;
+  }
+
+  /// Writes [bytes] to [out] in [container], as the plug-in's own `Io` failure when it cannot.
+  static Future<void> _write(
+    String container,
+    String out,
+    List<int> bytes,
+  ) async {
+    try {
+      await File('$container/$out').writeAsBytes(bytes);
+    } on FileSystemException catch (error) {
+      final String detail = 'cannot write $out: ${error.message}';
+      throw IoException(detail, message: detail);
     }
   }
 
@@ -346,17 +579,22 @@ final class ScenarioRunner {
     }
   }
 
+  /// The object [params] holds with the scenario's folder [container] written wherever it says
+  /// `<container>`; the scenario's reading has refused any other.
+  static Map<String, Object?> _fields(Object? params, String container) =>
+      <String, Object?>{
+        if (replacing(params, containerMarker, container)
+            case final Map<Object?, Object?> fields)
+          for (final MapEntry<Object?, Object?> entry in fields.entries)
+            '${entry.key}': entry.value,
+      };
+
   /// The parameters [call] is sent with from the scenario's folder [container]: its `params` with
   /// the folder's path written wherever they say `<container>`, and under each key of its `files`
   /// the text of the file that key names. A file that does not read fails the call as the plug-in's
   /// own refusal of one would, as it does in the parent's runners.
   Map<String, Object?> _parameters(RequestCall call, String container) {
-    final Map<String, Object?> sent = <String, Object?>{
-      if (replacing(call.params, containerMarker, container)
-          case final Map<Object?, Object?> fields)
-        for (final MapEntry<Object?, Object?> entry in fields.entries)
-          '${entry.key}': entry.value,
-    };
+    final Map<String, Object?> sent = _fields(call.params, container);
     for (final MapEntry<String, String> file in call.files.entries) {
       try {
         sent[file.key] = File('$container/${file.value}').readAsStringSync();
@@ -507,19 +745,42 @@ final class ScenarioRunner {
         : '${rule.path} holds ${listed(names)}, expected ${listed(expected)}';
   }
 
-  /// The failure of one comparison of files, as far as a phone makes it: the plug-in's file is there
-  /// and holds something. What else it is held against is the oracle's, which only the desktop has.
-  static String? compareFailure(Compare compare, String container) {
+  /// The failures of one comparison of files, as far as a phone makes it: the plug-in's file is
+  /// there and holds something, and, when [onTheCPU] holds the folder of the scenario made on the
+  /// CPU, a file the corpus holds to a pixels tolerance is within it of the CPU's own. What else it
+  /// is held against is the oracle's, which only the desktop has.
+  static Future<List<String>> compareFailures(
+    Compare compare,
+    String container, {
+    String? onTheCPU,
+  }) async {
     final String path = '$container/${compare.actual}';
     final int? held = switch (FileSystemEntity.typeSync(path)) {
       FileSystemEntityType.directory => Directory(path).listSync().length,
       FileSystemEntityType.file => File(path).lengthSync(),
       _ => null,
     };
-    if (held == null) return '${compare.actual}: the step wrote no such file';
-    return held > 0 ? null : '${compare.actual}: is empty';
+    if (held == null) {
+      return <String>['${compare.actual}: the step wrote no such file'];
+    }
+    if (held == 0) return <String>['${compare.actual}: is empty'];
+    final Tolerance? tolerance = compare.pixels;
+    if (tolerance == null || onTheCPU == null) return const <String>[];
+    return <String>[
+      for (final String failure in await pixelFailures(
+        File(path),
+        File('$onTheCPU/${compare.actual}'),
+        tolerance,
+      ))
+        "${compare.actual} against the CPU's: $failure",
+    ];
   }
 }
 
-/// What one step printed: its documents, and the failure of the plug-in that ended it if one did.
-typedef _Printed = ({List<Object?> documents, CraftException? failed});
+/// What one step printed: its documents, the failure of the plug-in that ended it if one did, and
+/// where the engine rendered when the step asked for the GPU.
+typedef _Printed = ({
+  List<Object?> documents,
+  CraftException? failed,
+  Object? rendersOn,
+});

@@ -37,7 +37,7 @@ const Map<String, String> helpers = <String, String>{
   'recovery': 'answerRecovery',
   'shutDown': 'answerShutDown',
   'startJob': 'answerStartJob',
-  'frameBytes': 'answerFrameBytes',
+  'frame': 'answerFrame',
   'frameImage': 'answerFrameImage',
 };
 
@@ -131,6 +131,9 @@ Map<String, Answers> everyStandIn(String member) {
 /// This file, whose own text holds stand-ins the check is tried on, and none that is used.
 const String thisFile = 'test/stand_in_transports_test.dart';
 
+/// The stand-in the generator test builds, named once for the two rules that weigh it.
+const String emitRecording = 'test/generator/emit_test.dart: Recording';
+
 void main() {
   group('every stand-in transport of the tests and of the example', () {
     final Map<String, Answers> standIns = everyStandIn('mcpJson');
@@ -142,11 +145,9 @@ void main() {
     // generator test's answers no line at all.
     const Set<String> compiledApart = <String>{
       'example/test/stand_in_engine.dart: StandInEngine',
-      'test/generator/emit_test.dart: Recording',
+      emitRecording,
     };
-    const Set<String> answersNoLine = <String>{
-      'test/generator/emit_test.dart: Recording',
-    };
+    const Set<String> answersNoLine = <String>{emitRecording};
 
     // The one that breaks the transport's contract by throwing at once, which is what it is for.
     const String throwsAtOnce =
@@ -179,7 +180,7 @@ void main() {
       'recovery',
       'shutDown',
       'startJob',
-      'frameBytes',
+      'frame',
       'frameImage',
     ]) {
       test('answers $member through the one helper, or by throwing where it '

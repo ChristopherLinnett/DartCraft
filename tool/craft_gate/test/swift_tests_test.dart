@@ -107,10 +107,11 @@ void main() {
               : <Object?>[],
         ),
       );
-      final (:files, :problem) = await testsDeclaredIn(shell, [
-        swift('One.swift', ''),
-        swift('None.swift', ''),
-      ], scratch);
+      final (:files, :classes, :xctest, :problem) = await testsDeclaredIn(
+        shell,
+        [swift('One.swift', ''), swift('None.swift', '')],
+        scratch,
+      );
       expect(problem, isNull);
       expect(files!.map(named), [
         {
@@ -126,7 +127,7 @@ void main() {
     test('is not known where it offers no list of tests, or one of a version '
         'the gate does not read', () async {
       for (final version in [null, 1, 3]) {
-        final (:files, :problem) = await read(
+        final (:files, :classes, :xctest, :problem) = await read(
           (said) => languageServer(said, (_) => <Object?>[], version: version),
         );
         expect(files, isNull);
@@ -153,7 +154,7 @@ void main() {
           {'id': 'T', 'children': 'none'},
         ],
       ]) {
-        final (:files, :problem) = await read(
+        final (:files, :classes, :xctest, :problem) = await read(
           (said) => languageServer(said, (_) => answer),
         );
         expect(files, isNull, reason: '$answer');
@@ -188,14 +189,14 @@ void main() {
               '${said}a message with no length: Content-Type: x\r\n\r\n',
             ),
           ]) {
-        final (:files, :problem) = await read(answers);
+        final (:files, :classes, :xctest, :problem) = await read(answers);
         expect(files, isNull);
         expect(problem, why);
       }
     });
 
     test('is read whole however it is cut up on its way', () async {
-      final (:files, :problem) = await read(
+      final (:files, :classes, :xctest, :problem) = await read(
         (said) =>
             languageServer(said, (_) => [listedSuite('Größe')]).asyncExpand(
               (message) => Stream.fromIterable([
@@ -209,9 +210,122 @@ void main() {
       });
     });
 
+    test('names the classes the symbols answer holds, qualified where one '
+        'stands in a type, and the XCTest tests beside the suites', () async {
+      final (:files, :classes, :xctest, :problem) = await read(
+        (said) => languageServer(
+          said,
+          (_) => [listedSuite('One'), listedXCTestSuite('Old')],
+          classesOf: (_) => [
+            listedClass('Plain'),
+            listedSymbol('Outer', 23, [listedClass('Inner')]),
+          ],
+        ),
+      );
+      expect(problem, isNull);
+      expect(named(files!.single), {
+        'One': {'One/aTest()'},
+        'Old': {'Old/aTest()'},
+      });
+      expect(classes, {'Plain', 'Outer/Inner'});
+      expect(xctest, {'Old/aTest()'});
+    });
+
+    test('names a class an enum holds, and one a struct holds, under the '
+        'type that holds it, by the protocol\'s own kinds', () async {
+      final (files: _, :classes, xctest: _, :problem) = await read(
+        (said) => languageServer(
+          said,
+          (_) => <Object?>[],
+          classesOf: (_) => [
+            listedSymbol('Held', 10, [listedClass('OfEnum')]),
+            listedSymbol('Boxed', 23, [listedClass('OfStruct')]),
+          ],
+        ),
+      );
+      expect(problem, isNull);
+      expect(classes, {'Held/OfEnum', 'Boxed/OfStruct'});
+    });
+
+    test('says of the initialize, as it is answered, that it reads the '
+        'symbols nested', () async {
+      Map<String, Object?>? told;
+      await read(
+        (said) => languageServer(
+          said,
+          (_) => <Object?>[],
+          toldInitialize: (initialize) => told = initialize,
+        ),
+      );
+      expect(told, {
+        'processId': null,
+        'rootUri': null,
+        'capabilities': {
+          'textDocument': {
+            'documentSymbol': {'hierarchicalDocumentSymbolSupport': true},
+          },
+        },
+      });
+    });
+
+    test('is refused whole, by that name, where the server answers its '
+        'symbols flat', () async {
+      final (:files, :classes, :xctest, :problem) = await read(
+        (said) => languageServer(
+          said,
+          (_) => <Object?>[],
+          classesOf: (_) => [
+            {
+              'name': 'OfEnum',
+              'kind': 5,
+              'containerName': 'Held',
+              'location': {
+                'uri': 'file:///craft-gate/T.swift',
+                'range': {
+                  'start': {'line': 0, 'character': 0},
+                  'end': {'line': 0, 'character': 5},
+                },
+              },
+            },
+          ],
+        ),
+      );
+      expect(files, isNull);
+      expect(classes, isNull);
+      expect(xctest, isNull);
+      expect(
+        problem,
+        'xcrun sourcekit-lsp answered its textDocument/documentSymbol of '
+        'T.swift flat, which names a nested class under its own name and '
+        'not the name of the type it stands in: the gate has said it reads '
+        'the nested answer',
+      );
+    });
+
+    test(
+      'is not known where the symbols answer is no list, by that name',
+      () async {
+        final (:files, :classes, :xctest, :problem) = await read(
+          (said) => languageServer(
+            said,
+            (_) => [listedSuite('One')],
+            classesOf: (_) => 'no list',
+          ),
+        );
+        expect(files, isNull);
+        expect(classes, isNull);
+        expect(xctest, isNull);
+        expect(
+          problem,
+          'xcrun sourcekit-lsp said what no language server says: its '
+          'textDocument/documentSymbol of T.swift answered no list of symbols',
+        );
+      },
+    );
+
     test('is not known of a file that is not there, which is named', () async {
       final none = File(p.join(scratch.path, 'None.swift'));
-      final (:files, :problem) = await testsDeclaredIn(
+      final (:files, :classes, :xctest, :problem) = await testsDeclaredIn(
         RecordingShell(
           converseOf: (_, _, said) => languageServer(said, (_) => <Object?>[]),
         ),
@@ -223,7 +337,7 @@ void main() {
     });
 
     test('is not known where the server does not start', () async {
-      final (:files, :problem) = await testsDeclaredIn(
+      final (:files, :classes, :xctest, :problem) = await testsDeclaredIn(
         SystemShell(
           starter:
               (
@@ -245,7 +359,7 @@ void main() {
 
   group('Apple\'s language server', skip: onMac, () {
     Future<List<Map<String, Set<String>>>> declared(List<File> files) async {
-      final (files: read, :problem) = await testsDeclaredIn(
+      final (files: read, :classes, :xctest, :problem) = await testsDeclaredIn(
         SystemShell(),
         files,
         scratch,
@@ -257,6 +371,36 @@ void main() {
     test('lists every shape of suite and test a file declares, under the '
         'name a run reports it by, and nothing else', () async {
       expect((await declared([swift('T.swift', _source)])).single, _declared);
+    });
+
+    test('names the classes a file gives, and the tests of its classes that '
+        'are XCTest ones: the pair inheritance runs on', () async {
+      final (:files, :classes, :xctest, :problem) = await testsDeclaredIn(
+        SystemShell(),
+        [swift('T.swift', _source)],
+        scratch,
+      );
+      expect(problem, isNull);
+      expect(files, hasLength(1));
+      expect(classes, {'OnMain', 'OldTests', 'AsyncTests', 'OldBase', 'Word'});
+      expect(xctest, {'OldTests/testOne()', 'AsyncTests/testTwo()'});
+    });
+
+    test('names the classes an enum and a struct hold under the type that '
+        'holds them, asked of the server itself', () async {
+      final (files: _, :classes, xctest: _, :problem) = await testsDeclaredIn(
+        SystemShell(),
+        [
+          swift(
+            'Held.swift',
+            'enum Holds { class Nested: XCTestCase { func testOne() {} } }\n'
+                'struct Boxes { class Nested: XCTestCase { func testTwo() {} } }\n',
+          ),
+        ],
+        scratch,
+      );
+      expect(problem, isNull);
+      expect(classes, {'Holds/Nested', 'Boxes/Nested'});
     });
 
     test('tells the files of one run apart, a file of support among '
@@ -304,7 +448,7 @@ void main() {
       (const ToolGone(), ''),
       (const ToolNotEnded(4242), ', and process 4242 may still be at work'),
     ]) {
-      final (:files, :problem) = await testsDeclaredIn(
+      final (:files, :classes, :xctest, :problem) = await testsDeclaredIn(
         RecordingShell(
           converseOf: (executable, _, _) =>
               throw ToolTimedOut(executable, const Duration(minutes: 2), left),

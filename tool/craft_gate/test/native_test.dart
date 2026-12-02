@@ -276,6 +276,14 @@ final class _Machine {
   /// none.
   Map<String, List<String>> declaredSuites = {};
 
+  /// The XCTest-style suites the language server answers of a file, as
+  /// [declaredSuites] gives the Swift Testing ones: what a class declares this
+  /// way, every subclass of it runs as its own.
+  Map<String, List<String>> declaredXCTestSuites = {};
+
+  /// The classes the language server's document symbols answer of a file.
+  Map<String, List<String>> declaredClasses = {};
+
   /// What the language server lists in a file beside [declaredSuites], by the
   /// file's name, and the version of its answers, null where it offers none.
   Map<String, Object?> listed = {};
@@ -673,8 +681,14 @@ final class _Machine {
         [
           for (final suite in declaredSuites[file] ?? const <String>[])
             listedSuite(suite),
+          for (final suite in declaredXCTestSuites[file] ?? const <String>[])
+            listedXCTestSuite(suite),
         ],
     version: listingVersion,
+    classesOf: (file) => [
+      for (final name in declaredClasses[file] ?? const <String>[])
+        listedClass(name),
+    ],
   );
 
   String? read(String executable, List<String> arguments, Directory _) =>
@@ -726,29 +740,38 @@ void main() {
   late RecordingShell shell;
   late List<String> said;
 
-  /// A run of [stages] in [environment], on [machine], whose builds end as
-  /// [exitCodeOf] scripts and whose SwiftLint answers [lint]. A command of
-  /// simctl answers as [simctl] scripts it, and as the machine's simulator
-  /// does where it scripts none.
-  Future<int> run(
-    List<String> stages,
-    Map<String, String> environment, {
+  /// The shell of a run on the machine [on], this one where none is given,
+  /// whose builds end as [exitCodeOf] scripts and whose SwiftLint answers
+  /// [lint]. A command of simctl answers as [simctl] scripts it, and as the
+  /// machine's simulator does where it scripts none. Every command the run
+  /// runs, reads or captures is told to [heard] as it is asked, for a test
+  /// that wants the order two runs make when they are asked at once.
+  RecordingShell recorder({
+    _Machine? on,
+    void Function(String event)? heard,
     int Function(String executable, List<String> arguments)? exitCodeOf,
     RunResult lint = const RunResult(0, '', ''),
     int? Function(String command)? simctl,
-    Stream<void>? interrupts,
   }) {
-    said = [];
-    shell = RecordingShell(
-      readOf: machine.read,
-      converseOf: machine.converse,
+    final host = on ?? machine;
+    void note(String kind, String executable, List<String> arguments) {
+      heard?.call('$kind $executable ${arguments.join(' ')}');
+    }
+
+    return RecordingShell(
+      readOf: (executable, arguments, directory) {
+        note('read', executable, arguments);
+        return host.read(executable, arguments, directory);
+      },
+      converseOf: host.converse,
       real: const {'git'},
       exitCodeOf: (executable, arguments, directory) {
+        note('run', executable, arguments);
         if (arguments.firstOrNull == 'tool/package.dart') {
           File(arguments.last).writeAsStringSync('// the manifest\n');
         }
         if (executable == 'xcrun' && arguments.first == 'simctl') {
-          return simctl?.call(arguments[1]) ?? machine.simulator(arguments[1]);
+          return simctl?.call(arguments[1]) ?? host.simulator(arguments[1]);
         }
         final code = exitCodeOf?.call(executable, arguments) ?? 0;
         // A Gradle run that passes has run the app's unit tests, and Gradle
@@ -756,7 +779,7 @@ void main() {
         // puts the app module's build folder.
         if (p.basename(executable).startsWith('gradlew') &&
             code == 0 &&
-            machine.kotlinResult != null) {
+            host.kotlinResult != null) {
           File(
               p.join(
                 directory.parent.path,
@@ -768,21 +791,74 @@ void main() {
               ),
             )
             ..createSync(recursive: true)
-            ..writeAsStringSync(machine.kotlinResult!);
+            ..writeAsStringSync(host.kotlinResult!);
         }
         return code;
       },
-      captureOf: (executable, arguments, _) =>
-          machine.capture(executable, arguments) ?? lint,
+      captureOf: (executable, arguments, _) {
+        note('captured', executable, arguments);
+        return host.capture(executable, arguments) ?? lint;
+      },
+    );
+  }
+
+  /// A run of [stages] in [environment], on [machine]. The `ios` stage waits
+  /// for a held simulator no longer than [lockWait], the gate's own bound
+  /// where none is given, and waits on [lockTryAgain] before it tries the
+  /// lock again where one is given: for a test that lets the try go itself,
+  /// against a lock it has made stand free. [told] hears every line the gate
+  /// says, as it is said: for a test that acts on a run while it is running.
+  /// [heard] is told every command as it is asked, for a test that acts on
+  /// one ask.
+  Future<int> run(
+    List<String> stages,
+    Map<String, String> environment, {
+    int Function(String executable, List<String> arguments)? exitCodeOf,
+    RunResult lint = const RunResult(0, '', ''),
+    int? Function(String command)? simctl,
+    Stream<void>? interrupts,
+    Duration? lockWait,
+    Future<void> Function(Duration again)? lockTryAgain,
+    void Function(String line)? told,
+    void Function(String event)? heard,
+  }) {
+    said = [];
+    shell = recorder(
+      exitCodeOf: exitCodeOf,
+      lint: lint,
+      simctl: simctl,
+      heard: heard,
     );
     return runGate(
       stages,
       root: repo.root,
       shell: shell,
-      say: said.add,
+      say: (line) {
+        said.add(line);
+        told?.call(line);
+      },
       environment: environment,
       operatingSystem: machine.system,
       interrupts: interrupts,
+      stages: [
+        for (final stage in allStages)
+          if (stage.name == 'ios' && lockWait != null)
+            Stage(
+              stage.name,
+              stage.what,
+              (gate) => lockTryAgain == null
+                  ? iosStage(gate, lockWait: lockWait)
+                  : iosStage(
+                      gate,
+                      lockWait: lockWait,
+                      lockTryAgain: lockTryAgain,
+                    ),
+              missing: stage.missing,
+              beforehand: stage.beforehand,
+            )
+          else
+            stage,
+      ],
     );
   }
 
@@ -883,6 +959,70 @@ void main() {
       expect(ran().where((command) => command.contains('gradlew')), [
         '${gradlew()} :app:testDebugUnitTest :craft_plugin:testDebugUnitTest',
         '${gradlew('solo')} :app:testDebugUnitTest',
+      ]);
+    });
+
+    test('compiles the instrumented test sources of an app that has them, in '
+        'the one Gradle run that runs the unit tests, and runs none of them: '
+        'a device is asked for nothing', () async {
+      repo.build();
+      repo.write(
+        'example/android/app/src/androidTest/java/ExampleInstrumentedTest.kt',
+        'class ExampleInstrumentedTest\n',
+      );
+      expect(await run(['android'], repo.withParents), 0);
+      expect(said, [_android, 'gate: android: passed', 'gate: passed']);
+      expect(ran().where((command) => command.contains('gradlew')), [
+        '${gradlew()} :app:testDebugUnitTest '
+            ':craft_plugin:testDebugUnitTest '
+            ':app:compileDebugAndroidTestKotlin',
+      ]);
+      // Nothing that boots, installs on or talks to a device.
+      expect(
+        ran(),
+        isNot(
+          contains(matches(RegExp(r'connected|adb', caseSensitive: false))),
+        ),
+      );
+    });
+
+    test('fails an app whose instrumented test sources do not compile, '
+        'naming the app, and counts no test of a run that failed', () async {
+      repo.build();
+      repo.write(
+        'example/android/app/src/androidTest/java/NotKotlin.kt',
+        'this is no Kotlin at all\n',
+      );
+      expect(
+        await run(
+          ['android'],
+          repo.withParents,
+          exitCodeOf: (executable, arguments) =>
+              arguments.any(
+                (task) => task.endsWith(':compileDebugAndroidTestKotlin'),
+              )
+              ? 1
+              : 0,
+        ),
+        1,
+      );
+      expect(said, [
+        _android,
+        'gate: android: craft_plugin_example failed',
+        'gate: android: FAILED',
+        'gate: failed: android',
+      ]);
+    });
+
+    test('an app with no folder of instrumented test sources is left '
+        'exactly as it was: no task beside its unit tests, and nothing else '
+        'asked again', () async {
+      repo.build();
+      expect(await run(['android'], repo.withParents), 0);
+      expect(ran(), [
+        'flutter pub get --enforce-lockfile',
+        'flutter build apk --config-only --no-pub',
+        '${gradlew()} :app:testDebugUnitTest :craft_plugin:testDebugUnitTest',
       ]);
     });
 
@@ -4157,6 +4297,670 @@ void main() {
       );
       expect(shell.ran, isEmpty);
       expect(shell.captured, isEmpty);
+    });
+
+    group('holds the simulator the run names to this one run,', () {
+      /// The file the run locks while it has the simulator [udid], named for
+      /// it in the folder of built parents.
+      File lockFile(String udid) =>
+          File(p.join(repo.parents.path, 'simulator-$udid.lock'));
+
+      /// A process this test starts, and may end through its own handle,
+      /// that takes the lock of [udid] and holds it until it is ended.
+      Future<Process> holder(String udid) async {
+        final folder = Directory.systemTemp.createTempSync(
+          'craft-gate-holder-',
+        );
+        addTearDown(() => folder.deleteSync(recursive: true));
+        final script = File(p.join(folder.path, 'hold.dart'))
+          ..writeAsStringSync(
+            'import "dart:async";\n'
+            'import "dart:io";\n'
+            'Future<void> main(List<String> args) async {\n'
+            '  final lock = File(args.first).openSync(mode: FileMode.append);\n'
+            '  try {\n'
+            '    await lock.lock(FileLock.exclusive);\n'
+            '  } on FileSystemException {\n'
+            '    exit(3);\n'
+            '  }\n'
+            '  print("locked");\n'
+            '  Timer(const Duration(minutes: 5), () => exit(0));\n'
+            '}\n',
+          );
+        final process = await Process.start(Platform.resolvedExecutable, [
+          script.path,
+          lockFile(udid).path,
+        ]);
+        expect(
+          await utf8.decoder.bind(process.stdout).first,
+          startsWith('locked'),
+        );
+        return process;
+      }
+
+      /// Whether the lock of [udid] stands free to a process that is not
+      /// this one. A process cannot ask whether its own holds are held: the
+      /// operating system gives a process its own file locks back without
+      /// asking, so a lock this run's stage took and forgot to give back
+      /// would answer free to a probe in this process and held to nobody
+      /// else. The answer therefore comes from a short-lived child, started
+      /// and ended through its own handle, that takes the lock and ends 0
+      /// where it won it and 3 where it stood held.
+      Future<bool> lockFree(String udid) async {
+        final folder = Directory.systemTemp.createTempSync('craft-gate-probe-');
+        addTearDown(() => folder.deleteSync(recursive: true));
+        final script = File(p.join(folder.path, 'probe.dart'))
+          ..writeAsStringSync(
+            'import "dart:io";\n'
+            'Future<void> main(List<String> args) async {\n'
+            '  final lock = File(args.first).openSync(mode: FileMode.append);\n'
+            '  try {\n'
+            '    lock.lockSync(FileLock.exclusive);\n'
+            '  } on FileSystemException {\n'
+            '    exit(3);\n'
+            '  }\n'
+            '  exit(0);\n'
+            '}\n',
+          );
+        final probe = await Process.start(Platform.resolvedExecutable, [
+          script.path,
+          lockFile(udid).path,
+        ]);
+        return await probe.exitCode == 0;
+      }
+
+      /// Whether [event] of the timeline is one of the stage having the
+      /// simulator: from what boots it to the last thing the run reads of
+      /// what its tests made.
+      bool holds(String event) =>
+          event.contains('simctl boot') ||
+          event.contains('bootstatus') ||
+          event.contains('flutter build ios') ||
+          event.contains('xcodebuild test') ||
+          event.contains('xcresulttool') ||
+          event.contains('xcodebuild build');
+
+      /// A whole `ios` run of [simulator] against a stand-in Xcode, on the
+      /// tree and machine given: what the run said, and how it ended. A run
+      /// that runs beside another needs a tree of its own: two runs of one
+      /// checkout would write in one another's build folders, which no lock
+      /// is about — the lock is of the shared simulator alone.
+      Future<(List<String>, int)> concurrent(
+        _Repository tree,
+        _Machine machine,
+        String simulator, {
+        bool simctlAlwaysOk = false,
+      }) async {
+        tree.build();
+        final words = <String>[];
+        final code = await runGate(
+          ['ios'],
+          root: tree.root,
+          shell: recorder(
+            on: machine,
+            simctl: simctlAlwaysOk ? (command) => 0 : null,
+          ),
+          say: words.add,
+          environment: tree.withSimulator(simulator),
+          operatingSystem: machine.system,
+        );
+        return (words, code);
+      }
+
+      bool waitsForIt(List<String> words) => words.contains(
+        'gate: ios: the simulator UDID-AIR is held by another run of the '
+        'gate, so this one waits for it to be given back',
+      );
+
+      test('a run that names a simulator another run has fails to overlap '
+          'it: it says by name the simulator it waits for, asks nothing of '
+          'it while the other has it, and asks of it only once it is given '
+          'back', () async {
+        repo.build();
+        // The other run stands here as the process that holds the lock for
+        // as long as a run of the stage would: the lock is all a run holds
+        // the simulator by, and it is taken across processes, as two runs
+        // of the gate are.
+        final held = await holder('UDID-AIR');
+        final clock = Stopwatch()..start();
+        final timeline = <String>[];
+        final words = <String>[];
+        final running = runGate(
+          ['ios'],
+          root: repo.root,
+          shell: recorder(
+            heard: (event) =>
+                timeline.add('${clock.elapsedMilliseconds} $event'),
+          ),
+          say: words.add,
+          environment: repo.withSimulator('UDID-AIR'),
+          operatingSystem: machine.system,
+        );
+        // A moment is many times what the run needs to reach its waiting.
+        await Future<void>.delayed(const Duration(seconds: 2));
+        held.kill(ProcessSignal.sigkill);
+        await held.exitCode;
+        expect(await running, 0, reason: words.join('\n'));
+        expect(waitsForIt(words), isTrue);
+        // The held part of the run — first install to last bundle read —
+        // began only after the other process died, at about two seconds:
+        // nothing was asked of the simulator while it stood held.
+        final heldAt = [
+          for (final event in timeline)
+            if (holds(event)) int.parse(event.split(' ').first),
+        ];
+        expect(heldAt, isNotEmpty);
+        expect(heldAt.first, greaterThan(1900));
+      });
+
+      test('two runs that each name one of two simulators of the machine '
+          'wait for nothing of one another, and hold each a simulator of '
+          'their own', () async {
+        final other = _Repository();
+        addTearDown(other.delete);
+        final otherMachine = _Machine();
+        addTearDown(otherMachine.delete);
+        final runs = await Future.wait([
+          concurrent(repo, machine, 'UDID-AIR'),
+          concurrent(other, otherMachine, 'UDID-17-NEW', simctlAlwaysOk: true),
+        ]);
+        for (final (words, code) in runs) {
+          expect(code, 0, reason: words.join('\n'));
+          expect(
+            words.where((line) => line.contains('another run of the gate')),
+            isEmpty,
+          );
+        }
+        // Each lock stands in its own tree's folder of built parents, named
+        // for the simulator it held the run through.
+        expect(
+          File(p.join(repo.parents.path, 'simulator-UDID-AIR.lock'))
+              .existsSync(),
+          isTrue,
+        );
+        expect(
+          File(p.join(other.parents.path, 'simulator-UDID-17-NEW.lock'))
+              .existsSync(),
+          isTrue,
+        );
+      });
+
+      test('a simulator held past the wait the stage names fails by that '
+          'name, having installed nothing and run nothing', () async {
+        repo.build();
+        final held = await holder('UDID-AIR');
+        final code = await run(
+          ['ios'],
+          repo.withSimulator('UDID-AIR'),
+          lockWait: const Duration(seconds: 3),
+        );
+        held.kill(ProcessSignal.sigkill);
+        await held.exitCode;
+        expect(code, 1);
+        expect(said, [
+          _ios,
+          'gate: ios: the simulator UDID-AIR is held by another run of the '
+              'gate, so this one waits for it to be given back',
+          'gate: ios: the simulator UDID-AIR, named in CRAFT_GATE_SIMULATOR, '
+              'was still held by another run of the gate after 3 seconds: '
+              'nothing was installed and nothing was run',
+          'gate: ios: FAILED',
+          'gate: failed: ios',
+        ]);
+        expect(
+          ran().where(
+            (command) =>
+                command.contains('simctl boot') ||
+                command.contains('bootstatus') ||
+                command.contains('xcodebuild') ||
+                command.contains('flutter build ios'),
+          ),
+          isEmpty,
+        );
+      });
+
+      test('Ctrl-C stops a run that is waiting for a simulator another run '
+          'has: it gives up the wait, says the stopping it has heard, and '
+          'installs nothing and runs nothing', () async {
+        repo.build();
+        final held = await holder('UDID-AIR');
+        addTearDown(() async {
+          held.kill(ProcessSignal.sigkill);
+          await held.exitCode;
+        });
+        final interrupts = StreamController<void>.broadcast(sync: true);
+        addTearDown(() => unawaited(interrupts.close()));
+        final code = await run(
+          ['ios'],
+          repo.withSimulator('UDID-AIR'),
+          interrupts: interrupts.stream,
+          // Far past what the stop needs to be noticed: a run that did not
+          // hear it would sit the wait out, and this test would say so.
+          lockWait: const Duration(seconds: 20),
+          told: (line) {
+            if (waitsForIt([line])) interrupts.add(null);
+          },
+        );
+        expect(code, 1);
+        expect(said, [
+          _ios,
+          'gate: ios: the simulator UDID-AIR is held by another run of the '
+              'gate, so this one waits for it to be given back',
+          'gate: ios: interrupted: stopping as soon as the tool that is '
+              'running has ended, and shutting down the simulator if the '
+              'stage booted it',
+          'gate: ios: FAILED',
+          'gate: failed: ios',
+        ]);
+        expect(
+          ran().where(
+            (command) =>
+                command.contains('simctl boot') ||
+                command.contains('bootstatus') ||
+                command.contains('xcodebuild') ||
+                command.contains('flutter build ios'),
+          ),
+          isEmpty,
+        );
+      });
+
+      test('Ctrl-C come while the run waits, and the lock given back after '
+          'it, hands over nothing: the hold won late is given back at once, '
+          'and nothing is asked of the simulator after the wait it came '
+          'from', () async {
+        repo.build();
+        final held = await holder('UDID-AIR');
+        final interrupts = StreamController<void>.broadcast(sync: true);
+        addTearDown(() async {
+          held.kill(ProcessSignal.sigkill);
+          await held.exitCode;
+          unawaited(interrupts.close());
+        });
+        var listings = 0;
+        // The wait's own retry, let go by this test and nothing else: it is
+        // opened only once the other run has ended, so the retry meets a
+        // lock standing free — the hold the stage is out to win, not the
+        // contention of a holder that has not yet gone.
+        final retry = Completer<void>();
+        final code = await run(
+          ['ios'],
+          repo.withSimulator('UDID-AIR'),
+          interrupts: interrupts.stream,
+          lockWait: const Duration(seconds: 20),
+          lockTryAgain: (_) => retry.future,
+          heard: (event) {
+            if (event.startsWith('read xcrun simctl list')) listings++;
+          },
+          told: (line) {
+            if (waitsForIt([line])) {
+              // The stop is heard the moment the wait begins; the other run
+              // is ended through its own handle, and the wait's retry is
+              // let go only once it has ended. All that follows is the wait
+              // waking to a free lock it wins, with the stop heard before
+              // it woke.
+              interrupts.add(null);
+              unawaited(() async {
+                held.kill(ProcessSignal.sigkill);
+                await held.exitCode;
+                retry.complete();
+              }());
+            }
+          },
+        );
+        expect(code, 1);
+        expect(said, [
+          _ios,
+          'gate: ios: the simulator UDID-AIR is held by another run of the '
+              'gate, so this one waits for it to be given back',
+          'gate: ios: interrupted: stopping as soon as the tool that is '
+              'running has ended, and shutting down the simulator if the '
+              'stage booted it',
+          'gate: ios: FAILED',
+          'gate: failed: ios',
+        ]);
+        expect(
+          ran().where(
+            (command) =>
+                command.contains('simctl boot') ||
+                command.contains('bootstatus') ||
+                command.contains('xcodebuild') ||
+                command.contains('flutter build ios'),
+          ),
+          isEmpty,
+        );
+        // Once the machine was named before the hold, and that is all: the
+        // next asking of it, for whether it runs, belongs to the boot —
+        // and the hold this wait won was given back before any asking came
+        // between it and the boot, rather than held while it asked.
+        expect(listings, 1);
+        expect(await lockFree('UDID-AIR'), isTrue);
+      });
+
+      test('a lock given back after the wait has run past its bound is '
+          'refused by that bound, and not taken: the late hold goes back at '
+          'once and nothing is installed and nothing run', () async {
+        repo.build();
+        final held = await holder('UDID-AIR');
+        addTearDown(() async {
+          held.kill(ProcessSignal.sigkill);
+          await held.exitCode;
+        });
+        final bound = const Duration(milliseconds: 500);
+        // The wait's own retry, let go by this test and nothing else: only
+        // once the other run has ended, and the bound has gone by on this
+        // test's own clock — which starts as the wait begins, so it never
+        // stands behind the wait's own. The retry wins a lock it must not
+        // take: at or past its bound, too late for this run to start
+        // anything on the simulator.
+        final retry = Completer<void>();
+        final code = await run(
+          ['ios'],
+          repo.withSimulator('UDID-AIR'),
+          lockWait: bound,
+          lockTryAgain: (_) => retry.future,
+          told: (line) {
+            if (waitsForIt([line])) {
+              unawaited(() async {
+                final clock = Stopwatch()..start();
+                held.kill(ProcessSignal.sigkill);
+                await held.exitCode;
+                while (clock.elapsed < bound) {
+                  await Future<void>.delayed(const Duration(milliseconds: 10));
+                }
+                retry.complete();
+              }());
+            }
+          },
+        );
+        expect(code, 1);
+        expect(said, [
+          _ios,
+          'gate: ios: the simulator UDID-AIR is held by another run of the '
+              'gate, so this one waits for it to be given back',
+          'gate: ios: the simulator UDID-AIR, named in CRAFT_GATE_SIMULATOR, '
+              'was still held by another run of the gate after 500 '
+              'milliseconds: nothing was installed and nothing was run',
+          'gate: ios: FAILED',
+          'gate: failed: ios',
+        ]);
+        expect(
+          ran().where(
+            (command) =>
+                command.contains('simctl boot') ||
+                command.contains('bootstatus') ||
+                command.contains('xcodebuild') ||
+                command.contains('flutter build ios'),
+          ),
+          isEmpty,
+        );
+        expect(await lockFree('UDID-AIR'), isTrue);
+      });
+
+      test('Ctrl-C come while the boot asks how the simulator stands stops '
+          'the asking of it before any boot: the run holds the simulator and '
+          'boots nothing of it', () async {
+        repo.build();
+        machine.airState = 'Shutdown';
+        final interrupts = StreamController<void>.broadcast(sync: true);
+        addTearDown(() => unawaited(interrupts.close()));
+        var listings = 0;
+        final code = await run(
+          ['ios'],
+          repo.withSimulator('UDID-AIR'),
+          interrupts: interrupts.stream,
+          heard: (event) {
+            // Once the machine was named before the held run asked it; the
+            // second asking is the boot asking how the simulator stands,
+            // just before it would boot it. The stop comes while that one
+            // is being asked.
+            if (event.startsWith('read xcrun simctl list') && ++listings == 2) {
+              interrupts.add(null);
+            }
+          },
+        );
+        expect(code, 1);
+        expect(said, [
+          _ios,
+          'gate: ios: interrupted: stopping as soon as the tool that is '
+              'running has ended, and shutting down the simulator if the '
+              'stage booted it',
+          'gate: ios: FAILED',
+          'gate: failed: ios',
+        ]);
+        // Nothing of the simulator was started: neither booted nor shut
+        // down, which is what only a boot the stage made would owe.
+        expect(
+          ran().where(
+            (command) =>
+                command.contains('simctl boot') ||
+                command.contains('bootstatus') ||
+                command.contains('shutdown') ||
+                command.contains('xcodebuild') ||
+                command.contains('flutter build ios'),
+          ),
+          isEmpty,
+        );
+        expect(machine.airState, 'Shutdown');
+      });
+
+      test('a run that cannot open the lock file says so, naming the '
+          'simulator and the file, and fails having installed nothing and '
+          'run nothing: a raw fault of the file system is no answer about '
+          'who holds the simulator', () async {
+        repo.build();
+        // Where the simulator's lock belongs there stands a folder, which is
+        // nothing a run can open as a lock; no run can tell which run has
+        // the simulator, and pretending otherwise would let two believe
+        // they had it.
+        Directory(p.join(repo.parents.path, 'simulator-UDID-AIR.lock'))
+            .createSync();
+        expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 1);
+        expect(said, [
+          _ios,
+          'gate: ios: the simulator UDID-AIR cannot be held for this run: '
+              '${p.join(repo.parents.path, 'simulator-UDID-AIR.lock')} '
+              'cannot be opened, so no run can tell which run has it',
+          'gate: ios: FAILED',
+          'gate: failed: ios',
+        ]);
+        expect(
+          ran().where(
+            (command) =>
+                command.contains('simctl boot') ||
+                command.contains('bootstatus') ||
+                command.contains('xcodebuild') ||
+                command.contains('flutter build ios'),
+          ),
+          isEmpty,
+        );
+      });
+
+      test('a run killed outright gives the lock back with its process: the '
+          'next takes it without a word, and the one before left it named '
+          'for the simulator', () async {
+        repo.build();
+        final held = await holder('UDID-AIR');
+        held.kill(ProcessSignal.sigkill);
+        await held.exitCode;
+        expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 0);
+        expect(said, [_ios, 'gate: ios: passed', 'gate: passed']);
+        // The file stands, named for the simulator, in the folder of built
+        // parents; and it is free again, which only a released lock is.
+        expect(lockFile('UDID-AIR').existsSync(), isTrue);
+        expect(await lockFree('UDID-AIR'), isTrue);
+      });
+
+      test(
+        'and the lock is given back whatever came of the run: what failed '
+        'inside the holding leaves the next run nothing to wait for',
+        () async {
+          repo.build();
+          expect(
+            await run(
+              ['ios'],
+              repo.withSimulator('UDID-AIR'),
+              exitCodeOf: (executable, arguments) =>
+                  executable == 'xcodebuild' && arguments.contains('test')
+                  ? 65
+                  : 0,
+            ),
+            1,
+          );
+          expect(await lockFree('UDID-AIR'), isTrue);
+        },
+      );
+    });
+
+    group('holds a run to being the run of this tree,', () {
+      test('a test the result bundle lists that no Swift file of the app '
+          'declares fails the stage, naming the test and the app', () async {
+        repo
+          ..build()
+          ..write('example/ios/RunnerTests/Ran.swift', 'import Testing\n');
+        machine
+          ..project = xcodeProject(tests: ['Ran.swift'])
+          ..declaredSuites = {
+            'Ran.swift': ['RanTests'],
+          }
+          ..ranSuites = ['RanTests', 'PlantedTests']
+          ..swiftTests = 2;
+        expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 1);
+        expect(said, [
+          _ios,
+          'gate: ios: craft_plugin_example: the test PlantedTests/aTest(), '
+              'listed by the result bundle of the run, is declared in no '
+              'Swift file its test targets build: what ran there is another '
+              'build, and its passing says nothing of this tree',
+          'gate: ios: FAILED',
+          'gate: failed: ios',
+        ]);
+      });
+
+      test('an app whose files declare no test at all is no exception: a '
+          'bundle that lists one names another build there', () async {
+        repo
+          ..build()
+          ..write('example/ios/RunnerTests/Quiet.swift', 'import UIKit\n');
+        machine
+          ..project = xcodeProject(tests: ['Quiet.swift'])
+          ..ranSuites = ['PlantedTests']
+          ..swiftTests = 1;
+        expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 1);
+        expect(said, [
+          _ios,
+          'gate: ios: craft_plugin_example: the test PlantedTests/aTest(), '
+              'listed by the result bundle of the run, is declared in no '
+              'Swift file its test targets build: what ran there is another '
+              'build, and its passing says nothing of this tree',
+          'gate: ios: FAILED',
+          'gate: failed: ios',
+        ]);
+      });
+
+      test('the run that lists each declared test, and nothing the files do '
+          'not declare, passes as it does today', () async {
+        repo
+          ..build()
+          ..write('example/ios/RunnerTests/Ran.swift', 'import Testing\n');
+        machine
+          ..project = xcodeProject(tests: ['Ran.swift'])
+          ..declaredSuites = {
+            'Ran.swift': ['RanTests'],
+          }
+          ..ranSuites = ['RanTests']
+          ..swiftTests = 1;
+        expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 0);
+        expect(said, [_ios, 'gate: ios: passed', 'gate: passed']);
+      });
+
+      test(
+        'a run that lists an XCTest under the class that only inherits '
+        'it is held to the files naming that class and declaring that '
+        'test of another, which is how a run runs an inherited test',
+        () async {
+          repo
+            ..build()
+            ..write(
+              'example/ios/RunnerTests/Inheriting.swift',
+              'import XCTest\n',
+            );
+          machine
+            ..project = xcodeProject(tests: ['Inheriting.swift'])
+            ..declaredXCTestSuites = {
+              'Inheriting.swift': ['BaseTests'],
+            }
+            ..declaredClasses = {
+              'Inheriting.swift': ['BaseTests', 'DerivedTests'],
+            }
+            ..ranSuites = ['BaseTests', 'DerivedTests']
+            ..swiftTests = 2;
+          expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 0);
+          expect(said, [_ios, 'gate: ios: passed', 'gate: passed']);
+        },
+      );
+
+      test('the same list with a class no file declares names another build '
+          'all the same, inherited shape or none', () async {
+        repo
+          ..build()
+          ..write(
+            'example/ios/RunnerTests/Inheriting.swift',
+            'import XCTest\n',
+          );
+        machine
+          ..project = xcodeProject(tests: ['Inheriting.swift'])
+          ..declaredXCTestSuites = {
+            'Inheriting.swift': ['BaseTests'],
+          }
+          ..declaredClasses = {
+            'Inheriting.swift': ['BaseTests'],
+          }
+          ..ranSuites = ['BaseTests', 'GhostTests']
+          ..swiftTests = 2;
+        expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 1);
+        expect(said, [
+          _ios,
+          'gate: ios: craft_plugin_example: the test GhostTests/aTest(), '
+              'listed by the result bundle of the run, is declared in no '
+              'Swift file its test targets build: what ran there is another '
+              'build, and its passing says nothing of this tree',
+          'gate: ios: FAILED',
+          'gate: failed: ios',
+        ]);
+      });
+
+      test(
+        'and the same with a test the files declare of no class, XCTest '
+        'style, names another build: Swift Testing inherits no test',
+        () async {
+          repo
+            ..build()
+            ..write(
+              'example/ios/RunnerTests/Inheriting.swift',
+              'import XCTest\n',
+            );
+          machine
+            ..project = xcodeProject(tests: ['Inheriting.swift'])
+            ..declaredSuites = {
+              'Inheriting.swift': ['SuiteTests'],
+            }
+            ..declaredClasses = {
+              'Inheriting.swift': ['PlainClass'],
+            }
+            ..ranSuites = ['SuiteTests', 'PlainClass']
+            ..swiftTests = 2;
+          expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 1);
+          expect(said, [
+            _ios,
+            'gate: ios: craft_plugin_example: the test PlainClass/aTest(), '
+                'listed by the result bundle of the run, is declared in no '
+                'Swift file its test targets build: what ran there is another '
+                'build, and its passing says nothing of this tree',
+            'gate: ios: FAILED',
+            'gate: failed: ios',
+          ]);
+        },
+      );
     });
   });
 

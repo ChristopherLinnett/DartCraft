@@ -72,14 +72,14 @@ The native side runs the job, so it outlives the Dart code that started it: afte
 the jobs still running, each with its progress, its result and its cancel, and the jobs that ended while the code
 restarted, each with its result. A job found there is found again until its result has reached something that listens,
 so an app whose listing of another engine failed finds the end of every export on its next. A job's progress stream
-closes when its result arrives. A cancel that reaches a job before it has ended always ends it without an answer, on
-both platforms: as cancelled, or with what its engine had already failed it with.
+closes when its result arrives. A cancel is handed to the call that runs the job: `CraftJob.cancel` says how the job
+then ends, moment by moment.
 
 ### What ends what
 
 | What happens | Engines | Jobs | Previews | Frames held as bytes |
 |---|---|---|---|---|
-| `engine.shutDown()` | that engine ends | one still running fails with a `CancelledException`, the answers it kept are dropped, and one started later fails as `not-started` | its previews are `unavailable`, their plays over; each holds its texture until it is disposed | still read right, and still freed by the collector |
+| `engine.shutDown()` | that engine ends | one still running fails with a `CancelledException`, or with what its engine had failed it with by then, the answers it kept are dropped, and one started later fails as `not-started` | its previews are `unavailable`, their plays over; each holds its texture until it is disposed | still read right, and still freed by the collector |
 | a hot restart of Dart | all run on, found again by `CraftEngine.running()` | run on, found again by `engine.jobs()`, with their results | the first preview the new isolate makes ends every one of the isolate before | freed, each block once, as the old isolate group shuts down |
 | `preview.dispose()` | none | none | that preview, its texture and its play | none |
 | the Flutter engine detaches (an Android activity finishes, or an iOS app destroys a Flutter engine's context or lets it go, the process living on) | every engine it started ends, and no other Flutter engine's; the next one's plugin finds none | end with them | end with it | freed by their finalizers when its Dart's isolate group ends |
@@ -110,7 +110,9 @@ answers where they are, and Dart takes that memory over.
 ```dart
 final image = await engine.frameImage(request); // a ui.Image, to draw; dispose it when done
 final frame = await engine.frameBytes(request); // FrameData: width, height, rowBytes and the premultiplied BGRA bytes
+final straight = await engine.frameRgba(request); // FrameData with the pixels straight: RGBA, the colours not multiplied by the alpha
 final png = await engine.framePng(request);     // a PNG file's bytes
+final same = await engine.frame(request, FrameLayout.png); // any of the layouts by one call, with the size
 ```
 
 `request` is the frame's request as the Craft app's plugin words it; nothing here names a field of it. The bytes are a
@@ -146,7 +148,9 @@ await preview.dispose();
   `Timeline.now`. `shown` is a report of what was put into the texture, never a clock: an app draws its playhead
   from `PreviewPlayback.timeAt`.
 - **The size in use** (`handle.pixelSize`) is the size asked, scaled down to where the fitted composition is at its
-  own pixels when the asked size is larger. Any size may be asked.
+  own pixels when the asked size is larger. A size is at most `maxPreviewSide` pixels a side and `maxPreviewPixels` in
+  all (the pixels a frame the native boundary carries holds): a larger one fails with an `InvalidParamsException` that
+  names the size and both limits, and nothing is allocated for it.
 - **The feed** (`handle.feed`) is `frame`, where the engine renders each frame into the texture at the size in
   use, so a smaller texture is a cheaper frame, and `gpu` on Android, where the engine draws into the texture
   itself with the composition's alpha, for an engine started with a GPU whose plugin gave the core its preview
@@ -237,12 +241,21 @@ void main() {
   `onHeldJob` and `onFrame` each take a closure that is handed the call and answers it, at once or from a future. A reply
   is the engine's own JSON text. A `CraftException` the closure throws is the refusal the call fails with, such as
   `throw const NotFoundException('layer 3', message: 'not found: layer 3')`. `reportProgress` reports how far a job has
-  got. A call with no script answers nothing, as in an app with no native side.
+  got. A call with no script answers nothing, as in an app with no native side. The calls of a preview are scripted the
+  same way: `onPreviewCreate` answers the texture made, `onPreviewShow` the frame a show draws, `onPreviewPlay` when a
+  play started, `onPreviewSize` the size in use, and `onPreviewStop`, `onPreviewShown` and `onPreviewEnd` when their call
+  is answered. `reportPreview` tells what the native side tells unasked: where the preview stands, a later frame of a
+  play, the counts, the size in use.
 - **Reading.** `starts`, `requests`, `mcpLines`, `jobs`, `frames`, `cancels`, `recoveries` and `shutDowns` hold every call
-  of their kind, in order: its parameters as the JSON text that crossed, its handle, its job.
+  of their kind, in order: its parameters as the JSON text that crossed, its handle, its job. `previewCreates`,
+  `previewShows`, `previewPlays`, `previewStops`, `previewShownCalls`, `previewSizes` and `previewEnds` hold those of
+  previews.
 - **What a real host does that it does not** is told by `StandInHost` and by each of its members: above all, it refuses
-  nothing of its own (an engine that was shut down goes on answering its script), it answers calls on the test's own
-  isolate, and it makes no preview.
+  no call of an engine of its own accord (one that was shut down goes on answering its script), it answers calls on the
+  test's own isolate, and it draws no pixels and tells nothing of a preview by itself. A frame a show draws reaches
+  `handle.shown` with the show's answer, and any other with a report of it, or with the answer of a `stop` or a
+  `currentShown`. The status and the counts come with a report alone. Every way such a report ends, told, dropped or
+  refused, is written once, in the doc of `reportPreview`.
 
 The library depends on no test framework, so an app that depends on this package resolves none for it: a test hands the
 host the setter of its own binding's messenger. Install one host for each test, in `setUp` and before the test starts an

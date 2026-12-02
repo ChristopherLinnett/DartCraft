@@ -336,9 +336,11 @@ Future<bool> _testFilesHeld(
         place,
   ];
   if (unheld.isEmpty) return held;
-  final (:files, :problem) = await testsDeclaredIn(gate.shell, [
-    for (final place in unheld) File(p.join(project.folder.path, place)),
-  ], gate.root);
+  final (:files, :classes, :xctest, :problem) = await testsDeclaredIn(
+    gate.shell,
+    [for (final place in unheld) File(p.join(project.folder.path, place))],
+    gate.root,
+  );
   if (files == null) {
     gate.say(
       'gate: ios: ${app.name}: no test target builds '
@@ -362,8 +364,11 @@ Future<bool> _testFilesHeld(
 /// Whether every suite of the files that the test targets of [app] build ran:
 /// of the tests a file declares in a suite, and of each it declares in none,
 /// the run must report one that ran. [results] reads what `xcresulttool`
-/// reports of the run's tests, and is asked only when a test is declared. Says
-/// which suite did not, with the file that declares it.
+/// reports of the run's tests. Says which suite did not, with the file that
+/// declares it. And the same list is read the other way round: the bundle of
+/// the run may list no test these files did not declare, or what ran there is
+/// another tree's build — that is said too, with the test's name and the
+/// app's.
 ///
 /// A suite is asked after in each file that declares tests of it, so one that
 /// two files share, or two that share a name, are each held: what ran of the
@@ -394,7 +399,7 @@ Future<bool> suitesRan(
   final built = [
     for (final place in places) File(p.join(project.folder.path, place)),
   ];
-  final (:files, :problem) = await testsDeclaredIn(
+  final (:files, :classes, :xctest, :problem) = await testsDeclaredIn(
     gate.shell,
     built,
     gate.root,
@@ -406,8 +411,8 @@ Future<bool> suitesRan(
     );
     return false;
   }
-  if (files.every((suites) => suites.isEmpty)) return true;
-  final ran = testsThatRan(await results());
+  final read = await results();
+  final ran = testsThatRan(read);
   if (ran == null) {
     gate.say(
       'gate: ios: ${app.name}: its result bundle holds no list of tests '
@@ -415,6 +420,10 @@ Future<bool> suitesRan(
     );
     return false;
   }
+  final declared = {
+    for (final suites in files)
+      for (final suite in suites) ...suite.tests,
+  };
   var held = true;
   for (final (at, suites) in files.indexed) {
     for (final (:name, :tests) in suites) {
@@ -428,5 +437,35 @@ Future<bool> suitesRan(
       held = false;
     }
   }
+  for (final id in testsListed(read)!.difference(declared)) {
+    if (_inherits(id, classes!, xctest!)) continue;
+    gate.say(
+      'gate: ios: ${app.name}: the test $id, listed by the result bundle '
+      'of the run, is declared in no Swift file its test targets build: what '
+      'ran there is another build, and its passing says nothing of this tree',
+    );
+    held = false;
+  }
   return held;
+}
+
+/// Whether the listed test [id] is one a declared class inherits rather than
+/// declares: a run of XCTest lists each class by the tests it runs under it,
+/// its own and those taken from its superclasses alike, while the language
+/// server reads syntax alone and names no test at all of a class of none of
+/// its own. The one is held to the other when both halves of the pair stand
+/// as these files declare them — the class of `C/t()` is a class these files
+/// name, and `t()` is a test these files declare of a class, XCTest style —
+/// for that is the shape inheritance leaves and nothing else: no name
+/// outside it is passed, and Swift Testing knows no inheritance, its suites
+/// being each declared or none. What these files cannot show is descent: an
+/// other build's XCTest that borrows a real class's name and a real test's
+/// name alike reads as this tree's own, the one shape this check cannot see
+/// through.
+bool _inherits(String id, Set<String> classes, Set<String> xctest) {
+  final at = id.lastIndexOf('/');
+  if (at < 0) return false;
+  final (suite, test) = (id.substring(0, at), id.substring(at + 1));
+  return classes.contains(suite) &&
+      xctest.any((each) => each.endsWith('/$test'));
 }

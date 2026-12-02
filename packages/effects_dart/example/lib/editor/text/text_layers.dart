@@ -57,7 +57,7 @@ class _TextLayersState extends State<TextLayers> {
       FilledButton.icon(
         onPressed: _busy ? null : () => unawaited(_add()),
         icon: const Icon(Icons.title),
-        label: const Text('Add text'),
+        label: const Text(addTextWords),
       ),
       RefusalSlot(words: _answer),
       _ActiveText(document: widget.session.document, busy: _busy),

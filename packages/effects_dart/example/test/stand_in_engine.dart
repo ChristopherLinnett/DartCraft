@@ -33,6 +33,30 @@ final class StandInEngine implements EngineTransport {
   @override
   Future<Object?> request(String method, Map<String, Object?> params) async {
     sent.add('$method ${jsonEncode(params)}');
+    // A batch is one command of itself. A test whose own answers fold it, as the inspector's
+    // scene does, keep it; one that answers none of it is stood in for here: the steps run in
+    // their turn through the same answers and the list of their results is answered as the
+    // engine answers it. A step that is refused ends the batch there, as the engine's atomic
+    // batch rolls the rest back.
+    if (method == 'exec' && params['command'] == EngineCommandIds.engineBatch) {
+      if (await answer(method, params) case final Object folded) {
+        return folded;
+      }
+      final List<Object?> results = <Object?>[];
+      final List<Object?> steps =
+          (params['params']! as Map<String, Object?>)['steps']!
+              as List<Object?>;
+      for (final Object? step in steps) {
+        final RunStep one = step! as RunStep;
+        results.add(
+          await answer('exec', <String, Object?>{
+            'command': one.command,
+            'params': one.params,
+          }),
+        );
+      }
+      return <String, Object?>{'steps': results.length, 'results': results};
+    }
     return answer(method, params);
   }
 
@@ -92,7 +116,7 @@ final class StandInEngine implements EngineTransport {
       throw UnimplementedError();
 
   @override
-  Future<FrameData> frameBytes(Map<String, Object?> params) =>
+  Future<FrameData> frame(Map<String, Object?> params, FrameLayout layout) =>
       throw UnimplementedError();
 
   @override
@@ -166,6 +190,9 @@ final class StandInHistory {
     list(_line.first, 0);
     return listed;
   }
+
+  /// The index of the state the document is in.
+  int get current => _current;
 
   /// What the engine's `history` tool answers.
   Map<String, Object?> get listing {

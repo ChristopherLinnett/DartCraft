@@ -97,7 +97,8 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
             try await bounded("the call's answer") {
                 self.text(
                     try await host.runJob(
-                        handle: handle, job: job, method: method, params: FlutterStandardTypedData(bytes: sent)))
+                        session: theSession, handle: handle, job: job, method: method,
+                        params: FlutterStandardTypedData(bytes: sent)))
             }
         }
         return (job, call)
@@ -145,7 +146,7 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
 
     /// Waits for a call that joins the held job, within the bound every wait carries.
     private func joinedAnswer(_ host: CraftBridgeHost, _ job: Int64) async throws -> ReplyMessage {
-        try await bounded("a call that joins the job") { try await host.awaitJob(job: job) }
+        try await bounded("a call that joins the job") { try await host.awaitJob(session: theSession, job: job) }
     }
 
     private func failure(of call: Task<String, any Error>) async -> PigeonError? {
@@ -214,7 +215,8 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
             }, events: sender)
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let job = try await host.reserveJob()
-        _ = try await host.runJob(handle: handle, job: job, method: "count", params: json(#"{"beats":1}"#))
+        _ = try await host.runJob(
+            session: theSession, handle: handle, job: job, method: "count", params: json(#"{"beats":1}"#))
         #expect(encoded.values == [false])
     }
 
@@ -222,12 +224,12 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
         let host = host(events: sender)
         let job = try await host.reserveJob()
         let error = await failure {
-            _ = try await host.runJob(handle: 404, job: job, method: "count", params: json("{}"))
+            _ = try await host.runJob(session: theSession, handle: 404, job: job, method: "count", params: json("{}"))
         }
         #expect(error?.code == "not-started")
         #expect(error?.message == "no engine is running under handle 404")
         let again = await failure {
-            _ = try await host.runJob(handle: 404, job: job, method: "count", params: json("{}"))
+            _ = try await host.runJob(session: theSession, handle: 404, job: job, method: "count", params: json("{}"))
         }
         #expect(again?.code == "unknown-job")
     }
@@ -236,7 +238,8 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
         let host = host(events: sender)
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let never = await failure {
-            _ = try await host.runJob(handle: handle, job: 987_654_321, method: "count", params: json("{}"))
+            _ = try await host.runJob(
+                session: theSession, handle: handle, job: 987_654_321, method: "count", params: json("{}"))
         }
         #expect(never?.code == "unknown-job")
         #expect(never?.message == "no job is reserved under id 987654321")
@@ -244,7 +247,9 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
         try await running(job, on: host)
         // The job waits at its gate: its id is kept from a second call until the test lets the job end.
         let twice = await failure {
-            _ = try await host.runJob(handle: handle, job: job, method: "count", params: json("{}"))
+            _ = try await host.runJob(
+                session: theSession, handle: handle, job: job, method: "count", params: json("{}")
+            )
         }
         #expect(twice?.message == "no job is reserved under id \(job)")
         StandInEngine.latch("taken").open(to: 2)
@@ -298,7 +303,8 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
         let job = try await host.reserveJob()
         try await host.cancelJob(job: job)
         let error = await failure {
-            _ = try await host.runJob(handle: handle, job: job, method: "count", params: json(#"{"beats":3}"#))
+            _ = try await host.runJob(
+                session: theSession, handle: handle, job: job, method: "count", params: json(#"{"beats":3}"#))
         }
         #expect(error?.code == "cancelled")
         #expect(error?.message == "the call was cancelled")
@@ -306,7 +312,7 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
         #expect(asked.values.isEmpty)
     }
 
-    @Test func aJobCancelledAfterItsLastReportEndsAsCancelledInTheBridgesWords() async throws {
+    @Test func aJobCancelledAfterItsLastReportEndsAsCancelledInTheParentWords() async throws {
         let host = host(events: sender)
         let handle = try await host.startEngine(noun: standInNoun, options: options)
         let gate = StandInEngine.latch("lastreport")
@@ -317,15 +323,16 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
         try await heardEvents(heard) { events in events.contains { $0.done == 2 } }
         // The engine waits once more before its answer: the cancel comes to a job that has reported everything and has not answered yet.
         try await host.cancelJob(job: job)
-        // The engine reads its cancel at a report, so this job ran to its end and its engine answered it. The cancel
-        // reached the job while it ran, so the job ends as cancelled all the same, as it does on Android.
+        // The job ran to its end, and the cancel reaches the call as it ends: the call throws the finished answer
+        // away and ends the job as cancelled all the same, in the parent's word for a cancel. The bridge passes
+        // that word on.
         let error = await failure(of: call)
         #expect(error?.code == "cancelled")
-        #expect(error?.message == "the call was cancelled")
+        #expect(error?.message == CraftError.Cancelled.errorDescription)
         #expect((error?.details as? [String: String])?.isEmpty == true)
         // A call that joins it is told the same.
         let joined = await failure { _ = try await joinedAnswer(host, job) }
-        #expect(joined?.message == "the call was cancelled")
+        #expect(joined?.message == CraftError.Cancelled.errorDescription)
     }
 
     @Test func aCancelThatComesAfterAJobHasEndedLeavesItItsAnswer() async throws {
@@ -353,7 +360,8 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
         try await host.cancelJob(job: job)
         try await host.cancelJob(job: 424_242_424)
         let never = await failure {
-            _ = try await host.runJob(handle: handle, job: 424_242_424, method: "count", params: json("{}"))
+            _ = try await host.runJob(
+                session: theSession, handle: handle, job: 424_242_424, method: "count", params: json("{}"))
         }
         #expect(never?.code == "unknown-job")
     }
@@ -592,7 +600,8 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
 
     /// Sets a cancel against the end of a job, `rounds` times: the cancel first, the end first, and both at once. The
     /// engine ends each job as `method` says when the test says so, whatever was cancelled meanwhile: the work was
-    /// done when the cancel was read. Answers what the callers were told, by how the cancel and the end met, and
+    /// done when the cancel was read, and the call reads the cancel once more as it ends, so a finished answer
+    /// after it is thrown away. Answers what the callers were told, by how the cancel and the end met, and
     /// records an issue unless every caller of one job is told the same.
     private func met(_ noun: String, _ method: String, rounds: Int) async throws -> [Set<String>] {
         let engine = OnAWord()
@@ -645,11 +654,29 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
 
     @Test func aCancelThatMeetsAJobsEndGivesEveryCallerOneOutcome() async throws {
         let finished = #"{"finished":true}"#
-        let cancelled = "cancelled: the call was cancelled"
+        let cancelledWord = CraftError.Cancelled.errorDescription ?? ""
+        let cancelled = "cancelled: \(cancelledWord)"
         let outcomes = try await met("ends-on-a-word", OnAWord.answers, rounds: 90)
         #expect(outcomes[0] == [cancelled])
         #expect(outcomes[1] == [finished])
         #expect(outcomes[2].subtracting([finished, cancelled]).isEmpty)
+    }
+
+    @Test func aJobAnsweredAfterItsCancelByAnEngineThatKeepsItsAnswerIsToldAsAnswered() async throws {
+        let engine = KeepsItsAnswer()
+        EngineRegistry.register("keeps-its-answer") { _, _ in engine }
+        let host = host(events: sender)
+        let handle = try await host.startEngine(noun: "keeps-its-answer", options: options)
+        let (job, call) = try await start(host, handle, "export", "{}")
+        try await heardWord(engine.reached)
+        // The cancel first, wholly: the job is stopped, and only then does the call answer the work
+        // it had finished. That success is what every caller of the job is told; neither host nor
+        // bridge is to choose between it and the cancel.
+        try await host.cancelJob(job: job)
+        engine.word.say()
+        #expect(try await call.value == #"{"finished":true}"#)
+        // A call that joins it is told the same.
+        #expect(text(try await joinedAnswer(host, job)) == #"{"finished":true}"#)
     }
 
     @Test func whatAnEngineFailedAJobWithStandsOverACancelWhicheverCameFirst() async throws {
@@ -718,9 +745,13 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
         let reserved = try await host.reserveJob()
         try await host.forgetJob(job: reserved)
         // The reservation stands: the job runs under it.
-        #expect(text(try await host.runJob(handle: handle, job: reserved, method: "echo", params: json("{}"))) == "{}")
+        #expect(
+            text(
+                try await host.runJob(
+                    session: theSession, handle: handle, job: reserved, method: "echo", params: json("{}"))) == "{}")
         let never = await failure {
-            _ = try await host.runJob(handle: handle, job: 535_353_535, method: "echo", params: json("{}"))
+            _ = try await host.runJob(
+                session: theSession, handle: handle, job: 535_353_535, method: "echo", params: json("{}"))
         }
         #expect(never?.code == "unknown-job")
     }
@@ -769,7 +800,9 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
         let handle = try await host.startEngine(noun: "no-jobs-held", options: options)
         let job = try await host.reserveJob()
         let refused = await failure {
-            _ = try await host.runJob(handle: handle, job: job, method: "export", params: json("{}"))
+            _ = try await host.runJob(
+                session: theSession, handle: handle, job: job, method: "export", params: json("{}")
+            )
         }
         #expect(refused?.code == "unsupported")
         // It began and ended at the refusal: it is an answer nobody has heard, as any job's is, until Dart says so.
@@ -779,7 +812,9 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
         try await host.forgetJob(job: job)
         #expect(try await host.listJobs().isEmpty)
         let again = await failure {
-            _ = try await host.runJob(handle: handle, job: job, method: "export", params: json("{}"))
+            _ = try await host.runJob(
+                session: theSession, handle: handle, job: job, method: "export", params: json("{}")
+            )
         }
         #expect(again?.message == "no job is reserved under id \(job)")
     }
@@ -790,7 +825,9 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
         let handle = try await host.startEngine(noun: "no-jobs", options: options)
         let job = try await host.reserveJob()
         let error = await failure {
-            _ = try await host.runJob(handle: handle, job: job, method: "export", params: json("{}"))
+            _ = try await host.runJob(
+                session: theSession, handle: handle, job: job, method: "export", params: json("{}")
+            )
         }
         #expect(error?.code == "unsupported")
         #expect(error?.message == "this engine's plugin offers no jobs")

@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:dart_craft/dart_craft.dart';
 import 'package:dart_craft/src/craft_engine.dart';
@@ -50,8 +49,8 @@ void main() {
         final engine = await started('effects');
         expect(engine.noun, 'effects');
         expect(engine.handle, 7);
-        final options = host.calls.single.$2[1]! as StartMessage;
-        expect(host.calls.single.$2[0], 'effects');
+        final options = host.callsOf('startEngine').single[1]! as StartMessage;
+        expect(host.callsOf('startEngine').single[0], 'effects');
         expect(options.folders, isNull);
         expect(options.gpu, GpuChoiceMessage.preferred);
       },
@@ -73,7 +72,7 @@ void main() {
           fonts: ['/f'],
         ),
       );
-      final options = host.calls.single.$2[1]! as StartMessage;
+      final options = host.callsOf('startEngine').single[1]! as StartMessage;
       expect(options.gpu, GpuChoiceMessage.cpuOnly);
       final folders = options.folders!;
       expect(folders.container, '/c');
@@ -115,9 +114,10 @@ void main() {
         'echo': [1, 'é'],
       });
       final (_, arguments) = host.calls.last;
-      expect(arguments[0], 7);
-      expect(arguments[1], 'anything.at.all');
-      expect(utf8.decode(arguments[2]! as Uint8List), '{"a":[1,"é"]}');
+      expect(arguments[0], host.session);
+      expect(arguments[1], 7);
+      expect(arguments[2], 'anything.at.all');
+      expect(utf8.decode(arguments[3]! as Uint8List), '{"a":[1,"é"]}');
     });
 
     test('writes a whole number whole, whatever holds it', () async {
@@ -130,7 +130,7 @@ void main() {
         'index': 2,
       });
       expect(
-        utf8.decode(host.calls.last.$2[2]! as Uint8List),
+        utf8.decode(host.calls.last.$2[3]! as Uint8List),
         '{"steps":3,"at":[3,4],"scale":2.5,"index":2}',
       );
     });
@@ -246,7 +246,7 @@ void main() {
       final engine = await started();
       host.handlers['mcp'] = (arguments) => [bytes('{"id":1,"é":true}')];
       expect(await engine.mcp('{"id":1}'), '{"id":1,"é":true}');
-      expect(utf8.decode(host.calls.last.$2[1]! as Uint8List), '{"id":1}');
+      expect(utf8.decode(host.calls.last.$2[2]! as Uint8List), '{"id":1}');
     });
 
     test('a line that needs no reply answers null', () async {
@@ -290,7 +290,7 @@ void main() {
         },
       );
       expect(
-        utf8.decode(host.calls.last.$2[1]! as Uint8List),
+        utf8.decode(host.calls.last.$2[2]! as Uint8List),
         '{"id":1,"method":"tools/call","params":{"arguments":{"layer":2}}}',
       );
       expect(offIsolate, isEmpty);
@@ -425,7 +425,7 @@ void main() {
       expect((await engine.recovery()).removed, ['a']);
       expect(
         [for (final call in host.calls) call.$1]
-            .where((name) => name != 'startEngine'),
+            .where((name) => name != 'startEngine' && name != 'beginSession'),
         ['shutDown', 'shutDown', 'recovery'],
       );
     });
@@ -471,4 +471,223 @@ void main() {
       },
     );
   });
+
+  group('a reply of a wrong shape is a typed error too', () {
+    // The bridge's own rule, in the package's words: what crossed is checked, and a reply that is
+    // not the shape Dart declared is a typed error like any other, in the words of the kind it
+    // failed to be. A job's answer and a frame's are held to this where they are read; these are
+    // the replies of the bridge read at the bridge itself.
+    Matcher refusedIn(String words) => throwsA(
+      isA<InternalErrorException>().having(
+        (error) => error.message,
+        'message',
+        startsWith('$words:'),
+      ),
+    );
+
+    // The stand-in's answer with a message's raw `fields` under that message's own codec tag,
+    // through the stand-in's own handler path. What the codec writes for a message is the tag of
+    // its kind and then whatever its `encode` answers, so `fields` can hold what no message built
+    // here can hold: a list with an element of another kind, or one field fewer than the declared
+    // shape. The folders answer and the recovery report cross their wrong shapes through this one
+    // door; what crossed comes back as the message, its lists views checked element by element
+    // where they are read.
+    Object crossedMessage(Object kind, List<Object?> fields) => switch (kind) {
+      final FoldersMessage folders => _CrossedFolders(folders, fields),
+      final RecoveryMessage report => _CrossedRecovery(report, fields),
+      final Object other => throw UnsupportedError(
+        'a ${other.runtimeType} answers no wrong shape through here',
+      ),
+    };
+
+    // Any whole message of each kind stands for its codec tag; the crossed fields are the reply.
+    final foldersKind = FoldersMessage(
+      container: '/c',
+      bundle: null,
+      config: '/c/config',
+      cache: '/c/cache',
+      models: '/c/models',
+      staged: '/c/staged',
+      plugins: null,
+      fonts: const [],
+    );
+    final reportKind = RecoveryMessage(
+      removed: const [],
+      untouched: const [],
+      refused: const [],
+      failed: const [],
+      journal: const [],
+    );
+
+    test('a session answered where the message goes, from a start', () async {
+      host.handlers['beginSession'] = (arguments) => ['text'];
+      await expectLater(
+        bridge.startEngine('stand-in'),
+        refusedIn('the bridge began a session this version cannot read'),
+      );
+    });
+
+    test('a session answered where the message goes, from a finding', () async {
+      host.handlers['beginSession'] = (arguments) => ['text'];
+      await expectLater(
+        bridge.runningEngines(),
+        refusedIn('the bridge began a session this version cannot read'),
+      );
+    });
+
+    test(
+      'an engine list answered where the list goes, from a finding',
+      () async {
+        host.handlers['runningEngines'] = (arguments) => ['text'];
+        await expectLater(
+          bridge.runningEngines(),
+          refusedIn(
+            'the bridge answered which engines run in a way this version cannot read',
+          ),
+        );
+      },
+    );
+
+    test('an engine list whose list is of its shape and one element is not, '
+        'from a finding', () async {
+      // A message's list crosses as a view checked element by element as it
+      // is read, after the read is over: the list is read to its elements
+      // within the reading, where a wrong element is this reply's wrong shape.
+      host.handlers['runningEngines'] = (arguments) => [
+        ['text'],
+      ];
+      await expectLater(
+        bridge.runningEngines(),
+        refusedIn(
+          'the bridge answered which engines run in a way this version cannot read',
+        ),
+      );
+    });
+
+    test('a recovery report whose list holds what is no note', () async {
+      // The report crosses under its own codec tag, so nothing refuses it before its lists are
+      // read: the refusal must come from the element the codec's view finds where it is read.
+      final engine = await started();
+      host.handlers['recovery'] = (arguments) => [
+        crossedMessage(reportKind, <Object?>[
+          <String>[],
+          <String>[],
+          <Object?>['no note'],
+          <String>[],
+          <String>[],
+          null,
+        ]),
+      ];
+      await expectLater(
+        engine.recovery(),
+        refusedIn(
+          'the bridge answered a recovery report this version cannot read',
+        ),
+      );
+    });
+
+    test('default folders answered where the message goes', () async {
+      host.handlers['appDefaultFolders'] = (arguments) => ['text'];
+      await expectLater(
+        bridge.appDefaultFolders(),
+        refusedIn(
+          'the bridge answered the default folders in a way this version cannot '
+          'read',
+        ),
+      );
+    });
+
+    test(
+      'default folders answered a message short of its last field',
+      () async {
+        // Seven fields under the folders message's tag: what crosses is a tagged folders message,
+        // and the decode of it reads past the list that crossed. That is the reply's own wrong
+        // shape, and it is refused in the reply's words like any other.
+        host.handlers['appDefaultFolders'] = (arguments) => [
+          crossedMessage(foldersKind, <Object?>[
+            '/c',
+            null,
+            '/c/config',
+            '/c/cache',
+            '/c/models',
+            '/c/staged',
+            null,
+          ]),
+        ];
+        await expectLater(
+          bridge.appDefaultFolders(),
+          refusedIn(
+            'the bridge answered the default folders in a way this version cannot '
+            'read',
+          ),
+        );
+      },
+    );
+
+    test('default folders whose font list holds what is no path', () async {
+      // The message crosses under its own codec tag, so nothing refuses it before the font list
+      // is read: the list crosses raw, one element is not a path, and the reading reads it to its
+      // elements, where a wrong element is this reply's wrong shape.
+      host.handlers['appDefaultFolders'] = (arguments) => [
+        crossedMessage(foldersKind, <Object?>[
+          '/c',
+          null,
+          '/c/config',
+          '/c/cache',
+          '/c/models',
+          '/c/staged',
+          null,
+          <Object?>['/f', 3],
+        ]),
+      ];
+      await expectLater(
+        bridge.appDefaultFolders(),
+        refusedIn(
+          'the bridge answered the default folders in a way this version cannot '
+          'read',
+        ),
+      );
+    });
+  });
+}
+
+/// A folders message that answers raw `fields` under the folders message's own codec tag. The
+/// codec takes a message's tag from its kind and its fields from `encode`, so a crossed message
+/// carries what no message built here can; the sample rides along for the tag, and its own fields
+/// never cross.
+class _CrossedFolders extends FoldersMessage {
+  _CrossedFolders(FoldersMessage sample, this._fields)
+    : super(
+        container: sample.container,
+        bundle: sample.bundle,
+        config: sample.config,
+        cache: sample.cache,
+        models: sample.models,
+        staged: sample.staged,
+        plugins: sample.plugins,
+        fonts: sample.fonts,
+      );
+
+  final List<Object?> _fields;
+
+  @override
+  Object encode() => _fields;
+}
+
+/// A recovery report answering raw `fields`, the same door as [_CrossedFolders], the other
+/// message.
+class _CrossedRecovery extends RecoveryMessage {
+  _CrossedRecovery(RecoveryMessage sample, this._fields)
+    : super(
+        removed: sample.removed,
+        untouched: sample.untouched,
+        refused: sample.refused,
+        failed: sample.failed,
+        journal: sample.journal,
+      );
+
+  final List<Object?> _fields;
+
+  @override
+  Object encode() => _fields;
 }

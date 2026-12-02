@@ -53,14 +53,14 @@ class JobsTest : HostTesting() {
         params: String,
     ): Pair<Long, Deferred<ReplyMessage>> {
         val job = pigeon { host.reserveJob() }
-        return job to onTheHostsDispatcher { host.runJob(handle, job, method, json(params)) }
+        return job to onTheHostsDispatcher { host.runJob(SESSION, handle, job, method, json(params)) }
     }
 
     /** Starts a call that joins the held [job] the way Dart does; the host holds that call when this returns. */
     private fun join(
         host: io.github.christopherlinnett.dartcraft.CraftBridgeHost,
         job: Long,
-    ): Deferred<ReplyMessage> = onTheHostsDispatcher { host.awaitJob(job) }
+    ): Deferred<ReplyMessage> = onTheHostsDispatcher { host.awaitJob(SESSION, job) }
 
     private fun onTheHostsDispatcher(call: suspend () -> ReplyMessage): Deferred<ReplyMessage> {
         // Pigeon starts a call and goes on: its answer comes when the call ends.
@@ -130,7 +130,7 @@ class JobsTest : HostTesting() {
         // Called as Pigeon calls it, not through `start`: a call begun on the IO dispatcher is resumed there after
         // the engine's thread, so its reply would be encoded on an IO worker even with the bridge's hop gone.
         val job = pigeon { host.reserveJob() }
-        pigeon { host.runJob(handle, job, "count", json("""{"beats":1}""")) }
+        pigeon { host.runJob(SESSION, handle, job, "count", json("""{"beats":1}""")) }
         assertEquals(1, encodedOn.size)
         assertTrue("the reply was encoded on ${encodedOn[0]}, which is no IO worker", encodedOn[0].startsWith(ioWorkerName))
     }
@@ -138,21 +138,21 @@ class JobsTest : HostTesting() {
     @Test fun `a job on a handle that is not running is not-started, and its id is used up`() {
         val host = host(sender)
         val job = pigeon { host.reserveJob() }
-        val error = failure { host.runJob(404, job, "count", json("{}")) }
+        val error = failure { host.runJob(SESSION, 404, job, "count", json("{}")) }
         assertEquals("not-started", error.code)
         assertEquals("no engine is running under handle 404", error.message)
-        assertEquals("unknown-job", failure { host.runJob(404, job, "count", json("{}")) }.code)
+        assertEquals("unknown-job", failure { host.runJob(SESSION, 404, job, "count", json("{}")) }.code)
     }
 
     @Test fun `an id nobody reserved, and one that is running, are refused`() {
         val host = host(sender)
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        val never = failure { host.runJob(handle, 987_654, "count", json("{}")) }
+        val never = failure { host.runJob(SESSION, handle, 987_654, "count", json("{}")) }
         assertEquals("unknown-job", never.code)
         assertEquals("no job is reserved under id 987654", never.message)
         val (job, call) = start(host, handle, "count", """{"beats":1,"latch":"taken"}""")
         // The job waits at its gate: its id is kept from a second call until the test lets the job end.
-        assertEquals("no job is reserved under id $job", failure { host.runJob(handle, job, "count", json("{}")) }.message)
+        assertEquals("no job is reserved under id $job", failure { host.runJob(SESSION, handle, job, "count", json("{}")) }.message)
         StandInEngine.latch("taken").open(2)
         runBlocking { call.await() }
     }
@@ -205,7 +205,7 @@ class JobsTest : HostTesting() {
         val handle = pigeon { host.startEngine("counted-jobs", options) }
         val job = pigeon { host.reserveJob() }
         pigeon { host.cancelJob(job) }
-        val error = failure { host.runJob(handle, job, "count", json("""{"beats":3}""")) }
+        val error = failure { host.runJob(SESSION, handle, job, "count", json("""{"beats":3}""")) }
         assertEquals("cancelled", error.code)
         assertEquals("the call was cancelled", error.message)
         assertEquals(emptyMap<String, Any>(), error.details)
@@ -236,7 +236,46 @@ class JobsTest : HostTesting() {
         val finish = CompletableDeferred<Unit>()
         EngineRegistry.register("answers-a-cancelled-job") { _, _, _ ->
             object : BridgeEngine by StandInEngine() {
-                // An engine that had finished the work when the cancel came, and whose SDK keeps the answer.
+                // An engine that had finished the work when the cancel came: the call reads the cancel once more
+                // as it ends and throws the finished answer away, so the cancellation reaches the bridge bare.
+                override suspend fun job(
+                    method: String,
+                    params: String,
+                    onProgress: ProgressHandler,
+                ): String {
+                    val answer =
+                        withContext(NonCancellable) {
+                            began.complete(Unit)
+                            finish.await()
+                            """{"finished":true}"""
+                        }
+                    if (!currentCoroutineContext().isActive) throw CancellationException()
+                    return answer
+                }
+            }
+        }
+        val host = host(sender)
+        val handle = pigeon { host.startEngine("answers-a-cancelled-job", options) }
+        val (job, call) = start(host, handle, "export", "{}")
+        runBlocking { began.await() }
+        pigeon { host.cancelJob(job) }
+        finish.complete(Unit)
+        val error = failure { call.await() }
+        assertEquals("cancelled", error.code)
+        assertEquals("the call was cancelled", error.message)
+        // A call that joins it is told the same.
+        assertEquals("the call was cancelled", failure { host.awaitJob(SESSION, job) }.message)
+    }
+
+    @Test fun `a job answered after its cancel by an engine that keeps its answer is told as answered`() {
+        val began = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        EngineRegistry.register("keeps-its-answer") { _, _, _ ->
+            object : BridgeEngine by StandInEngine() {
+                // A double that answers its finished work although the cancel was read before the answer
+                // left, as an engine whose call keeps its answer rather than reading the cancel again
+                // does: what reaches the bridge is a success after the cancel, and neither host nor
+                // bridge is to choose between it and the cancel.
                 override suspend fun job(
                     method: String,
                     params: String,
@@ -250,16 +289,15 @@ class JobsTest : HostTesting() {
             }
         }
         val host = host(sender)
-        val handle = pigeon { host.startEngine("answers-a-cancelled-job", options) }
+        val handle = pigeon { host.startEngine("keeps-its-answer", options) }
         val (job, call) = start(host, handle, "export", "{}")
         runBlocking { began.await() }
+        // The cancel first, wholly: the job is stopped, and only then does the answer come.
         pigeon { host.cancelJob(job) }
         finish.complete(Unit)
-        val error = failure { call.await() }
-        assertEquals("cancelled", error.code)
-        assertEquals("the call was cancelled", error.message)
+        assertEquals("""{"finished":true}""", text(runBlocking { call.await() }))
         // A call that joins it is told the same.
-        assertEquals("the call was cancelled", failure { host.awaitJob(job) }.message)
+        assertEquals("""{"finished":true}""", text(pigeon { host.awaitJob(SESSION, job) }))
     }
 
     @Test fun `a cancel that comes after a job has ended leaves it its answer`() {
@@ -269,7 +307,7 @@ class JobsTest : HostTesting() {
         assertEquals("""{"counted":1}""", text(runBlocking { call.await() }))
         pigeon { host.cancelJob(job) }
         // The job is still held, since nobody said its answer was heard: the cancel changed nothing of it.
-        assertEquals("""{"counted":1}""", text(pigeon { host.awaitJob(job) }))
+        assertEquals("""{"counted":1}""", text(pigeon { host.awaitJob(SESSION, job) }))
     }
 
     @Test fun `cancelling a job that has ended, or that never was, changes nothing`() {
@@ -279,7 +317,7 @@ class JobsTest : HostTesting() {
         assertEquals("""{"counted":1}""", text(runBlocking { call.await() }))
         pigeon { host.cancelJob(job) }
         pigeon { host.cancelJob(424_242) }
-        assertEquals("unknown-job", failure { host.runJob(handle, 424_242, "count", json("{}")) }.code)
+        assertEquals("unknown-job", failure { host.runJob(SESSION, handle, 424_242, "count", json("{}")) }.code)
     }
 
     // ---- after a restart of Dart
@@ -295,7 +333,7 @@ class JobsTest : HostTesting() {
         assertEquals(handle, listed.handle)
         assertEquals("count", listed.method)
         StandInEngine.latch("listed").open(5)
-        assertEquals("""{"counted":4}""", text(pigeon { host.awaitJob(job) }))
+        assertEquals("""{"counted":4}""", text(pigeon { host.awaitJob(SESSION, job) }))
         assertEquals("""{"counted":4}""", text(runBlocking { call.await() }))
     }
 
@@ -308,12 +346,12 @@ class JobsTest : HostTesting() {
         runBlocking { call.join() }
         runBlocking { refusal.join() }
         assertEquals(listOf(job, refused), pigeon { host.listJobs() }.map { it.job })
-        assertEquals("""{"counted":1}""", text(pigeon { host.awaitJob(job) }))
-        assertEquals("""{"counted":1}""", text(pigeon { host.awaitJob(job) }))
-        assertEquals("io", failure { host.awaitJob(refused) }.code)
+        assertEquals("""{"counted":1}""", text(pigeon { host.awaitJob(SESSION, job) }))
+        assertEquals("""{"counted":1}""", text(pigeon { host.awaitJob(SESSION, job) }))
+        assertEquals("io", failure { host.awaitJob(SESSION, refused) }.code)
         pigeon { host.forgetJob(job) }
         assertEquals(listOf(refused), pigeon { host.listJobs() }.map { it.job })
-        val gone = failure { host.awaitJob(job) }
+        val gone = failure { host.awaitJob(SESSION, job) }
         assertEquals("unknown-job", gone.code)
         assertEquals("no job is held under id $job", gone.message)
         pigeon { host.forgetJob(refused) }
@@ -329,7 +367,7 @@ class JobsTest : HostTesting() {
         pigeon { host.forgetJob(job) }
         assertEquals(listOf(job), pigeon { host.listJobs() }.map { it.job })
         StandInEngine.latch("letgo").open(4)
-        assertEquals("""{"counted":3}""", text(pigeon { host.awaitJob(job) }))
+        assertEquals("""{"counted":3}""", text(pigeon { host.awaitJob(SESSION, job) }))
         runBlocking { call.join() }
     }
 
@@ -343,8 +381,8 @@ class JobsTest : HostTesting() {
                 job
             }
         assertEquals(ended.drop(2), pigeon { host.listJobs() }.map { it.job })
-        assertEquals("unknown-job", failure { host.awaitJob(ended[1]) }.code)
-        assertEquals("""{"counted":1}""", text(pigeon { host.awaitJob(ended[2]) }))
+        assertEquals("unknown-job", failure { host.awaitJob(SESSION, ended[1]) }.code)
+        assertEquals("""{"counted":1}""", text(pigeon { host.awaitJob(SESSION, ended[2]) }))
     }
 
     @Test fun `an engine that is shut down takes the answers of its jobs with it, and no other engine's`() {
@@ -361,14 +399,14 @@ class JobsTest : HostTesting() {
         pigeon { host.shutDown(handle) }
         assertEquals("cancelled", failure { stopped.await() }.code)
         assertEquals(listOf(kept), pigeon { host.listJobs() }.map { it.job })
-        assertEquals("unknown-job", failure { host.awaitJob(job) }.code)
+        assertEquals("unknown-job", failure { host.awaitJob(SESSION, job) }.code)
     }
 
     @Test fun `a job that is only reserved is not listed, and cannot be joined`() {
         val host = host(sender)
         val job = pigeon { host.reserveJob() }
         assertEquals(emptyList<Long>(), pigeon { host.listJobs() }.map { it.job })
-        assertEquals("no job is held under id $job", failure { host.awaitJob(job) }.message)
+        assertEquals("no job is held under id $job", failure { host.awaitJob(SESSION, job) }.message)
     }
 
     @Test fun `a job that fails answers every call that joined it with the same refusal`() {
@@ -520,7 +558,8 @@ class JobsTest : HostTesting() {
     /**
      * Sets a cancel against the end of a job, [rounds] times: the cancel first, the end first, and both at once.
      * The engine under [noun] ends each job with [ending] when the test says so, whatever was cancelled meanwhile:
-     * the work was done when the cancel was read. Fails unless every caller of one job is told the same.
+     * the work was done when the cancel was read, and the call reads the cancel once more as it ends, so a
+     * finished answer after it is thrown away. Fails unless every caller of one job is told the same.
      */
     private fun met(
         noun: String,
@@ -541,7 +580,11 @@ class JobsTest : HostTesting() {
                         reached.complete(Unit)
                         word.await()
                     }
-                    return ending()
+                    val answer = ending()
+                    // As the parent's call does: as it ends it reads the cancel once more, and a finished answer
+                    // that reaches it after that read is thrown away.
+                    if (!currentCoroutineContext().isActive) throw CancellationException()
+                    return answer
                 }
             }
         }
@@ -590,9 +633,9 @@ class JobsTest : HostTesting() {
             // The call that ran the job, the call that joined it while it ran, a call that asks afterwards, and one
             // that asks after another cancel: all four are told the same.
             assertEquals(first, outcome { joined.await() })
-            assertEquals(first, outcome { host.awaitJob(job) })
+            assertEquals(first, outcome { host.awaitJob(SESSION, job) })
             pigeon { host.cancelJob(job) }
-            assertEquals(first, outcome { host.awaitJob(job) })
+            assertEquals(first, outcome { host.awaitJob(SESSION, job) })
             told[round % 3].add(first)
             pigeon { host.forgetJob(job) }
         }
@@ -661,7 +704,7 @@ class JobsTest : HostTesting() {
         assertEquals("""{"long":true}""", text(runBlocking { joined.await() }))
         // It is the oldest of seventeen unheard answers now, so it is the one let go.
         assertEquals(short.drop(1), pigeon { host.listJobs() }.map { it.job })
-        assertEquals("no job is held under id $long", failure { host.awaitJob(long) }.message)
+        assertEquals("no job is held under id $long", failure { host.awaitJob(SESSION, long) }.message)
     }
 
     @Test fun `an answer nobody ever says it heard is kept through any number of answers that are heard`() {
@@ -675,7 +718,7 @@ class JobsTest : HostTesting() {
             pigeon { host.forgetJob(job) }
         }
         assertEquals(listOf(dropped), pigeon { host.listJobs() }.map { it.job })
-        assertEquals("""{"never":"forgotten"}""", text(pigeon { host.awaitJob(dropped) }))
+        assertEquals("""{"never":"forgotten"}""", text(pigeon { host.awaitJob(SESSION, dropped) }))
         // Asked for and still not said to be heard: it stays, until its engine ends.
         assertEquals(listOf(dropped), pigeon { host.listJobs() }.map { it.job })
         pigeon { host.shutDown(handle) }
@@ -689,8 +732,8 @@ class JobsTest : HostTesting() {
         val reserved = pigeon { host.reserveJob() }
         pigeon { host.forgetJob(reserved) }
         // The reservation stands: the job runs under it.
-        assertEquals("{}", text(pigeon { host.runJob(handle, reserved, "echo", json("{}")) }))
-        assertEquals("unknown-job", failure { host.runJob(handle, 535_353, "echo", json("{}")) }.code)
+        assertEquals("{}", text(pigeon { host.runJob(SESSION, handle, reserved, "echo", json("{}")) }))
+        assertEquals("unknown-job", failure { host.runJob(SESSION, handle, 535_353, "echo", json("{}")) }.code)
     }
 
     // ---- the sender's window, through a job
@@ -743,13 +786,13 @@ class JobsTest : HostTesting() {
         val host = host(sender)
         val handle = pigeon { host.startEngine("no-jobs-held", options) }
         val job = pigeon { host.reserveJob() }
-        assertEquals("unsupported", failure { host.runJob(handle, job, "export", json("{}")) }.code)
+        assertEquals("unsupported", failure { host.runJob(SESSION, handle, job, "export", json("{}")) }.code)
         // It began and ended at the refusal: it is an answer nobody has heard, as any job's is, until Dart says so.
         assertEquals(listOf(job), pigeon { host.listJobs() }.map { it.job })
-        assertEquals("this engine's plugin offers no jobs", failure { host.awaitJob(job) }.message)
+        assertEquals("this engine's plugin offers no jobs", failure { host.awaitJob(SESSION, job) }.message)
         pigeon { host.forgetJob(job) }
         assertEquals(emptyList<Long>(), pigeon { host.listJobs() }.map { it.job })
-        assertEquals("no job is reserved under id $job", failure { host.runJob(handle, job, "export", json("{}")) }.message)
+        assertEquals("no job is reserved under id $job", failure { host.runJob(SESSION, handle, job, "export", json("{}")) }.message)
     }
 
     @Test fun `a job on an engine whose plugin offers none is refused as unsupported`() {
@@ -757,7 +800,7 @@ class JobsTest : HostTesting() {
         val host = host(sender)
         val handle = pigeon { host.startEngine("no-jobs", options) }
         val job = pigeon { host.reserveJob() }
-        val error = failure { host.runJob(handle, job, "export", json("{}")) }
+        val error = failure { host.runJob(SESSION, handle, job, "export", json("{}")) }
         assertEquals("unsupported", error.code)
         assertEquals("this engine's plugin offers no jobs", error.message)
         assertEquals(mapOf("detail" to "this engine's plugin offers no jobs"), error.details)

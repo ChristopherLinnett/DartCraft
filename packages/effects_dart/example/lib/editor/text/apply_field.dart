@@ -12,40 +12,23 @@ import 'package:material_ui/material_ui.dart';
 import '../common/failure_words.dart';
 import 'slice_view.dart';
 
-/// Whose the text of an [ApplyField] is, which is one state and never a weighing of what the field
-/// shows against what was last heard.
-enum _Whose {
-  /// What the engine answers, shown as it is told.
-  engine,
-
-  /// What the person typed, from the first keystroke that differs from what the engine holds until
-  /// they finish it or type it back. No read writes over it, not one that answers its very text:
-  /// the read of a text the engine has never been told answers nobody.
-  person,
-
-  /// A write the engine took, not heard read back yet. It shows what was written until the next
-  /// read that is told, which it then shows though its text be the very one it shows already, and
-  /// the text is the engine's again.
-  written,
-}
-
 /// A field whose text belongs to the project and is written to it once per finished edit.
 ///
-/// Whose the text is — [_Whose] — says what a read may do to it. What the engine answers is shown as
-/// it is told. The first keystroke that differs from what the engine holds makes the text the
-/// person's, and no read writes it over meanwhile: not a read that answers something else, and not
-/// one that answers the very text typed, which tells nothing the engine has ever been told. It is
-/// theirs until they finish it, or type it back to what the engine holds, which is nobody's to
-/// write.
+/// The field keeps one base — the text last heard from the engine, or last taken by a write — and
+/// whether the read that would stand a taken write up is still owed, and one verdict the person's
+/// hands alone set: whether the text in the field is theirs. Every event does one thing to those:
+///
+/// | Event | What it does |
+/// |---|---|
+/// | a keystroke that changes the text | the text is the person's while it differs from the base, and nobody's once typed back to it; a read still owed stays owed |
+/// | a cursor moved, a composition underlined | nothing: neither carries a text of its own |
+/// | a read told — a changed [engineText], or [refused] lifting though the text be unchanged | the base becomes what it answers, owed no more, and is shown — unless the person holds a draft, which no read writes over, not one answering its very text: the read of a text the engine has never been told answers nobody |
+/// | [finish] answered | the base becomes the answer, owed no more, and is shown |
+/// | [finish] answered with nothing, the write taken but its text not heard | the base becomes what was written, owed a read; the field keeps what was written meanwhile |
+/// | [finish] thrown | nothing of the write stands: the base is what the engine held, shown, with the refusal told under the field |
 ///
 /// Finishing is the keyboard's done, the check, or leaving the field: what the field holds is sent
 /// once, by [finish], and the field is left, so that the keyboard that held it says nothing more.
-/// What [finish] answers is what the field shows from there, and the text is the engine's again.
-/// What [finish] answers with nothing, because the engine took the write and the read after it
-/// failed, leaves the field showing what was written, awaiting the read that was not heard: the
-/// next one told — a changed [engineText], or [refused] lifting though the text be unchanged — is
-/// shown as it answers, and the text is the engine's again. What [finish] throws is told under the
-/// field, which is put back to [engineText], since nothing was changed.
 class ApplyField extends StatefulWidget {
   /// A field called [label], holding [engineText] until the person changes it, finished by
   /// [finish], and told of a read of [engineText] by [refused].
@@ -92,12 +75,18 @@ class _ApplyFieldState extends State<ApplyField> {
   final FocusNode _focus = FocusNode();
   String? _refusal;
 
-  /// Whose the field's text is. See [_Whose].
-  _Whose _whose = _Whose.engine;
+  /// What the text is weighed against: what the engine was last heard to hold, or last took, and
+  /// whether the read that would stand a taken write up is still owed. See the table in the class doc.
+  late ({String text, bool owed}) _base;
 
-  /// What the engine was last heard to hold. What the person types is weighed against it, and what
-  /// a read answers is shown beside it.
-  late String _held;
+  /// Whether the text in the field is the person's. Only a keystroke that changes the text sets it
+  /// and lifts it — a cursor moved and a composition underlined own no text to be the person's — and
+  /// no read lifts it: a read answering a draft the engine has never been told answers nobody.
+  bool _person = false;
+
+  /// What the field held when it was last weighed: what it holds now against this tells a text the
+  /// person changed from a cursor or a composition moving without one.
+  late String _lastText;
 
   /// Whether the read of the engine's text was refusing when last heard. Its lifting is a read
   /// told again, which the field is told of even where the text it answers is unchanged.
@@ -116,10 +105,11 @@ class _ApplyFieldState extends State<ApplyField> {
   void initState() {
     super.initState();
     _refusing = widget.refused.value != null;
-    _held = widget.engineText;
+    _base = (text: widget.engineText, owed: false);
+    _lastText = widget.engineText;
     _field.value = TextEditingValue(
-      text: _held,
-      selection: TextSelection.collapsed(offset: _held.length),
+      text: widget.engineText,
+      selection: TextSelection.collapsed(offset: widget.engineText.length),
     );
     _field.addListener(_typed);
     _focus.addListener(_leftTheField);
@@ -131,19 +121,14 @@ class _ApplyFieldState extends State<ApplyField> {
     final bool told = _refusing && widget.refused.value == null;
     _refusing = widget.refused.value != null;
     final bool heard = widget.engineText != oldWidget.engineText;
-    switch (_whose) {
-      case _Whose.engine:
-        if (heard) _show(widget.engineText);
-      case _Whose.person:
-        // What was typed is written over by no read. It is weighed against what the engine holds
-        // now: typed back to what the engine holds now, it is the person's no longer.
-        if (heard) _held = widget.engineText;
-      case _Whose.written:
-        // The write is told what was read: the answer itself when it differs, and the lifting of
-        // the refusal when it does not — a read succeeded again either way, and the text the field
-        // shows gives way to it and is the engine's again.
-        if (heard || told) _show(widget.engineText);
-    }
+    if (!heard && !told) return;
+    // Either is a read told: the answer itself when it differs, and the lifting of the refusal
+    // when it does not — a read succeeded again either way, and owes nothing more of a write.
+    _base = (text: widget.engineText, owed: false);
+    // A person's draft gives way to no read, not one answering its very text; it is weighed
+    // against what the engine holds now all the same, so typing back to it is typing back to the
+    // base. Where the field shows something else, the read is what it answers.
+    if (!_person && _field.text != widget.engineText) _show(widget.engineText);
   }
 
   @override
@@ -155,20 +140,29 @@ class _ApplyFieldState extends State<ApplyField> {
     super.dispose();
   }
 
+  /// Puts [text] in the field as the engine's own: it is the base now, heard and stood, and no
+  /// draft is left over it.
   void _show(String text) {
-    _held = text;
-    _whose = _Whose.engine;
+    _base = (text: text, owed: false);
+    _person = false;
+    // Weighed before the field is told, so the listener this change wakes counts it no typing.
+    _lastText = text;
     _field.value = TextEditingValue(
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
     );
   }
 
-  /// What is typed is the person's, until it is typed back to what the engine holds: then nothing
-  /// of it is left to write, and what the engine answers next is the engine's to show.
+  /// Only a change of the text is typing. What the person types is theirs while it differs from the
+  /// base — what the engine last was heard or took, not what the field happened to show before the
+  /// last write was read: the text of a taken write typed back is still the engine's until it is
+  /// heard otherwise — and what is typed back to the base is nothing owed, a read owed or not.
   void _typed() {
-    final _Whose whose = _field.text == _held ? _Whose.engine : _Whose.person;
-    if (whose != _whose) setState(() => _whose = whose);
+    final String text = _field.text;
+    if (text == _lastText) return;
+    _lastText = text;
+    final bool person = text != _base.text;
+    if (person != _person) setState(() => _person = person);
   }
 
   void _leftTheField() {
@@ -182,7 +176,7 @@ class _ApplyFieldState extends State<ApplyField> {
   /// Saying the edit is finished also leaves the field: what it held has been said, and a keyboard
   /// still holding it can answer some text of its own back over what the engine is being told.
   Future<void> _finish() async {
-    if (_sending || _whose != _Whose.person) return;
+    if (_sending || !_person) return;
     final String written = _field.text;
     setState(() {
       _sending = true;
@@ -196,8 +190,10 @@ class _ApplyFieldState extends State<ApplyField> {
       if (answer case final String told) {
         _show(told);
       } else {
-        // Where nothing was read, what was written stands until a read is told: [_Whose.written].
-        _whose = _Whose.written;
+        // Where nothing was read, what was written stands until a read is told: it is the base,
+        // owed one, and nobody's to write meanwhile.
+        _base = (text: written, owed: true);
+        _person = false;
       }
     } on Object catch (failure) {
       if (!mounted) return;
@@ -240,7 +236,7 @@ class _ApplyFieldState extends State<ApplyField> {
             decoration: InputDecoration(
               labelText: widget.label,
               // What was typed says itself that it is waiting to be written to the project.
-              suffixIcon: _whose == _Whose.person && !_sending
+              suffixIcon: _person && !_sending
                   ? IconButton(
                       icon: const Icon(Icons.check),
                       tooltip: 'Write it',

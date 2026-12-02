@@ -4,10 +4,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../common/editor_environment.dart';
 import '../common/failure_words.dart';
+import '../common/media_importer.dart';
 import '../common/media_source.dart';
 import '../common/project_session.dart';
 import 'media_icons.dart';
-import 'media_importer.dart';
 
 /// The sheet that offers the media of the environment's sources, and a file by its path, and
 /// imports the one the person takes.

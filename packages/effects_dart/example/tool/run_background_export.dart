@@ -263,7 +263,7 @@ Future<bool> _drive(
       return false;
     }
   }
-  await app.says(underWay);
+  final String way = await app.says(underWay);
   await _allowNotifications(device);
   await device.shell(<String>['input', 'keyevent', 'KEYCODE_HOME']);
   if (!await _kept(device, 'with the app away')) {
@@ -285,7 +285,7 @@ Future<bool> _drive(
       return _letGo(device);
     case closedFlavor:
       return await _letGo(device, within: beforeGoing * 2) &&
-          await _noFiles(device);
+          await _outputLeft(device, framesNamed(way));
     case killFlavor:
       await app.endsItself();
       // Android may start a service again whose process has ended, and this one has no export then: it
@@ -353,13 +353,24 @@ Future<bool> _letGo(
   return let;
 }
 
-/// Answers whether the export's folder comes to hold none of its files.
-Future<bool> _noFiles(Device device) async {
-  final bool none = await eventually(
-    () async => (await device.exportFiles()).isEmpty,
+/// Answers whether the export's output holds its end as the contract gives it: no file of
+/// the export, or the whole finished sequence of [frames] frames, and never part of one.
+Future<bool> _outputLeft(Device device, int frames) async {
+  final bool held = await eventually(() async {
+    final int left = (await device.exportFiles()).length;
+    return left == 0 || left == frames;
+  });
+  print(
+    '$proofWord after the end the export left no file, or the whole '
+    '$frames-frame output: $held',
   );
-  print('$proofWord after the end the export left no file: $none');
-  return none;
+  return held;
+}
+
+/// The frame count the proof line names: the number that follows the word `frames`.
+int framesNamed(String line) {
+  final List<String> words = line.split(' ');
+  return int.parse(words[words.indexOf('frames') + 1]);
 }
 
 /// Opens the notification shade, taps Cancel in the example's notification, and closes the shade, which

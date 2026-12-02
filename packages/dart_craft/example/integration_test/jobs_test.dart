@@ -173,18 +173,10 @@ void main() {
     // The engine waits once more before its answer: the cancel comes to a job that has reported everything and
     // has not answered yet.
     await job.cancel();
-    // The engine reads a cancel at a report, so the work ran to its end and the engine answered it. The cancel
-    // reached the job before it had ended, so it ends as cancelled all the same, on both platforms.
-    await expectLater(
-      job.result,
-      throwsA(
-        isA<CancelledException>().having(
-          (error) => error.message,
-          'message',
-          'the call was cancelled',
-        ),
-      ),
-    );
+    // The work ran to its end and the call answered it; the cancel reached the call as it ended, so the finished
+    // answer is thrown away and the job ends as cancelled, the same on both platforms. The words that carry the
+    // kind are each platform's own, so only the kind is held here.
+    await expectLater(job.result, throwsA(isA<CancelledException>()));
     await settle();
     expect(said, [1, 2, 'closed', 'failed']);
     // Cancelling again, now that it has ended, changes nothing.

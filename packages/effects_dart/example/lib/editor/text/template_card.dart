@@ -8,6 +8,9 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../common/failure_words.dart';
+import '../common/media_importer.dart';
+import '../common/media_source.dart';
+import '../common/project_session.dart';
 import 'apply_field.dart';
 import 'gone.dart';
 import 'opened_template.dart';
@@ -21,15 +24,20 @@ import 'value_words.dart';
 /// A read that fails leaves what was last answered where it is, with its refusal beside it. One the
 /// engine refuses because it does not hold the instance lets the open go, in those words.
 class TemplateInstanceCard extends StatefulWidget {
-  /// The card of [opened], which [onForgotten] takes off the pane.
+  /// The card of [opened], which [onForgotten] takes off the pane, in the project [session] holds
+  /// open: a file a media control is filled with is imported into it before the control is told.
   const TemplateInstanceCard({
     super.key,
     required this.opened,
+    required this.session,
     required this.onForgotten,
   });
 
   /// The opened template.
   final OpenedTemplate opened;
+
+  /// The open project, whose media folder takes the copy of a file the engine then imports.
+  final ProjectSession session;
 
   /// Called when the person takes the card off the pane. Nothing of the project is changed: what the
   /// engine holds of the instance is the engine's.
@@ -51,6 +59,12 @@ class _TemplateInstanceCardState extends State<TemplateInstanceCard> {
   /// How many turns have not ended, and the end of the last of them.
   int _turns = 0;
   Future<void> _lastTurn = Future<void>.value();
+
+  /// A file this card imported whose control the engine refused: the path and the item made of it,
+  /// one value, so a second try of the same file can set again without importing twice for it —
+  /// while the project still lists that item, which says the import it made still stands. It is
+  /// forgotten by the next fill of the file that succeeds, and by any fill of another path.
+  ({String path, Object item})? _stands;
 
   @override
   void initState() {
@@ -103,7 +117,9 @@ class _TemplateInstanceCardState extends State<TemplateInstanceCard> {
       widget.opened.goneIn(answer);
     } on CraftException catch (failure) {
       answer = wordsOf(failure);
-      _refused.value = failure;
+      // The refusal is what the fields beside it weigh their reads against; a card that is gone
+      // when the read ends has none of them left to tell, and its notifier has gone with it.
+      if (mounted) _refused.value = failure;
     } on Object catch (failure) {
       answer = wordsOf(failure);
     }
@@ -118,15 +134,77 @@ class _TemplateInstanceCardState extends State<TemplateInstanceCard> {
     ControlField field,
     String written,
   ) => _inTurn(() async {
-    await widget.opened.ask(
-      (TemplateInstance instance) => field.fill(instance, control, written),
-    );
+    if (field.takesFile) {
+      await _fillMedia(control, written);
+    } else {
+      await widget.opened.ask(
+        (TemplateInstance instance) => field.fill(instance, control, written),
+      );
+    }
     for (final TemplateControl now
         in await _read() ?? const <TemplateControl>[]) {
       if (now.name == control.name) return ControlField.of(now)?.holds;
     }
     return null;
   });
+
+  /// Fills the media control [control] with the file whose path was [written]: the engine's copy
+  /// and import come first, outside the instance, and only the item it made of the file is what the
+  /// control is then given, named to the instance anew — so an open that was let go between the
+  /// import and the set sends no set, and what the import stands in the project is what the words
+  /// of the line that replaced the card say.
+  ///
+  /// Throws a refusal of the import as it is, which says nothing stands. Throws one of the set
+  /// beside the import that stands: the item is kept, one value, so a second try sets again without
+  /// importing again for it while the project lists the item.
+  Future<void> _fillMedia(TemplateControl control, String written) async {
+    Object? item;
+    final ({String path, Object item})? stands = _stands;
+    if (stands != null &&
+        stands.path == written &&
+        _projectLists(stands.item)) {
+      item = stands.item;
+    } else {
+      _stands = null;
+      final ImportMade made = await importMedia(
+        widget.session,
+        MediaOffer.file(written),
+      );
+      if (made.merged) throw _ProjectMerged(written);
+      item = made.items.first;
+    }
+    try {
+      await widget.opened.ask(
+        (TemplateInstance instance) =>
+            widget.session.document.engine.essential.set_(
+              layer: instance.layer,
+              control: ItemReference.name(control.name),
+              item: item,
+              extra: <String, Object?>{'comp': instance.comp},
+            ),
+      );
+    } on Gone {
+      widget.opened.saidWhereTheCardWas(_importStands);
+      rethrow;
+    } on CraftException catch (refusal) {
+      _stands = (path: written, item: item!);
+      throw _SetRefused(refusal);
+    }
+    _stands = null;
+  }
+
+  /// Whether the project's own reading lists [item], the one the engine made of an imported file:
+  /// one the import was undone is no longer listed, and the same file written again is then a fresh
+  /// import rather than the naming of an item that has gone.
+  bool _projectLists(Object item) {
+    final ProjectState? project = widget.session.document.project.value;
+    return switch ((project, item)) {
+      (final ProjectState project, final num id) => project.items.any(
+        (ProjectItem each) => each.id == id.toInt(),
+      ),
+      _ => false,
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -217,4 +295,38 @@ class _ControlRow extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// What is said wherever a file stands imported and nothing points it at a control: under the field
+/// of a card that stands, in the line of one that has gone.
+const String _importStands =
+    'The file is imported in the project as a step of its own and stands '
+    'there until it is undone.';
+
+/// A media control's refusal of the item it was given after its file had imported: the engine keeps
+/// the import as a step of the undo history of its own, so the refusal is told beside what stands.
+final class _SetRefused implements Exception {
+  /// The control's refusal, in [refusal].
+  const _SetRefused(this.refusal);
+
+  /// What the control answered the set with.
+  final CraftException refusal;
+
+  @override
+  String toString() => '${wordsOf(refusal)}. $_importStands';
+}
+
+/// What was written in a media field was a whole project: the engine merged it into this one and
+/// made no item, so there is nothing that a control could be given.
+final class _ProjectMerged implements Exception {
+  /// The project file, at [path].
+  const _ProjectMerged(this.path);
+
+  /// Where the file was.
+  final String path;
+
+  @override
+  String toString() =>
+      '$path is a whole project: the engine merged it into this one, so it '
+      'made nothing to put in the control.';
 }

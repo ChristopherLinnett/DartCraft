@@ -10,22 +10,7 @@ import 'package:dart_craft/src/testing/stand_in_host.dart' show failure;
 import 'package:dart_craft/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// The number the one line `<declaration> = <a product of plain numbers>` of [source] holds, or `null` unless exactly
-/// one line reads so. The form is fixed so that any other way of writing the constant, a shift, a hexadecimal, a name,
-/// a trailing comment or a second declaration, fails the comparison rather than being half understood; a comment
-/// cannot pass for the constant, since the declaration has to begin its line.
-int? declaredNumber(String source, String declaration) {
-  final found = RegExp(
-    '^${RegExp.escape(declaration)} = ([0-9]+(?: \\* [0-9]+)*)\$',
-    multiLine: true,
-  ).allMatches(source).toList();
-  if (found.length != 1) return null;
-  return found.single
-      .group(1)!
-      .split(' * ')
-      .map(int.parse)
-      .fold<int>(1, (product, factor) => product * factor);
-}
+import 'support/declared_number.dart';
 
 const _kotlin =
     'android/src/main/kotlin/io/github/christopherlinnett/dartcraft/'

@@ -145,26 +145,47 @@ void main() {
       ]);
     });
 
-    test('of frameBytes and of frameImage crosses as its parameters, and the '
-        'frame comes back as data and as an image', () async {
+    test('of frame in each layout and of frameImage crosses as its parameters, '
+        'and the frame comes back as data in the layout asked for and as an '
+        'image', () async {
       final Uint8List pixels = Uint8List.fromList(
         List<int>.generate(24, (int index) => index),
       );
       host.onFrame((_) => FrameData(width: 3, height: 2, bytes: pixels));
       final CoreTransport transport = await CoreTransport.start();
-      final FrameData data = await transport.frameBytes(<String, Object?>{
+      final FrameData data = await transport.frame(<String, Object?>{
         'time': 1.0,
-      });
+      }, FrameLayout.bgra8Premultiplied);
       expect((data.width, data.height), (3, 2));
       expect(data.bytes, pixels);
+      expect(data.layout, FrameLayout.bgra8Premultiplied);
+      final FrameData straight = await transport.frame(<String, Object?>{
+        'time': 3.0,
+      }, FrameLayout.rgba8Straight);
+      expect(straight.bytes, pixels);
+      expect(straight.layout, FrameLayout.rgba8Straight);
+      expect(
+        (await transport.frame(<String, Object?>{}, FrameLayout.png)).layout,
+        FrameLayout.png,
+      );
       final ui.Image image = await transport.frameImage(<String, Object?>{
         'time': 2.5,
       });
       addTearDown(image.dispose);
       expect((image.width, image.height), (3, 2));
       expect(host.frames, <FrameCall>[
-        (handle: 7, params: '{"time":1}', asPng: false),
-        (handle: 7, params: '{"time":2.5}', asPng: false),
+        (
+          handle: 7,
+          params: '{"time":1}',
+          layout: FrameLayout.bgra8Premultiplied,
+        ),
+        (handle: 7, params: '{"time":3}', layout: FrameLayout.rgba8Straight),
+        (handle: 7, params: '{}', layout: FrameLayout.png),
+        (
+          handle: 7,
+          params: '{"time":2.5}',
+          layout: FrameLayout.bgra8Premultiplied,
+        ),
       ]);
     });
 
@@ -233,7 +254,12 @@ void main() {
         await expectLater(transport.mcp('{}'), refused);
         await expectLater(transport.mcpJson(null), refused);
         await expectLater(transport.recovery(), refused);
-        await expectLater(transport.frameBytes(<String, Object?>{}), refused);
+        for (final FrameLayout layout in FrameLayout.values) {
+          await expectLater(
+            transport.frame(<String, Object?>{}, layout),
+            refused,
+          );
+        }
         await expectLater(transport.frameImage(<String, Object?>{}), refused);
         await expectLater(transport.shutDown(), refused);
       },
@@ -300,5 +326,38 @@ void main() {
       );
       expect(await jobs.last.result, 13);
     });
+
+    test('of startPreview makes a preview of the engine at the size it is '
+        'given', () async {
+      host.onPreviewCreate(
+        (_) => (textureId: 41, feed: PreviewFeed.gpu, width: 160, height: 90),
+      );
+      final CoreTransport transport = await CoreTransport.start();
+      final PreviewController preview = await transport.startPreview(
+        pixelSize: const ui.Size(320, 180),
+      );
+      expect(preview.handle.textureId, 41);
+      expect(preview.handle.pixelSize.value, const ui.Size(160, 90));
+      expect(host.previewCreates, <PreviewCreateCall>[
+        (handle: 7, width: 320, height: 180),
+      ]);
+    });
+
+    test(
+      'of startPreview the native side refuses fails as it refused it',
+      () async {
+        host.onPreviewCreate(
+          (_) => throw const UnsupportedException(
+            'no preview',
+            message: 'unsupported: no preview',
+          ),
+        );
+        final CoreTransport transport = await CoreTransport.start();
+        await expectLater(
+          transport.startPreview(pixelSize: const ui.Size(320, 180)),
+          throwsA(isA<UnsupportedException>()),
+        );
+      },
+    );
   });
 }

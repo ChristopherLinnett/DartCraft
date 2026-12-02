@@ -43,6 +43,11 @@ final class OpenedTemplate extends ChangeNotifier {
         throw Gone('$name: ${opened._whyNot}, so it is not opened');
       }
       opened._instance = await document.engine.templates.open(path);
+      // What the open made stands in the project until it is undone. Where the open is let go
+      // before the first reading after its answer offers the card, the card never lives to say
+      // that, and the line it became has to.
+      opened._saidIfNeverOffered =
+          'What it opened stands in the project until it is undone.';
     } on Object {
       opened.dispose();
       rethrow;
@@ -58,6 +63,13 @@ final class OpenedTemplate extends ChangeNotifier {
   TemplateInstance? _instance;
   _Reading? _standsOn;
   String? _whyGone;
+
+  /// What the line the card became has to say if the open's first weighing after its answer lets
+  /// the card go — never offered on a reading — and which the first weighing that finds the open
+  /// standing drops for good.
+  String? _saidIfNeverOffered;
+
+  bool _goneForGood = false;
 
   /// What the open made, or `null` from the moment it is not offered any more.
   TemplateInstance? get instance => _whyGone == null ? _instance : null;
@@ -101,6 +113,8 @@ final class OpenedTemplate extends ChangeNotifier {
         now.path == before.path &&
         editsAloneMade(now.history, before: before.history)) {
       _standsOn = now;
+      // Read standing: the card stands too, and tells what stands itself, from its fields.
+      _saidIfNeverOffered = null;
     } else {
       _letGo(_whyNot);
     }
@@ -129,6 +143,15 @@ final class OpenedTemplate extends ChangeNotifier {
   /// Lets the open go in the engine's own [words], which say it does not hold the instance.
   void goneIn(String words) => _letGo(words);
 
+  /// Says [words] where the card of this open stood: once the open is let go the card is a line,
+  /// and a call of the card's that stopped halfway has something no field is left to say. Adds
+  /// nothing while the open is offered, or after the pane has taken the line away.
+  void saidWhereTheCardWas(String words) {
+    if (_goneForGood || _whyGone == null) return;
+    _whyGone = '$_whyGone. $words';
+    notifyListeners();
+  }
+
   void _letGo(String why) {
     if (_whyGone != null) return;
     _forget(why);
@@ -136,7 +159,10 @@ final class OpenedTemplate extends ChangeNotifier {
   }
 
   void _forget(String why) {
-    _whyGone = '$name: $why, so nothing here reads or fills it';
+    _whyGone =
+        '$name: $why, so nothing here reads or fills it'
+        '${_saidIfNeverOffered == null ? '' : '. $_saidIfNeverOffered'}';
+    _saidIfNeverOffered = null;
     _instance = null;
     _standsOn = null;
     for (final Listenable read in _watched) {
@@ -146,6 +172,9 @@ final class OpenedTemplate extends ChangeNotifier {
 
   @override
   void dispose() {
+    _goneForGood = true;
+    // A card taken off its pane says nothing of standing: standing is what only a let-go line tells.
+    _saidIfNeverOffered = null;
     if (_whyGone == null) _forget('it was taken off this pane');
     super.dispose();
   }

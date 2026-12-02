@@ -131,6 +131,7 @@ class _TemplatesSectionState extends State<TemplatesSection> {
             child: switch (opened.whyGone) {
               null => TemplateInstanceCard(
                 opened: opened,
+                session: widget.session,
                 onForgotten: () => _forget(opened),
               ),
               final String words => Text(words),

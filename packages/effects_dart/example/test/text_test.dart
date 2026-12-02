@@ -66,6 +66,7 @@ Map<String, Object?> projectAnswer({
   int layerCount = 2,
   bool dirty = false,
   String? path,
+  List<Object?> media = const <Object?>[],
 }) => <String, Object?>{
   'activeComp': compName == null ? null : openComp,
   'bitDepth': '8 bpc',
@@ -85,8 +86,20 @@ Map<String, Object?> projectAnswer({
         'frameRate': 30.0,
         'layers': layerCount,
       },
+    ...media,
   ],
 };
+
+/// What the engine lists the imported file called [name] as: the item 5 an import answers.
+Map<String, Object?> mediaItem({String name = 'photo.png'}) =>
+    <String, Object?>{
+      'id': 5,
+      'name': name,
+      'type': 'Footage',
+      'label': '',
+      'missing': false,
+      'parent': null,
+    };
 
 /// The switches of a layer, as the engine answers them.
 Map<String, Object?> theSwitches() => <String, Object?>{
@@ -396,6 +409,9 @@ void main() {
     late bool failComp;
     late bool failLayer;
 
+    /// Where a test makes the engine refuse the making of a text layer.
+    late CraftException? refusedAdd;
+
     /// What the engine keeps of a text it is given.
     late String Function(String text) keeps;
     late StandInHistory history;
@@ -411,6 +427,7 @@ void main() {
       failState = false;
       failComp = false;
       failLayer = false;
+      refusedAdd = null;
     });
 
     /// What a tool answers when its read is made to fail: the refusal of that read, after
@@ -433,6 +450,7 @@ void main() {
           return null;
         }
         if (command == EngineCommandIds.layerNewText) {
+          if (refusedAdd case final CraftException denied) throw denied;
           // What the call answers and what the project holds afterwards are one thing: a
           // call held up answers the new layer, and the layer is there, when it ends.
           Object? answered() {
@@ -595,12 +613,72 @@ void main() {
 
       await tester.tap(find.text('Add text'));
       await settle(tester);
-      expect(sentOf(engine, EngineCommandIds.compNew), hasLength(1));
-      expect(sentOf(engine, EngineCommandIds.layerNewText), hasLength(1));
+      // One command, one step of the undo history, for both.
+      expect(sentOf(engine, EngineCommandIds.engineBatch), hasLength(1));
       expect(find.byType(TextRow), findsOneWidget);
       expect(fieldOf(textLayer), findsOneWidget);
       await session.document.dispose();
     });
+
+    testWidgets(
+      'a composition and its first text layer ride one batch, the layer '
+      'naming the composition the first step made',
+      (WidgetTester tester) async {
+        final StandInEngine engine = newsEngine(active: null);
+        final ProjectSession session = (await tester.runAsync(
+          () => sessionOver(engine),
+        ))!;
+        await show(tester, session);
+        await tester.tap(find.text('Add text'));
+        await settle(tester);
+
+        // One command of the engine, one step of the undo history: a refused step rolls the
+        // whole back, and one undo takes the pair. The layer names its composition by the
+        // engine's own reference to the first step's answer, so it cannot land in another
+        // composition meanwhile made active.
+        final List<String> batches = sentOf(
+          engine,
+          EngineCommandIds.engineBatch,
+        );
+        expect(batches, hasLength(1));
+        expect(batches.single, contains(EngineCommandIds.compNew));
+        expect(batches.single, contains(EngineCommandIds.layerNewText));
+        expect(batches.single, contains(r'"comp":"$1.comp"'));
+        expect(batches.single, contains(addTextWords));
+        expect(sentOf(engine, EngineCommandIds.compNew), isEmpty);
+        expect(sentOf(engine, EngineCommandIds.layerNewText), isEmpty);
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets(
+      'a batch refused at its text layer step is told in the engine\'s words, '
+      'and adds nothing',
+      (WidgetTester tester) async {
+        refusedAdd = InvalidParamsException(
+          'no place for it here',
+          message: 'layer.newText: no place for it here',
+        );
+        final StandInEngine engine = newsEngine(active: null);
+        final ProjectSession session = (await tester.runAsync(
+          () => sessionOver(engine),
+        ))!;
+        await show(tester, session);
+        await tester.tap(find.text('Add text'));
+        await settle(tester);
+        expect(
+          find.textContaining('no place for it here'),
+          findsOneWidget,
+          reason: 'the refusal is told in its own words',
+        );
+        expect(
+          find.text('Add text'),
+          findsOneWidget,
+          reason: 'nothing was added: the engine has still no composition open',
+        );
+        await session.document.dispose();
+      },
+    );
 
     testWidgets('no text layer is added to a project that has been closed, nor anything asked of the '
         'engine that goes on living after it', (WidgetTester tester) async {
@@ -954,6 +1032,113 @@ void main() {
         expect(sentOf(engine, EngineCommandIds.layerSetText), hasLength(1));
         expect(shownIn(tester, fieldOf(textLayer)), 'Written, not read');
         expect(find.byTooltip('Write it'), findsNothing);
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets(
+      'a cursor moved and a composition underlined in the shown text are no '
+      'typing: nothing is owed and nothing is sent',
+      (WidgetTester tester) async {
+        final StandInEngine engine = newsEngine();
+        final ProjectSession session = (await tester.runAsync(
+          () => sessionOver(engine),
+        ))!;
+        await show(tester, session);
+        final TextEditingController field = tester
+            .widget<TextField>(fieldOf(textLayer))
+            .controller!;
+
+        // The caret goes for a walk, and the input method marks what it is composing: the text
+        // it carries is none of its own, and carries no draft either.
+        field.selection = const TextSelection.collapsed(offset: 2);
+        await tester.pump();
+        field.value = TextEditingValue(
+          text: field.text,
+          selection: const TextSelection.collapsed(offset: 4),
+          composing: const TextRange(start: 0, end: 4),
+        );
+        await tester.pump();
+        expect(sentOf(engine, EngineCommandIds.layerSetText), isEmpty);
+        expect(find.byTooltip('Write it'), findsNothing);
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets(
+      'a cursor moved in a field left with an unread write asks the engine '
+      'for nothing, and calls that text nobody\'s to write',
+      (WidgetTester tester) async {
+        final StandInEngine engine = newsEngine();
+        final ProjectSession session = (await tester.runAsync(
+          () => sessionOver(engine),
+        ))!;
+        await show(tester, session);
+        await tester.enterText(fieldOf(textLayer), 'Written, not read');
+        await tester.pump();
+        failLayer = true;
+        await tapIt(tester, find.byTooltip('Write it'));
+        await settle(tester);
+        expect(sentOf(engine, EngineCommandIds.layerSetText), hasLength(1));
+
+        // The write was taken and not read: its text is the engine's already, however much the
+        // read is owed. A caret moved in it, and a composition underlined over it, are no typing
+        // and cannot wake a second write of the same text.
+        final TextEditingController field = tester
+            .widget<TextField>(fieldOf(textLayer))
+            .controller!;
+        field.selection = const TextSelection.collapsed(offset: 0);
+        await tester.pump();
+        field.value = TextEditingValue(
+          text: field.text,
+          selection: const TextSelection.collapsed(offset: 3),
+          composing: const TextRange(start: 0, end: 3),
+        );
+        await tester.pump();
+        expect(
+          sentOf(engine, EngineCommandIds.layerSetText),
+          hasLength(1),
+          reason:
+              'a cursor and a composition carry no text of their own to send',
+        );
+        expect(find.byTooltip('Write it'), findsNothing);
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets(
+      'what the engine held before an unread write is the person\'s again '
+      'when typed after it: it is what was sent once, not what was heard',
+      (WidgetTester tester) async {
+        final StandInEngine engine = newsEngine();
+        final ProjectSession session = (await tester.runAsync(
+          () => sessionOver(engine),
+        ))!;
+        await show(tester, session);
+        await tester.enterText(fieldOf(textLayer), 'Written, not read');
+        await tester.pump();
+        failLayer = true;
+        await tapIt(tester, find.byTooltip('Write it'));
+        await settle(tester);
+        expect(sentOf(engine, EngineCommandIds.layerSetText), hasLength(1));
+
+        // The engine has the written text, not the text heard before it — though nothing heard it
+        // back. Typing that older text is saying something the engine does not hold: the person's
+        // to write.
+        await tester.enterText(fieldOf(textLayer), 'Big news');
+        await tester.pump();
+        expect(
+          find.byTooltip('Write it'),
+          findsOneWidget,
+          reason: 'the text heard before the unread write is owed to the engine again',
+        );
+        await tapIt(tester, find.byTooltip('Write it'));
+        await settle(tester);
+        expect(sentOf(engine, EngineCommandIds.layerSetText), hasLength(2));
+        expect(
+          sentOf(engine, EngineCommandIds.layerSetText).last,
+          contains('"text":"Big news"'),
+        );
         await session.document.dispose();
       },
     );
@@ -1454,9 +1639,11 @@ void main() {
     /// Where the project stands, in the answer of the project's own read.
     late String? projectPath;
 
-    /// Answers held for a test to complete: an open awaiting its `template.open`, a fill its
-    /// `essential.set`, an import its `file.import`.
+    /// Answers held for a test to complete: an open awaiting its `template.open`, a reading
+    /// of the controls its `essential.instance`, a fill its `essential.set`, an import its
+    /// `file.import`.
     late Future<Object?>? openHeld;
+    late Future<Object?>? readHeld;
     late Future<Object?>? fillHeld;
     late Future<Object?>? importHeld;
 
@@ -1472,6 +1659,14 @@ void main() {
     /// Where a test makes the engine refuse the pointing of a media control at what imported:
     /// the import stands as a step of its own, and only the pointing is refused.
     late bool mediaSetRefused;
+
+    /// The words a test makes the engine answer an import with, where it takes nothing of the
+    /// file; `null` while it makes one item of it, as it does by default.
+    late List<Object?>? importRefused;
+
+    /// Whether the project's own reading lists the item the import made: what a test takes back
+    /// from the engine's history says so, and a fill weighing a standing item reads it there.
+    late bool mediaListed;
 
     /// The text layers above the cards.
     late List<String> textNames;
@@ -1496,6 +1691,7 @@ void main() {
       history = StandInHistory(<String>['Original']);
       projectPath = '/words/Words/project.ecproj';
       openHeld = null;
+      readHeld = null;
       fillHeld = null;
       importHeld = null;
       behindTheOpen = () {};
@@ -1503,6 +1699,8 @@ void main() {
       historyRefused = null;
       projectRefused = null;
       mediaSetRefused = false;
+      importRefused = null;
+      mediaListed = false;
       dirty = false;
       textNames = <String>[];
     });
@@ -1551,10 +1749,14 @@ void main() {
           };
         }
         if (command == EngineCommandIds.essentialInstance) {
-          if (instanceRefused case final CraftException denied) throw denied;
-          return <String, Object?>{
-            'controls': <Object?>[...controls],
-          };
+          Object? told([Object? _]) {
+            if (instanceRefused case final CraftException denied) throw denied;
+            return <String, Object?>{
+              'controls': <Object?>[...controls],
+            };
+          }
+
+          return readHeld?.then(told) ?? told();
         }
         if (command == EngineCommandIds.essentialSet) {
           // The control is named by a reference, as every such call names one: its plain
@@ -1592,12 +1794,21 @@ void main() {
           return fillHeld?.then(took) ?? took();
         }
         if (command == EngineCommandIds.fileImport) {
-          history.edit('Import');
-          const Map<String, Object?> made = <String, Object?>{
-            'items': <Object?>[5],
-            'errors': <Object?>[],
-          };
-          return importHeld?.then((_) => made) ?? made;
+          // The import commits its step, and the item it made joins what the project lists,
+          // once it is answered: none while it waits.
+          Object? took([Object? _]) {
+            if (importRefused case final List<Object?> words) {
+              return <String, Object?>{'items': <Object?>[], 'errors': words};
+            }
+            history.edit('Import');
+            mediaListed = true;
+            return <String, Object?>{
+              'items': <Object?>[5],
+              'errors': <Object?>[],
+            };
+          }
+
+          return importHeld?.then(took) ?? took();
         }
         return null;
       },
@@ -1611,7 +1822,11 @@ void main() {
         EngineTools.getProject =>
           projectRefused != null
               ? throw StandInRefusal(projectRefused!)
-              : projectAnswer(path: projectPath, dirty: dirty),
+              : projectAnswer(
+                  path: projectPath,
+                  dirty: dirty,
+                  media: <Object?>[if (mediaListed) mediaItem()],
+                ),
         EngineTools.getComp => compAnswer(textNames: textNames),
         EngineTools.getLayer => layerAnswer(
           layer: (arguments['layer']! as num).toInt(),
@@ -1673,13 +1888,14 @@ void main() {
       List<String> before, {
       String why = 'something may have been undone, or the project replaced',
       String name = 'Birthday Card.ectemplate',
+      String? also,
     }) {
       expect(find.byType(TemplateInstanceCard), findsNothing);
       expect(find.byType(ApplyField), findsNothing);
-      expect(
-        find.text('$name: $why, so nothing here reads or fills it'),
-        findsOneWidget,
-      );
+      final String line = also == null
+          ? '$name: $why, so nothing here reads or fills it'
+          : '$name: $why, so nothing here reads or fills it. $also';
+      expect(find.text(line), findsOneWidget);
       expect(askedOfInstance(engine), before);
     }
 
@@ -1858,28 +2074,45 @@ void main() {
       },
     );
 
-    testWidgets('a media control is filled by the engine importing the file '
-        'first, and pointing the control at what it made, and shows the item it '
-        'answers it holds before and after', (WidgetTester tester) async {
+    testWidgets('a media control is filled by the editor importing a copy of '
+        'the file into the project first, and pointing the control at the item '
+        'the engine made of it, and shows the item it answers it holds before '
+        'and after', (WidgetTester tester) async {
       final (ProjectSession session, StandInEngine engine) = await opened(
         tester,
       );
+      final File original = File('${root.path}/photo.png')
+        ..writeAsBytesSync(<int>[1, 2, 3]);
 
-      // The engine answers a media control's value as the item it holds, which it counts rather than
-      // spells: that count is what the field shows, beside the path it asks to be given.
+      // What the engine answers a media control holds is the item it made of the file, which it
+      // counts rather than spells: that count is what the field shows, beside the path it asks
+      // to be given.
       expect(shownIn(tester, fieldNamed('Photo')), '162');
-      await fill(tester, 'Photo', '/media/photo.png');
+      await fill(tester, 'Photo', original.path);
 
+      // The engine is given the file as the editor's own copy in the project's media folder.
+      final File copy = File('${session.folder.mediaDirectory.path}/photo.png');
+      expect(
+        copy.existsSync(),
+        isTrue,
+        reason: 'the project keeps a copy of its own of what it imported',
+      );
       expect(sentOf(engine, EngineCommandIds.fileImport), hasLength(1));
       expect(
         sentOf(engine, EngineCommandIds.fileImport).single,
-        contains('/media/photo.png'),
+        contains(copy.path),
       );
       expect(sentOf(engine, EngineCommandIds.essentialSet), hasLength(1));
       expect(
         sentOf(engine, EngineCommandIds.essentialSet).single,
         contains('"item":5'),
       );
+      expect(shownIn(tester, fieldNamed('Photo')), '5');
+
+      // What the control holds now is the copy the project keeps: the original can go.
+      original.deleteSync();
+      await tapIt(tester, find.byTooltip('Read its controls'));
+      await settle(tester);
       expect(shownIn(tester, fieldNamed('Photo')), '5');
       await session.document.dispose();
     });
@@ -1891,8 +2124,10 @@ void main() {
         final (ProjectSession session, StandInEngine engine) = await opened(
           tester,
         );
+        final File original = File('${root.path}/photo.png')
+          ..writeAsBytesSync(<int>[1, 2, 3]);
         mediaSetRefused = true;
-        await fill(tester, 'Photo', '/media/photo.png');
+        await fill(tester, 'Photo', original.path);
         expect(sentOf(engine, EngineCommandIds.fileImport), hasLength(1));
         expect(sentOf(engine, EngineCommandIds.essentialSet), hasLength(1));
         expect(
@@ -1906,10 +2141,114 @@ void main() {
           reason: 'what the import committed stands in the line too',
         );
         expect(
+          File('${session.folder.mediaDirectory.path}/photo.png').existsSync(),
+          isTrue,
+          reason: 'the copy the standing import names stays with it',
+        );
+        expect(
           shownIn(tester, fieldNamed('Photo')),
           '162',
           reason: 'the field is left with what the engine holds',
         );
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets(
+      'an import the engine answers nothing of is told in its words, leaves '
+      'no copy in the project, and gives the control nothing',
+      (WidgetTester tester) async {
+        importRefused = <Object?>['cannot read what was given'];
+        final (ProjectSession session, StandInEngine engine) = await opened(
+          tester,
+        );
+        final File original = File('${root.path}/photo.png')
+          ..writeAsBytesSync(<int>[1, 2, 3]);
+        await fill(tester, 'Photo', original.path);
+        expect(
+          find.textContaining(
+            'photo.png was not imported: cannot read what was given',
+          ),
+          findsOneWidget,
+          reason: 'the engine\'s reasons are told as it wrote them',
+        );
+        expect(
+          sentOf(engine, EngineCommandIds.essentialSet),
+          isEmpty,
+          reason:
+              'nothing was made of the file, so the control was given nothing',
+        );
+        expect(
+          File('${session.folder.mediaDirectory.path}/photo.png').existsSync(),
+          isFalse,
+          reason: 'a file the engine made nothing of is not kept',
+        );
+        expect(shownIn(tester, fieldNamed('Photo')), '162');
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets(
+      'the item an import made is set again without importing twice while '
+      'the project lists it, and a finished fill lets it go again',
+      (WidgetTester tester) async {
+        final (ProjectSession session, StandInEngine engine) = await opened(
+          tester,
+        );
+        final File original = File('${root.path}/photo.png')
+          ..writeAsBytesSync(<int>[1, 2, 3]);
+        mediaSetRefused = true;
+        await fill(tester, 'Photo', original.path);
+        expect(sentOf(engine, EngineCommandIds.fileImport), hasLength(1));
+        expect(sentOf(engine, EngineCommandIds.essentialSet), hasLength(1));
+
+        // The item the import made still stands in the project: the second try is the set alone.
+        mediaSetRefused = false;
+        await fill(tester, 'Photo', original.path);
+        expect(
+          sentOf(engine, EngineCommandIds.fileImport),
+          hasLength(1),
+          reason: 'what stands is set to, not imported again',
+        );
+        expect(sentOf(engine, EngineCommandIds.essentialSet), hasLength(2));
+        expect(shownIn(tester, fieldNamed('Photo')), '5');
+
+        // The fill that ended lets the standing item go: this file starts at its import again.
+        await fill(tester, 'Photo', original.path);
+        expect(sentOf(engine, EngineCommandIds.fileImport), hasLength(2));
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets(
+      'an item the project no longer lists is set no more: the same file is '
+      'imported afresh, and another path starts afresh whatever stood',
+      (WidgetTester tester) async {
+        final (ProjectSession session, StandInEngine engine) = await opened(
+          tester,
+        );
+        final File photo = File('${root.path}/photo.png')
+          ..writeAsBytesSync(<int>[1, 2, 3]);
+        final File other = File('${root.path}/other.png')
+          ..writeAsBytesSync(<int>[4, 5]);
+        mediaSetRefused = true;
+        await fill(tester, 'Photo', photo.path);
+        expect(sentOf(engine, EngineCommandIds.fileImport), hasLength(1));
+
+        // The engine stopped listing the item it made — the import it stood for is gone — and a
+        // fill weighing the standing item reads the project and finds it gone there.
+        mediaListed = false;
+        await round(tester, session);
+        await fill(tester, 'Photo', photo.path);
+        expect(
+          sentOf(engine, EngineCommandIds.fileImport),
+          hasLength(2),
+          reason: 'a gone item is named no more: the file is imported afresh',
+        );
+
+        // The other path starts where it stands, whatever path the standing item was for.
+        await fill(tester, 'Photo', other.path);
+        expect(sentOf(engine, EngineCommandIds.fileImport), hasLength(3));
         await session.document.dispose();
       },
     );
@@ -2203,6 +2542,8 @@ void main() {
                 engine,
                 const <String>[],
                 why: '$tool: no $which just now',
+                also:
+                    'What it opened stands in the project until it is undone.',
               );
 
               refusing(null);
@@ -2212,6 +2553,8 @@ void main() {
                 engine,
                 const <String>[],
                 why: '$tool: no $which just now',
+                also:
+                    'What it opened stands in the project until it is undone.',
               );
             }
             await session.document.dispose();
@@ -2244,7 +2587,11 @@ void main() {
             tester,
           );
           expect(pathsOpened, hasLength(1));
-          expectGone(engine, const <String>[]);
+          expectGone(
+            engine,
+            const <String>[],
+            also: 'What it opened stands in the project until it is undone.',
+          );
           await session.document.dispose();
         },
       );
@@ -2398,6 +2745,38 @@ void main() {
         expectGone(engine, before);
         await session.document.dispose();
       });
+
+      testWidgets('tells a refused read to nobody once it is gone', (
+        WidgetTester tester,
+      ) async {
+        final (ProjectSession session, StandInEngine engine) = await opened(
+          tester,
+        );
+        final Completer<Object?> held = Completer<Object?>();
+        readHeld = held.future;
+        instanceRefused = InvalidParamsException(
+          'no controls just now',
+          message: 'no controls just now',
+        );
+        tester
+            .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.refresh))
+            .onPressed!();
+        await drawUntil(
+          tester,
+          () => sentOf(engine, EngineCommandIds.essentialInstance).length > 1,
+        );
+        final List<String> before = askedOfInstance(engine);
+        await takeBack(tester, session);
+        await round(tester, session);
+        await settle(tester);
+        // The card is gone and its fields, and the notifier holding their refusal, with it;
+        // what the read the refresh started answers then is told to none of them.
+        expectGone(engine, before);
+        held.complete(null);
+        await settle(tester);
+        expect(find.textContaining('no controls just now'), findsNothing);
+        await session.document.dispose();
+      });
     });
 
     testWidgets(
@@ -2456,14 +2835,18 @@ void main() {
       await session.document.dispose();
     });
 
-    testWidgets('a media fill whose instance goes while the file is imported fills nothing, '
-        'since the item goes with it', (WidgetTester tester) async {
+    testWidgets('a media fill of a card let go while the file imports sends '
+        'nothing more, and the line the card became says the import stands', (
+      WidgetTester tester,
+    ) async {
       final (ProjectSession session, StandInEngine engine) = await opened(
         tester,
       );
+      final File original = File('${root.path}/photo.png')
+        ..writeAsBytesSync(<int>[1, 2, 3]);
       final Completer<Object?> held = Completer<Object?>();
       importHeld = held.future;
-      await type(tester, 'Photo', '/media/photo.png');
+      await type(tester, 'Photo', original.path);
       await tapIt(tester, find.byTooltip('Write it'));
       await drawUntil(
         tester,
@@ -2478,11 +2861,20 @@ void main() {
       held.complete(null);
       await round(tester, session);
       await settle(tester);
-      expectGone(engine, <String>[
-        EngineCommandIds.essentialInstance,
-        EngineCommandIds.essentialSet,
-      ]);
+      expect(
+        sentOf(engine, EngineCommandIds.essentialSet),
+        isEmpty,
+        reason: 'the card was let go between the import and the set, and sent no set',
+      );
       expect(writes, isEmpty);
+      expect(
+        find.textContaining(
+          'so nothing here reads or fills it. The file is imported',
+        ),
+        findsOneWidget,
+        reason: 'the line the card became says what the import stands in the project',
+      );
+      expect(find.byType(TemplateInstanceCard), findsNothing);
       await session.document.dispose();
     });
 

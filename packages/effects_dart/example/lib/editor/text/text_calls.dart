@@ -29,15 +29,21 @@ Future<void> roundOrGone(EffectsDocument document) async {
   if (await document.refresh() == RefreshOutcome.disposed) throw projectClosed;
 }
 
+/// The words the engine's undo history names the step of adding a text layer, on the button that
+/// asks for it and on the batch that makes a composition beside it.
+const String addTextWords = 'Add text';
+
 /// Adds a text layer to the composition [document] says is active, making one first when none is.
 ///
-/// Each call is one step of the engine's undo history: `comp.new` for the composition and
-/// `layer.newText` for the layer, which the engine fills with the text and the name it gives a new
-/// text layer by default.
+/// Where a composition has to be made, the two calls ride one `engine.batch`: the engine folds a
+/// batch into one step of its undo history and, the batch being atomic, rolls the whole of it back
+/// where a step is refused, so a composition never stands without its layer and one undo takes the
+/// pair back together. The layer names the new composition by the engine's own reference to the
+/// making step's answer, so it cannot land in another composition meanwhile become the active one.
 ///
-/// Throws what the engine refuses the read of what is active with, and either call, as a
-/// [CraftException], and a [Gone] where the round finds the document ended, with nothing asked of
-/// the engine.
+/// Throws what the engine refuses the read of what is active with, and either call — or the batch,
+/// refusal and roll-back told in its one line — as a [CraftException], and a [Gone] where the round
+/// finds the document ended, with nothing asked of the engine.
 Future<void> addTextLayer(EffectsDocument document) async {
   // Which composition is active is only true once a round has read it, and a read that failed says
   // nothing of it: either would else be taken for a project in which none is.
@@ -46,10 +52,24 @@ Future<void> addTextLayer(EffectsDocument document) async {
       case final CraftException failure) {
     throw failure;
   }
-  if (document.activeComposition.value?.active == null) {
-    await document.engine.comp.new_(name: firstCompositionName);
+  if (document.activeComposition.value?.active != null) {
+    await document.engine.layer.newText();
+    return;
   }
-  await document.engine.layer.newText();
+  // A step of a batch is data no typed method writes; its command is named by its constant.
+  await document.engine.engine.batch(
+    steps: <RunStep>[
+      RunStep(
+        EngineCommandIds.compNew,
+        params: <String, Object?>{'name': firstCompositionName},
+      ),
+      const RunStep(
+        EngineCommandIds.layerNewText,
+        params: <String, Object?>{'comp': r'$1.comp'},
+      ),
+    ],
+    label: addTextWords,
+  );
 }
 
 /// Makes [text] the whole text of the layer [layer] of the composition [comp], whatever it holds,

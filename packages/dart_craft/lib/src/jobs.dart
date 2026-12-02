@@ -79,12 +79,24 @@ final class CraftJob {
   /// Asks the engine to stop the job. The engine stops at its next report of progress, or before its first, and
   /// winds the job down, deleting what an export had half written.
   ///
-  /// A cancel that reaches the native side before the job has ended there always ends it without an answer, on
-  /// every platform: [result] fails with a [CancelledException], or with what the engine had already failed the
-  /// job with. That holds even where the engine had finished the job's work when it read the cancel: nothing is
-  /// left to stop or to delete then, so what the job wrote stays written, and an app that does not want it removes
-  /// it. A cancel that arrives after the job has ended changes nothing: the job keeps its answer. So an app
-  /// awaits [result] to learn which it was.
+  /// How a cancelled job ends is said once, here, in the order of time. A job is *held* natively from its start
+  /// until Dart has heard its answer; *runs* says the parent's call doing the engine's work:
+  ///
+  /// - Before the job's own call reaches the host there is a reservation to cancel, and the bridge refuses the
+  ///   job itself: no engine heard of it, and [result] fails with a [CancelledException].
+  /// - While the parent's call runs the call ends as cancelled even where the engine had finished the work and
+  ///   answered it: each parent's call looks for the cancel once more as it ends and throws a finished answer
+  ///   away. Where the engine had failed the job before that, its failure stands and is the app's answer, as a
+  ///   [CraftException]: on Android the parent ends the call as a cancellation whose cause is that failure and
+  ///   the host crosses the failure over it; on iOS the parent throws the failure itself.
+  /// - In the instant in which the engine's answer is on its way to the call the call ends as cancelled all the
+  ///   same, and finds the engine's own work already settled: what the finished work left — a finished file, say,
+  ///   where the job wrote files — stands, outside the wind-down's removal, and an app that does not want it
+  ///   removes it.
+  /// - After the call has answered a cancel changes nothing, also where the host has not recorded the answer yet:
+  ///   the job keeps its answer.
+  ///
+  /// So an app awaits [result] to learn which ending it was.
   ///
   /// Cancelling is safe at any time and any number of times. The future completes when the native side has been
   /// told, which is before the job has stopped.
@@ -105,19 +117,21 @@ typedef Crossing = Future<T> Function<T>(Future<T> Function() call);
 /// An app never makes one: the engine's own calls go through the shared bridge's.
 @internal
 final class Jobs {
-  /// The jobs that cross through [api] by [crossing], whose answers [replies] decodes, and that hear the native
-  /// side's reports from [events], which is listened to once.
+  /// The jobs that cross through [api] by [crossing], whose answers [replies] decodes and come to the session
+  /// [session] answers, and that hear the native side's reports from [events], which is listened to once.
   Jobs({
     required this._api,
     required this._crossing,
     required this._replies,
     required this._events,
+    required this._session,
   });
 
   final CraftBridgeApi _api;
   final Crossing _crossing;
   final Replies _replies;
   final Stream<JobEventMessage> Function() _events;
+  final int Function() _session;
 
   /// The jobs whose answer has not arrived, by id. A report for an id that is not here is dropped.
   final Map<int, CraftJob> _running = {};
@@ -144,7 +158,7 @@ final class Jobs {
     // The id comes first, so the job is known here before the native side can report anything about it.
     final id = await _crossing(_api.reserveJob);
     final job = _open(id, method);
-    _follow(job, () => _api.runJob(handle, id, method, params));
+    _follow(job, () => _api.runJob(_session(), handle, id, method, params));
     return job;
   }
 
@@ -162,7 +176,15 @@ final class Jobs {
     _listings.add(answered);
     final List<HeldJobMessage> listed;
     try {
-      listed = await _crossing(_api.listJobs);
+      listed = await _crossing(
+        () => readReply(
+          'the bridge answered the jobs it holds in a way this version cannot '
+          'read',
+          // The listing crosses as a view checked element by element as it is read, after the read
+          // is over: read it to its elements here, where a wrong element is this reply's wrong shape.
+          () async => (await _api.listJobs()).toList(growable: false),
+        ),
+      );
     } finally {
       _listings.remove(answered);
     }
@@ -183,7 +205,7 @@ final class Jobs {
 
   CraftJob _join(int id, String method) {
     final job = _open(id, method, onHeard: _joinedHeard);
-    _follow(job, () => _api.awaitJob(id));
+    _follow(job, () => _api.awaitJob(_session(), id));
     return job;
   }
 

@@ -197,8 +197,10 @@ enum GpuChoiceMessage: Int, CaseIterable {
 enum FrameFormatMessage: Int, CaseIterable {
   /// Rows of pixels, four bytes each in the order blue, green, red, alpha, the colours multiplied by the alpha.
   case bgra8Premultiplied = 0
+  /// Rows of pixels, four bytes each in the order red, green, blue, alpha, the colours not multiplied by the alpha.
+  case rgba8Straight = 1
   /// One PNG file.
-  case png = 1
+  case png = 2
 }
 
 /// What fills a preview's texture, as [PreviewFeed](package:dart_craft) names it.
@@ -586,7 +588,7 @@ struct HeldJobMessage: Hashable, CustomStringConvertible {
 }
 
 /// A frame in native memory: where its bytes are, how many there are, and its size in pixels. The memory came
-/// from the C library's `malloc` and belongs to Dart once this is sent.
+/// from the C library's `malloc` and is Dart's once Dart takes it.
 ///
 /// Generated class from Pigeon that represents data sent in messages.
 struct FrameMessage: Hashable, CustomStringConvertible {
@@ -640,7 +642,7 @@ struct FrameMessage: Hashable, CustomStringConvertible {
 
 /// An engine's reply, as UTF-8 JSON, in one of two forms: [bytes], which the channel carries, for a reply of at most
 /// `nativeReplyBytes`, and otherwise [address], [byteLength] bytes of native memory from the C library's `malloc`
-/// that belong to Dart once this is sent, as a frame's do. Exactly one is there: a reply in [bytes] has the address 0 and
+/// that are Dart's once Dart takes them, as a frame's are. Exactly one is there: a reply in [bytes] has the address 0 and
 /// its length in [byteLength].
 ///
 /// Generated class from Pigeon that represents data sent in messages.
@@ -1108,6 +1110,62 @@ struct PreviewEventMessage: Hashable, CustomStringConvertible {
   }
 }
 
+/// A Dart isolate as the native side knows it: the number every call of it that can be answered with native memory
+/// names, and where the two C functions are that say what became of that memory.
+///
+/// They are functions and no methods because a message can be lost, late or overtaken by another, and whichever
+/// side then frees a block has to know that the other does not.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct BlockSessionMessage: Hashable, CustomStringConvertible {
+  /// The session's number, which no other Dart isolate of the process has or has had.
+  var session: Int64
+  /// Where `int32_t take(int64_t session, int64_t block)` is: it makes the block that a call of the session was
+  /// answered with Dart's, and answers 1, or 0 for a block that is not the session's to take.
+  var take: Int64
+  /// Where `void end(void *session)` is, which a native finalizer calls when the session's isolate has ended: it
+  /// gives back every block the isolate was sent and did not take.
+  var end: Int64
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> BlockSessionMessage? {
+    let session = pigeonVar_list[0] as! Int64
+    let take = pigeonVar_list[1] as! Int64
+    let end = pigeonVar_list[2] as! Int64
+
+    return BlockSessionMessage(
+      session: session,
+      take: take,
+      end: end
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      session,
+      take,
+      end,
+    ]
+  }
+  static func == (lhs: BlockSessionMessage, rhs: BlockSessionMessage) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return BridgePigeonInternal.deepEquals(lhs.session, rhs.session) && BridgePigeonInternal.deepEquals(lhs.take, rhs.take) && BridgePigeonInternal.deepEquals(lhs.end, rhs.end)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("BlockSessionMessage")
+    BridgePigeonInternal.deepHash(value: session, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: take, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: end, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "BlockSessionMessage(session: \(String(describing: session)), take: \(String(describing: take)), end: \(String(describing: end)))"
+  }
+}
+
 private class BridgePigeonCodecReader: FlutterStandardReader {
   override func readValue(ofType type: UInt8) -> Any? {
     switch type {
@@ -1169,6 +1227,8 @@ private class BridgePigeonCodecReader: FlutterStandardReader {
       return PreviewStatsMessage.fromList(self.readValue() as! [Any?])
     case 149:
       return PreviewEventMessage.fromList(self.readValue() as! [Any?])
+    case 150:
+      return BlockSessionMessage.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
     }
@@ -1239,6 +1299,9 @@ private class BridgePigeonCodecWriter: FlutterStandardWriter {
       super.writeValue(value.toList())
     } else if let value = value as? PreviewEventMessage {
       super.writeByte(149)
+      super.writeValue(value.toList())
+    } else if let value = value as? BlockSessionMessage {
+      super.writeByte(150)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -1392,17 +1455,23 @@ class PreviewEventsStreamHandler: PigeonEventChannelWrapper<PreviewEventMessage>
       
 /// Generated protocol from Pigeon that represents a handler of messages from Flutter.
 protocol CraftBridgeApi {
+  /// Begins the session of the Dart isolate that asks, which its other calls name.
+  func beginSession() async throws -> BlockSessionMessage
+  /// The folders this host resolves for itself as the ones a start takes when it names none, answered as a
+  /// start takes them.
+  func appDefaultFolders() async throws -> FoldersMessage
   /// Starts the engine of the Craft app registered under [noun] and answers the handle it is held under.
   func startEngine(noun: String, options: StartMessage) async throws -> Int64
   /// The engines this Flutter engine started that are still running, so a Dart that restarted finds them again.
   func runningEngines() async throws -> [RunningEngineMessage]
-  /// Runs [method] on the engine under [handle]; [params] and the answer are UTF-8 JSON, the answer as a [ReplyMessage].
-  func request(handle: Int64, method: String, params: FlutterStandardTypedData) async throws -> ReplyMessage
+  /// Runs [method] on the engine under [handle] for the Dart isolate of [session]; [params] and the answer are UTF-8
+  /// JSON, the answer as a [ReplyMessage].
+  func request(session: Int64, handle: Int64, method: String, params: FlutterStandardTypedData) async throws -> ReplyMessage
   /// Hands the engine one line of an MCP transport, as UTF-8; the answer is the one line it replies with, or `null`
   /// for a line that needs no reply.
-  func mcp(handle: Int64, line: FlutterStandardTypedData) async throws -> ReplyMessage?
+  func mcp(session: Int64, handle: Int64, line: FlutterStandardTypedData) async throws -> ReplyMessage?
   /// What the engine's start did about the files a killed export left behind.
-  func recovery(handle: Int64) async throws -> RecoveryMessage
+  func recovery(session: Int64, handle: Int64) async throws -> RecoveryMessage
   /// Ends the engine under [handle]; the handle is not running afterwards.
   func shutDown(handle: Int64) async throws
   /// Answers an id no other job has, for a job Dart is about to run with [runJob].
@@ -1410,7 +1479,7 @@ protocol CraftBridgeApi {
   /// Runs [method] on the engine under [handle] as the job [job], an id [reserveJob] answered, and answers what
   /// the engine answers it with when it ends; [params] and the answer are UTF-8 JSON. Its progress is told through
   /// the job events meanwhile.
-  func runJob(handle: Int64, job: Int64, method: String, params: FlutterStandardTypedData) async throws -> ReplyMessage
+  func runJob(session: Int64, handle: Int64, job: Int64, method: String, params: FlutterStandardTypedData) async throws -> ReplyMessage
   /// Asks the engine to stop the job [job]. A job the cancel reaches while it runs ends without an answer: as
   /// cancelled, or with what its engine failed it with. A job that has ended is left alone.
   func cancelJob(job: Int64) async throws
@@ -1419,13 +1488,13 @@ protocol CraftBridgeApi {
   func listJobs() async throws -> [HeldJobMessage]
   /// Answers what the held job [job] ends with, as [runJob] does for the Dart that started it: when it ends, or at
   /// once when it has ended.
-  func awaitJob(job: Int64) async throws -> ReplyMessage
+  func awaitJob(session: Int64, job: Int64) async throws -> ReplyMessage
   /// Tells the native side that Dart has heard the answer of the job [job], which it keeps until then, so that a
   /// Dart that restarts as a job ends does not lose the answer. A job still running is left alone.
   func forgetJob(job: Int64) async throws
   /// Renders one frame on the engine under [handle] as [format] and answers where it is; [params] is the frame's
   /// request as UTF-8 JSON, which only the engine reads.
-  func frame(handle: Int64, params: FlutterStandardTypedData, format: FrameFormatMessage) async throws -> FrameMessage
+  func frame(session: Int64, handle: Int64, params: FlutterStandardTypedData, format: FrameFormatMessage) async throws -> FrameMessage
   /// Makes a preview of the engine under [handle], asking a texture of [size], and answers it. [session] names
   /// the Dart isolate that asks: a session the native side has not seen ends every preview of the one before.
   func createPreview(session: Int64, handle: Int64, size: PreviewSizeMessage) async throws -> PreviewMessage
@@ -1462,6 +1531,43 @@ class CraftBridgeApiSetup {
     #else
       let taskQueue: FlutterTaskQueue? = nil
     #endif
+    /// Begins the session of the Dart isolate that asks, which its other calls name.
+    let beginSessionChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.beginSession\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.beginSession\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      beginSessionChannel.setMessageHandler { _, reply in
+        Task {
+          do {
+            let result = try await api.beginSession()
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      beginSessionChannel.setMessageHandler(nil)
+    }
+    /// The folders this host resolves for itself as the ones a start takes when it names none, answered as a
+    /// start takes them.
+    let appDefaultFoldersChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.appDefaultFolders\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.appDefaultFolders\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      appDefaultFoldersChannel.setMessageHandler { _, reply in
+        Task {
+          do {
+            let result = try await api.appDefaultFolders()
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      appDefaultFoldersChannel.setMessageHandler(nil)
+    }
     /// Starts the engine of the Craft app registered under [noun] and answers the handle it is held under.
     let startEngineChannel = taskQueue == nil
       ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.startEngine\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
@@ -1501,19 +1607,21 @@ class CraftBridgeApiSetup {
     } else {
       runningEnginesChannel.setMessageHandler(nil)
     }
-    /// Runs [method] on the engine under [handle]; [params] and the answer are UTF-8 JSON, the answer as a [ReplyMessage].
+    /// Runs [method] on the engine under [handle] for the Dart isolate of [session]; [params] and the answer are UTF-8
+    /// JSON, the answer as a [ReplyMessage].
     let requestChannel = taskQueue == nil
       ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.request\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
       : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.request\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
     if let api = api {
       requestChannel.setMessageHandler { message, reply in
         let args = message as! [Any?]
-        let handleArg = args[0] as! Int64
-        let methodArg = args[1] as! String
-        let paramsArg = args[2] as! FlutterStandardTypedData
+        let sessionArg = args[0] as! Int64
+        let handleArg = args[1] as! Int64
+        let methodArg = args[2] as! String
+        let paramsArg = args[3] as! FlutterStandardTypedData
         Task {
           do {
-            let result = try await api.request(handle: handleArg, method: methodArg, params: paramsArg)
+            let result = try await api.request(session: sessionArg, handle: handleArg, method: methodArg, params: paramsArg)
             reply(wrapResult(result))
           } catch {
             reply(wrapError(error))
@@ -1531,11 +1639,12 @@ class CraftBridgeApiSetup {
     if let api = api {
       mcpChannel.setMessageHandler { message, reply in
         let args = message as! [Any?]
-        let handleArg = args[0] as! Int64
-        let lineArg = args[1] as! FlutterStandardTypedData
+        let sessionArg = args[0] as! Int64
+        let handleArg = args[1] as! Int64
+        let lineArg = args[2] as! FlutterStandardTypedData
         Task {
           do {
-            let result = try await api.mcp(handle: handleArg, line: lineArg)
+            let result = try await api.mcp(session: sessionArg, handle: handleArg, line: lineArg)
             reply(wrapResult(result))
           } catch {
             reply(wrapError(error))
@@ -1552,10 +1661,11 @@ class CraftBridgeApiSetup {
     if let api = api {
       recoveryChannel.setMessageHandler { message, reply in
         let args = message as! [Any?]
-        let handleArg = args[0] as! Int64
+        let sessionArg = args[0] as! Int64
+        let handleArg = args[1] as! Int64
         Task {
           do {
-            let result = try await api.recovery(handle: handleArg)
+            let result = try await api.recovery(session: sessionArg, handle: handleArg)
             reply(wrapResult(result))
           } catch {
             reply(wrapError(error))
@@ -1612,13 +1722,14 @@ class CraftBridgeApiSetup {
     if let api = api {
       runJobChannel.setMessageHandler { message, reply in
         let args = message as! [Any?]
-        let handleArg = args[0] as! Int64
-        let jobArg = args[1] as! Int64
-        let methodArg = args[2] as! String
-        let paramsArg = args[3] as! FlutterStandardTypedData
+        let sessionArg = args[0] as! Int64
+        let handleArg = args[1] as! Int64
+        let jobArg = args[2] as! Int64
+        let methodArg = args[3] as! String
+        let paramsArg = args[4] as! FlutterStandardTypedData
         Task {
           do {
-            let result = try await api.runJob(handle: handleArg, job: jobArg, method: methodArg, params: paramsArg)
+            let result = try await api.runJob(session: sessionArg, handle: handleArg, job: jobArg, method: methodArg, params: paramsArg)
             reply(wrapResult(result))
           } catch {
             reply(wrapError(error))
@@ -1676,10 +1787,11 @@ class CraftBridgeApiSetup {
     if let api = api {
       awaitJobChannel.setMessageHandler { message, reply in
         let args = message as! [Any?]
-        let jobArg = args[0] as! Int64
+        let sessionArg = args[0] as! Int64
+        let jobArg = args[1] as! Int64
         Task {
           do {
-            let result = try await api.awaitJob(job: jobArg)
+            let result = try await api.awaitJob(session: sessionArg, job: jobArg)
             reply(wrapResult(result))
           } catch {
             reply(wrapError(error))
@@ -1718,12 +1830,13 @@ class CraftBridgeApiSetup {
     if let api = api {
       frameChannel.setMessageHandler { message, reply in
         let args = message as! [Any?]
-        let handleArg = args[0] as! Int64
-        let paramsArg = args[1] as! FlutterStandardTypedData
-        let formatArg = args[2] as! FrameFormatMessage
+        let sessionArg = args[0] as! Int64
+        let handleArg = args[1] as! Int64
+        let paramsArg = args[2] as! FlutterStandardTypedData
+        let formatArg = args[3] as! FrameFormatMessage
         Task {
           do {
-            let result = try await api.frame(handle: handleArg, params: paramsArg, format: formatArg)
+            let result = try await api.frame(session: sessionArg, handle: handleArg, params: paramsArg, format: formatArg)
             reply(wrapResult(result))
           } catch {
             reply(wrapError(error))

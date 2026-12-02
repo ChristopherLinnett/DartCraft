@@ -3,6 +3,7 @@ package io.github.christopherlinnett.dartcraft.dart_craft_example
 import io.github.christopherlinnett.craftbridge.core.CancelledException
 import io.github.christopherlinnett.craftbridge.core.CommandFailedException
 import io.github.christopherlinnett.craftbridge.core.CraftException
+import io.github.christopherlinnett.craftbridge.core.Folders
 import io.github.christopherlinnett.craftbridge.core.GpuException
 import io.github.christopherlinnett.craftbridge.core.InternalErrorException
 import io.github.christopherlinnett.craftbridge.core.InvalidParamsException
@@ -30,6 +31,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -101,6 +103,12 @@ val ioWorkerName: String by lazy {
  * - `previewRequest` (`source`, `seconds`, `width`, `height`): answers the request a preview's frame of `source`
  *   at `seconds`, fitted inside `width` by `height`, is drawn from: a test hands it to the frame call to see what
  *   the texture holds.
+ * - `startFolders`: answers the folders this engine was started in, in the shape a start takes them: `container`,
+ *   `bundle`, `config`, `cache`, `models`, `staged`, `plugins` and `fonts`. It is how a test reads, from the engine
+ *   itself, where the host started it.
+ * - `makeFile` (`name`): makes a file of that last part of `name` in the `config` folder it was started in and
+ *   answers its path under `path`. A name already there is refused with the `invalidParams` kind, and nothing is
+ *   overwritten. It makes nothing before it is asked to.
  * - anything else: refuses with the `notFound` kind.
  *
  * As a job, `count` (`beats`, `ms`, `hold`, `latch`, `fail`) reports `beats` times, pausing `ms` before each report
@@ -111,11 +119,12 @@ val ioWorkerName: String by lazy {
  * The `openLatch` request, answered before the engine's thread because the job is holding it, opens a gate from Dart.
  * Any other method runs as a job just as it runs as a request, and reports nothing.
  *
- * Its frame is `width` by `height` pixels of premultiplied BGRA: the pixel at x, y is blue `7x + 1`, green
- * `13y + 2`, red `x + y + 3`, each the low byte, and opaque; the first pixel alone is translucent, the straight
- * colour (200, 100, 50) at an alpha of 128, which is the bytes 25, 50, 100, 128. Asked for a PNG it answers
- * [STAND_IN_PNG]. `claimWidth`, `claimHeight`, `drop` (bytes left off the end) and `answerAs` (`png`,
- * `rgba8Straight` or `bgra8Premultiplied`) make the answer wrong in that way, and `fail` refuses the frame.
+ * Its frame is `width` by `height` pixels of premultiplied BGRA: the pixel at x, y is blue `7x + 1`, green `13y + 2`,
+ * red `x + y + 3`, each the low byte, and opaque; the first pixel alone is translucent, the straight colour (200, 100,
+ * 50) at an alpha of 128, which is the bytes 25, 50, 100, 128. Asked for straight RGBA it answers the same bytes under
+ * that name, and asked for a PNG [STAND_IN_PNG]. `claimWidth`, `claimHeight`, `drop` (bytes left off the end) and
+ * `answerAs` (`png`, `rgba8Straight` or `bgra8Premultiplied`) make the answer wrong in that way, and `fail` refuses the
+ * frame.
  *
  * It can be previewed, and a request that carries a `preview` is a preview's frame, which answers [StandInPicture]
  * and none of the above. A preview's source is its own JSON: `width` and `height`, the pixel size of what it draws
@@ -126,7 +135,10 @@ val ioWorkerName: String by lazy {
  * builds from one carries the source under `preview`, with the frame's `time`, its `width` and `height` fitted
  * inside the size asked and never above the content's own, and `transparent`.
  */
-class StandInEngine :
+class StandInEngine(
+    /** The folders the host started this engine in, as its start took them, or none while nothing started it. */
+    private val startFolders: Folders? = null,
+) :
     BridgeEngine,
     PreviewRequests {
     private val thread =
@@ -457,6 +469,8 @@ class StandInEngine :
                     params.getInt("width"),
                     params.getInt("height"),
                 ).params
+            "startFolders" -> startFoldersJson()
+            "makeFile" -> makeFile(params.getString("name"))
             else -> throw NotFoundException("no method $method", "no method $method")
         }
     }
@@ -465,6 +479,34 @@ class StandInEngine :
         held = emptyList()
         held = List((bytes / HOLD_CHUNK).toInt()) { ByteArray(HOLD_CHUNK) }
         return """{"held":${held.sumOf { it.size.toLong() }}}"""
+    }
+
+    /** What this engine was started in, as one JSON object in the shape a start takes its folders. */
+    private fun startFoldersJson(): String {
+        val folders = requireNotNull(startFolders) { "no engine was started to be asked this" }
+        return JSONObject()
+            .put("container", folders.container)
+            .put("bundle", folders.bundle ?: JSONObject.NULL)
+            .put("config", folders.config)
+            .put("cache", folders.cache)
+            .put("models", folders.models)
+            .put("staged", folders.staged)
+            .put("plugins", folders.plugins ?: JSONObject.NULL)
+            .put("fonts", JSONArray(folders.fonts))
+            .toString()
+    }
+
+    /** A file the test names, made in the config folder this engine was started in, answered by its path. */
+    private fun makeFile(name: String): String {
+        val folders = requireNotNull(startFolders) { "no engine was started to be asked this" }
+        val file = File(folders.config, name.substringAfterLast('/'))
+        file.parentFile?.mkdirs()
+        if (!file.createNewFile()) {
+            val detail = "a file called ${file.name} is there already"
+            throw InvalidParamsException(detail, "invalidParams: $detail")
+        }
+        file.writeText("made\n")
+        return JSONObject().put("path", file.path).toString()
     }
 
     private fun previewCost(reps: Int): String {
@@ -592,9 +634,9 @@ class StandInEngine :
 
         /** Registers the stand-in under [STAND_IN_NOUN]: the one thing an app's engine plugin does at attach. */
         fun register() {
-            EngineRegistry.register(STAND_IN_NOUN) { _, _, _ ->
+            EngineRegistry.register(STAND_IN_NOUN) { _, folders, _ ->
                 started.incrementAndGet()
-                StandInEngine().also { newest = it }
+                StandInEngine(folders).also { newest = it }
             }
         }
     }
