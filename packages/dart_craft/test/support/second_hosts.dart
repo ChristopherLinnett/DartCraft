@@ -3,7 +3,6 @@
 
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:dart_craft/src/testing/stand_in_host.dart' show channelPrefix;
 
@@ -72,7 +71,7 @@ typedef SourceRead = ({
 
 /// What [source] holds of a stand-in for the bridge.
 SourceRead readOf(String source) {
-  final reader = _Reader(source);
+  final reader = _Reader();
   parseString(content: source, throwIfDiagnostics: false).unit.accept(reader);
   return (
     writesAChannel: reader.writes,
@@ -84,10 +83,6 @@ SourceRead readOf(String source) {
 }
 
 final class _Reader extends RecursiveAstVisitor<void> {
-  _Reader(this.source);
-
-  final String source;
-
   bool writes = false;
   bool names = false;
   bool answers = false;
@@ -219,52 +214,13 @@ final class _Reader extends RecursiveAstVisitor<void> {
     // side. No whole map is ever assigned to `handlers` in its place: the host's is final.
     final written = node.leftHandSide;
     previews |= switch (written) {
+      // The parser gives a null-aware index at this same node, so one arm reads a plain
+      // write to the map and a null-aware one alike, key and all.
       IndexExpression(:final target, :final index) when _isHandlers(target) =>
         _previewBridgeNames.contains(_textOf(index)),
-      PropertyAccess(:final target, :final propertyName)
-          when _isHandlers(target) && propertyName.name.isEmpty =>
-        _previewBridgeNames.contains(_keyHeldInBrackets(written)),
       _ => false,
     };
     super.visitAssignmentExpression(node);
-  }
-
-  /// The text of the key a `map?.['key'] = …` write holds between its brackets. The analyzer's
-  /// own shape for a null-aware index leaves that key as text and nothing more, so the text goes
-  /// back to the parser and is read as any other key is; nothing to read means no key at all.
-  String _keyHeldInBrackets(PropertyAccess node) {
-    final open = node.propertyName.beginToken.next;
-    if (open == null || open.type != TokenType.OPEN_SQUARE_BRACKET) {
-      return '';
-    }
-    final first = open.next;
-    var last = first;
-    while (last != null) {
-      final next = last.next;
-      if (next == null ||
-          next.type == TokenType.SEMICOLON ||
-          next.type == TokenType.EOF) {
-        return '';
-      }
-      if (next.type == TokenType.CLOSE_SQUARE_BRACKET) break;
-      last = next;
-    }
-    if (first == null ||
-        last == null ||
-        last.type == TokenType.CLOSE_SQUARE_BRACKET) {
-      return '';
-    }
-    final probe = parseString(
-      content: 'var _key = ${source.substring(first.offset, last.end)};',
-      throwIfDiagnostics: false,
-    );
-    final held = switch (probe.unit.declarations) {
-      [TopLevelVariableDeclaration(:final variables), ...]
-          when variables.variables.length == 1 =>
-        variables.variables.first.initializer,
-      _ => null,
-    };
-    return held == null ? '' : _textOf(held);
   }
 
   /// Whether [target] names the host's map of scripted answers however the host is reached: the

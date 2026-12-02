@@ -1780,15 +1780,15 @@ void main() {
       ),
       (
         "a preview's answer filled null-aware on the map itself",
-        'host.handlers?.["stopPreview"] = (a) => r;',
+        'host.handlers?["stopPreview"] = (a) => r;',
       ),
       (
         "a preview's answer filled null-aware on a map reached along a chain",
-        'rig.host.handlers?.["sizePreview"] = (a) => r;',
+        'rig.host.handlers?["sizePreview"] = (a) => r;',
       ),
       (
         "a preview's answer filled null-aware under a key written in two pieces",
-        "host.handlers?.['show' 'Preview'] = (a) => r;",
+        "host.handlers?['show' 'Preview'] = (a) => r;",
       ),
       (
         "a preview's answer filled under a key written in two pieces",
@@ -1895,7 +1895,7 @@ void main() {
       ),
       (
         'in another call keyed null-aware on the map itself',
-        'void f() { host.handlers?.["otherPreview"] = (a) => r; }',
+        'void f() { host.handlers?["otherPreview"] = (a) => r; }',
       ),
       (
         'in the same word keyed in another map',
