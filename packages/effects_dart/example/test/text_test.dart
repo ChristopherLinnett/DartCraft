@@ -9,6 +9,7 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart_example/editor/common/card_asset.dart';
@@ -28,6 +29,7 @@ import 'package:effects_dart_example/editor/text/text_layers.dart';
 import 'package:effects_dart_example/editor/text/text_pane.dart';
 import 'package:effects_dart_example/editor/timeline/timeline_pane.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1346,6 +1348,47 @@ void main() {
               await click.up();
               await tester.pump();
               await click.removePointer();
+            },
+          ),
+          (
+            'of a mouse the second button joined after it fell, and rose where it fell',
+            (WidgetTester tester, Offset at) async {
+              final TestPointer mouse = TestPointer(
+                21,
+                PointerDeviceKind.mouse,
+              );
+              await tester.sendEventToBinding(mouse.addPointer(location: at));
+              await tester.sendEventToBinding(mouse.down(at));
+              await tester.pump();
+              await tester.sendEventToBinding(
+                mouse.move(at, buttons: kPrimaryButton | kSecondaryButton),
+              );
+              await tester.pump();
+              await tester.sendEventToBinding(mouse.up());
+              await tester.pump();
+              await tester.sendEventToBinding(mouse.removePointer());
+            },
+          ),
+          (
+            'that a screen reader made, activating a control elsewhere',
+            (WidgetTester tester, Offset _) async {
+              // A screen reader's tap of a control reaches the field as a press through the
+              // semantics channel (`TapRegionSurface`): a down for a pointer the pointer router
+              // never sees come down, and that no up or cancel will ever answer.
+              final SemanticsHandle seen = tester.ensureSemantics();
+              await tester.pump();
+              final SemanticsNode elsewhere = tester.getSemantics(
+                find.text('Templates'),
+              );
+              tester.binding.platformDispatcher.onSemanticsActionEvent!(
+                ui.SemanticsActionEvent(
+                  type: ui.SemanticsAction.tap,
+                  nodeId: elsewhere.id,
+                  viewId: tester.view.viewId,
+                ),
+              );
+              await tester.pump();
+              seen.dispose();
             },
           ),
           (
