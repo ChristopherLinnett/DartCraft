@@ -70,7 +70,9 @@ final class PropertyKeyframe extends PropertyKey {
   final double layerTime;
 
   /// What the engine warns of about this keyframe, in its own words, or `null` when it warns of
-  /// nothing: a keyframe outside the time its layer shows, which is kept all the same.
+  /// nothing: a keyframe outside the time its layer shows, which is kept all the same. Advice
+  /// that comes in a shape this package does not read is told in this package's own words, with
+  /// the value as it came, so it is never dropped and never fails the read it came with.
   final String? warning;
 
   @override

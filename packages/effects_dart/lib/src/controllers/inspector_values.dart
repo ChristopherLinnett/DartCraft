@@ -38,7 +38,9 @@ final class KeyframeTime {
   final double composition;
 
   /// What the engine warns of, in its own words, or `null` when it warns of nothing: a keyframe
-  /// outside the time its layer shows, which is kept all the same.
+  /// outside the time its layer shows, which is kept all the same. Advice that comes in a shape
+  /// this package does not read is told in this package's own words, with the value as it came,
+  /// beside an answer that stands.
   final String? warning;
 
   /// The keyframe's time on [clock], in seconds.
@@ -77,7 +79,9 @@ final class AddedKeyframe {
   final int count;
 
   /// What the engine warns of, in its own words, or `null` when it warns of nothing: a keyframe
-  /// outside the time its layer shows, which is kept all the same.
+  /// outside the time its layer shows, which is kept all the same. Advice that comes in a shape
+  /// this package does not read is told in this package's own words, with the value as it came,
+  /// beside an answer that stands.
   final String? warning;
 
   @override

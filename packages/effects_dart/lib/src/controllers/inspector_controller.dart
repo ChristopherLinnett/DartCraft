@@ -15,6 +15,7 @@ import '../run_step.dart';
 import '../state/document_slice.dart';
 import '../state/editor_values.dart';
 import '../state/effects_document.dart';
+import '../state/reply_parsers.dart';
 import '../state/reply_value.dart';
 import 'controller_replies.dart';
 import 'document_controller.dart';
@@ -437,13 +438,14 @@ final class InspectorController extends DocumentController {
 Object? _valueSet(Object? reply) =>
     ReplyValue(EngineCommandIds.propSet, reply).json;
 
-/// Where [reply], the engine's account of one keyframe, says the keyframe is, and the words, if
-/// any, the engine said of it: this is where a keyframe reply's warning is read, the one place,
-/// so that every answer of a call that moved or added a keyframe holds them alike.
+/// Where [reply], the engine's account of one keyframe, says the keyframe is, and what the
+/// engine, or the reading of its advice, says of it: the times are held to their shape, while
+/// the warning is read by the one reader of a keyframe reply's advice, so that every answer of
+/// a call that added, moved or removed a keyframe holds them alike.
 KeyframeTime _keyframeTime(ReplyValue reply) => KeyframeTime(
   layer: reply['layerTime'].number,
   composition: reply['compTime'].number,
-  warning: reply.optional('warning')?.text,
+  warning: readKeyframeWarning(reply),
 );
 
 /// The one item of [list], which the engine answers one of for a call that names one layer.

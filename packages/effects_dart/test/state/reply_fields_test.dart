@@ -870,26 +870,37 @@ void main() {
       }
     });
 
-    test('is refused when a keyframe\'s warning is not the text the engine '
-        'answers it with', () {
-      // The engine answers a keyframe's warning in words, or holds the key back:
-      // any other shape is the engine replying badly, refused as such, naming
-      // where in the reply the value sits, as any field of a wrong kind is.
-      for (final (Object? given, String words) in <(Object?, String)>[
-        (null, 'null'),
-        (90, 'a number'),
-        (<String, Object?>{}, 'an object'),
+    test('stands when a keyframe\'s warning is of any shape, the reader told '
+        'what came when it is not the words the engine answers it with', () {
+      // The warning is the engine's advice about what it did, not the read's own
+      // answer: none of its shapes turns the reply into a refusal. The engine's
+      // words when it gives words; JSON's null says nothing, as the absent key
+      // does; a shape this package does not read is told in this package's own
+      // words, with the value as it came, so nothing is dropped and the read
+      // holds what the engine did as it ever did.
+      final PropertyState recordedOne = parse(read, line);
+      expect(recordedOne.keys.first.warning, isNull);
+      for (final (Object? given, String? told) in <(Object?, String?)>[
+        ('out of range, kept', 'out of range, kept'),
+        (null, null),
+        (90, 'The engine gave a warning this package does not read: 90'),
+        (
+          <String, Object?>{'where': -1},
+          'The engine gave a warning this package does not read: {"where":-1}',
+        ),
       ]) {
-        final String expected =
-            '`get_property`: the engine replied with $words for '
-            '`keys[0].warning` where text was expected';
+        final PropertyState parsedOne = parse(
+          read,
+          withField(line, <Object>['keys', 0, 'warning'], given),
+        );
+        expect(parsedOne.keys.first.warning, told, reason: '$given');
+        // What the engine did stands beside the advice, read as it ever was.
+        expect(parsedOne.uid, recordedOne.uid);
+        expect(parsedOne.keys.length, recordedOne.keys.length);
+        expect(parsedOne.keys.first.value, recordedOne.keys.first.value);
         expect(
-          () => parse(
-            read,
-            withField(line, <Object>['keys', 0, 'warning'], given),
-          ),
-          throwsA(internalError(expected)),
-          reason: expected,
+          parsedOne.keys.first.layerTime,
+          recordedOne.keys.first.layerTime,
         );
       }
     });
