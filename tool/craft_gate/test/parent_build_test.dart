@@ -2308,6 +2308,26 @@ void main() {
     });
   });
 
+  test('the corpus is held to its bytes, so a file a decoder would read '
+      'as the same text is told apart', () {
+    final scratch = Directory.systemTemp.createTempSync('corpus-bytes');
+    addTearDown(() => scratch.deleteSync(recursive: true));
+    Directory side(String name, List<int> corpus) {
+      final root = Directory(p.join(scratch.path, name));
+      File(p.joinAll([root.path, ...builtParentCorpus.split('/')]))
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(corpus);
+      Directory(p.joinAll([root.path, ...builtParentCorpusFixtures.split('/')]))
+          .createSync(recursive: true);
+      return root;
+    }
+
+    // The same text, but for a byte-order mark before it on the built side.
+    final checkout = side('checkout', [97]);
+    final built = side('built', [0xEF, 0xBB, 0xBF, 97]);
+    expect(() => expectCorpusOf(checkout, built), throwsA(isA<TestFailure>()));
+  });
+
   group('a termination watched as an end of the run', () {
     // A watch of a signal is only proven by the signal: a test process of
     // its own is started, watches through `parentTerminations`, and is
@@ -3021,8 +3041,10 @@ final String corpusFolder = p.url.dirname(builtParentCorpus);
 /// holds them, and none of the file that lies beside the corpus there and
 /// is none of it.
 void expectCorpusOf(Directory checkout, Directory built) {
-  String at(Directory folder, String part) =>
-      File(p.joinAll([folder.path, ...part.split('/')])).readAsStringSync();
+  // Bytes, not text: a decoder would take a leading byte-order mark away
+  // from one side and call two different files the same.
+  List<int> at(Directory folder, String part) =>
+      File(p.joinAll([folder.path, ...part.split('/')])).readAsBytesSync();
   final fixtures = Directory(
     p.joinAll([checkout.path, ...builtParentCorpusFixtures.split('/')]),
   );
