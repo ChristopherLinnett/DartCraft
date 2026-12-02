@@ -468,8 +468,8 @@ final class _World {
       ..write('ios/sdk/Package.swift', '// swift-tools-version: 6.0\n')
       ..write(_facade, '{"facade": "$label"}\n')
       ..write(_surface, '{"surface": "$label"}\n')
-      ..write('conformance/effects/corpus.toml', 'corpus = "$label"\n')
-      ..write('conformance/effects/fixtures/a.json', 'a\n')
+      ..write(builtParentCorpus, 'corpus = "$label"\n')
+      ..write('$builtParentCorpusFixtures/a.json', 'a\n')
       ..commit();
     return _commitOf(craftbridge.root);
   }

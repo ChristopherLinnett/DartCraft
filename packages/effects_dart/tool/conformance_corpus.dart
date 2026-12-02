@@ -29,20 +29,45 @@ final class PinnedCorpus {
   ///
   /// Throws a [PinRefusal] when [environment] names no folder of built parents, when that folder
   /// holds no built parent of the pin, when that parent holds no corpus — a parent built before the
-  /// command made one, named with the command that adds it — and when an entry of the fixtures
-  /// folder is anything but a file.
+  /// command made one, named with the command that adds it — and when the corpus file is no file of
+  /// its own, the fixtures folder is no folder of its own, or an entry of that folder is anything
+  /// but a file.
   factory PinnedCorpus.read({
     required Parent pin,
     required Map<String, String> environment,
   }) {
     final Directory built = pin.built(environment);
     final File corpus = pin.madePart(built, builtParentCorpus);
+    // A part is weighed by what stands at its name, and a link stands there
+    // only as a link: bytes read through one are the corpus holding what
+    // lies outside the built parent, which is what the part's byte-for-byte
+    // promise cannot cover. So nothing here reads through a link: each of
+    // the three shapes the corpus is made of — its file, its fixtures
+    // folder, and each fixture — must stand as its own.
+    if (FileSystemEntity.typeSync(corpus.path, followLinks: false) !=
+        FileSystemEntityType.file) {
+      throw PinRefusal(
+        '${corpus.path} is no file in the built parent ${built.path}: the '
+        'corpus is the one file its part is named by, as it stands there',
+      );
+    }
     final Directory fixtures = Directory(
       p.joinAll([built.path, ...builtParentCorpusFixtures.split('/')]),
     );
+    final FileSystemEntityType fixturesType = FileSystemEntity.typeSync(
+      fixtures.path,
+      followLinks: false,
+    );
+    if (fixturesType != FileSystemEntityType.notFound &&
+        fixturesType != FileSystemEntityType.directory) {
+      throw PinRefusal(
+        '${fixtures.path} is no folder in the built parent ${built.path}: '
+        'the fixtures of the corpus are the files of one folder',
+      );
+    }
     return PinnedCorpus._(corpus.readAsBytesSync(), <String, Uint8List>{
       for (final FileSystemEntity entry
-          in fixtures.existsSync()
+          in fixturesType == FileSystemEntityType.directory
               ? fixtures.listSync(followLinks: false)
               : <FileSystemEntity>[])
         p.basename(entry.path): entry is File

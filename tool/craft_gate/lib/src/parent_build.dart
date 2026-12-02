@@ -965,14 +965,46 @@ final class _Build {
     );
     String? moved;
     if (unsealed == null) {
+      // What weighs a part, for every reader of a built parent, is the one
+      // file it is named by standing; a copy ends whenever the machine
+      // stops it, and in whichever order it likes. So the file of each part
+      // is held out of the copy of the tree and put in last, once all the
+      // rest of the parts stands: a copy that ends midway then leaves the
+      // parent holding no part halfway, and the run after it weighs the
+      // part lacking still and makes it whole.
       moved = await _tool(
         'the copy of the parts',
         'rsync',
-        ['-a', '${scratch.path}${p.separator}', '${built.path}${p.separator}'],
-        saying: 'copying ${parts.join(' and ')} into ${built.path}',
+        [
+          '-a',
+          for (final part in parts) ...['--exclude', part],
+          '${scratch.path}${p.separator}',
+          '${built.path}${p.separator}',
+        ],
+        saying:
+            'copying everything but ${parts.join(' and ')} into '
+            '${built.path}',
         directory: Directory(parents),
         always: true,
       );
+      for (final part in parts) {
+        if (moved != null) break;
+        final stands = builtParentMadeParts
+            .firstWhere((made) => made.part == part)
+            .what;
+        moved = await _tool(
+          'the copy of the $stands',
+          'rsync',
+          [
+            '-a',
+            _partIn(scratch, part),
+            '${File(_partIn(built, part)).parent.path}${p.separator}',
+          ],
+          saying: 'copying $part into ${built.path}',
+          directory: Directory(parents),
+          always: true,
+        );
+      }
     }
     final sealed = await _tool(
       'chmod',
@@ -1098,6 +1130,11 @@ final class _Build {
     }
     if (parts.contains(builtParentCorpus)) {
       final corpus = File(_partIn(into, builtParentCorpus));
+      // The step makes the folder it copies into, as the step that copies
+      // the engine's command line does: which folders a copy makes on the
+      // way to the place it is told is the copy's own business, and one
+      // that makes none must find its destination standing.
+      corpus.parent.createSync(recursive: true);
       final copied = await _tool(
         'the copy of the conformance corpus',
         'rsync',

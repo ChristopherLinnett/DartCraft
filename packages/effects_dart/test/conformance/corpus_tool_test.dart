@@ -116,7 +116,7 @@ void main() {
   test('refuses a built parent that holds no corpus, in the words of the part '
       'and with the command that adds it, and leaves what stands there', () {
     final Scratch scratch = Scratch()..put();
-    scratch.removeFolder('conformance');
+    scratch.removeFolder(p.url.split(builtParentCorpus).first);
     expect(
       scratch.refusal(),
       'the built parent in ${scratch.built.path} holds no conformance corpus '
@@ -178,6 +178,36 @@ void main() {
       expect(File(scratch.asset(corpusStamp)).existsSync(), isTrue);
     });
   }
+
+  test('refuses a link standing where the corpus file belongs, which is no '
+      'file of its own to put either, and leaves what stands there', () {
+    final Scratch scratch = Scratch()..put();
+    final String corpus = at(scratch.built.path, builtParentCorpus);
+    scratch.removeFile(builtParentCorpus);
+    Link(corpus).createSync('fixtures/a.png');
+    expect(
+      scratch.refusal(),
+      '$corpus is no file in the built parent ${scratch.built.path}: the '
+      'corpus is the one file its part is named by, as it stands there',
+    );
+    expect(File(scratch.asset(corpusFile)).readAsStringSync(), 'corpus v1');
+    expect(File(scratch.asset(corpusStamp)).existsSync(), isTrue);
+  });
+
+  test('refuses a link standing where the fixtures folder belongs, which is '
+      'no folder of its own to read either, and leaves what stands there', () {
+    final Scratch scratch = Scratch()..put();
+    final String fixtures = at(scratch.built.path, builtParentCorpusFixtures);
+    scratch.removeFolder(builtParentCorpusFixtures);
+    Link(fixtures).createSync('elsewhere');
+    expect(
+      scratch.refusal(),
+      '$fixtures is no folder in the built parent ${scratch.built.path}: the '
+      'fixtures of the corpus are the files of one folder',
+    );
+    expect(File(scratch.asset(corpusFile)).readAsStringSync(), 'corpus v1');
+    expect(File(scratch.asset(corpusStamp)).existsSync(), isTrue);
+  });
 
   test('a corpus with no fixtures is put with none', () {
     final Scratch scratch = Scratch()..put();
