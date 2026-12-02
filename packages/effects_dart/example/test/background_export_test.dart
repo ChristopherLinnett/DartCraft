@@ -58,17 +58,23 @@ void main() {
   final TestDefaultBinaryMessenger messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   late List<String> calls;
+  late List<int> names;
   late Object? Function(MethodCall call) onCall;
 
   setUp(() {
     calls = <String>[];
+    names = <int>[];
     onCall = (MethodCall call) => null;
     messenger.setMockMethodCallHandler(exportServiceChannel, (call) async {
-      calls.add(
-        call.arguments == null
-            ? call.method
-            : '${call.method} ${call.arguments}',
-      );
+      // A token only says which export a message is of: what a test says of one export need not
+      // repeat its name, and the tests of the name itself read what was sent through `names`.
+      Object? arguments = call.arguments;
+      if (arguments is Map && arguments.containsKey('token')) {
+        names.add(arguments['token']! as int);
+        final Map<Object?, Object?> theRest = {...arguments}..remove('token');
+        arguments = theRest.isEmpty ? null : theRest;
+      }
+      calls.add(arguments == null ? call.method : '${call.method} $arguments');
       return onCall(call);
     });
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -78,11 +84,17 @@ void main() {
     messenger.setMockMethodCallHandler(exportServiceChannel, null);
   });
 
-  /// What the notification's Cancel is to Dart: a call from the service.
-  Future<void> serviceCalls(String method) async {
+  /// What the notification's Cancel is to Dart: a call from the service, naming the export it
+  /// stands under when it names [token].
+  Future<void> serviceCalls(String method, {int? token}) async {
     await messenger.handlePlatformMessage(
       exportServiceChannel.name,
-      exportServiceChannel.codec.encodeMethodCall(MethodCall(method)),
+      exportServiceChannel.codec.encodeMethodCall(
+        MethodCall(
+          method,
+          token == null ? null : <String, int>{'token': token},
+        ),
+      ),
       (ByteData? _) {},
     );
   }
@@ -125,7 +137,7 @@ void main() {
       export.result,
       throwsA(isA<CancelledException>()),
     );
-    await serviceCalls('cancel');
+    await serviceCalls('cancel', token: names.last);
     await cancelled;
     expect(job.asked, <String>['cancel']);
     expect(calls.last, endedNotWhole);
@@ -238,7 +250,7 @@ void main() {
         export.result,
         throwsA(isA<CancelledException>()),
       );
-      await serviceCalls('cancel');
+      await serviceCalls('cancel', token: names.last);
       await cancelled;
       expect(job.asked, <String>['cancel']);
       expect(calls.last, endedNotWhole);
@@ -251,7 +263,7 @@ void main() {
     final Completer<EngineJob> starting = Completer<EngineJob>();
     onCall = (MethodCall call) {
       if (call.method == 'start') {
-        unawaited(serviceCalls('cancel'));
+        unawaited(serviceCalls('cancel', token: names.last));
       }
       return null;
     };
@@ -274,7 +286,7 @@ void main() {
       BackgroundExport.start(() => starting.future),
       throwsA(refusal),
     );
-    final Future<void> answered = serviceCalls('cancel');
+    final Future<void> answered = serviceCalls('cancel', token: names.last);
     await pumpEventQueue();
     starting.completeError(refusal);
     await failed;
@@ -290,7 +302,7 @@ void main() {
         ui.channelBuffers.push(
           exportServiceChannel.name,
           exportServiceChannel.codec.encodeMethodCall(
-            const MethodCall('cancel'),
+            MethodCall('cancel', <String, int>{'token': names.last}),
           ),
           (ByteData? _) {},
         );
@@ -334,7 +346,7 @@ void main() {
     );
     expect(calls, isEmpty);
     // The first still has its Cancel and its end.
-    await serviceCalls('cancel');
+    await serviceCalls('cancel', token: names.last);
     expect(first.asked, <String>['cancel']);
     await expectLater(export.result, throwsA(isA<CancelledException>()));
     expect(calls, <String>[endedNotWhole]);
@@ -406,5 +418,74 @@ void main() {
     await job.end(refusal);
     await pumpEventQueue();
     expect(calls.last, endedNotWhole);
+  });
+
+  test('the start names an export once, and every message after carries that '
+      'name, so the next export can let it pass', () async {
+    final FakeJob job = FakeJob();
+    final BackgroundExport export = await BackgroundExport.start(
+      () async => job,
+    );
+    final int named = names.last;
+    job.reports.add(const Progress(done: 1, total: 2));
+    await pumpEventQueue();
+    expect(names, <int>[named, named]);
+    await job.end();
+    expect(await export.result, 'done');
+    expect(names, <int>[named, named, named]);
+
+    final FakeJob next = FakeJob();
+    final BackgroundExport following = await BackgroundExport.start(
+      () async => next,
+    );
+    expect(names.last, isNot(named));
+    final int nextNamed = names.last;
+    await next.end();
+    expect(await following.result, 'done');
+    expect(names, <int>[named, named, named, nextNamed, nextNamed]);
+  });
+
+  test('an export that starts while the last one\'s reports are still on '
+      'their way is not ended by them', () async {
+    final Completer<void> held = Completer<void>();
+    onCall = (MethodCall call) async {
+      if (call.method != 'start') await held.future;
+      return null;
+    };
+    final FakeJob first = FakeJob();
+    final BackgroundExport export = await BackgroundExport.start(
+      () async => first,
+    );
+    final int named = names.last;
+    first.reports.add(const Progress(done: 1, total: 2));
+    await pumpEventQueue();
+    // The job answers while its held progress reply is still owed: the close of its reports waits
+    // on that reply, and nothing of the next export waits on the close.
+    unawaited(first.end());
+    await pumpEventQueue(); // the place frees as the export answers, reply owed or not
+    final FakeJob second = FakeJob();
+    final BackgroundExport next = await BackgroundExport.start(
+      () async => second,
+    );
+    final int nextNamed = names.last;
+    // The last export's progress is answered, and its end arrives after the next one started.
+    held.complete();
+    await pumpEventQueue();
+    expect(await export.result, 'done');
+    expect(
+      calls.where((String call) => call.startsWith('finish')),
+      hasLength(1),
+    );
+    // A stop the service told on the last export's account reaches this export's listener, as a
+    // kept one always does: named for that export, it stops nothing of this one.
+    final Future<void> cancelled = expectLater(
+      next.result,
+      throwsA(isA<CancelledException>()),
+    );
+    await serviceCalls('cancel', token: named);
+    expect(second.asked, isEmpty);
+    await serviceCalls('cancel', token: nextNamed);
+    await cancelled;
+    expect(second.asked, <String>['cancel']);
   });
 }

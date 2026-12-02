@@ -54,6 +54,13 @@ final class BackgroundExport {
   /// goes with the telling, unless a newer export already stands in the place by then.
   static Object? _serving;
 
+  /// What every message of one export names it by: made once for an export as its start asks
+  /// the service, and carried by every progress and finish, and back on the cancel the service
+  /// tells that export. A native side keeps only the name of the export that stands, and a
+  /// message for any other — the last frames and the end of an export that is over — finds
+  /// nothing of the next to change.
+  static int _tokens = 0;
+
   /// Starts the export [start] makes under the service of the app's native code, and answers once
   /// it is under way.
   ///
@@ -77,6 +84,7 @@ final class BackgroundExport {
     }
     final Object serving = Object();
     _serving = serving;
+    final int token = ++_tokens;
     // The service can ask for the cancel from the moment it is started, so it is listened to from
     // before that, and a cancel that comes before there is a job waits for it.
     final Completer<EngineJob?> begun = Completer<EngineJob?>();
@@ -86,18 +94,23 @@ final class BackgroundExport {
           'no such call from the service: ${call.method}',
         );
       }
+      // A cancel names the export the service stood under when it asked: one the channel kept
+      // for want of a listener is kept for that export, and is no stop of this one.
+      if (call.arguments is! Map || (call.arguments as Map)['token'] != token) {
+        return;
+      }
       await (await begun.future)?.cancel();
     });
     bool serviceStarted = false;
     try {
       final String? noSystemTask = await exportServiceChannel
-          .invokeMethod<String>('start');
+          .invokeMethod<String>('start', <String, int>{'token': token});
       serviceStarted = true;
       final EngineJob job = await start();
       begun.complete(job);
       return BackgroundExport._(
         job,
-        _underService(job, serving)..ignore(),
+        _underService(job, serving, token)..ignore(),
         noSystemTask: noSystemTask,
       );
     } on Object {
@@ -106,6 +119,7 @@ final class BackgroundExport {
         serviceStarted: serviceStarted,
         whole: false,
         serving: serving,
+        token: token,
       );
       rethrow;
     }
@@ -117,13 +131,18 @@ final class BackgroundExport {
       defaultTargetPlatform == TargetPlatform.android ||
       defaultTargetPlatform == TargetPlatform.iOS;
 
-  static Future<Object?> _underService(EngineJob job, Object serving) async {
+  static Future<Object?> _underService(
+    EngineJob job,
+    Object serving,
+    int token,
+  ) async {
     // The notification's bar follows the reports, each shown before the next is taken.
     final Future<void> shown = job.progress
         .asyncMap(
           (Progress report) => _tell('progress', <String, int>{
             'done': report.done,
             'total': report.total,
+            'token': token,
           }),
         )
         .drain<void>();
@@ -135,11 +154,17 @@ final class BackgroundExport {
     } finally {
       // The place goes free in this same breath as the export's answer, before anything this
       // ending still waits on: a next export is no one's to hold behind the telling of this one.
+      // What is told from here on names this export, and the next one lets it pass unheard.
       if (identical(_serving, serving)) {
         _serving = null;
       }
       await shown;
-      await _leave(serviceStarted: true, whole: whole, serving: serving);
+      await _leave(
+        serviceStarted: true,
+        whole: whole,
+        serving: serving,
+        token: token,
+      );
     }
   }
 
@@ -153,12 +178,13 @@ final class BackgroundExport {
     required bool serviceStarted,
     required bool whole,
     required Object serving,
+    required int token,
   }) async {
     if (identical(_serving, serving)) {
       _serving = null;
     }
     if (serviceStarted) {
-      await _tell('finish', <String, bool>{'success': whole});
+      await _tell('finish', <String, Object>{'success': whole, 'token': token});
     }
     if (identical(_serving, null)) {
       exportServiceChannel.setMethodCallHandler(null);
