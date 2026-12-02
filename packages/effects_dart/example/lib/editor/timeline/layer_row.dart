@@ -86,7 +86,7 @@ class LayerRow extends StatefulWidget {
   /// The layer's id.
   final int layer;
 
-  /// What the document holds of the layer. A layer that takes the id of one that is gone has a
+  /// What the document holds of the layer. A layer that takes an id that an undo gave back has a
   /// slice of its own, and so a row of its own, with a key of its own.
   final DocumentSlice<LayerState> slice;
 
