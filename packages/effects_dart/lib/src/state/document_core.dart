@@ -110,6 +110,9 @@ sealed class _Source<R extends Object> {
   /// What the read last answered. It is held only while every round makes the read.
   R? last;
 
+  /// The read as a line makes it.
+  RoundRead get asked => RoundRead(read, lastText: lastText);
+
   /// The slices the read backs.
   Iterable<StateSlice<Object>> get slices;
 
@@ -687,7 +690,7 @@ final class DocumentCore {
     _jobsAlone = takenIn.future;
     try {
       final Set<String> before = <String>{...?_jobs.last?.finishedIds};
-      final ReadOutcome outcome = (await _send(<_Source<Object>>[_jobs]))
+      final ReadOutcome outcome = (await _send(<RoundRead>[_jobs.asked]))
           .single;
       _jobsReads++;
       switch (outcome) {
@@ -840,20 +843,20 @@ final class DocumentCore {
     }
   }
 
-  /// Reads the history alone, outside any round, and answers where it stands.
+  /// Makes [read] alone, outside any round, and answers what it holds.
   ///
-  /// The read asks for no round, and is no round's: the history a round compares its own read
-  /// with stays the one the last round read, so that a history found back at its first state is
-  /// still found so by the next round.
+  /// The read asks for no round, and is no round's: what a round compares its own reads with stays
+  /// what the last round read, so that a history found back at its first state, for one, is still
+  /// found so by the next round.
   ///
   /// Throws a [CraftException] when the read fails.
-  Future<HistoryAnswer> readHistoryAlone() async {
-    final _HistorySource alone = _HistorySource(() {});
-    final ReadOutcome outcome = (await _send(<_Source<Object>>[alone])).single;
+  Future<R> readAlone<R extends Object>(DocumentRead<R> read) async {
+    final ReadOutcome outcome = (await _send(<RoundRead>[RoundRead(read)]))
+        .single;
     return switch (outcome) {
-      ReadAnswered(:final HistoryAnswer value) => value,
+      ReadAnswered(:final R value) => value,
       ReadFailed(:final CraftException failure) => throw failure,
-      ReadAnswered() || ReadUnchanged() => throw _misread(alone.read.tool),
+      ReadAnswered() || ReadUnchanged() => throw _misread(read.tool),
     };
   }
 
@@ -1078,7 +1081,7 @@ final class DocumentCore {
     return InternalErrorException(words, message: words);
   }
 
-  /// Sends one line that makes the reads of [sources] and answers what each was answered with.
+  /// Sends one line that makes [reads] and answers what each was answered with.
   ///
   /// The line is handed to the transport as JSON, with the round's own parser as its second parse:
   /// the transport decodes the reply and runs the parser where it decodes, which for a long reply
@@ -1087,11 +1090,7 @@ final class DocumentCore {
   /// Throws a [CraftException] when the line as a whole was not answered or cannot be read:
   /// whatever the transport throws that is none becomes an [InternalErrorException], so that no
   /// failure of a round ever reaches an app untyped.
-  Future<List<ReadOutcome>> _send(List<_Source<Object>> sources) async {
-    final List<RoundRead> reads = <RoundRead>[
-      for (final _Source<Object> source in sources)
-        RoundRead(source.read, lastText: source.lastText),
-    ];
+  Future<List<ReadOutcome>> _send(List<RoundRead> reads) async {
     try {
       final Object? outcomes = await _transport.mcpJson(
         roundMessage(<ToolCall>[
@@ -1129,7 +1128,9 @@ final class DocumentCore {
     final _Changes changes = _Changes(() => _disposed);
     List<ReadOutcome>? outcomes;
     try {
-      outcomes = await _send(sources);
+      outcomes = await _send(<RoundRead>[
+        for (final _Source<Object> source in sources) source.asked,
+      ]);
     } on CraftException catch (failure) {
       for (final _Source<Object> source in sources) {
         changes.read(source.slices, failure);

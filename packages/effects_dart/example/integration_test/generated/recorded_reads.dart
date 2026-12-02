@@ -34,6 +34,7 @@ get_comp background required list scene
 get_comp duration required number scene
 get_comp frameRate required number scene
 get_comp height required number scene
+get_comp id required number scene
 get_comp layers required list scene
 get_comp layers[].blendMode required text scene
 get_comp layers[].id required number scene

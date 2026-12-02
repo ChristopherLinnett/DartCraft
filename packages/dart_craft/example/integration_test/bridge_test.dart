@@ -7,8 +7,7 @@ import 'package:dart_craft_example/second_engine.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-
-import 'waits.dart';
+import 'package:integration_waits/waits.dart';
 
 // The package's own test support, which counts frees by address: one definition of it.
 import '../../test/support/native_blocks.dart';
@@ -23,15 +22,20 @@ void main() {
     'a stand-in engine start to drive the bridge over the real channel',
   );
 
-  test('the example app starts an engine and shows its answer', () async {
-    final engine = await start();
-    expect(await engine.request('echo', {'hello': 'engine'}), {
-      'hello': 'engine',
-    });
-    await engine.shutDown();
-  }, timeout: testLimit);
+  boundedTest(
+    'the example app starts an engine and shows its answer',
+    () async {
+      final engine = await start();
+      expect(
+        await answered(engine.request('echo', {'hello': 'engine'}), 'the echo'),
+        {'hello': 'engine'},
+      );
+      await answered(engine.shutDown(), 'the shut down');
+    },
+    timeout: testLimit,
+  );
 
-  test(
+  boundedTest(
     'any method and any JSON cross, and text keeps its characters',
     () async {
       final engine = await start();
@@ -40,22 +44,28 @@ void main() {
         'list': [1, 2.5, null, true],
         'nested': {'a': <Object?>[]},
       };
-      expect(await engine.request('echo', params), params);
-      await engine.shutDown();
+      expect(
+        await answered(engine.request('echo', params), 'the echo'),
+        params,
+      );
+      await answered(engine.shutDown(), 'the shut down');
     },
     timeout: testLimit,
   );
 
-  test('a whole number crosses whole, whatever holds it', () async {
+  boundedTest('a whole number crosses whole, whatever holds it', () async {
     final engine = await start();
     // The stand-in answers the text it was sent, so what comes back is what crossed: a number written `3.0`
     // would come back a double.
     final reply =
-        (await engine.request('echo', {
-              'steps': 3.0,
-              'at': const Vec2(3.0, 4.0),
-              'scale': 2.5,
-            }))!
+        (await answered(
+              engine.request('echo', {
+                'steps': 3.0,
+                'at': const Vec2(3.0, 4.0),
+                'scale': 2.5,
+              }),
+              'the echo',
+            ))!
             as Map<String, Object?>;
     expect(reply['steps'], isA<int>());
     expect(reply['at'], everyElement(isA<int>()));
@@ -64,23 +74,23 @@ void main() {
       'at': [3, 4],
       'scale': 2.5,
     });
-    await engine.shutDown();
+    await answered(engine.shutDown(), 'the shut down');
   }, timeout: testLimit);
 
-  test(
+  boundedTest(
     'an mcp line crosses as UTF-8, and a line with no answer is null',
     () async {
       final engine = await start();
-      expect(await engine.mcp('é'), 're:é');
-      expect(await engine.mcp(''), isNull);
-      await engine.shutDown();
+      expect(await answered(engine.mcp('é'), 'the mcp line'), 're:é');
+      expect(await answered(engine.mcp(''), 'the empty mcp line'), isNull);
+      await answered(engine.shutDown(), 'the shut down');
     },
     timeout: testLimit,
   );
 
-  test('recovery reads the whole report', () async {
+  boundedTest('recovery reads the whole report', () async {
     final engine = await start();
-    final report = await engine.recovery();
+    final report = await answered(engine.recovery(), 'the recovery');
     expect(report.removed, ['removed']);
     expect(report.untouched, ['untouched']);
     expect(report.refused, [
@@ -88,7 +98,7 @@ void main() {
     ]);
     expect(report.failed, [const RecoveryNote(path: 'failed', reason: 'busy')]);
     expect(report.journal, ['journal']);
-    await engine.shutDown();
+    await answered(engine.shutDown(), 'the shut down');
   }, timeout: testLimit);
 
   group(
@@ -112,7 +122,7 @@ void main() {
             ('internal', {}, isA<InternalErrorException>()),
           ];
       for (final (kind, extra, type) in cases) {
-        test(kind, () async {
+        boundedTest(kind, () async {
           final engine = await start();
           await expectLater(
             engine.request('fail', {
@@ -131,13 +141,13 @@ void main() {
               ),
             ),
           );
-          await engine.shutDown();
+          await answered(engine.shutDown(), 'the shut down');
         }, timeout: testLimit);
       }
     },
   );
 
-  test('an unknown noun is refused by name', () async {
+  boundedTest('an unknown noun is refused by name', () async {
     await expectLater(
       CraftEngine.start('nothing-registered'),
       throwsA(
@@ -150,11 +160,11 @@ void main() {
     );
   }, timeout: testLimit);
 
-  test(
+  boundedTest(
     'a call after shut down, on a handle that is not running, is not-started',
     () async {
       final engine = await start();
-      await engine.shutDown();
+      await answered(engine.shutDown(), 'the shut down');
       await expectLater(
         engine.request('echo', {}),
         throwsA(
@@ -169,36 +179,52 @@ void main() {
     timeout: testLimit,
   );
 
-  test('a second start of one noun is a second engine', () async {
+  boundedTest('a second start of one noun is a second engine', () async {
     final first = await start();
     final second = await start();
     expect(second.handle, isNot(first.handle));
-    expect(await first.request('echo', {'n': 1}), {'n': 1});
-    expect(await second.request('echo', {'n': 2}), {'n': 2});
-    await first.shutDown();
-    expect(await second.request('echo', {'n': 3}), {'n': 3});
-    await second.shutDown();
+    expect(await answered(first.request('echo', {'n': 1}), 'the first reply'), {
+      'n': 1,
+    });
+    expect(
+      await answered(second.request('echo', {'n': 2}), 'the second reply'),
+      {'n': 2},
+    );
+    await answered(first.shutDown(), 'the shut down');
+    expect(
+      await answered(second.request('echo', {'n': 3}), 'the third reply'),
+      {'n': 3},
+    );
+    await answered(second.shutDown(), 'the shut down');
   }, timeout: testLimit);
 
-  test(
+  boundedTest(
     'a restarted Dart finds its running engine again by its handle',
     () async {
       final engine = await start();
       // A hot restart drops every Dart object and keeps the native engine; asking what runs is how Dart finds it.
-      final found = (await CraftEngine.running(noun: standInNoun))
-          .singleWhere((e) => e.handle == engine.handle);
+      final found = (await answered(
+        CraftEngine.running(noun: standInNoun),
+        'the running engines',
+      )).singleWhere((e) => e.handle == engine.handle);
       expect(found.noun, standInNoun);
-      expect(await found.request('echo', {'again': true}), {'again': true});
-      await found.shutDown();
       expect(
-        (await CraftEngine.running()).where((e) => e.handle == engine.handle),
+        await answered(found.request('echo', {'again': true}), 'the echo'),
+        {'again': true},
+      );
+      await answered(found.shutDown(), 'the shut down');
+      expect(
+        (await answered(
+          CraftEngine.running(),
+          'the running engines',
+        )).where((e) => e.handle == engine.handle),
         isEmpty,
       );
     },
     timeout: testLimit,
   );
 
-  test('two 200 ms calls to two engines run together', () async {
+  boundedTest('two 200 ms calls to two engines run together', () async {
     final first = await start();
     final second = await start();
     final clock = Stopwatch()..start();
@@ -207,34 +233,37 @@ void main() {
       second.request('work', {'ms': 200}),
     ]);
     expect(clock.elapsedMilliseconds, lessThan(300));
-    await first.shutDown();
-    await second.shutDown();
+    await answered(first.shutDown(), 'the shut down');
+    await answered(second.shutDown(), 'the shut down');
   }, timeout: testLimit);
 
-  test(
+  boundedTest(
     'a 1 KB call answers at once while a 10 MB reply is on its way',
     () async {
       final engine = await start();
       // The reply is built once on the engine's thread, so the calls below cost the engine nothing.
-      await engine.request('big', {'bytes': 10000000});
+      await answered(
+        engine.request('big', {'bytes': 10000000}),
+        'the big reply',
+      );
       final small = {'s': 'y' * 1000};
       var fastest = 1 << 30;
       for (var round = 0; round < 5; round++) {
         final large = engine.request('big', {'bytes': 10000000});
         final clock = Stopwatch()..start();
-        await engine.request('echo', small);
+        await answered(engine.request('echo', small), 'the small echo');
         fastest = fastest < clock.elapsedMilliseconds
             ? fastest
             : clock.elapsedMilliseconds;
         await large;
       }
       expect(fastest, lessThan(50));
-      await engine.shutDown();
+      await answered(engine.shutDown(), 'the shut down');
     },
     timeout: testLimit,
   );
 
-  test(
+  boundedTest(
     'the stand-in engine saw no body of the bridge where its platform forbids '
     'one',
     () async {
@@ -242,17 +271,22 @@ void main() {
       if (Platform.isIOS) {
         // The `recovery` the start reads is the only one yet: it must not have run on the main thread.
         final atStart =
-            (await engine.request('threads', {}))! as Map<String, Object?>;
+            (await answered(
+                  engine.request('threads', {}),
+                  'the thread report',
+                ))!
+                as Map<String, Object?>;
         expect(atStart['recoveryOnMain'], isFalse);
       }
-      await engine.request('echo', {});
-      await engine.mcp('line');
-      await engine.recovery();
+      await answered(engine.request('echo', {}), 'the echo');
+      await answered(engine.mcp('line'), 'the mcp line');
+      await answered(engine.recovery(), 'the recovery');
       // A test on a device cannot watch the bridge's threads, so the stand-in tells what it saw. The timed test
       // before this one does not show a body in the wrong place on a phone, where the bytes of a 10 MB reply are
       // produced in about ten milliseconds.
       final threads =
-          (await engine.request('threads', {}))! as Map<String, Object?>;
+          (await answered(engine.request('threads', {}), 'the thread report'))!
+              as Map<String, Object?>;
       if (Platform.isAndroid) {
         // The thread it was made on, which is the start's, the `recovery` its start reads, and the thread each call
         // of it was entered on, this one included; and what dispatched each call that can suspend. A body with no
@@ -266,7 +300,7 @@ void main() {
         // would say nothing. Where a reply is encoded is the host's own, and the Swift tests hold that.
         expect(threads['recoveryOnMain'], isFalse);
       }
-      await engine.shutDown();
+      await answered(engine.shutDown(), 'the shut down');
     },
     timeout: testLimit,
   );
@@ -278,96 +312,144 @@ void main() {
 
   // On iOS the plugin hears its detach as the Flutter engine deallocates, which must still happen: a plugin that kept
   // the Flutter engine alive would never hear it.
+  /// Waits for the second engine's object to be gone, on iOS: [waited] is a clock
+  /// this phase starts on its own, so a long wait before it can take no part of
+  /// the ten seconds the release gets.
   Future<void> deallocated(Stopwatch waited) async {
     while (Platform.isIOS &&
-        (await enginesChannel.invokeMethod<bool>('secondAlive'))! &&
+        (await answered(
+          enginesChannel.invokeMethod<bool>('secondAlive'),
+          "the second engine's life",
+        ))! &&
         waited.elapsed.inSeconds < 10) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
     if (Platform.isIOS) {
-      expect(await enginesChannel.invokeMethod<bool>('secondAlive'), isFalse);
+      expect(
+        await answered(
+          enginesChannel.invokeMethod<bool>('secondAlive'),
+          "the second engine's life",
+        ),
+        isFalse,
+      );
     }
   }
 
-  test('a second Flutter engine of the process has engines of its own, and its '
-      'detach ends only those', () async {
-    final mine = await start();
-    final endedBefore = await ended();
-    final second = (await enginesChannel.invokeMapMethod<String, Object?>(
-      'spawn',
-    ))!;
-    final theirs = second['handle']! as int;
-    final blocks = CountedBlocks();
-    for (final address in second['frames']! as List<Object?>) {
-      blocks.watch(address! as int, firstWord: standInFirstWord);
-    }
-    expect(blocks.addresses, hasLength(5));
-    expect(theirs, isNot(mine.handle));
-    expect(second['echoed'], {'from': 'second'});
-    // Each Flutter engine sees the engines it started, and no other's.
-    expect(second['running'], [theirs]);
-    expect([
-      for (final engine in await CraftEngine.running()) engine.handle,
-    ], isNot(contains(theirs)));
+  boundedTest(
+    'a second Flutter engine of the process has engines of its own, and its '
+    'detach ends only those',
+    () async {
+      final mine = await start();
+      final endedBefore = await ended();
+      final second = (await answered(
+        enginesChannel.invokeMapMethod<String, Object?>('spawn'),
+        'the spawned engine',
+      ))!;
+      final theirs = second['handle']! as int;
+      final blocks = CountedBlocks();
+      for (final address in second['frames']! as List<Object?>) {
+        blocks.watch(address! as int, firstWord: standInFirstWord);
+      }
+      expect(blocks.addresses, hasLength(5));
+      expect(theirs, isNot(mine.handle));
+      expect(second['echoed'], {'from': 'second'});
+      // Each Flutter engine sees the engines it started, and no other's.
+      expect(second['running'], [theirs]);
+      expect([
+        for (final engine in await answered(
+          CraftEngine.running(),
+          'the running engines',
+        ))
+          engine.handle,
+      ], isNot(contains(theirs)));
 
-    final waited = Stopwatch()..start();
-    await enginesChannel.invokeMethod<void>('destroy');
-    // The detach ends the second Flutter engine's engine on a thread of its own, so it shows a moment later.
-    while (await ended() == endedBefore && waited.elapsed.inSeconds < 10) {
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    }
-    expect(await ended(), endedBefore + 1);
-    await deallocated(waited);
-    // The frames its Dart held as bytes are freed by their finalizers as its isolate group ends, each block once.
-    await collectUntil(
-      () => !blocks.counts.contains(0),
-      timeout: const Duration(seconds: 10),
-    );
-    await collectHard();
-    expect(
-      [for (final address in blocks.addresses) blocks.frees(address)],
-      [1, 1, 1, 1, 1],
-    );
-    // The play the second Flutter engine left running went with it, and its pacer's thread ends a moment later.
-    const probe = MethodChannel('dart_craft_example/probe');
-    while (await probe.invokeMethod<int>('pacerThreads') != 0 &&
-        waited.elapsed.inSeconds < 10) {
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    }
-    expect(await probe.invokeMethod<int>('pacerThreads'), 0);
-    // The next Flutter engine's plugin instance, as the next activity's is, finds none of the engine that went.
-    final next = (await enginesChannel.invokeMapMethod<String, Object?>(
-      'spawn',
-    ))!;
-    expect(next['running'], [next['handle']]);
-    expect(next['handle'], isNot(theirs));
-    // An app lets go of a Flutter engine without destroying its context as well, and the plugin hears its detach
-    // the same.
-    await enginesChannel.invokeMethod<void>('destroy', {
-      'destroyContext': false,
-    });
-    while (await ended() == endedBefore + 1 && waited.elapsed.inSeconds < 20) {
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    }
-    expect(await ended(), endedBefore + 2);
-    await deallocated(waited);
-    // The first Flutter engine's engine runs on, and the registry kept its starter.
-    expect(await mine.request('echo', {'still': true}), {'still': true});
-    final after = await start();
-    await after.shutDown();
-    await mine.shutDown();
-  }, timeout: testLimit);
+      final waited = Stopwatch()..start();
+      await answered(
+        enginesChannel.invokeMethod<void>('destroy'),
+        'the destroy of the second engine',
+      );
+      // The detach ends the second Flutter engine's engine on a thread of its own, so it shows a moment later.
+      while (await ended() == endedBefore && waited.elapsed.inSeconds < 10) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(await ended(), endedBefore + 1);
+      await deallocated(Stopwatch()..start());
+      // The frames its Dart held as bytes are freed by their finalizers as its isolate group ends, each block once.
+      await collectUntil(
+        () => !blocks.counts.contains(0),
+        timeout: const Duration(seconds: 10),
+      );
+      await collectHard();
+      expect(
+        [for (final address in blocks.addresses) blocks.frees(address)],
+        [1, 1, 1, 1, 1],
+      );
+      // The play the second Flutter engine left running went with it, and its pacer's thread ends a moment later.
+      const probe = MethodChannel('dart_craft_example/probe');
+      while (await answered(
+                probe.invokeMethod<int>('pacerThreads'),
+                'the pacer thread count',
+              ) !=
+              0 &&
+          waited.elapsed.inSeconds < 10) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(
+        await answered(
+          probe.invokeMethod<int>('pacerThreads'),
+          'the pacer thread count',
+        ),
+        0,
+      );
+      // The next Flutter engine's plugin instance, as the next activity's is, finds none of the engine that went.
+      final next = (await answered(
+        enginesChannel.invokeMapMethod<String, Object?>('spawn'),
+        'the next spawned engine',
+      ))!;
+      expect(next['running'], [next['handle']]);
+      expect(next['handle'], isNot(theirs));
+      // An app lets go of a Flutter engine without destroying its context as well, and the plugin hears its detach
+      // the same. This detach is waited for on a clock of its own, started as its destroy is asked:
+      // the clock above has already spent its seconds on the first detach, and a second detach
+      // measured by it would be found late for time it was never given.
+      final kept = Stopwatch()..start();
+      await answered(
+        enginesChannel.invokeMethod<void>('destroy', {'destroyContext': false}),
+        'the destroy keeping the context',
+      );
+      while (await ended() == endedBefore + 1 && kept.elapsed.inSeconds < 20) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(await ended(), endedBefore + 2);
+      await deallocated(Stopwatch()..start());
+      // The first Flutter engine's engine runs on, and the registry kept its starter.
+      expect(
+        await answered(mine.request('echo', {'still': true}), 'the echo'),
+        {'still': true},
+      );
+      final after = await start();
+      await answered(after.shutDown(), 'the shut down');
+      await answered(mine.shutDown(), 'the shut down');
+    },
+    timeout: testLimit,
+  );
 
-  test(
+  boundedTest(
     'a Flutter engine whose context is destroyed while the app keeps the object '
     'ends its engines, sends nothing more and never runs again',
     () async {
       final mine = await start();
       final endedBefore = await ended();
       // Its job reports every 10 ms and its preview plays, so a send is on its way when the context goes.
-      await enginesChannel.invokeMapMethod<String, Object?>('spawn');
+      await answered(
+        enginesChannel.invokeMapMethod<String, Object?>('spawn'),
+        'the spawned engine',
+      );
       expect(
-        await enginesChannel.invokeMethod<bool>('destroyContextKept'),
+        await answered(
+          enginesChannel.invokeMethod<bool>('destroyContextKept'),
+          'the kept-context destroy',
+        ),
         isFalse,
       );
       final waited = Stopwatch()..start();
@@ -377,28 +459,44 @@ void main() {
       expect(await ended(), endedBefore + 1);
       // What was under way when the context went has had time to reach the object that is still held.
       await Future<void>.delayed(const Duration(milliseconds: 300));
-      expect(await enginesChannel.invokeMethod<bool>('secondAlive'), isTrue);
-      await enginesChannel.invokeMethod<void>('destroy');
-      await deallocated(waited);
+      expect(
+        await answered(
+          enginesChannel.invokeMethod<bool>('secondAlive'),
+          "the second engine's life",
+        ),
+        isTrue,
+      );
+      await answered(
+        enginesChannel.invokeMethod<void>('destroy'),
+        'the destroy of the second engine',
+      );
+      await deallocated(Stopwatch()..start());
       expect(await ended(), endedBefore + 1);
-      expect(await mine.request('echo', {'still': true}), {'still': true});
-      await mine.shutDown();
+      expect(
+        await answered(mine.request('echo', {'still': true}), 'the echo'),
+        {'still': true},
+      );
+      await answered(mine.shutDown(), 'the shut down');
     },
     skip: Platform.isIOS ? false : 'iOS alone has a context to destroy',
     timeout: testLimit,
   );
 
-  test(
+  boundedTest(
     'a reply over the limit and one under it decode to the same tree',
     () async {
       final engine = await start();
-      final under = await engine.request('big', {
-        'bytes': replyInlineLimit - 4,
-      });
-      final over = await engine.request('big', {'bytes': replyInlineLimit + 1});
+      final under = await answered(
+        engine.request('big', {'bytes': replyInlineLimit - 4}),
+        'the reply under the limit',
+      );
+      final over = await answered(
+        engine.request('big', {'bytes': replyInlineLimit + 1}),
+        'the reply over the limit',
+      );
       expect((under! as String).length, replyInlineLimit - 4);
       expect((over! as String).length, replyInlineLimit + 1);
-      await engine.shutDown();
+      await answered(engine.shutDown(), 'the shut down');
     },
     timeout: testLimit,
   );

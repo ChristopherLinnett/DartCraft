@@ -14,14 +14,13 @@ import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:integration_waits/waits.dart';
 
 import 'conformance/corpus.dart';
 import 'conformance/corpus_files.dart';
 import 'conformance/left_out.dart';
 import 'conformance/scenario_runner.dart';
 import 'parent_assets.dart';
-
-import 'waits.dart';
 
 /// The path of a file of the corpus among the app's assets.
 String assetOf(String path) => '$corpusFolder/$path';
@@ -59,7 +58,7 @@ Future<void> main() async {
   for (final Scenario scenario in plan.scenarios) {
     declared.add(scenario.id);
     final String? reason = plan.leftOut[scenario];
-    test(
+    boundedTest(
       '$scenario',
       () {
         began.add(scenario.id);
@@ -71,7 +70,7 @@ Future<void> main() async {
   }
 
   // Declared last, so it runs after every scenario has.
-  test('every scenario the plug-in runs is run or left out, by name', () {
+  boundedTest('every scenario the plug-in runs is run or left out, by name', () {
     final List<String> held = pluginScenarioIds(text);
     // ignore: avoid_print
     print(
@@ -88,7 +87,7 @@ Future<void> main() async {
 
 /// Declares the one test of a run that has no corpus to take, which fails saying [why]: there are then
 /// no scenarios to name.
-void refuse(String why) => test(
+void refuse(String why) => boundedTest(
   'the corpus is one this runner takes',
   () => fail(why),
   timeout: testLimit,
@@ -102,13 +101,17 @@ Future<void> holdScenario(Scenario scenario) async {
     root: root,
     start: (Folders folders, GpuChoice gpu) =>
         EffectsEngine.start(folders: folders, gpu: gpu),
-    read: (String path) async => bytesOf(await rootBundle.load(assetOf(path))),
+    read: (String path) async => bytesOf(
+      await answered(rootBundle.load(assetOf(path)), 'the corpus asset'),
+    ),
   );
   final Outcome outcome = await runner.run(scenario);
   // ignore: avoid_print
   print(
     '${scenario.id}: ${outcome.steps} steps, ${outcome.checks} checks made here, '
-    '${outcome.withheld} comparisons with the oracle left to the desktop runner',
+    '${outcome.withheld} comparisons with the oracle left to the desktop runner'
+    '${outcome.rendersOn.isEmpty ? '' : ', on the two passes the engine was asked and rendered on '
+              '${outcome.rendersOn.map(jsonEncode).join(' and then ')}'}',
   );
   expect(outcome.failures, isEmpty, reason: '${scenario.id} failed');
   expect(

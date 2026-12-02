@@ -5,8 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 import 'package:dart_craft_example/main.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-
-import 'waits.dart';
+import 'package:integration_waits/waits.dart';
 
 /// The largest reply the bridge carries, on a device, against the stand-in engine: the reply is made in the app's own
 /// native memory, one call at a time, and the refusal is the native side's, before it copies anything.
@@ -69,15 +68,18 @@ void main() {
         .having((error) => error.limit, 'limit', maxReplyBytes),
   );
 
-  test('a reply of exactly the limit comes back', () async {
+  boundedTest('a reply of exactly the limit comes back', () async {
     final engine = await startForTheLimit();
     if (engine == null) return;
-    final reply = await engine.request('big', replyOf(maxReplyBytes));
+    final reply = await answered(
+      engine.request('big', replyOf(maxReplyBytes)),
+      'the reply of the limit',
+    );
     expect((reply! as String).length, maxReplyBytes - 2);
-    await engine.shutDown();
+    await answered(engine.shutDown(), 'the shut down');
   }, timeout: testLimit);
 
-  test(
+  boundedTest(
     'a reply over the limit is a typed error, and the next call answers',
     () async {
       final engine = await startForTheLimit(
@@ -101,23 +103,33 @@ void main() {
           refusedAsTooLarge(size),
         );
       }
-      expect(await engine.request('echo', {'next': true}), {'next': true});
-      await engine.shutDown();
+      expect(
+        await answered(
+          engine.request('echo', {'next': true}),
+          'the echo after the oversized replies',
+        ),
+        {'next': true},
+      );
+      await answered(engine.shutDown(), 'the shut down');
     },
     timeout: testLimit,
   );
 
-  test('an mcp reply over the limit is refused as a request is', () async {
-    final engine = await startForTheLimit();
-    if (engine == null) return;
-    // The stand-in answers `re:` and the line.
-    final line = 'x' * (maxReplyBytes - 2);
-    await expectLater(engine.mcp(line), refusedAsTooLarge(maxReplyBytes + 1));
-    expect(await engine.mcp('é'), 're:é');
-    await engine.shutDown();
-  }, timeout: testLimit);
+  boundedTest(
+    'an mcp reply over the limit is refused as a request is',
+    () async {
+      final engine = await startForTheLimit();
+      if (engine == null) return;
+      // The stand-in answers `re:` and the line.
+      final line = 'x' * (maxReplyBytes - 2);
+      await expectLater(engine.mcp(line), refusedAsTooLarge(maxReplyBytes + 1));
+      expect(await answered(engine.mcp('é'), 'the mcp line'), 're:é');
+      await answered(engine.shutDown(), 'the shut down');
+    },
+    timeout: testLimit,
+  );
 
-  test(
+  boundedTest(
     'a command whose reply is refused has still changed the document',
     () async {
       final engine = await startForTheLimit();
@@ -126,24 +138,32 @@ void main() {
         engine.request('edit', replyOf(maxReplyBytes + 1)),
         refusedAsTooLarge(maxReplyBytes + 1),
       );
-      expect(await engine.request('edits', {}), {'edits': 1});
-      await engine.shutDown();
+      expect(await answered(engine.request('edits', {}), 'the edits count'), {
+        'edits': 1,
+      });
+      await answered(engine.shutDown(), 'the shut down');
     },
     timeout: testLimit,
   );
 
-  test('a job\'s result over the limit fails the job, and the next job '
+  boundedTest('a job\'s result over the limit fails the job, and the next job '
       'answers', () async {
     final engine = await startForTheLimit();
     if (engine == null) return;
-    final job = await engine.startJob('big', replyOf(maxReplyBytes + 1));
+    final job = await answered(
+      engine.startJob('big', replyOf(maxReplyBytes + 1)),
+      'the job over the limit',
+    );
     await expectLater(job.result, refusedAsTooLarge(maxReplyBytes + 1));
-    final next = await engine.startJob('echo', {'next': true});
+    final next = await answered(
+      engine.startJob('echo', {'next': true}),
+      'the next job',
+    );
     expect(await next.result, {'next': true});
-    await engine.shutDown();
+    await answered(engine.shutDown(), 'the shut down');
   }, timeout: testLimit);
 
-  test('a failure far longer than its limit crosses cut, with its '
+  boundedTest('a failure far longer than its limit crosses cut, with its '
       'kind', () async {
     final engine = await start();
     await expectLater(
@@ -159,19 +179,28 @@ void main() {
         ),
       ),
     );
-    expect(await engine.request('echo', {'next': true}), {'next': true});
-    await engine.shutDown();
+    expect(
+      await answered(
+        engine.request('echo', {'next': true}),
+        'the echo after the long failure',
+      ),
+      {'next': true},
+    );
+    await answered(engine.shutDown(), 'the shut down');
   }, timeout: testLimit);
 
-  test(
+  boundedTest(
     'the count of a text\'s bytes is what this device\'s encoder makes',
     () async {
       final engine = await start();
-      final check = await engine.request('utf8Check', {}) as Map?;
+      final check = await answered(
+        engine.request('utf8Check', {}),
+        'the encoder check',
+      ) as Map?;
       expect(check?['samples'], greaterThan(2000));
       expect(check?['below'], isEmpty);
       expect(check?['inexact'], isEmpty);
-      await engine.shutDown();
+      await answered(engine.shutDown(), 'the shut down');
     },
     skip: Platform.isAndroid
         ? false
@@ -179,7 +208,7 @@ void main() {
     timeout: testLimit,
   );
 
-  test('a frame larger than a reply may be comes back, as only its address '
+  boundedTest('a frame larger than a reply may be comes back, as only its address '
       'crosses', () async {
     final engine = await start();
     const width = 2200;
@@ -190,6 +219,6 @@ void main() {
     );
     expect(frame.bytes.length, width * height * 4);
     expect(frame.bytes.length, greaterThan(maxReplyBytes));
-    await engine.shutDown();
+    await answered(engine.shutDown(), 'the shut down');
   }, timeout: testLimit);
 }

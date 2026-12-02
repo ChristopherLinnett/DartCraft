@@ -4305,6 +4305,24 @@ void main() {
       File lockFile(String udid) =>
           File(p.join(repo.parents.path, 'simulator-$udid.lock'));
 
+      /// What [asking] reads of [process] while it starts, given a minute to
+      /// say it — and when it says nothing in that minute, the process ended
+      /// through its own handle before the failure goes on: a caller that
+      /// never receives the handle cannot end it, and a holder left running
+      /// would hold the simulator lock until its own five-minute timer ends
+      /// it, with every later run waiting behind it.
+      Future<T> startedWithin<T>(
+        Process process,
+        Future<T> Function() asking,
+      ) async {
+        try {
+          return await asking().timeout(const Duration(minutes: 1));
+        } on Object {
+          process.kill(ProcessSignal.sigkill);
+          rethrow;
+        }
+      }
+
       /// A process this test starts, and may end through its own handle,
       /// that takes the lock of [udid] and holds it until it is ended.
       Future<Process> holder(String udid) async {
@@ -4331,13 +4349,11 @@ void main() {
           script.path,
           lockFile(udid).path,
         ]);
-        expect(
-          await utf8.decoder
-              .bind(process.stdout)
-              .first
-              .timeout(const Duration(minutes: 1)),
-          startsWith('locked'),
+        final said = await startedWithin(
+          process,
+          () => utf8.decoder.bind(process.stdout).first,
         );
+        expect(said, startsWith('locked'));
         return process;
       }
 
@@ -4369,7 +4385,10 @@ void main() {
           script.path,
           lockFile(udid).path,
         ]);
-        return await probe.exitCode.timeout(const Duration(minutes: 1)) == 0;
+        // A probe that answers nothing in the minute would hold the lock it
+        // is probing with; the same one helper ends it and lets the failure
+        // say so.
+        return await startedWithin(probe, () => probe.exitCode) == 0;
       }
 
       /// Whether [event] of the timeline is one of the stage having the

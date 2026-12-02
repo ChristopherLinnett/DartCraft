@@ -79,12 +79,24 @@ final class CraftJob {
   /// Asks the engine to stop the job. The engine stops at its next report of progress, or before its first, and
   /// winds the job down, deleting what an export had half written.
   ///
-  /// A cancel that reaches the native side before the job has ended there always ends it without an answer, on
-  /// every platform: [result] fails with a [CancelledException], or with what the engine had already failed the
-  /// job with. That holds even where the engine had finished the job's work when it read the cancel: nothing is
-  /// left to stop or to delete then, so what the job wrote stays written, and an app that does not want it removes
-  /// it. A cancel that arrives after the job has ended changes nothing: the job keeps its answer. So an app
-  /// awaits [result] to learn which it was.
+  /// How a cancelled job ends is said once, here, in the order of time. A job is *held* natively from its start
+  /// until Dart has heard its answer; *runs* says the parent's call doing the engine's work:
+  ///
+  /// - Before the job's own call reaches the host there is a reservation to cancel, and the bridge refuses the
+  ///   job itself: no engine heard of it, and [result] fails with a [CancelledException].
+  /// - While the parent's call runs the call ends as cancelled even where the engine had finished the work and
+  ///   answered it: each parent's call looks for the cancel once more as it ends and throws a finished answer
+  ///   away. Where the engine had failed the job before that, its failure stands and is the app's answer, as a
+  ///   [CraftException]: on Android the parent ends the call as a cancellation whose cause is that failure and
+  ///   the host crosses the failure over it; on iOS the parent throws the failure itself.
+  /// - In the instant in which the engine's answer is on its way to the call the call ends as cancelled all the
+  ///   same, and finds the engine's own work already settled: what the finished work left — a finished file, say,
+  ///   where the job wrote files — stands, outside the wind-down's removal, and an app that does not want it
+  ///   removes it.
+  /// - After the call has answered a cancel changes nothing, also where the host has not recorded the answer yet:
+  ///   the job keeps its answer.
+  ///
+  /// So an app awaits [result] to learn which ending it was.
   ///
   /// Cancelling is safe at any time and any number of times. The future completes when the native side has been
   /// told, which is before the job has stopped.

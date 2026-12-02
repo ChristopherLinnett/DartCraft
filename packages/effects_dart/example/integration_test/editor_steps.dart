@@ -29,8 +29,14 @@ String mediaDetail(WidgetController editor, String name) {
 /// media pane says is what the engine last noted, and a project that was opened is noted as it was
 /// saved until the editor has its files looked for.
 Future<List<Object?>> missingMedia() async {
-  final EffectsDocument open = (await EffectsDocument.running()).single;
-  return switch (await open.engine.footage.missing()) {
+  final EffectsDocument open = (await answered(
+    EffectsDocument.running(),
+    'the running documents',
+  )).single;
+  return switch (await answered(
+    open.engine.footage.missing(),
+    'the missing footage',
+  )) {
     {'missing': final List<Object?> missing} => missing,
     final Object? other => throw StateError('footage.missing answered $other'),
   };

@@ -326,5 +326,38 @@ void main() {
       );
       expect(await jobs.last.result, 13);
     });
+
+    test('of startPreview makes a preview of the engine at the size it is '
+        'given', () async {
+      host.onPreviewCreate(
+        (_) => (textureId: 41, feed: PreviewFeed.gpu, width: 160, height: 90),
+      );
+      final CoreTransport transport = await CoreTransport.start();
+      final PreviewController preview = await transport.startPreview(
+        pixelSize: const ui.Size(320, 180),
+      );
+      expect(preview.handle.textureId, 41);
+      expect(preview.handle.pixelSize.value, const ui.Size(160, 90));
+      expect(host.previewCreates, <PreviewCreateCall>[
+        (handle: 7, width: 320, height: 180),
+      ]);
+    });
+
+    test(
+      'of startPreview the native side refuses fails as it refused it',
+      () async {
+        host.onPreviewCreate(
+          (_) => throw const UnsupportedException(
+            'no preview',
+            message: 'unsupported: no preview',
+          ),
+        );
+        final CoreTransport transport = await CoreTransport.start();
+        await expectLater(
+          transport.startPreview(pixelSize: const ui.Size(320, 180)),
+          throwsA(isA<UnsupportedException>()),
+        );
+      },
+    );
   });
 }

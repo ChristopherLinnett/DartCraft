@@ -118,10 +118,14 @@ final class StandInEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
 
     func job(_ method: String, params: String, progress: @escaping ProgressHandler) async throws -> String {
         // As the parent's job does: a cancel of the awaiting task is handed to the work, which reads it at its next
-        // report, and the work's own answer is what the call ends with.
+        // report; and as the work ends the call reads the cancel once more, so an answer given after that read is
+        // thrown away and the cancel is what the call ends with. A failure of the engine's own stands, and it is
+        // thrown before this last look.
         let stop = Flag()
         return try await withTaskCancellationHandler {
-            try await onEngineQueue { try self.work(method, params, stop, progress) }
+            let answered = try await onEngineQueue { try self.work(method, params, stop, progress) }
+            if stop.isSet { throw CraftError.Cancelled }
+            return answered
         } onCancel: {
             stop.set()
         }

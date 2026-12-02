@@ -30,7 +30,9 @@ public protocol BridgeEngine: Sendable {
     /// engine's JSON text when it ends. `progress` is told on the engine's own thread, so it returns at once.
     ///
     /// Cancelling the task that awaits this stops the work in the engine, as cancelling the task that awaits the
-    /// parent's `ExportJob.result` does, and the call then throws `CraftError.Cancelled`.
+    /// parent's `ExportJob.result` does, and the call then throws `CraftError.Cancelled`, or what the engine had failed
+    /// the work with. The job ends with whatever the call ends with: an answer it had when the cancel came is thrown
+    /// away by the call itself, or is the job's.
     func job(_ method: String, params: String, progress: @escaping ProgressHandler) async throws -> String
 
     /// Renders one frame as `format`; `params` is the frame's request as the engine's JSON text. The bridge asks for

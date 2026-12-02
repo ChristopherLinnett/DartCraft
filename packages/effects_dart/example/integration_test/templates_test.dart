@@ -94,8 +94,9 @@ final class CardFolders {
 
 /// Starts an engine in [folders]' container, which ends with the test.
 Future<EffectsEngine> startedIn(CardFolders folders) async {
-  final EffectsEngine engine = await EffectsEngine.start(
-    folders: foldersIn(folders.container),
+  final EffectsEngine engine = await answered(
+    EffectsEngine.start(folders: foldersIn(folders.container)),
+    'the started engine',
   );
   addTearDown(engine.shutDown);
   return engine;
@@ -108,7 +109,10 @@ TemplateControl controlNamed(List<TemplateControl> controls, String name) =>
 /// The id of the item of [engine]'s project that is called [name], which is how a media control
 /// names what it shows.
 Future<num> itemNamed(EffectsEngine engine, String name) async {
-  final Object? summary = await engine.project.summary();
+  final Object? summary = await answered(
+    engine.project.summary(),
+    'the project summary',
+  );
   if (summary case {'items': final List<Object?> items}) {
     for (final Object? item in items) {
       if (item case {'name': final String found, 'id': final num id}
@@ -170,238 +174,269 @@ void main() {
       blue = await folders.picture('blue.png', const ui.Color(0xFF2222CC));
     });
 
-    test('opens the parent\'s Birthday Card, sets its text control and its '
-        'media control, and reads both back', () async {
+    boundedTest(
+      'opens the parent\'s Birthday Card, sets its text control and its '
+      'media control, and reads both back',
+      () async {
+        final TemplateInstance card = await openCard(
+          engine,
+          template: folders.template,
+          name: 'Sam',
+          photo: red.path,
+        );
+        expect(card.comp, isA<ItemReference>());
+        for (final Object? warning in card.warnings) {
+          expect(warning, isA<Map<String, Object?>>());
+        }
+
+        List<TemplateControl> controls = await answered(
+          card.controls(),
+          'the controls',
+        );
+        // In the template's order, which a list in the reply holds on every platform, whatever order
+        // the keys of each control come in.
+        expect(
+          controls.map((TemplateControl control) => control.name),
+          <String>['Headline', 'Handle', 'Accent Color', 'Name', 'Photo'],
+        );
+        TemplateControl name = controlNamed(controls, 'Name');
+        expect(name.type, 'text');
+        expect(name.kind, 'mirror');
+        expect(name.value, 'Sam');
+        expect(name.overridden, isTrue);
+        expect(
+          controlNamed(controls, 'Headline').value,
+          'Sam',
+          reason: 'the Name control mirrors the Headline\'s property',
+        );
+        final TemplateControl untouched = controlNamed(controls, 'Handle');
+        expect(untouched.value, '@yourhandle');
+        expect(untouched.overridden, isFalse);
+        TemplateControl photo = controlNamed(controls, 'Photo');
+        expect(photo.type, 'media');
+        expect(photo.overridden, isTrue);
+        final num redItem = await itemNamed(engine, 'red.png');
+        expect(photo.value, isA<num>());
+        expect(
+          photo.value,
+          redItem,
+          reason: 'the control shows what was imported',
+        );
+
+        // A control is set after the open too, one of the colour kind among them, and a media
+        // control points at what a second file imports as.
+        await answered(card.set('Name', 'Wilma'), 'the control set');
+        await answered(
+          card.set('Accent Color', const HexColor('#00ff00')),
+          'the control set',
+        );
+        await answered(card.setMedia('Photo', blue.path), 'the media set');
+        controls = await answered(card.controls(), 'the controls');
+        name = controlNamed(controls, 'Name');
+        expect(name.value, 'Wilma');
+        final Object? accent = controlNamed(controls, 'Accent Color').value;
+        expect(accent, isA<List<Object?>>());
+        expect(
+          (accent! as List<Object?>).map((Object? part) => part! as num),
+          orderedEquals(<Matcher>[
+            closeTo(0, 0.01),
+            closeTo(1, 0.01),
+            closeTo(0, 0.01),
+            closeTo(1, 0.01),
+          ]),
+        );
+        photo = controlNamed(controls, 'Photo');
+        final num blueItem = await itemNamed(engine, 'blue.png');
+        expect(blueItem, isNot(redItem));
+        expect(photo.value, blueItem);
+      },
+      timeout: testLimit,
+    );
+
+    boundedTest('finds a control by its name in any case', () async {
       final TemplateInstance card = await openCard(
         engine,
         template: folders.template,
         name: 'Sam',
         photo: red.path,
       );
-      expect(card.comp, isA<ItemReference>());
-      for (final Object? warning in card.warnings) {
-        expect(warning, isA<Map<String, Object?>>());
-      }
-
-      List<TemplateControl> controls = await card.controls();
-      // In the template's order, which a list in the reply holds on every platform, whatever order
-      // the keys of each control come in.
-      expect(controls.map((TemplateControl control) => control.name), <String>[
-        'Headline',
-        'Handle',
-        'Accent Color',
-        'Name',
-        'Photo',
-      ]);
-      TemplateControl name = controlNamed(controls, 'Name');
-      expect(name.type, 'text');
-      expect(name.kind, 'mirror');
-      expect(name.value, 'Sam');
-      expect(name.overridden, isTrue);
+      await answered(card.set('name', 'Lower'), 'the control set');
       expect(
-        controlNamed(controls, 'Headline').value,
-        'Sam',
-        reason: 'the Name control mirrors the Headline\'s property',
-      );
-      final TemplateControl untouched = controlNamed(controls, 'Handle');
-      expect(untouched.value, '@yourhandle');
-      expect(untouched.overridden, isFalse);
-      TemplateControl photo = controlNamed(controls, 'Photo');
-      expect(photo.type, 'media');
-      expect(photo.overridden, isTrue);
-      final num redItem = await itemNamed(engine, 'red.png');
-      expect(photo.value, isA<num>());
-      expect(
-        photo.value,
-        redItem,
-        reason: 'the control shows what was imported',
-      );
-
-      // A control is set after the open too, one of the colour kind among them, and a media
-      // control points at what a second file imports as.
-      await card.set('Name', 'Wilma');
-      await card.set('Accent Color', const HexColor('#00ff00'));
-      await card.setMedia('Photo', blue.path);
-      controls = await card.controls();
-      name = controlNamed(controls, 'Name');
-      expect(name.value, 'Wilma');
-      final Object? accent = controlNamed(controls, 'Accent Color').value;
-      expect(accent, isA<List<Object?>>());
-      expect(
-        (accent! as List<Object?>).map((Object? part) => part! as num),
-        orderedEquals(<Matcher>[
-          closeTo(0, 0.01),
-          closeTo(1, 0.01),
-          closeTo(0, 0.01),
-          closeTo(1, 0.01),
-        ]),
-      );
-      photo = controlNamed(controls, 'Photo');
-      final num blueItem = await itemNamed(engine, 'blue.png');
-      expect(blueItem, isNot(redItem));
-      expect(photo.value, blueItem);
-    }, timeout: testLimit);
-
-    test('finds a control by its name in any case', () async {
-      final TemplateInstance card = await openCard(
-        engine,
-        template: folders.template,
-        name: 'Sam',
-        photo: red.path,
-      );
-      await card.set('name', 'Lower');
-      expect(controlNamed(await card.controls(), 'Name').value, 'Lower');
-    }, timeout: testLimit);
-
-    test('refuses what the engine refuses, as the error of its kind, in its '
-        'words', () async {
-      final TemplateInstance card = await openCard(
-        engine,
-        template: folders.template,
-        name: 'Sam',
-        photo: red.path,
-      );
-      const String controls =
-          '(controls: Headline, Handle, Accent Color, Name, Photo)';
-      // A control the template lacks.
-      await expectLater(
-        card.set('Nope', 'x'),
-        throwsA(
-          refusedAs<NotFoundException>(
-            'essential.set: no control named `Nope` $controls',
-          ),
-        ),
-      );
-      await expectLater(
-        card.setMedia('Nope', red.path),
-        throwsA(
-          refusedAs<NotFoundException>(
-            'essential.set: no control named `Nope` $controls',
-          ),
-        ),
-      );
-      await expectLater(
-        engine.templates.open(
-          folders.template.path,
-          values: <String, Object?>{'Nope': 'x'},
-        ),
-        throwsA(
-          refusedAs<NotFoundException>(
-            'essential.set: no control named `Nope` $controls',
-          ),
-        ),
-      );
-      // A value that does not suit its control.
-      await expectLater(
-        card.set('Name', 5),
-        throwsA(
-          commandRefused(
-            'essential.set',
-            'invalid parameters for `prop.set`: can\'t use 5 for a text property',
-          ),
-        ),
-      );
-      await expectLater(
-        card.set('Accent Color', 'notacolour'),
-        throwsA(
-          commandRefused(
-            'essential.set',
-            'invalid parameters for `prop.set`: can\'t use "notacolour" for a color property',
-          ),
-        ),
-      );
-      final Object? before = await engine.project.summary();
-      await expectLater(
-        engine.templates.open(
-          folders.template.path,
-          values: <String, Object?>{'Photo': 5},
-        ),
-        throwsA(
-          refusedAs<InvalidParamsException>(
-            'control `Photo` is a media control: give it a file path',
-          ),
-        ),
-      );
-      expect(
-        await engine.project.summary(),
-        before,
-        reason: 'a value that does not suit is refused before any import',
+        controlNamed(
+          await answered(card.controls(), 'the controls'),
+          'Name',
+        ).value,
+        'Lower',
       );
     }, timeout: testLimit);
 
-    test('refuses a media file that does not import, in the words of the '
-        'engine\'s own template runner, and sets nothing', () async {
-      final TemplateInstance card = await openCard(
-        engine,
-        template: folders.template,
-        name: 'Sam',
-        photo: red.path,
-      );
-      final File notMedia = File('${folders.container}/notmedia.txt')
-        ..writeAsStringSync('hello');
-      final File absent = File('${folders.container}/none.png');
-      await expectLater(
-        card.setMedia('Photo', notMedia.path),
-        throwsA(
-          importRefused(
-            'control `Photo`: cannot import ${notMedia.path}: '
-            '"${notMedia.path}: unsupported media: notmedia.txt: '
-            'unrecognised format"',
+    boundedTest(
+      'refuses what the engine refuses, as the error of its kind, in its '
+      'words',
+      () async {
+        final TemplateInstance card = await openCard(
+          engine,
+          template: folders.template,
+          name: 'Sam',
+          photo: red.path,
+        );
+        const String controls =
+            '(controls: Headline, Handle, Accent Color, Name, Photo)';
+        // A control the template lacks.
+        await expectLater(
+          card.set('Nope', 'x'),
+          throwsA(
+            refusedAs<NotFoundException>(
+              'essential.set: no control named `Nope` $controls',
+            ),
           ),
-        ),
-      );
-      await expectLater(
-        card.setMedia('Photo', absent.path),
-        throwsA(
-          importRefused(
-            'control `Photo`: cannot import ${absent.path}: '
-            '"${absent.path}: I/O error: ${absent.path}: No such file or '
-            'directory (os error 2)"',
+        );
+        await expectLater(
+          card.setMedia('Nope', red.path),
+          throwsA(
+            refusedAs<NotFoundException>(
+              'essential.set: no control named `Nope` $controls',
+            ),
           ),
-        ),
-      );
-      expect(
-        controlNamed(await card.controls(), 'Photo').value,
-        await itemNamed(engine, 'red.png'),
-        reason: 'the control still shows the picture before the refusals',
-      );
-    }, timeout: testLimit);
+        );
+        await expectLater(
+          engine.templates.open(
+            folders.template.path,
+            values: <String, Object?>{'Nope': 'x'},
+          ),
+          throwsA(
+            refusedAs<NotFoundException>(
+              'essential.set: no control named `Nope` $controls',
+            ),
+          ),
+        );
+        // A value that does not suit its control.
+        await expectLater(
+          card.set('Name', 5),
+          throwsA(
+            commandRefused(
+              'essential.set',
+              'invalid parameters for `prop.set`: can\'t use 5 for a text property',
+            ),
+          ),
+        );
+        await expectLater(
+          card.set('Accent Color', 'notacolour'),
+          throwsA(
+            commandRefused(
+              'essential.set',
+              'invalid parameters for `prop.set`: can\'t use "notacolour" for a color property',
+            ),
+          ),
+        );
+        final Object? before = await answered(
+          engine.project.summary(),
+          'the project summary',
+        );
+        await expectLater(
+          engine.templates.open(
+            folders.template.path,
+            values: <String, Object?>{'Photo': 5},
+          ),
+          throwsA(
+            refusedAs<InvalidParamsException>(
+              'control `Photo` is a media control: give it a file path',
+            ),
+          ),
+        );
+        expect(
+          await answered(engine.project.summary(), 'the project summary'),
+          before,
+          reason: 'a value that does not suit is refused before any import',
+        );
+      },
+      timeout: testLimit,
+    );
 
-    test('refuses a template the engine cannot read: one that is no template, '
-        'one that is not there and one outside its folders', () async {
-      final File notTemplate = File('${folders.container}/notmedia.txt')
-        ..writeAsStringSync('hello');
-      await expectLater(
-        engine.templates.open(notTemplate.path),
-        throwsA(
-          commandRefused(
-            'essential.importTemplate',
-            'not an EffectCraft template (no manifest.json)',
+    boundedTest(
+      'refuses a media file that does not import, in the words of the '
+      'engine\'s own template runner, and sets nothing',
+      () async {
+        final TemplateInstance card = await openCard(
+          engine,
+          template: folders.template,
+          name: 'Sam',
+          photo: red.path,
+        );
+        final File notMedia = File('${folders.container}/notmedia.txt')
+          ..writeAsStringSync('hello');
+        final File absent = File('${folders.container}/none.png');
+        await expectLater(
+          card.setMedia('Photo', notMedia.path),
+          throwsA(
+            importRefused(
+              'control `Photo`: cannot import ${notMedia.path}: '
+              '"${notMedia.path}: unsupported media: notmedia.txt: '
+              'unrecognised format"',
+            ),
           ),
-        ),
-      );
-      final String absent = '${folders.container}/none.ectemplate';
-      await expectLater(
-        engine.templates.open(absent),
-        throwsA(
-          refusedAs<IoException>(
-            'cannot read $absent: No such file or directory (os error 2)',
+        );
+        await expectLater(
+          card.setMedia('Photo', absent.path),
+          throwsA(
+            importRefused(
+              'control `Photo`: cannot import ${absent.path}: '
+              '"${absent.path}: I/O error: ${absent.path}: No such file or '
+              'directory (os error 2)"',
+            ),
           ),
-        ),
-      );
-      await expectLater(
-        engine.templates.open('/etc/hosts'),
-        throwsA(
-          refusedAs<IoException>(
-            'cannot read `/etc/hosts`: it is outside the automation roots '
-            '(automation read roots: ${folders.resolvedContainer}, '
-            '${folders.resolvedContainer})',
-          ),
-        ),
-      );
-    }, timeout: testLimit);
+        );
+        expect(
+          controlNamed(
+            await answered(card.controls(), 'the controls'),
+            'Photo',
+          ).value,
+          await itemNamed(engine, 'red.png'),
+          reason: 'the control still shows the picture before the refusals',
+        );
+      },
+      timeout: testLimit,
+    );
 
-    test('refuses a call of the template methods that the typed calls do not '
+    boundedTest(
+      'refuses a template the engine cannot read: one that is no template, '
+      'one that is not there and one outside its folders',
+      () async {
+        final File notTemplate = File('${folders.container}/notmedia.txt')
+          ..writeAsStringSync('hello');
+        await expectLater(
+          engine.templates.open(notTemplate.path),
+          throwsA(
+            commandRefused(
+              'essential.importTemplate',
+              'not an EffectCraft template (no manifest.json)',
+            ),
+          ),
+        );
+        final String absent = '${folders.container}/none.ectemplate';
+        await expectLater(
+          engine.templates.open(absent),
+          throwsA(
+            refusedAs<IoException>(
+              'cannot read $absent: No such file or directory (os error 2)',
+            ),
+          ),
+        );
+        await expectLater(
+          engine.templates.open('/etc/hosts'),
+          throwsA(
+            refusedAs<IoException>(
+              'cannot read `/etc/hosts`: it is outside the automation roots '
+              '(automation read roots: ${folders.resolvedContainer}, '
+              '${folders.resolvedContainer})',
+            ),
+          ),
+        );
+      },
+      timeout: testLimit,
+    );
+
+    boundedTest('refuses a call of the template methods that the typed calls do not '
         'make, through the generic doors, in the engine\'s words', () async {
       final String path = folders.template.path;
       for (final (Map<String, Object?> params, String words)
@@ -436,7 +471,10 @@ void main() {
               '`template.render`: unknown parameter(s) `frame`',
             ),
           ]) {
-        final EngineJob job = await engine.job('template.render', params);
+        final EngineJob job = await answered(
+          engine.job('template.render', params),
+          'the started job',
+        );
         await expectLater(
           job.result,
           throwsA(refusedAs<InvalidParamsException>(words)),
@@ -444,46 +482,50 @@ void main() {
       }
     }, timeout: testLimit);
 
-    test('renders the card to a file with progress, and answers where it '
-        'wrote it', () async {
-      final String file = '${folders.out.path}/card.mp4';
-      final EngineJob job = await renderCard(
-        engine,
-        template: folders.template,
-        name: 'Sam',
-        photo: red.path,
-        output: <String, Object?>{'output': file, 'format': 'h264'},
-      );
-      expect(job.method, 'template.render');
-      final List<Progress> reports = <Progress>[];
-      job.progress.listen(reports.add);
-      final Object? answer = await job.result;
-      if (answer case {
-        'rendered': [{'output': final String written}],
-        'warnings': final List<Object?> warnings,
-      }) {
-        expect(written, file);
-        expect(warnings, isEmpty);
-      } else {
-        fail('the render answered $answer');
-      }
-      expect(File(file).existsSync(), isTrue);
-      expect(File(file).lengthSync(), greaterThan(0));
-      expect(reports, isNotEmpty, reason: 'the engine pushed progress');
-      expect(
-        reports.map((Progress report) => report.total),
-        contains(cardFrames),
-        reason: 'a report counted the frames of the card',
-      );
-      for (int index = 1; index < reports.length; index++) {
-        expect(
-          reports[index].done,
-          greaterThanOrEqualTo(reports[index - 1].done),
+    boundedTest(
+      'renders the card to a file with progress, and answers where it '
+      'wrote it',
+      () async {
+        final String file = '${folders.out.path}/card.mp4';
+        final EngineJob job = await renderCard(
+          engine,
+          template: folders.template,
+          name: 'Sam',
+          photo: red.path,
+          output: <String, Object?>{'output': file, 'format': 'h264'},
         );
-      }
-    }, timeout: testLimit);
+        expect(job.method, 'template.render');
+        final List<Progress> reports = <Progress>[];
+        job.progress.listen(reports.add);
+        final Object? answer = await job.result;
+        if (answer case {
+          'rendered': [{'output': final String written}],
+          'warnings': final List<Object?> warnings,
+        }) {
+          expect(written, file);
+          expect(warnings, isEmpty);
+        } else {
+          fail('the render answered $answer');
+        }
+        expect(File(file).existsSync(), isTrue);
+        expect(File(file).lengthSync(), greaterThan(0));
+        expect(reports, isNotEmpty, reason: 'the engine pushed progress');
+        expect(
+          reports.map((Progress report) => report.total),
+          contains(cardFrames),
+          reason: 'a report counted the frames of the card',
+        );
+        for (int index = 1; index < reports.length; index++) {
+          expect(
+            reports[index].done,
+            greaterThanOrEqualTo(reports[index - 1].done),
+          );
+        }
+      },
+      timeout: testLimit,
+    );
 
-    test(
+    boundedTest(
       'renders the frames of the card to the files the request names',
       () async {
         final EngineJob job = await renderCard(
@@ -505,14 +547,16 @@ void main() {
       timeout: testLimit,
     );
 
-    test('a render that is cancelled fails with a CancelledException and '
-        'leaves no file', () async {
+    boundedTest('a render asked to end ends as it was answered, and holds its '
+        'output to nothing or the finished frames', () async {
       final EngineJob job = await renderCard(
         engine,
         template: folders.template,
         name: 'Sam',
         photo: red.path,
-        // Four times the frames, so that the render is far from over at its first report.
+        // Four times the frames, so the render is long enough that the ask below meets it
+        // writing: how long is no proof of where the ask lands against its end, and what
+        // follows holds either way it lands.
         output: <String, Object?>{
           'output': '${folders.out.path}/stopped.png',
           'format': 'png',
@@ -524,125 +568,175 @@ void main() {
         if (report.done > 0 && !started.isCompleted) started.complete();
       });
       await answered(started.future, 'the render\'s first report of work');
-      await job.cancel();
-      await expectLater(job.result, throwsA(isA<CancelledException>()));
-      expect(
-        folders.out.listSync(),
-        isEmpty,
-        reason: 'the engine deletes what a stopped render had written',
+      await answered(job.cancel(), 'the cancellation');
+      await expectEndedExport(
+        out: folders.out,
+        name: 'stopped.png',
+        endedDone: await endsDone(job.result),
+        pngFrames: cardFrames * 4,
       );
     }, timeout: testLimit);
 
-    test('lists a group and a comment of the template, which hold no value, '
-        'in their place among the controls', () async {
-      final TemplateInstance card = await openCard(
-        engine,
-        template: folders.template,
-        name: 'Sam',
-        photo: red.path,
-      );
-      final Object? read = await engine.essential.instance(
-        layer: card.layer,
-        extra: <String, Object?>{'comp': card.comp},
-      );
-      final num source = switch (read) {
-        {'comp': final num comp} => comp,
-        _ => fail('the instance names no source composition: $read'),
-      };
-      await engine.essential.addGroup(comp: source, name: 'Section');
-      await engine.essential.addComment(comp: source, text: 'A note');
-      final List<TemplateControl> controls = await card.controls();
-      expect(controls.map((TemplateControl control) => control.kind), <String>[
-        'property',
-        'property',
-        'property',
-        'mirror',
-        'media',
-        'group',
-        'comment',
-      ]);
-      for (final TemplateControl control in controls.skip(5)) {
-        expect(control.type, isNull);
-        expect(control.path, isNull);
-        expect(control.value, isNull);
-      }
-    }, timeout: testLimit);
+    boundedTest(
+      'lists a group and a comment of the template, which hold no value, '
+      'in their place among the controls',
+      () async {
+        final TemplateInstance card = await openCard(
+          engine,
+          template: folders.template,
+          name: 'Sam',
+          photo: red.path,
+        );
+        final Object? read = await answered(
+          engine.essential.instance(
+            layer: card.layer,
+            extra: <String, Object?>{'comp': card.comp},
+          ),
+          'the instance read',
+        );
+        final num source = switch (read) {
+          {'comp': final num comp} => comp,
+          _ => fail('the instance names no source composition: $read'),
+        };
+        await answered(
+          engine.essential.addGroup(comp: source, name: 'Section'),
+          'the group added',
+        );
+        await answered(
+          engine.essential.addComment(comp: source, text: 'A note'),
+          'the comment added',
+        );
+        final List<TemplateControl> controls = await answered(
+          card.controls(),
+          'the controls',
+        );
+        expect(
+          controls.map((TemplateControl control) => control.kind),
+          <String>[
+            'property',
+            'property',
+            'property',
+            'mirror',
+            'media',
+            'group',
+            'comment',
+          ],
+        );
+        for (final TemplateControl control in controls.skip(5)) {
+          expect(control.type, isNull);
+          expect(control.path, isNull);
+          expect(control.value, isNull);
+        }
+      },
+      timeout: testLimit,
+    );
 
-    test('a control\'s path and the instance\'s layer reach its property '
-        'through the engine\'s own read and write', () async {
-      final TemplateInstance card = await openCard(
-        engine,
-        template: folders.template,
-        name: 'Sam',
-        photo: red.path,
-      );
-      final TemplateControl headline = controlNamed(
-        await card.controls(),
-        'Headline',
-      );
-      expect(
-        (await engine.get(
-          path: headline.path!,
-          layer: card.layer,
-          comp: card.comp,
-        ))['value'],
-        'Sam',
-      );
-      final Map<String, Object?> keyed = await engine.set(
-        path: headline.path!,
-        layer: card.layer,
-        comp: card.comp,
-        value: 'Keyed',
-        time: 1,
-      );
-      expect(keyed['animated'], isTrue);
-    }, timeout: testLimit);
+    boundedTest(
+      'a control\'s path and the instance\'s layer reach its property '
+      'through the engine\'s own read and write',
+      () async {
+        final TemplateInstance card = await openCard(
+          engine,
+          template: folders.template,
+          name: 'Sam',
+          photo: red.path,
+        );
+        final TemplateControl headline = controlNamed(
+          await answered(card.controls(), 'the controls'),
+          'Headline',
+        );
+        expect(
+          (await answered(
+            engine.get(
+              path: headline.path!,
+              layer: card.layer,
+              comp: card.comp,
+            ),
+            'the property read',
+          ))['value'],
+          'Sam',
+        );
+        final Map<String, Object?> keyed = await answered(
+          engine.set(
+            path: headline.path!,
+            layer: card.layer,
+            comp: card.comp,
+            value: 'Keyed',
+            time: 1,
+          ),
+          'the value set',
+        );
+        expect(keyed['animated'], isTrue);
+      },
+      timeout: testLimit,
+    );
 
-    test('a render over a file replaces it, and one that is cancelled '
-        'removes what was at that name', () async {
-      final File replaced = File('${folders.out.path}/replaced.mp4')
-        ..writeAsStringSync('the file before');
-      final EngineJob over = await renderCard(
-        engine,
-        template: folders.template,
-        name: 'Sam',
-        photo: red.path,
-        output: <String, Object?>{'output': replaced.path, 'format': 'h264'},
-      );
-      await over.result;
-      expect(
-        replaced.lengthSync(),
-        greaterThan('the file before'.length),
-        reason: 'the render wrote its own file at that name',
-      );
+    boundedTest(
+      'a render over a file replaces it, and one asked to end leaves that '
+      'name empty or holding its finished file',
+      () async {
+        final File replaced = File('${folders.out.path}/replaced.mp4')
+          ..writeAsStringSync('the file before');
+        final EngineJob over = await renderCard(
+          engine,
+          template: folders.template,
+          name: 'Sam',
+          photo: red.path,
+          output: <String, Object?>{'output': replaced.path, 'format': 'h264'},
+        );
+        await over.result;
+        // The render's own whole card stands at the name it replaced: the engine's read says so.
+        await expectFinishedMovie(
+          engine,
+          path: replaced.path,
+          width: 1080,
+          height: 1080,
+          frames: cardFrames,
+        );
 
-      final File removed = File('${folders.out.path}/removed.mp4')
-        ..writeAsStringSync('the file before');
-      final EngineJob cancelled = await renderCard(
-        engine,
-        template: folders.template,
-        name: 'Sam',
-        photo: red.path,
-        output: <String, Object?>{
-          'output': removed.path,
-          'format': 'h264',
-          'fps': 120,
-        },
-      );
-      final Completer<void> started = Completer<void>();
-      cancelled.progress.listen((Progress report) {
-        if (report.done > 0 && !started.isCompleted) started.complete();
-      });
-      await answered(
-        started.future,
-        'the cancelled render\'s first report of work',
-      );
-      await cancelled.cancel();
-      await expectLater(cancelled.result, throwsA(isA<CancelledException>()));
-      expect(removed.existsSync(), isFalse);
-    }, timeout: testLimit);
+        final File removed = File('${folders.out.path}/removed.mp4')
+          ..writeAsStringSync('the file before');
+        final EngineJob asked = await renderCard(
+          engine,
+          template: folders.template,
+          name: 'Sam',
+          photo: red.path,
+          output: <String, Object?>{
+            'output': removed.path,
+            'format': 'h264',
+            'fps': 120,
+          },
+        );
+        final Completer<void> started = Completer<void>();
+        asked.progress.listen((Progress report) {
+          if (report.done > 0 && !started.isCompleted) started.complete();
+        });
+        await answered(
+          started.future,
+          'the cancelled render\'s first report of work',
+        );
+        await answered(asked.cancel(), 'the cancellation');
+        // The render had reached that name — a frame was reported — so the planted file before it
+        // is one the render took over, and none of it may stand. What may stand there is what the
+        // helper holds, by the contract: none of the render, or the render whole; and whatever
+        // stands is read back through the engine, so a part of the render — or a file that was
+        // never one — fails by name.
+        await expectEndedExport(
+          out: folders.out,
+          name: 'removed.mp4',
+          endedDone: await endsDone(asked.result),
+          movie: (
+            engine: engine,
+            width: 1080,
+            height: 1080,
+            frames: cardFrames * 4,
+          ),
+        );
+      },
+      timeout: testLimit,
+    );
 
-    test('refuses a render request the engine refuses, as the failure of the '
+    boundedTest('refuses a render request the engine refuses, as the failure of the '
         'job\'s result, in its words', () async {
       final String path = folders.template.path;
       for (final (Map<String, Object?> output, Matcher refused)
@@ -686,9 +780,9 @@ void main() {
               ),
             ),
           ]) {
-        final EngineJob job = await engine.templates.render(
-          path,
-          output: output,
+        final EngineJob job = await answered(
+          engine.templates.render(path, output: output),
+          'the render',
         );
         await expectLater(job.result, throwsA(refused), reason: '$output');
       }
@@ -703,8 +797,9 @@ void main() {
 
     setUp(() async {
       folders = await CardFolders.make();
-      document = await EffectsDocument.start(
-        folders: foldersIn(folders.container),
+      document = await answered(
+        EffectsDocument.start(folders: foldersIn(folders.container)),
+        'the started document',
       );
       addTearDown(document.dispose);
       // A slice is read only while it is listened to.
@@ -718,7 +813,7 @@ void main() {
         slice.addListener(() {});
       }
       red = await folders.picture('red.png', const ui.Color(0xFFCC2222));
-      await document.refresh();
+      await answered(document.refresh(), 'the refreshed document');
     });
 
     /// The labels of the undo steps the history shows.
@@ -726,18 +821,21 @@ void main() {
       for (final HistoryStep step in document.history.value!.steps) step.label,
     ];
 
-    test('an opened template changes the document: its slices show the '
+    boundedTest('an opened template changes the document: its slices show the '
         'template\'s composition and the wrapper the instance plays in, which '
         'is the active one, and the undo steps the open made', () async {
       expect(document.compositions.value!.compositions, isEmpty);
       expect(document.project.value!.dirty, isFalse);
       expect(steps(), <String>['Original']);
 
-      final TemplateInstance card = await document.engine.templates.open(
-        folders.template.path,
-        values: <String, Object?>{'Name': 'Sam'},
+      final TemplateInstance card = await answered(
+        document.engine.templates.open(
+          folders.template.path,
+          values: <String, Object?>{'Name': 'Sam'},
+        ),
+        'the opened template',
       );
-      await document.refresh();
+      await answered(document.refresh(), 'the refreshed document');
 
       final int wrapper = switch (card.comp.toJson()) {
         final int id => id,
@@ -768,19 +866,19 @@ void main() {
       );
 
       final int before = steps().length;
-      await card.set('Name', 'Wilma');
-      await document.refresh();
+      await answered(card.set('Name', 'Wilma'), 'the control set');
+      await answered(document.refresh(), 'the refreshed document');
       expect(steps().length, greaterThan(before));
       expect(steps().last, 'Change Property');
-      await card.setMedia('Photo', red.path);
-      await document.refresh();
+      await answered(card.setMedia('Photo', red.path), 'the media set');
+      await answered(document.refresh(), 'the refreshed document');
       expect(steps().sublist(steps().length - 2), <String>[
         'Import',
         'Replace Media',
       ]);
     }, timeout: testLimit);
 
-    test(
+    boundedTest(
       'a template\'s frame, which only the generic call can ask for, changes '
       'the document as an open does: with no refresh asked for, its slices '
       'show the instance and its undo steps, and a frame of that instance '
@@ -794,11 +892,14 @@ void main() {
             document.history,
             what: 'the document\'s history, told next',
           );
-          final FrameData frame = await document.engine.frame(<String, Object?>{
-            'template': folders.template.path,
-            'values': <String, Object?>{'Name': 'Sam'},
-            'frame': <String, Object?>{'time': 1, 'maxSide': 64},
-          }, layout);
+          final FrameData frame = await answered(
+            document.engine.frame(<String, Object?>{
+              'template': folders.template.path,
+              'values': <String, Object?>{'Name': 'Sam'},
+              'frame': <String, Object?>{'time': 1, 'maxSide': 64},
+            }, layout),
+            'the rendered frame',
+          );
           await told;
           expect((frame.width, frame.height, frame.layout), (64, 64, layout));
           expect(
@@ -818,12 +919,15 @@ void main() {
 
           // The instance is what a frame of the active composition is of, and that frame is the same.
           final List<String> after = steps();
-          final FrameData again = await document.engine.frame(<String, Object?>{
-            'time': 1,
-            'maxSide': 64,
-          }, layout);
+          final FrameData again = await answered(
+            document.engine.frame(<String, Object?>{
+              'time': 1,
+              'maxSide': 64,
+            }, layout),
+            'the rendered frame',
+          );
           expect(again.bytes, frame.bytes);
-          await document.refresh();
+          await answered(document.refresh(), 'the refreshed document');
           expect(steps(), after);
           expect(
             document.compositions.value!.compositions,
@@ -831,47 +935,50 @@ void main() {
           );
         }
       },
-      timeout: const Timeout(Duration(minutes: 2)),
     );
 
-    test('a render is an export of the jobs slice, from its start through its '
-        'progress to its end, and its undo step shows once it ends', () async {
-      expect(document.jobs.value!.exports, isEmpty);
-      final EngineJob job = await renderCard(
-        document.engine,
-        template: folders.template,
-        name: 'Sam',
-        photo: red.path,
-        output: <String, Object?>{
-          'output': '${folders.out.path}/card.mp4',
-          'format': 'h264',
-        },
-      );
-      final List<ExportState> states = <ExportState>[];
-      void seen() {
-        final List<ExportState> exports = document.jobs.value!.exports;
-        if (exports.isNotEmpty &&
-            (states.isEmpty || states.last != exports.last)) {
-          states.add(exports.last);
+    boundedTest(
+      'a render is an export of the jobs slice, from its start through its '
+      'progress to its end, and its undo step shows once it ends',
+      () async {
+        expect(document.jobs.value!.exports, isEmpty);
+        final EngineJob job = await renderCard(
+          document.engine,
+          template: folders.template,
+          name: 'Sam',
+          photo: red.path,
+          output: <String, Object?>{
+            'output': '${folders.out.path}/card.mp4',
+            'format': 'h264',
+          },
+        );
+        final List<ExportState> states = <ExportState>[];
+        void seen() {
+          final List<ExportState> exports = document.jobs.value!.exports;
+          if (exports.isNotEmpty &&
+              (states.isEmpty || states.last != exports.last)) {
+            states.add(exports.last);
+          }
         }
-      }
 
-      document.jobs.addListener(seen);
-      seen();
-      await job.result;
-      await document.refresh();
-      seen();
+        document.jobs.addListener(seen);
+        seen();
+        await job.result;
+        await answered(document.refresh(), 'the refreshed document');
+        seen();
 
-      expect(states.first.id, job.id);
-      expect(
-        states.first.phase,
-        anyOf(ExportPhase.running, ExportPhase.succeeded),
-      );
-      expect(states.last.phase, ExportPhase.succeeded);
-      expect(document.jobs.value!.exports.single.id, job.id);
-      expect(document.jobs.value!.isBusy, isFalse);
-      expect(steps(), contains('Add to Render Queue'));
-    }, timeout: testLimit);
+        expect(states.first.id, job.id);
+        expect(
+          states.first.phase,
+          anyOf(ExportPhase.running, ExportPhase.succeeded),
+        );
+        expect(states.last.phase, ExportPhase.succeeded);
+        expect(document.jobs.value!.exports.single.id, job.id);
+        expect(document.jobs.value!.isBusy, isFalse);
+        expect(steps(), contains('Add to Render Queue'));
+      },
+      timeout: testLimit,
+    );
 
     /// Matches the engine's own refusal of a composition that is not there.
     Matcher noComposition(TemplateInstance card) =>
@@ -880,42 +987,58 @@ void main() {
     /// Undoes [count] steps of the engine's history.
     Future<void> undo(int count) async {
       for (int step = 0; step < count; step++) {
-        await document.engine.edit.undo();
+        await answered(document.engine.edit.undo(), 'the undo');
       }
     }
 
-    test('an undone open is refused as the engine refuses it, and a redo '
-        'brings it back', () async {
-      final EffectsEngine engine = document.engine;
-      final int before = steps().length;
-      final TemplateInstance card = await engine.templates.open(
-        folders.template.path,
-      );
-      await document.refresh();
-      final int made = steps().length - before;
-      await undo(made);
-      await document.refresh();
-      expect(document.compositions.value!.compositions, isEmpty);
-      await expectLater(card.controls(), throwsA(noComposition(card)));
+    boundedTest(
+      'an undone open is refused as the engine refuses it, and a redo '
+      'brings it back',
+      () async {
+        final EffectsEngine engine = document.engine;
+        final int before = steps().length;
+        final TemplateInstance card = await answered(
+          engine.templates.open(folders.template.path),
+          'the opened template',
+        );
+        await answered(document.refresh(), 'the refreshed document');
+        final int made = steps().length - before;
+        await undo(made);
+        await answered(document.refresh(), 'the refreshed document');
+        expect(document.compositions.value!.compositions, isEmpty);
+        await expectLater(card.controls(), throwsA(noComposition(card)));
 
-      for (int step = 0; step < made; step++) {
-        await engine.edit.redo();
-      }
-      await card.set('Name', 'Back');
-      expect(controlNamed(await card.controls(), 'Name').value, 'Back');
-    }, timeout: testLimit);
+        for (int step = 0; step < made; step++) {
+          await answered(engine.edit.redo(), 'the redo');
+        }
+        await answered(card.set('Name', 'Back'), 'the control set');
+        expect(
+          controlNamed(
+            await answered(card.controls(), 'the controls'),
+            'Name',
+          ).value,
+          'Back',
+        );
+      },
+      timeout: testLimit,
+    );
 
-    test('a deleted composition\'s instance is refused while another is '
+    boundedTest('a deleted composition\'s instance is refused while another is '
         'active, and that other is untouched', () async {
       final EffectsEngine engine = document.engine;
-      final TemplateInstance deleted = await engine.templates.open(
-        folders.template.path,
+      final TemplateInstance deleted = await answered(
+        engine.templates.open(folders.template.path),
+        'the opened template',
       );
-      final TemplateInstance other = await engine.templates.open(
-        folders.template.path,
+      final TemplateInstance other = await answered(
+        engine.templates.open(folders.template.path),
+        'the opened template',
       );
-      await engine.project.delete(items: <Object?>[deleted.comp]);
-      await document.refresh();
+      await answered(
+        engine.project.delete(items: <Object?>[deleted.comp]),
+        'the deleted composition',
+      );
+      await answered(document.refresh(), 'the refreshed document');
       expect(
         document.compositions.value!.compositions.map(
           (CompositionSummary composition) => composition.id,
@@ -927,72 +1050,112 @@ void main() {
         throwsA(noComposition(deleted)),
       );
       await expectLater(deleted.controls(), throwsA(noComposition(deleted)));
-      expect(controlNamed(await other.controls(), 'Name').overridden, isFalse);
-    }, timeout: testLimit);
-
-    test('two open instances each keep to their own composition', () async {
-      final EffectsEngine engine = document.engine;
-      final TemplateInstance first = await engine.templates.open(
-        folders.template.path,
-      );
-      final TemplateInstance second = await engine.templates.open(
-        folders.template.path,
-      );
-      expect(first.comp, isNot(second.comp));
-      await first.set('Name', 'First');
-      await second.set('Name', 'Second');
-      expect(controlNamed(await first.controls(), 'Name').value, 'First');
-      expect(controlNamed(await second.controls(), 'Name').value, 'Second');
-    }, timeout: testLimit);
-
-    test('an instance of an engine that ended is a typed refusal', () async {
-      final TemplateInstance card = await document.engine.templates.open(
-        folders.template.path,
-      );
-      await document.engine.shutDown();
-      await expectLater(card.controls(), throwsA(isA<CraftException>()));
-      await expectLater(
-        card.set('Name', 'Late'),
-        throwsA(isA<CraftException>()),
-      );
-      await expectLater(
-        card.setMedia('Photo', red.path),
-        throwsA(isA<CraftException>()),
-      );
-    }, timeout: testLimit);
-
-    test('a render started while an export runs and the export both finish, '
-        'and the jobs slice holds both to their ends', () async {
-      final EffectsEngine engine = document.engine;
-      final TemplateInstance card = await engine.templates.open(
-        folders.template.path,
-      );
-      final EngineJob export = await engine.export(
-        comp: card.comp,
-        output: '${folders.out.path}/export.mp4',
-        format: RenderQueueAddFormat.h264,
-      );
-      final EngineJob render = await engine.templates.render(
-        folders.template.path,
-        output: <String, Object?>{
-          'output': '${folders.out.path}/render.mp4',
-          'format': 'h264',
-        },
-      );
-      // Which of the two the engine takes first is not held: each start crosses on a call of its
-      // own, and the native side hands each to a thread of its own.
-      await Future.wait(<Future<Object?>>[export.result, render.result]);
-      expect(File('${folders.out.path}/export.mp4').existsSync(), isTrue);
-      expect(File('${folders.out.path}/render.mp4').existsSync(), isTrue);
-      await document.refresh();
       expect(
-        document.jobs.value!.exports.map((ExportState state) => state.id),
-        <int>[export.id, render.id],
-      );
-      expect(
-        document.jobs.value!.exports.map((ExportState state) => state.phase),
-        everyElement(ExportPhase.succeeded),
+        controlNamed(
+          await answered(other.controls(), 'the controls'),
+          'Name',
+        ).overridden,
+        isFalse,
       );
     }, timeout: testLimit);
+
+    boundedTest(
+      'two open instances each keep to their own composition',
+      () async {
+        final EffectsEngine engine = document.engine;
+        final TemplateInstance first = await answered(
+          engine.templates.open(folders.template.path),
+          'the opened template',
+        );
+        final TemplateInstance second = await answered(
+          engine.templates.open(folders.template.path),
+          'the opened template',
+        );
+        expect(first.comp, isNot(second.comp));
+        await answered(first.set('Name', 'First'), 'the control set');
+        await answered(second.set('Name', 'Second'), 'the control set');
+        expect(
+          controlNamed(
+            await answered(first.controls(), 'the controls'),
+            'Name',
+          ).value,
+          'First',
+        );
+        expect(
+          controlNamed(
+            await answered(second.controls(), 'the controls'),
+            'Name',
+          ).value,
+          'Second',
+        );
+      },
+      timeout: testLimit,
+    );
+
+    boundedTest(
+      'an instance of an engine that ended is a typed refusal',
+      () async {
+        final TemplateInstance card = await answered(
+          document.engine.templates.open(folders.template.path),
+          'the opened template',
+        );
+        await answered(document.engine.shutDown(), 'the shut down');
+        await expectLater(card.controls(), throwsA(isA<CraftException>()));
+        await expectLater(
+          card.set('Name', 'Late'),
+          throwsA(isA<CraftException>()),
+        );
+        await expectLater(
+          card.setMedia('Photo', red.path),
+          throwsA(isA<CraftException>()),
+        );
+      },
+      timeout: testLimit,
+    );
+
+    boundedTest(
+      'a render started while an export runs and the export both finish, '
+      'and the jobs slice holds both to their ends',
+      () async {
+        final EffectsEngine engine = document.engine;
+        final TemplateInstance card = await answered(
+          engine.templates.open(folders.template.path),
+          'the opened template',
+        );
+        final EngineJob export = await answered(
+          engine.export(
+            comp: card.comp,
+            output: '${folders.out.path}/export.mp4',
+            format: RenderQueueAddFormat.h264,
+          ),
+          'the started export',
+        );
+        final EngineJob render = await answered(
+          engine.templates.render(
+            folders.template.path,
+            output: <String, Object?>{
+              'output': '${folders.out.path}/render.mp4',
+              'format': 'h264',
+            },
+          ),
+          'the render',
+        );
+        // Which of the two the engine takes first is not held: each start crosses on a call of its
+        // own, and the native side hands each to a thread of its own.
+        await Future.wait(<Future<Object?>>[export.result, render.result]);
+        expect(File('${folders.out.path}/export.mp4').existsSync(), isTrue);
+        expect(File('${folders.out.path}/render.mp4').existsSync(), isTrue);
+        await answered(document.refresh(), 'the refreshed document');
+        expect(
+          document.jobs.value!.exports.map((ExportState state) => state.id),
+          <int>[export.id, render.id],
+        );
+        expect(
+          document.jobs.value!.exports.map((ExportState state) => state.phase),
+          everyElement(ExportPhase.succeeded),
+        );
+      },
+      timeout: testLimit,
+    );
   });
 }

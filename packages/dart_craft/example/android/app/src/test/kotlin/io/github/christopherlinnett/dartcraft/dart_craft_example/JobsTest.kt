@@ -236,17 +236,22 @@ class JobsTest : HostTesting() {
         val finish = CompletableDeferred<Unit>()
         EngineRegistry.register("answers-a-cancelled-job") { _, _, _ ->
             object : BridgeEngine by StandInEngine() {
-                // An engine that had finished the work when the cancel came, and whose SDK keeps the answer.
+                // An engine that had finished the work when the cancel came: the call reads the cancel once more
+                // as it ends and throws the finished answer away, so the cancellation reaches the bridge bare.
                 override suspend fun job(
                     method: String,
                     params: String,
                     onProgress: ProgressHandler,
-                ): String =
-                    withContext(NonCancellable) {
-                        began.complete(Unit)
-                        finish.await()
-                        """{"finished":true}"""
-                    }
+                ): String {
+                    val answer =
+                        withContext(NonCancellable) {
+                            began.complete(Unit)
+                            finish.await()
+                            """{"finished":true}"""
+                        }
+                    if (!currentCoroutineContext().isActive) throw CancellationException()
+                    return answer
+                }
             }
         }
         val host = host(sender)
@@ -260,6 +265,39 @@ class JobsTest : HostTesting() {
         assertEquals("the call was cancelled", error.message)
         // A call that joins it is told the same.
         assertEquals("the call was cancelled", failure { host.awaitJob(SESSION, job) }.message)
+    }
+
+    @Test fun `a job answered after its cancel by an engine that keeps its answer is told as answered`() {
+        val began = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        EngineRegistry.register("keeps-its-answer") { _, _, _ ->
+            object : BridgeEngine by StandInEngine() {
+                // A double that answers its finished work although the cancel was read before the answer
+                // left, as an engine whose call keeps its answer rather than reading the cancel again
+                // does: what reaches the bridge is a success after the cancel, and neither host nor
+                // bridge is to choose between it and the cancel.
+                override suspend fun job(
+                    method: String,
+                    params: String,
+                    onProgress: ProgressHandler,
+                ): String =
+                    withContext(NonCancellable) {
+                        began.complete(Unit)
+                        finish.await()
+                        """{"finished":true}"""
+                    }
+            }
+        }
+        val host = host(sender)
+        val handle = pigeon { host.startEngine("keeps-its-answer", options) }
+        val (job, call) = start(host, handle, "export", "{}")
+        runBlocking { began.await() }
+        // The cancel first, wholly: the job is stopped, and only then does the answer come.
+        pigeon { host.cancelJob(job) }
+        finish.complete(Unit)
+        assertEquals("""{"finished":true}""", text(runBlocking { call.await() }))
+        // A call that joins it is told the same.
+        assertEquals("""{"finished":true}""", text(pigeon { host.awaitJob(SESSION, job) }))
     }
 
     @Test fun `a cancel that comes after a job has ended leaves it its answer`() {
@@ -520,7 +558,8 @@ class JobsTest : HostTesting() {
     /**
      * Sets a cancel against the end of a job, [rounds] times: the cancel first, the end first, and both at once.
      * The engine under [noun] ends each job with [ending] when the test says so, whatever was cancelled meanwhile:
-     * the work was done when the cancel was read. Fails unless every caller of one job is told the same.
+     * the work was done when the cancel was read, and the call reads the cancel once more as it ends, so a
+     * finished answer after it is thrown away. Fails unless every caller of one job is told the same.
      */
     private fun met(
         noun: String,
@@ -541,7 +580,11 @@ class JobsTest : HostTesting() {
                         reached.complete(Unit)
                         word.await()
                     }
-                    return ending()
+                    val answer = ending()
+                    // As the parent's call does: as it ends it reads the cancel once more, and a finished answer
+                    // that reaches it after that read is thrown away.
+                    if (!currentCoroutineContext().isActive) throw CancellationException()
+                    return answer
                 }
             }
         }

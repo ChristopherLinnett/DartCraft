@@ -6,8 +6,7 @@ import 'package:dart_craft_example/texture_check.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'waits.dart';
+import 'package:integration_waits/waits.dart';
 
 /// What the preview's integration tests share: an engine for each test, the previews made of it, and the way a
 /// preview's texture is laid out, read back as Flutter composited it, and compared with what it should hold.

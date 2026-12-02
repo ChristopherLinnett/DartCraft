@@ -1,5 +1,6 @@
 // An export started through `BackgroundExport` on a device, over a real engine: it completes with
-// the finished files, and one that is cancelled leaves none and fails with the cancel. Where the
+// the finished files, and one asked to end ends as it was answered and holds its output to
+// nothing or the finished frames. Where the
 // platform has the example's foreground service the export runs under it, and a service that is
 // ended before Android has brought it to the foreground ends with the app running on; that the
 // export outlives the app's foreground, that Cancel in the notification stops it, and that the
@@ -27,8 +28,9 @@ void main() {
     final Directory scratch = Directory.systemTemp.createTempSync(prefix);
     addTearDown(() => scratch.deleteSync(recursive: true));
     final String container = '${scratch.path}/container';
-    final EffectsDocument document = await EffectsDocument.start(
-      folders: foldersIn(container),
+    final EffectsDocument document = await answered(
+      EffectsDocument.start(folders: foldersIn(container)),
+      'the started document',
     );
     addTearDown(document.dispose);
     // The engine writes only inside the container it was started in.
@@ -38,83 +40,119 @@ void main() {
     return (document, out);
   }
 
-  test('an export started through the background export finishes with every '
-      'frame written, and reported its progress', () async {
-    const int seconds = 4;
-    final (EffectsDocument document, Directory out) = await started(
-      'background-',
-      seconds,
-    );
-    final List<Progress> reports = <Progress>[];
-    final BackgroundExport export = await BackgroundExport.start(() async {
-      final EngineJob job = await document.engine.export(
-        output: '${out.path}/shot.png',
-        format: RenderQueueAddFormat.png,
+  boundedTest(
+    'an export started through the background export finishes with every '
+    'frame written, and reported its progress',
+    () async {
+      const int seconds = 4;
+      final (EffectsDocument document, Directory out) = await started(
+        'background-',
+        seconds,
       );
-      job.progress.listen(reports.add);
-      return job;
-    });
-    await export.result;
-    expect(filesStarting(out, 'shot_'), hasLength(framesOf(seconds)));
-    expect(reports, isNotEmpty);
-  }, timeout: testLimit);
+      final List<Progress> reports = <Progress>[];
+      final BackgroundExport export = await answered(
+        BackgroundExport.start(() async {
+          final EngineJob job = await answered(
+            document.engine.export(
+              output: '${out.path}/shot.png',
+              format: RenderQueueAddFormat.png,
+            ),
+            'the started export',
+          );
+          job.progress.listen(reports.add);
+          return job;
+        }),
+        'the background export',
+      );
+      await export.result;
+      expect(filesStarting(out, 'shot_'), hasLength(framesOf(seconds)));
+      expect(reports, isNotEmpty);
+    },
+    timeout: testLimit,
+  );
 
-  test('a background export that is cancelled fails with the cancel and '
-      'leaves no file', () async {
-    final (EffectsDocument document, Directory out) = await started(
-      'background-cancel-',
-      40,
-    );
-    final BackgroundExport export = await BackgroundExport.start(
-      () => document.engine.export(
-        output: '${out.path}/stopped.png',
-        format: RenderQueueAddFormat.png,
-      ),
-    );
-    await export.job.progress.firstWhere(
-      (Progress report) => report.total > 0 && report.done > 0,
-    );
-    await export.job.cancel();
-    await expectLater(export.result, throwsA(isA<CancelledException>()));
-    expect(filesStarting(out, 'stopped_'), isEmpty);
-  }, timeout: testLimit);
+  boundedTest(
+    'a background export asked to end ends as it was answered, and holds '
+    'its output to nothing or the finished sequence',
+    () async {
+      final (EffectsDocument document, Directory out) = await started(
+        'background-cancel-',
+        40,
+      );
+      final BackgroundExport export = await answered(
+        BackgroundExport.start(
+          () => document.engine.export(
+            output: '${out.path}/stopped.png',
+            format: RenderQueueAddFormat.png,
+          ),
+        ),
+        'the background export',
+      );
+      // The first report that counts a frame written, so the cancel below meets a rendering
+      // export. A report says one frame counted, nothing of where the cancel lands against the
+      // export's end, and what follows holds either way it lands: the relay's own being told a
+      // cancel, over an engine whose job ends only when the test lets it, is the example's Dart
+      // unit tests that hold it, not this device run.
+      await export.job.progress.firstWhere(
+        (Progress report) => report.done > 0,
+      );
+      await answered(export.job.cancel(), 'the cancellation');
+      await expectEndedExport(
+        out: out,
+        name: 'stopped.png',
+        endedDone: await endsDone(export.result),
+        pngFrames: framesOf(40),
+      );
+    },
+    timeout: testLimit,
+  );
 
   // Android ends the process of an app that stops a foreground service it has asked for and not yet
   // brought to the foreground, so a fault here ends the run itself, at the latest when the next
   // export starts.
-  test('a service whose end is asked for while it starts ends, and the app '
-      'runs on', () async {
-    /// Asks the service for [method], which a platform that has no service does not have either.
-    Future<void> ask(String method) async {
-      try {
-        await exportServiceChannel.invokeMethod<void>(method);
-      } on MissingPluginException {
-        // Nothing to start, and nothing to end.
+  boundedTest(
+    'a service whose end is asked for while it starts ends, and the app '
+    'runs on',
+    () async {
+      /// Asks the service for [method], which a platform that has no service does not have either.
+      Future<void> ask(String method) async {
+        try {
+          await answered(
+            exportServiceChannel.invokeMethod<void>(method),
+            'the service reply',
+          );
+        } on MissingPluginException {
+          // Nothing to start, and nothing to end.
+        }
       }
-    }
 
-    for (int round = 0; round < 5; round++) {
-      await Future.wait(<Future<void>>[ask('start'), ask('finish')]);
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-    }
-    // A start after an end that waits is a start of its own, and takes the end back.
-    await Future.wait(<Future<void>>[
-      ask('start'),
-      ask('finish'),
-      ask('start'),
-    ]);
-    await ask('finish');
-    final (EffectsDocument document, Directory out) = await started(
-      'background-after-',
-      1,
-    );
-    final BackgroundExport export = await BackgroundExport.start(
-      () => document.engine.export(
-        output: '${out.path}/after.png',
-        format: RenderQueueAddFormat.png,
-      ),
-    );
-    await export.result;
-    expect(filesStarting(out, 'after_'), hasLength(framesOf(1)));
-  }, timeout: testLimit);
+      for (int round = 0; round < 5; round++) {
+        await Future.wait(<Future<void>>[ask('start'), ask('finish')]);
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+      // A start after an end that waits is a start of its own, and takes the end back.
+      await Future.wait(<Future<void>>[
+        ask('start'),
+        ask('finish'),
+        ask('start'),
+      ]);
+      await ask('finish');
+      final (EffectsDocument document, Directory out) = await started(
+        'background-after-',
+        1,
+      );
+      final BackgroundExport export = await answered(
+        BackgroundExport.start(
+          () => document.engine.export(
+            output: '${out.path}/after.png',
+            format: RenderQueueAddFormat.png,
+          ),
+        ),
+        'the background export',
+      );
+      await export.result;
+      expect(filesStarting(out, 'after_'), hasLength(framesOf(1)));
+    },
+    timeout: testLimit,
+  );
 }
