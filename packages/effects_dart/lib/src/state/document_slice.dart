@@ -24,13 +24,14 @@ import 'package:flutter/foundation.dart';
 ///
 /// **A slice that holds an id can close.** The slices a document hands out for one composition,
 /// one layer or one property hold its id, and an id names an object only as the last round read
-/// it: the engine gives the id of something deleted to the next thing made. So such a slice is
-/// closed, for good, as soon as a round does not find what it holds, or does not read it because
-/// nobody listens to it any more: [isClosed] turns `true`, [value] turns `null`, and its listeners
-/// are called once more, which is how they are told. A closed slice is never read again, also
-/// when a later round lists its id again. Take what replaces it from the slice that lists it — a
-/// composition's id from `compositions`, a layer's from its composition's `layers`, a property's
-/// path from its layer's `properties` — and ask the document for the slice of that id.
+/// it: the engine gives an id out again after an undo, in a new project and in an opened one,
+/// though not after a deletion. So such a slice is closed, for good, as soon as a round does not
+/// find what it holds, or does not read it because nobody listens to it any more: [isClosed]
+/// turns `true`, [value] turns `null`, and its listeners are called once more, which is how they
+/// are told. A closed slice is never read again, also when a later round lists its id again.
+/// Take what replaces it from the slice that lists it — a composition's id from `compositions`,
+/// a layer's from its composition's `layers`, a property's path from its layer's `properties` —
+/// and ask the document for the slice of that id.
 ///
 /// **A read that fails keeps the last value.** [error] holds what the slice's last read failed
 /// with, and the next round reads again.

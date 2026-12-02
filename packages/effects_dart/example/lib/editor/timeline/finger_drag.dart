@@ -62,8 +62,9 @@ abstract base class FingerDrag {
   }
 
   /// What the drag changes may have gone with its finger down, or with its last value not sent yet.
-  /// It ends at once, and not with the next frame: the engine gives the id of what is gone to the
-  /// next thing made, which one more call would change.
+  /// It ends at once, and not with the next frame: the engine gives an id out again after an
+  /// undo, in a new project and in an opened one, and one more call could change what such an
+  /// id names.
   void _endWithIt() {
     if (_of.isClosed) drop();
   }

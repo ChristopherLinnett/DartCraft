@@ -600,6 +600,22 @@
    "bytes": 326,
    "crc32": 1689589698,
    "sha256": "39b22a5bee1e5ee9c3e0328f91667323449f671e5fdb4bfc70714c546760093b"
+  },
+  {
+   "file": "facts2.ids_deleted.4.get_comp.json",
+   "recipe": "facts2",
+   "line": 144,
+   "bytes": 4599,
+   "crc32": 3798151361,
+   "sha256": "d133f09c42788e434bf0ff483decb4c330ffbf7f80a88573c81e76975a39192e"
+  },
+  {
+   "file": "facts2.ids_deleted.14.get_comp.json",
+   "recipe": "facts2",
+   "line": 154,
+   "bytes": 4599,
+   "crc32": 1185961123,
+   "sha256": "0024a84534addd744965cfd1ea15ee3d54b3f69ba5f1d26385f2a024ce145045"
   }
  ],
  "engine": "665bfac0b33904b1dcda6de889f43f43a94ad3f8",
@@ -783,10 +799,10 @@
    "about": "The same scene, for what `facts` could not show from the state it left: a layer deleted, undone and redone, an id after an undone creation, the work area, a resolution, a composition that starts late, and a property's uid across an undo, a save and a reopen.",
    "steps": {
     "file": "facts2.steps.jsonl",
-    "lines": 138,
-    "bytes": 17382,
-    "crc32": 2231807513,
-    "sha256": "3a7e04341b44965c418b4215a4bb3148f9f9dddc0ef14759d0764d6649479fc4"
+    "lines": 155,
+    "bytes": 19152,
+    "crc32": 77987699,
+    "sha256": "29475f029ab6b42414dea9aaeaccf62c5e287046a339d218cdaebaca01da4114"
    }
   },
   {
