@@ -252,6 +252,55 @@ void main() {
     for (final FakeLayer layer in fake.layers) layer.name,
   ];
 
+  /// Puts the row standing at [from] again at [to], or at the bottom: a test moves a row as a
+  /// command's answer comes, as one whole new list set through the fake.
+  void moveRow(FakeComposition fake, int from, int to) {
+    final List<FakeLayer> rows = <FakeLayer>[
+      for (int at = 0; at < fake.layers.length; at++)
+        if (at != from) fake.layers[at],
+    ];
+    rows.insert(to, fake.layers[from]);
+    fake.layers = rows;
+  }
+
+  /// Takes out the row with the id [id], or the one standing at [at], whole as well.
+  void dropRow(FakeComposition fake, {int? id, int? at}) {
+    final List<FakeLayer> rows = <FakeLayer>[...fake.layers];
+    if (id case final int one) {
+      rows.removeWhere((FakeLayer layer) => layer.id == one);
+    } else {
+      rows.removeAt(at!);
+    }
+    fake.layers = rows;
+  }
+
+  /// Puts [layer] among the rows of [fake] at [at], whole as well.
+  void putRow(FakeComposition fake, int at, FakeLayer layer) {
+    fake.layers = <FakeLayer>[
+      ...fake.layers.take(at),
+      layer,
+      ...fake.layers.skip(at),
+    ];
+  }
+
+  /// Holds that [names] are the rows the timeline shows, top first, and nothing else: a count
+  /// of rows is only worth what it counts, so every row a test counts by is named at its place.
+  /// The names the rows show, in the order they stand on the screen.
+  List<String> namesShown(WidgetTester tester) => <String>[
+    for (final Text text in tester.widgetList<Text>(
+      find.descendant(of: find.byType(LayerRow), matching: find.byType(Text)),
+    ))
+      text.data!,
+  ];
+
+  void expectRows(WidgetTester tester, List<String> names) {
+    expect(
+      namesShown(tester),
+      names,
+      reason: 'the rows named stand, in that order, and no others',
+    );
+  }
+
   /// Where the line of the playhead is drawn.
   double lineX(WidgetTester tester) => tester
       .getCenter(
@@ -342,7 +391,7 @@ void main() {
       testWidgets('on ${screen.key} each layer is a row, from the top one '
           'down, as wide as the layer is long', (WidgetTester tester) async {
         await show(tester, size: screen.value);
-        expect(find.byType(LayerRow), findsNWidgets(3));
+        expect(namesShown(tester), <String>['A', 'B', 'C']);
         expect(
           <double>[
             for (final String name in <String>['A', 'B', 'C'])
@@ -372,7 +421,10 @@ void main() {
         downOf(tester).jumpTo(3000);
         await settle(tester);
         expect(find.text('L1'), findsNothing);
-        await elsewhere(tester, () => fake.layer(28).inPoint = 2);
+        await elsewhere(
+          tester,
+          () => fake.replace(fake.layer(28).withInPoint(2)),
+        );
         downOf(tester).jumpTo(0);
         await settle(tester);
         expect(
@@ -395,7 +447,10 @@ void main() {
       downOf(tester).jumpTo(3000);
       await settle(tester);
       expect(find.text('L1'), findsNothing, reason: 'the row is away');
-      await elsewhere(tester, () => fake.layer(28).inPoint = 2);
+      await elsewhere(
+        tester,
+        () => fake.replace(fake.layer(28).withInPoint(2)),
+      );
       downOf(tester).jumpTo(0);
       await settle(tester);
       final Rect start = barOf(tester, 'L1');
@@ -537,10 +592,7 @@ void main() {
         await tester.tap(find.widgetWithText(TextButton, 'Split'));
         await settle(tester);
 
-        expect(
-          <String>[for (final FakeLayer layer in fake.layers) layer.name],
-          <String>['A', 'B', 'B', 'C'],
-        );
+        expect(namesOf(fake), <String>['A', 'B', 'B', 'C']);
         expect(
           <double>[fake.layers[1].inPoint, fake.layers[1].outPoint],
           <double>[4, 10],
@@ -549,7 +601,7 @@ void main() {
           <double>[fake.layers[2].inPoint, fake.layers[2].outPoint],
           <double>[0, 4],
         );
-        expect(find.byType(LayerRow), findsNWidgets(4));
+        expectRows(tester, <String>['A', 'B', 'B', 'C']);
         expect(fake.steps, 1);
       });
 
@@ -559,10 +611,7 @@ void main() {
         await reorderBy(tester, 0, 2);
         await settle(tester);
 
-        expect(
-          <String>[for (final FakeLayer layer in fake.layers) layer.name],
-          <String>['B', 'C', 'A'],
-        );
+        expect(namesOf(fake), <String>['B', 'C', 'A']);
         expect(
           <double>[
             for (final String name in <String>['B', 'C', 'A'])
@@ -582,10 +631,7 @@ void main() {
         await reorderBy(tester, 2, -2);
         await settle(tester);
 
-        expect(
-          <String>[for (final FakeLayer layer in fake.layers) layer.name],
-          <String>['C', 'A', 'B'],
-        );
+        expect(namesOf(fake), <String>['C', 'A', 'B']);
         expect(fake.steps, 1);
       });
     });
@@ -839,11 +885,8 @@ void main() {
         Offset(pixelsPerSecond(tester), 0),
       );
       await settle(tester);
-      await elsewhere(
-        tester,
-        () => fake.layers.removeWhere((FakeLayer layer) => layer.id == 28),
-      );
-      expect(find.byType(LayerRow), findsNWidgets(2));
+      await elsewhere(tester, () => dropRow(fake, id: 28));
+      expectRows(tester, <String>['A', 'C']);
       await finger.moveBy(Offset(pixelsPerSecond(tester), 0));
       await letGo(tester, finger);
       final TestGesture next = await holdFinger(
@@ -870,7 +913,7 @@ void main() {
         () => fake.layers = fake.layers.reversed.toList(),
       );
       expect(barOf(tester, 'A').top, greaterThan(barOf(tester, 'B').top));
-      await elsewhere(tester, () => fake.layers.add(fake.layers.removeAt(1)));
+      await elsewhere(tester, () => moveRow(fake, 1, fake.layers.length - 1));
       await finger.moveBy(Offset(pixelsPerSecond(tester), 0));
       await letGo(tester, finger);
       expect(span(28), <double>[2, 12]);
@@ -879,9 +922,12 @@ void main() {
     testWidgets('a row that is lifted is put back when the layers change, and '
         'nothing is reordered', (WidgetTester tester) async {
       for (final VoidCallback change in <VoidCallback>[
-        () => fake.layers.add(fake.layers.removeAt(0)),
-        () => fake.layers.removeLast(),
-        () => fake.layers.add(FakeLayer(fake.nextLayer, 'D')),
+        () => moveRow(fake, 0, fake.layers.length - 1),
+        () => dropRow(fake, at: fake.layers.length - 1),
+        () => fake.layers = <FakeLayer>[
+          ...fake.layers,
+          FakeLayer(fake.nextLayer, 'D'),
+        ],
       ]) {
         await show(tester);
         final TestGesture finger = await lift(tester, 0, rowHeight * 1.5);
@@ -911,14 +957,14 @@ void main() {
         'frame came in between', (WidgetTester tester) async {
       await show(tester);
       await tester.runAsync(() async {
-        final FakeLayer gone = fake.layers.removeAt(1);
+        final FakeLayer gone = fake.layers[1];
+        dropRow(fake, at: 1);
         await document.refresh();
-        fake.layers.insert(1, FakeLayer(gone.id, 'New'));
+        putRow(fake, 1, FakeLayer(gone.id, 'New'));
         await document.refresh();
       });
       await settle(tester);
-      expect(find.text('New'), findsOneWidget);
-      expect(find.byType(LayerRow), findsNWidgets(3));
+      expectRows(tester, <String>['A', 'New', 'C']);
     });
 
     testWidgets('a timeline that goes while the engine has not answered leaves '
@@ -967,7 +1013,7 @@ void main() {
       await elsewhere(tester, () => fake.path = '/projects/other.ecproj');
       await settle(tester);
       expect(find.byType(CircularProgressIndicator), findsNothing);
-      expect(find.byType(LayerRow), findsNWidgets(3));
+      expectRows(tester, <String>['A', 'B', 'C']);
       final TestGesture finger = await holdFinger(
         tester,
         barOf(tester, 'B').center,
@@ -1173,7 +1219,11 @@ void main() {
           await tester.pump();
           expect(find.text('L1'), findsNothing);
         }
-        expect(fake.commands, isEmpty);
+        expect(
+          fake.commands,
+          <String>[EngineCommandIds.layerTiming],
+          reason: 'the one call out at the lift waits alone; going away sends no other',
+        );
         answer.complete();
         await settle(tester);
         expect(span(28), <double>[2, 12]);
@@ -1186,7 +1236,10 @@ void main() {
     testWidgets('of an end is never shown past the other end, nor is the layer '
         'left without a frame', (WidgetTester tester) async {
       await show(tester);
-      await elsewhere(tester, () => fake.layer(4).outPoint = 5);
+      await elsewhere(
+        tester,
+        () => fake.replace(fake.layer(4).withOutPoint(5)),
+      );
       final Rect start = barOf(tester, 'A');
       TestGesture finger = await holdFinger(
         tester,
@@ -1219,9 +1272,8 @@ void main() {
         await show(tester);
         await elsewhere(
           tester,
-          () => fake.layer(4)
-            ..inPoint = at.$1
-            ..outPoint = at.$2,
+          () =>
+              fake.replace(FakeLayer(4, 'A', inPoint: at.$1, outPoint: at.$2)),
         );
         for (final double way in <double>[1, -1]) {
           TestGesture finger = await holdFinger(
@@ -1582,13 +1634,13 @@ void main() {
             (
               'another order',
               () => tester.runAsync(() {
-                fake.layers.insert(0, fake.layers.removeLast());
+                moveRow(fake, fake.layers.length - 1, 0);
                 return document.refresh();
               }),
             ),
             (
               'a layer less',
-              () => elsewhere(tester, () => fake.layers.removeAt(0)),
+              () => elsewhere(tester, () => dropRow(fake, at: 0)),
             ),
             (
               'out of view',
@@ -1752,7 +1804,7 @@ void main() {
         split();
         split();
         await settle(tester);
-        expect(fake.layers, hasLength(4));
+        expectRows(tester, <String>['A', 'A', 'B', 'C']);
         expect(fake.steps, 1);
         handle.dispose();
       },
@@ -1809,7 +1861,7 @@ void main() {
               ),
               (
                 'the layers are in another order',
-                () => fake.layers.insert(0, fake.layers.removeLast()),
+                () => moveRow(fake, fake.layers.length - 1, 0),
                 <String>['Reorder'],
               ),
             ]) {
@@ -1896,9 +1948,9 @@ void main() {
         barOf(tester, 'B').center,
       );
       await tester.runAsync(() async {
-        fake.layers.removeAt(1);
+        dropRow(fake, at: 1);
         await document.refresh();
-        fake.layers.insert(1, FakeLayer(28, 'New'));
+        putRow(fake, 1, FakeLayer(28, 'New'));
         await document.refresh();
       });
       await letGo(tester, finger);
@@ -1929,7 +1981,7 @@ void main() {
         expect(namesOf(fake), <String>['A', 'B', 'B', 'C']);
 
         final SemanticsNode row = nodesOf(tester)['C']!;
-        fake.layer(52).inPoint = 1;
+        fake.replace(fake.layer(52).withInPoint(1));
         await tester.runAsync(document.refresh);
         act(row, SemanticsAction.customAction, 'Move to the playhead');
         await settle(tester);
@@ -1958,7 +2010,9 @@ void main() {
           warnIfMissed: false,
         );
         await settle(tester);
-        expect(fake.commands, isEmpty);
+        expect(fake.commands, <String>[
+          EngineCommandIds.layerSelect,
+        ], reason: 'the press the turn holds back made no call of its own');
         answer.complete();
         await settle(tester);
         expect(edits.value, isTrue);
@@ -2117,10 +2171,7 @@ void main() {
       testWidgets('by $what whose layer goes', (WidgetTester tester) async {
         await show(tester);
         final TestGesture finger = await fingerOnB(tester, drags: drags);
-        await elsewhere(
-          tester,
-          () => fake.layers.removeWhere((FakeLayer layer) => layer.id == 28),
-        );
+        await elsewhere(tester, () => dropRow(fake, id: 28));
         expect(edits.value, isTrue, reason: 'the finger is still down');
         await finger.moveBy(Offset(pixelsPerSecond(tester), 0));
         await letGo(tester, finger);
@@ -2136,9 +2187,10 @@ void main() {
           await show(tester);
           final TestGesture finger = await fingerOnB(tester, drags: drags);
           await tester.runAsync(() async {
-            final FakeLayer gone = fake.layers.removeAt(1);
+            final FakeLayer gone = fake.layers[1];
+            dropRow(fake, at: 1);
             await document.refresh();
-            fake.layers.insert(1, FakeLayer(gone.id, 'New'));
+            putRow(fake, 1, FakeLayer(gone.id, 'New'));
             await document.refresh();
           });
           fake.commands.clear();
@@ -2223,14 +2275,20 @@ void main() {
           await settle(tester);
         }
         await tester.runAsync(() async {
-          fake.layers.removeAt(1);
+          dropRow(fake, at: 1);
           await document.refresh();
-          fake.layers.insert(1, FakeLayer(28, 'New'));
+          putRow(fake, 1, FakeLayer(28, 'New'));
           await document.refresh();
         });
         answer.complete();
         await settle(tester);
-        expect(fake.commands, <String>[EngineCommandIds.layerTiming]);
+        expect(
+          fake.commands,
+          <String>[EngineCommandIds.layerTiming],
+          reason:
+              'the one call that was out when the finger lifted, and '
+              'nothing of the drag after it',
+        );
         // The engine resolves a call's layers when it works through it: a call that was made
         // for the old layer is worked through after the new one took the id, and moves the
         // new one — measured on the engine with a call sent to the id an undo gave back.
@@ -2265,10 +2323,10 @@ void main() {
         void hold() => fake.slowRead = read.future;
         layers.addListener(hold);
         addTearDown(() => layers.removeListener(hold));
-        fake.layers.removeAt(1);
+        dropRow(fake, at: 1);
         unawaited(document.refresh());
         await settle(tester);
-        expect(find.byType(LayerRow), findsNWidgets(2));
+        expectRows(tester, <String>['A', 'C']);
         expect(edits.value, isFalse);
         read.complete();
         await settle(tester);
@@ -2295,11 +2353,8 @@ void main() {
       await finger.cancel();
       await settle(tester);
       expect(edits.value, isFalse);
-      await elsewhere(tester, () => fake.layers.removeAt(1));
-      await elsewhere(
-        tester,
-        () => fake.layers.insert(1, FakeLayer(28, 'New')),
-      );
+      await elsewhere(tester, () => dropRow(fake, at: 1));
+      await elsewhere(tester, () => putRow(fake, 1, FakeLayer(28, 'New')));
       answer.complete();
       await settle(tester);
       expect(find.byType(SnackBar), findsNothing);
@@ -2310,6 +2365,19 @@ void main() {
         'document has read what that did', (WidgetTester tester) async {
       await show(tester);
       final TestGesture finger = await fingerOnB(tester, drags: true);
+      // The drag's own call is held back as it goes out: the turn of a pane that goes is only
+      // given back once what the call did has been answered and read, not as soon as the call
+      // of it is out of the pane's hands.
+      final Completer<void> call = Completer<void>();
+      fake.slow[EngineCommandIds.layerTiming] = call.future;
+      final int called = fake.commands.length;
+      await finger.moveBy(const Offset(60, 0));
+      await settle(tester);
+      expect(
+        fake.commands.length,
+        called + 1,
+        reason: 'the call is with the engine, waiting to answer',
+      );
       final Completer<void> read = Completer<void>();
       fake.slowRead = read.future;
       // Something reads the composition when the pane no longer does.
@@ -2319,10 +2387,16 @@ void main() {
       void listen() {}
       settings.addListener(listen);
       addTearDown(() => settings.removeListener(listen));
-      await finger.moveBy(const Offset(60, 0));
       await tester.pumpWidget(const SizedBox());
       await settle(tester);
-      expect(edits.value, isFalse);
+      expect(edits.value, isFalse, reason: 'the call is out');
+      call.complete();
+      await settle(tester);
+      expect(
+        edits.value,
+        isFalse,
+        reason: 'the read of what the call did is out',
+      );
       read.complete();
       await settle(tester);
       expect(edits.value, isTrue);
@@ -2433,12 +2507,15 @@ void main() {
                 'the layers change',
                 (_) => elsewhere(
                   tester,
-                  () => fake.layers.add(fake.layers.removeAt(0)),
+                  () => moveRow(fake, 0, fake.layers.length - 1),
                 ),
               ),
               (
                 'a layer goes',
-                (_) => elsewhere(tester, () => fake.layers.removeLast()),
+                (_) => elsewhere(
+                  tester,
+                  () => dropRow(fake, at: fake.layers.length - 1),
+                ),
               ),
               ('the pane goes', (_) => tester.pumpWidget(const SizedBox())),
               ('the document ends', (_) => tester.runAsync(document.dispose)),
@@ -2648,11 +2725,16 @@ void main() {
       final Completer<void> answer = Completer<void>();
       fake.slow[EngineCommandIds.layerArrange] = answer.future;
       await reorderBy(tester, 0, 2);
-      await elsewhere(tester, () => fake.layers.removeLast());
-      expect(find.byType(LayerRow), findsNWidgets(2));
+      await elsewhere(tester, () => dropRow(fake, at: fake.layers.length - 1));
+      // Which the two rows are while the reorder waits: the one that goes is gone, and the
+      // order shown is the one the last read gave, the engine's answer not having come.
+      expectRows(tester, <String>['A', 'B']);
       answer.complete();
       await settle(tester);
-      expect(find.byType(LayerRow), findsNWidgets(2));
+      // And after: the reorder took its place among the two that stand, and the layers the
+      // fake holds are the rows the pane shows, neither more nor other ones.
+      expectRows(tester, <String>['B', 'A']);
+      expect(namesOf(fake), <String>['B', 'A']);
     });
 
     testWidgets('is carried over its own pane alone', (
@@ -2750,9 +2832,7 @@ void main() {
       expect(span(28), <double>[0, 2]);
       await elsewhere(
         tester,
-        () => fake.layer(52)
-          ..inPoint = 1
-          ..outPoint = 11,
+        () => fake.replace(FakeLayer(52, 'C', inPoint: 1, outPoint: 11)),
       );
       act(nodesOf(tester)['C']!, custom, 'Move to the playhead');
       await settle(tester);
@@ -2785,14 +2865,11 @@ void main() {
       );
       act(split, SemanticsAction.tap);
       await settle(tester);
-      expect(fake.layers, hasLength(4));
+      expect(namesOf(fake), <String>['A', 'B', 'C', 'C']);
 
       act(nodesOf(tester)['Reorder A']!, custom, 'Move down');
       await settle(tester);
-      expect(
-        <String>[for (final FakeLayer layer in fake.layers) layer.name],
-        <String>['B', 'A', 'C', 'C'],
-      );
+      expect(namesOf(fake), <String>['B', 'A', 'C', 'C']);
       handle.dispose();
     });
 
@@ -2949,10 +3026,10 @@ void main() {
         (WidgetTester tester) async {
           await show(
             tester,
-            over: FakeComposition.named(<String>['A', 'B'])
-              ..duration = seconds
-              ..layer(4).outPoint = seconds
-              ..layer(28).outPoint = seconds,
+            over: FakeComposition(<FakeLayer>[
+              FakeLayer(4, 'A', outPoint: seconds),
+              FakeLayer(28, 'B', outPoint: seconds),
+            ])..duration = seconds,
           );
           expect(barOf(tester, 'A').width, closeTo(390 - handleWidth, 0.01));
           for (int press = 0; press < presses; press++) {
@@ -3010,9 +3087,7 @@ void main() {
       await show(tester);
       await elsewhere(
         tester,
-        () => fake.layer(4)
-          ..inPoint = 5
-          ..outPoint = 5 + 1 / 30,
+        () => fake.replace(FakeLayer(4, 'A', inPoint: 5, outPoint: 5 + 1 / 30)),
       );
       final Offset middle = barOf(tester, 'A').center;
       final double second = pixelsPerSecond(tester);

@@ -622,8 +622,8 @@ final class StandInHost {
   /// Says how [CraftJob.cancel] answers the job it names: when the closure's future completes, or with the refusal it
   /// throws.
   ///
-  /// A real host ends the job, whose result then fails with a [CancelledException]; here the script of the job does,
-  /// by throwing one.
+  /// A real host hands the cancel to the job's call, which ends the job as [CraftJob.cancel] says; here the script of
+  /// the job does, by throwing a [CancelledException] for a job it stops.
   void onCancel(FutureOr<void> Function(int id) answer) =>
       _on('cancelJob', (arguments) => answer(_cancelled(arguments)));
 

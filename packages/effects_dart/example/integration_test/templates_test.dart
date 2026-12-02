@@ -504,14 +504,16 @@ void main() {
       },
     );
 
-    test('a render that is cancelled fails with a CancelledException and '
-        'leaves no file', () async {
+    test('a render asked to end ends as it was answered, and holds its '
+        'output to nothing or the finished frames', () async {
       final EngineJob job = await renderCard(
         engine,
         template: folders.template,
         name: 'Sam',
         photo: red.path,
-        // Four times the frames, so that the render is far from over at its first report.
+        // Four times the frames, so the render is long enough that the ask below meets it
+        // writing: how long is no proof of where the ask lands against its end, and what
+        // follows holds either way it lands.
         output: <String, Object?>{
           'output': '${folders.out.path}/stopped.png',
           'format': 'png',
@@ -524,11 +526,11 @@ void main() {
       });
       await started.future.timeout(patience);
       await job.cancel();
-      await expectLater(job.result, throwsA(isA<CancelledException>()));
-      expect(
-        folders.out.listSync(),
-        isEmpty,
-        reason: 'the engine deletes what a stopped render had written',
+      await expectEndedExport(
+        out: folders.out,
+        name: 'stopped.png',
+        endedDone: await endsDone(job.result),
+        pngFrames: cardFrames * 4,
       );
     });
 
@@ -597,8 +599,8 @@ void main() {
       expect(keyed['animated'], isTrue);
     });
 
-    test('a render over a file replaces it, and one that is cancelled '
-        'removes what was at that name', () async {
+    test('a render over a file replaces it, and one asked to end leaves that '
+        'name empty or holding its finished file', () async {
       final File replaced = File('${folders.out.path}/replaced.mp4')
         ..writeAsStringSync('the file before');
       final EngineJob over = await renderCard(
@@ -609,15 +611,18 @@ void main() {
         output: <String, Object?>{'output': replaced.path, 'format': 'h264'},
       );
       await over.result;
-      expect(
-        replaced.lengthSync(),
-        greaterThan('the file before'.length),
-        reason: 'the render wrote its own file at that name',
+      // The render's own whole card stands at the name it replaced: the engine's read says so.
+      await expectFinishedMovie(
+        engine,
+        path: replaced.path,
+        width: 1080,
+        height: 1080,
+        frames: cardFrames,
       );
 
       final File removed = File('${folders.out.path}/removed.mp4')
         ..writeAsStringSync('the file before');
-      final EngineJob cancelled = await renderCard(
+      final EngineJob asked = await renderCard(
         engine,
         template: folders.template,
         name: 'Sam',
@@ -629,13 +634,27 @@ void main() {
         },
       );
       final Completer<void> started = Completer<void>();
-      cancelled.progress.listen((Progress report) {
+      asked.progress.listen((Progress report) {
         if (report.done > 0 && !started.isCompleted) started.complete();
       });
       await started.future.timeout(patience);
-      await cancelled.cancel();
-      await expectLater(cancelled.result, throwsA(isA<CancelledException>()));
-      expect(removed.existsSync(), isFalse);
+      await asked.cancel();
+      // The render had reached that name — a frame was reported — so the planted file before it
+      // is one the render took over, and none of it may stand. What may stand there is what the
+      // helper holds, by the contract: none of the render, or the render whole; and whatever
+      // stands is read back through the engine, so a part of the render — or a file that was
+      // never one — fails by name.
+      await expectEndedExport(
+        out: folders.out,
+        name: 'removed.mp4',
+        endedDone: await endsDone(asked.result),
+        movie: (
+          engine: engine,
+          width: 1080,
+          height: 1080,
+          frames: cardFrames * 4,
+        ),
+      );
     });
 
     test('refuses a render request the engine refuses, as the failure of the '

@@ -337,6 +337,21 @@ void main() {
     }
 
     await controller.showComp(comp: comp, seconds: 0);
+    // A show answers as it starts: the first frame's ready is told when it is told. Let it arrive
+    // before the refusals — its own change of state landing among them could otherwise be read
+    // as a refusal having changed the preview.
+    for (
+      int wait = 0;
+      controller.handle.status.value.state != PreviewState.ready && wait < 100;
+      wait++
+    ) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(
+      controller.handle.status.value.state,
+      PreviewState.ready,
+      reason: 'the shown composition draws',
+    );
     for (final ItemReference none in <ItemReference>[
       const ItemReference.id(9999),
       const ItemReference.name('no such composition'),

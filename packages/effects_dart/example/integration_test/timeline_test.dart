@@ -13,7 +13,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../test/timeline_fake.dart' show FakeComposition, expectSaid, refusalOf;
+import '../test/timeline_fake.dart'
+    show FakeComposition, expectSaid, refusalOf, sayState;
 import 'editor_steps.dart';
 import 'engine_questions.dart';
 import 'timeline_steps.dart';
@@ -821,6 +822,14 @@ void main() {
               'layers': <int>[top],
             },
           ),
+          // A selection list carries one unreadable element away with it and keeps the rest:
+          // the engine reads a reference by its kind and drops what names nothing, no refusal.
+          (
+            EngineCommandIds.layerSelect,
+            <String, Object?>{
+              'layers': <Object?>[top, 4.0],
+            },
+          ),
         ]) {
       final String what = '$command $params';
       final Object? answered = await ask(
@@ -833,20 +842,13 @@ void main() {
         await ask(EngineTools.getComp, <String, Object?>{'comp': composition}),
         what,
       );
-      final Object? state = fake.read(
-        EngineTools.getState,
-        const <String, Object?>{},
-      );
       final Object? held = await ask(EngineTools.getState);
-      for (final String figure in <String>['selected_layers', 'times']) {
-        expectSaid(
-          ((state! as Map<String, Object?>)['state']!
-              as Map<String, Object?>)[figure],
-          ((held! as Map<String, Object?>)['state']!
-              as Map<String, Object?>)[figure],
-          '$what, $figure',
-        );
-      }
+      sayState(
+        (fake.read(EngineTools.getState, const <String, Object?>{})!
+            as Map<String, Object?>)['state'],
+        held,
+        what,
+      );
       expect(
         fake.steps,
         (await engineSteps(tester)).length - 5,
@@ -922,14 +924,51 @@ void main() {
               ],
             },
           ),
+          // A number with a decimal point names no layer and no composition, and a time that is
+          // no number is no time: the engine reads the keys by their kind before it works, and
+          // the model refuses on the same word. Measured on the engine's own command line.
+          (
+            EngineCommandIds.layerTiming,
+            <String, Object?>{
+              'layers': <int>[top],
+              'delta': 1,
+              'comp': 1.0,
+            },
+          ),
+          (
+            EngineCommandIds.layerArrange,
+            <String, Object?>{
+              'layers': <int>[top],
+              'to': 'back',
+              'comp': 1.0,
+            },
+          ),
+          (
+            EngineCommandIds.layerTiming,
+            <String, Object?>{
+              'layers': <Object?>[middle, 4.0],
+              'delta': 1,
+            },
+          ),
+          (
+            EngineCommandIds.editSplitLayer,
+            <String, Object?>{
+              'layers': <Object?>[middle, 4.0],
+            },
+          ),
+          (EngineCommandIds.timeSet, <String, Object?>{'time': '5'}),
         ]) {
       final String what = '$command $params';
       // Everything an attempt could leave behind, taken now and weighed again before the
       // next one, on both sides: a batch refused after a step of its own worked gives that
       // step's changes back, its undo step among them — not only the layer's times.
       final Object? compWas = await ask(EngineTools.getComp);
+      final Object? heldWas = await ask(EngineTools.getState);
       final Map<String, Object?> stateWas =
-          ((await ask(EngineTools.getState))! as Map<String, Object?>)['state']!
+          (heldWas! as Map<String, Object?>)['state']! as Map<String, Object?>;
+      final Map<String, Object?> fakeStateWas =
+          (fake.read(EngineTools.getState, const <String, Object?>{})!
+                  as Map<String, Object?>)['state']!
               as Map<String, Object?>;
       final List<Object?> stepsWere = await engineSteps(tester);
       final int fakeSteps = fake.steps;
@@ -952,21 +991,19 @@ void main() {
         compWas,
         "$what: the fake's composition",
       );
+      final Object? held = await ask(EngineTools.getState);
       final Map<String, Object?> state =
-          ((await ask(EngineTools.getState))! as Map<String, Object?>)['state']!
-              as Map<String, Object?>;
+          (held! as Map<String, Object?>)['state']! as Map<String, Object?>;
       final Map<String, Object?> fakeState =
           (fake.read(EngineTools.getState, const <String, Object?>{})!
                   as Map<String, Object?>)['state']!
               as Map<String, Object?>;
-      for (final String figure in <String>['selected_layers', 'times']) {
-        expectSaid(state[figure], stateWas[figure], '$what, $figure');
-        expectSaid(
-          fakeState[figure],
-          stateWas[figure],
-          "$what: the fake's $figure",
-        );
-      }
+      // The whole of what the state shows, every key, each side weighed against what that same
+      // side answered before: what a refusal may leave behind is not only the two figures a
+      // timeline reads. The two sides then agree with each other as a state agrees with a state.
+      expect(state, stateWas, reason: '$what: the state');
+      expect(fakeState, fakeStateWas, reason: "$what: the fake's state");
+      sayState(fakeState, held, what);
       expect(await engineSteps(tester), stepsWere, reason: '$what: the steps');
       expect(fake.steps, fakeSteps, reason: "$what: the fake's steps");
     }

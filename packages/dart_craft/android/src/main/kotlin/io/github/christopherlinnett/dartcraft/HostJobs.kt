@@ -23,6 +23,7 @@ internal class HostJobs(
     private sealed interface State
 
     private class Reserved : State {
+        /** Whether a cancel came before the job began. Refusing that reservation is the bridge's own. */
         var cancelled = false
     }
 
@@ -32,9 +33,6 @@ internal class HostJobs(
     ) : State {
         /** Cancelled to stop the job: the engine's call runs under it. */
         val stop = Job()
-
-        /** Whether a cancel reached the job while it ran. Guarded by [jobs]. */
-        var cancelled = false
 
         /** Whether the job has ended, and is held only for its answer. Guarded by [jobs]. */
         var ended = false
@@ -107,13 +105,16 @@ internal class HostJobs(
         }
 
     /**
-     * Ends [job] with what its engine [answered].
+     * Ends [job] with the answer its call [answered], and answers that.
      *
-     * A cancel that reached the job while it ran ends it as cancelled even when the engine answers it; what the
-     * engine failed the job with stands. An engine that had finished the work when it read the cancel still
-     * answers, and the parent's SDKs differ over that answer: the Kotlin call throws it away with its cancelled
-     * coroutine, the Swift job keeps it. So the bridge decides, the same way on both platforms. A cancel takes the
-     * lock this takes: it comes before the job's end and decides it, or after it and changes nothing.
+     * A cancel that reached the job's call while that call ran is settled by the parent, not here. Each
+     * parent's call looks for the cancel once more as it ends and throws away a finished answer: a job whose
+     * engine answered it after the cancel was read ends as a [CancellationException] all the same, and a
+     * failure the engine had made its own crosses under it as the cancellation's cause — the failure stands,
+     * the success does not. A cancel that comes once the call has answered changes nothing, here as
+     * everywhere. This passes on whichever answer the call gave, so no line of the bridge chooses between an
+     * answer and a cancel. A cancel takes the lock this takes: it reaches the call before it answers, or comes
+     * after it and changes nothing.
      *
      * The job stays held for its answer while its engine runs, behind at most [KEPT_ANSWERS] others that ended
      * unheard: nothing asks for a job through an engine that is gone.
@@ -123,18 +124,16 @@ internal class HostJobs(
         held: Held,
         answered: Result<String>,
     ) {
-        val outcome =
-            synchronized(jobs) {
-                held.ended = true
-                if (runs(held.handle)) {
-                    unheard().dropLast(KEPT_ANSWERS).forEach(jobs::remove)
-                } else {
-                    jobs.remove(job)
-                }
-                if (held.cancelled && answered.isSuccess) Result.failure(cancelledByTheBridge()) else answered
+        synchronized(jobs) {
+            held.ended = true
+            if (runs(held.handle)) {
+                unheard().dropLast(KEPT_ANSWERS).forEach(jobs::remove)
+            } else {
+                jobs.remove(job)
             }
+        }
         events.forget(job)
-        held.outcome.complete(outcome)
+        held.outcome.complete(answered)
     }
 
     private fun runs(handle: Long): Boolean =
@@ -154,10 +153,11 @@ internal class HostJobs(
     fun cancel(job: Long) {
         synchronized(jobs) {
             when (val state = jobs[job]) {
+                // A job that has not begun is refused by the bridge itself when it begins: no engine has heard of it.
                 is Reserved -> state.cancelled = true
                 is Held -> {
-                    // Too late for a job that has ended: how it ended was decided when it did.
-                    state.cancelled = true
+                    // The cancel goes to the engine's call, which answers it; too late for a job that has ended,
+                    // whose answer was settled when it did.
                     state.stop.cancel()
                 }
                 null -> {}

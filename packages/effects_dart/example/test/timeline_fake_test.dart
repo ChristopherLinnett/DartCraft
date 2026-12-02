@@ -19,6 +19,15 @@ List<Map<String, Object?>> linesOf(String name) => <Map<String, Object?>>[
     jsonDecode(line) as Map<String, Object?>,
 ];
 
+/// What one round of a document reads of the engine: the one list [readsOf] reads, and the one
+/// whole a case of the session is held to.
+const List<String> round = <String>[
+  EngineTools.getState,
+  EngineTools.history,
+  EngineTools.getProject,
+  EngineTools.getComp,
+];
+
 /// Runs the session's [steps] through the model, holds each of its answers to the one of [replies]
 /// that the engine gave, and answers the names of the cases it held.
 Future<List<String>> replay(
@@ -37,24 +46,50 @@ Future<List<String>> replay(
         // The session's other composition and its layer took the numbers up to it.
         ..nextLayer = 100;
 
-  // No row is reordered above another by the other's id.
+  // No row is reordered above another by the other's id. These two cases stand outside what is
+  // counted — and are still held to be lines of the file, by their names: a recording that
+  // dropped them would otherwise drop them from the check too.
   const Set<String> notMade = <String>{
     'case: reorder above a layer',
     'case: refused: above itself',
   };
+  expect(<String>[
+    for (final Map<String, Object?> step in steps)
+      if (step['method'] == 'ping') step['id']! as String,
+  ], containsAll(notMade));
   final List<String> held = <String>[];
   final int first = steps.indexWhere(
     (Map<String, Object?> step) => step['method'] == 'ping',
   );
   bool made = true;
+  String caseName = '';
+  int commandsIn = 0;
+  final Set<String> readsIn = <String>{};
+
+  /// Counts the case that just ended: it is no case of the session until it has held its own
+  /// command and a whole round of reads among its lines. A case whose records were dropped from
+  /// the file is named, not counted short of it.
+  void counts() {
+    expect(commandsIn, greaterThan(0), reason: '$caseName holds no command');
+    expect(
+      readsIn,
+      containsAll(round),
+      reason: '$caseName reads no whole round',
+    );
+    held.add(caseName);
+  }
+
   for (int at = first; at < steps.length; at++) {
     if (steps[at]['method'] == 'ping') {
+      if (caseName.isNotEmpty && made) counts();
       // From here on the session locks a layer, and then opens another composition: no model of
       // a timeline does.
       if (steps[at]['id'] == 'setup: lock A') break;
       final String name = steps[at]['id']! as String;
+      caseName = name;
       made = !notMade.contains(name);
-      if (made) held.add(name);
+      commandsIn = 0;
+      readsIn.clear();
       continue;
     }
     if (!made) continue;
@@ -62,7 +97,7 @@ Future<List<String>> replay(
         steps[at]['params']! as Map<String, Object?>;
     final Map<String, Object?> arguments =
         call['arguments']! as Map<String, Object?>;
-    final String where = '${held.last}, line ${at + 1}';
+    final String where = '$caseName, line ${at + 1}';
     final String tool = call['name']! as String;
 
     /// This line's reply, judged whole before anything else is read of it: it answers the step
@@ -98,6 +133,7 @@ Future<List<String>> replay(
 
     if (tool != EngineTools.commandRun ||
         arguments['id'] == EngineCommandIds.jobsList) {
+      if (round.contains(tool)) readsIn.add(tool);
       final Object? given = await fake.read(tool, arguments);
       // What the session holds beside the one composition: the steps that made it, and the
       // project's other items.
@@ -126,6 +162,7 @@ Future<List<String>> replay(
       }
       continue;
     }
+    commandsIn++;
     final Map<String, Object?> params =
         arguments['params']! as Map<String, Object?>;
     Object? given;
@@ -153,44 +190,6 @@ Future<List<String>> replay(
   return held;
 }
 
-/// Whether the model's reading of the state, [given], agrees with the engine's [engine]: the
-/// figures a timeline reads are compared as it reads them, and the composition the engine holds
-/// active has its time compared whole — its presence on each side with its value, so a model
-/// answering no time where the engine answered one, or the other way about, is a difference.
-/// The recording's other compositions stand aside by name: their entries in [engine] name those
-/// compositions and no comparison is made of them.
-void sayState(Object? given, Object? engine, String where) {
-  final Map<String, Object?> model = given! as Map<String, Object?>;
-  final Map<String, Object?> state =
-      (engine! as Map<String, Object?>)['state']! as Map<String, Object?>;
-  expectSaid(
-    <String, Object?>{
-      for (final String figure in const <String>[
-        'active_comp',
-        'selected_layers',
-      ])
-        figure: model[figure],
-    },
-    state,
-    where,
-  );
-  final Map<String, Object?> engineTimes =
-      state['times']! as Map<String, Object?>;
-  final Map<String, Object?> modelTimes =
-      model['times']! as Map<String, Object?>;
-  final String active = '${state['active_comp']}';
-  expect(
-    <String, Object?>{
-      for (final MapEntry<String, Object?> time in modelTimes.entries)
-        if (time.key == active) time.key: time.value,
-    },
-    <String, Object?>{
-      if (engineTimes.containsKey(active)) active: engineTimes[active],
-    },
-    reason: where,
-  );
-}
-
 /// An agreement that weighs no figure: what the project says is of the run, and the reply being
 /// there at all is all the model is held to.
 void nothingOfTheRun(Object? given, Object? engine, String where) {}
@@ -198,12 +197,7 @@ void nothingOfTheRun(Object? given, Object? engine, String where) {}
 /// Everything a round of a document reads of [fake].
 Future<Map<String, Object?>> readsOf(FakeComposition fake) async =>
     <String, Object?>{
-      for (final String tool in const <String>[
-        EngineTools.getState,
-        EngineTools.history,
-        EngineTools.getProject,
-        EngineTools.getComp,
-      ])
+      for (final String tool in round)
         tool: await fake.read(tool, const <String, Object?>{}),
     };
 
@@ -374,11 +368,13 @@ void main() {
     );
   });
 
-  test('the fake holds its own of the layers a test hands it', () {
+  test('the fake answers with values, changed only through the fake', () {
     final FakeLayer seed = FakeLayer(4, 'A');
     final FakeComposition fake = FakeComposition(<FakeLayer>[seed]);
-    // A timing that names a missing layer beside a live one is refused; it moves neither the
-    // layer the fake holds nor the one it was handed.
+    // Nothing handed in or handed out can be moved in place: no one can add to the lists of the
+    // state, and what a test keeps of a layer is a value nothing moves behind the fake's back.
+    expect(() => fake.layers.add(FakeLayer(5, 'B')), throwsUnsupportedError);
+    expect(() => fake.selected.add(5), throwsUnsupportedError);
     expect(
       refusalOf(
         () => fake.run(EngineCommandIds.layerTiming, <String, Object?>{
@@ -389,20 +385,164 @@ void main() {
       'no layer 999 (use a layer id, "#n" or a name from comp.info)',
     );
     expect(fake.layer(4).inPoint, 0);
-    expect(
-      seed.inPoint,
-      0,
-      reason:
-          'the fake took its own copy in, so nothing moves it behind the fake',
-    );
-    // The setter takes its copies too, and what the fake gives out are its own: a test moves a
-    // layer of the fake through the fake, which is how the engine's own layers are moved.
+    expect(seed.inPoint, 0);
+    // The one way a test sets a new value — its own, or one read of the fake — is through the
+    // fake, whole, which is how the engine's own layers change too.
     final FakeLayer later = FakeLayer(5, 'B');
     fake.layers = <FakeLayer>[later];
-    later.inPoint = 2;
-    expect(fake.layer(5).inPoint, 0);
-    fake.layer(5).outPoint = 8;
-    expect(fake.layers.single.outPoint, 8);
+    expect(fake.layers, <FakeLayer>[later]);
+    fake.replace(fake.layer(5).withInPoint(2));
+    expect(fake.layer(5).inPoint, 2);
+    expect(later.inPoint, 0, reason: 'what the test keeps stands as it was');
+  });
+
+  test('what a test keeps of the state stands as it was, refused or not', () {
+    final FakeComposition fake = FakeComposition.named(<String>['A', 'B'])
+      ..selected = <int>[4]
+      ..time = 5;
+    final FakeLayer kept = fake.layer(4);
+    final List<FakeLayer> listed = fake.layers;
+    final List<int> selection = fake.selected;
+    final double timeWas = fake.time;
+    // A timing that names a missing layer beside a live one looked at the live one and moved
+    // nothing: a state is published only once its answer is whole.
+    expect(
+      refusalOf(
+        () => fake.run(EngineCommandIds.layerTiming, <String, Object?>{
+          'layers': <int>[4, 999],
+          'delta': 2,
+        }),
+      ),
+      'no layer 999 (use a layer id, "#n" or a name from comp.info)',
+    );
+    expect((kept.inPoint, kept.outPoint, kept.start), (0.0, 10.0, 0.0));
+    expect(fake.layers, listed);
+    expect(fake.selected, selection);
+    expect(fake.time, timeWas, reason: 'a refusal moves no playhead');
+    // A batch publishes none of its steps when one of them is refused, those before it
+    // included, of the composition and of the selection alike.
+    expect(
+      refusalOf(
+        () => fake.run(EngineCommandIds.engineBatch, <String, Object?>{
+          'label': 'Two',
+          'steps': <RunStep>[
+            RunStep(
+              EngineCommandIds.layerTiming,
+              params: <String, Object?>{
+                'layers': <int>[4],
+                'delta': 2,
+              },
+            ),
+            RunStep(
+              EngineCommandIds.editSplitLayer,
+              params: <String, Object?>{
+                'layers': <int>[999],
+              },
+            ),
+          ],
+        }),
+      ),
+      startsWith('step 2 (edit.splitLayer)'),
+    );
+    expect((kept.inPoint, kept.outPoint, kept.start), (0.0, 10.0, 0.0));
+    expect(fake.layers, listed);
+    expect(fake.selected, selection);
+    // An accepted command answers a new state; what was kept of the old one still stands as it
+    // was, moved by nothing.
+    fake.run(EngineCommandIds.layerTiming, <String, Object?>{
+      'layers': <int>[4],
+      'delta': 2,
+    });
+    expect((kept.inPoint, kept.outPoint, kept.start), (0.0, 10.0, 0.0));
+    expect(fake.layer(4).inPoint, 2);
+    expect(fake.layers, isNot(listed));
+    expect(fake.selected, selection);
+  });
+
+  test('the keys of a command are read by their kind, as the engine reads them', () async {
+    final FakeComposition fake = FakeComposition.named(<String>['A', 'B', 'C'])
+      ..selected = <int>[4];
+    final Map<String, Object?> before = await readsOf(fake);
+    // The engine reads an id as a whole number and nothing else, measured on its command line:
+    // a composition written with a decimal point is no composition to it, a layer id likewise
+    // no layer, and a time written otherwise is as no time at all. Each is refused before the
+    // command of it can move a layer of the state, in the engine's own words.
+    for (final (String command, Map<String, Object?> params, String words)
+        in <(String, Map<String, Object?>, String)>[
+          (
+            EngineCommandIds.layerTiming,
+            <String, Object?>{
+              'layers': <int>[4],
+              'delta': 1,
+              'comp': 1.0,
+            },
+            'no composition 1.0',
+          ),
+          (
+            EngineCommandIds.layerArrange,
+            <String, Object?>{
+              'layers': <int>[4],
+              'index': 2,
+              'comp': 1.0,
+            },
+            'no composition 1.0',
+          ),
+          (
+            EngineCommandIds.layerTiming,
+            <String, Object?>{
+              'layers': <Object?>[4.0],
+              'delta': 1,
+            },
+            'no layer 4.0 (use a layer id, "#n" or a name from comp.info)',
+          ),
+          (
+            EngineCommandIds.layerArrange,
+            <String, Object?>{
+              'layers': <Object?>[4.0],
+              'index': 2,
+            },
+            'no layer 4.0 (use a layer id, "#n" or a name from comp.info)',
+          ),
+          (
+            EngineCommandIds.editSplitLayer,
+            <String, Object?>{
+              'layers': <Object?>[4.0],
+            },
+            'no layer 4.0 (use a layer id, "#n" or a name from comp.info)',
+          ),
+          (
+            EngineCommandIds.timeSet,
+            <String, Object?>{'time': '5'},
+            'invalid parameters for `time.set`: need `time`, `frame` or `timecode`',
+          ),
+        ]) {
+      expect(refusalOf(() => fake.run(command, params)), words);
+    }
+    expect(await readsOf(fake), before);
+    // A place is read whole or not at all, and a `to` of no word the engine knows is none:
+    // measured to be answered made, the default taking the layer to the front, not refused.
+    void arrange(Map<String, Object?> place) =>
+        fake.run(EngineCommandIds.layerArrange, <String, Object?>{
+          'layers': <int>[28],
+          ...place,
+        });
+    List<int> ids() => <int>[for (final FakeLayer one in fake.layers) one.id];
+    arrange(<String, Object?>{'index': 2.0, 'to': 'front'});
+    expect(ids(), <int>[28, 4, 52]);
+    arrange(<String, Object?>{'to': 'middle'});
+    // No word the engine knows is no place either, and the default stands.
+    expect(ids(), <int>[28, 4, 52]);
+    // A whole index is a place, counted from the top of what the engine lists.
+    arrange(<String, Object?>{'index': 2});
+    expect(ids(), <int>[4, 28, 52]);
+    // The selection drops what it cannot read, which the engine was measured to do beside a
+    // live id, and a lone id reads as the one-element list.
+    fake.run(EngineCommandIds.layerSelect, <String, Object?>{
+      'layers': <Object?>[4.0, 28],
+    });
+    expect(fake.selected, <int>[28]);
+    fake.run(EngineCommandIds.layerSelect, <String, Object?>{'layers': 4});
+    expect(fake.selected, <int>[4]);
   });
 
   test('a command the engine would not take is not answered as made', () async {
@@ -522,6 +662,78 @@ void main() {
         <String, Object?>{'in': 1.0},
         'a layer',
       );
+      // A map the model answers empty says the engine's figure is empty too: it agrees with an
+      // empty one alone, never with whatever the engine holds.
+      expect(
+        () => expectSaid(
+          <String, Object?>{'in': 1.0, 'times': <String, Object?>{}},
+          <String, Object?>{
+            'in': 1.0,
+            'times': <String, Object?>{'1': 5},
+          },
+          'a state',
+        ),
+        throwsA(isA<TestFailure>()),
+      );
+      expectSaid(
+        <String, Object?>{'times': <String, Object?>{}},
+        <String, Object?>{'times': <String, Object?>{}},
+        'a state',
+      );
     },
   );
+
+  test("the active composition's time is compared present on both sides or "
+      'neither', () {
+    Map<String, Object?> engine(Map<String, Object?> times) =>
+        <String, Object?>{
+          'state': <String, Object?>{
+            'active_comp': 1,
+            'selected_layers': <int>[],
+            'times': times,
+          },
+        };
+    Map<String, Object?> model(Map<String, Object?> times) => <String, Object?>{
+      'active_comp': 1,
+      'selected_layers': <int>[],
+      'times': times,
+    };
+    // A playhead the model answers that the engine did not, one it leaves out that the engine
+    // answered, and one it answers at another tick, are each a difference.
+    expect(
+      () => sayState(
+        model(<String, Object?>{'1': 126008000000}),
+        engine(<String, Object?>{}),
+        'a round',
+      ),
+      throwsA(isA<TestFailure>()),
+    );
+    expect(
+      () => sayState(
+        model(<String, Object?>{}),
+        engine(<String, Object?>{'1': 126008000000}),
+        'a round',
+      ),
+      throwsA(isA<TestFailure>()),
+    );
+    expect(
+      () => sayState(
+        model(<String, Object?>{'1': 126008000000}),
+        engine(<String, Object?>{'1': 127000000000}),
+        'a round',
+      ),
+      throwsA(isA<TestFailure>()),
+    );
+    // Present on each side with the one tick, and absent on each, are agreement.
+    sayState(
+      model(<String, Object?>{'1': 126008000000}),
+      engine(<String, Object?>{'1': 126008000000}),
+      'a round',
+    );
+    sayState(
+      model(<String, Object?>{}),
+      engine(<String, Object?>{}),
+      'a round',
+    );
+  });
 }

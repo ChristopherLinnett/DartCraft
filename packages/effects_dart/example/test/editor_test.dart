@@ -968,6 +968,7 @@ void main() {
     const Map<String, String> shows = <String, String>{
       'Media': 'Import media',
       'Timeline': 'Split',
+      'Inspector': 'Select a layer to see its properties',
     };
 
     final List<EditorPart> withPane = <EditorPart>[
