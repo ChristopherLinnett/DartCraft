@@ -419,6 +419,7 @@ final class StandInHost {
   int _lastJob = 0;
   bool _isListenedTo = false;
   bool _previewsHeard = false;
+  int _previewListens = 0;
   int _previewsMade = 0;
   final Map<int, _HeldPreview> _previews = {};
 
@@ -521,8 +522,12 @@ final class StandInHost {
     setMockMessageHandler(_previewEvents, (message) async {
       // Dart asks to hear a preview's reports when it makes its first preview, and to hear no more when nothing
       // listens.
-      _previewsHeard =
-          pigeonMethodCodec.decodeMethodCall(message).method == 'listen';
+      if (pigeonMethodCodec.decodeMethodCall(message).method == 'listen') {
+        _previewsHeard = true;
+        _previewListens++;
+      } else {
+        _previewsHeard = false;
+      }
       return pigeonMethodCodec.encodeSuccessEnvelope(null);
     });
   }
@@ -764,6 +769,37 @@ final class StandInHost {
         return null;
       });
 
+  /// Puts a preview report on the host's own events channel as it stands: the [event] as a native side would tell
+  /// it, or, in its place, a [failure] that falls the stream. It reads none of the host's own rules and holds no
+  /// preview: what no real preview would tell crosses only through here, and [reportPreview] is this crossing of a
+  /// report the host has read its rules over. Completes once a preview hears it, and throws a [StateError] when
+  /// nothing that runs now can.
+  ///
+  /// @nodoc
+  @internal
+  Future<void> rawPreviewReport({PreviewEventMessage? event, String? failure}) {
+    final message = switch ((event, failure)) {
+      (final PreviewEventMessage told, null) =>
+        pigeonMethodCodec.encodeSuccessEnvelope(told),
+      (null, final String words) => pigeonMethodCodec.encodeErrorEnvelope(
+        code: 'internal',
+        message: words,
+        details: null,
+      ),
+      _ => throw ArgumentError(
+        'a preview report is an event, or a failure that falls the stream: '
+        'give one of event and failure, not both',
+      ),
+    };
+    return _heard(
+      _previewEvents,
+      message,
+      'no preview heard the report: reports are heard in the zone the first '
+      'preview over this host was made in. Install a host in setUp and not in '
+      'setUpAll, so each test has its own, and report where that preview was made.',
+    );
+  }
+
   /// Reports [report], as the native side tells it unasked. Every way a report ends is written here once, in the
   /// order the host reads them:
   ///
@@ -797,9 +833,8 @@ final class StandInHost {
     final shown = frame == null ? null : preview.drawUnasked(frame);
     final stats = report.stats;
     final size = report.size;
-    await _heard(
-      _previewEvents,
-      PreviewEventMessage(
+    await rawPreviewReport(
+      event: PreviewEventMessage(
         preview: report.preview,
         status: told,
         shown: shown,
@@ -813,8 +848,6 @@ final class StandInHost {
               ),
         size: size == null ? null : _sizeMessage(size),
       ),
-      'no preview heard the report: reports are heard in the zone the first preview over this host was made in. Install '
-      'a host in setUp and not in setUpAll, so each test has its own, and report where that preview was made.',
     );
   }
 
@@ -856,15 +889,11 @@ final class StandInHost {
     );
   }
 
-  /// Sends [event] on [channel], and completes once whoever listens there has heard it. Throws a [StateError] of
-  /// [unheard] when nothing that runs now can.
-  Future<void> _heard(String channel, Object event, String unheard) async {
+  /// Sends the encoded [message] on [channel], and completes once whoever listens there has heard it. Throws a
+  /// [StateError] of [unheard] when nothing that runs now can.
+  Future<void> _heard(String channel, ByteData message, String unheard) async {
     var isHeard = false;
-    ui.channelBuffers.push(
-      channel,
-      pigeonMethodCodec.encodeSuccessEnvelope(event),
-      (_) => isHeard = true,
-    );
+    ui.channelBuffers.push(channel, message, (_) => isHeard = true);
     // Whoever hears it answers in a zone of its own, and one whose test has ended answers never: the turns are counted
     // here, since a timer would not run in the fake time of a widget test.
     for (var turn = 0; turn < _turnsToHear && !isHeard; turn++) {
@@ -890,11 +919,13 @@ final class StandInHost {
     }
     await _heard(
       _jobEvents,
-      JobEventMessage(
-        job: id,
-        done: progress.done,
-        total: progress.total,
-        secondsLeft: progress.secondsLeft,
+      pigeonMethodCodec.encodeSuccessEnvelope(
+        JobEventMessage(
+          job: id,
+          done: progress.done,
+          total: progress.total,
+          secondsLeft: progress.secondsLeft,
+        ),
       ),
       'no job heard the report: reports are heard in the zone the first job over this host was started in. Install '
       'a host in setUp and not in setUpAll, so each test has its own, and report where that job was started.',
@@ -955,6 +986,13 @@ final class StandInHost {
 
   /// The previews ended so far, by their numbers, once for each end.
   List<int> get previewEnds => [...callsOf('endPreview').map(_previewEnd)];
+
+  /// The times this Dart asked to hear the preview reports, which its first preview does and no later one does
+  /// again.
+  ///
+  /// @nodoc
+  @internal
+  int get previewListens => _previewListens;
 
   /// Scripts [method] with the value [answer] gives, or with the refusal it throws.
   void _on(

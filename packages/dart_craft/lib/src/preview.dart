@@ -610,19 +610,18 @@ final class PreviewController {
 /// An app never makes one: [PreviewController.create] reaches the one its engine's bridge holds.
 final class Previews {
   /// The previews made through the bridge's own API, whose calls fail as its crossing says, hearing the native
-  /// side's reports from its events, for the Dart isolate its session names.
-  Previews(this._api, this._crossing, this._events, this._session);
+  /// side's own reports, for the Dart isolate its session names.
+  Previews(this._api, this._crossing, this._session);
 
   final CraftBridgeApi _api;
   final Future<T> Function<T>(Future<T> Function() call) _crossing;
-  final Stream<PreviewEventMessage> Function() _events;
   final int _session;
   final Map<int, PreviewController> _controllers = {};
   StreamSubscription<PreviewEventMessage>? _listening;
 
   Future<PreviewController> _create(CraftEngine engine, Size pixelSize) async {
     // Listening comes first, so that nothing a new preview tells is sent before anybody hears it.
-    _listening ??= _events().listen(
+    _listening ??= previewEvents().listen(
       (event) => _controllers[event.preview]?._told(event),
       // A stream that fails has nothing to tell: every call still answers for itself.
       onError: (Object _) {},
