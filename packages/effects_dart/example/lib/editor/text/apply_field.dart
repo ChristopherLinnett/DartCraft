@@ -13,6 +13,7 @@ import '../common/edit_turn.dart';
 import '../common/failure_words.dart';
 import 'outside_tap.dart';
 import 'slice_view.dart';
+import 'unfinished_fields.dart';
 
 /// A field whose text belongs to the project and is written to it once per finished edit.
 ///
@@ -29,6 +30,7 @@ import 'slice_view.dart';
 /// | [finish] answered with nothing, the write taken but its text not heard | the base becomes what was written, which the field shows already, until a read is told |
 /// | [finish] thrown | nothing of the write stands: the base stays what it was, and is shown, with the refusal told under the field |
 /// | finished while another edit has the project's turn | nothing is sent: the text stays the person's, with why told under the field |
+/// | the project left while it holds a draft | the same finish, asked of it by the pane: whether it stands finished is what the leave is told |
 ///
 /// Finishing is the check or leaving the field, which the keyboard's done of a field of one line
 /// does, and a tap elsewhere ([OutsideTap]): what the field holds is sent once, by [finish], and the
@@ -120,6 +122,15 @@ class _ApplyFieldState extends State<ApplyField> {
   /// A tap elsewhere leaves the field.
   late final OutsideTap _outside = OutsideTap(_focus.unfocus);
 
+  /// The pane gathering this field for the leaving of the project, while it stands in one, and the
+  /// call that takes it off the gathering again.
+  UnfinishedFields? _pane;
+  VoidCallback? _offThePane;
+
+  /// The finish of this field that is on its way, if one is: a second ask waits for it and answers
+  /// what it answers, asking the engine for nothing beside.
+  Future<bool>? _finishing;
+
   @override
   void initState() {
     super.initState();
@@ -151,7 +162,18 @@ class _ApplyFieldState extends State<ApplyField> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final UnfinishedFields? pane = UnfinishedFieldsScope.maybeOf(context);
+    if (identical(pane, _pane)) return;
+    _offThePane?.call();
+    _pane = pane;
+    _offThePane = pane?.add(_finish);
+  }
+
+  @override
   void dispose() {
+    _offThePane?.call();
     _outside.dispose();
     _focus.removeListener(_leftTheField);
     _field.removeListener(_typed);
@@ -203,12 +225,29 @@ class _ApplyFieldState extends State<ApplyField> {
   ///
   /// It is sent with the project's turn: while another edit has it nothing is sent, and what the
   /// field holds stays the person's, with why, to be finished again.
-  Future<void> _finish() async {
-    if (_sending || !_person) return;
+  ///
+  /// Answers whether the field stands finished: `true` where it held nothing to send or the write
+  /// stood, `false` where the turn held it back or the engine refused it — each told under the
+  /// field, for the person to finish again in the project they have not left.
+  Future<bool> _finish() {
+    if (_finishing case final Future<bool> onTheWay) return onTheWay;
+    final Future<bool> finishing = _finishNow().whenComplete(
+      () => _finishing = null,
+    );
+    _finishing = finishing;
+    return finishing;
+  }
+
+  Future<bool> _finishNow() async {
+    if (_sending || !_person) return true;
     final String written = _field.text;
-    if (!await widget.edits.run(() => _write(written)) && mounted) {
-      setState(() => _refusal = anotherEdit);
+    if (!await widget.edits.run(() => _write(written))) {
+      if (mounted) setState(() => _refusal = anotherEdit);
+      return false;
     }
+    // What the write left behind says whether it stood: a refusal told under the field, and the
+    // person's text back over it once the engine has taken nothing, are both a not yet.
+    return _refusal == null && !_person;
   }
 
   /// Writes [written], and shows what the engine answers of it.

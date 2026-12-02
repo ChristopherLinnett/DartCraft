@@ -62,6 +62,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     // One that is still opening, or did not open, has nothing to ask of.
     final ProjectSession? session = _session;
     if (session != null) {
+      // The parts finish what they hold before the engine is asked about it, so that what one of
+      // them writes of the person's counts among what the project has to save. What a part cannot
+      // finish keeps the person in the project; the back that asked is none, and the next asks
+      // again.
+      if (!await session.settleForLeave()) {
+        if (mounted) setState(() => _leaving = false);
+        return;
+      }
       if (!await _mayLeave(session)) {
         if (mounted) setState(() => _leaving = false);
         return;

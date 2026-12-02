@@ -19,6 +19,7 @@ import 'package:effects_dart_example/editor/common/media_importer.dart';
 import 'package:effects_dart_example/editor/shell/parts.dart';
 import 'package:effects_dart_example/editor/shell/workspace_layout.dart';
 import 'package:effects_dart_example/editor/shell/workspace_screen.dart';
+import 'package:effects_dart_example/editor/timeline/timeline_pane.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -696,6 +697,248 @@ void main() {
       expect(newProject, findsOneWidget);
     });
 
+    // The leaving of a project asks its parts to finish what they hold before it asks the
+    // engine anything. These screens carry one part the workspace's own list has none of: its
+    // pane tells the session, for as long as it stands, how to settle for the leave, so that
+    // every settling, asking and going can be heard in one list of order.
+
+    /// The part whose pane settles for the leave as [settle] answers, saying 'settled' as it
+    /// does into [order], and 'gone' when the pane goes away.
+    EditorPart hookedPart(List<String> order, Future<bool> Function() settle) =>
+        EditorPart(
+          title: 'Hooked',
+          pane: EditorPane(
+            region: PaneRegion.details,
+            icon: Icons.link,
+            builder: (BuildContext context, ProjectSession session) =>
+                _HookedPane(
+                  session: session,
+                  settles: () async {
+                    order.add('settled');
+                    return await settle();
+                  },
+                  went: () => order.add('gone'),
+                ),
+          ),
+        );
+
+    /// The screen of a made project whose engine says 'asked' into [order] for every call,
+    /// built of [parts].
+    Future<void> hookedScreen(
+      WidgetTester tester, {
+      required List<String> order,
+      required List<EditorPart> parts,
+    }) async {
+      final ProjectFolder folder = await made(tester, 'Hooked');
+      await tester.pumpWidget(
+        EditorScope(
+          environment: environment(
+            answer: (Map<String, Object?> params) {
+              order.add('asked');
+              return null;
+            },
+          ),
+          child: MaterialApp(
+            home: WorkspaceScreen(folder: folder, parts: parts),
+          ),
+        ),
+      );
+      await until(tester, find.widgetWithText(Tab, 'Hooked'));
+    }
+
+    testWidgets('a part settles what it holds before the project is asked what '
+        'it owes, and the engine ends only once the leave has gone on', (
+      WidgetTester tester,
+    ) async {
+      final List<String> order = <String>[];
+      final Completer<bool> standsFinished = Completer<bool>();
+      await hookedScreen(
+        tester,
+        order: order,
+        parts: <EditorPart>[
+          ...editorParts,
+          hookedPart(order, () => standsFinished.future),
+        ],
+      );
+      order.clear();
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
+      // The part is still answering: nothing has been asked of the engine, and the
+      // engine it writes to stands open.
+      expect(order, <String>[
+        'settled',
+      ], reason: 'the engine is asked nothing while a part is settling');
+      expect(await hasEnded(tester, started.single), isFalse);
+      standsFinished.complete(true);
+      // The asking of the project stands by its own words: it is the ask to save, and that
+      // is standing now, after the part had finished.
+      await until(tester, find.text('Unsaved changes'));
+      expect(order.first, 'settled');
+      await tester.tap(find.text('Discard'));
+      await waitFor(
+        tester,
+        () => find.byType(WorkspaceScreen).evaluate().isEmpty,
+      );
+      expect(await hasEnded(tester, started.single), isTrue);
+    });
+
+    testWidgets('what a part cannot finish keeps the person in the project, '
+        'and the next back asks again', (WidgetTester tester) async {
+      final List<String> order = <String>[];
+      bool standsFinished = false;
+      await hookedScreen(
+        tester,
+        order: order,
+        parts: <EditorPart>[
+          ...editorParts,
+          hookedPart(order, () async => standsFinished),
+        ],
+      );
+      order.clear();
+      await tester.binding.handlePopRoute();
+      for (int turns = 0; turns < 20; turns++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      // The leave stopped at the part: the engine was asked nothing, and stands open.
+      expect(order, <String>['settled']);
+      expect(find.text('Unsaved changes'), findsNothing);
+      expect(find.byType(WorkspaceScreen), findsOneWidget);
+      expect(await hasEnded(tester, started.single), isFalse);
+      standsFinished = true;
+      // The back that was stopped is none, not a lock: the next asks everything again.
+      await tester.binding.handlePopRoute();
+      await until(tester, find.text('Unsaved changes'));
+      await tester.tap(find.text('Cancel'));
+      await waitFor(
+        tester,
+        () => find.text('Unsaved changes').evaluate().isEmpty,
+      );
+      expect(find.byType(WorkspaceScreen), findsOneWidget);
+    });
+
+    testWidgets('a part that throws when asked to settle is answered as one '
+        'that cannot finish', (WidgetTester tester) async {
+      final List<String> order = <String>[];
+      Exception? trouble = FormatException('the field cannot be finished');
+      await hookedScreen(
+        tester,
+        order: order,
+        parts: <EditorPart>[
+          ...editorParts,
+          hookedPart(order, () async {
+            if (trouble case final Exception failure) throw failure;
+            return true;
+          }),
+        ],
+      );
+      order.clear();
+      await tester.binding.handlePopRoute();
+      for (int turns = 0; turns < 20; turns++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(find.text('Unsaved changes'), findsNothing);
+      expect(find.byType(WorkspaceScreen), findsOneWidget);
+      expect(await hasEnded(tester, started.single), isFalse);
+      trouble = null;
+      await tester.binding.handlePopRoute();
+      await until(tester, find.text('Unsaved changes'));
+      await tester.tap(find.text('Cancel'));
+    });
+
+    testWidgets('a part that has gone settles nothing of the leave', (
+      WidgetTester tester,
+    ) async {
+      final List<String> order = <String>[];
+      // The part stands in the list all along: what takes its way of settling off the leave
+      // is its pane going away, as one does when a switch moves it to a place built anew.
+      bool paneStands = true;
+      final List<EditorPart> parts = <EditorPart>[
+        ...editorParts,
+        EditorPart(
+          title: 'Hooked',
+          pane: EditorPane(
+            region: PaneRegion.details,
+            icon: Icons.link,
+            builder: (BuildContext context, ProjectSession session) =>
+                paneStands
+                ? _HookedPane(
+                    session: session,
+                    settles: () async {
+                      order.add('settled from a gone pane');
+                      return true;
+                    },
+                    went: () => order.add('gone'),
+                  )
+                : const SizedBox(),
+          ),
+        ),
+      ];
+      final ProjectFolder folder = await made(tester, 'Hooked');
+      final EditorEnvironment screenEnvironment = environment(
+        answer: (Map<String, Object?> params) {
+          order.add('asked');
+          return null;
+        },
+      );
+      Widget screen() => EditorScope(
+        environment: screenEnvironment,
+        child: MaterialApp(
+          home: WorkspaceScreen(folder: folder, parts: parts),
+        ),
+      );
+      await tester.pumpWidget(screen());
+      await until(tester, find.widgetWithText(Tab, 'Hooked'));
+      order.clear();
+      paneStands = false;
+      await tester.pumpWidget(screen());
+      expect(order, contains('gone'));
+      order.clear();
+      await tester.binding.handlePopRoute();
+      await until(tester, find.text('Unsaved changes'));
+      expect(order, isNot(contains('settled from a gone pane')));
+      await tester.tap(find.text('Discard'));
+      await waitFor(
+        tester,
+        () => find.byType(WorkspaceScreen).evaluate().isEmpty,
+      );
+    });
+
+    testWidgets('a second back while the parts are settling is none, and '
+        'settles them once', (WidgetTester tester) async {
+      final List<String> order = <String>[];
+      final Completer<bool> standsFinished = Completer<bool>();
+      await hookedScreen(
+        tester,
+        order: order,
+        parts: <EditorPart>[
+          ...editorParts,
+          hookedPart(order, () => standsFinished.future),
+        ],
+      );
+      order.clear();
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      for (int turns = 0; turns < 20; turns++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(
+        order.where((String word) => word == 'settled'),
+        hasLength(1),
+        reason: 'the second back settles nothing a second time',
+      );
+      expect(find.text('Unsaved changes'), findsNothing);
+      standsFinished.complete(true);
+      await until(tester, find.text('Unsaved changes'));
+      expect(order.where((String word) => word == 'settled'), hasLength(1));
+      await tester.tap(find.text('Discard'));
+      await waitFor(
+        tester,
+        () => find.byType(WorkspaceScreen).evaluate().isEmpty,
+      );
+    });
+
     /// Opens the project called [name] over an engine that answers a save with what [saved] gives.
     Future<void> openToSave(
       WidgetTester tester,
@@ -1049,5 +1292,129 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    testWidgets('a pane the switch of the layout moves keeps what it holds '
+        'across the switch', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1180, 820);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final ProjectSession session =
+          await tester.runAsync(
+            () => sessionOver(
+              FakeComposition.named(<String>['A', 'B', 'C']).engine(),
+            ),
+          ) ??
+          (throw StateError('the project never opened'));
+      Future<void> onScreen() => tester.pumpWidget(
+        EditorScope(
+          environment: EditorEnvironment(store: store),
+          child: MaterialApp(
+            home: Scaffold(
+              appBar: AppBar(),
+              body: WorkspaceLayout(parts: editorParts, session: session),
+            ),
+          ),
+        ),
+      );
+      await onScreen();
+      await settle(tester);
+      // The rows are scrolled along their time, and a layer stands selected:
+      // what the pane holds of its own, and what the project holds beside it.
+      final ScrollableState across = tester.state<ScrollableState>(
+        find
+            .descendant(
+              of: find.byType(CompositionTimeline),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      // Zoomed wide enough that both ways of the layout hold the same scroll.
+      for (int turns = 0; turns < 6; turns++) {
+        if (across.position.maxScrollExtent < 160) {
+          await tester.tap(find.byTooltip('Zoom in'));
+          await tester.pump();
+        }
+      }
+      expect(
+        across.position.maxScrollExtent,
+        greaterThanOrEqualTo(160),
+        reason: 'the rows are wide enough to scroll down time',
+      );
+      across.position.jumpTo(120);
+      await tester.pump();
+      final double scrolled = across.position.pixels;
+      expect(scrolled, greaterThan(0), reason: 'the rows really scrolled');
+      await tester.runAsync(() async {
+        await session.document.engine.layer.select(layers: <int>[28]);
+        await session.document.refresh();
+      });
+      await tester.pump();
+      expect(
+        find.text('Select a layer to see its properties'),
+        findsNothing,
+        reason: 'the selected layer shows its properties',
+      );
+      final Element timeline = tester.element(find.byType(CompositionTimeline));
+      // The narrow way, where the same pane stands among the tabs of every region.
+      tester.view.physicalSize = const Size(820, 1180);
+      await tester.pump(const Duration(milliseconds: 20));
+      await settle(tester);
+      expect(
+        tester.element(find.byType(CompositionTimeline, skipOffstage: false)),
+        same(timeline),
+        reason: 'the out-of-place timeline is the same pane',
+      );
+      expect(across.position.pixels, scrolled);
+      await tester.tap(find.widgetWithText(Tab, 'Timeline'));
+      await settle(tester);
+      expect(tester.element(find.byType(CompositionTimeline)), same(timeline));
+      expect(across.position.pixels, scrolled);
+      // And back to the wide way, holding all of it.
+      tester.view.physicalSize = const Size(1180, 820);
+      await tester.pump(const Duration(milliseconds: 20));
+      await settle(tester);
+      expect(tester.element(find.byType(CompositionTimeline)), same(timeline));
+      expect(across.position.pixels, scrolled);
+      expect(find.text('Select a layer to see its properties'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
   });
+}
+
+/// A pane that tells [session] how to settle for the leave, for as long as it stands: the
+/// settling answers as [settles] does, and [went] is told when the pane goes away and its way
+/// of settling is taken off the leave with it.
+class _HookedPane extends StatefulWidget {
+  const _HookedPane({
+    required this.session,
+    required this.settles,
+    required this.went,
+  });
+
+  final ProjectSession session;
+  final Future<bool> Function() settles;
+  final VoidCallback went;
+
+  @override
+  State<_HookedPane> createState() => _HookedPaneState();
+}
+
+class _HookedPaneState extends State<_HookedPane> {
+  late final VoidCallback _offTheLeave;
+
+  @override
+  void initState() {
+    super.initState();
+    _offTheLeave = widget.session.onLeaving(widget.settles);
+  }
+
+  @override
+  void dispose() {
+    _offTheLeave();
+    widget.went();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const Text('Hooked');
 }

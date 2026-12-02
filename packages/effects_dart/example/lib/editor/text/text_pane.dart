@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../common/project_session.dart';
 import 'templates_section.dart';
 import 'text_layers.dart';
+import 'unfinished_fields.dart';
 
 /// The pane this part puts in the workspace: the text layers of the composition that is active, and
 /// the templates that can be opened.
@@ -20,31 +21,56 @@ class TextPane extends StatefulWidget {
   State<TextPane> createState() => _TextPaneState();
 }
 
-// What has been opened and what is typed and not written yet is nowhere but in the pane: it is kept
-// while another tab of its region is looked at, and it scrolls as one, since a list drops what is
-// scrolled out of its reach.
+// What has been opened and what is typed and not written yet is nowhere but in the pane: a switch of
+// the workspace's layout places this pane rather than building it again, so what stands here stands
+// on both sides of the switch; a host of lazy tabs is asked to keep the pane while it is not the
+// one shown; and it scrolls as one, since a list drops what is scrolled out of its reach. What a
+// field of it holds when the project is left the pane finishes for it — the field's own way of
+// finishing, asked as the project is told of the leave, before the project is asked what it owes.
 class _TextPaneState extends State<TextPane>
     with AutomaticKeepAliveClientMixin {
   @override
   bool get wantKeepAlive => true;
 
+  /// The fields of the pane that can hold a draft of the person's, gathered for the finishing the
+  /// pane does for them when the project is left.
+  final UnfinishedFields _unfinished = UnfinishedFields();
+
+  /// Takes the pane's asking of the project off again, as the pane goes.
+  late final VoidCallback _takesOff;
+
+  @override
+  void initState() {
+    super.initState();
+    _takesOff = widget.session.onLeaving(_unfinished.finishAll);
+  }
+
+  @override
+  void dispose() {
+    _takesOff();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    return SingleChildScrollView(
-      // Nothing of one document's is another's: what was opened and typed in it, and whatever is
-      // still awaited of it, goes with it.
-      key: ObjectKey(widget.session.document),
-      padding: const EdgeInsets.all(8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          const SectionTitle('Text'),
-          TextLayers(session: widget.session),
-          const SectionTitle('Templates'),
-          TemplatesSection(session: widget.session),
-          const SizedBox(height: 8),
-        ],
+    return UnfinishedFieldsScope(
+      fields: _unfinished,
+      child: SingleChildScrollView(
+        // Nothing of one document's is another's: what was opened and typed in it, and whatever is
+        // still awaited of it, goes with it.
+        key: ObjectKey(widget.session.document),
+        padding: const EdgeInsets.all(8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            const SectionTitle('Text'),
+            TextLayers(session: widget.session),
+            const SectionTitle('Templates'),
+            TemplatesSection(session: widget.session),
+            const SizedBox(height: 8),
+          ],
+        ),
       ),
     );
   }

@@ -1,4 +1,5 @@
 import 'package:effects_dart/effects_dart.dart';
+import 'package:flutter/foundation.dart';
 
 import 'edit_turn.dart';
 import 'project_store.dart';
@@ -26,6 +27,36 @@ final class ProjectSession {
   /// project adds its ending here, and every one of them is run by [close], before the engine is
   /// asked to end.
   final List<Future<void> Function()> endings = <Future<void> Function()>[];
+
+  /// The parts that can hold an edit of the person's that is not finished yet, each told of the
+  /// leave by [settleForLeave] before the engine is asked anything of it.
+  final List<Future<bool> Function()> _leaving = <Future<bool> Function()>[];
+
+  /// Says to [settle] that the project is about to be left, and answers the call that takes that
+  /// saying off again. A part whose pane can hold an unfinished edit — a field typed and not
+  /// written — registers while its pane stands and takes itself off as the pane goes, so that no
+  /// part is asked of a place it no longer stands in. [settle] finishes what its part holds, in
+  /// the part's own way of finishing it, and answers whether the leave may be gone on with.
+  VoidCallback onLeaving(Future<bool> Function() settle) {
+    _leaving.add(settle);
+    return () => _leaving.remove(settle);
+  }
+
+  /// Finishes what the parts hold unfinished before the project is left, one after another, and
+  /// answers `false` at the first whose finish answers false or ends in a failure: what a part
+  /// could not finish keeps the person in the project, where they can finish it. Asked again, it
+  /// asks everything once more; what stood finished answers so, asking nothing.
+  Future<bool> settleForLeave() async {
+    for (final Future<bool> Function() settle
+        in List<Future<bool> Function()>.of(_leaving)) {
+      try {
+        if (!await settle()) return false;
+      } on Object {
+        return false;
+      }
+    }
+    return true;
+  }
 
   /// Opens the project of [folder] in a document that [start] gives. A project that has no saved
   /// document yet, as one just made, is made in it and saved, which names the file the later saves

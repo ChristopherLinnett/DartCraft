@@ -8,7 +8,12 @@ const double wideLayoutFrom = 900;
 
 /// Lays out the panes of the [parts] over an open project: the regions side by side where there is
 /// room, and the stage over tabs for every other pane where there is not, as a phone's screen asks.
-class WorkspaceLayout extends StatelessWidget {
+///
+/// Crossing between the two is a place, not a building again: the layout keeps one identity for
+/// every part's pane, and a pane that the other layout shows elsewhere stands there with the same
+/// state it had on the side it came from — what is opened, typed, scrolled or selected in it
+/// included, since it is nowhere but in that state.
+class WorkspaceLayout extends StatefulWidget {
   /// The layout of the panes of [parts] over [session].
   const WorkspaceLayout({
     super.key,
@@ -22,16 +27,33 @@ class WorkspaceLayout extends StatelessWidget {
   /// The open project.
   final ProjectSession session;
 
-  /// The parts whose pane is in one of [regions], in the order of [parts].
+  @override
+  State<WorkspaceLayout> createState() => _WorkspaceLayoutState();
+}
+
+class _WorkspaceLayoutState extends State<WorkspaceLayout> {
+  /// The one identity of each part's pane, held while the layout stands so that it outlives a
+  /// switch between the two ways of laying it out, and stands under no one of them.
+  final Map<EditorPart, GlobalKey> _identities = <EditorPart, GlobalKey>{};
+
+  /// The parts whose pane is in one of [regions], in the order of the parts.
   List<EditorPart> _in(Set<PaneRegion> regions) => <EditorPart>[
-    for (final EditorPart part in parts)
+    for (final EditorPart part in widget.parts)
       if (part.pane case final EditorPane pane
           when regions.contains(pane.region))
         part,
   ];
 
-  Widget _panes(Set<PaneRegion> regions) =>
-      _Panes(parts: _in(regions), session: session);
+  /// The identity of [part]'s pane: the one this layout keeps for it, made the first time a
+  /// place asks, and the same for every place after.
+  Key _identityOf(EditorPart part) =>
+      _identities.putIfAbsent(part, GlobalKey.new);
+
+  Widget _panes(Set<PaneRegion> regions) => _Panes(
+    parts: _in(regions),
+    session: widget.session,
+    identity: _identityOf,
+  );
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -72,11 +94,15 @@ class WorkspaceLayout extends StatelessWidget {
           ),
           Expanded(
             flex: 3,
-            child: _panes(const <PaneRegion>{
-              PaneRegion.library,
-              PaneRegion.timeline,
-              PaneRegion.details,
-            }),
+            child: _Panes(
+              parts: _in(const <PaneRegion>{
+                PaneRegion.library,
+                PaneRegion.timeline,
+                PaneRegion.details,
+              }),
+              session: widget.session,
+              identity: _identityOf,
+            ),
           ),
         ],
       );
@@ -85,39 +111,89 @@ class WorkspaceLayout extends StatelessWidget {
 }
 
 /// The panes of [parts] in one place: the one there is, or one at a time under tabs.
-class _Panes extends StatelessWidget {
-  const _Panes({required this.parts, required this.session});
+///
+/// Every pane stands in the place, the one looked at and the others alike — each carries the
+/// [identity] the layout keeps for its part, and a place built at a switch claims every pane it
+/// is to hold there and then, in that one frame, which is the frame a moved identity can be
+/// claimed in.
+class _Panes extends StatefulWidget {
+  const _Panes({
+    required this.parts,
+    required this.session,
+    required this.identity,
+  });
 
   final List<EditorPart> parts;
   final ProjectSession session;
 
+  /// The one identity of [part]'s pane, the same wherever the layout places it.
+  final Key Function(EditorPart part) identity;
+
+  @override
+  State<_Panes> createState() => _PanesState();
+}
+
+class _PanesState extends State<_Panes> with SingleTickerProviderStateMixin {
+  late final TabController _tabs = TabController(
+    length: widget.parts.length,
+    vsync: this,
+  )..addListener(_toldOfTab);
+
+  void _toldOfTab() => setState(() {});
+
+  @override
+  void dispose() {
+    _tabs.removeListener(_toldOfTab);
+    _tabs.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final List<Widget> panes = <Widget>[
-      for (final EditorPart part in parts)
+      for (final EditorPart part in widget.parts)
         if (part.pane case final EditorPane pane)
           Card(
+            key: widget.identity(part),
             margin: const EdgeInsets.all(4),
             clipBehavior: Clip.antiAlias,
-            child: pane.builder(context, session),
+            child: pane.builder(context, widget.session),
           ),
     ];
     if (panes case <Widget>[final Widget only]) return only;
-    return DefaultTabController(
-      length: panes.length,
-      child: Column(
-        children: <Widget>[
-          TabBar(
-            isScrollable: true,
-            tabAlignment: TabAlignment.center,
-            tabs: <Widget>[
-              for (final EditorPart part in parts)
-                Tab(icon: Icon(part.pane?.icon), text: part.title),
+    return Column(
+      children: <Widget>[
+        TabBar(
+          controller: _tabs,
+          isScrollable: true,
+          tabAlignment: TabAlignment.center,
+          tabs: <Widget>[
+            for (final EditorPart part in widget.parts)
+              Tab(icon: Icon(part.pane?.icon), text: part.title),
+          ],
+        ),
+        Expanded(
+          child: Stack(
+            children: <Widget>[
+              for (int place = 0; place < panes.length; place++)
+                Positioned.fill(
+                  // The panes beside the one looked at are laid out and stand, but are out of
+                  // all else's way: not painted, not met by a tap or the focus's walk, and none
+                  // of them told to a reader.
+                  child: Offstage(
+                    offstage: place != _tabs.index,
+                    // A hidden pane is paused in all of it, its animations included, as a
+                    // tab view keeps the pages it has built beside the looked-at one quiet.
+                    child: TickerMode(
+                      enabled: place == _tabs.index,
+                      child: panes[place],
+                    ),
+                  ),
+                ),
             ],
           ),
-          Expanded(child: TabBarView(children: panes)),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
