@@ -48,10 +48,11 @@ abstract class HostTesting {
         events: JobEventSender = JobEventSender(),
         memory: FrameMemory = hostMemory,
         previews: PreviewHost = PreviewHost(),
+        defaultFolders: (Context) -> Folders = { folders },
         encode: (String) -> ByteArray = { it.toByteArray(Charsets.UTF_8) },
     ) = CraftBridgeHost(
         context,
-        defaultFolders = { folders },
+        defaultFolders = defaultFolders,
         encodeReply = encode,
         events = events,
         memory = memory,

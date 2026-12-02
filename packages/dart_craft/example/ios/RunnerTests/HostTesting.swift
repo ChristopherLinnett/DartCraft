@@ -14,11 +14,12 @@ extension HostTesting {
 
     func host(
         events: JobEventSender = JobEventSender(), memory: any FrameMemory = CLibraryMemory(),
-        delivery: BlockDelivery = begunDelivery(), encode: @escaping @Sendable (String) -> Data = { Data($0.utf8) }
+        delivery: BlockDelivery = begunDelivery(), encode: @escaping @Sendable (String) -> Data = { Data($0.utf8) },
+        defaultFolders: @escaping @Sendable () -> Folders = { .appDefault }
     ) -> CraftBridgeHost {
         StandInEngine.register()
         return CraftBridgeHost(
-            defaultFolders: { .appDefault }, encodeReply: encode, events: events, memory: memory, delivery: delivery)
+            defaultFolders: defaultFolders, encodeReply: encode, events: events, memory: memory, delivery: delivery)
     }
 
     func json(_ text: String) -> FlutterStandardTypedData {
@@ -159,6 +160,9 @@ final class OnAWord: BridgeEngine, @unchecked Sendable {
         reached.say()
         await word.heard()
         if method == Self.fails { throw Self.failure }
+        // As the parent's call does: it reads the cancel once more as the work ends, and throws away the answer
+        // it has by then. The engine's own failure stands above, thrown before this.
+        if Task.isCancelled { throw CraftError.Cancelled }
         return #"{"finished":true}"#
     }
 
@@ -167,6 +171,33 @@ final class OnAWord: BridgeEngine, @unchecked Sendable {
         reached.say()
         await word.heard()
         return try await inner.frame(params: params, format: format)
+    }
+}
+
+/// An engine whose call answers its finished work after a cancel was read, as a call that keeps its
+/// answer rather than reading the cancel again does: what reaches the bridge is a success after the
+/// cancel, and neither host nor bridge is to choose between it and the cancel. Every other call is
+/// the stand-in's.
+final class KeepsItsAnswer: BridgeEngine, @unchecked Sendable {
+    /// Said when the call is reached, before it waits for the test's word to answer with.
+    let reached = Word()
+    /// Said by the test: the call answers its finished work when it is.
+    let word = Word()
+
+    private let inner = StandInEngine()
+
+    func request(_ method: String, params: String) async throws -> String {
+        try await inner.request(method, params: params)
+    }
+    func mcp(_ line: String) async throws -> String? { try await inner.mcp(line) }
+    func recovery() throws -> EngineRecovery { try inner.recovery() }
+    func shutDown() async throws {}
+    func job(_ method: String, params: String, progress: @escaping ProgressHandler) async throws -> String {
+        reached.say()
+        await word.heard()
+        // No look for a cancel on the way out: the work this call finished is its answer, whatever
+        // was cancelled while it did.
+        return #"{"finished":true}"#
     }
 }
 

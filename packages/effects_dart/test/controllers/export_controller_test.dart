@@ -202,6 +202,70 @@ void main() {
     expect((await ended).stage, ExportStage.cancelled);
   });
 
+  test('a cancel that reaches a job whose answer is settled ends nothing: the '
+      'export ends as the job answered, done with its answer', () async {
+    final Future<ExportStatus> ended = rig.start();
+    await settle();
+    rig.job.report(30, 30);
+    // The job had settled its answer before the cancel came, so the cancel finds nothing to
+    // stop: the controller ends the export as it is told and decides nothing of its own.
+    final StandInJob job = rig.job;
+    job.settled = () => job.finish(<String, Object?>{'frames': 30});
+    await rig.controller.cancel();
+    expect(rig.job.cancels, 1);
+    final ExportStatus status = await ended;
+    expect(status.stage, ExportStage.done);
+    expect(status.failure, isNull);
+    expect(status.result, <String, Object?>{'frames': 30});
+    expect(rig.controller.status.value, status);
+  });
+
+  test('a cancel that reaches a job the engine has failed ends nothing: the '
+      'export ends failed, with the engine\'s failure', () async {
+    final Future<ExportStatus> ended = rig.start();
+    await settle();
+    rig.job.report(12, 30);
+    // The engine's own failure stands over a cancel, so it is what the controller is told.
+    const IoException failure = IoException(
+      'the disk is full',
+      message: 'io: the disk is full',
+    );
+    final StandInJob job = rig.job;
+    job.settled = () => job.fail(failure);
+    await rig.controller.cancel();
+    expect(rig.job.cancels, 1);
+    final ExportStatus status = await ended;
+    expect(status.stage, ExportStage.failed);
+    expect(status.failure, failure);
+    expect(status.result, isNull);
+    expect(rig.controller.status.value, status);
+  });
+
+  test('a cancel the call reads as it ends ends the export cancelled with the '
+      'finished file there: the controller invents no failure and deletes '
+      'nothing', () async {
+    final Directory folder = Directory.systemTemp.createTempSync('export-');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final String output = '${folder.path}/out.mp4';
+    final Future<ExportStatus> ended = rig.start(output: output);
+    await settle();
+    rig.job.report(30, 30);
+    // The job ends cancelled over its finished answer, which leaves that answer's file at the
+    // output — what a cancelled export leaves is told once in the docs of EffectsEngine.export.
+    // The controller was told a cancelled export and nothing more: it names no failure and
+    // touches no file.
+    File(output).writeAsStringSync('the finished export');
+    await rig.controller.cancel();
+    expect(rig.job.cancels, 1);
+    final ExportStatus status = await ended;
+    expect(status.stage, ExportStage.cancelled);
+    expect(status.failure, isNull);
+    expect(status.output, output);
+    expect(status.progress, const Progress(done: 30, total: 30));
+    expect(File(output).readAsStringSync(), 'the finished export');
+    expect(rig.controller.status.value, status);
+  });
+
   test('a cancel while the export is starting stops its job once the engine '
       'has answered it', () async {
     final Completer<void> starts = rig.holdStarts();

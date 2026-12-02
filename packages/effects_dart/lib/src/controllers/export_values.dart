@@ -23,13 +23,13 @@ enum ExportStage {
   /// It ended with the engine's answer, and the finished file is at the output.
   done,
 
-  /// It was refused or failed as it ran: [ExportStatus.failure] says why, and it left no file at
-  /// the output.
+  /// It was refused or failed as it ran: [ExportStatus.failure] says why, and
+  /// `EffectsEngine.export`'s docs what stands at the output.
   failed,
 
-  /// It was stopped, by `cancel` or by the end of its engine, and it left no file at the output,
-  /// unless the engine had finished it before it was told: then the finished file stays, and an app
-  /// that does not want it removes it.
+  /// It was stopped, by `cancel` or by the end of its engine, and it left none of what it wrote at
+  /// the output, or its whole finished file: an export ends as the engine answered it, and
+  /// `EffectsEngine.export`'s docs say which of the two stands, and at which moment.
   cancelled;
 
   /// The stage of an export that stands in [phase], as a document's `jobs` slice tells it.

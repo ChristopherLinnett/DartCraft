@@ -1,50 +1,51 @@
 // The Export pane: what the engine can export, the button that starts it, how far the export has
 // got while it runs, and how it ended. All of that is the runs of the open project, which outlive
 // this pane: closing it, or the tab it stands under, leaves the export running and the next pane
-// shows the same one.
+// shows the same one. What the project holds for the gallery is asked of the export folder as each
+// asking stands, so a kept movie is offered wherever it came to stand and no remembering is kept.
 
 import 'dart:async';
-import 'dart:ui' as ui;
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../common/gallery.dart';
 import '../common/project_session.dart';
 import 'export_offer.dart';
 import 'export_runs.dart';
 
-/// The Export pane of the open [session].
+/// The Export pane of the open [session], taking its finished movies to [gallery].
 class ExportPane extends StatefulWidget {
-  /// The pane of exports of [session].
-  const ExportPane({super.key, required this.session});
+  /// The pane of exports of [session]. The [gallery] is the environment's, handed down by the
+  /// part; a test hands the pane a gallery of its own the way it hands it an engine of its own.
+  const ExportPane({
+    super.key,
+    required this.session,
+    this.gallery = const ChannelGallery(),
+  });
 
   /// The open project.
   final ProjectSession session;
+
+  /// Where this pane's finished movies are taken.
+  final Gallery gallery;
 
   @override
   State<ExportPane> createState() => _ExportPaneState();
 }
 
 class _ExportPaneState extends State<ExportPane> {
-  late final ExportRuns _runs = ExportRuns.of(widget.session);
+  late final ExportRuns _runs = ExportRuns.of(widget.session, widget.gallery);
   ExportFormat? _chosen;
-  ui.Image? _firstFrame;
-  Future<ui.Image>? _frameAsked;
-  String? _frameWords;
+  String? _fault;
 
   @override
   void initState() {
     super.initState();
-    _runs.showFormats();
-    _runs.showInterrupted();
-    _runs.outcome.addListener(_showTheResult);
-  }
-
-  @override
-  void dispose() {
-    _runs.outcome.removeListener(_showTheResult);
-    _firstFrame?.dispose();
-    super.dispose();
+    unawaited(_runs.showFormats());
+    unawaited(_runs.showInterrupted());
   }
 
   /// The engine's formats that are a single movie; a sequence of pictures or a sound is no movie
@@ -56,42 +57,6 @@ class _ExportPaneState extends State<ExportPane> {
 
   ExportFormat? get _exportTo =>
       _chosen ?? (_movies.isEmpty ? null : _movies.first);
-
-  void _showTheResult() {
-    if (_runs.outcome.value?.kind == ExportEnd.saved && _firstFrame == null) {
-      _askFrame();
-    }
-    if (mounted) {
-      setState(() {});
-    }
-  }
-
-  /// The first frame's picture of the saved movie: the smaller of the two ways to show the result
-  /// to hand, since the engine already renders it for free. A frame the engine will not give is
-  /// said and the save stands.
-  void _askFrame() {
-    if (_frameAsked != null) {
-      return;
-    }
-    final Future<ui.Image> asked = _runs.firstFrame();
-    _frameAsked = asked;
-    asked.then(
-      (ui.Image image) {
-        if (!mounted) {
-          image.dispose();
-          return;
-        }
-        setState(() => _firstFrame = image);
-      },
-      onError: (Object failure, _) {
-        if (mounted) {
-          setState(
-            () => _frameWords = 'The first frame could not be shown: $failure',
-          );
-        }
-      },
-    );
-  }
 
   void _start(ExportFormat format) {
     // A plain start tells itself in the pane: it throws nothing back.
@@ -118,8 +83,7 @@ class _ExportPaneState extends State<ExportPane> {
       _runs.controller.cancel().catchError((Object failure) {
         if (mounted) {
           setState(
-            () =>
-                _frameWords = 'The engine would not stop the export: $failure',
+            () => _fault = 'The engine would not stop the export: $failure',
           );
         }
       }),
@@ -134,7 +98,8 @@ class _ExportPaneState extends State<ExportPane> {
         _runs.formatsFault,
         _runs.outcome,
         _runs.interrupted,
-        _runs.saving,
+        _runs.interruptedFault,
+        _runs.phase,
         _runs.controller.status,
       ]),
       builder: (BuildContext context, _) => SingleChildScrollView(
@@ -150,13 +115,17 @@ class _ExportPaneState extends State<ExportPane> {
 
   List<Widget> _lines(BuildContext context) {
     final ExportStatus status = _runs.controller.status.value;
+    final ExportOperation phase = _runs.phase.value;
+    final bool busy = phase != ExportOperation.idle;
     final List<ExportFormat> movies = _movies;
     final ExportFormat? chosen = _exportTo;
     final String? fault = _runs.formatsFault.value;
     final ExportOutcome? outcome = _runs.outcome.value;
     final Recovery? interrupted = _runs.interrupted.value;
+    final List<File> kept = _runs.movies();
     return <Widget>[
       Text('Export', style: Theme.of(context).textTheme.titleMedium),
+      if (_runs.interruptedFault.value case final String told) Text(told),
       if (interrupted != null)
         InterruptedExportOffer(
           recovery: interrupted,
@@ -180,7 +149,7 @@ class _ExportPaneState extends State<ExportPane> {
                   for (final ExportFormat format in movies)
                     DropdownMenuItem(value: format, child: Text(format.label)),
                 ],
-                onChanged: status.isActive || _runs.saving.value
+                onChanged: busy || fault != null
                     ? null
                     : (ExportFormat? format) {
                         if (format != null) {
@@ -190,12 +159,9 @@ class _ExportPaneState extends State<ExportPane> {
               ),
             ),
             FilledButton.icon(
-              // One export at a time, held by the controller's own state and nothing else.
-              onPressed:
-                  status.isActive ||
-                      _runs.saving.value ||
-                      chosen == null ||
-                      fault != null
+              // One operation at a time, held by the runs' one phase and nothing else: the same
+              // guard the export and the saving are asked through, seen here.
+              onPressed: busy || chosen == null || fault != null
                   ? null
                   : () => _start(chosen),
               icon: const Icon(Icons.upload),
@@ -205,30 +171,34 @@ class _ExportPaneState extends State<ExportPane> {
         ),
       if (status.isActive)
         _progress(status)
-      else if (_runs.saving.value)
+      else if (phase == ExportOperation.saving)
         const Padding(
           padding: EdgeInsets.only(top: 8),
           child: Text('Putting the movie in the gallery…'),
         ),
+      if (_fault case final String told) Text(told),
       if (outcome != null) ...<Widget>[
         const SizedBox(height: 8),
         Text(outcome.words),
-        if (outcome.kind == ExportEnd.kept)
-          OutlinedButton(
-            onPressed: () => unawaited(_runs.saveTheKeptMovie()),
-            child: const Text('Save to the gallery again'),
+        // The frame is the gallery's, read off the file as it was handed over: a frame of the
+        // movie, so an edit made while it rendered shows up here as not being in the movie.
+        if (outcome.frame case final Uint8List frame)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Image.memory(frame, height: 140, fit: BoxFit.contain),
           ),
       ],
-      if (_firstFrame != null)
+      // Every movie standing in the export folder is offered, at every showing: the folder is
+      // what says what is kept, after this export or that, after the pane went away, after the
+      // project was reopened. Saving one again runs through the same one guard as everything.
+      for (final File movie in kept)
         Padding(
           padding: const EdgeInsets.only(top: 8),
-          child: SizedBox(
-            height: 140,
-            child: RawImage(image: _firstFrame, fit: BoxFit.contain),
+          child: OutlinedButton(
+            onPressed: busy ? null : () => unawaited(_runs.saveAgain(movie)),
+            child: const Text('Save to the gallery again'),
           ),
-        )
-      else if (_frameWords != null)
-        Text(_frameWords!),
+        ),
     ];
   }
 

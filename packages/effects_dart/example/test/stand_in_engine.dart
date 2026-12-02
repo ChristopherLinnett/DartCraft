@@ -36,6 +36,10 @@ final class StandInEngine implements EngineTransport {
   /// What the engine was asked of its start and end, its jobs and its frames.
   final EngineLife life;
 
+  /// When given, what the answer to this engine's recovery fails with: a test that wants to know
+  /// what its caller does when the engine will not say what its start found gives this and asks.
+  CraftException? recoveryFault;
+
   /// What each request sent, in order.
   final List<String> sent = <String>[];
 
@@ -111,7 +115,7 @@ final class StandInEngine implements EngineTransport {
       answerFrameImage(life, params);
 
   @override
-  Future<Recovery> recovery() => answerRecovery(life);
+  Future<Recovery> recovery() => answerRecovery(life, failure: recoveryFault);
 
   @override
   Future<void> shutDown() => answerShutDown(life);
@@ -138,6 +142,9 @@ final class StandInHistory {
 
   final List<String> _line;
   int _current;
+
+  /// The index of the state the document is in.
+  int get current => _current;
 
   /// What the engine's `history` tool answers.
   Map<String, Object?> get listing => <String, Object?>{

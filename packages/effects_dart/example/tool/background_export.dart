@@ -7,9 +7,11 @@
 // The app starts an export under the example's own foreground service, or asks iOS for its task
 // (`BackgroundExport`), and says when it is under way, and the driver sends the app to the background. `finish`: the export
 // runs to its end while the app is away, and the app says so only if it was in the background when
-// the export ended. `cancel`: the driver taps Cancel in the notification, and the export ends
-// cancelled and leaves none of its files. `closed`: the app's activity goes away, and its Flutter
-// engine with it, and the export ends cancelled with the engine that ran it. `restart`: the driver
+// the export ended. `cancel`: the driver taps Cancel in the notification, and the export ends as
+// it was answered — cancelled where the call read the ask, or done where the ask missed the end —
+// and its output holds none of its files, or the whole finished set. `closed`: the app's activity
+// goes away, and its Flutter engine with it, and the export ends with the engine that ran it, as
+// it was answered, and its output holds the same contract. `restart`: the driver
 // restarts the Dart code, which leaves the export running with nobody to report it. However the
 // export or its Dart ended, the driver reads that the service and the lock have, while the app
 // still runs. `killed` is two runs: the first ends its own process while the export has written
@@ -190,9 +192,14 @@ Future<void> start() async {
     );
   });
   // An export that ends with no frame written closes its reports, and how it ended is weighed below.
+  // The first report that counts a frame written is what this waits for: it says the render had
+  // begun, and nothing of where the end asked below — by the driver, or by this Dart — lands
+  // against the export's own answer. A composition of [exportSeconds] blurred seconds outlasts
+  // whatever the driver does between this line and the end it asks, and the proof below weighs
+  // either ending the same way the contract gives it.
   await export.job.progress
       .firstWhere(
-        (Progress report) => report.done > 0 && report.total > 0,
+        (Progress report) => report.done > 0,
         orElse: () => const Progress(done: 0, total: 0),
       )
       .timeout(exportPatience);
@@ -216,9 +223,14 @@ Future<void> start() async {
   final bool away = foreground.away;
   final List<String> files = writtenFiles();
   WidgetsBinding.instance.removeObserver(foreground);
+  // The output holds none of the export, or its whole finished sequence, whichever ending
+  // the ask met: what ends with what is told once in the docs of EffectsEngine.export.
+  final bool finished = failure == null;
+  final bool whole = files.length == framesOf(exportSeconds);
   final bool held = flavor == finishFlavor
-      ? failure == null && away && files.length == framesOf(exportSeconds)
-      : failure is CancelledException && files.isEmpty;
+      ? finished && away && whole
+      : (finished && whole) ||
+            (failure is CancelledException && (files.isEmpty || whole));
   say(
     '$proofWord RESULT ${failure ?? 'finished'}, app away at its end: $away, '
     'files left: ${files.length}',

@@ -1,31 +1,37 @@
-// The exports of one open project: its one `ExportController`, the temporary movie files of its
-// own that exports are rendered to, the gallery a finished one is saved to, and how each ended.
+// The exports of one open project: its one `ExportController`, the export folder of its own that
+// movies are rendered to, the gallery a finished one is saved to, and how each asking ended.
 //
 // An export is the project's, not the pane's: closing the pane, changing the tab or moving the app
 // out of the foreground does not end it, and the pane that comes back shows the same export with
-// its same progress, because it asks for the same runs held here. One export at a time runs, which
-// is the controller's own state and nothing beside it: the pane switches its button off by
-// `ExportStatus.isActive` alone.
+// its same progress, because it asks for the same runs held here. One export at a time runs, held
+// by one state value and one guard: [export], [saveAgain] and the offer's asking all pass the same
+// guard, so no second asking can stand beside a first anywhere, and nothing else has to be watched
+// to know whether the project is busy.
+//
+// The export folder is the whole story of what the gallery was not given: a movie the gallery
+// would not take stays where it was written, and every pane lists the folder and offers what
+// stands in it — through a new export, a reopened pane or a reopened project, the folder answers
+// the same, and no kept file is remembered in Dart where the folder could be asked.
 //
 // What an export may leave at its temporary path is said once, in `ExportController.cancel`'s own
 // doc; nothing here repeats it. What the editor holds to is its side of that: a temporary file of
-// its own is removed by the editor after the job has ended, whichever way it ended — never while
-// the engine may still be writing it — except the one ending where the file becomes the project's
-// gift to the gallery, a save that came away: then the gallery holds it and the temporary file is
-// no longer needed, and where the gallery refused, the file is the only copy and stays.
+// its own is taken back by the editor after the job has ended, whichever way it ended — never
+// while the engine may still be writing it — except the ending where the gallery took the movie,
+// and the one where it refused it, which leaves the movie as the folder's to offer. A taking back
+// never says a file is gone unless it is gone, and everything a gallery or a system can answer
+// with, in whatever shape, ends here in words the pane shows.
 
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../common/gallery.dart';
 import '../common/project_session.dart';
 import 'background_export.dart';
 import 'export_offer.dart';
-import 'gallery.dart';
 
 /// One format the engine lists as one it can export to, as its `renderQueue.formats` answer
 /// names it. The editor holds no list of formats of its own: what the engine lists, the pane shows,
@@ -102,12 +108,29 @@ final class FormatListFault implements Exception {
   String toString() => words;
 }
 
+/// What the project is doing of its own accord beside the engine's own export status: which one
+/// asking of this pane is on its way. The engine's `ExportStatus` says where a running export has
+/// got to; this says whether anything at all is on its way, so that one value answers the pane's
+/// one question — may another export be asked? — and one guard beside it holds everywhere.
+enum ExportOperation {
+  /// Nothing is: no export is rendering and no movie is being put into the gallery.
+  idle,
+
+  /// A movie is being rendered, or is being asked for.
+  rendering,
+
+  /// A finished movie is being put into the gallery, which is the project's own work and no
+  /// engine's: the export is ended by then but not yet over.
+  saving,
+}
+
 /// How the project's last export ended, or why no export was started.
 enum ExportEnd {
   /// The movie was saved to the gallery and its temporary file is gone.
   saved,
 
-  /// The gallery refused the movie, so it is kept at its temporary path and offered again.
+  /// The gallery would not take the movie, so it stands in the export folder, which offers it
+  /// again for as long as it stands.
   kept,
 
   /// The export was stopped.
@@ -123,8 +146,9 @@ enum ExportEnd {
 /// What an export ended with, as the pane tells it.
 @immutable
 final class ExportOutcome {
-  /// An ending of [kind] told in [words], which keeps [kept] when the gallery refused it.
-  const ExportOutcome(this.kind, this.words, {this.kept});
+  /// An ending of [kind] told in [words], which shows [frame] when the gallery read one off the
+  /// movie it took.
+  const ExportOutcome(this.kind, this.words, {this.frame});
 
   /// Which ending this is.
   final ExportEnd kind;
@@ -133,8 +157,10 @@ final class ExportOutcome {
   /// example's for a save and a stop.
   final String words;
 
-  /// The kept movie, which stands at its temporary path because the gallery would not take it.
-  final File? kept;
+  /// The first frame read off the movie as it was saved, in PNG bytes, when the gallery read one:
+  /// what the person is shown of the movie is what the gallery was given, not what the project
+  /// has since been edited into.
+  final Uint8List? frame;
 }
 
 /// The exports of one open project, held as long as the project is open, which is longer than any
@@ -142,21 +168,35 @@ final class ExportOutcome {
 final class ExportRuns {
   /// The runs of [session], made at its first asking and the same for every asking after: the
   /// controller is the project's one, so the one export at a time is its one, and an export that
-  /// was running when the pane went away is there when it comes back.
-  static ExportRuns of(ProjectSession session) =>
-      _held[session] ??= ExportRuns._(session);
+  /// was running when the pane went away is there when it comes back. The runs end with the
+  /// project: they are among the things standing when [ProjectSession.close] runs, and end the
+  /// controller there, so no export is left running over a document that is going away.
+  static ExportRuns of(ProjectSession session, Gallery gallery) =>
+      _held[session] ??= ExportRuns._(session, gallery);
 
   static final Expando<ExportRuns> _held = Expando<ExportRuns>(
     'the exports of an open project',
   );
 
-  ExportRuns._(this.session) : controller = ExportController(session.document);
+  ExportRuns._(this.session, this.gallery)
+    : controller = ExportController(session.document) {
+    session.endings.add(_end);
+  }
 
   /// The open project.
   final ProjectSession session;
 
-  /// The document's export controller, the one the pane shows and the one-at-a-time guard is.
+  /// The gallery a finished movie is saved to, as the app's environment names it.
+  final Gallery gallery;
+
+  /// The document's export controller, the one the pane shows.
   final ExportController controller;
+
+  /// What is on its way through this project: the one value that says whether anything may be
+  /// asked again, and the guard every asking reads before it asks.
+  final ValueNotifier<ExportOperation> phase = ValueNotifier<ExportOperation>(
+    ExportOperation.idle,
+  );
 
   /// How the last export ended, or why the last asking started nothing, `null` before the first.
   final ValueNotifier<ExportOutcome?> outcome = ValueNotifier<ExportOutcome?>(
@@ -175,24 +215,35 @@ final class ExportRuns {
   /// offer's export has been started or the person has passed it by.
   final ValueNotifier<Recovery?> interrupted = ValueNotifier<Recovery?>(null);
 
-  /// Whether the editor is putting a finished movie into the gallery. The export is ended by
-  /// then but not yet over: the pane says so, and offers no second export until this is false
-  /// again — the movie of the export before is still lying where it was written.
-  final ValueNotifier<bool> saving = ValueNotifier<bool>(false);
+  /// Why the engine's finding could not be told, `null` while it stands or came. A failed asking
+  /// is no answer, and is asked again at the next pane rather than kept against the engine.
+  final ValueNotifier<String?> interruptedFault = ValueNotifier<String?>(null);
 
-  /// The movie the gallery refused, which the editor keeps and offers again.
-  File? _kept;
-  Future<void>? _saving;
   Future<void>? _formatsAsked;
   Future<void>? _recoveryAsked;
+  bool _ending = false;
 
   /// The folder the project's temporary movies are written to, inside the project's own folder —
   /// which is inside the engine's container, where the engine may write — and the example's.
   Directory get temporaryMovies =>
       Directory('${session.folder.directory.path}/export');
 
+  /// Every movie standing in the export folder, in name's order: the folder is the whole story
+  /// of what the gallery was not given, and every pane that opens asks it. A folder that is not
+  /// there yet is no movies, and not a fault.
+  List<File> movies() {
+    final Directory folder = temporaryMovies;
+    if (!folder.existsSync()) {
+      return const <File>[];
+    }
+    final List<File> standing = folder.listSync().whereType<File>().toList();
+    standing.sort((File a, File b) => a.path.compareTo(b.path));
+    return standing;
+  }
+
   /// Asks the engine what it can export, once. A refusal is told in [formatsFault] in the engine's
-  /// words and nothing is listed; the pane offers no export until the engine has answered.
+  /// words and nothing is listed; the pane offers no export until the engine has answered. A
+  /// faulted asking is no answer and stands for none: the next pane asks again.
   Future<void> showFormats() => _formatsAsked ??= _askFormats();
 
   Future<void> _askFormats() async {
@@ -200,26 +251,41 @@ final class ExportRuns {
       formats.value = ExportFormat.fromEngine(
         await session.document.engine.renderQueue.formats(),
       );
+      formatsFault.value = null;
     } on CraftException catch (refusal) {
+      _formatsAsked = null;
       formatsFault.value =
           'The engine would not say what it can export: '
           '${refusal.message}';
     } on Object catch (answer) {
       // A reply that is no list, a word that is none the engine should write: told in the example's
       // words, and no export is offered over it.
+      _formatsAsked = null;
       formatsFault.value = 'The engine answered its formats oddly: $answer';
     }
   }
 
   /// Asks the engine's start what it found of an export the app was ended during, once. An export
   /// that ended before it had written a file is not reported and not offered, and a clean start
-  /// finds nothing.
+  /// finds nothing. A failed asking is told in [interruptedFault] and asked again at the next
+  /// pane, since an engine that says nothing now may answer next time.
   Future<void> showInterrupted() => _recoveryAsked ??= _askRecovery();
 
   Future<void> _askRecovery() async {
-    final Recovery recovery = await session.document.engine.recovery();
-    if (InterruptedExportOffer.found(recovery)) {
-      interrupted.value = recovery;
+    try {
+      final Recovery recovery = await session.document.engine.recovery();
+      if (InterruptedExportOffer.found(recovery)) {
+        interrupted.value = recovery;
+      }
+      interruptedFault.value = null;
+    } on CraftException catch (refusal) {
+      _recoveryAsked = null;
+      interruptedFault.value =
+          'The engine would not say what it found of the '
+          'export before: ${refusal.message}';
+    } on Object catch (answer) {
+      _recoveryAsked = null;
+      interruptedFault.value = 'The engine answered its start oddly: $answer';
     }
   }
 
@@ -228,10 +294,11 @@ final class ExportRuns {
   ///
   /// The export is rendered to a temporary file of the app's own, inside the project's folder.
   /// When the job has ended: a finished one is saved to the gallery and its temporary file is
-  /// removed after the save came away; a save the gallery refused leaves the movie kept, and
-  /// [outcome] offers it again in the gallery's words; a stopped or failed one leaves nothing at
-  /// the temporary path, the editor removing its own file after the job, since what the engine
-  /// leaves there is said by the controller's doc and is the editor's to clear.
+  /// taken back after the gallery has it; a gallery that refused leaves the movie standing in the
+  /// export folder, told in the gallery's words and offered again for as long as it stands; a
+  /// stopped or failed one has its file taken back — told with, if the taking could not be done,
+  /// the words of why and the file that stands. Whatever any step answers with, in whatever shape
+  /// it comes, ends in words here: nothing an export has to say is left unlistened to.
   ///
   /// [started], when given, is answered as this export is asked for by the offer of an interrupted
   /// one: it completes once the export has been started — the offer goes then, not when the export
@@ -239,21 +306,26 @@ final class ExportRuns {
   /// and say why. An export asked for for its own sake tells everything it has to say through
   /// [outcome] and throws nothing back.
   Future<void> export(ExportFormat format, {Completer<void>? started}) async {
-    late final File temp;
+    if (_ending || phase.value != ExportOperation.idle) {
+      _refused(
+        started,
+        'The export was not started: one is on its way already.',
+      );
+      return;
+    }
+    phase.value = ExportOperation.rendering;
+    File? made;
     late Future<ExportStatus> answer;
     try {
       // Made of the tap's own hand, in the same breath: the folder is the editor's to hold
       // before any export is asked for, as the store's folders are made at their asking. A
-      // folder that cannot be made stops the export before it is asked, as any other start the
-      // world refuses, and leaves nothing behind.
+      // folder that cannot be made stops the export before it is asked, as any other start
+      // that cannot be had, and leaves nothing behind.
       temporaryMovies.createSync(recursive: true);
-      temp = File(
-        '${temporaryMovies.path}/'
-        '${_movieName(session.folder.name, DateTime.now())}.${format.extension}',
-      );
+      made = _nameMovieWhereNoneStands(format);
       final BackgroundExport underService = await BackgroundExport.start(() {
         answer = controller.start(
-          output: temp.path,
+          output: made!.path,
           format: format.queueFormat,
         );
         return Future<EngineJob>.value(_ControllerJob(controller, answer));
@@ -265,6 +337,10 @@ final class ExportRuns {
         started.complete();
       }
     } on PlatformException catch (service) {
+      // A start the system refused wrote nothing it has to take back — and if it wrote anything
+      // before refusing, that is the one file this asking named, and only that one is taken: a
+      // kept movie the folder holds was named by no asking and stands where it stands.
+      _remove(made);
       _refused(
         started,
         'The system would not hold the export running: '
@@ -272,10 +348,14 @@ final class ExportRuns {
       );
       return;
     } on Object catch (refusal) {
-      // A second export while one runs is the controller's refusal, and the service's own.
+      // A second export while one runs is the controller's refusal, and the service's own, and
+      // this is their backstop beside the phase guard. The name was taken where nothing stood,
+      // so the file here, if the engine made one before refusing, is the one this asking named.
+      _remove(made);
       _refused(started, 'The export was not started: $refusal');
       return;
     }
+    final File temp = made;
     final ExportStatus ended;
     try {
       ended = await answer;
@@ -290,106 +370,128 @@ final class ExportRuns {
       case ExportStage.done:
         await _saveToGallery(temp);
       case ExportStage.cancelled:
-        _remove(temp);
+        final String? left = _remove(temp);
         _ended(
-          const ExportOutcome(ExportEnd.cancelled, 'The export was stopped.'),
+          ExportEnd.cancelled,
+          'The export was stopped.'
+          '${left == null ? '' : ' Its movie could not be taken back: $left'}',
         );
       case ExportStage.failed:
-        _remove(temp);
+        final String? left = _remove(temp);
         _ended(
-          ExportOutcome(
-            ExportEnd.failed,
-            'The export failed: '
-            '${ended.failure?.message ?? 'the engine said nothing'}',
-          ),
+          ExportEnd.failed,
+          'The export failed: '
+          '${ended.failure?.message ?? 'the engine said nothing'}'
+          '${left == null ? '' : ' Its movie could not be taken back: $left'}',
         );
       case ExportStage.idle || ExportStage.starting || ExportStage.running:
-        // `start` answers only an ended status; this is here for the switch to be the engine's.
-        break;
+        // `start` answers an ended status, and only the controller's own end can answer one that
+        // is not ended — the project is ending, the export runs on in the engine until the
+        // document takes it with it, and whatever it left the folder will offer. There is no
+        // pane left to tell, and nothing here touches the ending project's values again.
+        phase.value = ExportOperation.idle;
     }
   }
 
+  /// Offers the movie standing at [movie] to the gallery again. The one guard covers this asking
+  /// too: nothing is saved again while an export or another save is on its way.
+  Future<void> saveAgain(File movie) async {
+    if (_ending || phase.value != ExportOperation.idle) return;
+    await _saveToGallery(movie);
+  }
+
+  Future<void> _saveToGallery(File movie) async {
+    phase.value = ExportOperation.saving;
+    Uint8List? frame;
+    try {
+      frame = await gallery.addMovie(movie);
+    } on Object catch (refusal) {
+      // Whatever the gallery answers with — its own refusal, a channel with nothing behind it,
+      // a fault of a kind nobody foresaw — the movie stands where it was, the folder offers it
+      // again, and the words are whatever it answered.
+      _ended(
+        ExportEnd.kept,
+        'The gallery would not take the movie: $refusal. '
+        'It is kept at its place in the project.',
+      );
+      return;
+    }
+    final String? left = _remove(movie);
+    _ended(
+      ExportEnd.saved,
+      left == null
+          ? 'The movie is in the gallery, and the temporary file is gone.'
+          : 'The movie is in the gallery. Its temporary file could not be '
+                'taken back: $left',
+      frame: frame,
+    );
+  }
+
+  void _ended(ExportEnd kind, String words, {Uint8List? frame}) {
+    phase.value = ExportOperation.idle;
+    outcome.value = ExportOutcome(kind, words, frame: frame);
+  }
+
   void _refused(Completer<void>? started, String words) {
-    _ended(ExportOutcome(ExportEnd.refused, words));
+    _ended(ExportEnd.refused, words);
     if (started != null && !started.isCompleted) {
       started.completeError(ExportRefusedToStart(words));
     }
   }
 
-  /// The first frame of the composition, as the engine renders it: the picture the pane shows of
-  /// a saved movie. Whoever asks disposes the image.
-  Future<ui.Image> firstFrame() =>
-      session.document.engine.frameImage(time: 0.0);
-
-  /// Offers the kept movie to the gallery again. Asked twice at once, the asking before is what
-  /// answers: the gallery is told once.
-  Future<void> saveTheKeptMovie() {
-    final File? kept = _kept;
-    if (kept == null) {
-      return Future<void>.value();
-    }
-    return _saving ??= _finish(_saveToGallery(kept));
+  /// Ends the runs as the project ends: the controller's end answers every standing export with
+  /// the status it then has, which [export] takes as the export that runs on in the engine until
+  /// the document takes it, and leaves the folder to tell what it left. The values here are told
+  /// nothing: a pane may still be listening at this moment, and an ending project has no news of
+  /// an export for any pane to show.
+  Future<void> _end() async {
+    _ending = true;
+    controller.dispose();
   }
 
-  Future<void> _finish(Future<void> saving) async {
-    try {
-      await saving;
-    } finally {
-      _saving = null;
-    }
-  }
-
-  Future<void> _saveToGallery(File movie) async {
-    saving.value = true;
-    try {
-      try {
-        await Gallery.addMovie(movie);
-      } on GalleryRefusal catch (refusal) {
-        _kept = movie;
-        _ended(
-          ExportOutcome(
-            ExportEnd.kept,
-            'The gallery would not take the movie: ${refusal.words}. '
-            'It is kept at its place in the project.',
-            kept: movie,
-          ),
-        );
-        return;
-      }
-      _kept = null;
-      _remove(movie);
-      _ended(
-        ExportOutcome(
-          ExportEnd.saved,
-          'The movie is in the gallery, and the temporary file is gone.',
-        ),
+  /// A movie file in [format] whose name no file yet stands at: the project's name with this
+  /// second's stamp, and, when one of this very second already stands — two exports in one second,
+  /// or one kept from before — the next name the folder has left, numbered. The name is taken by
+  /// asking the folder whether a file stands there and not by claiming the file: an export asked
+  /// for a file that already stands is refused outright by some of the movie formats, so a name
+  /// that would overwrite is no name to hand the engine at all, and the folder's listing is the
+  /// whole story of what stands anyway.
+  File _nameMovieWhereNoneStands(ExportFormat format) {
+    final String safe = session.folder.name
+        .replaceAll(RegExp(r'[^A-Za-z0-9 _-]'), '_')
+        .replaceAll(RegExp(r'^ +| +$'), '');
+    final String stamp = DateTime.now().toIso8601String().replaceAll(
+      RegExp(r'[-:.]'),
+      '',
+    );
+    final String stem =
+        '${safe.isEmpty ? 'movie' : safe}-${stamp.substring(0, 15)}';
+    for (int n = 0; ; n++) {
+      final File named = File(
+        '${temporaryMovies.path}/$stem${n == 0 ? '' : '-$n'}.${format.extension}',
       );
-    } finally {
-      saving.value = false;
+      if (!named.existsSync()) {
+        return named;
+      }
     }
   }
 
-  void _ended(ExportOutcome outcome) => this.outcome.value = outcome;
-
-  /// Removes the editor's own temporary file, after the job has ended. A file that is not there —
-  /// the engine's own ending took it, or none was ever written — is no failure to report.
-  void _remove(File file) {
+  /// Takes back one movie of the editor's own, after the export that wrote it has ended. Answers
+  /// nothing when it is gone — it may never have been written, or the engine's own ending took it,
+  /// which is no failure to report — and, when it stands still, the words of why it could not be
+  /// taken: a removal never tells a file to be gone unless it is gone.
+  String? _remove(File? file) {
+    if (file == null) {
+      return null;
+    }
     try {
       if (file.existsSync()) {
         file.deleteSync();
       }
-    } on FileSystemException catch (_) {
-      // The file may not be the editor's to take — a folder stands where it was. That is said by
-      // the export's own ending, which failed to write there.
+      return null;
+    } on FileSystemException catch (failure) {
+      return '${failure.message} (${file.path})';
     }
-  }
-
-  static String _movieName(String project, DateTime now) {
-    final String safe = project
-        .replaceAll(RegExp(r'[^A-Za-z0-9 _-]'), '_')
-        .replaceAll(RegExp(r'^ +| +$'), '');
-    final String stamp = now.toIso8601String().replaceAll(RegExp(r'[-:.]'), '');
-    return '${safe.isEmpty ? 'movie' : safe}-${stamp.substring(0, 14)}';
   }
 }
 
@@ -436,30 +538,34 @@ final class _ControllerJob implements EngineJob {
     }
   }
 
-  void _settled(ExportStatus status) {
-    controller.status.removeListener(_reported);
-    switch (status.stage) {
-      case ExportStage.done:
-        _progress.close();
-        _result.complete(status.result);
-      case ExportStage.cancelled:
-        _progress.close();
-        _result.completeError(
-          const CancelledException(message: 'The export was stopped.'),
-        );
-      case ExportStage.failed:
-        _progress.close();
-        // A status that is failed always carries what failed it, as its own doc says.
-        _failure(status.failure!);
-      case ExportStage.idle || ExportStage.starting || ExportStage.running:
-        break;
-    }
-  }
-
+  /// A controller whose `start` threw answers no status at all — the refusal is the answer — and
+  /// the window to it closes with the throw, so nothing the platform follows hangs open.
   void _failure(Object failure) {
     controller.status.removeListener(_reported);
     _progress.close();
     _result.completeError(failure);
+  }
+
+  void _settled(ExportStatus status) {
+    controller.status.removeListener(_reported);
+    _progress.close();
+    switch (status.stage) {
+      case ExportStage.done:
+        _result.complete(status.result);
+      case ExportStage.cancelled:
+        _result.completeError(
+          const CancelledException(message: 'The export was stopped.'),
+        );
+      case ExportStage.failed:
+        // A status that is failed always carries what failed it, as its own doc says.
+        _result.completeError(status.failure!);
+      case ExportStage.idle || ExportStage.starting || ExportStage.running:
+        // A status that is not ended comes only when the controller was disposed of while it
+        // exported — the answer is the status as it then stands. The window closes with it; the
+        // export itself runs on in the engine until its document ends, and its file is whatever
+        // the ending leaves, told by the folder as it stands.
+        _result.complete(status.result);
+    }
   }
 }
 

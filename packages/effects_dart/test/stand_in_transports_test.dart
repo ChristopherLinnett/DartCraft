@@ -131,6 +131,9 @@ Map<String, Answers> everyStandIn(String member) {
 /// This file, whose own text holds stand-ins the check is tried on, and none that is used.
 const String thisFile = 'test/stand_in_transports_test.dart';
 
+/// The stand-in the generator test builds, named once for the two rules that weigh it.
+const String emitRecording = 'test/generator/emit_test.dart: Recording';
+
 void main() {
   group('every stand-in transport of the tests and of the example', () {
     final Map<String, Answers> standIns = everyStandIn('mcpJson');
@@ -139,12 +142,8 @@ void main() {
     // start, end, job or frame to answer: nothing asks it what its engine's start did, or to end
     // it. The example's reaches the helpers of the line and of the engine's life by its path,
     // like every other stand-in; the generator test's answers no line at all.
-    const Set<String> compiledApart = <String>{
-      'test/generator/emit_test.dart: Recording',
-    };
-    const Set<String> answersNoLine = <String>{
-      'test/generator/emit_test.dart: Recording',
-    };
+    const Set<String> compiledApart = <String>{emitRecording};
+    const Set<String> answersNoLine = <String>{emitRecording};
 
     // The one that breaks the transport's contract by throwing at once, which is what it is for.
     const String throwsAtOnce =

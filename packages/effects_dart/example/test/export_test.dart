@@ -1,19 +1,19 @@
-// The editor's Export part with no device: its pane over an engine that stands in for one, with
-// the example's gallery replaced over its channel, as it is behind that one seam. What the pane
-// offers, how it ends, which file the editor keeps and which it removes, and what the engine's own
-// answer of its formats is given as — all of it is held here; `integration_test/export_test.dart`
-// runs the same story over a real engine and the real gallery.
+// The editor's Export part with no device: its pane over an engine that stands in for one, handed
+// a gallery of the test's own the way the app hands it the device's. What the pane offers, how it
+// ends, which file the editor keeps and which it removes, and what the engine's own answer of its
+// formats is given as — all of it is held here; `integration_test/export_test.dart` runs the same
+// story over a real engine and the real gallery.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart_example/editor/common/project_store.dart';
-import 'package:effects_dart_example/editor/export/background_export.dart';
 import 'package:effects_dart_example/editor/common/project_session.dart';
 import 'package:effects_dart_example/editor/export/export_pane.dart';
 import 'package:effects_dart_example/editor/export/export_runs.dart';
-import 'package:effects_dart_example/editor/export/gallery.dart';
+import 'package:effects_dart_example/editor/common/gallery.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -46,6 +46,53 @@ final Map<String, Object?> twoMovies = <String, Object?>{
   ],
 };
 
+/// One pixel of a PNG, whole in its own bytes: what a gallery hands as a movie's first frame in
+/// a test needs to be nothing more than a picture the pane can stand on.
+const String onePixelPng =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
+/// What a gallery of a test ends with when it does not answer at all, in whatever shape it came:
+/// not an Exception, because a gallery's own code is whatever its author wrote, and the example
+/// is told everything that keeps a movie out, in whatever it is wrapped.
+class OddFailure extends Error {
+  OddFailure(this.words);
+
+  final String words;
+
+  @override
+  String toString() => words;
+}
+
+/// The gallery the tests hand the pane, as the app hands it the device's own: what it was asked to
+/// add, in the order of the asking; what the next asking answers with, when the gallery refuses;
+/// the frame it reads off a movie, when it reads any; and a standing of a moment every asking must
+/// wait for, when the test holds the answer back.
+final class GalleryOfTheTest implements Gallery {
+  /// The movies it was asked to add, in order.
+  final List<File> asks = <File>[];
+
+  /// What the next asking is answered with, when the gallery refuses it.
+  GalleryRefusal? refusal;
+
+  /// What the next asking fails with, when the gallery comes apart in some other shape.
+  Error? odd;
+
+  /// The frame bytes read off a movie, when the gallery reads one.
+  Uint8List? frame;
+
+  /// When given, every asking waits for it before the gallery answers.
+  Completer<void>? held;
+
+  @override
+  Future<Uint8List?> addMovie(File movie) async {
+    asks.add(movie);
+    if (refusal != null) throw refusal!;
+    if (odd != null) throw odd!;
+    if (held != null) await held!.future;
+    return frame;
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -56,11 +103,8 @@ void main() {
   late ProjectSession session;
   late ExportRuns runs;
 
-  /// What the gallery channel was asked, each as its method and arguments.
-  final List<MethodCall> galleryCalls = <MethodCall>[];
-
-  /// What the next `add` to the gallery answers with, when the gallery refuses.
-  PlatformException? galleryRefusal;
+  /// The gallery handed to every pane and every run of every test, asked as the real one is.
+  final GalleryOfTheTest gallery = GalleryOfTheTest();
 
   /// What the export service answers its `start` with, when the system refuses one.
   PlatformException? serviceRefusal;
@@ -74,12 +118,12 @@ void main() {
   }
 
   Future<void> open(
-    // TEST-OPEN
-
     WidgetTester tester, {
     Map<String, Object?>? formats,
+    CraftException? recoveryFault,
+    Size size = const Size(360, 640),
   }) async {
-    tester.view.physicalSize = const Size(360, 640);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final ProjectFolder folder =
@@ -89,39 +133,37 @@ void main() {
     engine = StandInEngine(
       (String method, Map<String, Object?> params) => switch (method) {
         'exec' => switch (params['command']! as String) {
-          'renderQueue.formats' => formats ?? twoMovies,
+          EngineCommandIds.renderQueueFormats => formats ?? twoMovies,
           _ => null,
         },
         _ => null,
       },
     );
+    engine.recoveryFault = recoveryFault;
     session = (await tester.runAsync(
       () => ProjectSession.begin(folder, () async => EffectsDocument(engine)),
     ))!;
-    runs = ExportRuns.of(session);
+    runs = ExportRuns.of(session, gallery);
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: ExportPane(session: session)),
+        home: Scaffold(
+          body: ExportPane(session: session, gallery: gallery),
+        ),
       ),
     );
     await tester.pumpAndSettle();
   }
 
   setUp(() {
-    galleryCalls.clear();
-    galleryRefusal = null;
+    gallery.asks.clear();
+    gallery.refusal = null;
+    gallery.odd = null;
+    gallery.frame = null;
+    gallery.held = null;
     serviceRefusal = null;
     // Widget tests stand on Android's word for their platform, so every export here runs under
     // the example's own service exactly as it does on a phone, over the mocked channel below.
     // One export runs under that service at a time, so every test ends the export it starts.
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(galleryChannel, (MethodCall call) async {
-          galleryCalls.add(call);
-          if (call.method == 'add' && galleryRefusal != null) {
-            throw galleryRefusal!;
-          }
-          return null;
-        });
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
           const MethodChannel('effects_dart_example/export_service'),
@@ -138,11 +180,6 @@ void main() {
   });
 
   tearDown(() {
-    // A mock service answers an export's end as its own tests end, too late for the app
-    // to hear it on its own: the place is given back here so each test stands on its own.
-    BackgroundExport.endServiceForTests();
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(galleryChannel, null);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
           const MethodChannel('effects_dart_example/export_service'),
@@ -255,12 +292,8 @@ void main() {
       engine.life.jobs.last.finish(const <String, Object?>{'ok': true});
       await tester.pumpAndSettle();
       expect(find.textContaining('The movie is in the gallery'), findsOne);
-      expect(galleryCalls.map((MethodCall c) => c.method), <String>['add']);
-      expect(
-        (galleryCalls.single.arguments! as Map<Object?, Object?>)['path'],
-
-        movieOfTheJob().path,
-      );
+      expect(gallery.asks, hasLength(1));
+      expect(gallery.asks.single.path, movieOfTheJob().path);
       expect(movieOfTheJob().existsSync(), isFalse);
     },
   );
@@ -313,8 +346,39 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('The export was stopped'), findsOne);
     expect(movieOfTheJob().existsSync(), isFalse);
-    expect(galleryCalls, isEmpty);
+    expect(gallery.asks, isEmpty);
   });
+
+  testWidgets(
+    'an export the engine fails part way is told in the engine’s own words, '
+    'and what it left at the temporary path is taken back',
+    (WidgetTester tester) async {
+      // The pane cannot be shown a movie export breaking mid-render on a device — nothing outside
+      // the process breaks one faithfully there — so the ending itself is held here, as answered
+      // by a real controller over a job that failed, and its engine-side twin is held against a
+      // real engine by `state_jobs_test.dart`’s export that fails part way.
+      await open(tester);
+      await startExport(tester);
+      layDownTheMovie();
+      final StandInJob job = engine.life.jobs.last;
+      job.report(2, 4);
+      job.fail(
+        const CommandFailedException(
+          'export',
+          'a frame would not render',
+          message: 'a frame would not render',
+        ),
+      );
+      await settleWork(tester);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('The export failed: a frame would not render'),
+        findsOne,
+      );
+      expect(movieOfTheJob().existsSync(), isFalse);
+      expect(gallery.asks, isEmpty);
+    },
+  );
 
   testWidgets(
     'a cancel that reaches an export whose answer is on its way is done, and '
@@ -330,10 +394,7 @@ void main() {
       job.finish(const <String, Object?>{'ok': true});
       await runs.controller.cancel();
       await settleWork(tester);
-      expect(
-        galleryCalls.where((MethodCall c) => c.method == 'add'),
-        hasLength(1),
-      );
+      expect(gallery.asks, hasLength(1));
       expect(movieOfTheJob().existsSync(), isFalse);
     },
   );
@@ -343,10 +404,7 @@ void main() {
     'a later save takes it away',
     (WidgetTester tester) async {
       await open(tester);
-      galleryRefusal = PlatformException(
-        code: 'refused',
-        message: 'adding was not allowed',
-      );
+      gallery.refusal = const GalleryRefusal('adding was not allowed');
       await startExport(tester);
       layDownTheMovie();
       engine.life.jobs.last.finish(const <String, Object?>{'ok': true});
@@ -358,15 +416,12 @@ void main() {
         findsOne,
       );
       expect(movieOfTheJob().existsSync(), isTrue);
-      galleryRefusal = null;
+      gallery.refusal = null;
       await tester.tap(find.text('Save to the gallery again'));
       await tester.pumpAndSettle();
       expect(find.textContaining('The movie is in the gallery'), findsOne);
       expect(movieOfTheJob().existsSync(), isFalse);
-      expect(
-        galleryCalls.where((MethodCall c) => c.method == 'add'),
-        hasLength(2),
-      );
+      expect(gallery.asks, hasLength(2));
     },
   );
 
@@ -374,31 +429,22 @@ void main() {
     WidgetTester tester,
   ) async {
     await open(tester);
-    galleryRefusal = PlatformException(code: 'refused', message: 'not now');
+    gallery.refusal = const GalleryRefusal('not now');
     await startExport(tester);
     layDownTheMovie();
     engine.life.jobs.last.finish(const <String, Object?>{'ok': true});
     await tester.pumpAndSettle();
+    final File kept = movieOfTheJob();
     // A save that waits, so the second asking finds the first still on its way.
     // What the refused save asked before is no longer counted: only the two askings below are.
-    galleryCalls.clear();
+    gallery.asks.clear();
     final Completer<void> held = Completer<void>();
-    galleryRefusal = null;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(galleryChannel, (MethodCall call) async {
-          galleryCalls.add(call);
-          if (call.method == 'add') {
-            await held.future;
-          }
-          return null;
-        });
-    unawaited(runs.saveTheKeptMovie());
-    unawaited(runs.saveTheKeptMovie());
+    gallery.refusal = null;
+    gallery.held = held;
+    unawaited(runs.saveAgain(kept));
+    unawaited(runs.saveAgain(kept));
     await tester.pump();
-    expect(
-      galleryCalls.where((MethodCall c) => c.method == 'add'),
-      hasLength(1),
-    );
+    expect(gallery.asks, hasLength(1));
     // While the save is on its way the pane says so and offers no second export: the movie is
     // ended but not over, and it still lies where the export wrote it.
     expect(
@@ -464,14 +510,16 @@ void main() {
         find.text('elsewhere'),
         findsOne,
       ); // still no pane, yet the movie was saved
-      expect(galleryCalls.map((MethodCall c) => c.method), <String>['add']);
+      expect(gallery.asks, hasLength(1));
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: ExportPane(session: session)),
+          home: Scaffold(
+            body: ExportPane(session: session, gallery: gallery),
+          ),
         ),
       );
       await tester.pumpAndSettle();
-      expect(ExportRuns.of(session), same(runs));
+      expect(ExportRuns.of(session, gallery), same(runs));
       expect(find.textContaining('The movie is in the gallery'), findsOne);
       expect(movieOfTheJob().existsSync(), isFalse);
     },
@@ -484,7 +532,7 @@ void main() {
       engine = StandInEngine(
         (String method, Map<String, Object?> params) => switch (method) {
           'exec' => switch (params['command']! as String) {
-            'renderQueue.formats' => twoMovies,
+            EngineCommandIds.renderQueueFormats => twoMovies,
             _ => null,
           },
           _ => null,
@@ -505,7 +553,9 @@ void main() {
       ))!;
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: ExportPane(session: session)),
+          home: Scaffold(
+            body: ExportPane(session: session, gallery: gallery),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -556,9 +606,10 @@ void main() {
   testWidgets('the export pane keeps its place on a tablet', (
     WidgetTester tester,
   ) async {
-    tester.view.physicalSize = const Size(1280, 800);
-    addTearDown(tester.view.reset);
-    await open(tester);
+    await open(tester, size: const Size(1280, 800));
+    // The pane was opened on a tablet's width and stayed on it: nothing in the open gave the
+    // view back to a phone's, and the pane fills the whole of what it was given.
+    expect(tester.getSize(find.byType(SingleChildScrollView)).width, 1280);
     await startExport(tester);
     engine.life.jobs.last.report(4, 10);
     await tester.pump();
@@ -567,4 +618,221 @@ void main() {
     engine.life.jobs.last.finish(const <String, Object?>{'ok': true});
     await settleWork(tester);
   });
+
+  testWidgets(
+    'a gallery that comes apart in whatever shape it came in is told in words, '
+    'and the movie it would not take is kept',
+    (WidgetTester tester) async {
+      await open(tester);
+      gallery.odd = OddFailure('the gallery came apart');
+      await startExport(tester);
+      layDownTheMovie();
+      engine.life.jobs.last.finish(const <String, Object?>{'ok': true});
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining(
+          'The gallery would not take the movie: the gallery came apart',
+        ),
+        findsOne,
+      );
+      expect(movieOfTheJob().existsSync(), isTrue);
+      expect(find.text('Save to the gallery again'), findsOne);
+    },
+  );
+
+  testWidgets(
+    'a kept movie is offered again when the pane opens again, from the '
+    'folder it stands in and not from any memory of the export that made it',
+    (WidgetTester tester) async {
+      await open(tester);
+      final File kept =
+          File('${session.folder.directory.path}/export/Movie Night-kept.mp4')
+            ..createSync(recursive: true)
+            ..writeAsStringSync('movie');
+      // The pane goes away and another takes its place — the tab changed, the app moved on.
+      // The new pane has never seen the export that left the movie; the folder is its whole story.
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ExportPane(session: session, gallery: gallery),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Save to the gallery again'), findsOne);
+      await tester.tap(find.text('Save to the gallery again'));
+      await tester.pumpAndSettle();
+      expect(gallery.asks.single.path, kept.path);
+      expect(kept.existsSync(), isFalse);
+      expect(find.textContaining('The movie is in the gallery'), findsOne);
+    },
+  );
+
+  testWidgets(
+    'two exports made in one second write to two files, and a kept one '
+    'stands with the next one beside it',
+    (WidgetTester tester) async {
+      await open(tester);
+      gallery.refusal = const GalleryRefusal('the gallery is closed');
+      await startExport(tester);
+      layDownTheMovie();
+      engine.life.jobs.last.finish(const <String, Object?>{'ok': true});
+      await tester.pumpAndSettle();
+      final File first = movieOfTheJob();
+      expect(first.existsSync(), isTrue);
+      // The second export is asked within the same second as the first. The first movie still
+      // stands where it was kept, so the second takes a name of its own rather than writing over
+      // a movie the person was offered and could not be given.
+      await startExport(tester);
+      expect(movieOfTheJob().path, isNot(first.path));
+      layDownTheMovie();
+      engine.life.jobs.last.finish(const <String, Object?>{'ok': true});
+      await tester.pumpAndSettle();
+      final List<File> standing = Directory(
+        '${session.folder.directory.path}/export',
+      ).listSync().whereType<File>().toList();
+      expect(standing, hasLength(2));
+      expect(find.text('Save to the gallery again'), findsNWidgets(2));
+    },
+  );
+
+  testWidgets(
+    'a start the system refused takes back the file it named and leaves a '
+    'kept movie standing',
+    (WidgetTester tester) async {
+      await open(tester);
+      final File kept =
+          File('${session.folder.directory.path}/export/Movie Night-kept.mp4')
+            ..createSync(recursive: true)
+            ..writeAsStringSync('movie');
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      serviceRefusal = PlatformException(
+        code: 'service-refused',
+        message: 'no task for you',
+      );
+      await startExport(tester);
+      debugDefaultTargetPlatformOverride = null;
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('would not hold the export running'),
+        findsOne,
+      );
+      expect(kept.existsSync(), isTrue);
+      // The refused start named one file and takes back that one: the kept movie it never
+      // named stands where it stood.
+      expect(
+        Directory('${session.folder.directory.path}/export').listSync(),
+        hasLength(1),
+      );
+    },
+  );
+
+  testWidgets(
+    'the frame the gallery reads off the movie shows on the pane, as the '
+    'movie was saved and not as the project has since become',
+    (WidgetTester tester) async {
+      await open(tester);
+      // One pixel of a PNG, standing on its own bytes: the frame the gallery hands back was
+      // read off the movie it holds, and the pane shows what it was given and nothing more.
+      gallery.frame = base64Decode(onePixelPng);
+      await startExport(tester);
+      layDownTheMovie();
+      engine.life.jobs.last.finish(const <String, Object?>{'ok': true});
+      await tester.pumpAndSettle();
+      expect(find.textContaining('The movie is in the gallery'), findsOne);
+      expect(find.byType(RawImage), findsOne);
+    },
+  );
+
+  testWidgets(
+    'an engine that will not say what its start found is told so, and asked '
+    'again when the pane opens again',
+    (WidgetTester tester) async {
+      await open(
+        tester,
+        recoveryFault: const NotFoundException(
+          'recovery',
+          message: 'the engine will not say',
+        ),
+      );
+      expect(
+        find.textContaining('The engine would not say what it found'),
+        findsOne,
+      );
+      // The next pane asks again: a failed asking is no answer and is not kept against the
+      // engine, so whatever the engine says now is what the person is shown.
+      engine.recoveryFault = null;
+      engine.life.recovered = const Recovery(
+        removed: <String>['half-written.mp4.part'],
+        untouched: <String>[],
+        refused: <RecoveryNote>[],
+        failed: <RecoveryNote>[],
+        journal: <String>[],
+      );
+      // The pane goes away wholly and another takes its place: the asking belongs to the pane
+      // opening, not to the one that heard the refusal.
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ExportPane(session: session, gallery: gallery),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('The engine would not say what it found'),
+        findsNothing,
+      );
+      expect(
+        find.textContaining('The app was ended while it exported'),
+        findsOne,
+      );
+    },
+  );
+
+  testWidgets(
+    'an engine that answered its formats oddly is asked again, and what it '
+    'answers now is what the pane shows',
+    (WidgetTester tester) async {
+      Object? formatsAnswer = <String, Object?>{'nothing': 'of the kind'};
+      engine = StandInEngine(
+        (String method, Map<String, Object?> params) => switch (method) {
+          'exec' => switch (params['command']! as String) {
+            EngineCommandIds.renderQueueFormats => formatsAnswer,
+            _ => null,
+          },
+          _ => null,
+        },
+      );
+      final ProjectFolder folder =
+          await tester.runAsync(() => store.create('Odd')) ??
+          (throw StateError('the project never came'));
+      session = (await tester.runAsync(
+        () => ProjectSession.begin(folder, () async => EffectsDocument(engine)),
+      ))!;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ExportPane(session: session, gallery: gallery),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('The engine answered its formats oddly'),
+        findsOne,
+      );
+      // The engine would answer now. The asking that failed is not kept: the pane shows what
+      // the engine answers of its formats when it is asked again.
+      formatsAnswer = twoMovies;
+      await ExportRuns.of(session, gallery).showFormats();
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('The engine answered its formats oddly'),
+        findsNothing,
+      );
+      expect(find.text('H.264 (MP4)'), findsOne);
+    },
+  );
 }

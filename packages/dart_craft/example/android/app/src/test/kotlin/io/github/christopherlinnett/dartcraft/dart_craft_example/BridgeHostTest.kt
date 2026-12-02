@@ -1,7 +1,9 @@
 package io.github.christopherlinnett.dartcraft.dart_craft_example
 
+import io.github.christopherlinnett.craftbridge.core.Folders
 import io.github.christopherlinnett.dartcraft.CraftBridgeApi
 import io.github.christopherlinnett.dartcraft.EngineRegistry
+import io.github.christopherlinnett.dartcraft.FoldersMessage
 import io.github.christopherlinnett.dartcraft.FrameFormatMessage
 import io.github.christopherlinnett.dartcraft.PreviewEventSender
 import io.github.christopherlinnett.dartcraft.PreviewHost
@@ -14,6 +16,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -21,6 +24,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -93,6 +97,60 @@ class BridgeHostTest : HostTesting() {
         assertEquals("internal", error.code)
         assertTrue(error.message!!.startsWith("the native side failed: "))
         assertEquals(mapOf("detail" to error.message), error.details)
+    }
+
+    // ---- the folders the platform answers for itself
+
+    @Test fun `the call answers the folders the host resolves, whole`() {
+        assertEquals(
+            FoldersMessage("/c", null, "/c/config", "/c/cache", "/c/models", "/c/staged", null, emptyList()),
+            pigeon { host().appDefaultFolders() },
+        )
+    }
+
+    @Test fun `the call answers another host's own folders, not this one's fixture`() {
+        val elsewhere =
+            Folders("/z", "/z/bundle", "/z/config", "/z/cache", "/z/models", "/z/staged", "/z/plugins", listOf("/z/font"))
+        val host = host(defaultFolders = { elsewhere })
+        assertEquals(
+            FoldersMessage("/z", "/z/bundle", "/z/config", "/z/cache", "/z/models", "/z/staged", "/z/plugins", listOf("/z/font")),
+            pigeon { host.appDefaultFolders() },
+        )
+    }
+
+    @Test fun `a start naming no folders reads the one resolver the call answers`() {
+        val elsewhere =
+            Folders("/z", null, "/z/config", "/z/cache", "/z/models", "/z/staged", "/z/plugins", listOf("/z/font"))
+        val host = host(defaultFolders = { elsewhere })
+        val answered = pigeon { host.appDefaultFolders() }
+        assertEquals(
+            FoldersMessage("/z", null, "/z/config", "/z/cache", "/z/models", "/z/staged", "/z/plugins", listOf("/z/font")),
+            answered,
+        )
+        val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
+        val where = JSONObject(pigeon { host.request(SESSION, handle, "startFolders", json("{}")) }.text())
+        assertEquals("/z", where.getString("container"))
+        assertTrue(where.isNull("bundle"))
+        assertEquals("/z/config", where.getString("config"))
+        assertEquals("/z/cache", where.getString("cache"))
+        assertEquals("/z/models", where.getString("models"))
+        assertEquals("/z/staged", where.getString("staged"))
+        assertEquals("/z/plugins", where.getString("plugins"))
+        assertEquals(1, where.getJSONArray("fonts").length())
+        assertEquals("/z/font", where.getJSONArray("fonts").getString(0))
+    }
+
+    @Test fun `the call makes no folder of what it answers`() {
+        val room = Files.createTempDirectory("default-folders").toFile()
+        try {
+            val nowhere =
+                Folders(room.path, null, "${room.path}/config", "${room.path}/cache", "${room.path}/models", "${room.path}/staged", null, emptyList())
+            val host = host(defaultFolders = { nowhere })
+            assertEquals(nowhere.container, pigeon { host.appDefaultFolders() }.container)
+            assertTrue(room.list().orEmpty().isEmpty())
+        } finally {
+            room.deleteRecursively()
+        }
     }
 
     // ---- engines
@@ -236,6 +294,7 @@ class BridgeHostTest : HostTesting() {
                 }.also { giveUp.cancel(false) }
             }
             watched("beginSession") { host.beginSession() }
+            watched("appDefaultFolders") { host.appDefaultFolders() }
             val handle = watched("startEngine") { host.startEngine("threads", options) }
             watched("runningEngines") { host.runningEngines() }
             watched("request") { host.request(SESSION, handle, "echo", json("{}")) }

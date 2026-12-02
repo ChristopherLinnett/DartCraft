@@ -3,12 +3,15 @@ package io.github.christopherlinnett.effectsdart.effects_dart_example
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -20,7 +23,14 @@ import java.util.concurrent.Executors
  *
  * A movie is entered as the system asks of an app's own file: pending first, then written to, then published — a
  * movie that was never published stays the app's alone and is no gallery's, so a copy that broke halfway is shown
- * to nobody.
+ * to nobody. Publishing means the one update that takes the pending off, and it must change the one entry the
+ * gallery just took: an answer that changed no row, or more than one, says the gallery does not hold the movie the
+ * name was given for, and the adding is refused and its entry taken back rather than held out as kept.
+ *
+ * An add answers the movie's first frame as PNG bytes, read off the file it was handed: the frame of the movie as
+ * it was saved, so a project edited while the movie rendered cannot be shown as if it were the movie. `standing`
+ * answers, in the one word the iOS channel answers its namesake, that this gallery asks no permission at all:
+ * nothing stands between the example and a movie of its own, on any Android it runs.
  */
 class GalleryChannel(private val context: Context, messenger: BinaryMessenger) {
     private val channel = MethodChannel(messenger, "effects_dart_example/gallery")
@@ -40,7 +50,14 @@ class GalleryChannel(private val context: Context, messenger: BinaryMessenger) {
                         work.execute {
                             try {
                                 add(File(path), name, context.contentResolver)
-                                main.post { result.success(null) }
+                                val frame = try {
+                                    firstFramePng(File(path))
+                                } catch (failure: Exception) {
+                                    // A frame to show is worth having and no part of whether the movie was held:
+                                    // the add is done, and the answer says so with no frame.
+                                    null
+                                }
+                                main.post { result.success(frame) }
                             } catch (refusal: Exception) {
                                 main.post { result.error("refused", refusal.message, null) }
                             }
@@ -48,6 +65,7 @@ class GalleryChannel(private val context: Context, messenger: BinaryMessenger) {
                         return@setMethodCallHandler
                     }
                 }
+                "standing" -> result.success("standing")
                 else -> result.notImplemented()
             }
         }
@@ -91,6 +109,26 @@ class GalleryChannel(private val context: Context, messenger: BinaryMessenger) {
                 else -> "application/octet-stream"
             }
 
+        /** What the gallery answering its publishing with [rows] rows changed says of it. The publishing is the
+         * one update that takes the pending off, and it must change the one entry the gallery just took: no row
+         * means that entry is no longer there to publish, and more than one means the gallery changed what was
+         * not asked for. Either way the movie was not held, in words that say so. */
+        fun publishingFault(rows: Int, name: String): String? = when (rows) {
+            1 -> null
+            0 -> "the gallery left the entry it took for $name pending, and published nothing"
+            else -> "the gallery changed $rows entries when publishing $name, and only its own one was asked"
+        }
+
+        /** The one fault a refused adding ends with: the failure that refused it, with a failure to take the
+         * entry back told beside it and never in its place — the first failure is what the movie was refused
+         * by, and hiding it behind the take-back would tell the wrong story. */
+        fun endingFault(failure: Exception, takeBack: Exception?): Exception {
+            if (takeBack != null) {
+                failure.addSuppressed(takeBack)
+            }
+            return failure
+        }
+
         /** Publishes [movie] under [name]: a pending entry, filled, then no longer pending. */
         fun add(movie: File, name: String, resolver: ContentResolver) {
             if (!movie.exists()) {
@@ -98,16 +136,40 @@ class GalleryChannel(private val context: Context, messenger: BinaryMessenger) {
             }
             val entry = resolver.insert(collectionOf(name), pendingValues(name))
                 ?: throw IllegalStateException("the gallery took no entry for $name")
+            var takeBack: Exception? = null
             try {
                 resolver.openOutputStream(entry)?.use { gallery -> movie.inputStream().use { it.copyTo(gallery) } }
                     ?: throw IllegalStateException("the gallery would not let $name be written into it")
-                resolver.update(entry, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+                val rows = resolver.update(entry, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+                publishingFault(rows, name)?.let { fault -> throw IllegalStateException(fault) }
             } catch (failure: Exception) {
                 // What was never published is no gallery's and is no one's to find: take the entry back.
-                resolver.delete(entry, null, null)
-                throw failure
+                try {
+                    resolver.delete(entry, null, null)
+                } catch (back: Exception) {
+                    takeBack = back
+                }
+                throw endingFault(failure, takeBack)
             }
         }
 
+        /** The first frame of [movie] as PNG bytes, or nothing when it will not give one. */
+        private fun firstFramePng(movie: File): ByteArray? {
+            val retriever = MediaMetadataRetriever()
+            return try {
+                retriever.setDataSource(movie.path)
+                val frame = retriever.getFrameAtTime(0) ?: return null
+                val png = ByteArrayOutputStream()
+                frame.compress(Bitmap.CompressFormat.PNG, 0, png)
+                frame.recycle()
+                png.toByteArray()
+            } finally {
+                try {
+                    retriever.release()
+                } catch (failure: Exception) {
+                    // The frame's reading is done with, one way or the other.
+                }
+            }
+        }
     }
 }

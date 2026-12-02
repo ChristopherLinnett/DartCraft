@@ -57,6 +57,9 @@ class CraftBridgeHost(
 
     override suspend fun beginSession(): BlockSessionMessage = onIo { delivery.begin() }
 
+    override suspend fun appDefaultFolders(): FoldersMessage =
+        onIo { defaultFolders(context).toFoldersMessage() }
+
     override suspend fun startEngine(
         noun: String,
         options: StartMessage,
@@ -349,6 +352,18 @@ private suspend fun <T> onIo(body: suspend () -> T): T =
 
 private fun FoldersMessage.toFolders() =
     Folders(
+        container = container,
+        bundle = bundle,
+        config = config,
+        cache = cache,
+        models = models,
+        staged = staged,
+        plugins = plugins,
+        fonts = fonts,
+    )
+
+private fun Folders.toFoldersMessage() =
+    FoldersMessage(
         container = container,
         bundle = bundle,
         config = config,

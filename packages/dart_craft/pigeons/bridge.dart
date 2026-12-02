@@ -357,6 +357,12 @@ abstract class CraftBridgeApi {
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
   BlockSessionMessage beginSession();
 
+  /// The folders this host resolves for itself as the ones a start takes when it names none, answered as a
+  /// start takes them.
+  @async
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  FoldersMessage appDefaultFolders();
+
   /// Starts the engine of the Craft app registered under [noun] and answers the handle it is held under.
   @async
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)

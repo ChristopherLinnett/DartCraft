@@ -1582,6 +1582,11 @@ abstract class PreviewEventsStreamHandler : BridgePigeonEventChannelWrapper<Prev
 interface CraftBridgeApi {
   /** Begins the session of the Dart isolate that asks, which its other calls name. */
   suspend fun beginSession(): BlockSessionMessage
+  /**
+   * The folders this host resolves for itself as the ones a start takes when it names none, answered as a
+   * start takes them.
+   */
+  suspend fun appDefaultFolders(): FoldersMessage
   /** Starts the engine of the Craft app registered under [noun] and answers the handle it is held under. */
   suspend fun startEngine(noun: String, options: StartMessage): Long
   /** The engines this Flutter engine started that are still running, so a Dart that restarted finds them again. */
@@ -1682,6 +1687,23 @@ interface CraftBridgeApi {
             CoroutineScope(Dispatchers.Unconfined).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.beginSession())
+              } catch (exception: Throwable) {
+                BridgePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dart_craft.CraftBridgeApi.appDefaultFolders$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Unconfined).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.appDefaultFolders())
               } catch (exception: Throwable) {
                 BridgePigeonUtils.wrapError(exception)
               }

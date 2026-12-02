@@ -31,6 +31,12 @@ let standInNoun = "stand-in"
 /// - `previewRequest` (`source`, `seconds`, `width`, `height`): answers the request a preview's frame of `source` at
 ///   `seconds`, fitted inside `width` by `height`, is drawn from: a test hands it to the frame call to see what the
 ///   texture holds.
+/// - `startFolders`: answers the folders this engine was started in, in the shape a start takes them: `container`,
+///   `bundle`, `config`, `cache`, `models`, `staged`, `plugins` and `fonts`. It is how a test reads, from the engine
+///   itself, where the host started it.
+/// - `makeFile` (`name`): makes a file of that last part of `name` in the `config` folder it was started in and
+///   answers its path under `path`. A name already there is refused with the `invalidParams` kind, and nothing is
+///   overwritten. It makes nothing before it is asked to.
 /// - anything else: refuses with the `notFound` kind.
 ///
 /// As a job, `count` (`beats`, `ms`, `hold`, `latch`, `fail`) reports `beats` times, pausing `ms` before each report
@@ -61,6 +67,10 @@ final class StandInEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
     static let standInPNG = Data([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]) + Data("stand-in".utf8)
 
     private let queue = DispatchQueue(label: "stand-in-engine")
+    /// The folders the host started this engine in, as its start took them, or none while nothing started it.
+    private let startFolders: Folders?
+
+    init(startFolders: Folders? = nil) { self.startFolders = startFolders }
     private var big: (bytes: Int, text: String)?
     /// How many `edit` calls the engine has run: the stand-in's document, which a refused reply leaves changed.
     private var edits = 0
@@ -118,10 +128,14 @@ final class StandInEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
 
     func job(_ method: String, params: String, progress: @escaping ProgressHandler) async throws -> String {
         // As the parent's job does: a cancel of the awaiting task is handed to the work, which reads it at its next
-        // report, and the work's own answer is what the call ends with.
+        // report; and as the work ends the call reads the cancel once more, so an answer given after that read is
+        // thrown away and the cancel is what the call ends with. A failure of the engine's own stands, and it is
+        // thrown before this last look.
         let stop = Flag()
         return try await withTaskCancellationHandler {
-            try await onEngineQueue { try self.work(method, params, stop, progress) }
+            let answered = try await onEngineQueue { try self.work(method, params, stop, progress) }
+            if stop.isSet { throw CraftError.Cancelled }
+            return answered
         } onCancel: {
             stop.set()
         }
@@ -299,8 +313,43 @@ final class StandInEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
                     detail: "a preview's request needs a source, seconds, a width and a height")
             }
             return try request(JSONSerialization.data(withJSONObject: source), seconds, width, height).params
+        case "startFolders": return try startFoldersJSON()
+        case "makeFile": return try makeFile(params["name"] as? String ?? "")
         default: throw CraftError.NotFound(detail: "no method \(method)")
         }
+    }
+
+    /// What this engine was started in, as one JSON object in the shape a start takes its folders.
+    private func startFoldersJSON() throws -> String {
+        guard let folders = startFolders else {
+            throw CraftError.Internal(detail: "no engine was started to be asked this")
+        }
+        return try json([
+            "container": folders.container, "bundle": folders.bundle ?? NSNull(),
+            "config": folders.config, "cache": folders.cache, "models": folders.models, "staged": folders.staged,
+            "plugins": folders.plugins ?? NSNull(), "fonts": folders.fonts,
+        ])
+    }
+
+    /// A file the test names, made in the config folder this engine was started in, answered by its path.
+    private func makeFile(_ name: String) throws -> String {
+        guard let folders = startFolders else {
+            throw CraftError.Internal(detail: "no engine was started to be asked this")
+        }
+        let file = URL(fileURLWithPath: folders.config)
+            .appendingPathComponent(name.components(separatedBy: "/").last ?? name)
+        try FileManager.default.createDirectory(
+            at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if FileManager.default.fileExists(atPath: file.path) {
+            throw CraftError.InvalidParams(detail: "a file called \(name) is there already")
+        }
+        try Data("made\n".utf8).write(to: file, options: .withoutOverwriting)
+        return try json(["path": file.path])
+    }
+
+    /// `object` as the JSON text an answer carries.
+    private func json(_ object: [String: Any]) throws -> String {
+        String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
     }
 
     private func frameOf(_ width: Int, _ height: Int) -> Data {
@@ -385,9 +434,9 @@ final class StandInEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
 
     /// Registers the stand-in under its noun: the one thing an app's engine plugin does at attach.
     static func register() {
-        EngineRegistry.register(standInNoun) { _, _ in
+        EngineRegistry.register(standInNoun) { folders, _ in
             started.add()
-            return StandInEngine()
+            return StandInEngine(startFolders: folders)
         }
     }
 }

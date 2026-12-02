@@ -2,35 +2,43 @@
 // a temporary file of the editor's own, the device's own gallery behind the example's channel —
 // MediaStore on Android, the photo library on iOS — and the temporary path empty of an export that
 // ended any other way than done. The gallery is only ever asked to add, on either platform, and the
-// test asks nothing of it the app does not ask: the movie it takes to play is taken from the
-// editor's own temporary place in the moment between the render ending and the gallery's answer —
-// the whole file, one copy, and the editor takes its own back as it always does — and a second
-// engine plays it: its pictures, its length, its codec, and one frame of it read back as pixels.
+// test asks nothing of it the app does not ask. The test's own gallery stands at that asking: it
+// takes its copy of the movie in the very moment the app hands the movie to the platform — the file
+// stands then, whole, and the app takes its own back the moment the platform has had it — so the
+// movie the test plays back is the one byte the gallery was given, with no watching of a folder
+// and no race with a taking back. A second engine plays it: its pictures, its length, its codec,
+// and one frame of it read back as pixels; and the first frame the gallery itself read off the
+// movie is shown and read back too, so the picture the pane paints of a saved movie is proven to
+// be a picture of that movie.
 //
 // What the platforms are asked of, in words: Android since API 29 — the example's lowest — needs
 // nothing allowed to publish its own movie into the gallery, and the example asks for nothing. iOS
 // adds to the photo library and never reads nor changes it, from the app or from its tests: listing
-// what the library holds is the person's asking, not the example's, and the round grants only the
-// example's own, on the simulator, before it runs and renews it right after each
-// install — after the app stands installed at least once, since a first install of a new binary
-// lays down its own permissions and leaves none standing before it:
-//
-//     xcrun simctl privacy <udid> grant photos-add io.github.christopherlinnett.effectsdart.effectsDartExample
-//
-// and shuts the simulator down after. A refusal of the keeping is shown in words and the movie
-// stays at its temporary place, offered; that, and every reading, the widget tests hold with a
-// stand-in gallery of their own.
+// what the library holds is the person's asking, not the example's. The keeping is asked by the app
+// itself in the person's words; a test cannot answer that ask, so the round grants the example's
+// own permission on the simulator before it runs it — `dart run tool/run_export_gallery.dart`
+// does this, and says what it did — and a test that finds the keeping not standing skips itself by
+// name rather than fail what it cannot ask for. The standing is read through the example's own
+// channel, the same answer the gallery seam gives, never guessed from the platform the test runs
+// on. A refusal of the keeping is shown in words and the movie stays at its temporary place,
+// offered; that, and every reading, the widget tests hold with a stand-in gallery of their own.
 //
 // Two of the story's endings cannot be shown from inside one launch of an app, and both stay with
 // the proofs that can kill or hide the app: the end of the process while it exported, which is
 // `tool/run_background_export.dart`'s and the widget test's, and the app sent to the background,
 // which holds the same export the pane-close and tab-change here hold, since the export is held by
-// the controller's state and not by any pane.
+// the controller's state and not by any pane. So too an export that fails part way: a movie export
+// gives nothing outside the app a safe way to break it mid-render, and what breaks at the engine
+// mid-way is held to the pane's own words over the controller by `state_jobs_test.dart`, which
+// can fail one faithfully, while the pane's failure words and its taking back are held by the
+// widget tests and by the refused-start case below.
 
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart_example/editor/common/gallery.dart';
 import 'package:effects_dart_example/editor/common/project_store.dart';
 import 'package:effects_dart_example/editor/editor_app.dart';
 import 'package:effects_dart_example/editor/media/bundled_samples.dart';
@@ -45,18 +53,44 @@ import 'support.dart';
 /// says the pictures came through.
 const RgbColor movieColour = RgbColor(0.85, 0.35, 0.1);
 
+/// The gallery of this run: the example's own channel gallery, with a copy of every movie it hands
+/// over taken into [holdFolder] first, in the same breath — which is the one moment the file
+/// surely stands — and the first frame the platform read back kept in [frame].
+final class GalleryOfTheRun implements Gallery {
+  GalleryOfTheRun(this.holdFolder);
+
+  final String holdFolder;
+
+  /// The movie as the gallery saw it, whole.
+  File get held => File('$holdFolder/played.mp4');
+
+  /// The first frame the gallery read off the movie, in PNG bytes, when it read one.
+  Uint8List? frame;
+
+  @override
+  Future<Uint8List?> addMovie(File movie) async {
+    Directory(holdFolder).createSync(recursive: true);
+    movie.copySync(held.path);
+    final Uint8List? frame = await const ChannelGallery().addMovie(movie);
+    this.frame = frame;
+    return frame;
+  }
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   late Directory scratch;
   late Directory projects;
+  late GalleryOfTheRun gallery;
   setUp(() {
     scratch = Directory.systemTemp.createTempSync('editor-export-');
     projects = Directory('${scratch.path}/projects');
+    gallery = GalleryOfTheRun('${scratch.path}/playback');
   });
   tearDown(() => scratch.deleteSync(recursive: true));
 
-  /// Starts the editor over [projects].
+  /// Starts the editor over [projects], with the run's own gallery standing where the app's does.
   Future<void> start(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(
@@ -65,11 +99,31 @@ void main() {
           EditorEnvironment(
             store: ProjectStore(projects),
             mediaSources: const <BundledSamples>[BundledSamples()],
+            gallery: gallery,
           ),
         ),
       ),
     );
     await until(tester, find.text('New project'));
+  }
+
+  /// The photo library's keeping as the example itself stands: read through its own channel, which
+  /// on Android always stands and on iOS answers what the photo library says of the app. A run
+  /// that never granted finds it [not standing] and skips by name what it cannot ask for.
+  Future<bool> skipUnlessTheKeepingStands(WidgetTester tester) async {
+    final String? standing = await tester.runAsync<String?>(
+      () => galleryChannel.invokeMethod<String>('standing'),
+    );
+    if (standing == 'standing') {
+      return true;
+    }
+    // Marked and answered: a marked skip is no end of its own, and a test that goes on past it
+    // and fails says nothing of the keeping it stands or falls on.
+    markTestSkipped(
+      'the keeping is $standing; grant it with: dart run '
+      'tool/run_export_gallery.dart -d <this simulator>',
+    );
+    return false;
   }
 
   /// The project called [name], as the store holds it.
@@ -128,51 +182,11 @@ void main() {
     'the editor exports a short project: the movie reaches the gallery, '
     'plays back, and the temporary file is gone',
     (WidgetTester tester) async {
+      if (!await skipUnlessTheKeepingStands(tester)) {
+        return;
+      }
       await start(tester);
       await openAndFill(tester, 'Movie Night', 4);
-      final Directory export = await exportFolder(tester, 'Movie Night');
-
-      // The exported movie is taken from the editor's own temporary place as it stands there.
-      // The copier below runs on the real event loop for the whole time the export and the
-      // gallery's answer take — through the tab change, the render, and the save — taking each
-      // file it finds whenever it has more bytes than the copy it holds. While the engine is
-      // writing, the movie only ever grows, so the copy that stands when all is over is the whole
-      // movie, exactly as the gallery was given it; the editor's code takes its own back the
-      // moment the gallery has had it, which the check after the save's words holds.
-      // The capture stands in the folder the playback engine is started in: an engine
-      // reads only files the system gave it, and this one is given this folder.
-      final File played = File('${scratch.path}/playback/played.mp4');
-      int widest = 0;
-      final List<String> copierFaults = <String>[];
-      bool copierDone = false;
-      addTearDown(() => copierDone = true);
-      late Future<void> copier;
-      Directory('${scratch.path}/playback').createSync(recursive: true);
-      await tester.runAsync<void>(() async {
-        copier = () async {
-          while (!copierDone) {
-            try {
-              if (export.existsSync()) {
-                for (final String name in namesIn(export)) {
-                  final File movie = File('${export.path}/$name');
-                  final int bytes = movie.lengthSync();
-                  if (bytes > widest) {
-                    try {
-                      movie.copySync(played.path);
-                      widest = bytes;
-                    } on FileSystemException catch (_) {
-                      // Gone mid-copy: the editor took it back, and what was held stands.
-                    }
-                  }
-                }
-              }
-            } catch (fault) {
-              copierFaults.add('$fault');
-            }
-            await Future<void>.delayed(const Duration(milliseconds: 40));
-          }
-        }();
-      });
 
       await tester.tap(find.widgetWithText(FilledButton, 'Export'));
 
@@ -209,28 +223,50 @@ void main() {
             .isNotEmpty,
         'the gallery to have taken the movie',
       );
-      copierDone = true;
-      await tester.runAsync<void>(() async => copier);
-      expect(
-        widest,
-        greaterThan(0),
-        reason: copierFaults.isEmpty
-            ? 'the temporary movie was never found at ${export.path}'
-            : 'the temporary movie was never found at ${export.path}; '
-                  'the copier faults: ${copierFaults.take(4).join("; ")}',
-      );
+      final Directory export = await exportFolder(tester, 'Movie Night');
       expect(
         await tester.runAsync<List<String>>(() async => namesIn(export)),
         isEmpty,
         reason: 'the editor took its temporary movie back after the save',
       );
 
-      // What was taken is a real movie: long, an MP4 at the head, and below, by an engine that
-      // never saw this export, a real picture, a real length, a real codec, and a real frame.
+      // What the gallery was handed is a real movie: long, an MP4 at the head, and below, by an
+      // engine that never saw this export, a real picture, a real length, a real codec, and a
+      // real frame.
+      final File played = gallery.held;
       final Uint8List head = played.readAsBytesSync();
       expect(head.length, greaterThan(1000));
       // An MP4 file's first box is its `ftyp`.
       expect(String.fromCharCodes(head.sublist(4, 8)), 'ftyp');
+
+      // The frame the gallery read off the movie while it held it: shown by the pane as pixels of
+      // its own, and the colour the movie was rendered of — the picture of the saved movie, read
+      // off the movie, and not of whatever the project is edited into after.
+      final Uint8List poster = gallery.frame!;
+      final (ui.Image posterImage, Uint8List posterPixels) = (await tester
+          .runAsync(() async {
+            final ui.Image image = await decodePng(poster);
+            final ByteData? data = await image.toByteData(
+              format: ui.ImageByteFormat.rawStraightRgba,
+            );
+            return (image, data!.buffer.asUint8List());
+          }))!;
+      final int centre =
+          ((posterImage.height ~/ 2) * posterImage.width +
+              posterImage.width ~/ 2) *
+          4;
+      for (final (int got, int want) in <(int, int)>[
+        (posterPixels[centre], (0.85 * 255).round()),
+        (posterPixels[centre + 1], (0.35 * 255).round()),
+        (posterPixels[centre + 2], (0.1 * 255).round()),
+      ]) {
+        expect(
+          (got - want).abs(),
+          lessThan(48),
+          reason: 'the frame shown is a frame of the movie, in its own colour',
+        );
+      }
+      posterImage.dispose();
 
       await tester.runAsync(() async {
         final String container = '${scratch.path}/playback';
@@ -392,4 +428,12 @@ void main() {
       expect(found.removed, isEmpty);
     },
   );
+}
+
+/// A PNG's bytes made an image of: the decoder is the same one Flutter paints a frame with.
+Future<ui.Image> decodePng(Uint8List png) async {
+  final ui.Codec codec = await ui.instantiateImageCodec(png);
+  final ui.Image image = (await codec.getNextFrame()).image;
+  codec.dispose();
+  return image;
 }

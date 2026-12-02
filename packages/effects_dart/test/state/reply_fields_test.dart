@@ -66,6 +66,49 @@ void expectReadWhenPresent<R extends Object>(
   }
 }
 
+/// Fails unless [read], given [line] with the value at each of [paths] in turn no list of as many
+/// numbers as [count] says in words, refuses the reply by the name of what is wrong. The line holds
+/// such a list there.
+void expectNumbers<R extends Object>(
+  DocumentRead<R> read,
+  String line,
+  int count,
+  String words,
+  List<List<Object>> paths,
+) {
+  final List<Object?> numbers = List<Object?>.filled(count, 1.5);
+  for (final List<Object> path in paths) {
+    for (final (List<Object?> given, String came, String where, String expected)
+        in <(List<Object?>, String, String, String)>[
+          (<Object?>[], 'a list', '', 'a list of $words numbers'),
+          (numbers.sublist(1), 'a list', '', 'a list of $words numbers'),
+          (
+            <Object?>[...numbers, 1.5],
+            'a list',
+            '',
+            'a list of $words numbers',
+          ),
+          (
+            <Object?>[...numbers.sublist(1), 'left'],
+            'text',
+            '[${count - 1}]',
+            'a number',
+          ),
+        ]) {
+      expect(
+        () => parse(read, withField(line, path, given)),
+        throwsA(
+          internalError(
+            '`${read.tool}`: the engine replied with $came for '
+            '`${named(path)}$where` where $expected was expected',
+          ),
+        ),
+        reason: '${named(path)} as $given',
+      );
+    }
+  }
+}
+
 LayerState layer(int id, int index, String name, String type, String label) =>
     LayerState(
       id: id,
@@ -473,6 +516,14 @@ void main() {
       expect(parse(read, withField(line, <Object>['time'], 3.5)).time, 3.5);
     });
 
+    test('is refused when a vector in it, a value or a keyframe\'s, is not as '
+        'many numbers as the vector has parts', () {
+      expectNumbers(read, line, 3, 'three', <List<Object>>[
+        <Object>[...position, 'value'],
+        <Object>[...position, 'keys', 0, 'value'],
+      ]);
+    });
+
     test('holds what the engine answered', () {
       final PropertyNode root = parse(read, line).root;
       expect(root.path, '');
@@ -791,6 +842,32 @@ void main() {
           ],
         ),
       );
+    });
+
+    test('is refused when a vector or a colour, its value or a keyframe\'s, is '
+        'not as many numbers as the type has parts', () {
+      // The recorded property is a vec3, and so are its keyframes.
+      final PropertyState recordedOne = parse(read, line);
+      expect(recordedOne.value, <double>[10, 5, 0]);
+      final List<List<Object>> values = <List<Object>>[
+        <Object>['value'],
+        for (int at = 0; at < recordedOne.keys.length; at++)
+          <Object>['keys', at, 'value'],
+      ];
+      for (final (String type, int count, String words)
+          in <(String, int, String)>[
+            ('vec2', 2, 'two'),
+            ('vec3', 3, 'three'),
+            ('color', 4, 'four'),
+          ]) {
+        final List<Object?> numbers = List<Object?>.filled(count, 0.5);
+        String given = withField(line, <Object>['type'], type);
+        for (final List<Object> path in values) {
+          given = withField(given, path, numbers);
+        }
+        expect(parse(read, given).value, numbers, reason: type);
+        expectNumbers(read, given, count, words, values);
+      }
     });
 
     test('reads every field by its name', () {

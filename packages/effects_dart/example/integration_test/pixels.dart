@@ -1,10 +1,16 @@
 // The pixels of a frame as a test compares them, whichever layout the frame was asked for in: the
-// picture the platform's renderer reads of it, and how two pictures differ.
+// picture the platform's renderer reads of it, and how two pictures differ. A PNG file of its own
+// is read here too, as the straight 8-bit RGBA it holds, and two of them held to a tolerance as
+// the desktop runner holds them, in its words: the compositor's rule for a render on the GPU
+// against the CPU's, which a phone makes against its own CPU's render.
 
+import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
+
+import 'conformance/corpus.dart' show Tolerance;
 
 /// [straight], rows of red, green, blue and alpha, with each colour multiplied by its alpha, which is
 /// how `dart:ui` takes pixels and the only way it does: pixels handed over straight would be read as
@@ -80,4 +86,99 @@ Future<Uint8List> pixelsOf(
     throw StateError('the picture cannot be read back as ${format.name}');
   }
   return Uint8List.sublistView(bytes);
+}
+
+/// A raster of straight 8-bit RGBA: four bytes a pixel, red first, the levels a PNG file holds.
+final class Raster {
+  const Raster(this.width, this.height, this.pixels);
+
+  final int width;
+  final int height;
+  final Uint8List pixels;
+}
+
+/// The pixels [file]'s PNG holds, as straight 8-bit RGBA with its size, or null when the file is
+/// no PNG the renderer reads. The renderer is asked for the levels as they stand, which is the
+/// file's own wherever its alpha is full or none — which is where a render's PNG is one level or
+/// the other, a translucent pixel kept as near as the renderer rounds it. A file of more than
+/// 8 bits a channel comes back down to the 8 the tolerance counts in, the renderer's own read.
+Future<Raster?> straightPng(File file) async {
+  final ui.ImmutableBuffer buffer;
+  try {
+    buffer = await ui.ImmutableBuffer.fromUint8List(await file.readAsBytes());
+  } on Exception {
+    return null;
+  }
+  ui.ImageDescriptor? descriptor;
+  ui.Codec? codec;
+  try {
+    descriptor = await ui.ImageDescriptor.encoded(buffer);
+    codec = await descriptor.instantiateCodec();
+    final ui.FrameInfo frame = await codec.getNextFrame();
+    final ui.Image picture = frame.image;
+    try {
+      final ByteData? levels = await picture.toByteData(
+        format: ui.ImageByteFormat.rawStraightRgba,
+      );
+      if (levels == null) return null;
+      return Raster(
+        picture.width,
+        picture.height,
+        Uint8List.sublistView(levels),
+      );
+    } finally {
+      picture.dispose();
+    }
+  } on Exception {
+    return null;
+  } finally {
+    codec?.dispose();
+    descriptor?.dispose();
+    buffer.dispose();
+  }
+}
+
+/// The failures of two PNGs' pixels, [actual] against [reference], in the desktop runner's words:
+/// each pixel is over when any channel is further than the tolerance's levels from the reference's,
+/// no more than its fraction of the pixels may be over, and none may be further than its cap. A
+/// file that does not read, and two of another size, are each one failure told before a pixel is
+/// counted.
+Future<List<String>> pixelFailures(
+  File actual,
+  File reference,
+  Tolerance tolerance,
+) async {
+  final Raster? ours = await straightPng(actual);
+  if (ours == null) return <String>['cannot read ${actual.path}'];
+  final Raster? theirs = await straightPng(reference);
+  if (theirs == null) return <String>['cannot read ${reference.path}'];
+  if (ours.width != theirs.width || ours.height != theirs.height) {
+    return <String>[
+      "size ${ours.width}x${ours.height} is not the reference's "
+          '${theirs.width}x${theirs.height}',
+    ];
+  }
+  int over = 0;
+  int furthest = 0;
+  final int total = ours.width * ours.height;
+  for (int pixel = 0; pixel < total; pixel++) {
+    int worst = 0;
+    for (int channel = pixel * 4; channel < pixel * 4 + 4; channel++) {
+      final int distance = (ours.pixels[channel] - theirs.pixels[channel])
+          .abs();
+      if (distance > worst) worst = distance;
+    }
+    if (worst > furthest) furthest = worst;
+    if (worst > tolerance.levels) over++;
+  }
+  final double fraction = total == 0 ? 0.0 : over / total;
+  return <String>[
+    if (fraction > tolerance.allowedFraction)
+      '$over of $total pixels are more than ${tolerance.levels} levels from '
+          "the reference's: ${(fraction * 100).toStringAsFixed(3)}% where "
+          '${(tolerance.allowedFraction * 100).toStringAsFixed(3)}% is allowed',
+    if (furthest > tolerance.cap)
+      "a pixel is $furthest levels from the reference's, past the "
+          '${tolerance.cap} allowed',
+  ];
 }

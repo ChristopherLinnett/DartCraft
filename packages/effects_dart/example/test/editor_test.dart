@@ -952,14 +952,23 @@ void main() {
           ) ??
           (throw StateError('the project never opened'));
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            appBar: AppBar(),
-            body: WorkspaceLayout(parts: editorParts, session: session),
+        EditorScope(
+          environment: EditorEnvironment(store: store),
+          child: MaterialApp(
+            home: Scaffold(
+              appBar: AppBar(),
+              body: WorkspaceLayout(parts: editorParts, session: session),
+            ),
           ),
         ),
       );
     }
+
+    // What a part that is built shows in its pane, where the title is not it.
+    const Map<String, String> shows = <String, String>{
+      'Media': 'Import media',
+      'Inspector': 'Select a layer to see its properties',
+    };
 
     final List<EditorPart> withPane = <EditorPart>[
       for (final EditorPart part in editorParts)
@@ -986,9 +995,7 @@ void main() {
           expect(
             find.descendant(
               of: find.byType(Card),
-              matching: find.text(
-                part.title == 'Media' ? 'Import media' : part.title,
-              ),
+              matching: find.text(shows[part.title] ?? part.title),
             ),
             findsOneWidget,
             reason: part.title,

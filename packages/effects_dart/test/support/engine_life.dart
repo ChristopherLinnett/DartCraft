@@ -145,6 +145,11 @@ final class StandInJob implements EngineJob {
   /// What a cancel fails with, when set: the engine could not be told, so the job goes on.
   CraftException? cancelFailure;
 
+  /// How the job had settled to end before a cancel was read, when set, by [finish] or by [fail]: a
+  /// told cancel is counted and stops nothing — the job ends so, as a call that had its answer or
+  /// its failure settled before the cancel reached it keeps it.
+  void Function()? settled;
+
   @override
   Stream<Progress> get progress => _progress.stream;
 
@@ -184,7 +189,9 @@ final class StandInJob implements EngineJob {
   }
 
   /// Stops the job: its result fails with a [CancelledException], unless it has ended. It fails
-  /// with [cancelFailure] instead, and stops nothing, when that is set.
+  /// with [cancelFailure] instead, and stops nothing, when that is set. With [settled] set it is
+  /// told and stops nothing too, ending so: a cancel that finds the end already settled changes
+  /// nothing of it.
   ///
   /// The job ends once the call that asked has returned, never within it, as the core's does, whose
   /// answer crosses the bridge first: so a listener of the job's own progress may ask, as an app's
@@ -197,6 +204,11 @@ final class StandInJob implements EngineJob {
       throw untold;
     }
     await null;
+    final void Function()? end = settled;
+    if (end != null) {
+      end();
+      return;
+    }
     fail(const CancelledException(message: 'the stand-in stopped the job'));
   }
 }

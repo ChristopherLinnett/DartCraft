@@ -139,7 +139,8 @@ enum ExportPhase {
   /// The engine refused it, or it failed as it ran: [ExportState.failure] says why.
   failed,
 
-  /// It was stopped by its job's `cancel`: the engine deleted what it had written.
+  /// It was stopped, by its job's `cancel` or by the end of its engine: `EffectsEngine.export`'s
+  /// docs say what stands at its output.
   cancelled,
 }
 

@@ -44,9 +44,12 @@ final class BackgroundExport {
   static const String platformHasNone =
       'the platform has no task for an export';
 
-  /// Whether an export runs under the service, or is starting or ending there. The service has one
-  /// notification and one Cancel, which are one export's.
-  static bool _serviceTaken = false;
+  /// Which one export stands under the service, or nothing when none does: the service has one
+  /// notification and one Cancel, which are one export's. The place is given to the next asking
+  /// the moment the export it serves has answered — what the service is still told of that end is
+  /// its own bookkeeping, and the next export waits for none of it — and the Cancel's listening
+  /// goes with the telling, unless a newer export already stands in the place by then.
+  static Object? _serving;
 
   /// Starts the export [start] makes under the service of the app's native code, and answers once
   /// it is under way.
@@ -66,10 +69,11 @@ final class BackgroundExport {
       final EngineJob job = await start();
       return BackgroundExport._(job, job.result, noSystemTask: platformHasNone);
     }
-    if (_serviceTaken) {
+    if (_serving != null) {
       throw StateError('an export already runs under the service');
     }
-    _serviceTaken = true;
+    final Object serving = Object();
+    _serving = serving;
     // The service can ask for the cancel from the moment it is started, so it is listened to from
     // before that, and a cancel that comes before there is a job waits for it.
     final Completer<EngineJob?> begun = Completer<EngineJob?>();
@@ -90,24 +94,18 @@ final class BackgroundExport {
       begun.complete(job);
       return BackgroundExport._(
         job,
-        _underService(job)..ignore(),
+        _underService(job, serving)..ignore(),
         noSystemTask: noSystemTask,
       );
     } on Object {
       begun.complete(null);
-      await _leave(serviceStarted: serviceStarted, whole: false);
+      await _leave(
+        serviceStarted: serviceStarted,
+        whole: false,
+        serving: serving,
+      );
       rethrow;
     }
-  }
-
-  /// Gives the service's one place back to the next asking. A test that mocks the service's own
-  /// channel cannot answer its end the way the platform does, so the notice of an end may reach
-  /// the app after the test that made it has ended; each test then ends where it stands, and the
-  /// next begins with the place free. No app path calls this.
-  @visibleForTesting
-  static void endServiceForTests() {
-    exportServiceChannel.setMethodCallHandler(null);
-    _serviceTaken = false;
   }
 
   /// Whether the platform's native side is the example's own service: Android's foreground service, or
@@ -116,7 +114,7 @@ final class BackgroundExport {
       defaultTargetPlatform == TargetPlatform.android ||
       defaultTargetPlatform == TargetPlatform.iOS;
 
-  static Future<Object?> _underService(EngineJob job) async {
+  static Future<Object?> _underService(EngineJob job, Object serving) async {
     // The notification's bar follows the reports, each shown before the next is taken.
     final Future<void> shown = job.progress
         .asyncMap(
@@ -132,24 +130,36 @@ final class BackgroundExport {
       whole = true;
       return answer;
     } finally {
+      // The place goes free in this same breath as the export's answer, before anything this
+      // ending still waits on: a next export is no one's to hold behind the telling of this one.
+      if (identical(_serving, serving)) {
+        _serving = null;
+      }
       await shown;
-      await _leave(serviceStarted: true, whole: whole);
+      await _leave(serviceStarted: true, whole: whole, serving: serving);
     }
   }
 
-  /// Ends the service, when it was started, and leaves it to the next export. The service is told
-  /// whether the export is [whole], as iOS asks of a task's end. It is listened to until it has
-  /// answered: a cancel it asked for before that is this export's, and one that reached no listener
-  /// would be kept for the next one, and cancel it.
+  /// Ends the service's bookkeeping for the export [serving] served. The place goes free first, in
+  /// case the export was never [underService] and its end came another way: an export that is over
+  /// stands in no one's way. The service is then told whether the movie is [whole], as iOS asks of
+  /// a task's end, and the Cancel's listening goes only when no newer export stands in the place
+  /// by then: a cancel answered to no export of its own is one kept for an export that never
+  /// asked for it.
   static Future<void> _leave({
     required bool serviceStarted,
     required bool whole,
+    required Object serving,
   }) async {
+    if (identical(_serving, serving)) {
+      _serving = null;
+    }
     if (serviceStarted) {
       await _tell('finish', <String, bool>{'success': whole});
     }
-    exportServiceChannel.setMethodCallHandler(null);
-    _serviceTaken = false;
+    if (identical(_serving, null)) {
+      exportServiceChannel.setMethodCallHandler(null);
+    }
   }
 
   /// Tells the service [method]. A failure to is reported as Flutter's own are, and neither stops the
