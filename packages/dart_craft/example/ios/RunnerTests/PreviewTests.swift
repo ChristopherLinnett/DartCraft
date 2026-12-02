@@ -1139,6 +1139,9 @@ import UIKit
         #expect(await states() == [.ready])
         // The main thread is busy while the play's second frame is refused and a show asked meanwhile is drawn.
         let free = DispatchSemaphore(value: 0)
+        // A throw from here on leaves the main queue parked no more than this scope does: a queued callback
+        // waiting on a signal the test never gets would hold every test that runs after this one.
+        defer { free.signal() }
         let busy = Shared(false)
         DispatchQueue.main.async {
             busy.value = true
@@ -1226,6 +1229,9 @@ import UIKit
         let second = try await created()
         // The main thread is busy: everything the previews tell meanwhile waits for one send.
         let free = DispatchSemaphore(value: 0)
+        // A throw from here on leaves the main queue parked no more than this scope does: a queued callback
+        // waiting on a signal the test never gets would hold every test that runs after this one.
+        defer { free.signal() }
         let busy = Shared(false)
         DispatchQueue.main.async {
             busy.value = true
@@ -1264,6 +1270,9 @@ import UIKit
             // The main thread is busy from the moment the app leaves the screen to the one the picture is drawn
             // again: everything the preview tells meanwhile waits for one send.
             let free = DispatchSemaphore(value: 0)
+            // A throw from here on leaves the main queue parked no more than this round of the loop does: a
+            // queued callback waiting on a signal the test never gets would hold every test that runs after.
+            defer { free.signal() }
             let gone = Shared(false)
             DispatchQueue.main.async {
                 previews.leftScreen()

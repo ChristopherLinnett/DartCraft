@@ -1181,15 +1181,21 @@ class PreviewTest : HostTesting() {
         assertEquals(listOf(PreviewStateMessage.READY), states())
         // The main thread is busy while the play's second frame is refused and a show asked meanwhile is drawn.
         val held = Gate()
-        main.begin { held.pass() }
-        held.awaitArrival()
-        pacers.vsync(T0 + FRAME_MICROS)
-        eventually("the play ends") { pacers.started.single().stopped }
-        show(preview, 9.0)
-        held.open()
-        val told = events().mapNotNull { it.status }
-        assertEquals(listOf(null, "gpu", null), told.map { it.failure?.kind })
-        assertEquals(List(3) { PreviewStateMessage.READY }, told.map { it.state })
+        // A throw from here on lets the main thread through no less than the test ending does: it must not
+        // stay waiting on the gate whatever the test found.
+        try {
+            main.begin { held.pass() }
+            held.awaitArrival()
+            pacers.vsync(T0 + FRAME_MICROS)
+            eventually("the play ends") { pacers.started.single().stopped }
+            show(preview, 9.0)
+            held.open()
+            val told = events().mapNotNull { it.status }
+            assertEquals(listOf(null, "gpu", null), told.map { it.failure?.kind })
+            assertEquals(List(3) { PreviewStateMessage.READY }, told.map { it.state })
+        } finally {
+            held.open()
+        }
     }
 
     @Test fun `a picture the engine refuses as it is drawn again is the error of a ready status, asked again only when the surface changes, and a frame clears it`() {
@@ -1278,20 +1284,29 @@ class PreviewTest : HostTesting() {
         val first = created()
         val second = created()
         val held = Gate()
-        main.begin { held.pass() }
-        held.awaitArrival()
-        show(first, 1.0)
-        show(first, 2.0)
-        show(second, 5.0)
-        show(first, 3.0)
-        held.open()
-        val events = events()
-        // One event for each preview, in the order they first had something to tell, each with its newest of each.
-        assertEquals(listOf(first.preview, second.preview), events.map { it.preview })
-        assertEquals(listOf(3.0, 5.0), events.map { it.shown!!.seconds })
-        assertEquals(listOf(PreviewStateMessage.READY, PreviewStateMessage.READY), events.map { it.status!!.state })
-        assertEquals(1L, events.first().stats!!.drawn)
-        assertTrue(told.threads.all { it == PREVIEW_MAIN })
+        // A throw from here on lets the main thread through no less than the test ending does: it must not
+        // stay waiting on the gate whatever the test found.
+        try {
+            main.begin { held.pass() }
+            held.awaitArrival()
+            show(first, 1.0)
+            show(first, 2.0)
+            show(second, 5.0)
+            show(first, 3.0)
+            held.open()
+            val events = events()
+            // One event for each preview, in the order they first had something to tell, each with its newest of each.
+            assertEquals(listOf(first.preview, second.preview), events.map { it.preview })
+            assertEquals(listOf(3.0, 5.0), events.map { it.shown!!.seconds })
+            assertEquals(
+                listOf(PreviewStateMessage.READY, PreviewStateMessage.READY),
+                events.map { it.status!!.state },
+            )
+            assertEquals(1L, events.first().stats!!.drawn)
+            assertTrue(told.threads.all { it == PREVIEW_MAIN })
+        } finally {
+            held.open()
+        }
     }
 
     @Test fun `a preview lost and made ready again before one send is told lost and ready, in that order`() {
@@ -1310,22 +1325,29 @@ class PreviewTest : HostTesting() {
             // The main thread is busy from the moment the platform takes the surface to the one the picture is
             // drawn again: everything the preview tells meanwhile waits for one send.
             val held = Gate()
-            main.begin {
-                surface.watching!!.onSurfaceCleanup()
-                held.pass()
+            // A throw from here on lets the main thread through no less than this round of the loop ending
+            // does: it must not stay waiting on the gate whatever the test found.
+            try {
+                main.begin {
+                    surface.watching!!.onSurfaceCleanup()
+                    held.pass()
+                }
+                held.awaitArrival()
+                if (!atRest) {
+                    assertTrue("the play is over with the surface", pacers.started.last().stopped)
+                }
+                // The app asks for a frame while the surface is gone, and the surface comes back: the draw
+                // waits for it, lands on its return, and the preview is ready again — all of it unheard,
+                // because nothing can send.
+                val redrawn = showing(preview, 5.0)
+                surface.watching!!.onSurfaceAvailable()
+                redrawn.answer()
+                held.open()
+                assertEquals(listOf(PreviewStateMessage.LOST, PreviewStateMessage.READY), states().drop(seen))
+                assertEquals(5.0, events().last().shown!!.seconds, 0.0)
+            } finally {
+                held.open()
             }
-            held.awaitArrival()
-            if (!atRest) {
-                assertTrue("the play is over with the surface", pacers.started.last().stopped)
-            }
-            // The app asks for a frame while the surface is gone, and the surface comes back: the draw waits for it,
-            // lands on its return, and the preview is ready again — all of it unheard, because nothing can send.
-            val redrawn = showing(preview, 5.0)
-            surface.watching!!.onSurfaceAvailable()
-            redrawn.answer()
-            held.open()
-            assertEquals(listOf(PreviewStateMessage.LOST, PreviewStateMessage.READY), states().drop(seen))
-            assertEquals(5.0, events().last().shown!!.seconds, 0.0)
         }
     }
 
@@ -1337,17 +1359,23 @@ class PreviewTest : HostTesting() {
         sender.onListen(null, told.sink)
         assertTrue(events().isEmpty())
         val held = Gate()
-        main.begin { held.pass() }
-        held.awaitArrival()
-        show(preview, 2.0)
-        // The end forgets what the preview had still to tell before it waits for the main thread to let its
-        // texture go.
-        val ending = CompletableFuture.runAsync { pigeon { host.endPreview(preview.preview) } }
-        eventually("the preview is no longer held") { runCatching { pigeon { host.shownPreview(preview.preview) } }.isFailure }
-        Thread.sleep(SETTLE_MILLIS)
-        held.open()
-        ending.answer()
-        assertTrue(events().isEmpty())
+        // A throw from here on lets the main thread through no less than the test ending does: it must not
+        // stay waiting on the gate whatever the test found.
+        try {
+            main.begin { held.pass() }
+            held.awaitArrival()
+            show(preview, 2.0)
+            // The end forgets what the preview had still to tell before it waits for the main thread to let its
+            // texture go.
+            val ending = CompletableFuture.runAsync { pigeon { host.endPreview(preview.preview) } }
+            eventually("the preview is no longer held") { runCatching { pigeon { host.shownPreview(preview.preview) } }.isFailure }
+            Thread.sleep(SETTLE_MILLIS)
+            held.open()
+            ending.answer()
+            assertTrue(events().isEmpty())
+        } finally {
+            held.open()
+        }
     }
 
     // ---- sessions, engines and the end
