@@ -10,6 +10,7 @@ import 'dart:ui' show Tristate;
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart_example/editor/common/edit_turn.dart';
+import 'package:effects_dart_example/editor/common/editor_environment.dart';
 import 'package:effects_dart_example/editor/common/project_session.dart';
 import 'package:effects_dart_example/editor/common/project_store.dart';
 import 'package:effects_dart_example/editor/inspector/add_effect_sheet.dart';
@@ -419,9 +420,12 @@ void main() {
         final Rig rig = await begin(tester, width: size.width);
         tester.view.physicalSize = size;
         await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: WorkspaceLayout(parts: editorParts, session: rig.session),
+          EditorScope(
+            environment: EditorEnvironment(store: store),
+            child: MaterialApp(
+              home: Scaffold(
+                body: WorkspaceLayout(parts: editorParts, session: rig.session),
+              ),
             ),
           ),
         );
@@ -1888,13 +1892,16 @@ void main() {
         final Rig rig = await begin(tester, width: size.width);
         tester.view.physicalSize = size;
         await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              resizeToAvoidBottomInset: false,
-              body: WorkspaceLayout(
-                key: ValueKey<Size>(size),
-                parts: editorParts,
-                session: rig.session,
+          EditorScope(
+            environment: EditorEnvironment(store: store),
+            child: MaterialApp(
+              home: Scaffold(
+                resizeToAvoidBottomInset: false,
+                body: WorkspaceLayout(
+                  key: ValueKey<Size>(size),
+                  parts: editorParts,
+                  session: rig.session,
+                ),
               ),
             ),
           ),

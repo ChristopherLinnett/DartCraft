@@ -4,22 +4,24 @@ import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/widgets.dart';
 
 import 'app_folders.dart';
+import 'gallery.dart';
 import 'media_source.dart';
 import 'project_session.dart';
 import 'project_store.dart';
 
 /// What an editor is made of that an app chooses: where its projects are kept, how its engine
-/// starts, and where its media comes from.
+/// starts, where its media comes from, and which gallery its exported movies are taken to.
 ///
 /// The seams are what lets an integration test run the whole editor on a device with files of its
 /// own, and an app that has a file picker offer it as a [MediaSource].
 final class EditorEnvironment {
   /// An environment with [store], which starts its documents with [startDocument], offering the
-  /// media of [mediaSources].
+  /// media of [mediaSources] and taking finished movies to [gallery].
   const EditorEnvironment({
     required this.store,
     this.startDocument = startOnlyDocument,
     this.mediaSources = const <MediaSource>[],
+    this.gallery = const ChannelGallery(),
   });
 
   /// The environment of the app on a device: its projects and its engine's folders are in the
@@ -43,6 +45,9 @@ final class EditorEnvironment {
 
   /// Where the editor takes media from.
   final List<MediaSource> mediaSources;
+
+  /// Where the editor takes a movie once it has finished rendering.
+  final Gallery gallery;
 }
 
 /// Starts a document and its engine, in [folders] or in the platform's own, as the only one the

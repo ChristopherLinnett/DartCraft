@@ -33,5 +33,12 @@ import UIKit
                 channel.follow(engine)
             }
         }
+        // The gallery the editor adds its exported movies to, which the app must keep standing to answer.
+        if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "GalleryChannel") {
+            gallery = GalleryChannel(messenger: registrar.messenger())
+        }
     }
+
+    /// The gallery's channel, which lives as long as the app does.
+    private var gallery: GalleryChannel?
 }

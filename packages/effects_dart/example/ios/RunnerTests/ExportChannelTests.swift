@@ -52,6 +52,8 @@ import Testing
         private(set) var answers: [Any?] = []
         var refusal: (any Error)?
         private(set) weak var channel: ExportChannel?
+        /// The token the last start named: what every later message of that export names it by.
+        private(set) var named: Int64 = 0
 
         init() {
             let made = ExportChannel(
@@ -67,10 +69,16 @@ import Testing
             messenger.call(method, arguments) { self.answers.append($0) }
         }
 
+        /// A start, naming its export with a fresh token.
+        func start() {
+            named += 1
+            call("start", ["token": named])
+        }
+
         /// A start whose task the system has started.
         func held() -> StandInTask {
             let task = StandInTask()
-            call("start")
+            start()
             ExportChannel.started(task)
             return task
         }
@@ -80,7 +88,7 @@ import Testing
 
     @Test func aStartAsksTheSystemForATaskAndIsAnsweredNothingOnceTheSystemHasStartedIt() {
         let task = StandInTask()
-        fixture.call("start")
+        fixture.start()
         #expect(fixture.asked == 1)
         #expect(fixture.answers.isEmpty)
         ExportChannel.started(task)
@@ -88,27 +96,45 @@ import Testing
         #expect(task.ended.isEmpty)
     }
 
+    @Test func aStartThatNamesNoExportIsRefusedAndAsksNothingOfTheSystem() {
+        fixture.call("start")
+        #expect((fixture.answers.last as? FlutterError)?.code == "bad-arguments")
+        #expect(fixture.asked == 0)
+    }
+
     @Test func aStartTheSystemRefusesIsAnsweredWithWhy() {
         fixture.refusal = NoSystemTask(reason: "not now")
-        fixture.call("start")
+        fixture.start()
         fixture.refusal = NSError(domain: "AnyDomain", code: 7)
-        fixture.call("start")
+        fixture.start()
         #expect(fixture.answers as? [String] == ["not now", "AnyDomain 7"])
     }
 
     @Test func progressReachesTheTaskAndTheEndOfTheExportEndsItAsTheExportEnded() {
         let task = fixture.held()
-        fixture.call("progress", ["done": 3, "total": 30])
+        fixture.call("progress", ["done": 3, "total": 30, "token": fixture.named])
         #expect(task.reports == [[3, 30]])
         #expect(task.ended.isEmpty)
-        fixture.call("finish", ["success": true])
+        fixture.call("finish", ["success": true, "token": fixture.named])
         #expect(task.ended == [true])
         let failed = fixture.held()
-        fixture.call("finish", ["success": false])
+        fixture.call("finish", ["success": false, "token": fixture.named])
         #expect(failed.ended == [false])
         let unsaid = fixture.held()
-        fixture.call("finish")
+        fixture.call("finish", ["token": fixture.named])
         #expect(unsaid.ended == [false])
+    }
+
+    @Test func theMessagesOfAnExportThatEndedBeforeTheNextOneStartedReachNoTaskOfTheLaterOne() {
+        let before = fixture.held()
+        let earlier = fixture.named
+        fixture.call("finish", ["success": true, "token": earlier])
+        #expect(before.ended == [true])
+        let task = fixture.held()
+        fixture.call("progress", ["done": 5, "total": 30, "token": earlier])
+        fixture.call("finish", ["success": true, "token": earlier])
+        #expect(task.reports.isEmpty)
+        #expect(task.ended.isEmpty)
     }
 
     @Test func aReportWithoutItsTwoNumbersIsRefusedAndReachesNoTask() {
@@ -151,7 +177,7 @@ import Testing
 
     @Test func aTaskThatArrivesOnceTheContextIsGoneIsEndedAndNothingIsAnswered() async {
         let task = StandInTask()
-        fixture.call("start")
+        fixture.start()
         fixture.messenger.contextGoes()
         ExportChannel.started(task)
         fixture.postponed.pass(ExportTaskSession.startPatience)

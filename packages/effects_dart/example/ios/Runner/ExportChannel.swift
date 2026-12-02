@@ -140,7 +140,7 @@ final class ExportChannel {
     private func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
         let arguments = call.arguments as? [String: Any]
         switch call.method {
-        case "start": start(result)
+        case "start": start(token(in: arguments), result)
         case "progress":
             guard let done = (arguments?["done"] as? NSNumber)?.int64Value,
                 let total = (arguments?["total"] as? NSNumber)?.int64Value
@@ -149,10 +149,11 @@ final class ExportChannel {
                     FlutterError(
                         code: "bad-arguments", message: "progress takes the numbers done and total", details: nil))
             }
-            session.report(done: done, total: total)
+            session.report(token: token(in: arguments), done: done, total: total)
             result(nil)
         case "finish":
-            session.finish(success: arguments?["success"] as? Bool ?? false)
+            session.finish(
+                token: token(in: arguments), success: arguments?["success"] as? Bool ?? false)
             result(nil)
         // Where the app keeps files that outlive an update of it, as the proof of a killed export needs.
         case "filesDirectory": result(URL.applicationSupportDirectory.path)
@@ -164,11 +165,27 @@ final class ExportChannel {
         }
     }
 
+    /// The token a message names its export by: one naming none names no export, and is no message of the one that
+    /// stands.
+    private func token(in arguments: [String: Any]?) -> Int64? {
+        (arguments?["token"] as? NSNumber)?.int64Value
+    }
+
     /// Answers nil once the system holds a task for the export, and why when it gives none. Flutter's context goes
     /// before this does, and nothing may be sent to it then, an answer neither.
-    private func start(_ result: @escaping FlutterResult) {
+    private func start(_ token: Int64?, _ result: @escaping FlutterResult) {
+        guard let token else {
+            return result(
+                FlutterError(
+                    code: "bad-arguments", message: "start names the export the service is asked for", details: nil))
+        }
         let wait = session.asked(
-            stop: { [weak self] in self?.channel.invokeMethod("cancel", arguments: nil) },
+            token: token,
+            // The stop names the export it was told for: a cancel Dart kept in the channel for want of a listener
+            // travels to the next export, which can tell by the token it is not its own.
+            stop: { [weak self] in
+                self?.channel.invokeMethod("cancel", arguments: ["token": token])
+            },
             answer: { [weak self] none in if self != nil { result(none?.reason) } })
         do {
             try askForTask()

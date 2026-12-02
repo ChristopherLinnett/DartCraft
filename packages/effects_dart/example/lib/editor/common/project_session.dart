@@ -22,6 +22,11 @@ final class ProjectSession {
   /// The turn to change the project, which its panes share.
   final EditTurn edits = EditTurn();
 
+  /// What a part of the editor ends with the project: a part that holds something of the open
+  /// project adds its ending here, and every one of them is run by [close], before the engine is
+  /// asked to end.
+  final List<Future<void> Function()> endings = <Future<void> Function()>[];
+
   /// Opens the project of [folder] in a document that [start] gives. A project that has no saved
   /// document yet, as one just made, is made in it and saved, which names the file the later saves
   /// go to; so a project whose first opening did not end is made at the next one.
@@ -70,6 +75,18 @@ final class ProjectSession {
   /// Saves the project where it was saved before.
   Future<void> save() => document.engine.file.save();
 
-  /// Ends the document and its engine. What is not saved is lost.
-  Future<void> close() => document.dispose();
+  /// Ends the parts the project holds and then the document and its engine. What is not saved is
+  /// lost. A second end asks nothing again: the parts have ended and the document ends once.
+  Future<void> close() async {
+    if (_ended) return;
+    _ended = true;
+    for (final Future<void> Function() end in List<Future<void> Function()>.of(
+      endings,
+    )) {
+      await end();
+    }
+    await document.dispose();
+  }
+
+  bool _ended = false;
 }

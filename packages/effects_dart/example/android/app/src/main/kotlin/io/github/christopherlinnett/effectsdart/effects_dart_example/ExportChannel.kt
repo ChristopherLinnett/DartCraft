@@ -22,7 +22,11 @@ class ExportChannel(
     messenger: BinaryMessenger,
 ) {
     private val channel = MethodChannel(messenger, EXPORT_CHANNEL)
-    private val tellDart: () -> Unit = { channel.invokeMethod("cancel", null) }
+    private val tellDart: () -> Unit = {
+        // The stop names the export the service stood under as it told it: a cancel Dart kept in the
+        // channel for want of a listener travels to the next export, which can tell by the token it is not its own.
+        channel.invokeMethod("cancel", mapOf("token" to ExportService.serving.current()))
+    }
 
     init {
         channel.setMethodCallHandler(::handle)
@@ -44,19 +48,22 @@ class ExportChannel(
         result: MethodChannel.Result,
     ) {
         when (call.method) {
-            "start" -> start(result)
+            "start" -> start(call, result)
             "progress" -> {
                 val done = call.argument<Number>("done")?.toLong()
                 val total = call.argument<Number>("total")?.toLong()
                 if (done == null || total == null) {
                     result.error("bad-arguments", "progress takes the numbers done and total", null)
                 } else {
-                    ExportService.report(done, total)
+                    // A report of an export that is over moves no bar.
+                    ExportService.report(call.argument<Number>("token")?.toLong(), done, total)
                     result.success(null)
                 }
             }
             "finish" -> {
-                endService()
+                // Only the finish of the export that stands ends the service and clears its Cancel; an earlier
+                // export's own ending, told late, finds the next export standing and passes it by.
+                if (ExportService.serving.ended(call.argument<Number>("token")?.toLong())) endService()
                 result.success(null)
             }
             // Where the app keeps files that outlive an update of it: Android empties the code cache then, and Dart's own
@@ -71,7 +78,17 @@ class ExportChannel(
         }
     }
 
-    private fun start(result: MethodChannel.Result) {
+    private fun start(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
+        val token = call.argument<Number>("token")?.toLong()
+        if (token == null) {
+            result.error("bad-arguments", "start names the export the service is asked for", null)
+            return
+        }
+        // From here the service reads every message through this token, the export's own name.
+        ExportService.serving.started(token)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {

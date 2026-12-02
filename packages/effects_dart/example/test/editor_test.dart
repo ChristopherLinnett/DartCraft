@@ -955,10 +955,13 @@ void main() {
           ) ??
           (throw StateError('the project never opened'));
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            appBar: AppBar(),
-            body: WorkspaceLayout(parts: editorParts, session: session),
+        EditorScope(
+          environment: EditorEnvironment(store: store),
+          child: MaterialApp(
+            home: Scaffold(
+              appBar: AppBar(),
+              body: WorkspaceLayout(parts: editorParts, session: session),
+            ),
           ),
         ),
       );

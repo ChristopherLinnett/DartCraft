@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
 
+import '../../test/support/engine_life.dart';
 import '../../test/support/mcp_json.dart';
 
 /// A stand-in for an engine: it keeps what each call sends, as the text an
@@ -14,7 +15,12 @@ final class StandInEngine implements EngineTransport {
   /// An engine that answers each request with what [answer] answers it with,
   /// and refuses it with what that throws, and each tool of a document's round
   /// with what [tools] answers it with when it is given.
-  StandInEngine(this.answer, {this.tools});
+  ///
+  /// Its engine's start, end, jobs and frames are kept in [life] and answered
+  /// through the one helpers every stand-in answers them through; a test that
+  /// holds one gives the same [life] to ask what was asked of it.
+  StandInEngine(this.answer, {this.tools, EngineLife? life})
+    : life = life ?? EngineLife();
 
   /// What a request is answered with.
   final FutureOr<Object?> Function(String method, Map<String, Object?> params)
@@ -26,6 +32,13 @@ final class StandInEngine implements EngineTransport {
   /// the tool's own failure, in those words.
   final FutureOr<Object?> Function(String tool, Map<String, Object?> arguments)?
   tools;
+
+  /// What the engine was asked of its start and end, its jobs and its frames.
+  final EngineLife life;
+
+  /// When given, what the answer to this engine's recovery fails with: a test that wants to know
+  /// what its caller does when the engine will not say what its start found gives this and asks.
+  CraftException? recoveryFault;
 
   /// What each request sent, in order.
   final List<String> sent = <String>[];
@@ -87,23 +100,25 @@ final class StandInEngine implements EngineTransport {
     Object? Function(Object? reply)? thenParse,
   }) => answerMcpJson(mcp, message, thenParse: thenParse);
 
+  // The start of a job, a frame, the engine's start report and its end are answered through the
+  // one helpers every stand-in transport answers them through, which the package's tests hold.
   @override
   Future<EngineJob> startJob(String method, Map<String, Object?> params) =>
-      throw UnimplementedError();
+      answerStartJob(life, method, params);
 
   @override
   Future<FrameData> frame(Map<String, Object?> params, FrameLayout layout) =>
-      throw UnimplementedError();
+      answerFrame(life, params, layout);
 
   @override
   Future<ui.Image> frameImage(Map<String, Object?> params) =>
-      throw UnimplementedError();
+      answerFrameImage(life, params);
 
   @override
-  Future<Recovery> recovery() => throw UnimplementedError();
+  Future<Recovery> recovery() => answerRecovery(life, failure: recoveryFault);
 
   @override
-  Future<void> shutDown() => throw UnimplementedError();
+  Future<void> shutDown() => answerShutDown(life);
 }
 
 /// What a tool of the stand-in refuses with, in the words the engine gives.

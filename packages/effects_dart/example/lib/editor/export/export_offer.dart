@@ -1,6 +1,7 @@
 // What the example offers once the engine has found that the app was ended while it exported. The engine's journal has
 // removed the unfinished files by then, so the app's part is to say so and to offer the export again: there is no file
-// left to look for. The editor's Export part, which has no widgets yet, takes this up where it starts its engine.
+// left to look for. The Export pane asks the engine's start once for a project, through `ExportRuns`, and shows this
+// when the start found an export the ending took in; the offer goes once its export has been started.
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:material_ui/material_ui.dart';

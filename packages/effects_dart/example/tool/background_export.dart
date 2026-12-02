@@ -28,8 +28,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:effects_dart/effects_dart.dart';
-import 'package:effects_dart_example/background_export.dart';
-import 'package:effects_dart_example/export_offer.dart';
+import 'package:effects_dart_example/editor/export/background_export.dart';
+import 'package:effects_dart_example/editor/export/export_offer.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart'
     show LiveWidgetController, find, FinderBase;
@@ -173,9 +173,15 @@ Future<void> start() async {
     );
   }
   if (flavor == finishFlavor) {
+    // A start and its end name the same export, as any pair does: the end raced against its own
+    // start, which is what this flavor asks about, and no later export takes it for its own.
     await Future.wait(<Future<void>>[
-      exportServiceChannel.invokeMethod<void>('start'),
-      exportServiceChannel.invokeMethod<void>('finish'),
+      exportServiceChannel.invokeMethod<void>('start', <String, int>{
+        'token': 1,
+      }),
+      exportServiceChannel.invokeMethod<void>('finish', <String, int>{
+        'token': 1,
+      }),
     ]);
     say(endedEarly);
     await Future<void>.delayed(beforeExport);
