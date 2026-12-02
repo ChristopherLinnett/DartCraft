@@ -238,8 +238,16 @@ Future<Report> flutterReported(List<String> args) async {
             }
         }
       });
+  final Future<void> readErrors = process.stderr
+      .transform(utf8.decoder)
+      .transform(const LineSplitter())
+      .forEach(stderr.writeln);
+  // stderr is drained beside stdout and both are taken to their end before the exit code is
+  // used: a pipe nobody reads fills, the writer waits on it, and a run still alive never answers
+  // the exit its driver is waiting for.
   final int code = await process.exitCode;
   await read;
+  await readErrors;
   if (code != 0) failed += 1;
   return Report(failed, skipped);
 }

@@ -3,10 +3,12 @@
 //
 // An export is the project's, not the pane's: closing the pane, changing the tab or moving the app
 // out of the foreground does not end it, and the pane that comes back shows the same export with
-// its same progress, because it asks for the same runs held here. One export at a time runs, held
-// by one state value and one guard: [export], [saveAgain] and the offer's asking all pass the same
-// guard, so no second asking can stand beside a first anywhere, and nothing else has to be watched
-// to know whether the project is busy.
+// its same progress, because it asks for the same runs held here. What the system's tasks hold of
+// a backgrounded export, and the one way an iOS export can end while the app waits in the
+// background, is [BackgroundExport]'s to say, and nothing here repeats it. One export at a time
+// runs, held by one state value and one guard: [export], [saveAgain] and the offer's asking all
+// pass the same guard, so no second asking can stand beside a first anywhere, and nothing else has
+// to be watched to know whether the project is busy.
 //
 // The export folder is the whole story of what the gallery was not given: a movie the gallery
 // would not take stays where it was written, and every pane lists the folder and offers what
@@ -307,7 +309,10 @@ final class ExportRuns {
   /// [outcome] and throws nothing back.
   Future<void> export(ExportFormat format, {Completer<void>? started}) async {
     if (_ending || phase.value != ExportOperation.idle) {
-      _refused(
+      // This asking never started, and an operation of another asking's runs on: its phase is its
+      // own to end, and its words of how it ended are still to come. The refusal is told alone,
+      // touching nothing of the operation that stands in the way.
+      _refusedBeside(
         started,
         'The export was not started: one is on its way already.',
       );
@@ -439,6 +444,19 @@ final class ExportRuns {
     }
   }
 
+  /// Tells a refusal that started nothing, beside an export or saving that runs on. The phase
+  /// belongs to the operation that runs: only its own ending ends it, and a refusal of a second
+  /// asking has no part in that telling. [started], the offer's own wait, is all this asking has
+  /// left to answer with, and the refusal goes there. Unlike [_refused], which ends askings that
+  /// had already taken the phase themselves, this one changes no phase: ending it here would end
+  /// a running export's telling twice and hide what that export answers when it is done.
+  void _refusedBeside(Completer<void>? started, String words) {
+    outcome.value = ExportOutcome(ExportEnd.refused, words);
+    if (started != null && !started.isCompleted) {
+      started.completeError(ExportRefusedToStart(words));
+    }
+  }
+
   /// Ends the runs as the project ends: the controller's end answers every standing export with
   /// the status it then has, which [export] takes as the export that runs on in the engine until
   /// the document takes it, and leaves the folder to tell what it left. The values here are told
@@ -450,8 +468,10 @@ final class ExportRuns {
   }
 
   /// A movie file in [format] whose name no file yet stands at: the project's name with this
-  /// second's stamp, and, when one of this very second already stands — two exports in one second,
-  /// or one kept from before — the next name the folder has left, numbered. The name is taken by
+  /// second's stamp. The stamp runs to the second, so a person can read it; what makes the name
+  /// unique is the folder's answer — when a file of this very second already stands, two exports
+  /// in one second or one kept from before, the next name the folder has left, numbered, is taken
+  /// until one stands at no file at all. The name is taken by
   /// asking the folder whether a file stands there and not by claiming the file: an export asked
   /// for a file that already stands is refused outright by some of the movie formats, so a name
   /// that would overwrite is no name to hand the engine at all, and the folder's listing is the

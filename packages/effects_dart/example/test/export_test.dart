@@ -335,6 +335,103 @@ void main() {
     await settleWork(tester);
   });
 
+  testWidgets(
+    'a second export and the offer’s asking, refused while one renders, '
+    'leave the running export’s phase standing and its own ending the last word',
+    (WidgetTester tester) async {
+      await open(tester);
+      await startExport(tester);
+      expect(runs.phase.value, ExportOperation.rendering);
+      runs.interrupted.value = const Recovery(
+        removed: <String>['half.mp4.part'],
+        untouched: <String>[],
+        refused: <RecoveryNote>[],
+        failed: <RecoveryNote>[],
+        journal: <String>[],
+      );
+      final File kept =
+          File('${session.folder.directory.path}/export/Movie Night-kept.mp4')
+            ..createSync(recursive: true)
+            ..writeAsStringSync('movie');
+      await tester.pump();
+      // The offer’s ‘Export again’ passes the same guard and is refused: it stays, and says why.
+      await tester.tap(find.text('Export again'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('could not be started again'), findsOne);
+      expect(runs.outcome.value!.kind, ExportEnd.refused);
+      // A second asking beside it, and a save of the kept movie asked then, are refused too.
+      unawaited(runs.export(runs.formats.value!.first));
+      unawaited(runs.saveAgain(kept));
+      await settleWork(tester);
+      // None of the askings that never started touched the phase: the render still runs, and
+      // nothing of the kept movie was touched while it stood in the way.
+      expect(runs.phase.value, ExportOperation.rendering);
+      expect(engine.life.jobs, hasLength(1));
+      expect(gallery.asks, isEmpty);
+      expect(kept.existsSync(), isTrue);
+      expect(
+        tester
+            .widget<OutlinedButton>(
+              find.widgetWithText(OutlinedButton, 'Save to the gallery again'),
+            )
+            .onPressed,
+        isNull,
+      );
+      // When the render ends, the ending told is its own.
+      layDownTheMovie();
+      engine.life.jobs.last.finish(const <String, Object?>{'ok': true});
+      await settleWork(tester);
+      await tester.pumpAndSettle();
+      expect(runs.phase.value, ExportOperation.idle);
+      expect(gallery.asks, hasLength(1));
+      expect(kept.existsSync(), isTrue);
+      expect(find.textContaining('The movie is in the gallery'), findsOne);
+    },
+  );
+
+  testWidgets(
+    'a second export and a second save, refused while a save runs, leave '
+    'the saving standing and the save’s own ending the last word',
+    (WidgetTester tester) async {
+      await open(tester);
+      final File kept =
+          File('${session.folder.directory.path}/export/Movie Night-kept.mp4')
+            ..createSync(recursive: true)
+            ..writeAsStringSync('movie');
+      final File alsoKept =
+          File(
+              '${session.folder.directory.path}/export/Movie Night-kept-two.mp4',
+            )
+            ..createSync(recursive: true)
+            ..writeAsStringSync('movie');
+      await tester.pumpAndSettle();
+      gallery.held = Completer<void>();
+      unawaited(runs.saveAgain(kept));
+      await settleWork(tester);
+      expect(runs.phase.value, ExportOperation.saving);
+      expect(find.textContaining('Putting the movie in the gallery'), findsOne);
+      // The second export and the second save never start, and the phase the save took stands.
+      unawaited(runs.export(runs.formats.value!.first));
+      unawaited(runs.saveAgain(alsoKept));
+      await settleWork(tester);
+      expect(runs.phase.value, ExportOperation.saving);
+      expect(engine.life.jobs, isEmpty);
+      expect(gallery.asks, hasLength(1));
+      expect(alsoKept.existsSync(), isTrue);
+      // The save ends as itself: its movie reaches the gallery, and its words are the last told.
+      gallery.held!.complete();
+      await settleWork(tester);
+      await tester.pumpAndSettle();
+      expect(runs.phase.value, ExportOperation.idle);
+      expect(gallery.asks, hasLength(1));
+      expect(gallery.asks.single.path, kept.path);
+      expect(kept.existsSync(), isFalse);
+      expect(alsoKept.existsSync(), isTrue);
+      expect(find.textContaining('The movie is in the gallery'), findsOne);
+    },
+  );
+
   testWidgets('a cancelled export leaves nothing at the temporary path', (
     WidgetTester tester,
   ) async {

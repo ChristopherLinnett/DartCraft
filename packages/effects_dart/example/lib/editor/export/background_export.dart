@@ -4,7 +4,10 @@
 // service with a partial wake lock and a notification that shows the progress and cancels, on iOS
 // 26 and later a continued processing task that the system shows the progress of and can end. Before
 // iOS 26 the engine itself keeps an export going for the time the system grants, and nothing here
-// asks for more.
+// asks for more. On Android the service holds the export to its end even with the app waiting in
+// the background. On iOS, whichever task holds it, an export that outlives the engine's own
+// background task is cancelled while the app is in the background — the task's expiry takes it —
+// and it then ends as any other cancel ends, leaving nothing at the temporary path.
 
 import 'dart:async';
 

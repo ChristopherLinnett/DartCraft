@@ -49,14 +49,10 @@ class GalleryChannel(private val context: Context, messenger: BinaryMessenger) {
                         // The gallery copy reads and writes the file whole, which is no work for the main thread.
                         work.execute {
                             try {
-                                add(File(path), name, context.contentResolver)
-                                val frame = try {
-                                    firstFramePng(File(path))
-                                } catch (failure: Exception) {
-                                    // A frame to show is worth having and no part of whether the movie was held:
-                                    // the add is done, and the answer says so with no frame.
-                                    null
-                                }
+                                val frame = addedAnswer(
+                                    publish = { add(File(path), name, context.contentResolver) },
+                                    readFrame = { firstFramePng(File(path)) },
+                                )
                                 main.post { result.success(frame) }
                             } catch (refusal: Exception) {
                                 main.post { result.error("refused", refusal.message, null) }
@@ -129,6 +125,25 @@ class GalleryChannel(private val context: Context, messenger: BinaryMessenger) {
             return failure
         }
 
+        /** The answer to one asking: what [publish] settled for the movie, and beside it the frame to show —
+         * or nothing when [readFrame] failed in any way at all, an [OutOfMemoryError] of a huge first frame
+         * included. A frame is worth having and no part of whether the movie was held: the movie the gallery
+         * took stands through a picture that would not be read, and the asking says so with no frame rather
+         * than unsettle an ending that was earned. A [publish] that fails is no frame's business: it comes
+         * out as it came, and [readFrame] is never reached. */
+        fun addedAnswer(publish: () -> Unit, readFrame: () -> ByteArray?): ByteArray? {
+            publish()
+            return try {
+                readFrame()
+            } catch (failure: Throwable) {
+                null
+            }
+        }
+
+        /** The longest side, in pixels, of a frame read off a movie: the same bound the iOS channel puts on
+         * the picture it reads, so neither platform decodes a full-frame bitmap to show a thumbnail. */
+        private const val frameMaxSide = 640
+
         /** Publishes [movie] under [name]: a pending entry, filled, then no longer pending. */
         fun add(movie: File, name: String, resolver: ContentResolver) {
             if (!movie.exists()) {
@@ -153,16 +168,28 @@ class GalleryChannel(private val context: Context, messenger: BinaryMessenger) {
             }
         }
 
-        /** The first frame of [movie] as PNG bytes, or nothing when it will not give one. */
+        /** The first frame of [movie] as PNG bytes, or nothing when it will not give one. The frame is read
+         * already scaled, at most [frameMaxSide] to a side with the movie's own shape kept: a thumbnail of a
+         * big movie is decoded as a thumbnail, not as a full frame. */
         private fun firstFramePng(movie: File): ByteArray? {
             val retriever = MediaMetadataRetriever()
             return try {
                 retriever.setDataSource(movie.path)
-                val frame = retriever.getFrameAtTime(0) ?: return null
-                val png = ByteArrayOutputStream()
-                frame.compress(Bitmap.CompressFormat.PNG, 0, png)
-                frame.recycle()
-                png.toByteArray()
+                val frame = retriever.getScaledFrameAtTime(
+                    0L,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                    frameMaxSide,
+                    frameMaxSide,
+                ) ?: return null
+                try {
+                    val png = ByteArrayOutputStream()
+                    frame.compress(Bitmap.CompressFormat.PNG, 0, png)
+                    png.toByteArray()
+                } finally {
+                    // The picture is copied into the PNG bytes on every road out, and no bitmap is left
+                    // held by the frame's reader when the compress itself failed.
+                    frame.recycle()
+                }
             } finally {
                 try {
                     retriever.release()
