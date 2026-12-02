@@ -7,19 +7,34 @@
 // and does not keep the rest of what the engine answered.
 //
 //   dart run tool/record_sessions.dart <built parent> <folder of the fixtures>
+//       [--only <name>[,<name>…]]
 //
 // `dart run craft_gate:update` runs it when a move of the pin changes the engine commit, and nothing
 // else does: a move that keeps the engine leaves the recordings as they are. Which commit is
 // pinned and where its built parent lies are the gate's to know, so this reads the folder it is
 // handed, and finds the command line in it through `craft_gate`'s one definition.
 //
+// `--only` names the sessions and the recipes a run is to record, so that a change that adds cases
+// to one session or recipe makes that one again instead of every recording. It records the named
+// sessions, the named recipes and every single reply of a named recipe, and leaves every other file
+// of the folder and every other entry of `index.json` as it was; a name that is no session and no
+// recipe is refused before anything is sent, naming it. The commit written is the built parent's,
+// which is also the one the fixtures stand at: a run that names some cannot leave the rest holding
+// a commit they were not made at.
+//
+// Every number of an entry the run records is the run's, the steps file's lines, bytes, crc32 and
+// sha256 among them, so that adding lines to a recipe writes no number by hand. What a session or a
+// recipe lists under `refused` it does not write: that is which refusals the recipe means, which no
+// run can tell, and a run whose engine refused a line the list does not hold, or took a line it
+// does, fails by the name of the line.
+//
 // The replies are written as the engine wrote them, and nothing in them is normalised: the ids of
 // the history's states are addresses and the tasks' `seconds` are timings, which differ in every
 // run of the same recipe. What holds the recordings to the engine is the shape of a reply, never
 // its values (`example/integration_test/reply_shapes.dart`), and what holds the parsers to the
 // recordings is the gate's tests, so a field the engine renamed fails a parser by name there.
-// Nothing is written until every session and every recipe has been answered whole, so a recording
-// that fails leaves the fixtures as they were.
+// Nothing is written until every session and every recipe the run records has been answered whole,
+// so a recording that fails leaves the fixtures as they were.
 
 import 'dart:async';
 import 'dart:convert';
@@ -323,11 +338,14 @@ void checkReplies(
   }
 }
 
-/// What the index lists of a session or of a recipe: which of the two it is, its name, the lines
-/// the engine is sent, the pictures they import and those of them whose call the engine refuses.
+/// What the index lists of a session or of a recipe: which of the two it is, its name, the entry it
+/// is listed by and the file its lines are read from, the lines the engine is sent, the pictures
+/// they import and those of them whose call the engine refuses.
 typedef _Listed = ({
   String kind,
   String name,
+  Map<String, Object?> entry,
+  String stepsFile,
   List<String> steps,
   List<String> pictures,
   List<int> refused,
@@ -358,6 +376,8 @@ _Listed _listedIn(Map<String, Object?> entry, String kind, Directory fixtures) {
     return (
       kind: kind,
       name: name,
+      entry: entry,
+      stepsFile: stepsFile,
       steps: recipe.readAsLinesSync(),
       pictures: list<String>(picturesKey, 'names of files'),
       refused: list<int>(refusedKey, 'numbers of lines'),
@@ -434,16 +454,20 @@ List<Map<String, Object?>> _entriesOf(
   ];
 }
 
-/// Records every session and every recipe the index of [fixtures] lists with [program], and
-/// writes the sessions' replies, the single replies each recipe's answers hold, the index's
-/// numbers for them and the engine commit [engine] once everything has been answered whole. The
-/// index and every file of lines it names are read before anything is sent.
+/// Records the sessions and the recipes [only] names — every one the index of [fixtures] lists,
+/// when [only] names none — with [program], and writes their replies, the single replies the
+/// recipes' answers hold, every number of the entries it records and the engine commit [engine]
+/// once every one of them has been answered whole. The index and every file of lines it names are
+/// read before anything is sent, and a name of [only] that is no session and no recipe is refused
+/// there, before anything is sent either. What a run does not record stays as it was: the replies of
+/// a session it leaves, and the single replies of a recipe it leaves, with the numbers of them.
 Future<void> record(
   File program,
   Directory fixtures,
   String engine, {
   MarkPause pause = waitAfterMark,
   Duration wait = engineWait,
+  Set<String> only = const <String>{},
 }) async {
   final File indexAt = File(p.join(fixtures.path, indexFile));
   final Object? decoded;
@@ -491,6 +515,37 @@ Future<void> record(
       (single.file, single.file),
   ], 'a file of replies');
 
+  // A name the index holds no session and no recipe for is refused here, before a line of a recipe
+  // is sent and before a file is written: whoever named it meant one of them, and the run that
+  // carries on would record the ones spelt right and leave that one out.
+  final Set<String> names = <String>{
+    for (final _Listed session in sessions.values) session.name,
+    ...recipes.keys,
+  };
+  final List<String> unknown = <String>[
+    for (final String name in only)
+      if (!names.contains(name)) name,
+  ];
+  if (unknown.isNotEmpty) {
+    throw RecordingFailure(
+      '--only names no session and no recipe of the index: '
+      '${unknown.join(', ')}',
+    );
+  }
+  // The sessions a named run leaves keep the engine commit the index says they were recorded at, so
+  // the commit it writes can only be that one. A move of the pin, which records every one, is the
+  // run that moves it.
+  if (only.isNotEmpty && index['engine'] != engine) {
+    throw RecordingFailure(
+      '--only records at the engine the fixtures were made at: the index says '
+      '${index['engine']} and the built parent gives $engine; a move of the pin records '
+      'every session and recipe, which is the run that writes the engine',
+    );
+  }
+  // What this run records: everything the index lists, when no name was given, and the named ones,
+  // with every single reply of a named recipe, beside that.
+  bool records(String name) => only.isEmpty || only.contains(name);
+
   Future<List<String>> answersTo(_Listed listed) async {
     stdout.writeln(
       'recording ${listed.kind} ${listed.name}: ${listed.steps.length} lines',
@@ -508,24 +563,38 @@ Future<void> record(
 
   final Map<String, String> written = <String, String>{
     for (final MapEntry<String, _Listed> session in sessions.entries)
-      session.key: '${(await answersTo(session.value)).join('\n')}\n',
+      if (records(session.value.name))
+        session.key: '${(await answersTo(session.value)).join('\n')}\n',
   };
   final Map<String, List<String>> answers = <String, List<String>>{
     for (final _Listed recipe in recipes.values)
-      recipe.name: await answersTo(recipe),
+      if (records(recipe.name)) recipe.name: await answersTo(recipe),
   };
   for (final (:String file, :String recipe, :int line) in singles) {
-    written[file] = answers[recipe]![line - 1];
+    if (answers.containsKey(recipe)) written[file] = answers[recipe]![line - 1];
   }
   for (final MapEntry<String, String> reply in written.entries) {
     _writeWhole(File(p.join(fixtures.path, reply.key)), reply.value);
   }
-  for (final Map<String, Object?> session in sessionEntries) {
-    session['replies'] = entryOf(
-      File(p.join(fixtures.path, _repliesFileOf(session))),
+  // Every number of an entry this run recorded is its own: the answers it wrote to the file of
+  // replies beside the lines of the recipe they answer, which is the file a change that adds cases
+  // edits and leaves no number to be set by hand.
+  for (final MapEntry<String, _Listed> session in sessions.entries) {
+    if (!records(session.value.name)) continue;
+    session.value.entry
+      ..['steps'] = entryOf(
+        File(p.join(fixtures.path, session.value.stepsFile)),
+      )
+      ..['replies'] = entryOf(File(p.join(fixtures.path, session.key)));
+  }
+  for (final _Listed recipe in recipes.values) {
+    if (!records(recipe.name)) continue;
+    recipe.entry['steps'] = entryOf(
+      File(p.join(fixtures.path, recipe.stepsFile)),
     );
   }
   for (final Map<String, Object?> single in singleEntries) {
+    if (!records(single['recipe']! as String)) continue;
     final Map<String, Object?> numbers = entryOf(
       File(p.join(fixtures.path, single['file']! as String)),
     );
@@ -545,17 +614,58 @@ void _writeWhole(File file, String text) {
   beside.renameSync(file.path);
 }
 
+/// The flag that names the sessions and the recipes a run records, and the one way it is written:
+/// the flag, then the names, separated by commas.
+const String _onlyFlag = '--only';
+
+/// How the command is taken, which it prints when it is given a line it is not, and which a test
+/// holds to the shape it takes.
+const String _usage =
+    'usage: dart run tool/record_sessions.dart <built parent> <folder of the fixtures> '
+    '[--only <name>[,<name>…]]';
+
+/// The two folders the command works on and the names it is told to record, or null when the
+/// [arguments] are not a line it takes: a folder missing or one too many, the flag twice, and a
+/// flag with no name after it are each that.
+({String built, String fixtures, Set<String> only})? _command(
+  List<String> arguments,
+) {
+  final List<String> folders = <String>[];
+  Set<String>? only;
+  for (int at = 0; at < arguments.length; at++) {
+    final String argument = arguments[at];
+    if (argument != _onlyFlag) {
+      folders.add(argument);
+      continue;
+    }
+    // The flag's own list of names, if it has one: it takes the next argument, and nothing else
+    // about the line says where its name ends.
+    if (only != null || ++at >= arguments.length) return null;
+    only = <String>{
+      for (final String name in arguments[at].split(','))
+        if (name.isNotEmpty) name,
+    };
+    if (only.isEmpty) return null;
+  }
+  if (folders.length != 2) return null;
+  return (
+    built: folders.first,
+    fixtures: folders.last,
+    only: only ?? const <String>{},
+  );
+}
+
 Future<void> main(List<String> arguments) async {
-  if (arguments.length != 2) {
-    stderr.writeln(
-      'usage: dart run tool/record_sessions.dart <built parent> '
-      '<folder of the fixtures>',
-    );
+  final ({String built, String fixtures, Set<String> only})? line = _command(
+    arguments,
+  );
+  if (line == null) {
+    stderr.writeln(_usage);
     exitCode = 64;
     return;
   }
   try {
-    final Directory built = Directory(arguments.first);
+    final Directory built = Directory(line.built);
     final Directory? repository = pinRepositoryFrom(
       Directory(p.dirname(p.dirname(Platform.script.toFilePath()))),
     );
@@ -566,7 +676,12 @@ Future<void> main(List<String> arguments) async {
     }
     final File program = Parent.read(repository)
         .madePart(built, builtParentCommandLine);
-    await record(program, Directory(arguments.last), engineCommitIn(built));
+    await record(
+      program,
+      Directory(line.fixtures),
+      engineCommitIn(built),
+      only: line.only,
+    );
   } on RecordingFailure catch (failure) {
     stderr.writeln('tool/record_sessions.dart: ${failure.message}');
     exitCode = 1;

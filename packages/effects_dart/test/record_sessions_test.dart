@@ -124,6 +124,26 @@ File engineFile([String script = standInEngine]) {
   return file;
 }
 
+/// The command [record_sessions.dart] is handed a move of the pin: the folder of a built parent
+/// that holds [script] as the engine's command line and names [engine] as its engine, which is
+/// what the command reads the commit it records at from.
+Directory builtParent(String script, String engine) {
+  final Directory built = Directory.systemTemp.createTempSync('built-parent-');
+  addTearDown(() => built.deleteSync(recursive: true));
+  final File command = File(p.join(built.path, builtParentCommandLine))
+    ..createSync(recursive: true)
+    ..writeAsStringSync(script);
+  Process.runSync('chmod', <String>['+x', command.path]);
+  File(p.join(built.path, builtParentModels, 'api-surface.json'))
+    ..createSync(recursive: true)
+    ..writeAsStringSync('{"pin": "$engine"}');
+  return built;
+}
+
+/// The stand-in engine as a script that says, in the file [ran], that it was started at all.
+String engineThatSaysItRan(File ran) =>
+    '#!/bin/bash\nprintf ran >> "${ran.path}"\n$standInEngine';
+
 /// A wait that waits for nothing, for a replay that is not about waiting.
 Future<void> noPause() async {}
 
@@ -160,14 +180,47 @@ Map<String, Object?> readIndex(Directory folder) =>
     jsonDecode(File(p.join(folder.path, indexFile)).readAsStringSync())!
         as Map<String, Object?>;
 
-String filesOf(Directory folder) => <String>[
+/// Every file of [folder] by its name, each as the bytes it holds: a run that was to leave a file
+/// out is told by the file, and not by the count of the bytes all together.
+Map<String, String> filesIn(Directory folder) => <String, String>{
   for (final FileSystemEntity file
       in folder.listSync()..sort(
         (FileSystemEntity a, FileSystemEntity b) => a.path.compareTo(b.path),
       ))
     if (file is File)
-      '${p.basename(file.path)}: ${base64.encode(file.readAsBytesSync())}',
-].join('\n');
+      p.basename(file.path): base64.encode(file.readAsBytesSync()),
+};
+
+/// Every file of [folder] as one string, for a test that holds the whole folder to what it was.
+String filesOf(Directory folder) =>
+    filesIn(folder).entries
+        .map((MapEntry<String, String> file) => '${file.key}: ${file.value}')
+        .join('\n');
+
+/// The name of the file the entry of a session keeps its replies in, as the index writes it.
+String repliesFileOf(Map<String, Object?> entry) =>
+    (entry['replies']! as Map<String, Object?>)['file']! as String;
+
+/// The name of the file the entry of a session or of a recipe keeps its lines in, as the index
+/// writes it.
+String stepsFileOf(Map<String, Object?> entry) =>
+    (entry['steps']! as Map<String, Object?>)['file']! as String;
+
+/// The entry [index] lists under [list] of the [kind] it is named [name].
+Map<String, Object?> entryNamed(
+  Map<String, Object?> index,
+  String list,
+  String name,
+) => (index[list]! as List<Object?>).cast<Map<String, Object?>>().firstWhere(
+  (Map<String, Object?> entry) => entry['name'] == name,
+);
+
+/// [file]'s numbers, as the recorder reads them, without the name of the file beside them: what an
+/// entry of the index holds of a single reply is these three and nothing else.
+List<Object?> numbersOf(File file) {
+  final Map<String, Object?> numbers = entryOf(file);
+  return <Object?>[numbers['bytes'], numbers['crc32'], numbers['sha256']];
+}
 
 void main() {
   group('the index', () {
@@ -1022,6 +1075,167 @@ void main() {
         }
       },
     );
+    test('names a session and holds every file and entry it is not named for to the byte, with the '
+        'numbers of the entry it records the recorder\'s own', () async {
+      final Directory fixtures = scratchFixtures();
+      final Map<String, Object?> listed = readIndex(fixtures);
+      final String pinned = listed['engine']! as String;
+      // The recipe gains a line, as a change that adds cases leaves it, with no number written by
+      // hand beside it.
+      final Map<String, Object?> entry = entryNamed(
+        listed,
+        'sessions',
+        'ct.timeline',
+      );
+      final File steps = File(p.join(fixtures.path, stepsFileOf(entry)));
+      steps.writeAsStringSync('${steps.readAsStringSync()}${call(9)}\n');
+      final Map<String, String> files = filesIn(fixtures);
+      await record(
+        engineFile(),
+        fixtures,
+        pinned,
+        pause: noPause,
+        only: <String>{'ct.timeline'},
+      );
+      // The index and the file of the session's replies are what the run wrote; everything else of
+      // the folder, the other session's replies and every single reply among them, is byte for
+      // byte as it was.
+      final Map<String, String> after = filesIn(fixtures);
+      expect(after.keys.toSet(), files.keys.toSet());
+      final String recorded = repliesFileOf(entry);
+      for (final MapEntry<String, String> file in files.entries) {
+        if (file.key == recorded || file.key == indexFile) continue;
+        expect(after[file.key], file.value, reason: file.key);
+      }
+      expect(after[recorded], isNot(files[recorded]));
+      // Every entry of the index but the one it recorded is as it stood: the other session whole,
+      // the recipe it left with its single replies, and the commit of the engine.
+      final Map<String, Object?> index = readIndex(fixtures);
+      expect(index['engine'], pinned);
+      expect(index['recipes'], listed['recipes']);
+      expect(index['replies'], listed['replies']);
+      expect(
+        entryNamed(index, 'sessions', 'ct.inspector'),
+        entryNamed(listed, 'sessions', 'ct.inspector'),
+      );
+      // The entry it recorded holds the numbers of both its files: the recipe's lines, bytes,
+      // crc32 and sha256 beside the replies', with none of them set by hand.
+      final Map<String, Object?> holds = entryNamed(
+        index,
+        'sessions',
+        'ct.timeline',
+      );
+      expect(holds['steps'], entryOf(steps));
+      expect(holds['replies'], entryOf(File(p.join(fixtures.path, recorded))));
+    });
+
+    test('names a recipe and records its single replies beside it, and every name given is recorded', () async {
+      final Directory fixtures = scratchFixtures();
+      final Map<String, Object?> listed = readIndex(fixtures);
+      // The recipe of the single replies gains a line, as a change that adds a case leaves it.
+      final File steps = File(p.join(fixtures.path, 'scene.steps.jsonl'));
+      steps.writeAsStringSync('${steps.readAsStringSync()}${call(7)}\n');
+      final Map<String, String> files = filesIn(fixtures);
+      await record(
+        engineFile(),
+        fixtures,
+        listed['engine']! as String,
+        pause: noPause,
+        only: <String>{'scene', 'ct.inspector'},
+      );
+      // Both the names were recorded: the recipe's answers in the single replies, and the session
+      // named beside it, while the session nobody named is left as it was.
+      final Map<String, String> after = filesIn(fixtures);
+      final String replies = repliesFileOf(
+        entryNamed(listed, 'sessions', 'ct.inspector'),
+      );
+      expect(after[replies], isNot(files[replies]));
+      for (final MapEntry<String, String> file in files.entries) {
+        if (file.key == replies ||
+            file.key == indexFile ||
+            scratchSingles.values.contains(file.key)) {
+          continue;
+        }
+        expect(after[file.key], file.value, reason: file.key);
+      }
+      final Map<String, Object?> index = readIndex(fixtures);
+      // The recipe's entry holds its lines' numbers as the file stands now, and each single reply
+      // of its answers holds the numbers of the answer it is.
+      expect(entryNamed(index, 'recipes', 'scene')['steps'], entryOf(steps));
+      for (final Map<String, Object?> single
+          in (index['replies']! as List<Object?>)
+              .cast<Map<String, Object?>>()) {
+        final String file = single['file']! as String;
+        expect(
+          <Object?>[single['bytes'], single['crc32'], single['sha256']],
+          numbersOf(File(p.join(fixtures.path, file))),
+          reason: file,
+        );
+      }
+      // The session named beside the recipe is recorded whole, its own numbers among them.
+      final Map<String, Object?> session = entryNamed(
+        index,
+        'sessions',
+        'ct.inspector',
+      );
+      expect(session['replies'], entryOf(File(p.join(fixtures.path, replies))));
+    });
+
+    for (final (List<String> only, String refused) in <(List<String>, String)>[
+      (<String>['ct.timline'], 'ct.timline'),
+      (<String>['scene', 'scenery'], 'scenery'),
+    ]) {
+      test('refuses a name that is no session and no recipe, naming it, and sends and writes nothing, '
+          'given ${only.join(', ')}', () async {
+        final Directory fixtures = scratchFixtures();
+        final String before = filesOf(fixtures);
+        // No engine is handed in that could be started: a name of its own is refused before the
+        // one thing that would answer is asked for anything.
+        await expectLater(
+          () => record(
+            File('/nowhere/effectcraft-cli'),
+            fixtures,
+            readIndex(fixtures)['engine']! as String,
+            pause: noPause,
+            only: only.toSet(),
+          ),
+          throwsA(
+            isA<RecordingFailure>().having(
+              (RecordingFailure failure) => failure.message,
+              'message',
+              '--only names no session and no recipe of the index: $refused',
+            ),
+          ),
+        );
+        expect(filesOf(fixtures), before);
+      });
+    }
+
+    test('refuses to record some of the recordings at another engine than they stand at, naming the '
+        'commit of each', () async {
+      final Directory fixtures = scratchFixtures();
+      final String before = filesOf(fixtures);
+      final String commit = readIndex(fixtures)['engine']! as String;
+      await expectLater(
+        () => record(
+          File('/nowhere/effectcraft-cli'),
+          fixtures,
+          'abc123',
+          pause: noPause,
+          only: <String>{'ct.timeline'},
+        ),
+        throwsA(
+          isA<RecordingFailure>().having(
+            (RecordingFailure failure) => failure.message,
+            'message',
+            '--only records at the engine the fixtures were made at: the index says $commit '
+                'and the built parent gives abc123; a move of the pin records every session '
+                'and recipe, which is the run that writes the engine',
+          ),
+        ),
+      );
+      expect(filesOf(fixtures), before);
+    });
   });
 
   group('the command', () {
@@ -1054,16 +1268,102 @@ void main() {
       expect(filesOf(fixtures), before);
     });
 
-    test('takes the built parent and the folder, and nothing else', () async {
+    test('takes the names before the two folders a move hands in, and records those alone', () async {
+      final Directory fixtures = scratchFixtures();
+      final Map<String, Object?> listed = readIndex(fixtures);
+      final Directory built = builtParent(
+        standInEngine,
+        listed['engine']! as String,
+      );
+      final Map<String, String> before = filesIn(fixtures);
       final ProcessResult result = await Process.run('dart', <String>[
         'run',
         'tool/record_sessions.dart',
+        '--only',
+        'scene',
+        built.path,
+        fixtures.path,
       ]);
-      expect(result.exitCode, 64);
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, contains('recording recipe scene: '));
+      expect(result.stdout, isNot(contains('recording session')));
+      // The recipe's own answers and the index are written; every other file of the folder, both
+      // sessions' replies among them, is byte for byte as it was.
+      final Map<String, String> after = filesIn(fixtures);
+      for (final MapEntry<String, String> file in before.entries) {
+        if (file.key.startsWith('scene.') || file.key == indexFile) continue;
+        expect(after[file.key], file.value, reason: file.key);
+      }
+      final Map<String, Object?> index = readIndex(fixtures);
+      expect(index['engine'], listed['engine']);
+      expect(index['sessions'], listed['sessions']);
+      // And what it recorded holds the numbers of its files, the recipe's own lines among them.
+      expect(
+        entryNamed(index, 'recipes', 'scene')['steps'],
+        entryOf(File(p.join(fixtures.path, 'scene.steps.jsonl'))),
+      );
+      for (final Map<String, Object?> single
+          in (index['replies']! as List<Object?>)
+              .cast<Map<String, Object?>>()) {
+        final String file = single['file']! as String;
+        expect(
+          <Object?>[single['bytes'], single['crc32'], single['sha256']],
+          numbersOf(File(p.join(fixtures.path, file))),
+          reason: file,
+        );
+      }
+    });
+
+    test('refuses a name that is no session and no recipe, naming it, with no line of a recipe '
+        'sent and no file written', () async {
+      final Directory fixtures = scratchFixtures();
+      final String before = filesOf(fixtures);
+      final File ran = File(
+        p.join(Directory.systemTemp.createTempSync('engine-ran-').path, 'ran'),
+      );
+      addTearDown(() => ran.parent.deleteSync(recursive: true));
+      final Directory built = builtParent(
+        engineThatSaysItRan(ran),
+        readIndex(fixtures)['engine']! as String,
+      );
+      final ProcessResult result = await Process.run('dart', <String>[
+        'run',
+        'tool/record_sessions.dart',
+        built.path,
+        fixtures.path,
+        '--only',
+        'ct.timline,scene',
+      ]);
+      expect(result.exitCode, 1);
       expect(
         result.stderr,
-        'usage: dart run tool/record_sessions.dart <built parent> <folder of the fixtures>\n',
+        'tool/record_sessions.dart: --only names no session and no recipe of the index: '
+        'ct.timline\n',
       );
+      expect(ran.existsSync(), isFalse, reason: 'the engine was never started');
+      expect(filesOf(fixtures), before);
     });
+
+    for (final List<String> line in <List<String>>[
+      <String>['--only'],
+      <String>['--only', 'scene', '--only', 'facts'],
+      <String>['--only', '', 'parent', 'fixtures'],
+      <String>['parent', 'fixtures', 'more'],
+      <String>[],
+    ]) {
+      test('prints how it is taken, and takes nothing of $line', () async {
+        final ProcessResult result = await Process.run('dart', <String>[
+          'run',
+          'tool/record_sessions.dart',
+          ...line,
+        ]);
+        expect(result.exitCode, 64);
+        expect(
+          result.stderr,
+          'usage: dart run tool/record_sessions.dart <built parent> '
+          '<folder of the fixtures> [--only <name>[,<name>…]]\n',
+        );
+      });
+    }
   });
 }
