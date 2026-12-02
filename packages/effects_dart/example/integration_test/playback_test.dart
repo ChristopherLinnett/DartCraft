@@ -403,17 +403,24 @@ void main() {
       );
       expect((playback.playhead.value, playback.isPlaying.value), (1, false));
       await expectInTexture(tester, 1);
-      final Future<PreviewShown?> older = answered(
-        playback.scrub(2),
-        'the older scrub, from its ask to its end',
-      );
-      final Future<PreviewShown?> newest = answered(
-        playback.scrub(3.5),
-        'the newest scrub, from its ask to its end',
+      // Both scrubs are under way together, joined as they are made: a failure of either
+      // reaches the await below, and each keeps its own words.
+      final Future<List<PreviewShown?>> scrubbed = Future.wait(
+        <Future<PreviewShown?>>[
+          answered(
+            playback.scrub(2),
+            'the older scrub, from its ask to its end',
+          ),
+          answered(
+            playback.scrub(3.5),
+            'the newest scrub, from its ask to its end',
+          ),
+        ],
       );
       expect(playback.playhead.value, 3.5);
-      expect((await newest)?.seconds, 3.5);
-      expect((await older)?.seconds, anyOf(isNull, 2));
+      final List<PreviewShown?> shown = await scrubbed;
+      expect(shown[1]?.seconds, 3.5);
+      expect(shown[0]?.seconds, anyOf(isNull, 2));
       expect(playback.playhead.value, 3.5);
       await expectInTexture(tester, 3.5);
       expect(preview.handle.shown.value?.seconds, 3.5);
@@ -425,18 +432,21 @@ void main() {
     'the call that was made after it',
     (WidgetTester tester) async {
       await start(tester);
-      final Future<void> calledOff = expectLater(
-        answered(
-          playback.play(),
-          'the play that is called off before it is answered',
+      // The play and the seek that calls it off are joined as they are made: a failure of
+      // either reaches this await.
+      await Future.wait(<Future<Object?>>[
+        expectLater(
+          answered(
+            playback.play(),
+            'the play that is called off before it is answered',
+          ),
+          throwsA(isA<CancelledException>()),
         ),
-        throwsA(isA<CancelledException>()),
-      );
-      expect(
-        (await answered(playback.seek(2), 'the sought frame'))?.seconds,
-        2,
-      );
-      await calledOff;
+        answered(
+          playback.seek(2),
+          'the sought frame',
+        ).then((PreviewShown? sought) => expect(sought?.seconds, 2)),
+      ]);
       reported.clear();
       await answered(
         tester.pump(longestDraw),

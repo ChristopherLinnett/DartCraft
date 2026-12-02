@@ -4305,12 +4305,13 @@ void main() {
       File lockFile(String udid) =>
           File(p.join(repo.parents.path, 'simulator-$udid.lock'));
 
-      /// What [asking] reads of [process] while it starts, given a minute to
-      /// say it — and when it says nothing in that minute, the process ended
-      /// through its own handle before the failure goes on: a caller that
-      /// never receives the handle cannot end it, and a holder left running
-      /// would hold the simulator lock until its own five-minute timer ends
-      /// it, with every later run waiting behind it.
+      /// What [asking] reads and checks of [process] while it starts, given a
+      /// minute to say it — and when anything of that start fails, a minute
+      /// with nothing said, a word other than the one awaited, or a check of
+      /// it, the process is ended through its own handle before the failure
+      /// goes on: a caller that never receives the handle cannot end it, and
+      /// a holder left running would hold the simulator lock until its own
+      /// five-minute timer ends it, with every later run waiting behind it.
       Future<T> startedWithin<T>(
         Process process,
         Future<T> Function() asking,
@@ -4349,11 +4350,17 @@ void main() {
           script.path,
           lockFile(udid).path,
         ]);
-        final said = await startedWithin(
-          process,
-          () => utf8.decoder.bind(process.stdout).first,
-        );
-        expect(said, startsWith('locked'));
+        // The first line, read whole, however the pipe cuts it, and checked
+        // inside the scope that ends the holder.
+        await startedWithin(process, () async {
+          expect(
+            await utf8.decoder
+                .bind(process.stdout)
+                .transform(const LineSplitter())
+                .first,
+            'locked',
+          );
+        });
         return process;
       }
 

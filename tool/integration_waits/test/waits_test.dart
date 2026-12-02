@@ -1,13 +1,14 @@
 // The runtime bounds of these waits, held to their words. A wait that never gets its answer ends
 // the test with the name of what it waited for; a listenable waited for by default names itself;
 // everything a wait awaits inside itself — a condition's own answer, a frame asked of the app —
-// is held to the same bound, and a timer it set goes with it; and a thing a test must end is
-// ended whichever way its wait went. The shapes no test can see from its own inside — a limit
-// shorter than the suite's refused at declaration, a wait that fails between the pumps of a
-// widget test, a tear-down's wait, and a body whose waits leave less of the test than patience
-// by the last of them — run as planted files through a `flutter test` of their own, whose output
-// is what the test weighs. A child that outstays its welcome is ended through its own handle,
-// and the child's run belongs to no widget-test binding: its waits keep their real clocks.
+// is held to the same bound, and a timer it set and a frame it asked go with it; and a thing a
+// test must end is ended whichever way its wait went. The shapes no test can see from its own
+// inside — a limit shorter than the suite's refused at declaration, a wait that fails between the
+// pumps of a widget test, a tear-down's wait, a body whose waits leave less of the test than
+// patience by the last of them, and a frame an app off the screen never draws, on the live
+// binding a device runs — run as planted files through a `flutter test` of their own, whose
+// output is what the test weighs. A child that outstays its welcome is ended through its own
+// handle, and the child's run belongs to no widget-test binding: its waits keep their real clocks.
 
 import 'dart:async';
 import 'dart:convert';
@@ -104,15 +105,38 @@ void main() {
     );
   });
 
-  test('a pumped wait that outlasts what is left of its test is ended by the '
-      'test, naming what it waited for', () async {
-    final said = await _plantRun(
-      'pumps_out.dart',
-      within: testLimit.duration! + const Duration(minutes: 3),
-    );
-    expect(said, contains('the pump that never came'));
-    expect(said, contains('the test ran out first'));
-  }, timeout: Timeout(testLimit.duration! + const Duration(minutes: 5)));
+  test(
+    'a pumped wait that outlasts what is left of its test is ended by the '
+    'test, naming what it waited for, after frames drawn between its asks',
+    () async {
+      final said = await _plantRun(
+        'pumps_out.dart',
+        within: testLimit.duration! + const Duration(minutes: 3),
+      );
+      expect(said, contains('the pump that never came'));
+      expect(said, contains('the test ran out first'));
+      // The condition says how often it was asked: more than once is a frame drawn between two
+      // asks, so the deadline ended a wait that kept polling, and not one first pump that hung.
+      expect(said, matches(RegExp(r'it says asked ([2-9]|\d{2,}) times')));
+    },
+    timeout: Timeout(testLimit.duration! + const Duration(minutes: 5)),
+  );
+
+  test(
+    'a frame an app off the screen never draws ends its wait by name, is '
+    'not left standing, and the next test of the run begins and draws',
+    () async {
+      // The framework wraps a failure's words to its width: they are read with the wraps undone.
+      final said = (await _plantRun('off_screen.dart'))
+          .replaceAll(RegExp(r'\s+'), ' ');
+      expect(said, contains('the frame of an app off the screen had not come'));
+      expect(said, contains('the app had not drawn the frame asked of it'));
+      expect(said, contains('+1 -1: Some tests failed'));
+      expect(said, isNot(contains('Failed assertion')));
+      expect(said, isNot(contains('guarded function')));
+    },
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
 
   test(
     'a limit shorter than the suite\'s own is refused as it is declared',
@@ -170,6 +194,25 @@ void main() {
     expect(started.elapsed, lessThan(const Duration(seconds: 5)));
   }, timeout: const Timeout(Duration(seconds: 20)));
 
+  test('nothing is asked of a condition once its bound is spent', () async {
+    // A pause as long as a day is cut to what is left of the bound, so the bound is spent by the
+    // time the pause ends: the wait fails there, without a last ask.
+    var asks = 0;
+    final failure = await _caught(
+      waitUntil(
+        () {
+          asks++;
+          return false;
+        },
+        'the condition asked once',
+        within: const Duration(milliseconds: 50),
+        every: const Duration(days: 1),
+      ),
+    );
+    expect(failure.message, contains('the condition asked once had not come'));
+    expect(asks, 1);
+  });
+
   test('a condition that comes true only after the bound counts for '
       'nothing', () async {
     final failure = await _caught(
@@ -184,11 +227,13 @@ void main() {
   });
 
   test('a frame the app never draws ends a pumped wait and a settle by their '
-      'own words, within their bound', () async {
+      'own words, within their bound, and is drawn out of turn rather than '
+      'left standing', () async {
     final started = Stopwatch()..start();
+    final pumping = _Screen(draws: false, scheduled: true);
     final pumped = await _caught(
       pumpUntil(
-        _NeverDraws(),
+        pumping,
         () => false,
         'the screen that waits on a frame',
         within: const Duration(milliseconds: 200),
@@ -201,9 +246,11 @@ void main() {
         contains('the app had not drawn the frame asked of it'),
       ),
     );
+    expect(pumping.binding.standing, isNull);
+    final settling = _Screen(draws: false, scheduled: true);
     final settled = await _caught(
       settleFrames(
-        _NeverDraws(),
+        settling,
         'the settle after a step',
         within: const Duration(milliseconds: 200),
       ),
@@ -215,8 +262,16 @@ void main() {
         contains('the app had not drawn the frame asked of it'),
       ),
     );
+    expect(settling.binding.standing, isNull);
     expect(started.elapsed, lessThan(const Duration(seconds: 5)));
   }, timeout: const Timeout(Duration(seconds: 20)));
+
+  test('a settle draws a frame before it asks whether the screen has more to '
+      'draw', () async {
+    final screen = _Screen(draws: true, scheduled: false);
+    await settleFrames(screen, 'the settle after a step that set nothing yet');
+    expect(screen.pumps, 1);
+  });
 
   test(
     'a span its bound cut short leaves no timer of its own behind',
@@ -269,6 +324,31 @@ void main() {
       'ready',
     );
     expect(ended, isEmpty, reason: 'the body still holds it');
+  });
+
+  test('a thing the test ends itself is not ended again by the tear-down, and '
+      'one made late is ended all the same', () async {
+    final ended = <String>[];
+    addTearDown(() => expect(ended, <String>['late']));
+    expect(
+      await made(
+        Future<String>.value('ready'),
+        'the thing the test ends',
+        end: ended.add,
+        endedByTest: true,
+      ),
+      'ready',
+    );
+    await _caught(
+      made<String>(
+        Future<String>.delayed(const Duration(milliseconds: 200), () => 'late'),
+        'the slow thing the test would have ended',
+        end: ended.add,
+        endedByTest: true,
+        within: const Duration(milliseconds: 50),
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 600));
   });
 }
 
@@ -345,26 +425,60 @@ Future<String> _plantRun(
   return said;
 }
 
-/// A tester whose app draws no frame: every pump it is asked for stays pending, as one does on a
-/// device while the app is off the screen, and its screen always has a frame to come.
-class _NeverDraws implements WidgetTester {
+/// A tester over a [_Binding] of the test's own making, which counts the frames it is asked for.
+class _Screen implements WidgetTester {
+  _Screen({required bool draws, required bool scheduled})
+    : binding = _Binding(draws: draws, hasScheduledFrame: scheduled);
+
+  @override
+  final _Binding binding;
+
+  int pumps = 0;
+
   @override
   Future<void> pump([
     Duration? duration,
     EnginePhase phase = EnginePhase.sendSemanticsUpdate,
-  ]) => Completer<void>().future;
-
-  @override
-  TestWidgetsFlutterBinding get binding => _FrameScheduled();
+  ]) {
+    pumps++;
+    return binding.ask();
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// A binding that always has a frame scheduled.
-class _FrameScheduled implements TestWidgetsFlutterBinding {
+/// A binding that draws the frames asked of it, or — where it does not [draws], as a device does
+/// not while the app is off the screen — keeps the one asked as the live binding does, refusing
+/// a second while it stands, until Flutter's warm-up frame draws it out of turn.
+/// [hasScheduledFrame] says whether the screen has a frame to come.
+class _Binding implements TestWidgetsFlutterBinding {
+  _Binding({required this.draws, required this.hasScheduledFrame});
+
+  final bool draws;
+
   @override
-  bool get hasScheduledFrame => true;
+  final bool hasScheduledFrame;
+
+  /// The frame asked and not yet drawn.
+  Completer<void>? standing;
+
+  Future<void> ask() {
+    if (standing != null) {
+      throw StateError('a frame was asked while another stood asked');
+    }
+    if (draws) return Future<void>.value();
+    return (standing = Completer<void>()).future;
+  }
+
+  @override
+  void scheduleWarmUpFrame() {
+    standing?.complete();
+    standing = null;
+  }
+
+  @override
+  Future<void> delayed(Duration duration) => Future<void>.delayed(duration);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

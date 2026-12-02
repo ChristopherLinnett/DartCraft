@@ -281,7 +281,7 @@ void main() {
           output: '${out.path}/first.png',
           format: RenderQueueAddFormat.png,
         ),
-        'the started export',
+        'the first export, started',
       );
       hearReportsOf(first);
       final EngineJob second = await answered(
@@ -289,12 +289,14 @@ void main() {
           output: '${out.path}/second.png',
           format: RenderQueueAddFormat.png,
         ),
-        'the started export',
+        'the second export, started',
       );
       hearReportsOf(second);
       expect(second.id, isNot(first.id));
-      await answered(first.result, 'the first export at its own end');
-      await answered(second.result, 'the second export at its own end');
+      await Future.wait(<Future<Object?>>[
+        answered(first.result, 'the first export at its own end'),
+        answered(second.result, 'the second export at its own end'),
+      ]);
       await answered(document.refresh(), 'the refreshed document');
 
       // The engine renders one export at a time and takes either first: each export's job carries
@@ -520,7 +522,7 @@ void main() {
           output: '${out.path}/rendering.png',
           format: RenderQueueAddFormat.png,
         ),
-        'the started export',
+        'the rendering export, started',
       );
       await answered(
         rendering.progress.firstWhere((Progress report) => report.done > 0),
@@ -532,12 +534,21 @@ void main() {
           output: standing.path,
           format: RenderQueueAddFormat.h264,
         ),
-        'the started export',
+        'the waiting export, started',
       );
-      await answered(waiting.cancel(), 'the cancellation');
-      await answered(rendering.cancel(), 'the cancellation');
-      await endsDone(rendering.result);
-      final bool done = await endsDone(waiting.result);
+      await answered(
+        waiting.cancel(),
+        'the cancellation of the waiting export',
+      );
+      await answered(
+        rendering.cancel(),
+        'the cancellation of the rendering export',
+      );
+      final List<bool> ended = await Future.wait(<Future<bool>>[
+        endsDone(rendering.result, what: 'the rendering export, ended'),
+        endsDone(waiting.result, what: 'the waiting export, ended'),
+      ]);
+      final bool done = ended[1];
 
       // An export the engine has begun makes an undo step, a cancelled one too, so the count of them
       // is the engine's own word: one, that it never began the export that waited; two, that it had

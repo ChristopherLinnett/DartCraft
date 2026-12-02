@@ -62,7 +62,8 @@ void main() {
           job.progress.listen(reports.add);
           return job;
         }),
-        'the background export',
+        'the background export: its service\'s start, then the started export '
+        'asked inside it',
       );
       await answered(export.result, 'the export at its own end');
       expect(filesStarting(out, 'shot_'), hasLength(framesOf(seconds)));
@@ -89,7 +90,8 @@ void main() {
             'the export of the sequence that is to be stopped',
           ),
         ),
-        'the background export',
+        'the background export: its service\'s start, then the export of the '
+        'sequence that is to be stopped, asked inside it',
       );
       // The first report that counts a frame written, so the cancel below meets a rendering
       // export. A report says one frame counted, nothing of where the cancel lands against the
@@ -165,7 +167,8 @@ void main() {
             'the export asked after the ended one',
           ),
         ),
-        'the background export',
+        'the background export: its service\'s start, then the export asked '
+        'after the ended one, asked inside it',
       );
       await answered(export.result, 'the export at its own end');
       expect(filesStarting(out, 'after_'), hasLength(framesOf(1)));

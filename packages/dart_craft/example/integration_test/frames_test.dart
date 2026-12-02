@@ -21,6 +21,7 @@ import 'package:integration_waits/waits.dart';
 // The package's own test support, which the tests of the package itself count frees with: one definition of it.
 import '../../test/support/native_blocks.dart';
 import '../../test/support/recording_messenger.dart';
+import 'stand_in_engine.dart';
 
 /// [bgra] as `dart:ui` reads an image back: the same premultiplied pixels with red first.
 Uint8List _asRgba(Uint8List bgra) {
@@ -83,8 +84,7 @@ void main() {
       boundedTest(
         'arrives pixel for pixel as bytes, $width by $height',
         () async {
-          final engine = await answered(
-            CraftEngine.start(standInNoun),
+          final engine = await startStandIn(
             'a stand-in engine start for the bytes of $width by $height',
           );
           final frame = await answered(
@@ -108,8 +108,7 @@ void main() {
         'arrives pixel for pixel as an image, read back once it has '
         'been drawn, $width by $height',
         (tester) async {
-          final engine = await answered(
-            CraftEngine.start(standInNoun),
+          final engine = await startStandIn(
             'a stand-in engine start for the image of $width by $height',
           );
           final image = await answered(
@@ -170,7 +169,12 @@ void main() {
           },
         ),
       ).startEngine(standInNoun);
-      return answered(start, 'the start of an engine whose frames are counted');
+      return made(
+        start,
+        'the start of an engine whose frames are counted',
+        end: (CraftEngine late) => late.shutDown(),
+        endedByTest: true,
+      );
     }
 
     boundedTest('a hundred frames as bytes, dropped', () async {
@@ -266,7 +270,7 @@ void main() {
     'that, and still reads right',
     () async {
       final blocks = CountedBlocks();
-      final engine = await answered(
+      final engine = await made(
         CraftBridge(
           binaryMessenger: RecordingMessenger(
             ServicesBinding.instance.defaultBinaryMessenger,
@@ -275,6 +279,8 @@ void main() {
           frames: FrameForms(free: countingFree),
         ).startEngine(standInNoun),
         'the start of an engine whose frame the test holds',
+        end: (CraftEngine late) => late.shutDown(),
+        endedByTest: true,
       );
       Uint8List? held = (await answered(
         engine.frameBytes(_sized(16, 16)),
@@ -301,8 +307,7 @@ void main() {
     'straight RGBA arrives as the bytes the engine wrote, asked for as '
     'straight RGBA',
     () async {
-      final engine = await answered(
-        CraftEngine.start(standInNoun),
+      final engine = await startStandIn(
         'a stand-in engine start for straight RGBA',
       );
       final frame = await answered(
@@ -350,10 +355,7 @@ void main() {
   );
 
   boundedTest('a PNG arrives as the bytes the engine wrote', () async {
-    final engine = await answered(
-      CraftEngine.start(standInNoun),
-      'a stand-in engine start for a PNG',
-    );
+    final engine = await startStandIn('a stand-in engine start for a PNG');
     expect(
       await answered(
         engine.framePng(_sized(640, 360)),
@@ -367,8 +369,7 @@ void main() {
   boundedTest(
     'a job and a frame are asked of the engine from IO workers',
     () async {
-      final engine = await answered(
-        CraftEngine.start(standInNoun),
+      final engine = await startStandIn(
         'a stand-in engine start for the thread watch',
       );
       final echo = await answered(
@@ -409,8 +410,7 @@ void main() {
   boundedTest(
     'the stand-in times the copy the native side makes of a frame',
     () async {
-      final engine = await answered(
-        CraftEngine.start(standInNoun),
+      final engine = await startStandIn(
         'a stand-in engine start for the copy timing',
       );
       final cost = (await answered(
@@ -463,8 +463,7 @@ void main() {
     ];
     for (final (name, wrong, words) in cases) {
       boundedTest(name, () async {
-        final engine = await answered(
-          CraftEngine.start(standInNoun),
+        final engine = await startStandIn(
           'a stand-in engine start for the wrong answer $name',
         );
         for (final ask in [engine.frameBytes, engine.frameImage]) {
@@ -491,8 +490,7 @@ void main() {
     }
 
     boundedTest('pixels where a PNG was asked for', () async {
-      final engine = await answered(
-        CraftEngine.start(standInNoun),
+      final engine = await startStandIn(
         'a stand-in engine start for pixels asked as PNG',
       );
       await expectLater(
@@ -519,8 +517,7 @@ void main() {
   boundedTest(
     'what the engine refuses a frame with arrives as its type',
     () async {
-      final engine = await answered(
-        CraftEngine.start(standInNoun),
+      final engine = await startStandIn(
         'a stand-in engine start for a refused frame',
       );
       final refused = {

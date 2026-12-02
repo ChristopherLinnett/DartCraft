@@ -2,20 +2,19 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dart_craft/dart_craft.dart';
-import 'package:dart_craft_example/main.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:integration_waits/waits.dart';
+
+import 'stand_in_engine.dart';
 
 /// The largest reply the bridge carries, on a device, against the stand-in engine: the reply is made in the app's own
 /// native memory, one call at a time, and the refusal is the native side's, before it copies anything.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  Future<CraftEngine> start() => answered(
-    CraftEngine.start(standInNoun),
-    'a stand-in engine start for replies at the size limit',
-  );
+  Future<CraftEngine> start() =>
+      startStandIn('a stand-in engine start for replies at the size limit');
 
   /// The largest reply the tests ask the stand-in for, whose size is chosen here alone: over the limit, and as far
   /// over it as the smallest heap the tests run on has room for. That is an emulator's 192 MiB, which has to hold the

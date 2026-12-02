@@ -436,11 +436,11 @@ void main() {
       () async {
         final FrameData straight = await answered(
           engine.frameRgba(comp: comp, transparent: true),
-          'the rendered frame',
+          'the rendered frame as straight RGBA',
         );
         final FrameData premultiplied = await answered(
           engine.frameBytes(comp: comp, transparent: true),
-          'the rendered frame',
+          'the rendered frame as bytes',
         );
         final int at = ((height ~/ 2) * width + width ~/ 2) * 4;
         final int rgb = int.parse(blue.value.substring(1), radix: 16);
@@ -486,7 +486,7 @@ void main() {
         );
         final FrameData straight = await answered(
           engine.frameRgba(comp: comp, transparent: true),
-          'the rendered frame',
+          'the rendered frame as straight RGBA',
         );
         final Set<int> alphas = <int>{
           for (int at = 3; at < straight.bytes.length; at += 4)
@@ -497,7 +497,7 @@ void main() {
         final Uint8List pixels = premultiplied(straight.bytes);
         final FrameData frame = await answered(
           engine.frameBytes(comp: comp, transparent: true),
-          'the rendered frame',
+          'the rendered frame as bytes',
         );
         expect(
           frame.bytes,
@@ -509,7 +509,7 @@ void main() {
               'comp': comp,
               'transparent': true,
             }, FrameLayout.png),
-            'the rendered frame',
+            'the rendered frame as PNG',
           ),
         );
         addTearDown(picture.dispose);
@@ -536,7 +536,7 @@ void main() {
         };
         final FrameData straight = await answered(
           engine.frame(params, FrameLayout.rgba8Straight),
-          'the rendered frame',
+          'the rendered frame in straight RGBA',
         );
         expect(straight.layout, FrameLayout.rgba8Straight);
         expect((straight.width, straight.height), (160, 90));
@@ -544,18 +544,18 @@ void main() {
           straight.bytes,
           (await answered(
             engine.frameRgba(comp: comp, maxSide: 160, transparent: true),
-            'the rendered frame',
+            'the rendered frame as straight RGBA, at most 160 pixels',
           )).bytes,
           reason: 'the typed call is the generic one asked with its six keys',
         );
         final FrameData premultiplied = await answered(
           engine.frame(params, FrameLayout.bgra8Premultiplied),
-          'the rendered frame',
+          'the rendered frame in premultiplied BGRA',
         );
         expect(pixelOf(premultiplied, 80, 45), isColor(blue));
         final FrameData png = await answered(
           engine.frame(params, FrameLayout.png),
-          'the rendered frame',
+          'the rendered frame as PNG',
         );
         expect(png.layout, FrameLayout.png);
         expect((png.width, png.height), (160, 90));
@@ -652,16 +652,16 @@ void main() {
       image.dispose();
       await answered(
         document.engine.frameBytes(comp: comp),
-        'the rendered frame',
+        'the rendered frame as bytes',
       );
       await answered(
         document.engine.frameRgba(comp: comp),
-        'the rendered frame',
+        'the rendered frame as straight RGBA',
       );
       await answered(document.engine.framePng(comp: comp), 'the PNG frame');
       await answered(
         document.engine.frame(<String, Object?>{'comp': comp}, FrameLayout.png),
-        'the rendered frame',
+        'the rendered frame as PNG',
       );
       await answered(document.refresh(), 'the refreshed document');
       expect(document.history.value!.steps, hasLength(steps));

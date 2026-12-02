@@ -235,10 +235,10 @@ void main() {
 
         // A control is set after the open too, one of the colour kind among them, and a media
         // control points at what a second file imports as.
-        await answered(card.set('Name', 'Wilma'), 'the control set');
+        await answered(card.set('Name', 'Wilma'), 'the Name control set');
         await answered(
           card.set('Accent Color', const HexColor('#00ff00')),
-          'the control set',
+          'the Accent Color control set',
         );
         await answered(card.setMedia('Photo', blue.path), 'the media set');
         controls = await answered(card.controls(), 'the controls');
@@ -938,19 +938,23 @@ void main() {
           final int before = steps().length;
           final int held = document.compositions.value!.compositions.length;
           // The round that follows the call tells the history of the steps the instance took.
-          final Future<void> told = nextChangeOf(
-            document.history,
-            what: 'the document\'s history, told next',
+          final List<Object?> toldAndFramed = await Future.wait(
+            <Future<Object?>>[
+              nextChangeOf(
+                document.history,
+                what: 'the document\'s history, told next',
+              ).then((_) => null),
+              answered(
+                document.engine.frame(<String, Object?>{
+                  'template': folders.template.path,
+                  'values': <String, Object?>{'Name': 'Sam'},
+                  'frame': <String, Object?>{'time': 1, 'maxSide': 64},
+                }, layout),
+                'the rendered frame of the template',
+              ),
+            ],
           );
-          final FrameData frame = await answered(
-            document.engine.frame(<String, Object?>{
-              'template': folders.template.path,
-              'values': <String, Object?>{'Name': 'Sam'},
-              'frame': <String, Object?>{'time': 1, 'maxSide': 64},
-            }, layout),
-            'the rendered frame',
-          );
-          await told;
+          final FrameData frame = toldAndFramed[1]! as FrameData;
           expect((frame.width, frame.height, frame.layout), (64, 64, layout));
           expect(
             steps().skip(before),
@@ -974,7 +978,7 @@ void main() {
               'time': 1,
               'maxSide': 64,
             }, layout),
-            'the rendered frame',
+            'the rendered frame of the active composition',
           );
           expect(again.bytes, frame.bytes);
           await answered(document.refresh(), 'the refreshed document');
@@ -1081,11 +1085,11 @@ void main() {
       final EffectsEngine engine = document.engine;
       final TemplateInstance deleted = await answered(
         engine.templates.open(folders.template.path),
-        'the opened template',
+        'the instance to be deleted, opened',
       );
       final TemplateInstance other = await answered(
         engine.templates.open(folders.template.path),
-        'the opened template',
+        'the other instance, opened',
       );
       await answered(
         engine.project.delete(items: <Object?>[deleted.comp]),
@@ -1124,25 +1128,34 @@ void main() {
         final EffectsEngine engine = document.engine;
         final TemplateInstance first = await answered(
           engine.templates.open(folders.template.path),
-          'the opened template',
+          'the first instance, opened',
         );
         final TemplateInstance second = await answered(
           engine.templates.open(folders.template.path),
-          'the opened template',
+          'the second instance, opened',
         );
         expect(first.comp, isNot(second.comp));
-        await answered(first.set('Name', 'First'), 'the control set');
-        await answered(second.set('Name', 'Second'), 'the control set');
+        await answered(
+          first.set('Name', 'First'),
+          'the first instance\'s Name set',
+        );
+        await answered(
+          second.set('Name', 'Second'),
+          'the second instance\'s Name set',
+        );
         expect(
           controlNamed(
-            await answered(first.controls(), 'the controls'),
+            await answered(first.controls(), 'the first instance\'s controls'),
             'Name',
           ).value,
           'First',
         );
         expect(
           controlNamed(
-            await answered(second.controls(), 'the controls'),
+            await answered(
+              second.controls(),
+              'the second instance\'s controls',
+            ),
             'Name',
           ).value,
           'Second',

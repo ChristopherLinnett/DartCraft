@@ -178,14 +178,19 @@ void main() {
         ProjectStore(projects).create('Asked'),
         'the created project',
       );
-      final ProjectSession session = await answered(
+      final ProjectSession session = await made(
         ProjectSession.begin(
           folder,
-          () => answered(startOnlyDocument(), 'the session\'s document start'),
+          () => made(
+            startOnlyDocument(),
+            'the session\'s document start',
+            end: (EffectsDocument late) => late.dispose(),
+            endedByTest: true,
+          ),
         ),
         'the opened project',
+        end: (ProjectSession held) => held.close(),
       );
-      addTearDown(() => answered(session.close(), 'the closed session'));
       void listener() {}
       session.document.project.addListener(listener);
       expect(
@@ -271,13 +276,17 @@ void main() {
     'the editor starts its document as the only one: what runs '
     'already is ended first',
     (WidgetTester tester) async {
-      final EffectsDocument left = await answered(
+      final EffectsDocument left = await made(
         EffectsDocument.start(),
         'the started document',
+        end: (EffectsDocument late) => late.dispose(),
+        endedByTest: true,
       );
-      final EffectsDocument document = await answered(
+      final EffectsDocument document = await made(
         startOnlyDocument(),
         'the only document started',
+        end: (EffectsDocument late) => late.dispose(),
+        endedByTest: true,
       );
       expect(
         await answered(left.refresh(), 'the refreshed document'),
@@ -313,15 +322,19 @@ void main() {
         'the created project',
       );
       addTearDown(() => folder.directory.deleteSync(recursive: true));
-      final ProjectSession session = await answered(
+      final ProjectSession session = await made(
         ProjectSession.begin(
           folder,
-          () => answered(
+          () => made(
             environment.startDocument(),
             'the session\'s document start, as the app starts one',
+            end: (EffectsDocument late) => late.dispose(),
+            endedByTest: true,
           ),
         ),
         'the opened project',
+        end: (ProjectSession late) => late.close(),
+        endedByTest: true,
       );
       await answered(session.close(), 'the closed session');
       expect(folder.projectFile.existsSync(), isTrue);

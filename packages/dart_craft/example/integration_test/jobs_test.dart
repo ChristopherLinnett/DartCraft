@@ -14,6 +14,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:integration_waits/waits.dart';
 
+import 'stand_in_engine.dart';
+
 /// A messenger whose Dart never gets to say that it heard a job's answer, as a Dart that restarts in that moment
 /// does not: everything else crosses as it does in an app.
 final class _NeverTells implements BinaryMessenger {
@@ -71,10 +73,8 @@ void main() {
     'what is on its way from the native side to arrive',
   );
 
-  Future<CraftEngine> start() => answered(
-    CraftEngine.start(standInNoun),
-    'a stand-in engine start for a job',
-  );
+  Future<CraftEngine> start() =>
+      startStandIn('a stand-in engine start for a job');
 
   boundedTest('a job reports its progress in order and ends with the engine\'s '
       'reply', () async {
@@ -92,15 +92,17 @@ void main() {
         job.progress.firstWhere((report) => report.done == beat),
         'the report of the beat that was to be told',
       );
-      await answered(
-        engine.request('openLatch', {'name': 'progress', 'to': beat}),
-        'the opened latch',
-      );
-      await arrived;
+      await Future.wait(<Future<Object?>>[
+        arrived,
+        answered(
+          engine.request('openLatch', {'name': 'progress', 'to': beat}),
+          'the latch opened to beat $beat',
+        ),
+      ]);
     }
     await answered(
       engine.request('openLatch', {'name': 'progress', 'to': 6}),
-      'the opened latch',
+      'the latch opened past the last beat',
     );
     expect(await answered(job.result, 'the job, at its own end'), {
       'counted': 5,
@@ -129,15 +131,17 @@ void main() {
         job.progress.firstWhere((report) => report.done == beat),
         'the report of the beat that was to be told',
       );
-      await answered(
-        engine.request('openLatch', {'name': 'refused', 'to': beat}),
-        'the latch opening',
-      );
-      await arrived;
+      await Future.wait(<Future<Object?>>[
+        arrived,
+        answered(
+          engine.request('openLatch', {'name': 'refused', 'to': beat}),
+          'the latch opened to beat $beat',
+        ),
+      ]);
     }
     await answered(
       engine.request('openLatch', {'name': 'refused', 'to': 3}),
-      'the latch opening',
+      'the latch opened past the last beat',
     );
     await expectLater(
       answered(job.result, 'the job, at its own end'),
@@ -164,11 +168,13 @@ void main() {
       );
       final said = heard(job);
       final onFirst = answered(job.progress.first, 'the first progress report');
-      await answered(
-        engine.request('openLatch', {'name': 'stop', 'to': 1}),
-        'the latch opening',
-      );
-      await onFirst;
+      await Future.wait(<Future<Object?>>[
+        onFirst,
+        answered(
+          engine.request('openLatch', {'name': 'stop', 'to': 1}),
+          'the latch opening',
+        ),
+      ]);
       // The engine waits at the next gate: the cancel wakes it there, as the next beat would have.
       await answered(job.cancel(), 'the cancel');
       await expectLater(
@@ -222,11 +228,13 @@ void main() {
         job.progress.firstWhere((report) => report.done == beat),
         'the report of the beat that was to be told',
       );
-      await answered(
-        engine.request('openLatch', {'name': 'lastreport', 'to': beat}),
-        'the latch opening',
-      );
-      await arrived;
+      await Future.wait(<Future<Object?>>[
+        arrived,
+        answered(
+          engine.request('openLatch', {'name': 'lastreport', 'to': beat}),
+          'the latch opening',
+        ),
+      ]);
     }
     // The engine waits once more before its answer: the cancel comes to a job that has reported everything and
     // has not answered yet.
@@ -264,11 +272,13 @@ void main() {
           job.progress.firstWhere((report) => report.done == beat),
           'the report of the beat that was to be told',
         );
-        await answered(
-          engine.request('openLatch', {'name': 'lastrefusal', 'to': beat}),
-          'the latch opening',
-        );
-        await arrived;
+        await Future.wait(<Future<Object?>>[
+          arrived,
+          answered(
+            engine.request('openLatch', {'name': 'lastrefusal', 'to': beat}),
+            'the latch opening',
+          ),
+        ]);
       }
       // The engine waits once more before its answer: the cancel comes to a job that has reported everything, and
       // the refusal it waits with stands.
@@ -341,34 +351,38 @@ void main() {
     final ofTwo = heard(two);
     // Each job waits at its own gate: every report of either arrives before the test opens the next.
     for (var beat = 1; beat <= 3; beat++) {
-      final onOne = answered(
-        one.progress.firstWhere((report) => report.done == beat),
-        'the first job\'s report of the beat',
-      );
-      await answered(
-        first.request('openLatch', {'name': 'one', 'to': beat}),
-        'the latch opening',
-      );
-      final onTwo = answered(
-        two.progress.firstWhere((report) => report.done == beat),
-        'the second job\'s report of the beat',
-      );
-      await answered(
-        second.request('openLatch', {'name': 'two', 'to': beat}),
-        'the latch opening',
-      );
-      await onOne;
-      await onTwo;
+      // Both reports are listened for before either gate opens, and the gates open in turn.
+      await Future.wait(<Future<Object?>>[
+        answered(
+          one.progress.firstWhere((report) => report.done == beat),
+          'the first job\'s report of the beat',
+        ),
+        answered(
+          two.progress.firstWhere((report) => report.done == beat),
+          'the second job\'s report of the beat',
+        ),
+        answered(
+          first.request('openLatch', {'name': 'one', 'to': beat}),
+          'the first job\'s latch opening',
+        ).then(
+          (_) => answered(
+            second.request('openLatch', {'name': 'two', 'to': beat}),
+            'the second job\'s latch opening',
+          ),
+        ),
+      ]);
     }
     final onFour = answered(
       one.progress.firstWhere((report) => report.done == 4),
       'the first job\'s report of its fourth beat',
     );
-    await answered(
-      first.request('openLatch', {'name': 'one', 'to': 4}),
-      'the latch opening',
-    );
-    await onFour;
+    await Future.wait(<Future<Object?>>[
+      onFour,
+      answered(
+        first.request('openLatch', {'name': 'one', 'to': 4}),
+        'the latch opening',
+      ),
+    ]);
     await Future.wait([
       answered(
         first.request('openLatch', {'name': 'one', 'to': 5}),
@@ -386,8 +400,8 @@ void main() {
     await settle();
     expect(ofOne, [1, 2, 3, 4, 'closed', 'result']);
     expect(ofTwo, [1, 2, 3, 'closed', 'result']);
-    await answered(first.shutDown(), 'the shut down');
-    await answered(second.shutDown(), 'the shut down');
+    await answered(first.shutDown(), 'the first engine\'s shut down');
+    await answered(second.shutDown(), 'the second engine\'s shut down');
   }, timeout: testLimit);
 
   boundedTest('after a restart of Dart the running job is found again, and its '
@@ -401,11 +415,13 @@ void main() {
       started.progress.first,
       'the first progress report',
     );
-    await answered(
-      engine.request('openLatch', {'name': 'restart', 'to': 1}),
-      'the latch opening',
-    );
-    await onFirst;
+    await Future.wait(<Future<Object?>>[
+      onFirst,
+      answered(
+        engine.request('openLatch', {'name': 'restart', 'to': 1}),
+        'the latch opened to beat 1',
+      ),
+    ]);
     // A hot restart drops every Dart object and keeps the native side: a second bridge is what the new Dart has,
     // and its listening takes the event channel over, as the new isolate's would.
     final restarted = CraftBridge();
@@ -423,15 +439,17 @@ void main() {
         found.progress.firstWhere((report) => report.done == beat),
         'the report of the beat that was to be told',
       );
-      await answered(
-        again.request('openLatch', {'name': 'restart', 'to': beat}),
-        'the latch opening',
-      );
-      await arrived;
+      await Future.wait(<Future<Object?>>[
+        arrived,
+        answered(
+          again.request('openLatch', {'name': 'restart', 'to': beat}),
+          'the latch opened to beat $beat, after the restart',
+        ),
+      ]);
     }
     await answered(
       again.request('openLatch', {'name': 'restart', 'to': 13}),
-      'the latch opening',
+      'the latch opened past the last beat',
     );
     expect(await answered(found.result, 'the found job at its own end'), {
       'counted': 12,
@@ -455,9 +473,11 @@ void main() {
           ServicesBinding.instance.defaultBinaryMessenger,
         ),
       );
-      final engine = await answered(
+      final engine = await made(
         gone.startEngine(standInNoun),
         'a stand-in engine start on the Dart that cannot hear answers',
+        end: (CraftEngine late) => late.shutDown(),
+        endedByTest: true,
       );
 
       final started = await answered(
@@ -506,9 +526,11 @@ void main() {
   boundedTest(
     'a job found after a restart is cancelled as any job is',
     () async {
-      final engine = await answered(
+      final engine = await made(
         CraftBridge().startEngine(standInNoun),
         'a stand-in engine start to be found again after a restart',
+        end: (CraftEngine late) => late.shutDown(),
+        endedByTest: true,
       );
       final started = await answered(
         engine.startJob('count', {'beats': 2000, 'latch': 'latefound'}),
@@ -518,11 +540,13 @@ void main() {
         started.progress.first,
         'the first progress report',
       );
-      await answered(
-        engine.request('openLatch', {'name': 'latefound', 'to': 1}),
-        'the latch opening',
-      );
-      await onFirst;
+      await Future.wait(<Future<Object?>>[
+        onFirst,
+        answered(
+          engine.request('openLatch', {'name': 'latefound', 'to': 1}),
+          'the latch opening',
+        ),
+      ]);
       final restarted = CraftBridge();
       final again = (await answered(
         restarted.runningEngines(),

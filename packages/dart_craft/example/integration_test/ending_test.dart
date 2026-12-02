@@ -2,13 +2,14 @@ import 'package:dart_craft/dart_craft.dart';
 // The generated API, to call the native side with a handle no engine of Dart's names.
 // ignore: implementation_imports
 import 'package:dart_craft/src/generated/bridge.g.dart';
-import 'package:dart_craft_example/main.dart';
 import 'package:dart_craft_example/second_engine.dart';
 import 'package:dart_craft_example/stand_in.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:integration_waits/waits.dart';
+
+import 'stand_in_engine.dart';
 
 /// What an engine's end is on a device, against the stand-in engine: a second shut down that succeeds and ends
 /// nothing, `recovery` as the parent's engine answers it after its end, and every other call refused as it is for
@@ -26,8 +27,7 @@ void main() {
     'a second shut down succeeds, and recovery after the first answers as '
     'before',
     () async {
-      final engine = await answered(
-        CraftEngine.start(standInNoun),
+      final engine = await startStandIn(
         'a stand-in engine start to end twice over',
       );
       final before = await answered(
@@ -58,8 +58,7 @@ void main() {
   );
 
   boundedTest('every other call of an ended engine is not-started', () async {
-    final engine = await answered(
-      CraftEngine.start(standInNoun),
+    final engine = await startStandIn(
       'a stand-in engine start to end before poking it',
     );
     await answered(engine.shutDown(), 'the end of the engine before the pokes');
@@ -102,8 +101,7 @@ void main() {
     'a job running at the end fails as cancelled, and one started after '
     'it as not-started',
     () async {
-      final engine = await answered(
-        CraftEngine.start(standInNoun),
+      final engine = await startStandIn(
         'a stand-in engine start to end while a job runs',
       );
       final running = await answered(
@@ -138,13 +136,14 @@ void main() {
     'a preview of an ended engine draws nothing and keeps its texture until '
     'it is disposed',
     () async {
-      final engine = await answered(
-        CraftEngine.start(standInNoun),
+      final engine = await startStandIn(
         'a stand-in engine start to end under a preview',
       );
-      final preview = await answered(
+      final preview = await made(
         PreviewController.create(engine, pixelSize: const Size(64, 64)),
         'a preview of 64 by 64 pixels under that engine',
+        end: (PreviewController late) => late.dispose(),
+        endedByTest: true,
       );
       final shown = await answered(
         preview.show(standInSource(), seconds: 1),
@@ -221,32 +220,33 @@ void main() {
     () async {
       const probe = MethodChannel('dart_craft_example/probe');
       final handles = <int>{};
-      for (var made = 0; made < 20; made++) {
-        final engine = await answered(
-          CraftEngine.start(standInNoun),
-          'stand-in engine start number $made of the twenty',
+      for (var number = 0; number < 20; number++) {
+        final engine = await startStandIn(
+          'stand-in engine start number $number of the twenty',
         );
         handles.add(engine.handle);
-        final preview = await answered(
+        final preview = await made(
           PreviewController.create(engine, pixelSize: const Size(64, 64)),
-          'the preview of engine number $made, to play as it ends',
+          'the preview of engine number $number, to play as it ends',
+          end: (PreviewController late) => late.dispose(),
+          endedByTest: true,
         );
         await answered(
           preview.play(standInSource(), from: 0, framesPerSecond: 30),
-          'the play of engine number $made, to outlive it',
+          'the play of engine number $number, to outlive it',
         );
         final job = await answered(
           engine.startJob('count', {'beats': 2000, 'ms': 5}),
-          'the job of engine number $made, to outlive it',
+          'the job of engine number $number, to outlive it',
         );
         // Its first report says the job's own call has reached the engine, which a shut down could otherwise overtake.
         await answered(
           job.progress.first,
-          'the first report of job number $made',
+          'the first report of job number $number',
         );
         await answered(
           engine.shutDown(),
-          'the end of engine number $made with its play and job live',
+          'the end of engine number $number with its play and job live',
         );
         await expectLater(
           answered(job.result, 'the job of the ended engine, at its own end'),
@@ -254,7 +254,7 @@ void main() {
         );
         await answered(
           preview.dispose(),
-          'the end of the preview of engine number $made',
+          'the end of the preview of engine number $number',
         );
       }
       await waitUntil(
@@ -300,8 +300,7 @@ void main() {
     'many shut downs made while the first is still ending answer once the '
     'engine has stopped',
     () async {
-      final engine = await answered(
-        CraftEngine.start(standInNoun),
+      final engine = await startStandIn(
         'a stand-in engine start to shut down a hundred ways',
       );
       // The engine's one thread is held for a second after the job's first report, and its end waits behind that.
@@ -314,10 +313,10 @@ void main() {
       final clock = Stopwatch()..start();
       final endedAt = <Duration>[];
       await Future.wait([
-        for (var made = 0; made < 100; made++)
+        for (var number = 0; number < 100; number++)
           answered(
             engine.shutDown(),
-            'shut down number $made of the hundred made mid-end',
+            'shut down number $number of the hundred made mid-end',
           ).then((_) => endedAt.add(clock.elapsed)),
       ]);
       expect(endedAt, hasLength(100));
@@ -381,11 +380,8 @@ void main() {
         'the stand-in counts of starts and ends before the two hundred',
       ))!;
       final started = [
-        for (var made = 0; made < 200; made++)
-          await answered(
-            CraftEngine.start(standInNoun),
-            'start number $made of the two hundred',
-          ),
+        for (var number = 0; number < 200; number++)
+          await startStandIn('start number $number of the two hundred'),
       ];
       for (final engine in started) {
         await answered(engine.shutDown(), 'one of the two hundred engine ends');

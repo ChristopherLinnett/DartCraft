@@ -1057,13 +1057,15 @@ void main() {
           // Every preview below is at a time that is not a playhead, and all but one of a composition that is not the
           // active one: a preview that opened what it draws, or moved a playhead to it, would show in the state.
           'preview': () async {
-            preview = await answered(
+            preview = await made<PreviewController>(
               engine.startPreview(pixelSize: const Size(64, 36)),
               'the started preview',
+              end: (PreviewController late) => late.dispose(),
+              endedByTest: true,
             );
             final PreviewShown? shown = await answered(
               preview!.showComp(comp: previewed, seconds: 0.5),
-              'the shown frame',
+              'the frame shown of the previewed composition',
             );
             expect(shown?.seconds, 0.5);
           },
@@ -1071,7 +1073,7 @@ void main() {
             expect(
               (await answered(
                 preview!.showComp(seconds: 0.5),
-                'the shown frame',
+                'the frame shown of the active composition',
               ))?.seconds,
               0.5,
             );
@@ -1084,7 +1086,7 @@ void main() {
             expect(
               (await answered(
                 preview!.showComp(comp: previewed, seconds: 0.5),
-                'the shown frame',
+                'the frame shown at the new size',
               ))?.seconds,
               0.5,
             );
@@ -1127,19 +1129,33 @@ void main() {
             );
           },
           'a preview disposed in the middle of a draw': () async {
-            final PreviewController drawing = await answered(
+            final PreviewController drawing = await made(
               engine.startPreview(pixelSize: const Size(1080, 1920)),
               'the started preview',
+              end: (PreviewController late) => late.dispose(),
+              endedByTest: true,
             );
-            final Future<PreviewShown?> shown = answered(
-              drawing.showComp(comp: previewed, seconds: 0.5),
-              'the preview, shown while it is ended',
+            // The draw is asked first and the dispose while it draws, both joined as they are
+            // made: a failure of either reaches this await.
+            final List<Object?> shownAndEnded = await Future.wait(
+              <Future<Object?>>[
+                answered(
+                  drawing.showComp(comp: previewed, seconds: 0.5),
+                  'the preview, shown while it is ended',
+                ),
+                answered(
+                  drawing.dispose(),
+                  'the deallocation of the preview disposed mid-draw',
+                ),
+              ],
             );
-            await answered(drawing.dispose(), 'the deallocation');
-            expect(await shown, isNull);
+            expect(shownAndEnded.first, isNull);
           },
           'endPreview': () async {
-            await answered(preview!.dispose(), 'the deallocation');
+            await answered(
+              preview!.dispose(),
+              'the deallocation of the preview',
+            );
             expect(preview!.handle.status.value.state, PreviewState.disposed);
           },
           'recovery': () async {

@@ -11,14 +11,14 @@ import 'package:integration_waits/waits.dart';
 
 // The package's own test support, which counts frees by address: one definition of it.
 import '../../test/support/native_blocks.dart';
+import 'stand_in_engine.dart';
 
 /// The bridge on a device, against the stand-in engine the example's native side registers: every call here crosses
 /// the real channel, the real task queue and the real native threads.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  Future<CraftEngine> start() => answered(
-    CraftEngine.start(standInNoun),
+  Future<CraftEngine> start() => startStandIn(
     'a stand-in engine start to drive the bridge over the real channel',
   );
 
@@ -196,12 +196,12 @@ void main() {
       await answered(second.request('echo', {'n': 2}), 'the second reply'),
       {'n': 2},
     );
-    await answered(first.shutDown(), 'the shut down');
+    await answered(first.shutDown(), 'the first engine\'s shut down');
     expect(
       await answered(second.request('echo', {'n': 3}), 'the third reply'),
       {'n': 3},
     );
-    await answered(second.shutDown(), 'the shut down');
+    await answered(second.shutDown(), 'the second engine\'s shut down');
   }, timeout: testLimit);
 
   boundedTest(
@@ -245,8 +245,8 @@ void main() {
       ),
     ]);
     expect(clock.elapsedMilliseconds, lessThan(300));
-    await answered(first.shutDown(), 'the shut down');
-    await answered(second.shutDown(), 'the shut down');
+    await answered(first.shutDown(), 'the first engine\'s shut down');
+    await answered(second.shutDown(), 'the second engine\'s shut down');
   }, timeout: testLimit);
 
   boundedTest(
@@ -266,11 +266,16 @@ void main() {
           'the ten megabyte reply, on its way',
         );
         final clock = Stopwatch()..start();
-        await answered(engine.request('echo', small), 'the small echo');
-        fastest = fastest < clock.elapsedMilliseconds
-            ? fastest
-            : clock.elapsedMilliseconds;
-        await large;
+        // The small echo is timed to its own answer, joined with the large reply as it is made.
+        final timed = await Future.wait(<Future<Object?>>[
+          large,
+          answered(
+            engine.request('echo', small),
+            'the small echo',
+          ).then((_) => clock.elapsedMilliseconds),
+        ]);
+        final took = timed[1]! as int;
+        fastest = fastest < took ? fastest : took;
       }
       expect(fastest, lessThan(50));
       await answered(engine.shutDown(), 'the shut down');
@@ -456,8 +461,14 @@ void main() {
         {'still': true},
       );
       final after = await start();
-      await answered(after.shutDown(), 'the shut down');
-      await answered(mine.shutDown(), 'the shut down');
+      await answered(
+        after.shutDown(),
+        'the shut down of the engine started after',
+      );
+      await answered(
+        mine.shutDown(),
+        'the shut down of the engine that ran on',
+      );
     },
     timeout: testLimit,
   );

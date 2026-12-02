@@ -719,7 +719,10 @@ void main() {
         await show(tester, names: <String>['A', 'B'], duration: duration);
         final List<Map<String, Object?>> before = await engineLayers(tester);
         expectAgree(tester, before);
-        await zoomInToTheMost(tester, tester.pumpAndSettle);
+        await zoomInToTheMost(
+          tester,
+          () => settleFrames(tester, 'the timeline after a press of Zoom in'),
+        );
         final Rect row = tester.getRect(find.byType(LayerRow).first);
         final double middle = tester.getCenter(find.byType(TimelinePane)).dx;
         await dragAt(tester, 0, middle - row.left - handleWidth, 1 / 30);

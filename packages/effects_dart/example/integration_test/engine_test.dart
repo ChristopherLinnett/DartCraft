@@ -95,9 +95,11 @@ void main() {
     'an engine starts, runs comp.new through exec, reads it back and shuts '
     'down',
     () async {
-      final EffectsEngine engine = await answered(
+      final EffectsEngine engine = await made(
         EffectsEngine.start(),
         'the started engine',
+        end: (EffectsEngine late) => late.shutDown(),
+        endedByTest: true,
       );
       final int comp = valueIn<int>(
         await answered(
@@ -133,9 +135,11 @@ void main() {
     'a method of the engine other than exec crosses under its own name: a '
     'run of two steps, and the properties of the layer they made',
     () async {
-      final EffectsEngine engine = await answered(
+      final EffectsEngine engine = await made(
         EffectsEngine.start(),
         'the started engine',
+        end: (EffectsEngine late) => late.shutDown(),
+        endedByTest: true,
       );
       final List<Object?> answers = await answered(
         engine.run(const <RunStep>[
@@ -173,9 +177,11 @@ void main() {
     'to none, one undo gives the layer back, and a property that cannot '
     'hold none is the engine\'s typed refusal',
     () async {
-      final EffectsDocument document = await answered(
+      final EffectsDocument document = await made(
         EffectsDocument.start(),
         'the started document',
+        end: (EffectsDocument late) => late.dispose(),
+        endedByTest: true,
       );
       final EffectsEngine engine = document.engine;
       final int comp = valueIn<int>(
@@ -188,14 +194,14 @@ void main() {
       final int source = valueIn<int>(
         await answered(
           engine.layer.newSolid(name: 'Source'),
-          'the added solid layer',
+          'the added solid layer Source',
         ),
         'layer',
       );
       final int matted = valueIn<int>(
         await answered(
           engine.layer.newSolid(name: 'Matted'),
-          'the added solid layer',
+          'the added solid layer Matted',
         ),
         'layer',
       );
@@ -223,13 +229,13 @@ void main() {
 
       await answered(
         engine.prop.set_(layer: matted, path: matteLayer, value: source),
-        'the value set',
+        'the matte layer set to the source',
       );
       expect(await matteValue(), source);
 
       await answered(
         engine.prop.set_(layer: matted, path: matteLayer, value: jsonNull),
-        'the value set',
+        'the matte layer set to none',
       );
       expect(await matteValue(), isNull);
 
@@ -266,9 +272,11 @@ void main() {
     'key, extra, ids read from replies, and a refusal caught by its '
     'type',
     () async {
-      final EffectsEngine engine = await answered(
+      final EffectsEngine engine = await made(
         EffectsEngine.start(),
         'the started engine',
+        end: (EffectsEngine late) => late.shutDown(),
+        endedByTest: true,
       );
       final List<String> lines = <String>[];
       await answered(tour(engine, lines.add), 'the tour');
@@ -296,9 +304,11 @@ void main() {
     boundedTest('holds the engine\'s state: a command made through the document '
         'changes a slice to the engine\'s own answer, with no read asked '
         'for', () async {
-      final EffectsDocument document = await answered(
+      final EffectsDocument document = await made(
         EffectsDocument.start(),
         'the started document',
+        end: (EffectsDocument late) => late.dispose(),
+        endedByTest: true,
       );
       final DocumentSlice<CompositionsState> compositions =
           document.compositions;
@@ -318,7 +328,7 @@ void main() {
         compositions,
         what: 'the compositions slice, told next',
       );
-      final Future<Object?> made = answered(
+      final Future<Object?> making = answered(
         document.engine.comp.new_(
           name: 'Through the document',
           width: 640,
@@ -331,7 +341,7 @@ void main() {
       // unclaimed beside a call that is still under way.
       final List<Object?> toldAndMade = await Future.wait(<Future<Object?>>[
         changed.then((_) => null),
-        made,
+        making,
       ]);
       final int comp = valueIn<int>(
         toldAndMade[1]! as Map<String, Object?>,
@@ -377,9 +387,11 @@ void main() {
       'editor\'s state, a composition, a layer, its property tree and one '
       'property, which a call through the document changes',
       () async {
-        final EffectsDocument document = await answered(
+        final EffectsDocument document = await made(
           EffectsDocument.start(),
           'the started document',
+          end: (EffectsDocument late) => late.dispose(),
+          endedByTest: true,
         );
         final EffectsEngine engine = document.engine;
         final int comp = valueIn<int>(
@@ -505,9 +517,11 @@ void main() {
           CraftEngine.running(),
           'the running engines',
         )).length;
-        final EffectsDocument document = await answered(
+        final EffectsDocument document = await made(
           EffectsDocument.start(),
           'the started document',
+          end: (EffectsDocument late) => late.dispose(),
+          endedByTest: true,
         );
         final DocumentSlice<CompositionsState> compositions =
             document.compositions..addListener(() {});
@@ -579,9 +593,11 @@ void main() {
           CraftEngine.running(),
           'the running engines',
         )).length;
-        final EffectsDocument document = await answered(
+        final EffectsDocument document = await made(
           EffectsDocument.start(),
           'the started document',
+          end: (EffectsDocument late) => late.dispose(),
+          endedByTest: true,
         );
         final DocumentSlice<CompositionsState> compositions =
             document.compositions..addListener(() {});
@@ -652,13 +668,15 @@ void main() {
         );
         addTearDown(() => scratch.deleteSync(recursive: true));
         final String container = '${scratch.path}/container';
-        final EffectsDocument document = await answered(
+        final EffectsDocument document = await made(
           EffectsDocument.start(
             folders: foldersIn(container),
             gpu: GpuChoice.cpuOnly,
             heavyReadLength: 7,
           ),
           'the started document',
+          end: (EffectsDocument late) => late.dispose(),
+          endedByTest: true,
         );
         expect(document.heavyReadLength, 7);
         expect(Directory('$container/config').existsSync(), isTrue);
@@ -695,9 +713,11 @@ void main() {
     boundedTest('an engine starts in the folders an app names, and makes its '
         'working folders there', () async {
       final String container = '${scratch.path}/container';
-      final EffectsEngine engine = await answered(
+      final EffectsEngine engine = await made(
         EffectsEngine.start(folders: foldersIn(container)),
         'the started engine',
+        end: (EffectsEngine late) => late.shutDown(),
+        endedByTest: true,
       );
       await makeComposition(engine, 'In named folders');
       expect(await compositionsOf(engine), <String>['In named folders']);
@@ -740,9 +760,11 @@ void main() {
             ),
           ),
         );
-        final EffectsEngine engine = await answered(
+        final EffectsEngine engine = await made(
           EffectsEngine.start(folders: foldersIn('${scratch.path}/container')),
           'the started engine',
+          end: (EffectsEngine late) => late.shutDown(),
+          endedByTest: true,
         );
         expect(await compositionsOf(engine), isEmpty);
         await answered(engine.shutDown(), 'the shut down');
@@ -806,9 +828,11 @@ void main() {
     );
 
     boundedTest('asked to render on the CPU, it says that it does', () async {
-      final EffectsEngine engine = await answered(
+      final EffectsEngine engine = await made(
         EffectsEngine.start(gpu: GpuChoice.cpuOnly),
         'the started engine',
+        end: (EffectsEngine late) => late.shutDown(),
+        endedByTest: true,
       );
       expect(valueIn<String>(await rendererOf(engine), 'active'), 'cpu');
       await answered(engine.shutDown(), 'the shut down');
@@ -818,9 +842,11 @@ void main() {
       'asked for a GPU, it names the device it renders on, or says why '
       'it has none',
       () async {
-        final EffectsEngine engine = await answered(
+        final EffectsEngine engine = await made(
           EffectsEngine.start(),
           'the started engine',
+          end: (EffectsEngine late) => late.shutDown(),
+          endedByTest: true,
         );
         final Object renderer = await rendererOf(engine);
         // Which of the two a device answers is the device's own, so it is said
@@ -844,13 +870,17 @@ void main() {
     'a second start is a second engine, with a thread and a document of '
     'its own',
     () async {
-      final EffectsEngine first = await answered(
+      final EffectsEngine first = await made(
         EffectsEngine.start(),
-        'the started engine',
+        'the first engine, started',
+        end: (EffectsEngine late) => late.shutDown(),
+        endedByTest: true,
       );
-      final EffectsEngine second = await answered(
+      final EffectsEngine second = await made(
         EffectsEngine.start(),
-        'the started engine',
+        'the second engine, started',
+        end: (EffectsEngine late) => late.shutDown(),
+        endedByTest: true,
       );
       await makeComposition(first, 'In the first');
       expect(await compositionsOf(first), <String>['In the first']);
@@ -870,9 +900,9 @@ void main() {
           <String>['In the second'],
         ],
       );
-      await answered(first.shutDown(), 'the shut down');
+      await answered(first.shutDown(), 'the first engine\'s shut down');
       expect(await compositionsOf(second), <String>['In the second']);
-      await answered(second.shutDown(), 'the shut down');
+      await answered(second.shutDown(), 'the second engine\'s shut down');
     },
     timeout: testLimit,
   );
@@ -881,17 +911,24 @@ void main() {
     'a start after a shut down is a new engine, and the one shut down '
     'answers no call but its report and a second shut down',
     () async {
-      final EffectsEngine ended = await answered(
+      final EffectsEngine ended = await made(
         EffectsEngine.start(),
-        'the started engine',
+        'the engine to be shut down, started',
+        end: (EffectsEngine late) => late.shutDown(),
+        endedByTest: true,
       );
       await makeComposition(ended, 'Before the shut down');
       final Recovery atStart = await answered(ended.recovery(), 'the recovery');
-      await answered(ended.shutDown(), 'the shut down');
+      await answered(
+        ended.shutDown(),
+        'the first shut down of the engine to end',
+      );
 
-      final EffectsEngine engine = await answered(
+      final EffectsEngine engine = await made(
         EffectsEngine.start(),
-        'the started engine',
+        'the engine started after it',
+        end: (EffectsEngine late) => late.shutDown(),
+        endedByTest: true,
       );
       expect(await compositionsOf(engine), isEmpty);
       await makeComposition(engine, 'After the shut down');
@@ -918,11 +955,17 @@ void main() {
         await answered(ended.recovery(), 'the recovery'),
         atStart,
       );
-      await answered(ended.shutDown(), 'the shut down');
+      await answered(
+        ended.shutDown(),
+        'the second shut down of the ended engine',
+      );
       await expectLater(compositionsOf(ended), failsAsShutDown);
       // Nothing the ended one was asked reached the new one.
       expect(await compositionsOf(engine), <String>['After the shut down']);
-      await answered(engine.shutDown(), 'the shut down');
+      await answered(
+        engine.shutDown(),
+        'the shut down of the engine started after it',
+      );
     },
     timeout: testLimit,
   );
@@ -931,9 +974,11 @@ void main() {
     'a whole number reaches the engine whole, whatever holds it: steps '
     'held in a double are taken back',
     () async {
-      final EffectsEngine engine = await answered(
+      final EffectsEngine engine = await made(
         EffectsEngine.start(),
         'the started engine',
+        end: (EffectsEngine late) => late.shutDown(),
+        endedByTest: true,
       );
       await makeComposition(engine, 'One');
       await makeComposition(engine, 'Two');
@@ -955,9 +1000,11 @@ void main() {
     'a reply reaches Dart as the engine wrote it: a number written with a '
     'point is a double, and the keys are in the engine\'s order',
     () async {
-      final EffectsEngine engine = await answered(
+      final EffectsEngine engine = await made(
         EffectsEngine.start(),
         'the started engine',
+        end: (EffectsEngine late) => late.shutDown(),
+        endedByTest: true,
       );
       final int comp = valueIn<int>(
         await answered(
@@ -992,9 +1039,11 @@ void main() {
 
   boundedTest('a line of the MCP transport crosses as text and as JSON, and a '
       'message that needs no reply has none', () async {
-    final EffectsEngine engine = await answered(
+    final EffectsEngine engine = await made(
       EffectsEngine.start(),
       'the started engine',
+      end: (EffectsEngine late) => late.shutDown(),
+      endedByTest: true,
     );
     await makeComposition(engine, 'Asked for over MCP');
     final Map<String, Object?> call = toolCall(EngineTools.getProject, id: 7);
@@ -1008,13 +1057,13 @@ void main() {
 
     final Object? asJson = await answered(
       engine.mcpJson(call),
-      'the mcp json reply',
+      'the mcp json reply, as JSON',
     );
     expect(asJson, asText);
 
     final Object? answer = await answered(
       engine.mcpJson(call, thenParse: toolAnswer),
-      'the mcp json reply',
+      'the mcp json reply, as the tool\'s answer',
     );
     expect(answer, toolAnswer(asText));
     expect(
@@ -1031,7 +1080,7 @@ void main() {
           'jsonrpc': '2.0',
           'method': 'notifications/initialized',
         }),
-        'the mcp json reply',
+        'the mcp json reply to a notification',
       ),
       isNull,
     );
@@ -1043,9 +1092,11 @@ void main() {
     'to what a short one is, on another isolate than the one that asked, '
     'where a short one is decoded in place',
     () async {
-      final EffectsEngine engine = await answered(
+      final EffectsEngine engine = await made(
         EffectsEngine.start(),
         'the started engine',
+        end: (EffectsEngine late) => late.shutDown(),
+        endedByTest: true,
       );
       final Map<String, Object?> call = toolCall(
         EngineTools.listCommands,
@@ -1059,14 +1110,14 @@ void main() {
       expect(
         await answered(
           engine.mcpJson(call, thenParse: toolAnswer),
-          'the mcp json reply',
+          'the large mcp json reply, as the tool\'s answer',
         ),
         toolAnswer(jsonDecode(line)),
       );
       expect(
         await answered(
           engine.mcpJson(call, thenParse: isolateOfParse),
-          'the mcp json reply',
+          'the large mcp json reply, told where it was parsed',
         ),
         isNot(Isolate.current.debugName),
       );
@@ -1076,7 +1127,7 @@ void main() {
             toolCall(EngineTools.getProject, id: 9),
             thenParse: isolateOfParse,
           ),
-          'the mcp json reply',
+          'the small mcp json reply, told where it was parsed',
         ),
         Isolate.current.debugName,
       );
@@ -1088,9 +1139,11 @@ void main() {
   boundedTest('a first start found nothing an export left behind', () async {
     final Directory scratch = Directory.systemTemp.createTempSync('recovery-');
     addTearDown(() => scratch.deleteSync(recursive: true));
-    final EffectsEngine engine = await answered(
+    final EffectsEngine engine = await made(
       EffectsEngine.start(folders: foldersIn('${scratch.path}/container')),
       'the started engine',
+      end: (EffectsEngine late) => late.shutDown(),
+      endedByTest: true,
     );
     final Recovery recovery = await answered(engine.recovery(), 'the recovery');
     expect(recovery.removed, isEmpty);
@@ -1178,7 +1231,7 @@ void main() {
             'comp': comp,
             'output': written,
           }),
-          'the started export',
+          'the whole movie export, started',
         );
         final List<Progress> heard = <Progress>[];
         final StreamSubscription<Progress> listening = whole.progress.listen(
@@ -1200,7 +1253,7 @@ void main() {
             'comp': comp,
             'output': '${scratch.path}/cancelled.mp4',
           }),
-          'the started export',
+          'the export to be cancelled, started',
         );
         await Future.wait(<Future<void>>[
           answered(cancelled.cancel(), 'the cancel, asked of the export'),

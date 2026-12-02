@@ -9,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:integration_waits/waits.dart';
 
+import 'stand_in_engine.dart';
+
 /// What the native side sent a Dart that ended, on a device: what its Dart did not take comes back, and no block it
 /// took does. Where a round left whole replies, its count of what came back is exact; where answers were on their
 /// way, the rounds are counted as one, since a process counts frees and cannot say which block came back or in
@@ -30,15 +32,13 @@ void main() {
     'the count of blocks the native side has freed',
   ))!;
 
-  Future<CraftEngine> start() => answered(
-    CraftEngine.start(standInNoun),
-    'a stand-in engine start beside the native free counts',
-  );
+  Future<CraftEngine> start() =>
+      startStandIn('a stand-in engine start beside the native free counts');
 
-  /// How many blocks the native side gives back while [during] runs and a while after it, when [expected] are to be.
-  Future<int> freesOf(Future<void> Function() during, int expected) async {
-    final before = await frees();
-    await answered(during(), 'the leaving, worked to its end');
+  /// How many blocks the native side has given back since its count of frees stood at [before], once [expected] are
+  /// and a while after. The count is read before what gives the blocks back begins, and that work waits with words of
+  /// its own, each wait bounded by itself: no bound here covers more than one of them.
+  Future<int> freedSince(int before, int expected) async {
     await waitUntil(
       () async => await frees() - before >= expected,
       'the freed blocks to reach $expected',
@@ -70,17 +70,16 @@ void main() {
           0,
           reason: 'round $round: a block of a Dart that has not ended',
         );
+        final beforeEnd = await frees();
+        // On iOS an app ends a Flutter engine by its context, or by letting the object go.
+        await answered(
+          enginesChannel.invokeMethod<void>('destroy', {
+            'destroyContext': round.isEven,
+          }),
+          'the round\'s end of the Flutter engine',
+        );
         expect(
-          await freesOf(
-            // On iOS an app ends a Flutter engine by its context, or by letting the object go.
-            () => answered(
-              enginesChannel.invokeMethod<void>('destroy', {
-                'destroyContext': round.isEven,
-              }),
-              'the round\'s end of the Flutter engine',
-            ),
-            leftReplies,
-          ),
+          await freedSince(beforeEnd, leftReplies),
           leftReplies,
           reason: 'round $round',
         );
@@ -101,25 +100,25 @@ void main() {
       const rounds = 24;
       await spend(settle, 'the heap to stand still before all of the rounds');
       final before = await heap();
-      final freed = await freesOf(() async {
-        for (var round = 0; round < rounds; round++) {
-          await answered(
-            enginesChannel.invokeMapMethod<String, Object?>('spawn', {
-              'entrypoint': 'engineOfManyAnswers',
-            }),
-            'the spawned engine',
-          );
-          // Each round ends at another moment of the answers' way.
-          await spend(
-            Duration(milliseconds: 13 * (round % 8)),
-            'another moment of the answers\' way',
-          );
-          await answered(
-            enginesChannel.invokeMethod<void>('destroy'),
-            'the destroy of the second engine',
-          );
-        }
-      }, rounds);
+      final beforeRounds = await frees();
+      for (var round = 0; round < rounds; round++) {
+        await answered(
+          enginesChannel.invokeMapMethod<String, Object?>('spawn', {
+            'entrypoint': 'engineOfManyAnswers',
+          }),
+          'the spawned engine of round $round',
+        );
+        // Each round ends at another moment of the answers' way.
+        await spend(
+          Duration(milliseconds: 13 * (round % 8)),
+          'another moment of the answers\' way, in round $round',
+        );
+        await answered(
+          enginesChannel.invokeMethod<void>('destroy'),
+          'the destroy of the second engine of round $round',
+        );
+      }
+      final freed = await freedSince(beforeRounds, rounds);
       // What these checks say, and no more: over all the rounds at least as many blocks were given back as there
       // were rounds, and the heap did not grow past the bound. A process counts frees and cannot name which block
       // any one of them was nor in which round it came back: one 4 MiB answer kept under the bound still passes
@@ -146,15 +145,18 @@ void main() {
     final handle = engine.handle;
     final before = await frees();
     for (var round = 0; round < 16; round++) {
-      final elsewhere = [
-        for (var isolate = 0; isolate < 3; isolate++)
-          answered(
-            Isolate.run(() => _takeElsewhere(token, handle)),
-            'the blocks isolate $isolate of round $round took',
-          ),
-      ];
-      expect(await _take(engine), _taken);
-      expect(await Future.wait(elsewhere), everyElement(_taken));
+      // The other isolates take theirs while this one takes its own, joined as they are made.
+      expect(
+        await Future.wait(<Future<int>>[
+          for (var isolate = 0; isolate < 3; isolate++)
+            answered(
+              Isolate.run(() => _takeElsewhere(token, handle)),
+              'the blocks isolate $isolate of round $round took',
+            ),
+          _take(engine),
+        ]),
+        everyElement(_taken),
+      );
     }
     expect(await _take(engine), _taken);
     expect(
@@ -175,21 +177,17 @@ void main() {
       const left = 4;
       // This isolate leaves some of its own, which must wait for as long as it lives.
       await answered(leaveReplies(handle, left), 'the left replies');
-      expect(
-        await freesOf(
-          () => answered(
-            Isolate.run(
-              () async => await answered(
-                _leaveElsewhere(token, handle, left),
-                'the isolate\'s leaving of the replies',
-              ),
-            ),
-            'the isolate that leaves the replies elsewhere, to its end',
+      final beforeLeaving = await frees();
+      await answered(
+        Isolate.run(
+          () async => await answered(
+            _leaveElsewhere(token, handle, left),
+            'the isolate\'s leaving of the replies',
           ),
-          left,
         ),
-        left,
+        'the isolate that leaves the replies elsewhere, to its end',
       );
+      expect(await freedSince(beforeLeaving, left), left);
       expect(await _take(engine), _taken);
       await answered(engine.shutDown(), 'the shut down');
     },
@@ -203,21 +201,17 @@ void main() {
       final engine = await start();
       final token = RootIsolateToken.instance!;
       final handle = engine.handle;
-      expect(
-        await freesOf(
-          () => answered(
-            Isolate.run(
-              () async => await answered(
-                _leaveJobElsewhere(token, handle),
-                'the isolate\'s leaving of the job',
-              ),
-            ),
-            'the isolate that leaves the job elsewhere, to its end',
+      final beforeLeaving = await frees();
+      await answered(
+        Isolate.run(
+          () async => await answered(
+            _leaveJobElsewhere(token, handle),
+            'the isolate\'s leaving of the job',
           ),
-          1,
         ),
-        1,
+        'the isolate that leaves the job elsewhere, to its end',
       );
+      expect(await freedSince(beforeLeaving, 1), 1);
       final before = await frees();
       final found = (await answered(engine.jobs(), 'the jobs')).single;
       expect((await answered(engine.jobs(), 'the jobs')).single, same(found));

@@ -42,13 +42,14 @@ int framesOf(int seconds) => seconds * 30;
 
 /// Whether the job that answers [result] ended done, and `false` when it ended cancelled: the two
 /// ends a job asked to end may have. Any other end is thrown as it is, and so is a wait that
-/// outlasts [within].
+/// outlasts [within], in [what]'s words.
 Future<bool> endsDone(
   Future<Object?> result, {
+  String what = 'the ended export',
   Duration within = patience,
 }) async {
   try {
-    await answered(result, 'the ended export', within: within);
+    await answered(result, what, within: within);
     return true;
   } on CancelledException {
     return false;

@@ -254,7 +254,7 @@ void main() {
           until: 2,
           reportShown: false,
         ),
-        'the play started',
+        'the play from 1.5 seconds at twice the rate, started',
       );
       expect(
         (quiet.from, quiet.rate, quiet.until, quiet.loop),
@@ -266,7 +266,10 @@ void main() {
       );
       expect(reported, isEmpty);
       expect(
-        (await answered(controller.stop(), 'the stopped preview'))?.seconds,
+        (await answered(
+          controller.stop(),
+          'the preview stopped after the play at twice the rate',
+        ))?.seconds,
         2,
         reason: 'it stays at its end',
       );
@@ -280,7 +283,7 @@ void main() {
       final Stopwatch playing = Stopwatch()..start();
       final PreviewPlayback told = await answered(
         controller.playComp(figures, comp: named, from: 2.5, rate: 0.5),
-        'the play started',
+        'the play from 2.5 seconds at half the rate, started',
       );
       expect((told.from, told.rate, told.until), (2.5, 0.5, null));
       // The play is let run until a frame it presents stands at 2.8 seconds or past, a little way
@@ -292,7 +295,7 @@ void main() {
       );
       final double last = (await answered(
         controller.stop(),
-        'the stopped preview',
+        'the preview stopped after the play at half the rate',
       ))!.seconds;
       final double longest = playing.elapsedMicroseconds / 1000000;
       expect(reported.first, 2.5);
@@ -381,7 +384,7 @@ void main() {
 
       await answered(
         controller.showComp(comp: comp, seconds: 0),
-        'the shown frame',
+        'the frame shown at 0 seconds',
       );
       // A show answers as it starts: the first frame's ready is told when it is told. Let it arrive
       // before the refusals — its own change of state landing among them could otherwise be read
@@ -530,7 +533,7 @@ void main() {
         expect(
           (await answered(
             controller.show(text(source), seconds: 0.5),
-            'the shown frame',
+            'the frame of the text shown at half a second',
           ))?.seconds,
           0.5,
           reason: source,
@@ -552,7 +555,7 @@ void main() {
       expect(
         (await answered(
           controller.showComp(comp: comp, seconds: 1),
-          'the shown frame',
+          'the frame shown at 1 second',
         ))?.seconds,
         1,
         reason: 'the preview draws on',
@@ -578,16 +581,16 @@ void main() {
       final int texture = controller.handle.textureId;
       await answered(
         controller.showComp(comp: comp, seconds: 0),
-        'the shown frame',
+        'the frame shown before the resize',
       );
       expect(controller.handle.pixelSize.value, const Size(320, 180));
       await answered(
         engine.comp.settings(comp: comp, width: 640, height: 360),
-        'the composition resized',
+        'the composition resized to 640 by 360',
       );
       await answered(
         controller.showComp(comp: comp, seconds: 0),
-        'the shown frame',
+        'the frame shown after the resize',
       );
       expect(controller.handle.pixelSize.value, const Size(640, 360));
 
@@ -601,7 +604,7 @@ void main() {
       );
       await answered(
         engine.comp.settings(comp: comp, width: 160, height: 90),
-        'the composition resized',
+        'the composition resized to 160 by 90',
       );
       await resized;
       expect(controller.handle.pixelSize.value, const Size(160, 90));

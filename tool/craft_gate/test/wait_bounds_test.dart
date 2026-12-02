@@ -1,6 +1,21 @@
 // The waits of both examples' integration tests are bounded by one rule, held here, over the one
 // package that holds them: `tool/integration_waits`.
 //
+// What the rule is, and what it is not. It is a check of the forms these two folders write — the
+// awaits, returns, joins, chains, hand-overs and expectations that stand in them — and it names,
+// at its file and line, each such form that waits on what no shared wait bounds. It is not a
+// proof over all Dart: no reading of a program's text can show that every wait the program makes
+// ends, and forms these folders do not write — a future held under a wider type than Future, a
+// list of futures changed after the join was given it, a test declared through a tear-off, a
+// matcher the runner waits on with no await — are not traced here. What the rule does not see,
+// the test's own limit covers: every test of both folders is declared with `boundedTest` or
+// `boundedTestWidgets`, which the rule holds them to and which hand the runner `testLimit` as the
+// test's own limit, so a wait the rule missed still ends at that limit, in a failure the runner
+// gives under the test's name. That is the issue's first acceptance line — a bare wait is caught
+// by "a test that finds a bare one fails, or the file's own timeout covers it and names the
+// test" — and its two halves are this rule and that limit: the rule keeps a wait's own words the
+// common failure, and the limit keeps every other one finite and named.
+//
 // A test of either example's `integration_test` folder runs where the integration binding gives
 // tests no limit of their own, so a test that waited for good would wait past its run. The rule
 // says which waits may end a test, and nothing else may be waited on. A value is a wait because
@@ -28,11 +43,12 @@
 //    on one — and an `expectLater` of a future, which add no waiting of their own to what they
 //    wait on.
 //
-// Everything else that is waited on — a package call, a getter's future, a Flutter draw or
-// readback, a helper whose own awaits this rule cannot bound, a future held where the rule cannot
-// follow it to what made it — is named at its file and line, and stands until it goes through the
-// shared package, which ends the test by the name of what it waited for. Where the analyzer cannot
-// resolve a future to one of the allowed forms, it is refused, never allowed. So:
+// Everything else that is waited on in those forms — a package call, a getter's future, a Flutter
+// draw or readback, a helper whose own awaits this rule cannot bound, a future held where the rule
+// cannot follow it to what made it — is named at its file and line, and stands until it goes
+// through the shared package, which ends the test by the name of what it waited for. Where the
+// analyzer cannot resolve such a future to one of the allowed forms, it is refused, never
+// allowed. So:
 //
 //  * a future is waited on wherever it is awaited, returned, handed to `expectLater`,
 //    `Future.wait` or the tester's `runAsync`, or given back by a function written as one
@@ -51,7 +67,9 @@
 //    rule cannot see, and a future read from one is refused;
 //  * a join is allowed only where it lists its futures one by one — written in the call or held in
 //    a final local — through a collection's `for` and `if`; one handed a list it cannot read, a
-//    spread or an iterable made some other way, is refused, since what it waits on is unknown;
+//    spread or an iterable made some other way, is refused, since what it waits on is unknown. A
+//    join handed to a shared wait is that wait's to bound, as a whole, and what it lists is not
+//    weighed again;
 //  * `expectLater` is allowed only over a future or a function written at the call, whose own
 //    future is weighed there; over a stream, or anything else, its matcher would wait for good;
 //  * `await for` over a stream, which ends only when the stream does, is refused;
@@ -98,7 +116,8 @@ void main() {
   }, timeout: const Timeout(Duration(minutes: 10)));
 
   test(
-    'the shared waits file keeps patience shorter than a test\'s own limit',
+    'the shared waits file keeps one whole patience inside what a bounded '
+    'test has of its limit once it keeps its tear-down margin back',
     () async {
       expect(await waitsProblems(repo), isEmpty);
     },
@@ -171,13 +190,20 @@ void main() {
       );
     }
 
-    // Patience as long as a test's own limit, so a limit rather than a wait would end a waiting
-    // test.
+    // Patience that, beside the margin a bounded body keeps back (patience itself), fills the
+    // whole limit, so the first wait of a fresh body would be cut below its own patience; a
+    // second less, and one whole patience fits.
     await refused(
       _waitsFile,
       'Duration(seconds: 30)',
-      'Duration(minutes: 4)',
-      'patience reaches the limit',
+      'Duration(seconds: 90)',
+      'patience and tearMargin together reach the limit',
+      waitsProblems,
+    );
+    await allowed(
+      _waitsFile,
+      'Duration(seconds: 30)',
+      'Duration(seconds: 89)',
       waitsProblems,
     );
 
@@ -323,6 +349,18 @@ void main() {
   boundedTest('planted', () async {
     await Future.wait(<Future<void>>[...<Future<void>>[Completer<void>().future]]);
   });''', 'a join of futures this rule cannot list');
+    // A join given to a shared wait is bounded whole by it; the same join waited on bare is not.
+    await allowedTest('''
+  boundedTest('planted', () async {
+    await answered(
+      Future.wait(<Future<void>>[Completer<void>().future]),
+      'the joined replies',
+    );
+  });''');
+    await refusedTest('''
+  boundedTest('planted', () async {
+    await Future.wait(<Future<void>>[Completer<void>().future]);
+  });''', 'a future read from its place');
     await refusedTest(
       '''
   boundedTest('planted', () async {
@@ -794,22 +832,27 @@ Future<(int?, List<String>)> _sharedTestLimit(Directory repo) async {
   return (limit, const <String>[]);
 }
 
-/// What breaks the rule the shared waits file stands under: patience as long as the limit a test
-/// holds itself to, so the limit rather than a wait would end a waiting test.
+/// What breaks the rule the shared waits file stands under: patience that does not fit, whole,
+/// in what a bounded test's body has of the limit once it has kept `tearMargin` back, so the
+/// limit rather than a wait would end a waiting test — or cut the first wait of a fresh body
+/// below its own patience.
 Future<List<String>> waitsProblems(Directory repo) async {
   final (waits, problems) = await _readWaits(repo);
   if (waits == null) return problems;
   final patience = waits.spanOf('patience');
+  final margin = waits.spanOf('tearMargin');
   final limit = waits.spanOf('testLimit');
-  if (patience == null || limit == null) {
+  if (patience == null || margin == null || limit == null) {
     return [
-      '$_waitsFile: it must name patience and testLimit as finite spans this rule can read',
+      '$_waitsFile: it must name patience, tearMargin and testLimit as finite spans this rule '
+          'can read',
     ];
   }
   return [
-    if (patience >= limit)
-      '$_waitsFile: patience reaches the limit a test holds itself to, so the limit, '
-          'not a wait, would end the test',
+    if (patience + margin >= limit)
+      '$_waitsFile: patience and tearMargin together reach the limit a test holds itself to: '
+          'a bounded body keeps tearMargin back, and what is left must still hold one whole '
+          'patience, or the limit, not a wait, would end the test',
   ];
 }
 
@@ -1055,7 +1098,10 @@ class _Hold extends RecursiveAstVisitor<void> {
       case 'wait' when _ownsFuture(element):
         // A joined wait: every future it lists began waiting at its own making, and each goes
         // through the rule there; a join that lists none it can read is refused where it is
-        // waited on.
+        // waited on. A join handed to a shared wait is bounded whole by that wait, which ends
+        // the test by its words when the join does not answer, so what it lists is no wait of
+        // its own.
+        if (_isArgumentOfSharedWait(node)) break;
         if (node.argumentList.arguments.firstOrNull
             case final Expression given) {
           for (final future in _rule._listed(given) ?? const <Expression>[]) {

@@ -116,11 +116,14 @@ void main() {
         60,
       );
       final File movie = File('${out.path}/stopped.mp4');
+      // Its answer is handled from its making: an end that fails before the wait for it below is
+      // no uncaught error, and that wait, whose bound starts once the cancel is asked, still
+      // receives it.
       final Future<ExportStatus> ended = exporter.start(
         comp: comp,
         output: movie.path,
         format: RenderQueueAddFormat.h264,
-      );
+      )..ignore();
       await untilFramesWritten(exporter);
 
       await answered(exporter.cancel(), 'the cancellation');
@@ -167,11 +170,12 @@ void main() {
     // to the contract the docs of EffectsEngine.export say; either ending may come in any round.
     for (int round = 1; round <= 4; round++) {
       final File movie = File('${out.path}/last$round.mp4');
+      // Handled from its making, and waited for once the cancel is asked, as above.
       final Future<ExportStatus> ended = exporter.start(
         comp: comp,
         output: movie.path,
         format: RenderQueueAddFormat.h264,
-      );
+      )..ignore();
       // The last thing a listener can be given before the end: the first report that counts the
       // engine's own total done. The answer may have arrived already, which is the same race.
       while (true) {
@@ -288,15 +292,14 @@ void main() {
     final (EffectsDocument document, ExportController exporter, Directory out) =
         await rig('export-ended-');
     final ItemReference comp = await makeSolidComposition(document.engine, 60);
-    Future<ExportStatus> export(String name) => answered(
-      exporter.start(
-        comp: comp,
-        output: '${out.path}/$name.mp4',
-        format: RenderQueueAddFormat.h264,
-      ),
-      'the export that outlives its document',
-    );
-    final Future<ExportStatus> ended = export('ended');
+    // Handled from its making, and waited for only once the document has ended: the end it
+    // waits for is the one the document's end makes, so its bound starts after that end and
+    // never covers it.
+    final Future<ExportStatus> ended = exporter.start(
+      comp: comp,
+      output: '${out.path}/ended.mp4',
+      format: RenderQueueAddFormat.h264,
+    )..ignore();
     await untilFramesWritten(exporter);
 
     await answered(
@@ -332,7 +335,14 @@ void main() {
       movie: (engine: reader, width: 640, height: 360, frames: framesOf(60)),
     );
 
-    final ExportStatus after = await export('after');
+    final ExportStatus after = await answered(
+      exporter.start(
+        comp: comp,
+        output: '${out.path}/after.mp4',
+        format: RenderQueueAddFormat.h264,
+      ),
+      'the export asked after its document ended',
+    );
     expect(after.stage, ExportStage.failed);
     expect(
       after.failure,

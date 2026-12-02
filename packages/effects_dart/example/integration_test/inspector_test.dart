@@ -718,7 +718,7 @@ void main() {
           path: rotation,
           expression: 'value + 45',
         ),
-        'the expression applied',
+        'the expression value + 45, applied',
       );
       await answered(inspected.document.refresh(), 'the refreshed document');
       await inspected.shows(rotation, 'Its expression gives 45');
@@ -735,7 +735,7 @@ void main() {
           path: rotation,
           expression: 'nothing(',
         ),
-        'the expression applied',
+        'the expression that does not parse, applied',
       );
       final Object? why = (await inspected.property(
         rotation,

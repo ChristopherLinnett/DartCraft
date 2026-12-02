@@ -46,8 +46,11 @@ class PreviewRig {
   }
 
   /// A preview of [engine] asking a texture of [width] by [height] pixels, ended before its
-  /// engine when the test ends unless the test took it out of [controllers] to end it itself.
+  /// engine when the test ends unless the test took it out of [controllers] to end it itself. A
+  /// preview made only after its wait gave up never reached the test, or [controllers], and is
+  /// ended as it comes.
   Future<PreviewController> preview(int width, int height) async {
+    var handed = false;
     final controller = await made(
       PreviewController.create(
         engine,
@@ -55,8 +58,9 @@ class PreviewRig {
       ),
       'the making of a preview of $width by $height pixels',
       end: (PreviewController made) =>
-          controllers.remove(made) ? made.dispose() : null,
+          !handed || controllers.remove(made) ? made.dispose() : null,
     );
+    handed = true;
     controllers.add(controller);
     return controller;
   }

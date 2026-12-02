@@ -1,18 +1,17 @@
 import 'package:dart_craft/dart_craft.dart';
-import 'package:dart_craft_example/main.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:integration_waits/waits.dart';
+
+import 'stand_in_engine.dart';
 
 /// A reply above `nativeReplyBytes` crosses as native memory, on a device, against the stand-in engine: whichever
 /// platform makes it, Dart decodes the same bytes, from the block, and the next call answers.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  Future<CraftEngine> start() => answered(
-    CraftEngine.start(standInNoun),
-    'a stand-in engine start for replies that cross as memory',
-  );
+  Future<CraftEngine> start() =>
+      startStandIn('a stand-in engine start for replies that cross as memory');
 
   /// Text of two, three and four bytes a character, in pairs that no piece boundary of the native side may split, as
   /// long as [bytes] and a little more.

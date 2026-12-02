@@ -36,9 +36,11 @@ void main() {
           environment: Future<EditorEnvironment>.value(
             EditorEnvironment(
               store: ProjectStore(Directory('$container/projects')),
-              startDocument: () => answered(
+              startDocument: () => made(
                 startOnlyDocument(folders: foldersIn(container)),
                 'the document the editor opens',
+                end: (EffectsDocument late) => late.dispose(),
+                endedByTest: true,
               ),
               mediaSources: const <BundledSamples>[BundledSamples()],
             ),
@@ -142,9 +144,9 @@ void main() {
   Future<void> frames(WidgetTester tester, int count) async {
     for (int frame = 0; frame < count; frame++) {
       await tester.runAsync(
-        () => answered(
-          Future<void>.delayed(const Duration(milliseconds: 50)),
-          'the real half-second frame $frame gives the engine',
+        () => spend(
+          const Duration(milliseconds: 50),
+          'the real time frame $frame gives the engine',
         ),
       );
       await answered(

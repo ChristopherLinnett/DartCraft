@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:dart_craft/dart_craft.dart';
 import 'package:dart_craft/src/craft_engine.dart' show CraftBridge;
-import 'package:dart_craft_example/main.dart';
 import 'package:dart_craft_example/stand_in.dart';
 import 'package:dart_craft_example/texture_check.dart';
 import 'package:flutter/widgets.dart';
@@ -11,6 +10,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:integration_waits/waits.dart';
 
 import 'preview_rig.dart';
+import 'stand_in_engine.dart';
 
 /// The preview on a device, against the stand-in engine: a real texture, the real feed and its threads, and
 /// Flutter's own `Texture` in a widget this test builds, read back as Flutter composited it.
@@ -656,18 +656,18 @@ void main() {
     'drawn, and during a play',
     (tester) async {
       final drawing = await preview(270, 480);
-      final pending = drawing.show(standInSource(costMillis: 200), seconds: 1);
-      await answered(
-        drawing.dispose(),
-        'the end of the preview taken while its frame was being drawn',
-      );
-      expect(
-        await answered(
-          pending,
+      // The slow show is asked first and the dispose while it draws, both joined as they are made.
+      final shownAndEnded = await Future.wait(<Future<Object?>>[
+        answered(
+          drawing.show(standInSource(costMillis: 200), seconds: 1),
           'the slow show, which the dispose answers with nothing',
         ),
-        isNull,
-      );
+        answered(
+          drawing.dispose(),
+          'the end of the preview taken while its frame was being drawn',
+        ),
+      ]);
+      expect(shownAndEnded.first, isNull);
       expect(drawing.handle.status.value.state, PreviewState.disposed);
       await expectLater(
         answered(
@@ -704,13 +704,12 @@ void main() {
   boundedTestWidgets('an engine that ends takes its previews with it', (
     tester,
   ) async {
-    final other = await answered(
-      CraftEngine.start(standInNoun),
-      'the second stand-in engine\'s start',
-    );
-    final controller = await answered(
+    final other = await startStandIn('the second stand-in engine\'s start');
+    final controller = await made(
       PreviewController.create(other, pixelSize: const Size(270, 480)),
       'the making of the preview of the engine that will end',
+      end: (PreviewController late) => late.dispose(),
+      endedByTest: true,
     );
     rig.controllers.add(controller);
     await answered(
@@ -752,9 +751,11 @@ void main() {
       restarted.runningEngines(),
       'the engines this Flutter process found running',
     ).then((found) => found.last);
-    final first = await answered(
+    final first = await made(
       PreviewController.create(found, pixelSize: const Size(270, 480)),
       'the new isolate\'s first preview, which ends every preview before',
+      end: (PreviewController late) => late.dispose(),
+      endedByTest: true,
     );
     await expectLater(
       answered(
@@ -769,9 +770,11 @@ void main() {
         ),
       ),
     );
-    final second = await answered(
+    final second = await made(
       PreviewController.create(found, pixelSize: const Size(135, 240)),
       'the new isolate\'s second preview, which ends nothing',
+      end: (PreviewController late) => late.dispose(),
+      endedByTest: true,
     );
     expect(
       (await answered(
