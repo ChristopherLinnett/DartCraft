@@ -13,6 +13,7 @@
 - `DocumentGesture.callsAnswered` completes once every call a gesture has sent to change the document has been answered or refused, a cancel's undo among them, after its `dispose` too, which waits for nothing: an editor that keeps anything back until then, as its turn to change the document, knows when that is.
 - The example's editor has its timeline: the layers of the active composition as rows over time, which move, trim, split and reorder by touch through `TimelineController` and its gestures, with a zoom of the time scale and a playhead.
 - A cancel that meets an export the engine had finished is answered by the parent's own call, as `dart_craft` now passes it on: `EffectsEngine.export` says what stands at the output at each ending, moment by moment. Nothing here deletes what stands at the output after any ending.
+- The hot-restart proof's `succeed` flavor now starts its second export once the first has reported its first progress, so both are found running after the restart whichever of two started together the engine takes first; the wait for that report is bounded and named, so a first export that never reports ends the flavor by name rather than by the driver's limit.
 
 ## 0.5.0
 
