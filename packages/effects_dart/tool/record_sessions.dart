@@ -18,12 +18,19 @@
 // to one session or recipe makes that one again instead of every recording. It records the named
 // sessions, the named recipes and every single reply of a named recipe, and leaves every other file
 // of the folder and every other entry of `index.json` as it was; a name that is no session and no
-// recipe is refused before anything is sent, naming it. The commit written is the built parent's,
+// recipe is refused before anything is sent, naming it. A named run starts from a folder that
+// stands whole at its index: every file it leaves must match the entry beside it, because a whole
+// run that wrote its replies and stopped before its index leaves files the entries no longer
+// describe, and a run naming some would keep them standing under numbers that say otherwise — a
+// run with no names records them all again. The commit written is the built parent's,
 // which is also the one the fixtures stand at: a run that names some cannot leave the rest holding
 // a commit they were not made at.
 //
 // Every number of an entry the run records is the run's, the steps file's lines, bytes, crc32 and
-// sha256 among them, so that adding lines to a recipe writes no number by hand. What a session or a
+// sha256 among them, so that adding lines to a recipe writes no number by hand. Those of a steps
+// file are read once, of the bytes the run sends, before anything is sent: an index written after
+// the answers then describes the steps the engine saw, and not whatever the file holds by then.
+// What a session or a
 // recipe lists under `refused` it does not write: that is which refusals the recipe means, which no
 // run can tell, and a run whose engine refused a line the list does not hold, or took a line it
 // does, fails by the name of the line.
@@ -135,16 +142,21 @@ List<int> _word(int value) => <int>[
 ];
 
 /// What the index holds of one recorded file: the numbers the gate's tests hold it to.
-Map<String, Object?> entryOf(File file) {
-  final Uint8List bytes = file.readAsBytesSync();
-  return <String, Object?>{
-    'file': p.basename(file.path),
-    'lines': bytes.where((int byte) => byte == 0x0a).length,
-    'bytes': bytes.length,
-    'crc32': crc32Of(bytes),
-    'sha256': sha256.convert(bytes).toString(),
-  };
-}
+Map<String, Object?> entryOf(File file) =>
+    entryOfBytes(p.basename(file.path), file.readAsBytesSync());
+
+/// [entryOf] of [bytes] held under the name [name]. A run that records a steps file gives its
+/// entry these, of the bytes it read and sent, read once before anything was sent: reading the
+/// file again after the answers would let an edit made while the engine ran slip an entry in
+/// that describes lines the engine was never sent, over replies that answer the old ones.
+Map<String, Object?> entryOfBytes(String name, List<int> bytes) =>
+    <String, Object?>{
+      'file': name,
+      'lines': bytes.where((int byte) => byte == 0x0a).length,
+      'bytes': bytes.length,
+      'crc32': crc32Of(bytes),
+      'sha256': sha256.convert(bytes).toString(),
+    };
 
 /// [index] as the file holds it: one space for each level, a line's end after the last.
 String indexText(Map<String, Object?> index) =>
@@ -339,14 +351,16 @@ void checkReplies(
 }
 
 /// What the index lists of a session or of a recipe: which of the two it is, its name, the entry it
-/// is listed by and the file its lines are read from, the lines the engine is sent, the pictures
-/// they import and those of them whose call the engine refuses.
+/// is listed by and the file its lines are read from, the lines the engine is sent with the numbers
+/// of the bytes those lines were read from, the pictures they import and those of them whose call
+/// the engine refuses.
 typedef _Listed = ({
   String kind,
   String name,
   Map<String, Object?> entry,
   String stepsFile,
   List<String> steps,
+  Map<String, Object?> stepsEntry,
   List<String> pictures,
   List<int> refused,
 });
@@ -364,6 +378,10 @@ _Listed _listedIn(Map<String, Object?> entry, String kind, Directory fixtures) {
         '${recipe.path}, the recipe of $name, is not there',
       );
     }
+    // One reading of the file: these bytes are what the run sends and all the index will ever
+    // hold numbers of, so that an edit made while the engine answers can leave no entry
+    // describing lines the engine was not sent.
+    final Uint8List sent = recipe.readAsBytesSync();
     List<T> list<T>(String key, String what) =>
         switch (entry[key] ?? const <Object?>[]) {
           final List<Object?> listed
@@ -378,7 +396,8 @@ _Listed _listedIn(Map<String, Object?> entry, String kind, Directory fixtures) {
       name: name,
       entry: entry,
       stepsFile: stepsFile,
-      steps: recipe.readAsLinesSync(),
+      steps: const LineSplitter().convert(utf8.decode(sent)),
+      stepsEntry: entryOfBytes(stepsFile, sent),
       pictures: list<String>(picturesKey, 'names of files'),
       refused: list<int>(refusedKey, 'numbers of lines'),
     );
@@ -454,13 +473,33 @@ List<Map<String, Object?>> _entriesOf(
   ];
 }
 
+/// Whether [file] is the file [entry] describes: every number the entry holds — its lines where it
+/// counts them, and always its bytes, crc32 and sha256 — is a number of the bytes the file holds
+/// now. A file that is not there matches no entry. The numbers are read with [entryOf], which is
+/// the one reader the fixtures' tests weigh their files by too.
+bool _matchesEntry(File file, Map<String, Object?> entry) {
+  final Map<String, Object?> numbers;
+  try {
+    numbers = entryOf(file);
+  } on FileSystemException {
+    return false;
+  }
+  return <String>['lines', 'bytes', 'crc32', 'sha256'].every(
+    (String key) => !entry.containsKey(key) || entry[key] == numbers[key],
+  );
+}
+
 /// Records the sessions and the recipes [only] names — every one the index of [fixtures] lists,
 /// when [only] names none — with [program], and writes their replies, the single replies the
 /// recipes' answers hold, every number of the entries it records and the engine commit [engine]
 /// once every one of them has been answered whole. The index and every file of lines it names are
 /// read before anything is sent, and a name of [only] that is no session and no recipe is refused
 /// there, before anything is sent either. What a run does not record stays as it was: the replies of
-/// a session it leaves, and the single replies of a recipe it leaves, with the numbers of them.
+/// a session it leaves, and the single replies of a recipe it leaves, with the numbers of them. A
+/// run that names some starts only from a folder that stands whole at its index: every file it
+/// leaves must match the entry beside it, or it refuses naming any — a whole run that wrote its
+/// replies before its index is mended by the run that records them all again, not by one that
+/// writes an index still vouching for files it left.
 Future<void> record(
   File program,
   Directory fixtures,
@@ -546,6 +585,50 @@ Future<void> record(
   // with every single reply of a named recipe, beside that.
   bool records(String name) => only.isEmpty || only.contains(name);
 
+  // What this run leaves keeps its entry, and the index it writes keeps the entry that stands for
+  // it: after a whole run wrote its replies and stopped before its index, the files beside an old
+  // index say something the entries no longer say, and a named run over such a folder would write
+  // a new index that goes on vouching for bytes that are not there. So every file this run leaves
+  // must match its entry, here, before anything is sent. The run with no names records every one
+  // again and writes their numbers; nothing less mends such a folder.
+  if (only.isNotEmpty) {
+    final List<String> left = <String>[];
+    void checkLeft(String file, Map<String, Object?> entry) {
+      if (!_matchesEntry(File(p.join(fixtures.path, file)), entry)) {
+        left.add(file);
+      }
+    }
+
+    for (final _Listed session in sessions.values) {
+      if (records(session.name)) continue;
+      checkLeft(
+        session.stepsFile,
+        session.entry['steps']! as Map<String, Object?>,
+      );
+      checkLeft(
+        _repliesFileOf(session.entry),
+        session.entry['replies']! as Map<String, Object?>,
+      );
+    }
+    for (final _Listed recipe in recipes.values) {
+      if (records(recipe.name)) continue;
+      checkLeft(
+        recipe.stepsFile,
+        recipe.entry['steps']! as Map<String, Object?>,
+      );
+    }
+    for (final Map<String, Object?> single in singleEntries) {
+      if (records(single['recipe']! as String)) continue;
+      checkLeft(single['file']! as String, single);
+    }
+    if (left.isNotEmpty) {
+      throw RecordingFailure(
+        '--only cannot leave a file the index no longer describes: '
+        '${left.join(', ')}; a run with no names records them all again',
+      );
+    }
+  }
+
   Future<List<String>> answersTo(_Listed listed) async {
     stdout.writeln(
       'recording ${listed.kind} ${listed.name}: ${listed.steps.length} lines',
@@ -578,20 +661,18 @@ Future<void> record(
   }
   // Every number of an entry this run recorded is its own: the answers it wrote to the file of
   // replies beside the lines of the recipe they answer, which is the file a change that adds cases
-  // edits and leaves no number to be set by hand.
+  // edits and leaves no number to be set by hand. The steps file's numbers are those of the bytes
+  // read and sent before anything was sent, so the entry describes the lines the engine saw and
+  // not whatever the file holds by the time the answers have ended.
   for (final MapEntry<String, _Listed> session in sessions.entries) {
     if (!records(session.value.name)) continue;
     session.value.entry
-      ..['steps'] = entryOf(
-        File(p.join(fixtures.path, session.value.stepsFile)),
-      )
+      ..['steps'] = session.value.stepsEntry
       ..['replies'] = entryOf(File(p.join(fixtures.path, session.key)));
   }
   for (final _Listed recipe in recipes.values) {
     if (!records(recipe.name)) continue;
-    recipe.entry['steps'] = entryOf(
-      File(p.join(fixtures.path, recipe.stepsFile)),
-    );
+    recipe.entry['steps'] = recipe.stepsEntry;
   }
   for (final Map<String, Object?> single in singleEntries) {
     if (!records(single['recipe']! as String)) continue;
@@ -625,8 +706,9 @@ const String _usage =
     '[--only <name>[,<name>…]]';
 
 /// The two folders the command works on and the names it is told to record, or null when the
-/// [arguments] are not a line it takes: a folder missing or one too many, the flag twice, and a
-/// flag with no name after it are each that.
+/// [arguments] are not a line it takes: a folder missing or one too many, the flag twice, a flag
+/// with no name after it, and a list with a name the commas leave empty — one at either end or
+/// between two — are each that.
 ({String built, String fixtures, Set<String> only})? _command(
   List<String> arguments,
 ) {
@@ -639,13 +721,12 @@ const String _usage =
       continue;
     }
     // The flag's own list of names, if it has one: it takes the next argument, and nothing else
-    // about the line says where its name ends.
+    // about the line says where its name ends. A list that dropped an empty name would record
+    // beside none of what the line named, so the line is refused whole, the usage printed.
     if (only != null || ++at >= arguments.length) return null;
-    only = <String>{
-      for (final String name in arguments[at].split(','))
-        if (name.isNotEmpty) name,
-    };
-    if (only.isEmpty) return null;
+    final List<String> names = arguments[at].split(',');
+    if (names.any((String name) => name.isEmpty)) return null;
+    only = names.toSet();
   }
   if (folders.length != 2) return null;
   return (

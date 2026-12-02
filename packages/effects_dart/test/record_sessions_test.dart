@@ -97,17 +97,23 @@ Directory scratchFixtures({int sessions = 2}) {
       'pictures': <String>['photo.png'],
     },
   ];
-  index['replies'] = <Object?>[
-    for (final MapEntry<int, String> single in scratchSingles.entries)
-      <String, Object?>{
-        'file': single.value,
-        'recipe': 'scene',
-        'line': single.key,
-        'bytes': 0,
-        'crc32': 0,
-        'sha256': '',
-      },
-  ];
+  // A single reply no run has written yet stands in the folder empty, and its entry gives the
+  // numbers of the empty file: a file and its entry disagree in this folder alone when something
+  // changed one of them, which is the state a named run refuses a folder for.
+  final List<Object?> singles = <Object?>[];
+  for (final MapEntry<int, String> single in scratchSingles.entries) {
+    final File reply = File(p.join(scratch.path, single.value))..createSync();
+    final List<Object?> numbers = numbersOf(reply);
+    singles.add(<String, Object?>{
+      'file': single.value,
+      'recipe': 'scene',
+      'line': single.key,
+      'bytes': numbers[0],
+      'crc32': numbers[1],
+      'sha256': numbers[2],
+    });
+  }
+  index['replies'] = singles;
   File(p.join(scratch.path, indexFile)).writeAsStringSync(indexText(index));
   return scratch;
 }
@@ -884,7 +890,8 @@ void main() {
             (Map<String, Object?> index) =>
                 entryIn(index, 'replies').remove('line'),
             'the index lists a single reply with no file, recipe or line: '
-                '{file: scene.call.json, recipe: scene, bytes: 0, crc32: 0, sha256: }',
+                '{file: scene.call.json, recipe: scene, bytes: 0, crc32: 0, sha256: '
+                'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855}',
           ),
           (
             'a single reply names line 0',
@@ -1236,6 +1243,107 @@ void main() {
       );
       expect(filesOf(fixtures), before);
     });
+    for (final (String left, String file) in <(String, String)>[
+      ('replies file', 'ct.inspector.replies.jsonl'),
+      ('steps file', 'ct.inspector.steps.jsonl'),
+      ('single reply', 'scene.call.json'),
+    ]) {
+      test(
+        'refuses a named run whose $left it would leave no longer matches the entry beside '
+        'it, naming it, and sends and writes nothing',
+        () async {
+          final Directory fixtures = scratchFixtures();
+          // A whole run that wrote its replies and stopped before its index, or anything else that
+          // moved a file out from under its entry: a named run would leave this file standing and
+          // write an index that goes on vouching for bytes that are not there.
+          File(p.join(fixtures.path, file))
+              .writeAsStringSync('one line more than the index counts\n');
+          final String before = filesOf(fixtures);
+          final File ran = File(
+            p.join(
+              Directory.systemTemp.createTempSync('engine-ran-').path,
+              'ran',
+            ),
+          );
+          addTearDown(() => ran.parent.deleteSync(recursive: true));
+          await expectLater(
+            () => record(
+              engineFile(engineThatSaysItRan(ran)),
+              fixtures,
+              readIndex(fixtures)['engine']! as String,
+              pause: noPause,
+              only: <String>{'ct.timeline'},
+            ),
+            throwsA(
+              isA<RecordingFailure>().having(
+                (RecordingFailure failure) => failure.message,
+                'message',
+                '--only cannot leave a file the index no longer describes: $file; '
+                    'a run with no names records them all again',
+              ),
+            ),
+          );
+          expect(
+            ran.existsSync(),
+            isFalse,
+            reason: 'the engine was never started',
+          );
+          expect(filesOf(fixtures), before);
+        },
+      );
+    }
+
+    test('writes the steps numbers of the bytes it sent when a stand-in writes the steps file '
+        'over while it answers, and leaves the folder open against its index', () async {
+      final Directory fixtures = scratchFixtures();
+      final Map<String, Object?> listed = readIndex(fixtures);
+      final Map<String, Object?> entry = entryNamed(
+        listed,
+        'sessions',
+        'ct.timeline',
+      );
+      final File steps = File(p.join(fixtures.path, stepsFileOf(entry)));
+      // The bytes the run sends, read before it sends them: the numbers the entry keeps are
+      // these, whatever the file holds once the answers have ended.
+      final Map<String, Object?> sent = entryOf(steps);
+      // A stand-in that writes the session's steps file over, once it is started and before it
+      // answers: the same number of lines with the same ids, a space apart, so no check of lines
+      // or ids tells, and not one of the bytes is one the run read and sent.
+      final Directory beside = Directory.systemTemp.createTempSync(
+        'steps-written-over-',
+      );
+      addTearDown(() => beside.deleteSync(recursive: true));
+      final File other = File(p.join(beside.path, 'other.jsonl'))
+        ..writeAsStringSync(
+          '${steps.readAsLinesSync().map((String line) => line.replaceFirst('{', '{ ')).join('\n')}\n',
+        );
+      await record(
+        engineFile(
+          '#!/bin/bash\ncp "${other.path}" "${steps.path}"\n$standInEngine',
+        ),
+        fixtures,
+        listed['engine']! as String,
+        pause: noPause,
+        only: <String>{'ct.timeline'},
+      );
+      final Map<String, Object?> holds = entryNamed(
+        readIndex(fixtures),
+        'sessions',
+        'ct.timeline',
+      );
+      // The index describes the steps the engine was sent. The entries used to come from a second
+      // reading of the file after the answers, which would describe bytes the engine never saw —
+      // and the replies beside them would answer lines nobody sent.
+      expect(holds['steps'], sent);
+      // The file does differ from its entry now: the folder stands open against its index, and
+      // the fixtures' own test, which weighs every file against the entry beside it, says so of
+      // a folder left like this — which is the sign that its recordings must be made again.
+      expect(entryOf(steps), isNot(sent));
+      expect(
+        holds['replies'],
+        entryOf(File(p.join(fixtures.path, repliesFileOf(entry)))),
+      );
+    });
   });
 
   group('the command', () {
@@ -1314,6 +1422,35 @@ void main() {
       }
     });
 
+    test(
+      'takes a list of names across one comma and records every name of it',
+      () async {
+        final Directory fixtures = scratchFixtures();
+        final Map<String, Object?> listed = readIndex(fixtures);
+        final Directory built = builtParent(
+          standInEngine,
+          listed['engine']! as String,
+        );
+        final Map<String, String> before = filesIn(fixtures);
+        final ProcessResult result = await Process.run('dart', <String>[
+          'run',
+          'tool/record_sessions.dart',
+          '--only',
+          'ct.timeline,scene',
+          built.path,
+          fixtures.path,
+        ]);
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+        expect(result.stdout, contains('recording session ct.timeline: '));
+        expect(result.stdout, contains('recording recipe scene: '));
+        // The one session nobody named is left as it was.
+        final String left = repliesFileOf(
+          entryNamed(listed, 'sessions', 'ct.inspector'),
+        );
+        expect(filesIn(fixtures)[left], before[left]);
+      },
+    );
+
     test('refuses a name that is no session and no recipe, naming it, with no line of a recipe '
         'sent and no file written', () async {
       final Directory fixtures = scratchFixtures();
@@ -1348,6 +1485,9 @@ void main() {
       <String>['--only'],
       <String>['--only', 'scene', '--only', 'facts'],
       <String>['--only', '', 'parent', 'fixtures'],
+      <String>['--only', 'scene,,ct.timeline', 'parent', 'fixtures'],
+      <String>['--only', ',scene', 'parent', 'fixtures'],
+      <String>['--only', 'scene,', 'parent', 'fixtures'],
       <String>['parent', 'fixtures', 'more'],
       <String>[],
     ]) {
