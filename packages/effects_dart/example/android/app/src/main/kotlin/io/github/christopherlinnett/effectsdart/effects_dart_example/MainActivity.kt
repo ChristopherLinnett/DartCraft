@@ -20,6 +20,8 @@ class MainActivity : FlutterActivity() {
                     result.notImplemented()
                 }
             }
+        // The gallery the editor adds its exported movies to.
+        GalleryChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         val channel = ExportChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         export = channel
         flutterEngine.addEngineLifecycleListener(

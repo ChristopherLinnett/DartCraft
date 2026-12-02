@@ -1,7 +1,7 @@
 import 'package:effects_dart/effects_dart.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'held_slice.dart';
+import '../common/held_slice.dart';
 import 'layer_scope.dart';
 import 'property_group.dart';
 import 'property_outline.dart';

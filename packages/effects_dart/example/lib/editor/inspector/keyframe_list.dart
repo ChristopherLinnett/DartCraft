@@ -7,7 +7,7 @@ import '../common/edit_turn.dart';
 import 'finger_drag.dart';
 import 'property_calls.dart';
 import 'value_words.dart';
-import 'when_free.dart';
+import '../common/when_free.dart';
 
 /// How many logical pixels of a sideways drag are one second of a keyframe's time.
 const double pixelsPerSecond = 60;

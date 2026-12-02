@@ -74,6 +74,39 @@ fun refusalOf(ask: () -> Unit): RuntimeException? =
     }
 
 /**
+ * Which export every message to the service speaks of. Dart names each export once, at its start, and carries that
+ * token in everything it tells of it after; the service keeps the token of the newest start alone, and takes no
+ * message for any other, or for none: the last reports and the end of an export that is over, told after the next
+ * one started, stop no service, clear no Cancel relay and move no bar. A start names a fresh token, and the finish
+ * of the export that stands frees its place, so that what is told after a finish finds nothing to change either.
+ * A token means nothing beyond being no other export's.
+ */
+class ExportServing {
+    private var token: Long? = null
+
+    /** The export named [named] now stands: it is the one messages are read as the start of, until its own finish. */
+    fun started(named: Long) {
+        token = named
+    }
+
+    /** Whether a message naming [named] speaks of the export that stands: one naming anything else speaks of an
+     * export that is over, and the service takes nothing from it. */
+    fun heeds(named: Long?): Boolean = named != null && named == token
+
+    /** The export named [named] has finished: whether the service takes its ending as its own. The ending of the
+     * export that stands frees its place; another's leaves the standing one untouched. */
+    fun ended(named: Long?): Boolean {
+        if (!heeds(named)) return false
+        token = null
+        return true
+    }
+
+    /** The token of the export that stands, or `null` where none does: what the service stamps on the stop it tells
+     * Dart, so a cancel the channel kept for want of a listener still names the export it was told for. */
+    fun current(): Long? = token
+}
+
+/**
  * The starts of the service that wait for Android, from the call that asks for one to the moment the service is in the
  * foreground, or has been refused it. Only then is a start answered, so Dart starts no export that nothing keeps alive.
  * An end asked for meanwhile waits too: Android ends a process that stops a service it promised to bring to the foreground

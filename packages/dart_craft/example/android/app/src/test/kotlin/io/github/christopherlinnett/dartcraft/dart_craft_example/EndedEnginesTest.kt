@@ -547,7 +547,12 @@ class EndedEnginesTest : HostTesting() {
     }
 
     @Test fun `engines ended, read and shut down again from many threads, with a detach in the middle, keep the bound and answer only what is lawful`() {
-        val host = host()
+        // This test asks for every report and reads none of them, so it takes a memory that gives each block up as it
+        // is copied into: one that kept the bytes of every block of every round would end the run with its heap full.
+        // What a report weighs, and which refusals are lawful, are rules of the host and none of this memory's, and
+        // every count the test reads of the memory is as it was.
+        val memory = CountingMemory(keepsBlocks = false)
+        val host = host(memory = memory)
         val sizes = listOf(0, 1, 1 shl 20, MAX_REPLY_BYTES / 8, MAX_REPLY_BYTES / 4, MAX_REPLY_BYTES + 1)
         val bytesOf = HashMap<Long, Int>()
         repeat(STRESS_ENGINES) { bytesOf[host.reporting(sizes[it % sizes.size])] = sizes[it % sizes.size] }
@@ -580,11 +585,9 @@ class EndedEnginesTest : HostTesting() {
             }.awaitAll()
         }
         assertEquals(emptyList<String>(), unlawful.toList())
-        hostMemory.blocks.clear()
         val kept =
             handles.filter { handle ->
                 pigeon { host.shutDown(handle) }
-                hostMemory.blocks.clear()
                 runCatching { pigeon { host.recovery(SESSION, handle) } }.fold({ true }) { refused -> (refused as FlutterError).code != "not-started" }
             }
         val weight = kept.sumOf { handle -> bytesOf.getValue(handle).let { if (it > MAX_REPLY_BYTES) 0L else it.toLong() } }

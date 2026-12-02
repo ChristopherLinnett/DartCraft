@@ -192,7 +192,13 @@ class _ApplyFieldState extends State<ApplyField> {
   void _leftTheField() {
     final bool left = _focused && !_focus.hasFocus;
     _focused = _focus.hasFocus;
-    if (left) unawaited(_finish());
+    if (!left) return;
+    // A press still held when the field lost its focus was weighed against a field that is gone:
+    // the finger fell while this focus was the field's, and whatever is typed after the focus
+    // went and came back is not what that finger meant to leave behind. Only a press that fell
+    // while the field holds the focus again may say the field was left.
+    _forgetThePress();
+    unawaited(_finish());
   }
 
   void _fellOutside(PointerDownEvent fell) {

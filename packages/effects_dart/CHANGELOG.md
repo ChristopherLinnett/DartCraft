@@ -15,6 +15,8 @@
 - The example's editor has its timeline: the layers of the active composition as rows over time, which move, trim, split and reorder by touch through `TimelineController` and its gestures, with a zoom of the time scale and a playhead.
 - A cancel that meets an export the engine had finished is answered by the parent's own call, as `dart_craft` now passes it on: `EffectsEngine.export` says what stands at the output at each ending, moment by moment. Nothing here deletes what stands at the output after any ending.
 
+- The example editor's Export part: a pane whose formats are the engine's own, taken through `ExportController`, with progress, cancel, and how the export ended; closing it, or a tab change, or the app waiting in the background, holds the same export, and one runs at a time: Android's own service holds its export to its end in the background, and on iOS one longer than the engine's own background task is cancelled there while the app waits, a cancel like any other. A movie renders to a temporary file of the project's own; when it is done the editor saves it to the device's gallery and takes its temporary file back — Android publishes it to `MediaStore` and asks no permission since API 29, the example's lowest, iOS adds to the photo library and asks nothing else of it, and a refusal keeps the movie at its place and says what it was, in words. A cancelled or failed export leaves nothing at the temporary path, and an export the engine found unfinished when the app started again is offered, not left behind. All of it is the example's own channel and folders; no new package.
+
 ## 0.5.0
 
 - Built against CraftBridge `9c2801979dac`, moved from `b4d84897331f`. The API surface is unchanged.

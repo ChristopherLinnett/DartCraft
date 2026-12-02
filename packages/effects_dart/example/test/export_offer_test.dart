@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:effects_dart/effects_dart.dart';
-import 'package:effects_dart_example/export_offer.dart';
+import 'package:effects_dart_example/editor/export/export_offer.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 

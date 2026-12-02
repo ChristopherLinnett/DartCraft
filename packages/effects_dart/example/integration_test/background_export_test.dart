@@ -11,7 +11,7 @@
 import 'dart:io';
 
 import 'package:effects_dart/effects_dart.dart';
-import 'package:effects_dart_example/background_export.dart';
+import 'package:effects_dart_example/editor/export/background_export.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -92,26 +92,33 @@ void main() {
   // export starts.
   test('a service whose end is asked for while it starts ends, and the app '
       'runs on', () async {
-    /// Asks the service for [method], which a platform that has no service does not have either.
-    Future<void> ask(String method) async {
+    /// Asks the service for [method], naming the export by [token] — a start and its finish name
+    /// the same, so an end asked while its service starts is still its own — and which a platform
+    /// that has no service does not have either.
+    Future<void> ask(String method, int token) async {
       try {
-        await exportServiceChannel.invokeMethod<void>(method);
+        await exportServiceChannel.invokeMethod<void>(method, <String, int>{
+          'token': token,
+        });
       } on MissingPluginException {
         // Nothing to start, and nothing to end.
       }
     }
 
     for (int round = 0; round < 5; round++) {
-      await Future.wait(<Future<void>>[ask('start'), ask('finish')]);
+      await Future.wait(<Future<void>>[
+        ask('start', round),
+        ask('finish', round),
+      ]);
       await Future<void>.delayed(const Duration(milliseconds: 500));
     }
     // A start after an end that waits is a start of its own, and takes the end back.
     await Future.wait(<Future<void>>[
-      ask('start'),
-      ask('finish'),
-      ask('start'),
+      ask('start', 5),
+      ask('finish', 5),
+      ask('start', 6),
     ]);
-    await ask('finish');
+    await ask('finish', 6);
     final (EffectsDocument document, Directory out) = await started(
       'background-after-',
       1,

@@ -56,12 +56,16 @@ func settled() async {
         private(set) var stops: [String] = []
         let postponed = Postponed()
         let session: ExportTaskSession
+        /// The token the last start named: what every later message of that export names it by.
+        private(set) var named: Int64 = 0
 
         init() { session = ExportTaskSession(later: postponed.later) }
 
         @discardableResult
         func start(_ export: String = "the export") -> Int {
-            session.asked(stop: { self.stops.append(export) }, answer: { self.answers.append($0) })
+            named += 1
+            return session.asked(
+                token: named, stop: { self.stops.append(export) }, answer: { self.answers.append($0) })
         }
 
         /// A start whose task the system has started.
@@ -100,20 +104,20 @@ func settled() async {
         #expect(fixture.answers.isEmpty)
         fixture.session.arrived(task)
         #expect(fixture.answers == [nil])
-        fixture.session.report(done: 3, total: 30)
-        fixture.session.report(done: 40, total: 30)
+        fixture.session.report(token: fixture.named, done: 3, total: 30)
+        fixture.session.report(token: fixture.named, done: 40, total: 30)
         #expect(task.reports == [[3, 30], [30, 30]])
         #expect(task.ended.isEmpty)
-        fixture.session.finish(success: true)
+        fixture.session.finish(token: fixture.named, success: true)
         #expect(task.ended == [true])
-        fixture.session.report(done: 4, total: 30)
+        fixture.session.report(token: fixture.named, done: 4, total: 30)
         #expect(task.reports.count == 2)
     }
 
     @Test(arguments: [true, false]) func theTaskEndsAsTheExportDidAndOnlyOnce(success: Bool) {
         let task = fixture.held()
-        fixture.session.finish(success: success)
-        fixture.session.finish(success: !success)
+        fixture.session.finish(token: fixture.named, success: success)
+        fixture.session.finish(token: fixture.named, success: !success)
         fixture.session.dartGone()
         #expect(task.ended == [success])
     }
@@ -144,7 +148,7 @@ func settled() async {
         let task = StandInTask()
         fixture.session.arrived(task)
         #expect(fixture.answers == [.beforeIOS26, nil])
-        fixture.session.finish(success: true)
+        fixture.session.finish(token: fixture.named, success: true)
         #expect(task.ended == [true])
     }
 
@@ -153,14 +157,14 @@ func settled() async {
         fixture.postponed.pass(ExportTaskSession.startPatience)
         #expect(fixture.answers == [nil])
         #expect(task.ended.isEmpty)
-        fixture.session.finish(success: true)
+        fixture.session.finish(token: fixture.named, success: true)
         #expect(task.ended == [true])
     }
 
     @Test(arguments: [true, false]) func anEndAskedWhileTheStartWaitsIsTakenOnceTheTaskHasArrived(success: Bool) {
         let task = StandInTask()
         fixture.start()
-        fixture.session.finish(success: success)
+        fixture.session.finish(token: fixture.named, success: success)
         #expect(task.ended.isEmpty)
         fixture.session.arrived(task)
         #expect(fixture.answers == [nil])
@@ -172,7 +176,7 @@ func settled() async {
 
     @Test func aStartAfterAnEndThatWaitsTakesTheEndBackAndBothAreAnswered() {
         let first = fixture.start("the first")
-        fixture.session.finish(success: true)
+        fixture.session.finish(token: fixture.named, success: true)
         fixture.start("the second")
         fixture.session.gaveUp(wait: first, .notStarted)
         let task = StandInTask()
@@ -183,7 +187,7 @@ func settled() async {
 
     @Test func anEndAskedWhileTheStartWaitsDoesNotEndTheNextStartsTask() {
         let first = fixture.start()
-        fixture.session.finish(success: true)
+        fixture.session.finish(token: fixture.named, success: true)
         fixture.session.gaveUp(wait: first, .notStarted)
         #expect(fixture.held().ended.isEmpty)
     }
@@ -208,13 +212,13 @@ func settled() async {
         await task.expire()
         #expect(fixture.stops == ["the export"])
         #expect(task.ended.isEmpty)
-        fixture.session.finish(success: false)
+        fixture.session.finish(token: fixture.named, success: false)
         #expect(task.ended == [false])
     }
 
     @Test func aTaskThatHasEndedStopsNoExportWhenTheSystemTakesItsTimeBack() async {
         let before = fixture.held("the first")
-        fixture.session.finish(success: true)
+        fixture.session.finish(token: fixture.named, success: true)
         await before.expire()
         #expect(fixture.stops.isEmpty)
         let task = fixture.held("the second")
@@ -247,5 +251,22 @@ func settled() async {
         fixture.session.arrived(task)
         #expect(task.ended == [false])
         #expect(fixture.answers.isEmpty)
+    }
+
+    @Test func progressAndFinishOfAnEarlierExportChangeNothingOfTheLaterOneAndTheCurrentExportsFinishStillEndsItsTask()
+    {
+        fixture.held("the earlier")
+        let earlier = fixture.named
+        let task = fixture.held("the later")
+        fixture.session.report(token: earlier, done: 3, total: 30)
+        fixture.session.finish(token: earlier, success: true)
+        fixture.session.report(token: nil, done: 3, total: 30)
+        fixture.session.finish(token: nil, success: true)
+        #expect(task.reports.isEmpty)
+        #expect(task.ended.isEmpty)
+        fixture.session.report(token: fixture.named, done: 4, total: 30)
+        fixture.session.finish(token: fixture.named, success: true)
+        #expect(task.reports == [[4, 30]])
+        #expect(task.ended == [true])
     }
 }

@@ -14,6 +14,8 @@ import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart_example/editor/common/card_asset.dart';
 import 'package:effects_dart_example/editor/common/edit_turn.dart';
 import 'package:effects_dart_example/editor/common/project_session.dart';
+import 'package:effects_dart_example/editor/history/history_pane.dart';
+import 'package:effects_dart_example/editor/history/history_part.dart';
 import 'package:effects_dart_example/editor/common/project_store.dart';
 import 'package:effects_dart_example/editor/text/apply_field.dart';
 import 'package:effects_dart_example/editor/text/gone.dart';
@@ -541,6 +543,9 @@ void main() {
     late CraftException? refusedWrite;
     late int width;
     late Future<Object?>? addHeld;
+
+    /// Where a test holds the answer of a written text until it lets it go.
+    late Future<Object?>? writeHeld;
     late bool failState;
     late bool failComp;
     late bool failLayer;
@@ -560,6 +565,7 @@ void main() {
       refusedWrite = null;
       width = 320;
       addHeld = null;
+      writeHeld = null;
       failState = false;
       failComp = false;
       failLayer = false;
@@ -582,8 +588,20 @@ void main() {
         if (command == EngineCommandIds.layerSetText) {
           final CraftException? denied = refusedWrite;
           if (denied != null) throw denied;
-          engineText = keeps(params['text']! as String);
-          return null;
+          final String text = params['text']! as String;
+          // What the call answers and what the project holds afterwards are one thing: a
+          // call held up answers the text, and the text is there, when it ends.
+          Future<Object?> answer() async {
+            engineText = keeps(text);
+            return null;
+          }
+
+          return writeHeld?.then((_) => answer()) ?? answer();
+        }
+        if (command == EngineCommandIds.editUndo ||
+            command == EngineCommandIds.editRedo ||
+            command == EngineCommandIds.editHistoryGoto) {
+          return history.command(command, params);
         }
         if (command == EngineCommandIds.layerNewText) {
           if (refusedAdd case final CraftException denied) throw denied;
@@ -1234,6 +1252,62 @@ void main() {
       );
       await session.document.dispose();
     });
+
+    testWidgets(
+      'a press held while the field loses its focus and gets it back is no leaving of it: '
+      'what is typed after the focus went and came back stays the person\'s, and the next '
+      'tap of one finger elsewhere is what leaves the field',
+      (WidgetTester tester) async {
+        final StandInEngine engine = newsEngine();
+        final ProjectSession session = (await tester.runAsync(
+          () => sessionOver(engine),
+        ))!;
+        await show(tester, session);
+        await tester.tap(fieldOf(textLayer));
+        await tester.pump();
+
+        // A finger falls elsewhere and stays there: it weighed itself against the field as
+        // it stood then, and nothing of it has moved since.
+        final Offset fell = tester.getCenter(find.text('Templates'));
+        final TestPointer held = TestPointer(9);
+        await tester.sendEventToBinding(held.down(fell));
+        await tester.pump();
+
+        // The focus is taken from the field and given back. The field was left clean, and the
+        // press still held weighed itself against a field that no longer held the focus:
+        // it can say nothing of what the field is given after its focus comes back.
+        leaveTheField(tester);
+        await tester.pump();
+        final TestPointer back = TestPointer(10);
+        await tester.sendEventToBinding(
+          back.down(tester.getCenter(fieldOf(textLayer))),
+        );
+        await tester.pump();
+        await tester.sendEventToBinding(back.up());
+        await tester.pump();
+        await tester.enterText(fieldOf(textLayer), 'Typed after');
+        await tester.pump();
+
+        // The held finger lifts where it fell. That fall was against the field as it was
+        // before the focus went and came back, and what was typed since is none of its doing.
+        await tester.sendEventToBinding(held.up());
+        await settle(tester);
+        expectStillTyping(tester, engine, 'Typed after');
+
+        // A tap of one finger that falls while the field holds its focus is weighed as it
+        // falls, and is the field left.
+        final TestPointer leaving = TestPointer(11);
+        await tester.sendEventToBinding(leaving.down(fell));
+        await tester.pump();
+        await tester.sendEventToBinding(leaving.up());
+        await settle(tester);
+        expect(
+          sentOf(engine, EngineCommandIds.layerSetText).single,
+          contains('"text":"Typed after"'),
+        );
+        await session.document.dispose();
+      },
+    );
 
     // The field is told one rise for each fall it was focused for, whichever finger's, and nothing
     // of a press the system takes away: a press whose own rise it is not told of is forgotten all
@@ -1955,6 +2029,192 @@ void main() {
         },
       );
     }
+    // What the history asks of the engine — the undo, the redo, and the jump to a step — is an
+    // edit of the project like every other, and is made with its turn: a jump taken between a
+    // write's reading and the write itself could take back what the write read, and the write
+    // would then land on whatever else holds the place it read. So while another edit has the
+    // turn, the history is shown disabled, an ask that reaches it sends the engine nothing and
+    // says why, and each sends its own call when it is asked again once the turn is free.
+    group('the history asked while another edit has the project\'s turn', () {
+      /// The press of the bar's button of [icon], as it stands built.
+      VoidCallback buttonAsked(WidgetTester tester, IconData icon) => tester
+          .widget<IconButton>(find.widgetWithIcon(IconButton, icon))
+          .onPressed!;
+
+      /// What the row of the history called [label] does when tapped, or `null` where it can
+      /// go nowhere.
+      VoidCallback? rowAsked(WidgetTester tester, String label) =>
+          tester.widget<ListTile>(find.widgetWithText(ListTile, label)).onTap;
+
+      /// The pane of text and the history of the same project, which share its turn, with the
+      /// bar's undo and redo under them; with [withTimeline], the timeline of the composition
+      /// among them, as the workspace lays the parts out.
+      Future<void> showBesideTheHistory(
+        WidgetTester tester,
+        ProjectSession session, {
+        bool withTimeline = false,
+      }) async {
+        tester.view
+          ..physicalSize = const Size(1000, 2400)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Column(
+                children: <Widget>[
+                  HistoryButtons(session: session),
+                  if (withTimeline)
+                    Expanded(
+                      flex: 2,
+                      child: TimelinePane(
+                        document: session.document,
+                        edits: session.edits,
+                      ),
+                    ),
+                  Expanded(flex: 3, child: TextPane(session: session)),
+                  Expanded(flex: 2, child: HistoryPane(session: session)),
+                ],
+              ),
+            ),
+          ),
+        );
+        await settle(tester);
+      }
+
+      testWidgets(
+        'the undo, the redo and a row of the history asked between a text\'s reading '
+        'and its write send the engine nothing, are shown disabled, say why, and send their '
+        'calls when asked again once the write has settled',
+        (WidgetTester tester) async {
+          final StandInEngine engine = newsEngine();
+          final ProjectSession session = (await tester.runAsync(
+            () => sessionOver(engine),
+          ))!;
+          await showBesideTheHistory(tester, session);
+
+          // The history can be asked, and what asking it is, is taken as it stands built.
+          expect(mayPress(tester, find.byIcon(Icons.undo)), isTrue);
+          expect(mayPress(tester, find.byIcon(Icons.redo)), isTrue);
+          expect(rowAsked(tester, 'Original'), isNotNull);
+          final VoidCallback undoAsked = buttonAsked(tester, Icons.undo);
+          final VoidCallback redoAsked = buttonAsked(tester, Icons.redo);
+          final VoidCallback rowTap = rowAsked(tester, 'Original')!;
+
+          // The field was read with its row; its write goes, and the turn with it, and has
+          // not answered while it is held.
+          final Completer<Object?> write = Completer<Object?>();
+          writeHeld = write.future;
+          await tester.enterText(fieldOf(textLayer), 'On hold');
+          await tester.pump();
+          leaveTheField(tester);
+          await drawUntil(
+            tester,
+            () => sentOf(engine, EngineCommandIds.layerSetText).isNotEmpty,
+          );
+          expect(
+            session.edits.value,
+            isFalse,
+            reason: 'the write has the turn',
+          );
+
+          // The history is read as disabled meanwhile, and every ask of it sends the engine
+          // nothing and says why: what it would take back is what the write is about to change.
+          expect(mayPress(tester, find.byIcon(Icons.undo)), isFalse);
+          expect(mayPress(tester, find.byIcon(Icons.redo)), isFalse);
+          expect(
+            rowAsked(tester, 'Original'),
+            isNull,
+            reason: 'the row goes nowhere',
+          );
+          for (final VoidCallback asked in <VoidCallback>[
+            undoAsked,
+            redoAsked,
+            rowTap,
+          ]) {
+            asked();
+            await tester.pump();
+            await tester.pump();
+            expect(
+              find.text(anotherEdit),
+              findsWidgets,
+              reason: 'the ask says why it came to nothing',
+            );
+          }
+          expect(sentOf(engine, EngineCommandIds.editUndo), isEmpty);
+          expect(sentOf(engine, EngineCommandIds.editRedo), isEmpty);
+          expect(sentOf(engine, EngineCommandIds.editHistoryGoto), isEmpty);
+
+          // Once the write has settled the history is free to ask again, and each of the
+          // three sends its own call when it is asked.
+          write.complete();
+          await settle(tester);
+          expect(
+            session.edits.value,
+            isTrue,
+            reason: 'the write gave the turn back',
+          );
+          expect(shownIn(tester, fieldOf(textLayer)), 'On hold');
+          expect(mayPress(tester, find.byIcon(Icons.undo)), isTrue);
+
+          await tapIt(tester, find.widgetWithIcon(IconButton, Icons.undo));
+          await settle(tester);
+          expect(sentOf(engine, EngineCommandIds.editUndo), hasLength(1));
+          await tapIt(tester, find.widgetWithIcon(IconButton, Icons.redo));
+          await settle(tester);
+          expect(sentOf(engine, EngineCommandIds.editRedo), hasLength(1));
+          await tapIt(tester, find.widgetWithText(ListTile, 'Original'));
+          await settle(tester);
+          expect(
+            sentOf(engine, EngineCommandIds.editHistoryGoto),
+            hasLength(1),
+          );
+          await session.document.dispose();
+        },
+      );
+
+      testWidgets(
+        'the same three asked while a drag of the timeline has the project\'s turn send '
+        'nothing, say why, and send their calls once the drag has settled',
+        (WidgetTester tester) async {
+          final StandInEngine engine = newsEngine();
+          final ProjectSession session = (await tester.runAsync(
+            () => sessionOver(engine),
+          ))!;
+          await showBesideTheHistory(tester, session, withTimeline: true);
+          expect(mayPress(tester, find.byIcon(Icons.undo)), isTrue);
+          expect(rowAsked(tester, 'Original'), isNotNull);
+          final VoidCallback undoAsked = buttonAsked(tester, Icons.undo);
+          final VoidCallback redoAsked = buttonAsked(tester, Icons.redo);
+          final VoidCallback rowTap = rowAsked(tester, 'Original')!;
+
+          final TestGesture finger = await holdADrag(tester, session);
+          expect(mayPress(tester, find.byIcon(Icons.undo)), isFalse);
+          expect(mayPress(tester, find.byIcon(Icons.redo)), isFalse);
+          expect(rowAsked(tester, 'Original'), isNull);
+          for (final VoidCallback asked in <VoidCallback>[
+            undoAsked,
+            redoAsked,
+            rowTap,
+          ]) {
+            asked();
+            await tester.pump();
+            await tester.pump();
+            expect(find.text(anotherEdit), findsWidgets);
+          }
+          expect(sentOf(engine, EngineCommandIds.editUndo), isEmpty);
+          expect(sentOf(engine, EngineCommandIds.editRedo), isEmpty);
+          expect(sentOf(engine, EngineCommandIds.editHistoryGoto), isEmpty);
+
+          await letTheDragGo(tester, session, finger);
+          expect(mayPress(tester, find.byIcon(Icons.undo)), isTrue);
+          await tapIt(tester, find.widgetWithIcon(IconButton, Icons.undo));
+          await settle(tester);
+          expect(sentOf(engine, EngineCommandIds.editUndo), hasLength(1));
+          await session.document.dispose();
+        },
+      );
+    });
   });
 
   group('the templates of a project', () {

@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../common/edit_turn.dart';
 import 'close_sheet.dart';
-import 'when_free.dart';
+import '../common/when_free.dart';
 
 /// What is said of a text whose place is not on the screen any more.
 const String notShown = 'Not changed: what it was for is not shown any more.';

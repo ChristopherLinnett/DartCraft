@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'held_slice.dart';
+import '../common/held_slice.dart';
 import 'keyframe_list.dart';
 import 'layer_scope.dart';
 import 'property_calls.dart';
@@ -11,7 +11,7 @@ import 'property_outline.dart';
 import 'said.dart';
 import 'value_editor.dart';
 import 'value_words.dart';
-import 'when_free.dart';
+import '../common/when_free.dart';
 
 /// One property of a layer, with its value and its keyframes, which asks the document for the
 /// property's own slice, so that it is built again when this property changes and not when
