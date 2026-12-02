@@ -91,13 +91,27 @@ const builtParentBirthdayCard = 'template/Birthday Card.ectemplate';
 /// a plugin's recordings are made with. See [builtParentMaven].
 const builtParentCommandLine = 'command-line/effectcraft-cli';
 
-/// What a built parent holds that its own scripts make beyond its libraries
-/// and models: each by its path in the built parent, with the words a refusal
-/// calls it. A parent built before one of them was added lacks it, and the
-/// command that builds a parent adds it.
+/// The parent's conformance corpus in a built parent: the parent's own test
+/// corpus, copied from the checkout the build works in byte for byte, with
+/// the folder of its fixtures beside it — the one part that is a copy of the
+/// parent's files rather than a thing its scripts build. See
+/// [builtParentMaven].
+const builtParentCorpus = 'conformance/effects/corpus.toml';
+
+/// The fixtures of [builtParentCorpus] in a built parent, the folder beside
+/// it. See [builtParentMaven].
+const builtParentCorpusFixtures = 'conformance/effects/fixtures';
+
+/// What a built parent holds beyond its libraries and models, made from the
+/// checkout the build works in: what the parent's own two scripts make, and
+/// the conformance corpus by a copy of it and its fixtures beside it. Each by
+/// its path in the built parent, with the words a refusal calls it. A parent
+/// built before one of them was added lacks it, and the command that builds a
+/// parent adds it.
 const builtParentMadeParts = [
   (part: builtParentBirthdayCard, what: 'Birthday Card template'),
   (part: builtParentCommandLine, what: "engine's command line"),
+  (part: builtParentCorpus, what: 'conformance corpus'),
 ];
 
 /// The version the libraries of the build of [commit] are published under
