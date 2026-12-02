@@ -197,6 +197,95 @@ void main() {
     }
   });
 
+  testWidgets('a loop that plays backwards and names no end fills 0, and shows '
+      'the start again once it has reached it', (WidgetTester tester) async {
+    await start(GpuChoice.cpuOnly);
+    final ItemReference comp = await compositionOf();
+    // The solid fades up through the composition's first two seconds, so a drawn picture says what
+    // time it was drawn at: a picture left stale from another time fails a pixel comparison, and
+    // nothing that only reads the reported times could hide behind a picture that never changed.
+    for (final (double at, int opacity) in <(double, int)>[(0, 0), (2, 100)]) {
+      await engine.set(
+        path: 'transform/opacity',
+        layer: const ItemReference.index(1),
+        comp: comp,
+        value: opacity,
+        time: at,
+      );
+    }
+    final CompositionState figures = await figuresOf(comp);
+    final PreviewController controller = await previewing();
+
+    // The engine's own frame of this composition at [seconds], at the preview's size.
+    Future<FrameData> frameAt(double seconds) => engine.frameBytes(
+      comp: comp,
+      time: seconds,
+      maxSide: width,
+      transparent: true,
+    );
+
+    // The start first: the very second the loop plays from, drawn at rest and read back from the
+    // texture against the engine's frame of that same second.
+    final PreviewShown? atStart = await controller.showComp(
+      comp: comp,
+      seconds: figures.duration,
+    );
+    expect(atStart?.seconds, figures.duration);
+    final Pixel drawnAtStart = (await textureOf(tester, controller)).middle;
+    expectPixel(
+      drawnAtStart,
+      pixelOf(await frameAt(figures.duration), width ~/ 2, height ~/ 2),
+      'the picture drawn at the start',
+    );
+
+    final List<double> reported = <double>[];
+    controller.handle.shown.addListener(() {
+      if (controller.handle.shown.value case final PreviewShown shown) {
+        reported.add(shown.seconds);
+      }
+    });
+    final PreviewPlayback loop = await controller.playComp(
+      figures,
+      comp: comp,
+      from: 3,
+      rate: -1,
+      loop: true,
+    );
+    expect(loop.until, 0, reason: 'the filled end of a backwards loop');
+    // Three seconds down to the filled end and back past the halfway mark,
+    // with a little room for the frames either side of them.
+    await Future<void>.delayed(const Duration(milliseconds: 6500));
+    final PreviewShown? last = await controller.stop();
+    expect(reported.first, 3, reason: 'the start is shown first');
+    // The wrap turns back at the filled end, so the lowest frame drawn is 0
+    // or the one just after it: however near, the play reached the end.
+    final double lowest = reported.reduce(
+      (double a, double b) => a < b ? a : b,
+    );
+    expect(lowest, lessThan(1 / 15), reason: 'it reaches the filled end of 0');
+    expect(
+      reported.lastIndexOf(lowest),
+      lessThan(reported.length - 1),
+      reason: 'it does not stand at the end as a play that never ended',
+    );
+    expect(reported.last, greaterThan(2), reason: 'the start shows again');
+    expect(
+      last?.seconds,
+      reported.last,
+      reason: 'what it stopped on was drawn',
+    );
+
+    // And the second it stopped on, pinned by stopping, is read back the same way: the texture now
+    // holds, to the pixel, what the engine draws at the second the play says it showed — not a
+    // picture some frame before the wrap left there.
+    final Pixel drawnAfterWrap = (await textureOf(tester, controller)).middle;
+    expectPixel(
+      drawnAfterWrap,
+      pixelOf(await frameAt(last!.seconds), width ~/ 2, height ~/ 2),
+      'the picture drawn after the wrap',
+    );
+  });
+
   testWidgets('a play is of the composition, the start, the speed and the end '
       'it names, and reports what it shows only when it is asked to', (
     WidgetTester tester,
