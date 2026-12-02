@@ -722,6 +722,34 @@ void main() {
       expect(rig.door.isBurstOpen, isFalse);
     });
 
+    test('of a gesture that sent nothing after a change was made before it '
+        'answers restored, and reads nothing', () async {
+      final Harness h = Harness();
+      await h.edit(); // a call that changed the document, before the gesture was made
+      final DocumentGesture<double> gesture = DocumentGesture<double>(
+        h.document,
+        frames: ManualFrames(),
+        send: (double value) => h.document.engine.exec(
+          command,
+          params: <String, Object?>{'value': value},
+        ),
+      )..update(1);
+      expect(
+        await gesture.cancel(),
+        isTrue,
+        reason: 'the gesture sent nothing: the document stands where it did when the gesture was made',
+      );
+      expect(
+        h.transport.requests,
+        hasLength(1),
+        reason: 'the call made before the gesture, and nothing from the cancel',
+      );
+      expect(
+        h.rounds.where((List<String> line) => listEquals(line, historyAlone)),
+        isEmpty,
+      );
+    });
+
     test('of a gesture whose calls left the history where it stood undoes '
         'nothing', () async {
       final Rig rig = Rig()..gesture.update(1);
@@ -785,6 +813,24 @@ void main() {
       expect(await rig.gesture.cancel(), isFalse);
       expect(rig.commands, <String>[command, 'another.command']);
       expect(rig.door.isBurstOpen, isFalse);
+    });
+
+    test('of a gesture another call was made beside before its first call '
+        'undoes nothing and says so', () async {
+      final Rig rig = Rig();
+      await rig.h
+          .edit(); // made after the gesture was made, before its first call
+      rig.gesture.update(1);
+      await rig.frame();
+      expect(
+        await rig.gesture.cancel(),
+        isFalse,
+        reason: 'the call beside it is not the gesture\'s to take back',
+      );
+      expect(rig.commands, <String>[
+        command,
+        command,
+      ], reason: 'the call beside it and the gesture\'s own, and no undo');
     });
 
     test(
@@ -910,6 +956,32 @@ void main() {
       rig.stepOnTop('sAnother');
       expect(await rig.gesture.cancel(), isFalse);
       expect(rig.commands, <String>['another.command', command]);
+    });
+
+    test('of a gesture cancelled while it reads the history before its first '
+        'call, after a call was made beside it, sends nothing and says '
+        'so', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      await rig.h.edit(); // made after the gesture was made, while nothing of it had gone
+      rig.h.transport.holdLines = true;
+      rig.frames.frame();
+      await settle();
+      expect(historyReadsAlone(rig), 1);
+      final Future<bool> cancelled = rig.gesture.cancel();
+      while (rig.h.transport.held.isNotEmpty) {
+        rig.h.transport.answerHeld();
+        await settle();
+      }
+      expect(
+        await cancelled,
+        isFalse,
+        reason: 'the call beside it was made during the gesture, whoever was being read',
+      );
+      expect(
+        rig.commands,
+        <String>[command],
+        reason: 'the call beside it; the gesture\'s own was never sent, and nothing is undone',
+      );
     });
 
     test('whose read of the history is refused throws what it was refused '

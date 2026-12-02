@@ -186,15 +186,20 @@ final class TimelineController extends DocumentController {
     required int composition,
     required List<int> layers,
     required double frameRate,
-  }) => _beginRetiming(
-    frameRate,
-    (double seconds, String undoStep) => engine.layer.timing(
-      layers: layers,
-      delta: seconds,
-      merge: undoStep,
-      extra: inComposition(composition),
-    ),
-  );
+  }) {
+    // The layers the drag moves are the ones it was named with at the begin: whoever changes
+    // the list afterwards is not changing them.
+    final List<int> moved = List<int>.of(layers);
+    return _beginRetiming(
+      frameRate,
+      (double seconds, String undoStep) => engine.layer.timing(
+        layers: moved,
+        delta: seconds,
+        merge: undoStep,
+        extra: inComposition(composition),
+      ),
+    );
+  }
 
   /// Begins a drag of where [layers] of [composition] start to show, each from its own point by
   /// the same amount: see [beginMove] for the gesture's value and [frameRate], and [trim] for the
@@ -247,6 +252,9 @@ final class TimelineController extends DocumentController {
       );
     }
     final CompositionSlices slices = document.composition(composition);
+    // The layers the drag trims are the ones it was named with at the begin: whoever changes
+    // the list afterwards is not changing them.
+    final List<int> trimmed = List<int>.of(layers);
     final CompositionLayers? held = slices.layers.value;
     if (held == null) {
       throw argumentRefusal(
@@ -257,7 +265,7 @@ final class TimelineController extends DocumentController {
       for (final LayerState layer in held.layers) layer.id: layer,
     };
     final List<LayerState> dragged = <LayerState>[];
-    for (final int id in layers) {
+    for (final int id in trimmed) {
       final LayerState? layer = each[id];
       if (layer == null) {
         throw argumentRefusal(
@@ -279,12 +287,15 @@ final class TimelineController extends DocumentController {
     // a point that stands past one already takes no amount further past it at all, which is how
     // the engine has it, and none crosses back over the other point either. Every layer keeps to
     // the frames they all have, so the drag stops where the first of them meets a stop and the
-    // engine never swallows a call.
+    // engine never swallows a call. Seconds become frames the one way the engine keeps times,
+    // the duration's among them: a point already standing at the end has no room outward, and an
+    // outward drag sends it nothing rather than a frame inward, wherever the seconds round to.
+    int framesOf(double seconds) => _wholeFrames(seconds, frameRate);
     int low = -1 << 62;
     int high = 1 << 62;
     for (final LayerState layer in dragged) {
-      final int inFrames = (layer.inPoint * frameRate).round();
-      final int outFrames = (layer.outPoint * frameRate).round();
+      final int inFrames = framesOf(layer.inPoint);
+      final int outFrames = framesOf(layer.outPoint);
       if (trimmingIn) {
         low = max(low, layer.inPoint >= 0 ? -inFrames : 0);
         high = min(high, outFrames - 1 - inFrames);
@@ -294,11 +305,10 @@ final class TimelineController extends DocumentController {
           high,
           layer.outPoint > figures.duration
               ? 0
-              : (figures.duration * frameRate).floor() - outFrames,
+              : framesOf(figures.duration) - outFrames,
         );
       }
     }
-    int framesOf(double seconds) => (seconds * frameRate).round();
     final String undoStep = DocumentGesture.undoStepKey();
     if (dragged.length == 1) {
       // The point is put together in frames so that what is sent is exactly what the engine
@@ -306,13 +316,13 @@ final class TimelineController extends DocumentController {
       final double from = trimmingIn
           ? dragged.single.inPoint
           : dragged.single.outPoint;
-      final int fromFrames = (from * frameRate).round();
+      final int fromFrames = framesOf(from);
       return beginGesture<double>(
         from: 0,
         fit: (double seconds) =>
             min(max(framesOf(seconds), low), high) / frameRate,
         send: (double seconds) => engine.layer.timing(
-          layers: layers,
+          layers: trimmed,
           in_: trimmingIn ? (fromFrames + framesOf(seconds)) / frameRate : null,
           out: trimmingIn ? null : (fromFrames + framesOf(seconds)) / frameRate,
           merge: undoStep,
@@ -332,7 +342,7 @@ final class TimelineController extends DocumentController {
         final int frames = framesOf(seconds);
         final double amount = (frames - taken) / frameRate;
         await engine.layer.timing(
-          layers: layers,
+          layers: trimmed,
           inDelta: trimmingIn ? amount : null,
           outDelta: trimmingIn ? null : amount,
           merge: undoStep,
@@ -361,7 +371,7 @@ final class TimelineController extends DocumentController {
     final String undoStep = DocumentGesture.undoStepKey();
     // The frames the engine has taken so far, which only a call it answered adds to.
     int taken = 0;
-    int framesOf(double seconds) => (seconds * frameRate).round();
+    int framesOf(double seconds) => _wholeFrames(seconds, frameRate);
     return beginGesture<double>(
       from: 0,
       fit: (double seconds) => framesOf(seconds) / frameRate,
@@ -372,4 +382,13 @@ final class TimelineController extends DocumentController {
       },
     );
   }
+
+  /// The frames of [frameRate] that [seconds] makes: the nearer whole frame, which is what the
+  /// engine keeps of every time it is told, a layer's point and a composition's duration alike.
+  /// A bound weighed from the duration and a point taken from a layer only agree when both are
+  /// weighed this one way, so every conversion of seconds into frames in a drag goes through
+  /// here: a layer standing at the end of a composition whose duration ends between frames has
+  /// no room outward, and an outward drag sends it nothing rather than a frame inward.
+  static int _wholeFrames(double seconds, double frameRate) =>
+      (seconds * frameRate).round();
 }
