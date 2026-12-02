@@ -35,9 +35,11 @@ final class StandInEngine implements EngineTransport {
     sent.add('$method ${jsonEncode(params)}');
     // A batch is one command of itself. A test whose own answers fold it, as the inspector's
     // scene does, keep it; one that answers none of it is stood in for here: the steps run in
-    // their turn through the same answers and the list of their results is answered as the
-    // engine answers it. A step that is refused ends the batch there, as the engine's atomic
-    // batch rolls the rest back.
+    // their turn through the same answers, each parameter that names an earlier step's answer
+    // given that answer, and the list of their results is answered as the engine answers it. A
+    // step that is refused ends the batch there; what the engine's atomic batch rolls back of the
+    // steps before it, this does not, so a test that holds what a refused batch leaves runs on a
+    // real engine.
     if (method == 'exec' && params['command'] == EngineCommandIds.engineBatch) {
       if (await answer(method, params) case final Object folded) {
         return folded;
@@ -51,13 +53,36 @@ final class StandInEngine implements EngineTransport {
         results.add(
           await answer('exec', <String, Object?>{
             'command': one.command,
-            'params': one.params,
+            'params': <String, Object?>{
+              for (final MapEntry<String, Object?>(:String key, :Object? value)
+                  in one.params.entries)
+                key: _answerNamed(value, results),
+            },
           }),
         );
       }
       return <String, Object?>{'steps': results.length, 'results': results};
     }
     return answer(method, params);
+  }
+
+  /// What a parameter [value] of a batch's step is given, as the engine's batch reads it: a text
+  /// `$N`, or `$N.key.0`, is the answer of the step N of those [before] it (from 1), or what lies
+  /// at that key and index of it; any other value is itself.
+  static Object? _answerNamed(Object? value, List<Object?> before) {
+    if (value is! String) return value;
+    final RegExpMatch? named = RegExp(r'^\$(\d+)((\.[^.]+)*)$')
+        .firstMatch(value);
+    if (named == null) return value;
+    Object? answer = before[int.parse(named[1]!) - 1];
+    for (final String part in named[2]!.split('.').skip(1)) {
+      answer = switch (answer) {
+        final Map<String, Object?> map => map[part],
+        final List<Object?> list => list[int.parse(part)],
+        _ => throw StateError('$value names nothing in $answer'),
+      };
+    }
+    return answer;
   }
 
   // A round's line is answered through [tools], with the envelope the engine

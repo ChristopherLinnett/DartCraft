@@ -24,6 +24,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'stand_in_engine.dart';
+import 'timeline_fake.dart';
 
 /// What an engine answers an import it made an item of.
 const Map<String, Object?> imported = <String, Object?>{
@@ -245,6 +246,39 @@ void main() {
           'paths': <String>['${media.path}/clip.mp4'],
         },
       });
+    });
+
+    test('the import is made through its gate once the copy has ended, and '
+        'one the gate refuses is not sent, its copy taken away', () async {
+      final StandInEngine engine = StandInEngine((_, _) => imported);
+      final ProjectSession session = await sessionOver(engine);
+      final Directory media = session.folder.mediaDirectory;
+      final Completer<void> copied = Completer<void>();
+      final StateError refusal = StateError('the project is not as it was');
+      int asked = 0;
+      final Future<ImportMade> importing = importMedia(
+        session,
+        offerOf('clip.mp4', copying: () => copied.future),
+        through: (Future<Object?> Function() call) async {
+          asked++;
+          throw refusal;
+        },
+      );
+      // The copy has begun once its file stands, and is held from ending: a gate asked by then was
+      // asked before the copy ended, and one that refused before it began leaves no file.
+      while (asked == 0 && !File('${media.path}/clip.mp4').existsSync()) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(asked, 0, reason: 'the gate was asked before the copy ended');
+
+      copied.complete();
+      await expectLater(importing, throwsA(same(refusal)));
+      expect(asked, 1);
+      expect(<Object?>[
+        for (final Object? request in sentTo(engine))
+          if (request case {'command': EngineCommandIds.fileImport}) request,
+      ], isEmpty);
+      expect(filesIn(media), isEmpty);
     });
 
     test('a name that is taken gets a number before its extension', () async {
@@ -955,7 +989,9 @@ void main() {
       addTearDown(tester.view.reset);
       final ProjectSession session =
           await tester.runAsync(
-            () => sessionOver(StandInEngine((_, _) => null)),
+            () => sessionOver(
+              FakeComposition.named(<String>['A', 'B', 'C']).engine(),
+            ),
           ) ??
           (throw StateError('the project never opened'));
       await tester.pumpWidget(
@@ -971,6 +1007,7 @@ void main() {
     // What a part that is built shows in its pane, where the title is not it.
     const Map<String, String> shows = <String, String>{
       'Media': 'Import media',
+      'Timeline': 'Split',
       'Inspector': 'Select a layer to see its properties',
     };
 
@@ -996,6 +1033,7 @@ void main() {
             await tester.pump();
             await tester.pump(const Duration(seconds: 1));
           }
+          await settle(tester);
           expect(
             find.descendant(
               of: find.byType(Card),

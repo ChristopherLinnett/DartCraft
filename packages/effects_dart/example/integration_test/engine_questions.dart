@@ -18,15 +18,8 @@ Future<Object?> askTool(
   String tool, [
   Map<String, Object?> arguments = const <String, Object?>{},
 ]) async {
-  final String? line = await send(
-    jsonEncode(<String, Object?>{
-      'jsonrpc': '2.0',
-      'id': 1,
-      'method': 'tools/call',
-      'params': <String, Object?>{'name': tool, 'arguments': arguments},
-    }),
-  );
-  if (jsonDecode(line!) case {
+  final String line = await _call(send, tool, arguments);
+  if (jsonDecode(line) case {
     'result': {'content': [{'text': final String text}, ...]},
   }) {
     return jsonDecode(text);
@@ -35,6 +28,34 @@ Future<Object?> askTool(
     'the engine did not answer the tool $tool with a text: $line',
   );
 }
+
+/// What the tool [tool] refuses a call with [arguments] over [send] with, in its own words.
+Future<String> askRefusal(
+  Future<String?> Function(String line) send,
+  String tool,
+  Map<String, Object?> arguments,
+) async {
+  final String line = await _call(send, tool, arguments);
+  if (jsonDecode(line) case {
+    'result': {'isError': true, 'content': [{'text': final String text}, ...]},
+  }) {
+    return text;
+  }
+  throw TestFailure('the engine did not refuse the tool $tool: $line');
+}
+
+Future<String> _call(
+  Future<String?> Function(String line) send,
+  String tool,
+  Map<String, Object?> arguments,
+) async => (await send(
+  jsonEncode(<String, Object?>{
+    'jsonrpc': '2.0',
+    'id': 1,
+    'method': 'tools/call',
+    'params': <String, Object?>{'name': tool, 'arguments': arguments},
+  }),
+))!;
 
 /// Runs each of [reads] in turn, and fails, naming the read, when it left the history or the
 /// state as [history] and [state] answer them before any ran.

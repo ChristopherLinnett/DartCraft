@@ -56,21 +56,25 @@ Future<void> addTextLayer(EffectsDocument document) async {
     await document.engine.layer.newText();
     return;
   }
-  // A step of a batch is data no typed method writes; its command is named by its constant.
   await document.engine.engine.batch(
-    steps: <RunStep>[
-      RunStep(
-        EngineCommandIds.compNew,
-        params: <String, Object?>{'name': firstCompositionName},
-      ),
-      const RunStep(
-        EngineCommandIds.layerNewText,
-        params: <String, Object?>{'comp': r'$1.comp'},
-      ),
-    ],
+    steps: firstTextSteps,
     label: addTextWords,
   );
 }
+
+/// The steps of the one `engine.batch` that makes a composition and its first text layer: the
+/// composition, and the layer naming it by the engine's reference to the first step's answer. A
+/// step of a batch is data no typed method writes; its command is named by its constant.
+const List<RunStep> firstTextSteps = <RunStep>[
+  RunStep(
+    EngineCommandIds.compNew,
+    params: <String, Object?>{'name': firstCompositionName},
+  ),
+  RunStep(
+    EngineCommandIds.layerNewText,
+    params: <String, Object?>{'comp': r'$1.comp'},
+  ),
+];
 
 /// Makes [text] the whole text of the layer [layer] of the composition [comp], whatever it holds,
 /// in one step of the engine's undo history, and answers what the engine answers the layer holds

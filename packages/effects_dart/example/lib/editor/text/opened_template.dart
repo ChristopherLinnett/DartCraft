@@ -120,20 +120,23 @@ final class OpenedTemplate extends ChangeNotifier {
     }
   }
 
-  /// Weighs a reading that was asked for here. A document that has ended answers none.
-  Future<void> _weighAnew() async {
-    if (await _document.refresh() == RefreshOutcome.disposed) {
-      _letGo(projectClosed.words);
-    } else {
-      _weigh();
-    }
-  }
-
-  /// Makes [call] of the instance, once a reading asked for here has found the open to stand.
+  /// Makes [call] of the instance where the open still stands on a reading asked for here: the gate
+  /// of every engine call a card makes, its reads, its fills and the import of a file among them.
+  ///
+  /// Every reading the document tells is weighed as it is told, by the listener of the history and
+  /// the project and of their refusals, the one this round reads among them; so once the round has
+  /// ended, whether the open stands is the verdict of the newest reading, and it is looked at and
+  /// [call] made with nothing awaited between them. A round a burst of another part leaves its heavy
+  /// slices out of still reads the history and the project as new as the ask
+  /// ([RefreshOutcome.leftForBurst]), which are all the weighing reads; a read that was refused lets
+  /// the open go, in the words it was refused in. A refresh does not wait for a burst, so a call is
+  /// never held behind one.
   ///
   /// Throws what [call] throws, and a [Gone] where the open does not stand, with nothing called.
   Future<T> ask<T>(Future<T> Function(TemplateInstance instance) call) async {
-    await _weighAnew();
+    if (await _document.refresh() == RefreshOutcome.disposed) {
+      _letGo(projectClosed.words);
+    }
     return switch (instance) {
       final TemplateInstance instance => call(instance),
       null => throw Gone(_whyGone ?? name),

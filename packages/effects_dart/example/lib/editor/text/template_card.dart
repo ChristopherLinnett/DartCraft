@@ -148,11 +148,12 @@ class _TemplateInstanceCardState extends State<TemplateInstanceCard> {
     return null;
   });
 
-  /// Fills the media control [control] with the file whose path was [written]: the engine's copy
-  /// and import come first, outside the instance, and only the item it made of the file is what the
-  /// control is then given, named to the instance anew — so an open that was let go between the
-  /// import and the set sends no set, and what the import stands in the project is what the words
-  /// of the line that replaced the card say.
+  /// Fills the media control [control] with the file whose path was [written]: the editor's copy of
+  /// the file and the engine's import of it come first, and only the item the engine made of it is
+  /// what the control is then given. The import and the set each go through the open's one gate
+  /// ([OpenedTemplate.ask]) — the import once the copy has ended — so an open that was let go while
+  /// the file was copied imports nothing, and one let go between the import and the set sends no
+  /// set, and the line that replaced the card says what the import stands in the project.
   ///
   /// Throws a refusal of the import as it is, which says nothing stands. Throws one of the set
   /// beside the import that stands: the item is kept, one value, so a second try sets again without
@@ -169,6 +170,8 @@ class _TemplateInstanceCardState extends State<TemplateInstanceCard> {
       final ImportMade made = await importMedia(
         widget.session,
         MediaOffer.file(written),
+        through: (Future<Object?> Function() call) =>
+            widget.opened.ask((_) => call()),
       );
       if (made.merged) throw _ProjectMerged(written);
       item = made.items.first;

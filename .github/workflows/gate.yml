@@ -39,7 +39,9 @@ defaults:
 jobs:
   dart:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # About twice what the stages take on this runner (on fe8c3af the test stage alone took 16 minutes, and the
+    # job passed 20 before its last stages ran), so a stage that hangs still ends the job, and the suite can grow.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Flutter's own repository at the release above.

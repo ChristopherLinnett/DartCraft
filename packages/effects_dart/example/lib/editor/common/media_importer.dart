@@ -26,17 +26,28 @@ final class MediaRefused implements Exception {
 /// all. A merged file has no items.
 typedef ImportMade = ({List<Object?> items, bool merged});
 
+/// What the engine's call is made through: it makes [call] and answers what [call] answers, or
+/// throws why it was not made.
+typedef CallGate = Future<Object?> Function(Future<Object?> Function() call);
+
 /// Imports [offer] into the project of [session], and answers what the engine made of the file.
 ///
 /// The editor's copy of the file goes in the project's media folder, and the engine imports that
-/// copy, so the saved project keeps finding it.
+/// copy, so the saved project keeps finding it. The import is made [through] a gate, asked once the
+/// copy has ended, which makes the call or throws why it did not: what the project was while the
+/// copy was written is not taken for what it is when the call is made. The media pane's import
+/// takes no gate.
 ///
 /// A file the engine does not take is not a failed call: its reasons come in the reply, and are
 /// thrown as a [MediaRefused], with the copy removed. What the engine refuses the call with, as a
-/// [CraftException], and what the copy fails with are thrown as they are, and remove it too. The
-/// copy of a file the engine made anything of stays, since the project names it, even where what
-/// the file was put to afterwards refused it.
-Future<ImportMade> importMedia(ProjectSession session, MediaOffer offer) async {
+/// [CraftException], what the copy fails with and what the gate throws are thrown as they are, and
+/// remove it too. The copy of a file the engine made anything of stays, since the project names it,
+/// even where what the file was put to afterwards refused it.
+Future<ImportMade> importMedia(
+  ProjectSession session,
+  MediaOffer offer, {
+  CallGate through = _ungated,
+}) async {
   final Directory folder = session.folder.mediaDirectory;
   await folder.create(recursive: true);
   final File copy = await _freshFile(folder, offer.name);
@@ -45,7 +56,9 @@ Future<ImportMade> importMedia(ProjectSession session, MediaOffer offer) async {
     await offer.copyTo(copy);
     final ImportMade made = _requireTaken(
       offer.name,
-      await session.document.engine.file.import_(paths: <String>[copy.path]),
+      await through(
+        () => session.document.engine.file.import_(paths: <String>[copy.path]),
+      ),
     );
     imported = true;
     return made;
@@ -53,6 +66,9 @@ Future<ImportMade> importMedia(ProjectSession session, MediaOffer offer) async {
     if (!imported && await copy.exists()) await copy.delete();
   }
 }
+
+/// The gate of an import nothing weighs: the call is made as it is asked.
+Future<Object?> _ungated(Future<Object?> Function() call) => call();
 
 /// What the engine made, as [reply] — its answer to the import of the file called [name] — says,
 /// or throws a [MediaRefused] where it made nothing: items for a file of media, and no item but a

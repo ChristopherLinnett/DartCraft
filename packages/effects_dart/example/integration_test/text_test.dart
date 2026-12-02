@@ -298,6 +298,14 @@ void main() {
       '${[for (final TemplateControl c in answered) '${c.name} (${c.kind}, ${c.type})']}]',
     );
 
+    // The project's own copies of the picture: what a media control is filled with, which the pane
+    // copied into the project's media folder before the engine imported it.
+    List<File> copiesOfPicture() => projects
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((File file) => file.path.endsWith('/media/photo.png'))
+        .toList();
+
     // The types the pane has a field for; the card shows any other as one there is no
     // filling here, with the type the engine gives it.
     const Set<String> fillable = <String>{
@@ -355,12 +363,44 @@ void main() {
         () => shownOf(tester, name) != was,
         'the card answering $name after ${jsonEncode(fill)}',
       );
-      // A text answer is what was written, line for line: a field of one line takes
-      // every line break out of what it is given before the engine is told, and the
-      // card's own headline is two lines. A media field is not the path written but
-      // the item the engine made of it, so this holds of text alone.
-      if (control.type == textControlType) {
-        expect(shownOf(tester, name), fill, reason: name);
+      // What the engine stored is what was asked for, in the engine's own form, read through the
+      // call the card reads with: a text as it was written, line for line (the card's own headline
+      // is two lines, which a field of one line would have joined); a colour as its parts, each
+      // between nothing and everything, its alpha whole; a number as that number; a file as the item
+      // the engine made of the project's own copy of it.
+      final Object? stored = (await tester.runAsync(instance.controls))!
+          .singleWhere((TemplateControl each) => each.name == name)
+          .value;
+      switch (control.type) {
+        case textControlType:
+          expect(stored, fill, reason: name);
+          expect(shownOf(tester, name), fill, reason: name);
+        case colourControlType:
+          expect(stored, <Matcher>[
+            for (int at = 1; at < 7; at += 2)
+              closeTo(
+                int.parse(fill.substring(at, at + 2), radix: 16) / 255,
+                1e-6,
+              ),
+            equals(1),
+          ], reason: name);
+        case numberControlType:
+          expect(stored, num.parse(fill), reason: name);
+        default:
+          expect(stored, isA<num>(), reason: '$name holds no item');
+          final Object? item = await tester.runAsync<Object?>(
+            () => document.engine.item.metadata(
+              item: ItemReference.id((stored! as num).toInt()),
+            ),
+          );
+          expect(item, <String, Object?>{
+            'item': containsPair(
+              'path',
+              <String>[for (final File copy in copiesOfPicture()) copy.path]
+                  .single,
+            ),
+            'project': anything,
+          }, reason: '$name holds the item of the project\'s copy of the file');
       }
       answeredLines.add(
         '$name (${control.type}): wrote ${jsonEncode(fill)}, held '
@@ -392,13 +432,8 @@ void main() {
     // What the media control stands for is the project's own copy of the file: the pane copied it
     // into the project's media folder and asked the engine to import the copy, so the original,
     // anywhere else on the machine, can go and the card still shows the picture.
-    final List<File> copies = projects
-        .listSync(recursive: true)
-        .whereType<File>()
-        .where((File file) => file.path.endsWith('/media/photo.png'))
-        .toList();
     expect(
-      copies,
+      copiesOfPicture(),
       hasLength(1),
       reason: 'the file was not copied into the project once',
     );
@@ -584,11 +619,59 @@ void main() {
   );
 
   testWidgets('a composition made for a first text layer and the layer ride one undo '
-      'step, and one undo takes the pair back', (WidgetTester tester) async {
+      'step, one undo takes the pair back, and a refusal of the layer\'s step '
+      'leaves neither', (WidgetTester tester) async {
     final EffectsDocument document = await openTextPane(tester, 'Paired');
     void heard() {}
-    document.history.addListener(heard);
-    addTearDown(() => document.history.removeListener(heard));
+    for (final Listenable read in <Listenable>[
+      document.history,
+      document.compositions,
+    ]) {
+      read.addListener(heard);
+      addTearDown(() => read.removeListener(heard));
+    }
+
+    // The pane's own batch with its layer's step made one the engine refuses, by a key it does not
+    // take: the engine rolls the whole batch back, so the composition its first step made is not
+    // left without its layer. That is the engine's, which the pane leans on by sending the two as
+    // one batch.
+    final RunStep layerStep = firstTextSteps.last;
+    final Object? refusal = await tester.runAsync<Object?>(() async {
+      try {
+        await document.engine.engine.batch(
+          steps: <RunStep>[
+            ...firstTextSteps.take(firstTextSteps.length - 1),
+            RunStep(
+              layerStep.command,
+              params: <String, Object?>{...layerStep.params, 'refused': true},
+            ),
+          ],
+          label: addTextWords,
+        );
+        return null;
+      } on CraftException catch (refused) {
+        return refused;
+      }
+    });
+    expect(
+      refusal,
+      isA<CraftException>().having(
+        (CraftException refused) => refused.message,
+        'message',
+        contains(layerStep.command),
+      ),
+    );
+    await tester.runAsync(document.refresh);
+    expect(
+      document.history.value!.steps,
+      hasLength(1),
+      reason: 'the refused batch left a step in the history',
+    );
+    expect(
+      document.compositions.value!.compositions,
+      isEmpty,
+      reason: 'the refused batch left its composition',
+    );
 
     await tester.tap(find.text('Add text'));
     await until(tester, theTextField());

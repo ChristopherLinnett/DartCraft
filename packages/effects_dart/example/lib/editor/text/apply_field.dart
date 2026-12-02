@@ -1,6 +1,7 @@
 // A field of the pane that writes to the project when the person finishes with it, and never while
-// they are still typing: what they wrote is sent once, on the keyboard's done, on the check, or when
-// the field is left, and what the engine answers of it is what the field then shows.
+// they are still typing: what they wrote is sent once, on the check or when the field is left, which
+// the keyboard's done of a field of one line does, and what the engine answers of it is what the
+// field then shows.
 
 import 'dart:async';
 
@@ -27,8 +28,10 @@ import 'slice_view.dart';
 /// | [finish] answered with nothing, the write taken but its text not heard | the base becomes what was written, owed a read; the field keeps what was written meanwhile |
 /// | [finish] thrown | nothing of the write stands: the base is what the engine held, shown, with the refusal told under the field |
 ///
-/// Finishing is the keyboard's done, the check, or leaving the field: what the field holds is sent
-/// once, by [finish], and the field is left, so that the keyboard that held it says nothing more.
+/// Finishing is the check or leaving the field, which the keyboard's done of a field of one line
+/// does: what the field holds is sent once, by [finish], and the field is left, so that the keyboard
+/// that held it says nothing more. A field of several lines ([multiline]) needs its line breaks, so
+/// its keyboard's action is a new line, and it finishes by its check or by being left.
 class ApplyField extends StatefulWidget {
   /// A field called [label], holding [engineText] until the person changes it, finished by
   /// [finish], and told of a read of [engineText] by [refused].
@@ -63,7 +66,8 @@ class ApplyField extends StatefulWidget {
   /// Whether the pane is making a call, for which the field takes no typing.
   final bool busy;
 
-  /// Whether the text may take more than one line.
+  /// Whether the text may take more than one line, which makes the keyboard's action a new line
+  /// rather than a done.
   final bool multiline;
 
   @override
@@ -219,6 +223,9 @@ class _ApplyFieldState extends State<ApplyField> {
             focusNode: _focus,
             enabled: !busy,
             maxLines: widget.multiline ? null : 1,
+            textInputAction: widget.multiline
+                ? TextInputAction.newline
+                : TextInputAction.done,
             onTapOutside: (PointerDownEvent fell) =>
                 _pressedOutsideAt = fell.position,
             onTapUpOutside: (PointerUpEvent rose) {
@@ -244,7 +251,6 @@ class _ApplyFieldState extends State<ApplyField> {
                     )
                   : null,
             ),
-            onSubmitted: (_) => unawaited(_finish()),
           ),
         ),
         RefusalSlot(words: _refusal),

@@ -66,7 +66,8 @@ enum _Phase {
 ///   so the document is as it was when the gesture began;
 /// - [dispose], which the controller that made it calls when it is disposed of, and which the
 ///   gesture does itself when its document ends, by its dispose or by a shut down asked of its
-///   engine: nothing more is sent and nothing is waited for, and what the engine took stays.
+///   engine: nothing more is sent and nothing is waited for, and what the engine took stays;
+///   [callsAnswered] completes once what it had sent has been answered.
 ///
 /// **A call the engine refuses ends the gesture too,** and its burst. [error] holds the typed
 /// error from then on, and [end] and [cancel] throw it, so it reaches whoever ends the gesture.
@@ -171,6 +172,10 @@ final class DocumentGesture<T extends Object> {
   /// The last call made, which has completed once it was answered.
   Future<void>? _flight;
 
+  /// The last call the gesture sent to change the document, a cancel's undo among them, which has
+  /// completed once it was answered or refused.
+  Future<void>? _lastCall;
+
   /// What takes back the frame that was asked for, or `null` when none is.
   void Function()? _takeBackFrame;
 
@@ -198,6 +203,14 @@ final class DocumentGesture<T extends Object> {
   /// else. A gesture a call was refused for has ended, and [end] and [cancel] throw the same
   /// error.
   ValueListenable<CraftException?> get error => _error;
+
+  /// Completes once every call the gesture has sent so far to change the document has been
+  /// answered or refused, a cancel's undo among them, and at once while none is out. A gesture that
+  /// has ended sends none after it, however it ended, so from its end on this is when nothing it
+  /// sent is left with the engine: what an app waits for that keeps anything back until then, as an
+  /// editor keeps its turn to change the document, after a [dispose] too, which waits for nothing
+  /// itself.
+  Future<void> get callsAnswered => _lastCall ?? Future<void>.value();
 
   /// Whether the gesture takes values: `true` from its making until [end], [cancel] or [dispose],
   /// or a call the engine refuses.
@@ -280,9 +293,10 @@ final class DocumentGesture<T extends Object> {
   }
 
   /// Ends the gesture at once, for whoever cannot wait: nothing more is sent, what the engine has
-  /// taken stays, the burst ends, [pending] turns `null` and no round is waited for. The
-  /// controller that made the gesture calls it when it is disposed of, and the gesture calls it
-  /// itself when its document ends. A gesture that has ended ignores it.
+  /// taken stays, the burst ends, [pending] turns `null` and no round is waited for. A call that
+  /// is out then is still answered, which [callsAnswered] tells. The controller that made the
+  /// gesture calls it when it is disposed of, and the gesture calls it itself when its document
+  /// ends. A gesture that has ended ignores it.
   void dispose() {
     if (_phase == _Phase.ended) {
       return;
@@ -379,7 +393,7 @@ final class DocumentGesture<T extends Object> {
       if (now.previous != startedAt) {
         return false;
       }
-      await _document.engine.edit.undo();
+      await _making(_document.engine.edit.undo());
       return true;
     } on CraftException catch (failure) {
       _fail(failure);
@@ -433,8 +447,17 @@ final class DocumentGesture<T extends Object> {
       final T? before = _sent;
       _sent = value;
       _inFlight = true;
-      _flight = _call(value, before);
+      _flight = _making(_call(value, before));
     }
+  }
+
+  /// Keeps [call] as the last call the gesture made, which [callsAnswered] waits for, and answers
+  /// it as it is.
+  Future<R> _making<R>(Future<R> call) {
+    // What the call answers, or is refused with, is its caller's: here it counts only that the
+    // engine has answered it.
+    _lastCall = call.then<void>((_) {}, onError: (Object _) {});
+    return call;
   }
 
   /// Makes one call with [value], and never throws: what it is refused with ends the gesture.
