@@ -130,11 +130,19 @@ class RecordingSink {
         )
 }
 
-/** Native memory that is the test's own: it keeps what is written to each block, and counts every free by address. */
-class CountingMemory : FrameMemory {
+/**
+ * Native memory that is the test's own: it keeps what is written to each block, and counts every free by address.
+ *
+ * A test that reads none of them says so with [keepsBlocks] false: the memory then holds a block only while it is
+ * being copied into, and gives it up as that copy reaches its end, so a run of many replies costs the heap only the
+ * piece it is making. What it counts — every free by address, every copy and the thread each ran on — and what it
+ * refuses, a full memory and a copy that fails, are the same either way; only what is kept of a block differs, and a
+ * test that reads a block such a memory gave up finds none, as it should.
+ */
+class CountingMemory(private val keepsBlocks: Boolean = true) : FrameMemory {
     private var next = 0x1000L
 
-    /** What each block holds, by its address. */
+    /** What each block holds, by its address. Empty when [keepsBlocks] is false. */
     val blocks = HashMap<Long, ByteArray>()
 
     /** How many times each block was freed. */
@@ -153,10 +161,17 @@ class CountingMemory : FrameMemory {
     var copyBegan: CountDownLatch? = null
     val copyMayEnd = CountDownLatch(1)
 
+    /** For a block this memory keeps none of: the bytes it was sized for, until a copy has filled it. */
+    private val copying = HashMap<Long, Long>()
+
     @Synchronized override fun allocate(size: Long): Long {
         if (full) return 0
         next += 0x1000
-        blocks[next] = ByteArray(size.toInt())
+        if (keepsBlocks) {
+            blocks[next] = ByteArray(size.toInt())
+        } else {
+            copying[next] = size
+        }
         return next
     }
 
@@ -171,7 +186,19 @@ class CountingMemory : FrameMemory {
             copyMayEnd.await()
         }
         if (copyFails) throw IllegalStateException("the copy failed")
-        synchronized(this) { bytes.copyInto(blocks.getValue(address), offset.toInt()) }
+        synchronized(this) {
+            if (keepsBlocks) {
+                bytes.copyInto(blocks.getValue(address), offset.toInt())
+            } else {
+                // Nothing of the bytes is held: a copy is weighed against the size the block was taken for, which
+                // is all a test that reads none can ask of it, and the block is given up as the copy fills it.
+                val size = copying.getValue(address)
+                check(offset >= 0 && offset + bytes.size <= size) {
+                    "the copy of ${bytes.size} bytes at $offset is over a block of $size"
+                }
+                if (offset + bytes.size >= size) copying.remove(address)
+            }
+        }
     }
 
     @Synchronized override fun free(address: Long) {
