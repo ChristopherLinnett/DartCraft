@@ -8,7 +8,7 @@ import 'property_calls.dart';
 import 'type_sheet.dart';
 import 'value_box.dart';
 import 'value_words.dart';
-import 'when_free.dart';
+import '../common/when_free.dart';
 
 /// How far one logical pixel of a horizontal drag moves a number of the size of [value]: finer for
 /// a number below 1, as an opacity as a fraction is, and coarser as it grows.

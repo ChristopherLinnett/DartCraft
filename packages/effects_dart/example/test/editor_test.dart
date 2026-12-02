@@ -15,7 +15,7 @@ import 'package:effects_dart_example/editor/common/media_source.dart';
 import 'package:effects_dart_example/editor/common/project_session.dart';
 import 'package:effects_dart_example/editor/common/project_store.dart';
 import 'package:effects_dart_example/editor/editor_app.dart';
-import 'package:effects_dart_example/editor/media/media_importer.dart';
+import 'package:effects_dart_example/editor/common/media_importer.dart';
 import 'package:effects_dart_example/editor/shell/parts.dart';
 import 'package:effects_dart_example/editor/shell/workspace_layout.dart';
 import 'package:effects_dart_example/editor/shell/workspace_screen.dart';
@@ -235,7 +235,9 @@ void main() {
         'which stays', () async {
       final StandInEngine engine = StandInEngine((_, _) => imported);
       final ProjectSession session = await sessionOver(engine);
-      await importMedia(session, offerOf('clip.mp4'));
+      final ImportMade made = await importMedia(session, offerOf('clip.mp4'));
+      expect(made.items, <Object?>[1], reason: 'the engine answered one item');
+      expect(made.merged, isFalse);
       final Directory media = session.folder.mediaDirectory;
       expect(filesIn(media), <String>['clip.mp4']);
       expect(sentTo(engine).last, <String, Object?>{
@@ -244,6 +246,39 @@ void main() {
           'paths': <String>['${media.path}/clip.mp4'],
         },
       });
+    });
+
+    test('the import is made through its gate once the copy has ended, and '
+        'one the gate refuses is not sent, its copy taken away', () async {
+      final StandInEngine engine = StandInEngine((_, _) => imported);
+      final ProjectSession session = await sessionOver(engine);
+      final Directory media = session.folder.mediaDirectory;
+      final Completer<void> copied = Completer<void>();
+      final StateError refusal = StateError('the project is not as it was');
+      int asked = 0;
+      final Future<ImportMade> importing = importMedia(
+        session,
+        offerOf('clip.mp4', copying: () => copied.future),
+        through: (Future<Object?> Function() call) async {
+          asked++;
+          throw refusal;
+        },
+      );
+      // The copy has begun once its file stands, and is held from ending: a gate asked by then was
+      // asked before the copy ended, and one that refused before it began leaves no file.
+      while (asked == 0 && !File('${media.path}/clip.mp4').existsSync()) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(asked, 0, reason: 'the gate was asked before the copy ended');
+
+      copied.complete();
+      await expectLater(importing, throwsA(same(refusal)));
+      expect(asked, 1);
+      expect(<Object?>[
+        for (final Object? request in sentTo(engine))
+          if (request case {'command': EngineCommandIds.fileImport}) request,
+      ], isEmpty);
+      expect(filesIn(media), isEmpty);
     });
 
     test('a name that is taken gets a number before its extension', () async {
@@ -353,7 +388,12 @@ void main() {
           },
         ),
       );
-      await importMedia(session, offerOf('other.ecproj'));
+      final ImportMade made = await importMedia(
+        session,
+        offerOf('other.ecproj'),
+      );
+      expect(made.items, isEmpty);
+      expect(made.merged, isTrue);
       expect(filesIn(session.folder.mediaDirectory), <String>['other.ecproj']);
     });
 

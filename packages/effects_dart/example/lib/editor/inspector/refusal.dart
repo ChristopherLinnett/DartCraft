@@ -1,9 +1,6 @@
 import 'package:effects_dart/effects_dart.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// What is said of an edit that was not made since another has the turn.
-const String anotherEdit = 'Not changed: another change is still being made.';
-
 /// What there is to say of [call]: what the engine refused it with, in its own words, and otherwise
 /// what [call] answers.
 ///

@@ -188,7 +188,12 @@ final class TemplateInstance {
   /// control's file, and then points the control at what it imported. The file lies in one of the
   /// folders the engine was started in. Answers what the engine answered.
   ///
-  /// The import is a step of its own, so it stands when the control then refuses it.
+  /// The import and the set are two calls, and the engine takes whatever else it is asked between
+  /// them. The import is a step of its own, so it stands when the control then refuses it. The set
+  /// names the item the import made, and the engine refuses it once that item is gone: with an undo
+  /// of the import, and so with one past the open, and with another project in this one's place. So
+  /// what comes between turns the set to no other instance that has been given these ids, unless the
+  /// item's id has been given out again too.
   ///
   /// Throws a [CommandFailedException] of the command `file.import`, in the words of the engine's
   /// template runner, when the file does not import or imports as no footage, a

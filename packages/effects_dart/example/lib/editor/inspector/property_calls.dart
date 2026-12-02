@@ -4,7 +4,7 @@ import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/foundation.dart';
 
 import '../common/edit_turn.dart';
-import 'held_slice.dart';
+import '../common/held_slice.dart';
 import 'layer_scope.dart';
 import 'refusal.dart';
 
@@ -173,8 +173,8 @@ final class PropertyDrag<T extends Object> {
   });
 
   /// Takes back what the drag changed, as it was taken from the finger: by another app that came
-  /// in front, or by the system. A call that was made beside the drag, as an undo of the bar is, is
-  /// one the gesture cannot tell its own step from, and it then takes nothing back.
+  /// in front, or by the system. A call that was made beside the drag, as an export's own step is,
+  /// is one the gesture cannot tell its own step from, and it then takes nothing back.
   Future<void> cancel() => _settle(
     () async => await _gesture.cancel()
         ? null
