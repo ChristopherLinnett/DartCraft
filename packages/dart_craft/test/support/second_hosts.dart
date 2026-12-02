@@ -29,12 +29,38 @@ const _answering = {
   'setMockStreamHandler',
 };
 
-/// What a source holds of a stand-in for the bridge: whether it writes a channel's name, names the bridge in that way
-/// or another, and answers a channel; and every name it uses, apart from what it hides of another library.
+/// The messages a preview report is made of, and the one call that makes a report of a failure
+/// instead. Only a preview's answer, or its host's door, has business making one.
+const _previewReports = {
+  'PreviewMessage',
+  'PreviewShownMessage',
+  'PreviewEventMessage',
+  'PreviewStatusMessage',
+  'PreviewStatsMessage',
+  'encodeErrorEnvelope',
+};
+
+/// The calls a preview makes of the native side, and the stream of its reports: a source that
+/// fills the answer to one, or hands one over by its name, stands in for the native preview too.
+const _previewBridgeNames = {
+  'createPreview',
+  'showPreview',
+  'playPreview',
+  'stopPreview',
+  'shownPreview',
+  'sizePreview',
+  'endPreview',
+  'previewEvents',
+};
+
+/// What a source holds of a stand-in for the bridge: whether it writes a channel's name, names
+/// the bridge in that way or another, answers a channel, and builds a preview's report or hands a
+/// bridge a stream of them; and every name it uses, apart from what it hides of another library.
 typedef SourceRead = ({
   bool writesAChannel,
   bool namesTheBridge,
   bool answersAChannel,
+  bool makesPreviewReports,
   Set<String> called,
 });
 
@@ -46,6 +72,7 @@ SourceRead readOf(String source) {
     writesAChannel: reader.writes,
     namesTheBridge: reader.writes || reader.names,
     answersAChannel: reader.answers,
+    makesPreviewReports: reader.previews,
     called: reader.called,
   );
 }
@@ -54,6 +81,7 @@ final class _Reader extends RecursiveAstVisitor<void> {
   bool writes = false;
   bool names = false;
   bool answers = false;
+  bool previews = false;
   final Set<String> called = {};
 
   /// The text [expression] makes, with what the program puts into it left out.
@@ -96,14 +124,48 @@ final class _Reader extends RecursiveAstVisitor<void> {
   @override
   void visitNamedArgument(NamedArgument node) {
     answers |= _answering.contains(node.name.lexeme);
+    // The one way a source hands a bridge a stream of the native preview's reports.
+    previews |= node.name.lexeme == 'previewEvents';
     super.visitNamedArgument(node);
   }
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    previews |= _previewReports.contains(node.methodName.name);
+    super.visitMethodInvocation(node);
+  }
+
+  @override
+  void visitAssignmentExpression(AssignmentExpression node) {
+    // Filling the answer to a preview's call in the host's hands is standing in for its native side.
+    previews |= switch (node.leftHandSide) {
+      IndexExpression(:final target, :final index) when _isHandlers(target) =>
+        _previewBridgeNames.contains(_textOf(index)),
+      _ => false,
+    };
+    super.visitAssignmentExpression(node);
+  }
+
+  /// Whether [target] names the host's map of scripted answers.
+  static bool _isHandlers(Expression? target) => switch (target) {
+    SimpleIdentifier(:final name) => name == 'handlers',
+    PrefixedIdentifier(:final identifier) => identifier.name == 'handlers',
+    _ => false,
+  };
 
   @override
   void visitSimpleIdentifier(SimpleIdentifier node) {
     called.add(node.name);
     names |= _bridgeNames.contains(node.name);
     answers |= _answering.contains(node.name) && !_isHandedToAHost(node);
+    // A message's constructor handed over as a value, and the preview's report stream slipped
+    // into a call under whatever name it is given there: either stands in for the native preview.
+    previews |= switch (node.parent) {
+      PrefixedIdentifier(:final prefix, :final identifier) =>
+        identifier.name == 'new' && _previewReports.contains(prefix.name),
+      NamedArgument() => node.name == 'previewEvents',
+      _ => false,
+    };
   }
 
   /// Whether [name] is the messenger's setter handed whole to a host's `install`, which is how every test stands the

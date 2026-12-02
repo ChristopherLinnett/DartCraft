@@ -1683,6 +1683,84 @@ void main() {
       );
     });
 
+    // A preview report is made by the preview's host and by the bridge that reads it, and by the
+    // one test that stands at the host's raw door for what no real preview tells. Every stand is
+    // listed with its reason; an entry no file holds any more is stale, and the test fails on it.
+    const reportHolders = {
+      host:
+          'the host, which builds each report of what its own preview drew and told, and the '
+          'failure only its raw door tells',
+      generated:
+          "the bridge's own Dart, which its generator writes from the definition: it reads every "
+          'message and hands its report on to whatever listens',
+      'packages/dart_craft/test/preview_test.dart':
+          'the raw door of what no real preview says: this test builds the message as the '
+          'native side would tell it, and hands it to the host\'s own door',
+    };
+
+    test('so no other file of the repository makes a preview report', () {
+      expect({
+        for (final MapEntry(key: path, value: read) in reads.entries)
+          if (read.makesPreviewReports) path,
+      }, reportHolders.keys.toSet());
+    });
+
+    for (final (what, source) in [
+      (
+        'a preview answered with its own message',
+        'm.setMockMessageHandler(channelPrefix, (b) => PreviewMessage(textureId: 1));',
+      ),
+      (
+        'a status told as the native side tells it',
+        'final report = PreviewStatusMessage(state: s);',
+      ),
+      (
+        'a drawn frame told as the native side tells it',
+        'final report = PreviewShownMessage(token: t);',
+      ),
+      (
+        'a whole event told as the native side tells it',
+        'final report = PreviewEventMessage(preview: 1);',
+      ),
+      (
+        'the statistics told as the native side tells them',
+        'final report = PreviewStatsMessage(drawn: 1);',
+      ),
+      (
+        'the report of a failure',
+        'final report = pigeonMethodCodec.encodeErrorEnvelope(code: "gone");',
+      ),
+      (
+        'the stream of reports handed to a bridge',
+        'CraftBridge(previewEvents: () => stream);',
+      ),
+      (
+        'the stream of reports handed to a bridge under another name',
+        'CraftBridge(events: previewEvents);',
+      ),
+      (
+        "a message's constructor handed over as a value",
+        'final make = PreviewShownMessage.new;',
+      ),
+      (
+        "a preview's call answered by name in another package's host",
+        'host.handlers["showPreview"] = (a) => r;',
+      ),
+    ]) {
+      test('a preview report is found in $what', () {
+        expect(readOf('void f() { $source }').makesPreviewReports, isTrue);
+      });
+    }
+
+    test('a library that only reads the messages makes no report', () {
+      expect(
+        readOf(
+          'PreviewState read(PreviewStatusMessage message) => message.state;',
+        ).makesPreviewReports,
+        isFalse,
+      );
+    });
+
     for (final (what, source) in [
       ('in one text', "final name = 'dev.flutter.${bridgeWords}Api.m';"),
       (
