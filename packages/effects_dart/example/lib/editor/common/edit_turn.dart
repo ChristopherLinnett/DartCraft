@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/foundation.dart';
 
+/// What is said of an edit that was not made since another has the turn.
+const String anotherEdit = 'Not changed: another change is still being made.';
+
 /// The turn to change a project: an editor makes one edit at a time, whichever pane it is asked in.
 ///
 /// The engine makes one undo step of a drag's calls only while no other change comes between them,

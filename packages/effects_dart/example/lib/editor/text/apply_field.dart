@@ -1,7 +1,7 @@
 // A field of the pane that writes to the project when the person finishes with it, and never while
 // they are still typing: what they wrote is sent once, on the check or when the field is left, which
-// the keyboard's done of a field of one line does, and what the engine answers of it is what the
-// field then shows.
+// the keyboard's done of a field of one line does, with the project's turn, and what the engine
+// answers of it is what the field then shows.
 
 import 'dart:async';
 
@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../common/edit_turn.dart';
 import '../common/failure_words.dart';
 import 'slice_view.dart';
 
@@ -27,11 +28,17 @@ import 'slice_view.dart';
 /// | [finish] answered | the base becomes the answer, owed no more, and is shown |
 /// | [finish] answered with nothing, the write taken but its text not heard | the base becomes what was written, owed a read; the field keeps what was written meanwhile |
 /// | [finish] thrown | nothing of the write stands: the base is what the engine held, shown, with the refusal told under the field |
+/// | finished while another edit has the project's turn | nothing is sent: the text stays the person's, with why told under the field |
 ///
 /// Finishing is the check or leaving the field, which the keyboard's done of a field of one line
 /// does: what the field holds is sent once, by [finish], and the field is left, so that the keyboard
 /// that held it says nothing more. A field of several lines ([multiline]) needs its line breaks, so
 /// its keyboard's action is a new line, and it finishes by its check or by being left.
+///
+/// A write is an edit of the project, made with its turn ([edits]), which it holds until [finish]
+/// has completed: the check is shown disabled while another edit has the turn, and a field left
+/// meanwhile writes nothing and keeps what it holds. Typing is no edit, and the turn does not stop
+/// it.
 class ApplyField extends StatefulWidget {
   /// A field called [label], holding [engineText] until the person changes it, finished by
   /// [finish], and told of a read of [engineText] by [refused].
@@ -41,6 +48,7 @@ class ApplyField extends StatefulWidget {
     required this.engineText,
     required this.finish,
     required this.refused,
+    required this.edits,
     this.busy = false,
     this.multiline = false,
   });
@@ -53,7 +61,8 @@ class ApplyField extends StatefulWidget {
 
   /// Writes [text] to the project, and answers what the engine answers the value is then, or `null`
   /// where the write was taken and its text was not read: what was written stands until a read is
-  /// told. Throws what the engine refuses the write with.
+  /// told. Throws what the engine refuses the write with. It is made with the project's turn, which
+  /// is kept until it completes, so it completes once the document has read what it changed.
   final Future<String?> Function(String text) finish;
 
   /// The refusal of the read that [engineText] is taken from, as the part holding the field now has
@@ -62,6 +71,9 @@ class ApplyField extends StatefulWidget {
   /// told of, where its text is an accepted write awaiting its read, even where the text it answers
   /// is the very one the field shows.
   final ValueListenable<CraftException?> refused;
+
+  /// The turn to change the project, which a write takes.
+  final EditTurn edits;
 
   /// Whether the pane is making a call, for which the field takes no typing.
   final bool busy;
@@ -99,11 +111,18 @@ class _ApplyFieldState extends State<ApplyField> {
   /// Whether a finished edit is on its way.
   bool _sending = false;
 
-  /// Where the press now down outside the field fell, while such a press is held; `null` when none
-  /// is. The region is told of a press as it falls and again as it rises, whichever gesture it
-  /// turns out to be: where it fell and where it rose together tell a tap completed elsewhere from
-  /// the pane being scrolled.
-  Offset? _pressedOutsideAt;
+  /// Whether the field held the focus when its focus node last told of a change. The node tells of
+  /// more than its focus, of its being switched off and on again too, and only the focus going is
+  /// the field being left.
+  bool _focused = false;
+
+  /// The press now down outside the field, while one is: its pointer, and where it fell. The region
+  /// is told of a press as it falls and again as it rises, whichever gesture it turns out to be:
+  /// where one finger fell and where the same finger rose tell a tap completed elsewhere from the
+  /// pane being scrolled. It is one finger's: one that comes down while another is down is no tap
+  /// of the field's to weigh, so a second finger set down where the first ended a drag is never
+  /// taken for where the first fell.
+  ({int pointer, Offset at})? _pressedOutside;
 
   @override
   void initState() {
@@ -137,6 +156,7 @@ class _ApplyFieldState extends State<ApplyField> {
 
   @override
   void dispose() {
+    _forgetThePress();
     _focus.removeListener(_leftTheField);
     _field.removeListener(_typed);
     _focus.dispose();
@@ -170,18 +190,63 @@ class _ApplyFieldState extends State<ApplyField> {
   }
 
   void _leftTheField() {
-    if (!_focus.hasFocus) unawaited(_finish());
+    final bool left = _focused && !_focus.hasFocus;
+    _focused = _focus.hasFocus;
+    if (left) unawaited(_finish());
+  }
+
+  void _fellOutside(PointerDownEvent fell) {
+    if (_pressedOutside != null) return;
+    _pressedOutside = (pointer: fell.pointer, at: fell.position);
+    // The region tells one rise for each fall the field was focused for, whichever finger's, and
+    // nothing of a touch the system takes away: so the press is forgotten as its own pointer ends,
+    // however it ends, which the pointer's route is told of after the region.
+    GestureBinding.instance.pointerRouter.addRoute(fell.pointer, _pressEnded);
+  }
+
+  void _roseOutside(PointerUpEvent rose) {
+    // A press that fell elsewhere and rose where it fell is a tap completed elsewhere: the field is
+    // left, and what it held is finished. One that travelled is the pane being scrolled, and a
+    // scroll is no leaving: the field keeps its draft and focus, and owes the engine nothing.
+    if (_pressedOutside case (:final int pointer, :final Offset at)
+        when pointer == rose.pointer &&
+            (rose.position - at).distance <= kTouchSlop) {
+      _focus.unfocus();
+    }
+  }
+
+  void _pressEnded(PointerEvent event) {
+    if (event is PointerUpEvent || event is PointerCancelEvent) {
+      _forgetThePress();
+    }
+  }
+
+  void _forgetThePress() {
+    if (_pressedOutside case (:final int pointer, at: _)) {
+      _pressedOutside = null;
+      GestureBinding.instance.pointerRouter.removeRoute(pointer, _pressEnded);
+    }
   }
 
   /// Sends what the field holds, once, and only while it is the person's. Whatever else says the
   /// edit is finished in the same moment finds it sent already or nothing to send, and asks the
   /// engine for nothing.
   ///
-  /// Saying the edit is finished also leaves the field: what it held has been said, and a keyboard
-  /// still holding it can answer some text of its own back over what the engine is being told.
+  /// It is sent with the project's turn: while another edit has it nothing is sent, and what the
+  /// field holds stays the person's, with why, to be finished again.
   Future<void> _finish() async {
     if (_sending || !_person) return;
     final String written = _field.text;
+    if (!await widget.edits.run(() => _write(written)) && mounted) {
+      setState(() => _refusal = anotherEdit);
+    }
+  }
+
+  /// Writes [written], and shows what the engine answers of it.
+  ///
+  /// Saying the edit is finished also leaves the field: what it held has been said, and a keyboard
+  /// still holding it can answer some text of its own back over what the engine is being told.
+  Future<void> _write(String written) async {
     setState(() {
       _sending = true;
       _refusal = null;
@@ -226,28 +291,22 @@ class _ApplyFieldState extends State<ApplyField> {
             textInputAction: widget.multiline
                 ? TextInputAction.newline
                 : TextInputAction.done,
-            onTapOutside: (PointerDownEvent fell) =>
-                _pressedOutsideAt = fell.position,
-            onTapUpOutside: (PointerUpEvent rose) {
-              final Offset? fell = _pressedOutsideAt;
-              _pressedOutsideAt = null;
-              // A press that fell elsewhere and rose where it fell is a tap completed elsewhere:
-              // the field is left, and what it held is finished. One that travelled is the pane
-              // being scrolled, and a scroll is no leaving: the field keeps its draft and focus,
-              // and owes the engine nothing.
-              if (fell != null &&
-                  (rose.position - fell).distance <= kTouchSlop) {
-                _focus.unfocus();
-              }
-            },
+            onTapOutside: _fellOutside,
+            onTapUpOutside: _roseOutside,
             decoration: InputDecoration(
               labelText: widget.label,
-              // What was typed says itself that it is waiting to be written to the project.
+              // What was typed says itself that it is waiting to be written to the project, and
+              // whether it can be now.
               suffixIcon: _person && !_sending
-                  ? IconButton(
-                      icon: const Icon(Icons.check),
-                      tooltip: 'Write it',
-                      onPressed: busy ? null : () => unawaited(_finish()),
+                  ? ValueListenableBuilder<bool>(
+                      valueListenable: widget.edits,
+                      builder: (_, bool isFree, _) => IconButton(
+                        icon: const Icon(Icons.check),
+                        tooltip: 'Write it',
+                        onPressed: busy || !isFree
+                            ? null
+                            : () => unawaited(_finish()),
+                      ),
                     )
                   : null,
             ),

@@ -7,13 +7,13 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../common/failure_words.dart';
 import '../common/last_name.dart';
 import '../common/project_session.dart';
 import 'opened_template.dart';
 import 'slice_view.dart';
 import 'template_card.dart';
 import 'template_offers.dart';
+import 'text_calls.dart';
 
 /// The templates that can be opened, the one way the shell has of taking a file by its path, and the
 /// cards of the ones that have been opened.
@@ -32,7 +32,6 @@ class _TemplatesSectionState extends State<TemplatesSection> {
   final TextEditingController _path = TextEditingController();
   final List<OpenedTemplate> _opened = <OpenedTemplate>[];
   String? _answer;
-  bool _busy = false;
 
   @override
   void dispose() {
@@ -43,28 +42,21 @@ class _TemplatesSectionState extends State<TemplatesSection> {
     super.dispose();
   }
 
-  /// Opens the template called [name], whose path [path] answers, and shows its card.
+  /// Opens the template called [name], whose path [path] answers, with the project's turn, since the
+  /// open adds compositions and makes one of them the active one, and shows its card.
   Future<void> _open(String name, Future<String> Function() path) async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _answer = null;
-    });
-    String? answer;
-    try {
-      final OpenedTemplate opened = await OpenedTemplate.open(
+    setState(() => _answer = null);
+    OpenedTemplate? opened;
+    final String? answer = await editInTurn(widget.session, () async {
+      opened = await OpenedTemplate.open(
         widget.session.document,
         name: name,
         path: await path(),
       );
-      if (!mounted) return opened.dispose();
-      _opened.add(opened);
-    } on Object catch (failure) {
-      answer = wordsOf(failure);
-    }
-    if (!mounted) return;
+    });
+    if (!mounted) return opened?.dispose();
     setState(() {
-      _busy = false;
+      if (opened case final OpenedTemplate made) _opened.add(made);
       _answer = answer;
     });
   }
@@ -88,38 +80,49 @@ class _TemplatesSectionState extends State<TemplatesSection> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: <Widget>[
-      for (final TemplateOffer offer in carriedTemplates())
-        ListTile(
-          enabled: !_busy,
-          leading: const Icon(Icons.card_giftcard),
-          title: Text(offer.name),
-          subtitle: const Text('the card this app carries'),
-          trailing: TextButton(
-            onPressed: _busy
-                ? null
-                : () => unawaited(
-                    _open(offer.name, () => offer.putIn(widget.session.folder)),
-                  ),
-            child: const Text('Open'),
-          ),
-        ),
-      Row(
-        children: <Widget>[
-          Expanded(
-            child: TextField(
-              controller: _path,
-              enabled: !_busy,
-              decoration: const InputDecoration(
-                labelText: 'Or the path of a template',
+      // An open is offered while the turn to change the project is free. Typing a path is no edit,
+      // and the turn does not stop it.
+      ValueListenableBuilder<bool>(
+        valueListenable: widget.session.edits,
+        builder: (_, bool isFree, Widget? pathField) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            for (final TemplateOffer offer in carriedTemplates())
+              ListTile(
+                enabled: isFree,
+                leading: const Icon(Icons.card_giftcard),
+                title: Text(offer.name),
+                subtitle: const Text('the card this app carries'),
+                trailing: TextButton(
+                  onPressed: isFree
+                      ? () => unawaited(
+                          _open(
+                            offer.name,
+                            () => offer.putIn(widget.session.folder),
+                          ),
+                        )
+                      : null,
+                  child: const Text('Open'),
+                ),
               ),
-              onSubmitted: (_) => _openWhatWasWritten(),
+            Row(
+              children: <Widget>[
+                Expanded(child: pathField!),
+                TextButton(
+                  onPressed: isFree ? _openWhatWasWritten : null,
+                  child: const Text('Open by path'),
+                ),
+              ],
             ),
+          ],
+        ),
+        child: TextField(
+          controller: _path,
+          decoration: const InputDecoration(
+            labelText: 'Or the path of a template',
           ),
-          TextButton(
-            onPressed: _busy ? null : _openWhatWasWritten,
-            child: const Text('Open by path'),
-          ),
-        ],
+          onSubmitted: (_) => _openWhatWasWritten(),
+        ),
       ),
       RefusalSlot(words: _answer),
       for (final OpenedTemplate opened in _opened)

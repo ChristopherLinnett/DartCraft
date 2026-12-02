@@ -28,6 +28,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'card_rows.dart';
 import 'editor_steps.dart';
 import 'parent_assets.dart';
 import 'support.dart';
@@ -35,9 +36,6 @@ import 'support.dart';
 /// The words the engine answers a call to a composition it has let go of with. Nothing of this
 /// package writes them: they are the engine's.
 const String goneWords = 'no composition';
-
-/// A card row's own words: its name and the kind the engine answers it, in one line.
-final RegExp rowWords = RegExp(r'^.+\([a-z]+\)$');
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -126,7 +124,16 @@ void main() {
     required Finder check,
   }) async {
     tester.widget<TextField>(field).controller!.text = text;
-    await until(tester, check);
+    // The check is offered once the project's turn is free: the edit before may hold it still,
+    // until the document has read what came of it.
+    await waitFor(
+      tester,
+      () =>
+          check.evaluate().isNotEmpty &&
+          tester.widget<IconButton>(check).onPressed != null,
+      'the check of ${jsonEncode(text)} offered',
+    );
+    await tester.pumpAndSettle();
     await tester.ensureVisible(check);
     await tester.pumpAndSettle();
     await tester.tap(check);
@@ -138,17 +145,6 @@ void main() {
     of: find.byKey(ValueKey<String>(control)),
     matching: find.byType(IconButton),
   );
-
-  /// Every line of the open card, in the words the pane shows it.
-  List<String> cardWords(WidgetTester tester) => <String>[
-    for (final Text text in tester.widgetList<Text>(
-      find.descendant(
-        of: find.byType(TemplateInstanceCard),
-        matching: find.byType(Text),
-      ),
-    ))
-      if (text.data case final String words) words,
-  ];
 
   /// What the pane shows the control [control] holds, in the words of its field.
   String shownOf(WidgetTester tester, String control) => tester
@@ -220,7 +216,7 @@ void main() {
         tester,
         theTextField(),
         text,
-        check: find.byTooltip('Write it'),
+        check: find.widgetWithIcon(IconButton, Icons.check),
       );
       await waitFor(
         tester,
@@ -374,7 +370,6 @@ void main() {
       switch (control.type) {
         case textControlType:
           expect(stored, fill, reason: name);
-          expect(shownOf(tester, name), fill, reason: name);
         case colourControlType:
           expect(stored, <Matcher>[
             for (int at = 1; at < 7; at += 2)
@@ -402,6 +397,15 @@ void main() {
             'project': anything,
           }, reason: '$name holds the item of the project\'s copy of the file');
       }
+      // And the field shows what the engine stored, in its own words, as the card heard it: a text
+      // and a colour as they were written, a number as the engine counts it, and a file as the item
+      // the engine made of it, which is no path.
+      final String stands = switch (control.type) {
+        textControlType || colourControlType => fill,
+        _ => '$stored',
+      };
+      expect(shownIn(tester, fieldOfControl(name)), stands, reason: name);
+      expect(shownOf(tester, name), stands, reason: name);
       answeredLines.add(
         '$name (${control.type}): wrote ${jsonEncode(fill)}, held '
         '${jsonEncode(was)}, the pane now shows '
@@ -447,34 +451,16 @@ void main() {
           'the frame is made of the project\'s copy, not of the original file',
     );
 
-    // Every control the engine answered is accounted for: the fillable ones above, each
-    // in the field its type says; the rest shown on the card as ones there is no filling
-    // here, each with the words of its own type, and no more such words than those
-    // controls. The rows carry every one of them once, by name and kind.
+    // Every control the engine answered is accounted for, each in its own row and in the engine's
+    // order: the fillable ones above, each in the field its type says; the rest shown on the card
+    // as ones there is no filling here, each with the words of its own type in its own row.
     final List<TemplateControl> unfilled = answered
         .where((TemplateControl c) => !fillable.contains(c.type))
         .toList();
-    final List<String> said = cardWords(tester);
-    for (final TemplateControl control in unfilled) {
-      expect(
-        said.where((String words) => words == cannotFillWords(control)),
-        isNotEmpty,
-        reason:
-            '${control.name} of type ${control.type} is not shown as unfilled',
-      );
-    }
-    expect(
-      said.where((String words) => words.startsWith(cannotFillStart)),
-      hasLength(unfilled.length),
-      reason:
-          'more controls say they cannot be filled than the engine answered',
-    );
-    expect(
-      said.where((String words) => rowWords.hasMatch(words)),
-      hasLength(answered.length),
-      reason:
-          'a row of the card is neither of a filled nor of an unfilled control',
-    );
+    expect(cardRows(), <List<String>>[
+      for (final TemplateControl control in answered)
+        rowOf(control, fillable: fillable.contains(control.type)),
+    ], reason: 'a row of the card is not its own control\'s');
     debugPrint(
       'the controls the pane cannot fill: <String>['
       '${[for (final TemplateControl c in unfilled) '${c.name} (${c.type})']}]',
@@ -689,12 +675,14 @@ void main() {
 
     await made(tester, document, document.undo);
     expect(
-      document.activeComposition.value!.active,
-      isNull,
+      document.compositions.value!.compositions,
+      isEmpty,
       reason: 'one undo took the composition and its layer back together',
     );
+    expect(document.activeComposition.value!.active, isNull);
+    expect(find.byType(TextRow), findsNothing);
     expect(
-      find.text('Add text'),
+      find.text('Nothing is open to write in'),
       findsOneWidget,
       reason: 'the pane says again that nothing is open to write in',
     );

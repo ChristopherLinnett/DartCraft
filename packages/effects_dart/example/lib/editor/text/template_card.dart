@@ -7,6 +7,7 @@ import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../common/edit_turn.dart';
 import '../common/failure_words.dart';
 import '../common/media_importer.dart';
 import '../common/media_source.dart';
@@ -56,9 +57,9 @@ class _TemplateInstanceCardState extends State<TemplateInstanceCard> {
   final ValueNotifier<CraftException?> _refused =
       ValueNotifier<CraftException?>(null);
 
-  /// How many turns have not ended, and the end of the last of them.
-  int _turns = 0;
-  Future<void> _lastTurn = Future<void>.value();
+  /// How many of the card's calls have not ended, and the end of the last of them.
+  int _calls = 0;
+  Future<void> _lastCall = Future<void>.value();
 
   /// A file this card imported whose control the engine refused: the path and the item made of it,
   /// one value, so a second try of the same file can set again without importing twice for it —
@@ -69,7 +70,7 @@ class _TemplateInstanceCardState extends State<TemplateInstanceCard> {
   @override
   void initState() {
     super.initState();
-    unawaited(_inTurn(_read));
+    unawaited(_inOrder(_read));
   }
 
   @override
@@ -79,19 +80,19 @@ class _TemplateInstanceCardState extends State<TemplateInstanceCard> {
   }
 
   /// Makes [calls] once those asked for before them have ended, so that no read lands beside a fill:
-  /// a field that is left writes itself whatever the card is doing then. The card is busy from the
-  /// asking to the end.
-  Future<T> _inTurn<T>(Future<T> Function() calls) async {
-    final Future<void> before = _lastTurn;
+  /// a fill, which has the project's turn, waits for a read of the card's on its way, which takes
+  /// none. The card is busy from the asking to the end.
+  Future<T> _inOrder<T>(Future<T> Function() calls) async {
+    final Future<void> before = _lastCall;
     final Completer<void> ended = Completer<void>();
-    _lastTurn = ended.future;
-    setState(() => _turns++);
+    _lastCall = ended.future;
+    setState(() => _calls++);
     try {
       await before;
       return await calls();
     } finally {
       ended.complete();
-      if (mounted) setState(() => _turns--);
+      if (mounted) setState(() => _calls--);
     }
   }
 
@@ -133,13 +134,20 @@ class _TemplateInstanceCardState extends State<TemplateInstanceCard> {
     TemplateControl control,
     ControlField field,
     String written,
-  ) => _inTurn(() async {
-    if (field.takesFile) {
-      await _fillMedia(control, written);
-    } else {
-      await widget.opened.ask(
-        (TemplateInstance instance) => field.fill(instance, control, written),
-      );
+  ) => _inOrder(() async {
+    try {
+      if (field.takesFile) {
+        await _fillMedia(control, written);
+      } else {
+        await widget.opened.ask(
+          (TemplateInstance instance) => field.fill(instance, control, written),
+        );
+      }
+    } on Object {
+      // A fill that stopped partway may have changed the project, as an import that stands has:
+      // the document reads it before the turn the fill has is given back.
+      await widget.session.document.refresh();
+      rethrow;
     }
     for (final TemplateControl now
         in await _read() ?? const <TemplateControl>[]) {
@@ -211,7 +219,7 @@ class _TemplateInstanceCardState extends State<TemplateInstanceCard> {
 
   @override
   Widget build(BuildContext context) {
-    final bool busy = _turns > 0;
+    final bool busy = _calls > 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -226,7 +234,7 @@ class _TemplateInstanceCardState extends State<TemplateInstanceCard> {
             IconButton(
               icon: const Icon(Icons.refresh),
               tooltip: 'Read its controls',
-              onPressed: busy ? null : () => unawaited(_inTurn(_read)),
+              onPressed: busy ? null : () => unawaited(_inOrder(_read)),
             ),
             IconButton(
               icon: const Icon(Icons.close),
@@ -243,6 +251,7 @@ class _TemplateInstanceCardState extends State<TemplateInstanceCard> {
               control: control,
               busy: busy,
               refused: _refused,
+              edits: widget.session.edits,
               fill: (ControlField field, String written) =>
                   _fill(control, field, written),
             )
@@ -263,6 +272,7 @@ class _ControlRow extends StatelessWidget {
     required this.control,
     required this.busy,
     required this.refused,
+    required this.edits,
     required this.fill,
   });
 
@@ -271,6 +281,9 @@ class _ControlRow extends StatelessWidget {
 
   /// The refusal of the last read of the controls, passed to the field beside them.
   final ValueListenable<CraftException?> refused;
+
+  /// The turn to change the project, which a fill takes.
+  final EditTurn edits;
 
   final Future<String?> Function(ControlField field, String written) fill;
 
@@ -287,6 +300,7 @@ class _ControlRow extends StatelessWidget {
             label: field.label,
             engineText: field.holds,
             refused: refused,
+            edits: edits,
             multiline: field.multiline,
             busy: busy,
             finish: (String written) => fill(field, written),

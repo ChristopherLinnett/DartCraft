@@ -23,7 +23,6 @@ import 'package:effects_dart_example/editor/inspector/number_cell.dart';
 import 'package:effects_dart_example/editor/inspector/property_group.dart';
 import 'package:effects_dart_example/editor/inspector/property_outline.dart';
 import 'package:effects_dart_example/editor/inspector/property_row.dart';
-import 'package:effects_dart_example/editor/inspector/refusal.dart';
 import 'package:effects_dart_example/editor/inspector/type_sheet.dart';
 import 'package:effects_dart_example/editor/inspector/value_editor.dart';
 import 'package:effects_dart_example/editor/inspector/value_words.dart';

@@ -7,7 +7,7 @@ import 'dart:async';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../common/failure_words.dart';
+import '../common/edit_turn.dart';
 import '../common/project_session.dart';
 import 'apply_field.dart';
 import 'slice_view.dart';
@@ -27,50 +27,46 @@ class TextLayers extends StatefulWidget {
 }
 
 class _TextLayersState extends State<TextLayers> {
-  bool _busy = false;
   String? _answer;
 
-  /// Adds a text layer, and says what the engine refused it with.
+  /// Adds a text layer with the project's turn, and says what the engine refused it with, or why it
+  /// was not made.
   Future<void> _add() async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _answer = null;
-    });
-    String? answer;
-    try {
-      await addTextLayer(widget.session.document);
-    } on Object catch (failure) {
-      answer = wordsOf(failure);
-    }
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _answer = answer;
-    });
+    setState(() => _answer = null);
+    final String? answer = await editInTurn(
+      widget.session,
+      () => addTextLayer(widget.session.document),
+    );
+    if (mounted) setState(() => _answer = answer);
   }
 
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: <Widget>[
-      FilledButton.icon(
-        onPressed: _busy ? null : () => unawaited(_add()),
-        icon: const Icon(Icons.title),
-        label: const Text(addTextWords),
+      ValueListenableBuilder<bool>(
+        valueListenable: widget.session.edits,
+        builder: (_, bool isFree, _) => FilledButton.icon(
+          onPressed: isFree ? () => unawaited(_add()) : null,
+          icon: const Icon(Icons.title),
+          label: const Text(addTextWords),
+        ),
       ),
       RefusalSlot(words: _answer),
-      _ActiveText(document: widget.session.document, busy: _busy),
+      _ActiveText(
+        document: widget.session.document,
+        edits: widget.session.edits,
+      ),
     ],
   );
 }
 
 /// The text layers of the composition the document says is active.
 class _ActiveText extends StatelessWidget {
-  const _ActiveText({required this.document, required this.busy});
+  const _ActiveText({required this.document, required this.edits});
 
   final EffectsDocument document;
-  final bool busy;
+  final EditTurn edits;
 
   @override
   Widget build(BuildContext context) => SliceView<ActiveCompositionState>(
@@ -81,7 +77,7 @@ class _ActiveText extends StatelessWidget {
         key: ValueKey<int>(comp),
         document: document,
         comp: comp,
-        busy: busy,
+        edits: edits,
       ),
       null => const Text('Nothing is open to write in'),
     },
@@ -94,12 +90,12 @@ class _CompositionText extends StatelessWidget {
     super.key,
     required this.document,
     required this.comp,
-    required this.busy,
+    required this.edits,
   });
 
   final EffectsDocument document;
   final int comp;
-  final bool busy;
+  final EditTurn edits;
 
   List<int> _textLayersOf(CompositionLayers listed) => <int>[
     for (final LayerState layer in listed.layers)
@@ -122,7 +118,7 @@ class _CompositionText extends StatelessWidget {
               document: document,
               comp: comp,
               layer: layer,
-              busy: busy,
+              edits: edits,
             ),
         ],
       ),
@@ -133,13 +129,13 @@ class _CompositionText extends StatelessWidget {
 /// One text layer of the composition: its text in the pane's own field, and what the engine answers
 /// about it where it answers none.
 class TextRow extends StatelessWidget {
-  /// The row of [layer], in the composition [comp] of [document].
+  /// The row of [layer], in the composition [comp] of [document], written with the turn [edits].
   const TextRow({
     super.key,
     required this.document,
     required this.comp,
     required this.layer,
-    this.busy = false,
+    required this.edits,
   });
 
   /// The document whose text this is.
@@ -151,8 +147,8 @@ class TextRow extends StatelessWidget {
   /// The layer.
   final int layer;
 
-  /// Whether the pane is making a call of its own.
-  final bool busy;
+  /// The turn to change the project, which a write of the row takes.
+  final EditTurn edits;
 
   @override
   Widget build(BuildContext context) {
@@ -180,7 +176,7 @@ class TextRow extends StatelessWidget {
             label: state.name,
             engineText: text,
             refused: tree.error,
-            busy: busy,
+            edits: edits,
             multiline: true,
             finish: (String written) =>
                 writeText(document, comp: comp, layer: layer, text: written),
