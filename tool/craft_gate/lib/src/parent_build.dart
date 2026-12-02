@@ -142,12 +142,15 @@ String _partIn(Directory folder, String part) =>
 /// or a tool of it is still at work and what to remove. No build takes a
 /// held lock over, since a tool a killed build started can outlive it.
 ///
-/// A built parent holds, beside its libraries and models, what the parent's
-/// own scripts make: the Birthday Card by `tools/birthday-card.sh` and the
-/// engine's command line by `tools/oracle.sh` ([builtParentMadeParts]). A
-/// commit whose checkout lacks either script is refused before anything is
-/// built. A parent that stands without one of them, built before the command
-/// made it, is not left so: the command makes what it lacks in a folder of its
+/// A built parent holds, beside its libraries and models, what its own scripts
+/// make and what its own corpus is: the Birthday Card by
+/// `tools/birthday-card.sh`, the engine's command line by `tools/oracle.sh`,
+/// and the conformance corpus copied from the checkout with the folder of its
+/// fixtures beside it, byte for byte ([builtParentMadeParts]). A commit whose
+/// checkout lacks one of the scripts, or holds no corpus, is refused before
+/// anything is built, naming the script or the file. A parent that stands
+/// without one of them, built before the command made it, is not left so: the
+/// command makes what it lacks in a folder of its
 /// own and moves it in whole, the one change a built parent ever takes. With
 /// [addMissingParts] false it leaves such a parent as it is, which a move of a
 /// pin asks for, since a move needs those parts only where it uses them.
@@ -770,7 +773,7 @@ final class _Build {
       }
     }
 
-    if (!_scriptsPresent(checkout)) return 1;
+    if (!_madePartsPresent(checkout)) return 1;
 
     final temporary = temporaryParentIn(parents, commit);
     if (temporary.existsSync()) {
@@ -923,7 +926,7 @@ final class _Build {
     final fit = own
         ? await _ownCheckout(checkout)
         : await _namedCheckout(checkout);
-    if (!fit || !_scriptsPresent(checkout)) return 1;
+    if (!fit || !_madePartsPresent(checkout)) return 1;
     final built = builtParentIn(parents, commit);
     final scratch = temporaryPartsIn(parents, commit);
     if (scratch.existsSync()) {
@@ -1005,11 +1008,12 @@ final class _Build {
     }
   }
 
-  /// Whether [checkout] holds the two scripts that make the parts of a built
-  /// parent beside its libraries, the refusal said when one is missing: a
-  /// commit that has none is no commit to build from, and it is found before
-  /// anything is built.
-  bool _scriptsPresent(Directory checkout) {
+  /// Whether [checkout] holds what every part of a built parent beside its
+  /// libraries is made from: the two scripts that run, and the conformance
+  /// corpus that is copied. The refusal said when one is missing: a commit
+  /// that cannot make a part is no commit to build from, and it is found
+  /// before anything is built.
+  bool _madePartsPresent(Directory checkout) {
     for (final script in _partScripts) {
       if (!File(p.join(checkout.path, 'tools', script)).existsSync()) {
         say(
@@ -1020,14 +1024,28 @@ final class _Build {
         return false;
       }
     }
+    if (!File(p.join(checkout.path, builtParentCorpus)).existsSync()) {
+      final what = builtParentMadeParts
+          .firstWhere((made) => made.part == builtParentCorpus)
+          .what;
+      say(
+        'parent: the checkout at $commit has no $what: '
+        '$builtParentCorpus is not in ${checkout.path}; a built parent holds '
+        'the corpus of the parent it is built from: name a commit that has '
+        'it.',
+      );
+      return false;
+    }
     return true;
   }
 
-  /// Makes [parts] of a built parent in [into], laid out as a built parent is,
-  /// by the parent's own scripts: the Birthday Card by
-  /// `tools/birthday-card.sh`, and the engine's command line by the program
-  /// `tools/oracle.sh` prints the path of, copied with its mode. Answers
-  /// nothing when each stands, or the words that say how one did not.
+  /// Makes [parts] of a built parent in [into], laid out as a built parent is:
+  /// the Birthday Card by the parent's own `tools/birthday-card.sh`, the
+  /// engine's command line by the program `tools/oracle.sh` prints the path
+  /// of, copied with its mode, and the conformance corpus by a copy of its
+  /// file with the folder of its fixtures beside it, byte for byte as the
+  /// checkout holds them. Answers nothing when each stands, or the words that
+  /// say how one did not.
   Future<String?> _makeParts(
     Directory checkout,
     Directory into,
@@ -1074,6 +1092,22 @@ final class _Build {
         'rsync',
         ['-a', program.path, '${target.parent.path}${p.separator}'],
         saying: 'copying ${program.path} into ${target.parent.path}',
+        directory: checkout,
+      );
+      if (copied != null) return copied;
+    }
+    if (parts.contains(builtParentCorpus)) {
+      final corpus = File(_partIn(into, builtParentCorpus));
+      final copied = await _tool(
+        'the copy of the conformance corpus',
+        'rsync',
+        [
+          '-a',
+          p.join(checkout.path, builtParentCorpus),
+          p.join(checkout.path, builtParentCorpusFixtures),
+          '${corpus.parent.path}${p.separator}',
+        ],
+        saying: 'copying the conformance corpus into ${corpus.parent.path}',
         directory: checkout,
       );
       if (copied != null) return copied;

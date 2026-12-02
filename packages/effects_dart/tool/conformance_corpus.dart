@@ -4,15 +4,12 @@
 //
 //   dart run tool/conformance_corpus.dart
 //
-// The corpus is the parent's own, and no copy of it is kept here. A built parent holds the
-// libraries and what its scripts make, and none of the parent's source folders, so the corpus is read
-// from the clone of the parent the gate's `parent build` keeps under the folder of built parents: out
-// of git, as the pinned commit holds it, and never from the files that stand checked out there. That
-// clone is one for every pin of the machine, so what stands in it is whatever commit was built last,
-// and a parent that stands built is never checked out again. The pinned parent's commit is written
-// beside the corpus, and the integration tests refuse a corpus that names another.
+// The corpus is the parent's own, and no copy of it is kept here. The corpus is a part of the built
+// parent: `dart run craft_gate:parent build` copies it from the parent's checkout when it builds a
+// parent, and adds it to a parent built before it held one. The read asks that built parent, so a
+// folder of built parents is all it needs: no git, and no clone of the parent. The pinned parent's
+// commit is written beside the corpus, and the integration tests refuse a corpus that names another.
 
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -22,53 +19,38 @@ import 'package:path/path.dart' as p;
 import '../example/integration_test/conformance/corpus_files.dart';
 import 'put_tool.dart';
 
-/// The parent's conformance corpus as the pinned commit holds it.
+/// The parent's conformance corpus as its built parent holds it.
 final class PinnedCorpus {
   const PinnedCorpus._(this.corpus, this.fixtures);
 
-  /// Reads the corpus at the pin [pin] from the clone of the parent the folder of built parents
-  /// [environment] names keeps ([ownedCheckoutIn]). Git is only asked: nothing of the clone changes.
+  /// Reads the corpus of the built parent of [pin], in the folder of built parents [environment]
+  /// names ([Parent.built]): the corpus file as the made part it is ([Parent.madePart]), and the
+  /// files of its fixtures folder beside it.
   ///
-  /// Throws a [PinRefusal] when [environment] names no folder of built parents, when that folder holds
-  /// no clone of the parent or one without the pinned commit, each with the command that mends it,
-  /// when the commit holds no corpus, and when a fixture of it is anything but a file.
+  /// Throws a [PinRefusal] when [environment] names no folder of built parents, when that folder
+  /// holds no built parent of the pin, when that parent holds no corpus — a parent built before the
+  /// command made one, named with the command that adds it — and when an entry of the fixtures
+  /// folder is anything but a file.
   factory PinnedCorpus.read({
     required Parent pin,
     required Map<String, String> environment,
   }) {
-    final String? parents = parentsFolder(environment);
-    if (parents == null) throw const PinRefusal(parentsNotSet);
-    final Directory clone = ownedCheckoutIn(parents, pin.repository);
-    if (!clone.existsSync()) {
-      throw PinRefusal(
-        'the folder of built parents holds no clone of the parent in ${clone.path}, which '
-        '$parentBuildCommand makes as it builds one; make it with: '
-        'git clone ${pin.repository} "${clone.path}"',
-      );
-    }
-    final _Commit commit = _Commit(clone, pin.commit);
-    if (!commit.isThere) {
-      throw PinRefusal(
-        '${clone.path} holds no commit ${pin.commit}, which the repository pins; fetch it with: '
-        'git -C "${clone.path}" fetch origin',
-      );
-    }
-    const String file = '$parentCorpusFolder/$corpusFile';
-    final Uint8List? corpus = commit.file(file);
-    if (corpus == null) {
-      throw PinRefusal(
-        '${clone.path} holds no $file at the pinned commit ${pin.commit}',
-      );
-    }
-    const String folder = '$parentCorpusFolder/$fixturesFolder';
-    return PinnedCorpus._(corpus, <String, Uint8List>{
-      for (final String path in commit.entriesOf(folder))
-        p.posix.basename(path):
-            commit.file(path) ??
-            (throw PinRefusal(
-              '$path is no file at the pinned commit ${pin.commit}: the fixtures of the corpus are '
-              'the files of one folder',
-            )),
+    final Directory built = pin.built(environment);
+    final File corpus = pin.madePart(built, builtParentCorpus);
+    final Directory fixtures = Directory(
+      p.joinAll([built.path, ...builtParentCorpusFixtures.split('/')]),
+    );
+    return PinnedCorpus._(corpus.readAsBytesSync(), <String, Uint8List>{
+      for (final FileSystemEntity entry
+          in fixtures.existsSync()
+              ? fixtures.listSync(followLinks: false)
+              : <FileSystemEntity>[])
+        p.basename(entry.path): entry is File
+            ? entry.readAsBytesSync()
+            : throw PinRefusal(
+                '${entry.path} is no file in the built parent ${built.path}: '
+                'the fixtures of the corpus are the files of one folder',
+              ),
     });
   }
 
@@ -77,52 +59,6 @@ final class PinnedCorpus {
 
   /// The files of the corpus's fixtures folder, by name.
   final Map<String, Uint8List> fixtures;
-}
-
-/// A commit of the clone in [clone], read out of git and never from what stands checked out there.
-final class _Commit {
-  const _Commit(this.clone, this.id);
-
-  final Directory clone;
-  final String id;
-
-  /// Whether the clone holds the commit.
-  bool get isThere => _git(<String>['cat-file', '-e', '$id^{commit}']) != null;
-
-  /// The paths of what the folder [path] holds in the commit, from the repository's root.
-  List<String> entriesOf(String path) => utf8
-      .decode(
-        _git(<String>['ls-tree', '-z', '--name-only', id, '$path/']) ??
-            const <int>[],
-      )
-      .split('\u0000')
-      .where((String entry) => entry.isNotEmpty)
-      .toList();
-
-  /// The bytes of the file [path] in the commit, or null when it holds none there: no entry, a folder,
-  /// or a link, whose bytes would be the name of what it leads to.
-  Uint8List? file(String path) {
-    final Uint8List? mode = _git(<String>[
-      'ls-tree',
-      '--format=%(objectmode)',
-      id,
-      path,
-    ]);
-    if (mode == null || !utf8.decode(mode).startsWith('100')) return null;
-    return _git(<String>['cat-file', 'blob', '$id:$path']);
-  }
-
-  /// What git answers to [arguments] in the clone, or null when it fails.
-  Uint8List? _git(List<String> arguments) {
-    final ProcessResult result = Process.runSync('git', <String>[
-      '-C',
-      clone.path,
-      ...arguments,
-    ], stdoutEncoding: null);
-    return result.exitCode == 0
-        ? Uint8List.fromList(result.stdout as List<int>)
-        : null;
-  }
 }
 
 /// Writes the corpus of the parent at the pin of [repository], as [environment] names the folder of
