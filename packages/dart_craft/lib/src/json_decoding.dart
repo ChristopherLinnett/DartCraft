@@ -6,6 +6,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'craft_exception.dart';
+import 'own_words.dart';
 import 'reply_bytes.dart';
 
 /// The size, in bytes, up to which a plain reply is decoded on the UI isolate and above which it goes through
@@ -105,6 +106,10 @@ Future<Object?> decodeJson(
 
 /// [decodeJson] for a reply in either of the forms it crosses in: the isolate that decodes a native reply makes its
 /// own view of the block, so the bytes are never copied to it.
+///
+/// An isolate that ends before it answers, as a hot restart leaves every isolate but the root one, is told as an
+/// [InternalErrorException] in this package's own words: the reply had come over and nothing was heard of its
+/// reading being lost, so the engine is none the worse and answers the next call.
 Future<Object?> decodeReply(
   ReplyBytes bytes, {
   JsonKind kind = JsonKind.reply,
@@ -124,9 +129,21 @@ Future<Object?> decodeReply(
           );
   }
 
-  return bytes.length <= kind.inlineLimit
-      ? decode()
-      : await runOffIsolate(decode);
+  if (bytes.length <= kind.inlineLimit) {
+    return decode();
+  }
+  try {
+    return await runOffIsolate(decode);
+  } on RemoteError catch (ended) {
+    // The isolate that was given the reply ended before it answered. An isolate's end is one message with no
+    // result in it, whether it ended itself or was ended from outside — as every isolate but the root one ends
+    // at a hot restart — and so `Isolate.run` has nothing to give back but that it happened. What the runtime
+    // calls it is no rule of this package's: a reply this package asked for and lost on the way is told like
+    // every other failure of the crossing, in its own words, and the next call is answered.
+    throw ownWords(
+      'the isolate that reads a reply ended before it answered: $ended',
+    );
+  }
 }
 
 /// What [parse] answers. A `FormatException` it throws becomes the [InternalErrorException] that says [what]
