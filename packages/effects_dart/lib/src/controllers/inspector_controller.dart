@@ -233,9 +233,9 @@ final class InspectorController extends DocumentController {
           undoStep: undoStep,
         );
         at = moved.on(clock);
-        // What the engine said of the move, in its own words, travels to the gesture's end,
-        // which answers with the last of them: a drag whose keyframe ends where the engine
-        // warns of it comes home with the engine's sentence for it.
+        // What the engine said of the move, in its own words, rides to the gesture's end:
+        // a drag whose keyframe ends where the engine warns of it comes home with that
+        // sentence.
         return moved.warning;
       },
     );

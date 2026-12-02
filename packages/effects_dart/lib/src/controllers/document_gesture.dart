@@ -80,8 +80,8 @@ final class DocumentGesture<T extends Object> {
   /// [send] makes one call to the engine through [document]'s engine and completes when it is
   /// answered. It is called with the latest value, never while a call of this gesture is
   /// unanswered. It answers what the call was answered with to say: the engine's own words of a
-  /// warning, or `null` when the call said nothing; the gesture keeps each answer, and its [end]
-  /// answers with the last.
+  /// warning, or `null` when the call said nothing; what the gesture answers with at its end is
+  /// [end]'s to say.
   ///
   /// [from], when given, is the value the gesture starts from, which the document holds already:
   /// a first value equal to it is not sent, and a cancel shows it while it ends. [fit], when
@@ -194,9 +194,11 @@ final class DocumentGesture<T extends Object> {
 
   int _answered = 0;
 
-  /// The words the last call that was answered was answered with to say, which the engine
-  /// answers of a call it warns of and `null` answers of one it does not. The gesture's [end]
-  /// answers with the last of them, so an app tells what the engine said of the gesture.
+  /// What an [end] answers with: the words the last call that was answered was answered with to
+  /// say, which the engine answers of a call it warns of and `null` answers of one it does not.
+  /// A [cancel] or a [dispose] settles it to `null` for good, as it ends the gesture: an edit
+  /// taken back, or one given up, has nothing to say at an end, and nothing answered later can
+  /// put words back.
   String? _lastSaid;
 
   /// The value the gesture shows: the latest it was given, as its `fit` made it, from the first
@@ -262,7 +264,9 @@ final class DocumentGesture<T extends Object> {
   /// before it. The slices are true all the same: the round has read what the engine holds.
   ///
   /// It answers the last thing a call of the gesture was answered with to say: the engine's own
-  /// words of it, or `null` when the last call that was answered said nothing.
+  /// words of it, or `null` when the last call that was answered said nothing. An end that
+  /// follows a [cancel] or a [dispose] answers `null` however its calls were answered: the edit
+  /// those words stood for was taken back or given up, and is this gesture's no longer.
   Future<String?> end() async {
     await _close(sendLast: true);
     return _lastSaid;
@@ -314,6 +318,9 @@ final class DocumentGesture<T extends Object> {
     if (_phase == _Phase.ended) {
       return;
     }
+    // Whatever a call was answered with stood for an edit this is giving up, not one it
+    // ends: the gesture has nothing to say afterwards, and nothing answered later says it.
+    _lastSaid = null;
     _takeBackFrameAsk();
     _finish();
   }
@@ -348,13 +355,18 @@ final class DocumentGesture<T extends Object> {
       if (_phase != _Phase.closing) {
         return;
       }
-      if (_cancelling && _error.value == null) {
-        _restored = await _takeBack();
-        if (_phase != _Phase.closing) {
-          return;
-        }
-        if (_restored && _from != null) {
-          _show(_from);
+      if (_cancelling) {
+        // The words a call was answered with stood for the edit this takes back, or one
+        // lost beside it: an end that follows a cancel answers nothing, undo or no undo.
+        _lastSaid = null;
+        if (_error.value == null) {
+          _restored = await _takeBack();
+          if (_phase != _Phase.closing) {
+            return;
+          }
+          if (_restored && _from != null) {
+            _show(_from);
+          }
         }
       }
       _endBurst();
@@ -495,7 +507,11 @@ final class DocumentGesture<T extends Object> {
       }
       _sends++;
       final String? said = await _send(value);
-      _lastSaid = said;
+      if (_phase != _Phase.ended) {
+        // An ending has already said what the gesture answers with at its end; an
+        // answer that lands after one belongs to no ending of this gesture.
+        _lastSaid = said;
+      }
       _answered++;
     } on CraftException catch (failure) {
       _refused(failure);

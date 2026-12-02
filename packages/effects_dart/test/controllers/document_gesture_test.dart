@@ -642,6 +642,75 @@ void main() {
       );
     });
 
+    test('its end after a cancel answers nothing: the cancel took back the '
+        'edit the last answer stood for', () async {
+      final Rig rig = Rig();
+      final DocumentGesture<double> warned = DocumentGesture<double>(
+        rig.h.document,
+        frames: rig.frames,
+        send: (double value) async {
+          await rig.h.document.engine.exec(
+            command,
+            params: <String, Object?>{'value': value},
+          );
+          return 'the engine warned of it';
+        },
+      )..update(1);
+      await rig.frame();
+      await settle();
+      rig.stepOnTop('sGesture');
+      expect(
+        await warned.cancel(),
+        isTrue,
+        reason: 'the step it takes back is the gesture\'s own',
+      );
+      expect(
+        await warned.end(),
+        isNull,
+        reason: 'the edit the warning was said of is no more',
+      );
+    });
+
+    test('its end after a dispose answers nothing: the dispose gave up the '
+        'edit the last answer stood for', () async {
+      final Rig rig = Rig();
+      final DocumentGesture<double> warned = DocumentGesture<double>(
+        rig.h.document,
+        frames: rig.frames,
+        send: (double value) async => 'the engine warned of it',
+      )..update(1);
+      await rig.frame();
+      await settle();
+      warned.dispose();
+      expect(
+        await warned.end(),
+        isNull,
+        reason: 'a gesture that gave its edit up has nothing to say for it',
+      );
+    });
+
+    test('its end answers nothing when only a call answered after its '
+        'dispose had something to say', () async {
+      final Completer<String> answer = Completer<String>();
+      final Rig rig = Rig();
+      final DocumentGesture<double> warned = DocumentGesture<double>(
+        rig.h.document,
+        frames: rig.frames,
+        send: (double value) => answer.future,
+      )..update(1);
+      await rig.frame();
+      await settle();
+      warned.dispose();
+      expect(await warned.end(), isNull, reason: 'the call is still out');
+      answer.complete('the engine warned of it');
+      await settle();
+      expect(
+        await warned.end(),
+        isNull,
+        reason: 'what a disposed gesture learns is no one\'s to say at an end',
+      );
+    });
+
     test('its end lets the call in flight be answered before it sends the '
         'last value', () async {
       final Rig rig = Rig()..gesture.update(1);

@@ -870,6 +870,30 @@ void main() {
       }
     });
 
+    test('is refused when a keyframe\'s warning is not the text the engine '
+        'answers it with', () {
+      // The engine answers a keyframe's warning in words, or holds the key back:
+      // any other shape is the engine replying badly, refused as such, naming
+      // where in the reply the value sits, as any field of a wrong kind is.
+      for (final (Object? given, String words) in <(Object?, String)>[
+        (null, 'null'),
+        (90, 'a number'),
+        (<String, Object?>{}, 'an object'),
+      ]) {
+        final String expected =
+            '`get_property`: the engine replied with $words for '
+            '`keys[0].warning` where text was expected';
+        expect(
+          () => parse(
+            read,
+            withField(line, <Object>['keys', 0, 'warning'], given),
+          ),
+          throwsA(internalError(expected)),
+          reason: expected,
+        );
+      }
+    });
+
     test('reads every field by its name', () {
       expectReadByName(read, line, <List<Object>, String>{
         <Object>['uid']: 'a whole number',
