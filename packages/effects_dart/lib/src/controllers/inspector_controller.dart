@@ -15,6 +15,7 @@ import '../run_step.dart';
 import '../state/document_slice.dart';
 import '../state/editor_values.dart';
 import '../state/effects_document.dart';
+import '../state/reply_parsers.dart';
 import '../state/reply_value.dart';
 import 'controller_replies.dart';
 import 'document_controller.dart';
@@ -127,13 +128,18 @@ final class InspectorController extends DocumentController {
     final String undoStep = DocumentGesture.undoStepKey();
     return beginGesture<Object>(
       from: from,
-      send: (Object value) => engine.prop.set_(
-        layer: layer,
-        path: path,
-        value: value,
-        merge: undoStep,
-        extra: inComposition(composition),
-      ),
+      send: (Object value) async {
+        await engine.prop.set_(
+          layer: layer,
+          path: path,
+          value: value,
+          merge: undoStep,
+          extra: inComposition(composition),
+        );
+        // The engine has nothing to say of setting a value: it answers the words it warns a
+        // move of a keyframe with, and a property that takes a value plainly says nothing.
+        return null;
+      },
     );
   }
 
@@ -168,10 +174,14 @@ final class InspectorController extends DocumentController {
         extra: inComposition(composition),
       ),
     );
+    // The words are the ones the engine said of this keyframe, which is where the answer's time
+    // is too: both are read from the one reply, and the time itself is given whole and bare, as
+    // a keyframe found in a slice is, while what the engine said of it stands beside it.
+    final KeyframeTime where = _keyframeTime(reply);
     return AddedKeyframe(
-      time: _keyframeTime(reply),
+      time: KeyframeTime(layer: where.layer, composition: where.composition),
       count: reply['count'].integer,
-      warning: reply.optional('warning')?.text,
+      warning: where.warning,
     );
   }
 
@@ -224,6 +234,10 @@ final class InspectorController extends DocumentController {
           undoStep: undoStep,
         );
         at = moved.on(clock);
+        // What the engine said of the move, in its own words, rides to the gesture's end:
+        // a drag whose keyframe ends where the engine warns of it comes home with that
+        // sentence.
+        return moved.warning;
       },
     );
   }
@@ -424,10 +438,14 @@ final class InspectorController extends DocumentController {
 Object? _valueSet(Object? reply) =>
     ReplyValue(EngineCommandIds.propSet, reply).json;
 
-/// Where [reply], the engine's account of one keyframe, says the keyframe is.
+/// Where [reply], the engine's account of one keyframe, says the keyframe is, and what the
+/// engine, or the reading of its advice, says of it: the times are held to their shape, while
+/// the warning is read by the one reader of a keyframe reply's advice, so that every answer of
+/// a call that added, moved or removed a keyframe holds them alike.
 KeyframeTime _keyframeTime(ReplyValue reply) => KeyframeTime(
   layer: reply['layerTime'].number,
   composition: reply['compTime'].number,
+  warning: readKeyframeWarning(reply),
 );
 
 /// The one item of [list], which the engine answers one of for a call that names one layer.

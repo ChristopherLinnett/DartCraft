@@ -408,6 +408,31 @@ void main() {
     expect(moved.first, inExclusiveRange(1, 1.5));
     expect(moved.last, 2);
 
+    // Dragged before the layer's start, the keyframe is kept there and the engine says, in its
+    // own words, what it makes of it: the pane shows the words the drag's end answered with.
+    await (await inspected.press(
+      find.text('${shortNumber(moved.first)} s: 60'),
+      const Offset(-300, 0),
+      steps: 3,
+    )).up();
+    await inspected.settled();
+    final String outside =
+        (await inspected.keys(opacityPath)).first['warning']! as String;
+    expect(outside, contains('is outside the layer'));
+    await inspected.shows(opacityPath, outside);
+    await engine.edit.undo();
+    // The undo came from outside the app's own edits, so the document is asked to read it, as
+    // when a history step is taken back beside an edit: the pane then shows the keyframe in
+    // the time its layer shows again, and says no more of what it had warned of.
+    await inspected.document.refresh();
+    await inspected.settled();
+    expect(
+      await inspected.keyTimes(opacityPath),
+      <double>[moved.first, 2],
+      reason: 'the undo takes the keyframe back into the time its layer shows',
+    );
+    await inspected.shows(opacityPath, '${shortNumber(moved.first)} s: 60');
+
     // Dragged over the other, it stays before it and goes on as it did, at an ease of its own.
     await engine.keys.setEase(
       layer: inspected.layer,

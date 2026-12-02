@@ -19,18 +19,29 @@ enum KeyClock {
   composition,
 }
 
-/// Where a keyframe is, as the engine answered it for a call that made, moved or removed it.
+/// Where a keyframe is, as the engine answered it for a call that made, moved or removed it, and
+/// what the engine warned of as it answered.
 @immutable
 final class KeyframeTime {
   /// The keyframe at [layer] seconds of its layer's time, which is [composition] seconds of the
-  /// composition's.
-  const KeyframeTime({required this.layer, required this.composition});
+  /// composition's, which the engine answered with [warning], if it warned of anything.
+  const KeyframeTime({
+    required this.layer,
+    required this.composition,
+    this.warning,
+  });
 
   /// The keyframe's time in its layer, in seconds.
   final double layer;
 
   /// The keyframe's time in the composition, in seconds.
   final double composition;
+
+  /// What the engine warns of, in its own words, or `null` when it warns of nothing: a keyframe
+  /// outside the time its layer shows, which is kept all the same. Advice that comes in a shape
+  /// this package does not read is told in this package's own words, with the value as it came,
+  /// beside an answer that stands.
+  final String? warning;
 
   /// The keyframe's time on [clock], in seconds.
   double on(KeyClock clock) => switch (clock) {
@@ -42,13 +53,16 @@ final class KeyframeTime {
   bool operator ==(Object other) =>
       other is KeyframeTime &&
       other.layer == layer &&
-      other.composition == composition;
+      other.composition == composition &&
+      other.warning == warning;
 
   @override
-  int get hashCode => Object.hash(layer, composition);
+  int get hashCode => Object.hash(layer, composition, warning);
 
   @override
-  String toString() => 'KeyframeTime(layer: $layer, composition: $composition)';
+  String toString() =>
+      'KeyframeTime(layer: $layer, composition: $composition'
+      '${warning == null ? '' : ', warning: $warning'})';
 }
 
 /// What the engine answered for a keyframe it was asked to add.
@@ -65,7 +79,9 @@ final class AddedKeyframe {
   final int count;
 
   /// What the engine warns of, in its own words, or `null` when it warns of nothing: a keyframe
-  /// outside the time its layer shows, which is kept all the same.
+  /// outside the time its layer shows, which is kept all the same. Advice that comes in a shape
+  /// this package does not read is told in this package's own words, with the value as it came,
+  /// beside an answer that stands.
   final String? warning;
 
   @override

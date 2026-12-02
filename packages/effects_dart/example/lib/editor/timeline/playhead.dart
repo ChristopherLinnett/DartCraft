@@ -33,7 +33,11 @@ final class Playhead extends ValueNotifier<double> {
     _last?.pending.removeListener(_show);
     return _last = DocumentGesture<double>(
       _document,
-      send: (double seconds) => _document.engine.time.set_(time: seconds),
+      send: (double seconds) async {
+        await _document.engine.time.set_(time: seconds);
+        // The engine has nothing to say of putting the playhead anywhere it is asked.
+        return null;
+      },
     )..pending.addListener(_show);
   }
 

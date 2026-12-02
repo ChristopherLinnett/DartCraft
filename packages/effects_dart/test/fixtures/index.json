@@ -651,28 +651,28 @@
    "about": "The inspector controller's operations, each followed by what a round reads and by the undo that takes it back.",
    "steps": {
     "file": "ct.inspector.steps.jsonl",
-    "lines": 910,
-    "bytes": 109542,
-    "crc32": 704760608,
-    "sha256": "3cf978ca78f72dab137756b351c8bee0bd565de3229fedbdbc51f59412105f76"
+    "lines": 990,
+    "bytes": 119446,
+    "crc32": 2074914841,
+    "sha256": "0ee9c38aa7c706a7337e6110b411c6d9d67085f7e8732280a7fc8ea47302f387"
    },
    "replies": {
     "file": "ct.inspector.replies.jsonl",
-    "lines": 910,
-    "bytes": 1125207,
-    "crc32": 1063695127,
-    "sha256": "a2c330feb439a47ac0252e7221e38675515c71265316b22fc7d8a1167cf34633"
+    "lines": 990,
+    "bytes": 1246494,
+    "crc32": 4227831468,
+    "sha256": "8d48277dfd6894bec0c9ddf94b898e5625b64d32c2a76faea3d4c8ed337d3d4a"
    },
    "refused": [
-    459,
-    475,
-    491,
-    507,
-    523,
-    615,
-    627,
-    639,
-    805
+    539,
+    555,
+    571,
+    587,
+    603,
+    695,
+    707,
+    719,
+    885
    ]
   },
   {

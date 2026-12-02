@@ -595,6 +595,47 @@ void main() {
       await rig.undoRestores(before);
     });
 
+    test('moved outside the time its layer shows is kept, and both the move '
+        'and the reading after it hold the engine\'s warning', () async {
+      final Rig<PropertyState> rig = Rig.property(
+        'move a keyframe outside the time its layer shows',
+        opacityPath,
+      );
+      final PropertyState before = await rig.before();
+      final KeyframeTime moved = await rig.inspector.moveKeyframe(
+        composition: main_,
+        layer: a,
+        path: opacityPath,
+        from: 1,
+        to: -1,
+      );
+      await rig.read();
+      expect(
+        moved,
+        const KeyframeTime(
+          layer: -1,
+          composition: -1,
+          warning:
+              'Keyframe at comp time -1 s is outside the layer\'s active '
+              'range [0 s, 10 s).',
+        ),
+      );
+      final List<PropertyKeyframe> held = rig.slice.value!.keys;
+      expect(held.first.compTime, -1.0, reason: 'the keyframe is kept');
+      expect(
+        held.first.warning,
+        'Keyframe at comp time -1 s is outside the layer\'s active '
+        'range [0 s, 10 s).',
+        reason: 'the reading of the keyframe holds the engine\'s words too',
+      );
+      expect(
+        held.last.warning,
+        isNull,
+        reason: 'the keyframe in the shown time is said nothing of',
+      );
+      await rig.undoRestores(before);
+    });
+
     test('dragged is followed by where the engine answers it is, and the drag '
         'is one undo step', () async {
       final Rig<PropertyState> rig = Rig.property(
@@ -631,6 +672,76 @@ void main() {
       ]);
       await rig.undoRestores(before);
       expect(rig.lastAnswer, <String, Object?>{'undone': 'Edit Keyframe'});
+    });
+
+    test('dragged out of the time its layer shows: the drag\'s end answers '
+        'the engine\'s warning, and the reading after it holds it', () async {
+      final Rig<PropertyState> rig = Rig.property(
+        'drag a keyframe out of the time its layer shows',
+        opacityPath,
+      );
+      final PropertyState before = await rig.before();
+      final DocumentGesture<double> drag = rig.inspector.beginKeyframeMove(
+        composition: main_,
+        layer: a,
+        path: opacityPath,
+        from: 1,
+      )..update(-2);
+      await rig.frame();
+      expect(
+        await drag.end(),
+        'Keyframe at comp time -2 s is outside the layer\'s active '
+        'range [0 s, 10 s).',
+        reason: 'the end says the last thing a call was answered with',
+      );
+      await rig.read();
+      expect(keys(rig.slice.value), <(double, Object?)>[
+        (-2.0, 10.0),
+        (3.0, 90.0),
+      ]);
+      expect(
+        rig.slice.value!.keys.first.warning,
+        'Keyframe at comp time -2 s is outside the layer\'s active '
+        'range [0 s, 10 s).',
+        reason: 'the reading of the keyframe holds the words on',
+      );
+      await rig.undoRestores(before);
+    });
+
+    test('dragged out of the shown time and back into it ends saying '
+        'nothing: the last call answered nothing to say', () async {
+      final Rig<PropertyState> rig = Rig.property(
+        'drag a keyframe out of the shown time and back into it',
+        opacityPath,
+      );
+      final PropertyState before = await rig.before();
+      final DocumentGesture<double> drag = rig.inspector.beginKeyframeMove(
+        composition: main_,
+        layer: a,
+        path: opacityPath,
+        from: 1,
+      )..update(-2);
+      await rig.frame();
+      drag.update(2);
+      await rig.frame();
+      expect(
+        await drag.end(),
+        isNull,
+        reason: 'a call that said nothing outranks the one that warned',
+      );
+      await rig.read();
+      expect(keys(rig.slice.value), <(double, Object?)>[
+        (2.0, 10.0),
+        (3.0, 90.0),
+      ]);
+      expect(
+        rig.slice.value!.keys.every(
+          (PropertyKeyframe key) => key.warning == null,
+        ),
+        isTrue,
+        reason: 'no keyframe stands outside, so none is said anything of',
+      );
+      await rig.undoRestores(before);
     });
 
     test('removed is the one the engine answers it selected', () async {

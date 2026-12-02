@@ -2,6 +2,8 @@
 // the fields are named here by hand, each once, and a test reads every one of them from a reply
 // the engine really gave.
 
+import 'dart:convert';
+
 import 'package:dart_craft/dart_craft.dart';
 
 import '../reply_shape.dart';
@@ -298,6 +300,7 @@ PropertyState readProperty(ReplyValue reply) {
         outInterpolation: key['out'].text,
         compTime: key['compTime'].number,
         layerTime: key['layerTime'].number,
+        warning: readKeyframeWarning(key),
       ),
     ),
     expression: reply['expression'].textOrNull,
@@ -307,6 +310,37 @@ PropertyState readProperty(ReplyValue reply) {
     evaluated: reply.optional('evaluated')?.json,
     expressionError: reply.optional('expressionError')?.text,
   );
+}
+
+/// The advice [keyframe]'s reply, an account of one keyframe, says about it: the engine's own
+/// words when it answers the advice in words; `null` when it says none, holding the key back or
+/// holding it as JSON's `null`; and, for a warning of any other shape, this package's own words
+/// naming the value as it came.
+///
+/// The warning is advice about a call the engine completed, not that call's own answer: what the
+/// engine did is read to its shape as ever, and an advice of a shape this package does not read
+/// turns none of it into a refusal. It is told, never dropped silently, so the caller always
+/// knows what the engine gave.
+String? readKeyframeWarning(ReplyValue keyframe) {
+  final ReplyValue? advised = keyframe.optional('warning');
+  if (advised == null || advised.isNull) {
+    return null;
+  }
+  return switch (advised.value) {
+    final String words => words,
+    final Object? came =>
+      'The engine gave a warning this package does not read: ${_asItCame(came)}',
+  };
+}
+
+/// [came] as JSON where JSON can say it, and as Dart writes it where it cannot (a number that is
+/// not finite, anywhere in it): telling the advice must never fail the call it is about.
+String _asItCame(Object? came) {
+  try {
+    return jsonEncode(came);
+  } on JsonUnsupportedObjectError {
+    return '$came';
+  }
 }
 
 /// The value of a property the engine calls [type], which is `null` for a group's: a vector or a
