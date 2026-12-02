@@ -371,7 +371,9 @@ final class DocumentGesture<T extends Object> {
   Future<bool> _takeBack() async {
     final String? startedAt = _startedAt;
     if (startedAt == null) {
-      return true;
+      // Nothing was ever sent: there is no step to take back, and the document is as it was
+      // unless some other call was made beside the gesture.
+      return DocumentLife.changesMade(_document) == _changesAtStart;
     }
     try {
       final HistoryAnswer now = await DocumentLife.history(_document);
