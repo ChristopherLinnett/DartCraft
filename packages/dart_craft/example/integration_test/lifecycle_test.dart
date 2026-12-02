@@ -148,10 +148,16 @@ void main() {
     await rig.mount(tester, controller);
     await leave(handle);
 
-    final asked = controller.show(standInSource(), seconds: 2.5);
+    final asked = answered(
+      controller.show(standInSource(), seconds: 2.5),
+      'the show asked while the app is off the screen',
+    );
     var answerCame = false;
     unawaited(asked.then((_) => answerCame = true));
-    await Future<void>.delayed(const Duration(milliseconds: 300));
+    await spend(
+      const Duration(milliseconds: 300),
+      'the answer that is to stay away while the app is off the screen',
+    );
     expect(answerCame, isFalse);
 
     await answered(
@@ -220,7 +226,10 @@ void main() {
         'the device being asked to run short of memory, the second time',
       );
       // Flutter draws no frame while the app is away, so there is none to pump.
-      await Future<void>.delayed(const Duration(milliseconds: 200));
+      await spend(
+        const Duration(milliseconds: 200),
+        'the loss to reach the status with no frame to carry it',
+      );
       expect(handle.status.value.state, PreviewState.lost);
       await comeBack(handle, before);
       expect(heard.map((status) => status.state), [

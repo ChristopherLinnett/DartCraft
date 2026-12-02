@@ -140,7 +140,7 @@ void main() {
       (ExportState state) => !state.isRunning,
     );
     // The job's own answer agrees with what the slice says of it.
-    await job.result;
+    await answered(job.result, 'the export at its own end');
 
     expect(ended.phase, ExportPhase.succeeded);
     expect(ended.id, job.id);
@@ -293,8 +293,8 @@ void main() {
       );
       hearReportsOf(second);
       expect(second.id, isNot(first.id));
-      await first.result;
-      await second.result;
+      await answered(first.result, 'the first export at its own end');
+      await answered(second.result, 'the second export at its own end');
       await answered(document.refresh(), 'the refreshed document');
 
       // The engine renders one export at a time and takes either first: each export's job carries
@@ -685,10 +685,15 @@ void main() {
 
   for (final (String how, Future<void> Function(EffectsDocument) end)
       in <(String, Future<void> Function(EffectsDocument))>[
-        ('its dispose', (EffectsDocument document) => document.dispose()),
+        (
+          'its dispose',
+          (EffectsDocument document) =>
+              answered(document.dispose(), 'the document, ended'),
+        ),
         (
           'a shut down of its engine',
-          (EffectsDocument document) => document.engine.shutDown(),
+          (EffectsDocument document) =>
+              answered(document.engine.shutDown(), 'the engine, ended'),
         ),
       ]) {
     boundedTest('a document that started its engine and ends by $how while its '

@@ -94,8 +94,9 @@ void main() {
       ),
     );
     await tester.pump(const Duration(milliseconds: 150));
-    final ui.Image screen = await captureImage(
-      tester.element(find.byType(Texture)),
+    final ui.Image screen = await answered(
+      captureImage(tester.element(find.byType(Texture))),
+      'the screen, captured',
     );
     try {
       final FrameData read = await readBack(screen);
@@ -253,7 +254,10 @@ void main() {
         (quiet.from, quiet.rate, quiet.until, quiet.loop),
         (1.5, 2, 2, false),
       );
-      await Future<void>.delayed(const Duration(seconds: 1));
+      await spend(
+        const Duration(seconds: 1),
+        'a preview at its end to report no frames',
+      );
       expect(reported, isEmpty);
       expect(
         (await answered(controller.stop(), 'the stopped preview'))?.seconds,
@@ -273,7 +277,10 @@ void main() {
         'the play started',
       );
       expect((told.from, told.rate, told.until), (2.5, 0.5, null));
-      await Future<void>.delayed(const Duration(seconds: 1));
+      await spend(
+        const Duration(seconds: 1),
+        'the half-speed play to move a little way',
+      );
       final double last = (await answered(
         controller.stop(),
         'the stopped preview',
@@ -349,7 +356,7 @@ void main() {
       ) async {
         final PreviewStatus before = controller.handle.status.value;
         await expectLater(
-          call(),
+          answered(call(), 'the refused call, at its answer or refusal'),
           throwsA(
             isA<T>().having(
               (T refused) => refused.message,
@@ -372,11 +379,17 @@ void main() {
         for (final int id in others) ItemReference.id(id),
       ]) {
         await refuses<NotFoundException>(
-          () => controller.showComp(comp: none, seconds: 0),
+          () => answered(
+            controller.showComp(comp: none, seconds: 0),
+            'a preview of no composition',
+          ),
           'no composition',
         );
         await refuses<NotFoundException>(
-          () => controller.playComp(figures, comp: none),
+          () => answered(
+            controller.playComp(figures, comp: none),
+            'a play of no composition',
+          ),
           'no composition',
         );
       }
@@ -386,7 +399,10 @@ void main() {
         double.negativeInfinity,
       ]) {
         await refuses<InvalidParamsException>(
-          () => controller.showComp(comp: comp, seconds: seconds),
+          () => answered(
+            controller.showComp(comp: comp, seconds: seconds),
+            'a preview at a time that is no finite number',
+          ),
           'a preview\'s time is no finite number',
         );
       }
@@ -414,7 +430,10 @@ void main() {
         ),
       ]) {
         await refuses<InvalidParamsException>(
-          () => controller.show(source, seconds: 0),
+          () => answered(
+            controller.show(source, seconds: 0),
+            'a preview whose source is no JSON object',
+          ),
           'a preview\'s source is no JSON object',
         );
       }
@@ -447,27 +466,38 @@ void main() {
         nested(20000),
       ]) {
         await refuses<InvalidParamsException>(
-          () => controller.show(text(source), seconds: 0),
+          () => answered(
+            controller.show(text(source), seconds: 0),
+            'a preview whose source is plain text',
+          ),
           '',
         );
       }
       // And what the core's own writer writes reaches the engine, however deep, which answers for what it holds.
       await refuses<InvalidParamsException>(
-        () => controller.show(
-          PreviewSource(
-            encodeJson(jsonDecode(nested(100)) as Map<String, Object?>),
+        () => answered(
+          controller.show(
+            PreviewSource(
+              encodeJson(jsonDecode(nested(100)) as Map<String, Object?>),
+            ),
+            seconds: 0,
           ),
-          seconds: 0,
+          'a preview whose source nests too deep',
         ),
         'unknown parameter(s) `more`',
       );
       await refuses<NotFoundException>(
-        () => controller.show(text(r'{"comp":"\ud83d\ude00"}'), seconds: 0),
+        () => answered(
+          controller.show(text(r'{"comp":"\ud83d\ude00"}'), seconds: 0),
+          'a preview of a composition named with an emoji',
+        ),
         'no composition "\u{1F600}"',
       );
       await refuses<NotFoundException>(
-        () =>
-            controller.show(text('{"comp":12345678901234567890}'), seconds: 0),
+        () => answered(
+          controller.show(text('{"comp":12345678901234567890}'), seconds: 0),
+          'a preview of a composition named with out-of-range digits',
+        ),
         'no composition 12345678901234567890',
       );
       // The last of a key written twice is the engine's, and so the frame's own three are the core's.
@@ -488,9 +518,14 @@ void main() {
         expect(controller.handle.pixelSize.value, const Size(320, 180));
       }
       await refuses<InvalidParamsException>(
-        () => controller.show(
-          PreviewSource(encodeJson(<String, Object?>{'comp': comp, 'zoom': 2})),
-          seconds: 0,
+        () => answered(
+          controller.show(
+            PreviewSource(
+              encodeJson(<String, Object?>{'comp': comp, 'zoom': 2}),
+            ),
+            seconds: 0,
+          ),
+          'a preview asked with a zoom among its keys',
         ),
         'zoom',
       );

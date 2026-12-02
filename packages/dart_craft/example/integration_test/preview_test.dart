@@ -620,7 +620,10 @@ void main() {
       );
       expect(drawing.handle.status.value.state, PreviewState.disposed);
       await expectLater(
-        drawing.show(standInSource(), seconds: 1),
+        answered(
+          drawing.show(standInSource(), seconds: 1),
+          'a show on the ended preview',
+        ),
         throwsA(isA<InternalErrorException>()),
       );
 
@@ -662,7 +665,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(controller.handle.status.value.state, PreviewState.unavailable);
     await expectLater(
-      controller.show(standInSource(), seconds: 1),
+      answered(
+        controller.show(standInSource(), seconds: 1),
+        'a show on a preview whose engine ended',
+      ),
       throwsA(
         isA<InternalErrorException>().having(
           (error) => error.message,

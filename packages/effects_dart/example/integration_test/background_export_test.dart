@@ -64,7 +64,7 @@ void main() {
         }),
         'the background export',
       );
-      await export.result;
+      await answered(export.result, 'the export at its own end');
       expect(filesStarting(out, 'shot_'), hasLength(framesOf(seconds)));
       expect(reports, isNotEmpty);
     },
@@ -81,9 +81,12 @@ void main() {
       );
       final BackgroundExport export = await answered(
         BackgroundExport.start(
-          () => document.engine.export(
-            output: '${out.path}/stopped.png',
-            format: RenderQueueAddFormat.png,
+          () => answered(
+            document.engine.export(
+              output: '${out.path}/stopped.png',
+              format: RenderQueueAddFormat.png,
+            ),
+            'the export of the sequence that is to be stopped',
           ),
         ),
         'the background export',
@@ -93,8 +96,9 @@ void main() {
       // export's end, and what follows holds either way it lands: the relay's own being told a
       // cancel, over an engine whose job ends only when the test lets it, is the example's Dart
       // unit tests that hold it, not this device run.
-      await export.job.progress.firstWhere(
-        (Progress report) => report.done > 0,
+      await answered(
+        export.job.progress.firstWhere((Progress report) => report.done > 0),
+        'the first report of a frame written',
       );
       await answered(export.job.cancel(), 'the cancellation');
       await expectEndedExport(
@@ -128,7 +132,10 @@ void main() {
 
       for (int round = 0; round < 5; round++) {
         await Future.wait(<Future<void>>[ask('start'), ask('finish')]);
-        await Future<void>.delayed(const Duration(milliseconds: 500));
+        await spend(
+          const Duration(milliseconds: 500),
+          'the end and the next start to cross, however they arrive',
+        );
       }
       // A start after an end that waits is a start of its own, and takes the end back.
       await Future.wait(<Future<void>>[
@@ -143,14 +150,17 @@ void main() {
       );
       final BackgroundExport export = await answered(
         BackgroundExport.start(
-          () => document.engine.export(
-            output: '${out.path}/after.png',
-            format: RenderQueueAddFormat.png,
+          () => answered(
+            document.engine.export(
+              output: '${out.path}/after.png',
+              format: RenderQueueAddFormat.png,
+            ),
+            'the export asked after the ended one',
           ),
         ),
         'the background export',
       );
-      await export.result;
+      await answered(export.result, 'the export at its own end');
       expect(filesStarting(out, 'after_'), hasLength(framesOf(1)));
     },
     timeout: testLimit,

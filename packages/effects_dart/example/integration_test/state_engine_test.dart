@@ -146,7 +146,10 @@ Future<Object?> command(
   CraftEngine core,
   String id, [
   Map<String, Object?> params = const <String, Object?>{},
-]) => core.request(EngineMethods.exec, RunStep(id, params: params).toJson());
+]) => answered(
+  core.request(EngineMethods.exec, RunStep(id, params: params).toJson()),
+  'command $id, asked of the engine',
+);
 
 /// What the engine answers about the document, each in a call of its own, none of them the
 /// document's round.
@@ -731,12 +734,9 @@ void expectEverySliceEquals(
 }
 
 /// How long a moment waits for the document's own round to bring a slice to the engine's answer.
-/// Well inside the test's own [momentsTimeout], so that a slice that stays wrong fails by its name
+/// Well inside the suite's own limit, so that a slice that stays wrong fails by its name
 /// and not as a test that timed out.
 const Duration roundPatience = Duration(seconds: 10);
-
-/// How long the test of the five moments may take: each may wait out [roundPatience].
-const Timeout momentsTimeout = Timeout(Duration(minutes: 3));
 
 /// Runs [check] until it stops failing, and fails with its last failure once [roundPatience] is up:
 /// the document's own round follows a call a moment later, and nothing here asks for one.
@@ -744,13 +744,16 @@ Future<void> eventually(Future<void> Function() check) async {
   final DateTime end = DateTime.now().add(roundPatience);
   while (true) {
     try {
-      await check();
+      await answered(check(), 'the moment weighed against the engine');
       return;
     } on TestFailure {
       if (DateTime.now().isAfter(end)) {
         rethrow;
       }
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await spend(
+        const Duration(milliseconds: 20),
+        'another ask of the round that did not pass',
+      );
     }
   }
 }
@@ -929,7 +932,7 @@ void main() {
             'reply of this engine to the same lines did',
       );
     });
-  }, timeout: momentsTimeout);
+  }, timeout: testLimit);
 
   boundedTest(
     'the bridge\'s own reads, props, get, frame, timings, commands and '
@@ -996,7 +999,11 @@ void main() {
       )).single;
 
       PreviewController? preview;
-      addTearDown(() async => preview?.dispose());
+      addTearDown(() async {
+        if (preview case final controller?) {
+          await answered(controller.dispose(), 'the preview, left to close');
+        }
+      });
       await expectReadsChangeNothing(
         reads: <String, Future<void> Function()>{
           'props': () async {
@@ -1085,9 +1092,12 @@ void main() {
           },
           'a preview that fails': () async {
             await expectLater(
-              preview!.showComp(
-                comp: const ItemReference.id(9999),
-                seconds: 0.5,
+              answered(
+                preview!.showComp(
+                  comp: const ItemReference.id(9999),
+                  seconds: 0.5,
+                ),
+                'a preview of no composition',
               ),
               throwsA(isA<NotFoundException>()),
             );
@@ -1097,16 +1107,20 @@ void main() {
               preview!.handle.shown,
               what: 'the preview\'s shown frame, told next',
             );
-            await answered(
-              preview!.playComp(
-                figures.value!,
-                comp: previewed,
-                from: 0.5,
-                loop: true,
-              ),
-              'the play started',
-            );
-            await told;
+            // Joined at once: a shown frame that fails to arrive while the
+            // play is under way fails this await, not the zone beside it.
+            await Future.wait(<Future<Object?>>[
+              told.then((_) => null),
+              answered(
+                preview!.playComp(
+                  figures.value!,
+                  comp: previewed,
+                  from: 0.5,
+                  loop: true,
+                ),
+                'the play started',
+              ).then((_) => null),
+            ]);
             expect(
               await answered(preview!.stop(), 'the stopped preview'),
               isNotNull,
@@ -1117,9 +1131,9 @@ void main() {
               engine.startPreview(pixelSize: const Size(1080, 1920)),
               'the started preview',
             );
-            final Future<PreviewShown?> shown = drawing.showComp(
-              comp: previewed,
-              seconds: 0.5,
+            final Future<PreviewShown?> shown = answered(
+              drawing.showComp(comp: previewed, seconds: 0.5),
+              'the preview, shown while it is ended',
             );
             await answered(drawing.dispose(), 'the deallocation');
             expect(await shown, isNull);

@@ -1,8 +1,10 @@
 // Every wait of both examples' integration tests is bounded here, in this one package that
 // neither of them publishes, so the rule that a wait says, as it starts, what it waits for is
-// held in one place. A test declared with `boundedTest` or `boundedTestWidgets` hands its own
-// limit to every wait made inside it: each wait takes the lesser of its own bound and the time
-// the test has left off its limit, less the `tearMargin` the test keeps back for its own ending.
+// held in one place. Every future this package hands back is a bounded wait that names what it
+// waited for — an answer, a listenable's next word, a condition coming true, a pumped wait, a
+// settle — and a test declared with `boundedTest` or `boundedTestWidgets` hands its own limit to
+// every wait made inside it: each wait takes the lesser of its own bound and the time the test
+// has left off its limit, less the `tearMargin` the test keeps back for its own ending.
 // However many waits a test stacks up they therefore cannot add past the test, and a wait that
 // ends one says which of the two — its own bound or the test's limit — ended it. A wait outside
 // a bounded body, one made in `setUp` or in tear-down, keeps the plain `patience` it was
@@ -113,6 +115,13 @@ Future<T> answered<T>(
   }
 }
 
+/// Lets [span] of real time pass, and names [what] the passing was for: a wait on the clock is
+/// only honest when the passage of time is itself what the test holds — for a fact becoming
+/// true, [waitUntil] asks the fact instead. Like every wait here it is bounded, and fails with
+/// [what]'s words when the clock did not move as the test expected.
+Future<void> spend(Duration span, String what, {Duration within = patience}) =>
+    answered(Future<void>.delayed(span), '$what, after $span', within: within);
+
 /// Completes when [listenable] next tells its listeners, and fails rather than wait for good:
 /// with [what]'s own words, and — where the listenable itself, or [standsAt], can say it — the
 /// value it stood at throughout. Like every wait here it takes the lesser of [within] and the
@@ -146,12 +155,15 @@ Future<void> nextChangeOf(
   }
 }
 
-/// Keeps asking [done] — pausing [every] between asks — until it is true, and fails with [what]'s
-/// own words when it has not become true within [within] — or within the running test's remaining
-/// time, whichever is sooner — naming, through [standsAt], what the thing it waits for stood at
-/// when the wait gave up.
+/// Keeps asking [done] — pausing between the asks, never past the limit — until it comes true,
+/// and fails with [what]'s own words if it has not come true within [within] — or the remaining
+/// time of the running test, whichever is sooner — naming through [standsAt] what the waited-for
+/// thing was sitting at when we gave up waiting. The pause is the shorter of [every] and what is
+/// left of the limit, so the last ask lands at the limit itself and the wait never overshoots by
+/// a whole pause. [done] may answer immediately or take a moment to say: an asking that has to
+/// ask something of the bridge is the same wait with only the answer being late.
 Future<void> waitUntil(
-  bool Function() done,
+  FutureOr<bool> Function() done,
   String what, {
   Object? Function()? standsAt,
   Duration within = patience,
@@ -159,7 +171,7 @@ Future<void> waitUntil(
 }) async {
   final _Bound bound = _boundOf(within);
   final Stopwatch waited = Stopwatch()..start();
-  while (!done()) {
+  while (!await done()) {
     if (bound.on <= Duration.zero || waited.elapsed > bound.on) {
       final Object? at = standsAt?.call();
       fail(
@@ -167,7 +179,60 @@ Future<void> waitUntil(
         '${at == null ? '' : '; it stood at $at'}',
       );
     }
-    await Future<void>.delayed(every);
+    final Duration left = bound.on - waited.elapsed;
+    await Future<void>.delayed(every < left ? every : left);
+  }
+}
+
+/// Asks [done] and draws [tester]'s frames between the asks — the wait of a widget test, where
+/// nothing an engine or a timer holds arrives unless the tester draws it. It stands under the same
+/// bound as every wait here: [within], or the running test's remaining time where that is
+/// shorter, and a wait that gives up fails with [what]'s own words and, through [standsAt], with
+/// what the screen said when it did. One wait of one loop: the pump is what this wait does between
+/// its asks, so a pumping wait takes the test's clock exactly as [waitUntil] takes it between
+/// its pauses.
+Future<void> pumpUntil(
+  WidgetController tester,
+  FutureOr<bool> Function() done,
+  String what, {
+  Object? Function()? standsAt,
+  Duration within = patience,
+  Duration every = const Duration(milliseconds: 100),
+}) async {
+  final _Bound bound = _boundOf(within);
+  final Stopwatch waited = Stopwatch()..start();
+  while (!await done()) {
+    if (bound.on <= Duration.zero || waited.elapsed > bound.on) {
+      final Object? at = standsAt?.call();
+      fail(
+        '${bound.ended('had not come', what)}'
+        '${at == null ? '' : '; it says $at'}',
+      );
+    }
+    final Duration left = bound.on - waited.elapsed;
+    await tester.pump(every < left ? every : left);
+  }
+}
+
+/// Draws [tester]'s frames until the screen comes to rest, under the bound every wait here
+/// stands under, and names [what] the rest was for when it does not come. A settle is asked
+/// after a step that moves the screen, and [what] names that step. The rest is pumped for in
+/// the tester's own small frame steps rather than [WidgetController.pumpAndSettle]: that asks
+/// its one duration of the real clock as well as the fake one, so on a device a settle given a
+/// whole patience would sleep a whole patience between two frames, and a screen that never
+/// comes to rest would outlast its test without ever naming itself.
+Future<void> settleFrames(
+  WidgetController tester,
+  String what, {
+  Duration within = patience,
+}) async {
+  final _Bound bound = _boundOf(within);
+  final Stopwatch waited = Stopwatch()..start();
+  while (tester.binding.hasScheduledFrame) {
+    if (bound.on <= Duration.zero || waited.elapsed > bound.on) {
+      fail(bound.ended('left the screen still moving', what));
+    }
+    await tester.pump(const Duration(milliseconds: 100));
   }
 }
 

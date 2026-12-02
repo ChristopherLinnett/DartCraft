@@ -125,11 +125,14 @@ void main() {
         boundedTest(kind, () async {
           final engine = await start();
           await expectLater(
-            engine.request('fail', {
-              'kind': kind,
-              'detail': 'the engine says so',
-              ...extra,
-            }),
+            answered(
+              engine.request('fail', {
+                'kind': kind,
+                'detail': 'the engine says so',
+                ...extra,
+              }),
+              'the refusal of kind $kind, at its refusal',
+            ),
             throwsA(
               type.having(
                 (CraftException e) => e.message,
@@ -149,7 +152,10 @@ void main() {
 
   boundedTest('an unknown noun is refused by name', () async {
     await expectLater(
-      CraftEngine.start('nothing-registered'),
+      answered(
+        CraftEngine.start('nothing-registered'),
+        'a start of no engine of that name',
+      ),
       throwsA(
         isA<InternalErrorException>().having(
           (e) => e.message,
@@ -166,7 +172,7 @@ void main() {
       final engine = await start();
       await answered(engine.shutDown(), 'the shut down');
       await expectLater(
-        engine.request('echo', {}),
+        answered(engine.request('echo', {}), 'an echo to the ended engine'),
         throwsA(
           isA<InternalErrorException>().having(
             (e) => e.message,
@@ -229,8 +235,14 @@ void main() {
     final second = await start();
     final clock = Stopwatch()..start();
     await Future.wait([
-      first.request('work', {'ms': 200}),
-      second.request('work', {'ms': 200}),
+      answered(
+        first.request('work', {'ms': 200}),
+        'the first engine\'s 200 ms of work',
+      ),
+      answered(
+        second.request('work', {'ms': 200}),
+        'the second engine\'s 200 ms of work',
+      ),
     ]);
     expect(clock.elapsedMilliseconds, lessThan(300));
     await answered(first.shutDown(), 'the shut down');
@@ -249,7 +261,10 @@ void main() {
       final small = {'s': 'y' * 1000};
       var fastest = 1 << 30;
       for (var round = 0; round < 5; round++) {
-        final large = engine.request('big', {'bytes': 10000000});
+        final large = answered(
+          engine.request('big', {'bytes': 10000000}),
+          'the ten megabyte reply, on its way',
+        );
         final clock = Stopwatch()..start();
         await answered(engine.request('echo', small), 'the small echo');
         fastest = fastest < clock.elapsedMilliseconds
@@ -312,17 +327,20 @@ void main() {
 
   // On iOS the plugin hears its detach as the Flutter engine deallocates, which must still happen: a plugin that kept
   // the Flutter engine alive would never hear it.
-  /// Waits for the second engine's object to be gone, on iOS: [waited] is a clock
-  /// this phase starts on its own, so a long wait before it can take no part of
-  /// the ten seconds the release gets.
-  Future<void> deallocated(Stopwatch waited) async {
-    while (Platform.isIOS &&
-        (await answered(
+  /// Waits for the second engine's object to be gone, on iOS. The wait carries
+  /// its own ten seconds, so a long wait before it can take no part of the time
+  /// the release gets.
+  Future<void> deallocated() async {
+    if (Platform.isIOS) {
+      await waitUntil(
+        () async => !(await answered(
           enginesChannel.invokeMethod<bool>('secondAlive'),
           "the second engine's life",
-        ))! &&
-        waited.elapsed.inSeconds < 10) {
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+        ))!,
+        'the second engine\'s object to be gone',
+        within: const Duration(seconds: 10),
+        every: const Duration(milliseconds: 20),
+      );
     }
     if (Platform.isIOS) {
       expect(
@@ -363,37 +381,45 @@ void main() {
           engine.handle,
       ], isNot(contains(theirs)));
 
-      final waited = Stopwatch()..start();
       await answered(
         enginesChannel.invokeMethod<void>('destroy'),
         'the destroy of the second engine',
       );
       // The detach ends the second Flutter engine's engine on a thread of its own, so it shows a moment later.
-      while (await ended() == endedBefore && waited.elapsed.inSeconds < 10) {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      }
-      expect(await ended(), endedBefore + 1);
-      await deallocated(Stopwatch()..start());
-      // The frames its Dart held as bytes are freed by their finalizers as its isolate group ends, each block once.
-      await collectUntil(
-        () => !blocks.counts.contains(0),
-        timeout: const Duration(seconds: 10),
+      await waitUntil(
+        () async => await ended() != endedBefore,
+        'the second engine\'s end to show in the ended count',
+        within: const Duration(seconds: 10),
+        every: const Duration(milliseconds: 20),
       );
-      await collectHard();
+      expect(await ended(), endedBefore + 1);
+      await deallocated();
+      // The frames its Dart held as bytes are freed by their finalizers as its isolate group ends, each block once.
+      await answered(
+        collectUntil(
+          () => !blocks.counts.contains(0),
+          timeout: const Duration(seconds: 10),
+        ),
+        'the counted blocks to leave the count',
+      );
+      await answered(collectHard(), 'the collector, made to run its rounds');
       expect(
         [for (final address in blocks.addresses) blocks.frees(address)],
         [1, 1, 1, 1, 1],
       );
       // The play the second Flutter engine left running went with it, and its pacer's thread ends a moment later.
       const probe = MethodChannel('dart_craft_example/probe');
-      while (await answered(
-                probe.invokeMethod<int>('pacerThreads'),
-                'the pacer thread count',
-              ) !=
-              0 &&
-          waited.elapsed.inSeconds < 10) {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      }
+      await waitUntil(
+        () async =>
+            await answered(
+              probe.invokeMethod<int>('pacerThreads'),
+              'the pacer thread count',
+            ) ==
+            0,
+        'the second engine\'s pacer thread to stand down',
+        within: const Duration(seconds: 10),
+        every: const Duration(milliseconds: 20),
+      );
       expect(
         await answered(
           probe.invokeMethod<int>('pacerThreads'),
@@ -409,19 +435,21 @@ void main() {
       expect(next['running'], [next['handle']]);
       expect(next['handle'], isNot(theirs));
       // An app lets go of a Flutter engine without destroying its context as well, and the plugin hears its detach
-      // the same. This detach is waited for on a clock of its own, started as its destroy is asked:
-      // the clock above has already spent its seconds on the first detach, and a second detach
-      // measured by it would be found late for time it was never given.
-      final kept = Stopwatch()..start();
+      // the same. This detach carries its own twenty seconds: the waits before
+      // it have spent theirs on the first detach, and a second detach measured
+      // by one shared clock would be found late for time it was never given.
       await answered(
         enginesChannel.invokeMethod<void>('destroy', {'destroyContext': false}),
         'the destroy keeping the context',
       );
-      while (await ended() == endedBefore + 1 && kept.elapsed.inSeconds < 20) {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      }
+      await waitUntil(
+        () async => await ended() != endedBefore + 1,
+        'the kept-context detach to show in the ended count',
+        within: const Duration(seconds: 20),
+        every: const Duration(milliseconds: 20),
+      );
       expect(await ended(), endedBefore + 2);
-      await deallocated(Stopwatch()..start());
+      await deallocated();
       // The first Flutter engine's engine runs on, and the registry kept its starter.
       expect(
         await answered(mine.request('echo', {'still': true}), 'the echo'),
@@ -452,13 +480,18 @@ void main() {
         ),
         isFalse,
       );
-      final waited = Stopwatch()..start();
-      while (await ended() == endedBefore && waited.elapsed.inSeconds < 10) {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      }
+      await waitUntil(
+        () async => await ended() != endedBefore,
+        'the second engine\'s end to show in the ended count',
+        within: const Duration(seconds: 10),
+        every: const Duration(milliseconds: 20),
+      );
       expect(await ended(), endedBefore + 1);
       // What was under way when the context went has had time to reach the object that is still held.
-      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await spend(
+        const Duration(milliseconds: 300),
+        'what was under way when the context went to reach the object still held',
+      );
       expect(
         await answered(
           enginesChannel.invokeMethod<bool>('secondAlive'),
@@ -470,7 +503,7 @@ void main() {
         enginesChannel.invokeMethod<void>('destroy'),
         'the destroy of the second engine',
       );
-      await deallocated(Stopwatch()..start());
+      await deallocated();
       expect(await ended(), endedBefore + 1);
       expect(
         await answered(mine.request('echo', {'still': true}), 'the echo'),

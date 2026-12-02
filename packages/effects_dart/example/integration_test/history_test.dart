@@ -35,8 +35,10 @@ void main() {
         environment: Future<EditorEnvironment>.value(
           EditorEnvironment(
             store: ProjectStore(Directory('$container/projects')),
-            startDocument: () =>
-                startOnlyDocument(folders: foldersIn(container)),
+            startDocument: () => answered(
+              startOnlyDocument(folders: foldersIn(container)),
+              'the document the editor opens',
+            ),
             mediaSources: const <BundledSamples>[BundledSamples()],
           ),
         ),
@@ -62,7 +64,7 @@ void main() {
     if (tab.evaluate().isNotEmpty) {
       await tester.ensureVisible(tab);
       await tester.tap(tab);
-      await tester.pumpAndSettle();
+      await settleFrames(tester, 'the $title pane, shown');
     }
   }
 
@@ -97,7 +99,7 @@ void main() {
     tester
         .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger).first)
         .clearSnackBars();
-    await tester.pumpAndSettle();
+    await settleFrames(tester, 'the message, taken away');
   }
 
   Future<void> untilSaid(WidgetTester tester, String words) =>
@@ -109,7 +111,7 @@ void main() {
     await clearSaid(tester);
     await tester.tap(target);
     await untilSaid(tester, words);
-    await tester.pumpAndSettle();
+    await settleFrames(tester, 'the rest after "$words" was said');
   }
 
   /// The place, in their order, of the row that stands for the state the document is in.
@@ -120,7 +122,7 @@ void main() {
   /// with, which no test copies out.
   Future<String> refused(Future<String> Function() call) async {
     try {
-      await call();
+      await answered(call(), 'the step that was to be refused');
     } on CraftException catch (failure) {
       return failure.message;
     }
@@ -137,7 +139,10 @@ void main() {
   Future<void> frames(WidgetTester tester, int count) async {
     for (int frame = 0; frame < count; frame++) {
       await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        () => answered(
+          Future<void>.delayed(const Duration(milliseconds: 50)),
+          'the real half-second frame $frame gives the engine',
+        ),
       );
       await tester.pump(const Duration(milliseconds: 20));
     }
@@ -151,18 +156,24 @@ void main() {
     int seconds,
   ) async {
     final Object? made = await tester.runAsync<Object?>(
-      () => document.engine.comp.new_(
-        name: 'Made',
-        width: 640,
-        height: 360,
-        frameRate: 30,
-        duration: seconds,
+      () => answered(
+        document.engine.comp.new_(
+          name: 'Made',
+          width: 640,
+          height: 360,
+          frameRate: 30,
+          duration: seconds,
+        ),
+        'the composition made',
       ),
     );
     await tester.runAsync(
-      () => document.engine.layer.newSolid(
-        name: 'Fill',
-        color: const RgbColor(0.2, 0.4, 0.6),
+      () => answered(
+        document.engine.layer.newSolid(
+          name: 'Fill',
+          color: const RgbColor(0.2, 0.4, 0.6),
+        ),
+        'the solid filling it',
       ),
     );
     return ((made! as Map<Object?, Object?>)['comp']! as num).toInt();
@@ -280,7 +291,9 @@ void main() {
       void listener() {}
       slices.layers.addListener(listener);
       addTearDown(() => slices.layers.removeListener(listener));
-      await tester.runAsync(document.refresh);
+      await tester.runAsync(
+        () => answered(document.refresh(), 'the document read again'),
+      );
       final int layer = slices.layers.value!.layers.single.id;
       final TimelineController timeline = TimelineController(document);
       addTearDown(timeline.dispose);
@@ -334,16 +347,21 @@ void main() {
       // on both platforms several seconds pass between this export's first report and its own
       // answer crossing back, so the tap falls between the two and not by luck.
       final int comp = await makeComposition(tester, document, 120);
-      await tester.runAsync(document.refresh);
+      await tester.runAsync(
+        () => answered(document.refresh(), 'the document read again'),
+      );
       await showPane(tester, 'History');
       final Directory out = Directory('${scratch.path}/container/out')
         ..createSync(recursive: true);
 
       final EngineJob job = (await tester.runAsync(
-        () => document.engine.export(
-          comp: ItemReference.id(comp),
-          output: '${out.path}/shot.png',
-          format: RenderQueueAddFormat.png,
+        () => answered(
+          document.engine.export(
+            comp: ItemReference.id(comp),
+            output: '${out.path}/shot.png',
+            format: RenderQueueAddFormat.png,
+          ),
+          'the export asked of the engine',
         ),
       ))!;
       // Every report as it crosses, counted off the stream they come on and not off a snapshot.
@@ -359,7 +377,7 @@ void main() {
       }, 'the engine\'s first report of the export mid-render');
       var exportEnded = false;
       unawaited(
-        job.result.then<void>(
+        answered(job.result, 'the export at its own end').then<void>(
           (_) => exportEnded = true,
           onError: (Object _) => exportEnded = true,
         ),
@@ -382,10 +400,14 @@ void main() {
         tester,
         'Undone: Add to Render Queue, an export was running',
       );
-      await tester.runAsync(() => job.result);
+      await tester.runAsync(
+        () => answered(job.result, 'the export answering its own end'),
+      );
       expect(document.jobs.value!.exports.single.phase, ExportPhase.succeeded);
       // And the history's own words: the step taken back is the export's, and the redo names it.
-      await tester.runAsync(document.refresh);
+      await tester.runAsync(
+        () => answered(document.refresh(), 'the document read again'),
+      );
       await frames(tester, 3);
       expect(current(tester), 'New Solid');
       expect(find.byTooltip('Redo Add to Render Queue'), findsOneWidget);

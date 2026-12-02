@@ -38,13 +38,14 @@ void main() {
   /// How many blocks the native side gives back while [during] runs and a while after it, when [expected] are to be.
   Future<int> freesOf(Future<void> Function() during, int expected) async {
     final before = await frees();
-    await during();
-    final clock = Stopwatch()..start();
-    while (await frees() - before < expected &&
-        clock.elapsed < const Duration(seconds: 20)) {
-      await Future<void>.delayed(const Duration(milliseconds: 10));
-    }
-    await Future<void>.delayed(settle);
+    await answered(during(), 'the leaving, worked to its end');
+    await waitUntil(
+      () async => await frees() - before >= expected,
+      'the freed blocks to reach $expected',
+      within: const Duration(seconds: 20),
+      every: const Duration(milliseconds: 10),
+    );
+    await spend(settle, 'the last freed block to show in the count');
     return await frees() - before;
   }
 
@@ -52,7 +53,10 @@ void main() {
     'a Flutter engine that ends gives back every block its Dart did not '
     'take, each once, again and again',
     () async {
-      await Future<void>.delayed(settle);
+      await spend(
+        settle,
+        'the heap to stand still before the rounds are weighed',
+      );
       final before = await heap();
       const rounds = 3;
       for (var round = 0; round < rounds; round++) {
@@ -69,9 +73,12 @@ void main() {
         expect(
           await freesOf(
             // On iOS an app ends a Flutter engine by its context, or by letting the object go.
-            () => enginesChannel.invokeMethod<void>('destroy', {
-              'destroyContext': round.isEven,
-            }),
+            () => answered(
+              enginesChannel.invokeMethod<void>('destroy', {
+                'destroyContext': round.isEven,
+              }),
+              'the round\'s end of the Flutter engine',
+            ),
             leftReplies,
           ),
           leftReplies,
@@ -92,7 +99,7 @@ void main() {
     'heap did not grow past the bound',
     () async {
       const rounds = 24;
-      await Future<void>.delayed(settle);
+      await spend(settle, 'the heap to stand still before all of the rounds');
       final before = await heap();
       final freed = await freesOf(() async {
         for (var round = 0; round < rounds; round++) {
@@ -103,7 +110,10 @@ void main() {
             'the spawned engine',
           );
           // Each round ends at another moment of the answers' way.
-          await Future<void>.delayed(Duration(milliseconds: 13 * (round % 8)));
+          await spend(
+            Duration(milliseconds: 13 * (round % 8)),
+            'another moment of the answers\' way',
+          );
           await answered(
             enginesChannel.invokeMethod<void>('destroy'),
             'the destroy of the second engine',
@@ -164,7 +174,15 @@ void main() {
       await answered(leaveReplies(handle, left), 'the left replies');
       expect(
         await freesOf(
-          () => Isolate.run(() => _leaveElsewhere(token, handle, left)),
+          () => answered(
+            Isolate.run(
+              () async => await answered(
+                _leaveElsewhere(token, handle, left),
+                'the isolate\'s leaving of the replies',
+              ),
+            ),
+            'the isolate that leaves the replies elsewhere, to its end',
+          ),
           left,
         ),
         left,
@@ -184,7 +202,15 @@ void main() {
       final handle = engine.handle;
       expect(
         await freesOf(
-          () => Isolate.run(() => _leaveJobElsewhere(token, handle)),
+          () => answered(
+            Isolate.run(
+              () async => await answered(
+                _leaveJobElsewhere(token, handle),
+                'the isolate\'s leaving of the job',
+              ),
+            ),
+            'the isolate that leaves the job elsewhere, to its end',
+          ),
           1,
         ),
         1,
@@ -192,8 +218,15 @@ void main() {
       final before = await frees();
       final found = (await answered(engine.jobs(), 'the jobs')).single;
       expect((await answered(engine.jobs(), 'the jobs')).single, same(found));
-      expect((await found.result)! as String, hasLength(leftReplyBytes - 2));
-      await Future<void>.delayed(settle);
+      expect(
+        (await answered(
+              found.result,
+              'the job found elsewhere, at its own end',
+            ))!
+            as String,
+        hasLength(leftReplyBytes - 2),
+      );
+      await spend(settle, 'the taken job to leave the jobs list');
       expect(await answered(engine.jobs(), 'the jobs'), isEmpty);
       expect(await frees() - before, 0, reason: 'the answer was taken');
       await answered(engine.shutDown(), 'the shut down');
@@ -204,7 +237,10 @@ void main() {
 
 Future<void> _leaveJobElsewhere(RootIsolateToken token, int handle) {
   BackgroundIsolateBinaryMessenger.ensureInitialized(token);
-  return leaveJob(handle);
+  return answered(
+    leaveJob(handle),
+    'the job, left running for another isolate to find',
+  );
 }
 
 const _rounds = 6;
@@ -235,5 +271,8 @@ Future<int> _takeElsewhere(RootIsolateToken token, int handle) async {
 
 Future<void> _leaveElsewhere(RootIsolateToken token, int handle, int count) {
   BackgroundIsolateBinaryMessenger.ensureInitialized(token);
-  return leaveReplies(handle, count);
+  return answered(
+    leaveReplies(handle, count),
+    'the replies, left untaken for another isolate',
+  );
 }

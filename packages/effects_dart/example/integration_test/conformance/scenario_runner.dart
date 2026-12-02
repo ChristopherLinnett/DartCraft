@@ -575,7 +575,10 @@ final class ScenarioRunner {
     List<int> bytes,
   ) async {
     try {
-      await File('$container/$out').writeAsBytes(bytes);
+      await answered(
+        File('$container/$out').writeAsBytes(bytes),
+        'the file $out written in the engine\'s container',
+      );
     } on FileSystemException catch (error) {
       final String detail = 'cannot write $out: ${error.message}';
       throw IoException(detail, message: detail);
@@ -647,18 +650,21 @@ final class ScenarioRunner {
     Object? answer;
     CraftException? failure;
     try {
-      answer = await job.result;
+      answer = await answered(job.result, 'the job\'s end');
     } on CraftException catch (error) {
       failure = error;
     } finally {
-      await hearing.cancel();
+      await answered(hearing.cancel(), 'the progress hearing closed');
     }
-    try {
-      await stopped;
-    } on CraftException catch (error) {
-      throw RunnerFailure(
-        'the job could not be told to stop: ${error.message}',
-      );
+    final Future<void>? telling = stopped;
+    if (telling != null) {
+      try {
+        await answered(telling, 'the stop told to the job');
+      } on CraftException catch (error) {
+        throw RunnerFailure(
+          'the job could not be told to stop: ${error.message}',
+        );
+      }
     }
     final Progress? at = stoppedAt;
     final List<Object?> statuses = at == null

@@ -66,7 +66,10 @@ final class Inspected {
       ),
       'the made composition',
     );
-    final Object? layer = await make(engine);
+    final Object? layer = await answered(
+      make(engine),
+      'the layer the test asked for',
+    );
     final Inspected inspected = Inspected._(
       tester,
       document,
@@ -109,14 +112,14 @@ final class Inspected {
   /// Taps [target], which a phone's pane scrolls to.
   Future<void> tapIt(Finder target) async {
     await tester.ensureVisible(target);
-    await tester.pumpAndSettle();
+    await settleFrames(tester, 'the pane, scrolled to $target');
     await tester.tap(target);
   }
 
   /// Puts a finger on [target] and moves it by [by] in [steps] steps.
   Future<TestGesture> press(Finder target, Offset by, {int steps = 12}) async {
     await tester.ensureVisible(target);
-    await tester.pumpAndSettle();
+    await settleFrames(tester, 'the pane, scrolled for the drag on $target');
     final TestGesture finger = await tester.startGesture(
       tester.getCenter(target),
     );
@@ -177,7 +180,7 @@ final class Inspected {
   /// Draws on until [known] holds, asking the engine each time.
   Future<void> untilEngine(Future<bool> Function() known, String what) async {
     final Stopwatch waited = Stopwatch()..start();
-    while (!await known()) {
+    while (!await answered(known(), 'the asking of $what')) {
       if (waited.elapsed > patience) {
         throw TestFailure('$what never came');
       }
@@ -185,8 +188,10 @@ final class Inspected {
     }
   }
 
-  Future<Map<String, Object?>> property(String path) =>
-      engine.get(path: path, layer: _layer, comp: _comp);
+  Future<Map<String, Object?>> property(String path) => answered(
+    engine.get(path: path, layer: _layer, comp: _comp),
+    'the property at $path, as the engine reads it',
+  );
 
   Future<Object?> valueOf(String path) async => (await property(path))['value'];
 
@@ -241,22 +246,28 @@ final class Inspected {
     required Future<void> Function() shown,
     Future<void> Function()? after,
   }) async {
-    final Object? before = await state();
+    final Object? before = await answered(state(), 'the state before the edit');
     final int stepsBefore = await steps();
-    await change();
+    await answered(change(), 'the edit, asked');
     await settled();
-    await shown();
-    await after?.call();
-    final Object? made = await state();
+    await answered(shown(), 'the pane told of the edit');
+    final Future<void> Function()? stays = after;
+    if (stays != null) {
+      await answered(
+        stays(),
+        'the check asked with the edit standing as it was made',
+      );
+    }
+    final Object? made = await answered(state(), 'the state after the edit');
     expect(made, isNot(before));
     expect(await steps(), stepsBefore + 1);
     await answered(engine.edit.undo(), 'the undo');
-    expect(await state(), before);
+    expect(await answered(state(), 'the state the undo gave back'), before);
     await answered(engine.edit.redo(), 'the redo');
-    expect(await state(), made);
+    expect(await answered(state(), 'the state the redo brought back'), made);
     await answered(document.refresh(), 'the refreshed document');
-    await tester.pumpAndSettle();
-    await shown();
+    await settleFrames(tester, 'the rest before the pane is held again');
+    await answered(shown(), 'the pane told of the edit, once undone');
   }
 }
 
@@ -277,11 +288,14 @@ void main() {
         tester,
         Directory('${scratch.path}/projects'),
         'Inspected',
-        (EffectsEngine engine) => engine.layer.newSolid(
-          name: 'Fill',
-          color: const RgbColor(1, 0, 0),
-          width: 320,
-          height: 180,
+        (EffectsEngine engine) => answered(
+          engine.layer.newSolid(
+            name: 'Fill',
+            color: const RgbColor(1, 0, 0),
+            width: 320,
+            height: 180,
+          ),
+          'the red solid in the middle',
         ),
       );
       final EffectsEngine engine = inspected.engine;
@@ -375,7 +389,7 @@ void main() {
       Future<void> playheadAt(double seconds) async {
         await answered(engine.time.set_(time: seconds), 'the time set');
         await answered(inspected.document.refresh(), 'the refreshed document');
-        await tester.pumpAndSettle();
+        await settleFrames(tester, 'the pane at the playhead');
       }
 
       await playheadAt(1);
@@ -584,7 +598,10 @@ void main() {
             ),
             'the added solid layer',
           );
-          return engine.layer.newText(text: 'One');
+          return answered(
+            engine.layer.newText(text: 'One'),
+            'the text layer, made',
+          );
         },
       );
       final EffectsEngine engine = inspected.engine;
@@ -609,7 +626,7 @@ void main() {
               )
               .first,
         );
-        await tester.pumpAndSettle();
+        await settleFrames(tester, 'the $title tile, opened');
       }
 
       // The layer's own text, with a line of its own.
@@ -636,7 +653,7 @@ void main() {
         );
         await until(tester, find.text(choice));
         await tester.tap(find.text(choice).last);
-        await tester.pumpAndSettle();
+        await settleFrames(tester, 'the choice $choice, taken');
       }
 
       final int behind =

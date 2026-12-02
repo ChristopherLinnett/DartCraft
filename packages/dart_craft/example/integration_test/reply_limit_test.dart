@@ -99,7 +99,10 @@ void main() {
         farOverTheLimit + 1,
       ]) {
         await expectLater(
-          engine.request('big', replyOf(size)),
+          answered(
+            engine.request('big', replyOf(size)),
+            'a reply of $size bytes the limit was to refuse',
+          ),
           refusedAsTooLarge(size),
         );
       }
@@ -122,7 +125,13 @@ void main() {
       if (engine == null) return;
       // The stand-in answers `re:` and the line.
       final line = 'x' * (maxReplyBytes - 2);
-      await expectLater(engine.mcp(line), refusedAsTooLarge(maxReplyBytes + 1));
+      await expectLater(
+        answered(
+          engine.mcp(line),
+          'the mcp line whose reply the limit was to refuse',
+        ),
+        refusedAsTooLarge(maxReplyBytes + 1),
+      );
       expect(await answered(engine.mcp('é'), 'the mcp line'), 're:é');
       await answered(engine.shutDown(), 'the shut down');
     },
@@ -135,7 +144,10 @@ void main() {
       final engine = await startForTheLimit();
       if (engine == null) return;
       await expectLater(
-        engine.request('edit', replyOf(maxReplyBytes + 1)),
+        answered(
+          engine.request('edit', replyOf(maxReplyBytes + 1)),
+          'the edit whose reply the limit was to refuse',
+        ),
         refusedAsTooLarge(maxReplyBytes + 1),
       );
       expect(await answered(engine.request('edits', {}), 'the edits count'), {
@@ -154,12 +166,17 @@ void main() {
       engine.startJob('big', replyOf(maxReplyBytes + 1)),
       'the job over the limit',
     );
-    await expectLater(job.result, refusedAsTooLarge(maxReplyBytes + 1));
+    await expectLater(
+      answered(job.result, 'the job whose answer the limit was to refuse'),
+      refusedAsTooLarge(maxReplyBytes + 1),
+    );
     final next = await answered(
       engine.startJob('echo', {'next': true}),
       'the next job',
     );
-    expect(await next.result, {'next': true});
+    expect(await answered(next.result, 'the next job answering'), {
+      'next': true,
+    });
     await answered(engine.shutDown(), 'the shut down');
   }, timeout: testLimit);
 
@@ -167,10 +184,13 @@ void main() {
       'kind', () async {
     final engine = await start();
     await expectLater(
-      engine.request('fail', {
-        'kind': 'notFound',
-        'detail': 'é' * maxFailureTextBytes,
-      }),
+      answered(
+        engine.request('fail', {
+          'kind': 'notFound',
+          'detail': 'é' * maxFailureTextBytes,
+        }),
+        'the failure far longer than its limit',
+      ),
       throwsA(
         isA<NotFoundException>().having(
           (error) => utf8.encode(error.detail).length,

@@ -31,7 +31,7 @@ Future<List<String>> compositionsOf(EffectsEngine engine) async => <String>[
 
 /// Makes a composition called [name] in [engine]'s document.
 Future<void> makeComposition(EffectsEngine engine, String name) =>
-    engine.comp.new_(name: name);
+    answered(engine.comp.new_(name: name), 'the composition "$name", made');
 
 /// The message of an MCP transport that calls [tool] with no arguments.
 Map<String, Object?> toolCall(
@@ -239,10 +239,13 @@ void main() {
       // null. A call with no value is refused as a failed command too, as
       // missing `value`, so these words are what tell that the null arrived.
       await expectLater(
-        engine.prop.set_(
-          layer: matted,
-          path: 'transform/opacity',
-          value: jsonNull,
+        answered(
+          engine.prop.set_(
+            layer: matted,
+            path: 'transform/opacity',
+            value: jsonNull,
+          ),
+          'the no-opacity the engine was to refuse',
         ),
         throwsA(
           isA<CommandFailedException>().having(
@@ -314,18 +317,25 @@ void main() {
         compositions,
         what: 'the compositions slice, told next',
       );
-      final int comp = valueIn<int>(
-        await answered(
-          document.engine.comp.new_(
-            name: 'Through the document',
-            width: 640,
-            height: 360,
-          ),
-          'the made composition',
+      final Future<Object?> made = answered(
+        document.engine.comp.new_(
+          name: 'Through the document',
+          width: 640,
+          height: 360,
         ),
+        'the made composition',
+      );
+      // Joined at once: whichever of the notice and the command fails first
+      // reaches this await as the test's own failure, instead of going
+      // unclaimed beside a call that is still under way.
+      final List<Object?> toldAndMade = await Future.wait(<Future<Object?>>[
+        changed.then((_) => null),
+        made,
+      ]);
+      final int comp = valueIn<int>(
+        toldAndMade[1]! as Map<String, Object?>,
         'comp',
       );
-      await changed;
 
       // What the engine itself answers of the composition, asked directly.
       final Object? own = await answered(
@@ -457,11 +467,20 @@ void main() {
           property,
           what: 'the property tree, read next',
         );
-        await answered(
-          engine.set(path: opacity, layer: ItemReference.id(layer), value: 37),
-          'the value set',
-        );
-        await changed;
+        // Joined at once, so that a failure of the notice before the set
+        // answers — or of the set while the notice still waits — reaches
+        // this await as the test's own failure.
+        await Future.wait(<Future<Object?>>[
+          changed.then((_) => null),
+          answered(
+            engine.set(
+              path: opacity,
+              layer: ItemReference.id(layer),
+              value: 37,
+            ),
+            'the value set',
+          ).then((_) => null),
+        ]);
         final Map<String, Object?> after = await answered(
           engine.get(path: opacity, layer: ItemReference.id(layer)),
           'the property read',
@@ -705,7 +724,10 @@ void main() {
         final String blocked = '${scratch.path}/blocked';
         File(blocked).writeAsStringSync('a file where a folder should be');
         await expectLater(
-          EffectsEngine.start(folders: foldersIn(blocked)),
+          answered(
+            EffectsEngine.start(folders: foldersIn(blocked)),
+            'a start into a container that is no folder',
+          ),
           throwsA(
             isA<IoException>().having(
               (IoException e) => e.message,
@@ -735,7 +757,10 @@ void main() {
         // make a folder in.
         const String container = '/effects-dart-may-not-write-here';
         await expectLater(
-          EffectsEngine.start(folders: foldersIn(container)),
+          answered(
+            EffectsEngine.start(folders: foldersIn(container)),
+            'a start whose folder could not be made',
+          ),
           throwsA(
             isA<IoException>().having(
               (IoException e) => e.message,
@@ -755,7 +780,10 @@ void main() {
         final String container = '${scratch.path}/container';
         final String outside = '${scratch.path}/elsewhere/config';
         await expectLater(
-          EffectsEngine.start(folders: foldersIn(container, config: outside)),
+          answered(
+            EffectsEngine.start(folders: foldersIn(container, config: outside)),
+            'a start whose config folder lies outside',
+          ),
           throwsA(
             isA<IoException>().having(
               (IoException e) => e.message,
@@ -869,9 +897,15 @@ void main() {
       expect(await compositionsOf(engine), <String>['After the shut down']);
 
       await expectLater(compositionsOf(ended), failsAsShutDown);
-      await expectLater(ended.mcp('{}'), failsAsShutDown);
       await expectLater(
-        ended.mcpJson(toolCall(EngineTools.getProject, id: 1)),
+        answered(ended.mcp('{}'), 'an empty line to the ended engine'),
+        failsAsShutDown,
+      );
+      await expectLater(
+        answered(
+          ended.mcpJson(toolCall(EngineTools.getProject, id: 1)),
+          'a read of the project from the ended engine',
+        ),
         failsAsShutDown,
       );
       // The two calls the parent's own engine answers after its end, through
@@ -1074,10 +1108,37 @@ void main() {
 
     setUp(() async {
       scratch = Directory.systemTemp.createTempSync('calls-');
-      engine = await answered(
+      // The scratch goes with the test that made it, whatever the rest of the
+      // test, or its engine, goes on to do or fail at.
+      addTearDown(() => scratch.deleteSync(recursive: true));
+      final starting = answered(
         EffectsEngine.start(gpu: GpuChoice.cpuOnly),
         'the started engine',
       );
+      try {
+        engine = await starting;
+      } on Object {
+        // The wait for the start was told to stop. A start that answers after
+        // its test is gone still gets its engine ended, the moment it can be;
+        // the test fails all the same.
+        unawaited(
+          starting.then((lateStarted) async {
+            try {
+              await answered(
+                lateStarted.shutDown(),
+                'the start that answered after its test was told to stop',
+              );
+            } on Object catch (_) {
+              // Nobody is left to hear how the late end went; it asks nothing
+              // else of the engine.
+            }
+          }),
+        );
+        rethrow;
+      }
+      // The engine this test acquired is ended by a teardown of its own,
+      // registered the moment it is held, beside the scratch and not after it.
+      addTearDown(() => answered(engine.shutDown(), 'the shut down'));
       // The newest engine the core holds is the one just started.
       core = (await answered(
         CraftEngine.running(),
@@ -1100,10 +1161,6 @@ void main() {
         engine.layer.newSolid(name: 'Fill', color: const HexColor('#102030')),
         'the added solid layer',
       );
-    });
-    tearDown(() async {
-      await answered(engine.shutDown(), 'the shut down');
-      scratch.deleteSync(recursive: true);
     });
 
     boundedTest(
@@ -1150,7 +1207,10 @@ void main() {
           await answered(whole.result, 'the whole movie export\'s own answer'),
           isA<Map<Object?, Object?>>(),
         );
-        await listening.cancel();
+        await answered(
+          listening.cancel(),
+          'the export\'s progress hearing, closed',
+        );
         expect(heard, isNotEmpty);
         expect(File(written).existsSync(), isTrue);
 
@@ -1162,8 +1222,11 @@ void main() {
           'the started export',
         );
         await Future.wait(<Future<void>>[
-          cancelled.cancel(),
-          cancelled.cancel(),
+          answered(cancelled.cancel(), 'the cancel, asked of the export'),
+          answered(
+            cancelled.cancel(),
+            'the same cancel, asked again beside it',
+          ),
         ]);
         await expectLater(
           answered(cancelled.result, 'the cancelled movie export\'s end'),

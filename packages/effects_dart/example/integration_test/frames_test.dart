@@ -38,13 +38,16 @@ FrameData asBgra(FrameData rgba) {
 /// pixels as the one layout.
 final Map<String, Future<FrameData> Function(EffectsEngine, FrameAsk)> forms =
     <String, Future<FrameData> Function(EffectsEngine, FrameAsk)>{
-      'as bytes': (EffectsEngine engine, FrameAsk ask) => engine.frameBytes(
-        comp: ask.comp,
-        time: ask.time,
-        frame: ask.frame,
-        maxSide: ask.maxSide,
-        scale: ask.scale,
-        transparent: ask.transparent,
+      'as bytes': (EffectsEngine engine, FrameAsk ask) => answered(
+        engine.frameBytes(
+          comp: ask.comp,
+          time: ask.time,
+          frame: ask.frame,
+          maxSide: ask.maxSide,
+          scale: ask.scale,
+          transparent: ask.transparent,
+        ),
+        'the frame as bytes',
       ),
       'as straight RGBA': (EffectsEngine engine, FrameAsk ask) async {
         final FrameData frame = await answered(
@@ -73,9 +76,16 @@ final Map<String, Future<FrameData> Function(EffectsEngine, FrameAsk)> forms =
           ),
           'the PNG frame',
         );
-        final ui.Codec codec = await ui.instantiateImageCodec(file);
+        final ui.Codec codec = await answered(
+          ui.instantiateImageCodec(file),
+          'the PNG decoded far enough to ask its first picture',
+        );
         try {
-          final ui.Image image = (await codec.getNextFrame()).image;
+          final ui.FrameInfo first = await answered(
+            codec.getNextFrame(),
+            'the PNG\'s first picture',
+          );
+          final ui.Image image = first.image;
           try {
             return await readBack(image);
           } finally {
@@ -205,7 +215,10 @@ void main() {
       boundedTest('of a composition of a known colour is that colour, at the '
           'composition\'s size', () async {
         final ItemReference comp = await makeFrames(engine, blue);
-        final FrameData frame = await form.value(engine, FrameAsk(comp: comp));
+        final FrameData frame = await answered(
+          form.value(engine, FrameAsk(comp: comp)),
+          'the frame ${form.key} of a composition of a known colour',
+        );
         expect((frame.width, frame.height), (width, height));
         expect(pixelOf(frame, width ~/ 2, height ~/ 2), isColor(blue));
         expect(pixelOf(frame, 0, 0), isColor(blue));
@@ -220,7 +233,10 @@ void main() {
           await makeFrames(engine, green);
           expect(
             pixelOf(
-              await form.value(engine, FrameAsk(comp: first)),
+              await answered(
+                form.value(engine, FrameAsk(comp: first)),
+                'the frame ${form.key} of the first of two compositions',
+              ),
               width ~/ 2,
               height ~/ 2,
             ),
@@ -228,7 +244,10 @@ void main() {
           );
           expect(
             pixelOf(
-              await form.value(engine, const FrameAsk()),
+              await answered(
+                form.value(engine, const FrameAsk()),
+                'the frame ${form.key} with no composition named',
+              ),
               width ~/ 2,
               height ~/ 2,
             ),
@@ -249,9 +268,12 @@ void main() {
             solidHeight: height ~/ 2,
           );
           for (final bool? transparent in <bool?>[null, false]) {
-            final FrameData opaque = await form.value(
-              engine,
-              FrameAsk(comp: comp, transparent: transparent),
+            final FrameData opaque = await answered(
+              form.value(
+                engine,
+                FrameAsk(comp: comp, transparent: transparent),
+              ),
+              'the frame ${form.key} asked with transparency $transparent',
             );
             expect(
               pixelOf(opaque, 0, 0).a,
@@ -260,9 +282,9 @@ void main() {
             );
             expect(pixelOf(opaque, width ~/ 2, height ~/ 2), isColor(blue));
           }
-          final FrameData kept = await form.value(
-            engine,
-            FrameAsk(comp: comp, transparent: true),
+          final FrameData kept = await answered(
+            form.value(engine, FrameAsk(comp: comp, transparent: true)),
+            'the frame ${form.key} with the background kept',
           );
           expect(pixelOf(kept, 0, 0), (b: 0, g: 0, r: 0, a: 0));
           expect(pixelOf(kept, width - 1, height - 1).a, 0);
@@ -292,8 +314,14 @@ void main() {
               'the value set',
             );
           }
-          Future<int> alpha(FrameAsk ask) async =>
-              pixelOf(await form.value(engine, ask), 8, 8).a;
+          Future<int> alpha(FrameAsk ask) async => pixelOf(
+            await answered(
+              form.value(engine, ask),
+              'the frame ${form.key} at the time it was asked for',
+            ),
+            8,
+            8,
+          ).a;
           expect(
             await alpha(FrameAsk(comp: comp, time: 0, transparent: true)),
             255,
@@ -328,15 +356,15 @@ void main() {
         'of its size',
         () async {
           final ItemReference comp = await makeFrames(engine, blue);
-          final FrameData side = await form.value(
-            engine,
-            FrameAsk(comp: comp, maxSide: 160),
+          final FrameData side = await answered(
+            form.value(engine, FrameAsk(comp: comp, maxSide: 160)),
+            'the frame ${form.key} bounded by its longest side',
           );
           expect((side.width, side.height), (160, 90));
           expect(pixelOf(side, 80, 45), isColor(blue));
-          final FrameData scaled = await form.value(
-            engine,
-            FrameAsk(comp: comp, scale: 0.25),
+          final FrameData scaled = await answered(
+            form.value(engine, FrameAsk(comp: comp, scale: 0.25)),
+            'the frame ${form.key} at a quarter of its size',
           );
           expect((scaled.width, scaled.height), (80, 45));
           expect(pixelOf(scaled, 40, 22), isColor(blue));
@@ -350,11 +378,24 @@ void main() {
         () async {
           final ItemReference comp = await makeFrames(engine, blue);
           await expectLater(
-            form.value(engine, const FrameAsk(comp: ItemReference.id(987654))),
+            answered(
+              form.value(
+                engine,
+                const FrameAsk(comp: ItemReference.id(987654)),
+              ),
+              'the frame ${form.key} of no composition, refused',
+            ),
             throwsA(isA<CraftException>()),
           );
           expect(
-            pixelOf(await form.value(engine, FrameAsk(comp: comp)), 8, 8),
+            pixelOf(
+              await answered(
+                form.value(engine, FrameAsk(comp: comp)),
+                'the frame ${form.key} asked beside the refusal',
+              ),
+              8,
+              8,
+            ),
             isColor(blue),
           );
         },
@@ -518,8 +559,14 @@ void main() {
         );
         expect(png.layout, FrameLayout.png);
         expect((png.width, png.height), (160, 90));
-        final ui.Codec codec = await ui.instantiateImageCodec(png.bytes);
-        final ui.Image image = (await codec.getNextFrame()).image;
+        final ui.Codec codec = await answered(
+          ui.instantiateImageCodec(png.bytes),
+          'the PNG frame decoded far enough to ask its first picture',
+        );
+        final ui.Image image = (await answered(
+          codec.getNextFrame(),
+          'the PNG frame\'s first picture',
+        )).image;
         addTearDown(() {
           image.dispose();
           codec.dispose();
@@ -537,7 +584,10 @@ void main() {
     ) async {
       for (final FrameLayout layout in FrameLayout.values) {
         await expectLater(
-          engine.frame(params, layout),
+          answered(
+            engine.frame(params, layout),
+            'a frame the engine was to refuse, as ${layout.name}',
+          ),
           throwsA(
             isA<Refusal>().having(
               (Refusal refusal) => refusal.message,

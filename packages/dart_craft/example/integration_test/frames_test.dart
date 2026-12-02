@@ -116,8 +116,9 @@ void main() {
           expect(image.width, width);
           expect(image.height, height);
           await _drawOnce(tester, image);
-          final read = (await image.toByteData(
-            format: ui.ImageByteFormat.rawRgba,
+          final read = (await answered(
+            image.toByteData(format: ui.ImageByteFormat.rawRgba),
+            'the picture, read back raw',
           ))!.buffer.asUint8List();
           expect(read.sublist(0, 4), [100, 50, 25, 128]);
           expect(read, _asRgba(standInFrame(width, height)));
@@ -181,9 +182,12 @@ void main() {
         await takeAndDrop();
       }
       expect(blocks.addresses, hasLength(100));
-      await collectUntil(() => !blocks.counts.contains(0));
+      await answered(
+        collectUntil(() => !blocks.counts.contains(0)),
+        'the counted blocks to leave the count',
+      );
       expect(blocks.counts, {1});
-      await collectHard();
+      await answered(collectHard(), 'the collector, made to run its rounds');
       expect(blocks.counts, {1});
       await answered(
         engine.shutDown(),
@@ -201,7 +205,7 @@ void main() {
       }
       expect(blocks.addresses, hasLength(100));
       expect(blocks.counts, {1});
-      await collectHard();
+      await answered(collectHard(), 'the collector, made to run its rounds');
       expect(blocks.counts, {1});
       expect(decodedAtOnce + decodedByTheFallback, 100);
       // Which decode this device's renderer has: all at once on Impeller, all by the fallback on Skia.
@@ -233,11 +237,14 @@ void main() {
           4,
           12,
         );
-        await collectHard();
+        await answered(collectHard(), 'the collector, made to run its rounds');
         expect(blocks.counts, {0});
         expect(kept, standInFrame(16, 16).sublist(4, 12));
         kept = null;
-        await collectUntil(() => blocks.counts.contains(1));
+        await answered(
+          collectUntil(() => blocks.counts.contains(1)),
+          'the taken block to show once on the count',
+        );
         expect(blocks.counts, {1});
         await answered(
           engine.shutDown(),
@@ -271,11 +278,14 @@ void main() {
         engine.shutDown(),
         'the end of the engine whose held frame outlives it',
       );
-      await collectHard();
+      await answered(collectHard(), 'the collector, made to run its rounds');
       expect(blocks.counts, {0});
       expect(held, standInFrame(16, 16));
       held = null;
-      await collectUntil(() => blocks.counts.contains(1));
+      await answered(
+        collectUntil(() => blocks.counts.contains(1)),
+        'the taken block to show once on the count',
+      );
       expect(blocks.counts, {1});
     },
     timeout: testLimit,
@@ -298,7 +308,10 @@ void main() {
       expect(frame.bytes, standInFrame(5, 3));
       // The wrong layout is refused by name, and a bad size of this one as a premultiplied one's.
       await expectLater(
-        engine.frameRgba({..._sized(5, 3), 'drop': 4}),
+        answered(
+          engine.frameRgba({..._sized(5, 3), 'drop': 4}),
+          'the frame that came with bytes missing',
+        ),
         throwsA(
           isA<InternalErrorException>().having(
             (error) => error.message,
@@ -309,7 +322,10 @@ void main() {
         ),
       );
       await expectLater(
-        engine.frameRgba({..._sized(5, 3), 'answerAs': 'bgra8Premultiplied'}),
+        answered(
+          engine.frameRgba({..._sized(5, 3), 'answerAs': 'bgra8Premultiplied'}),
+          'the frame answered in another layout',
+        ),
         throwsA(
           isA<InternalErrorException>().having(
             (error) => error.message,
@@ -447,7 +463,10 @@ void main() {
         );
         for (final ask in [engine.frameBytes, engine.frameImage]) {
           await expectLater(
-            ask({..._sized(5, 3), ...wrong}),
+            answered(
+              ask({..._sized(5, 3), ...wrong}),
+              'the frame answered wrong, as $name',
+            ),
             throwsA(
               isA<InternalErrorException>().having(
                 (error) => error.message,
@@ -471,7 +490,10 @@ void main() {
         'a stand-in engine start for pixels asked as PNG',
       );
       await expectLater(
-        engine.framePng({..._sized(5, 3), 'answerAs': 'bgra8Premultiplied'}),
+        answered(
+          engine.framePng({..._sized(5, 3), 'answerAs': 'bgra8Premultiplied'}),
+          'the PNG asked for, answered with pixels',
+        ),
         throwsA(
           isA<InternalErrorException>().having(
             (error) => error.message,
@@ -505,7 +527,7 @@ void main() {
         engine.framePng,
       ]) {
         await expectLater(
-          ask(refused),
+          answered(ask(refused), 'the frame the engine was to refuse'),
           throwsA(
             isA<NotFoundException>().having(
               (error) => error.message,
@@ -520,7 +542,10 @@ void main() {
         'the end of the engine that refuses frames',
       );
       await expectLater(
-        engine.frameBytes(_sized(5, 3)),
+        answered(
+          engine.frameBytes(_sized(5, 3)),
+          'a frame of the ended engine',
+        ),
         throwsA(
           isA<InternalErrorException>().having(
             (error) => error.message,

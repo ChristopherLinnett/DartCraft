@@ -69,7 +69,11 @@ void main() {
         engine.startJob('big', {'bytes': 2 * nativeReplyBytes}),
         'the big job',
       );
-      expect(((await job.result)! as String).length, 2 * nativeReplyBytes);
+      expect(
+        ((await answered(job.result, 'the big job at its end'))! as String)
+            .length,
+        2 * nativeReplyBytes,
+      );
       await answered(engine.shutDown(), 'the shut down');
     },
     timeout: testLimit,

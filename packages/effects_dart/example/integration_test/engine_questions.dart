@@ -7,6 +7,7 @@ import 'dart:convert';
 
 import 'package:effects_dart/src/state/document_reads.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_waits/waits.dart';
 
 /// What the tool [tool] answers when called with [arguments] over [send], one line of an engine's
 /// MCP transport, as the JSON it wrote: the text inside the envelope of the transport, parsed. This
@@ -18,13 +19,16 @@ Future<Object?> askTool(
   String tool, [
   Map<String, Object?> arguments = const <String, Object?>{},
 ]) async {
-  final String? line = await send(
-    jsonEncode(<String, Object?>{
-      'jsonrpc': '2.0',
-      'id': 1,
-      'method': 'tools/call',
-      'params': <String, Object?>{'name': tool, 'arguments': arguments},
-    }),
+  final String? line = await answered(
+    send(
+      jsonEncode(<String, Object?>{
+        'jsonrpc': '2.0',
+        'id': 1,
+        'method': 'tools/call',
+        'params': <String, Object?>{'name': tool, 'arguments': arguments},
+      }),
+    ),
+    'the engine\'s answer to the tool $tool',
   );
   if (jsonDecode(line!) case {
     'result': {'content': [{'text': final String text}, ...]},
@@ -47,17 +51,23 @@ Future<void> expectReadsChangeNothing({
   required Future<Object?> Function() history,
   required Future<Object?> Function() state,
 }) async {
-  final Object? historyBefore = await history();
-  final Object? stateBefore = await state();
+  final Object? historyBefore = await answered(
+    history(),
+    'the history before any read ran',
+  );
+  final Object? stateBefore = await answered(
+    state(),
+    'the state before any read ran',
+  );
   for (final MapEntry<String, Future<void> Function()> read in reads.entries) {
-    await read.value();
+    await answered(read.value(), 'the read `${read.key}`, run in full');
     expect(
-      await history(),
+      await answered(history(), 'the history after the read `${read.key}`'),
       equals(historyBefore),
       reason: '`${read.key}` changed the history',
     );
     expect(
-      await state(),
+      await answered(state(), 'the state after the read `${read.key}`'),
       equals(stateBefore),
       reason: '`${read.key}` changed the state',
     );

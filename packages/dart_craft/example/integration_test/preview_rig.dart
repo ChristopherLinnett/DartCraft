@@ -82,9 +82,14 @@ class PreviewRig {
   /// is in the texture when its call answers, and Flutter takes it up a moment later, on its own thread.
   Future<Picture> shownIn(WidgetTester tester) async {
     await tester.pump(const Duration(milliseconds: 150));
-    return readBack(
-      tester.renderObject<RenderRepaintBoundary>(find.byKey(boundary)),
-      tester.view.devicePixelRatio,
+    // The read-back itself is the example lib's plain pixel work; the wait of it is the
+    // test's, so it ends the test with its name when the compositor never answers.
+    return answered(
+      readBack(
+        tester.renderObject<RenderRepaintBoundary>(find.byKey(boundary)),
+        tester.view.devicePixelRatio,
+      ),
+      'the texture, read back as the screen composited it',
     );
   }
 

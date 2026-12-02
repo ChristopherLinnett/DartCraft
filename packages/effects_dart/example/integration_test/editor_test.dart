@@ -49,7 +49,7 @@ void main() {
 
   Future<ProjectFolder> folderOf(WidgetTester tester, String name) async {
     final ProjectListing? listing = await tester.runAsync(
-      () => ProjectStore(projects).list(),
+      () => answered(ProjectStore(projects).list(), 'the projects, listed'),
     );
     return listing!.projects.singleWhere(
       (ProjectFolder project) => project.name == name,

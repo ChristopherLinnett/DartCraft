@@ -226,13 +226,14 @@ Pixel pixelOf(FrameData frame, int x, int y) {
 Future<FrameData> readBack(ui.Image image) async {
   final ui.PictureRecorder recorder = ui.PictureRecorder();
   ui.Canvas(recorder).drawImage(image, ui.Offset.zero, ui.Paint());
-  final ui.Image drawn = await recorder.endRecording().toImage(
-    image.width,
-    image.height,
+  final ui.Image drawn = await answered(
+    recorder.endRecording().toImage(image.width, image.height),
+    'the drawn picture becoming an image',
   );
   try {
-    final ByteData rgba = (await drawn.toByteData(
-      format: ui.ImageByteFormat.rawStraightRgba,
+    final ByteData rgba = (await answered(
+      drawn.toByteData(format: ui.ImageByteFormat.rawStraightRgba),
+      'the image\'s pixels read back',
     ))!;
     // The pixels are premultiplied in the frame, and straight in the read back: a pixel whose alpha
     // is 0 or 255 is the same in both.

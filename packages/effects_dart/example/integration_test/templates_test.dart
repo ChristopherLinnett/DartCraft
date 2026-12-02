@@ -83,9 +83,13 @@ final class CardFolders {
     ui.Canvas(
       recorder,
     ).drawRect(const ui.Rect.fromLTWH(0, 0, 64, 64), ui.Paint()..color = color);
-    final ui.Image image = await recorder.endRecording().toImage(64, 64);
-    final ByteData? png = await image.toByteData(
-      format: ui.ImageByteFormat.png,
+    final ui.Image image = await answered(
+      recorder.endRecording().toImage(64, 64),
+      'a test picture becoming an image',
+    );
+    final ByteData? png = await answered(
+      image.toByteData(format: ui.ImageByteFormat.png),
+      'the picture read back as PNG bytes',
     );
     return File('$container/$name')
       ..writeAsBytesSync(png!.buffer.asUint8List());
@@ -170,8 +174,14 @@ void main() {
     setUp(() async {
       folders = await CardFolders.make();
       engine = await startedIn(folders);
-      red = await folders.picture('red.png', const ui.Color(0xFFCC2222));
-      blue = await folders.picture('blue.png', const ui.Color(0xFF2222CC));
+      red = await answered(
+        folders.picture('red.png', const ui.Color(0xFFCC2222)),
+        'the red picture made for the media control',
+      );
+      blue = await answered(
+        folders.picture('blue.png', const ui.Color(0xFF2222CC)),
+        'the blue picture made for the media control',
+      );
     });
 
     boundedTest(
@@ -284,7 +294,7 @@ void main() {
             '(controls: Headline, Handle, Accent Color, Name, Photo)';
         // A control the template lacks.
         await expectLater(
-          card.set('Nope', 'x'),
+          answered(card.set('Nope', 'x'), 'the missing control being set'),
           throwsA(
             refusedAs<NotFoundException>(
               'essential.set: no control named `Nope` $controls',
@@ -292,7 +302,10 @@ void main() {
           ),
         );
         await expectLater(
-          card.setMedia('Nope', red.path),
+          answered(
+            card.setMedia('Nope', red.path),
+            'the missing media control being set',
+          ),
           throwsA(
             refusedAs<NotFoundException>(
               'essential.set: no control named `Nope` $controls',
@@ -300,9 +313,12 @@ void main() {
           ),
         );
         await expectLater(
-          engine.templates.open(
-            folders.template.path,
-            values: <String, Object?>{'Nope': 'x'},
+          answered(
+            engine.templates.open(
+              folders.template.path,
+              values: <String, Object?>{'Nope': 'x'},
+            ),
+            'the template opened with a control it lacks',
           ),
           throwsA(
             refusedAs<NotFoundException>(
@@ -312,7 +328,7 @@ void main() {
         );
         // A value that does not suit its control.
         await expectLater(
-          card.set('Name', 5),
+          answered(card.set('Name', 5), 'a name of the wrong kind being set'),
           throwsA(
             commandRefused(
               'essential.set',
@@ -321,7 +337,10 @@ void main() {
           ),
         );
         await expectLater(
-          card.set('Accent Color', 'notacolour'),
+          answered(
+            card.set('Accent Color', 'notacolour'),
+            'an accent colour of the wrong kind being set',
+          ),
           throwsA(
             commandRefused(
               'essential.set',
@@ -334,9 +353,12 @@ void main() {
           'the project summary',
         );
         await expectLater(
-          engine.templates.open(
-            folders.template.path,
-            values: <String, Object?>{'Photo': 5},
+          answered(
+            engine.templates.open(
+              folders.template.path,
+              values: <String, Object?>{'Photo': 5},
+            ),
+            'the template opened with a photo of the wrong kind',
           ),
           throwsA(
             refusedAs<InvalidParamsException>(
@@ -367,7 +389,10 @@ void main() {
           ..writeAsStringSync('hello');
         final File absent = File('${folders.container}/none.png');
         await expectLater(
-          card.setMedia('Photo', notMedia.path),
+          answered(
+            card.setMedia('Photo', notMedia.path),
+            'media set to a file that is not media',
+          ),
           throwsA(
             importRefused(
               'control `Photo`: cannot import ${notMedia.path}: '
@@ -377,7 +402,10 @@ void main() {
           ),
         );
         await expectLater(
-          card.setMedia('Photo', absent.path),
+          answered(
+            card.setMedia('Photo', absent.path),
+            'media set to a file that is not there',
+          ),
           throwsA(
             importRefused(
               'control `Photo`: cannot import ${absent.path}: '
@@ -405,7 +433,10 @@ void main() {
         final File notTemplate = File('${folders.container}/notmedia.txt')
           ..writeAsStringSync('hello');
         await expectLater(
-          engine.templates.open(notTemplate.path),
+          answered(
+            engine.templates.open(notTemplate.path),
+            'a file that is no template being opened',
+          ),
           throwsA(
             commandRefused(
               'essential.importTemplate',
@@ -415,7 +446,10 @@ void main() {
         );
         final String absent = '${folders.container}/none.ectemplate';
         await expectLater(
-          engine.templates.open(absent),
+          answered(
+            engine.templates.open(absent),
+            'a template that is not there being opened',
+          ),
           throwsA(
             refusedAs<IoException>(
               'cannot read $absent: No such file or directory (os error 2)',
@@ -423,7 +457,10 @@ void main() {
           ),
         );
         await expectLater(
-          engine.templates.open('/etc/hosts'),
+          answered(
+            engine.templates.open('/etc/hosts'),
+            'a template outside the container being opened',
+          ),
           throwsA(
             refusedAs<IoException>(
               'cannot read `/etc/hosts`: it is outside the automation roots '
@@ -456,7 +493,10 @@ void main() {
             ),
           ]) {
         await expectLater(
-          engine.request('template.open', params),
+          answered(
+            engine.request('template.open', params),
+            'the open asked raw with unknown parameters',
+          ),
           throwsA(refusedAs<InvalidParamsException>(words)),
         );
       }
@@ -476,7 +516,7 @@ void main() {
           'the started job',
         );
         await expectLater(
-          job.result,
+          answered(job.result, 'the render job refusing its parameters'),
           throwsA(refusedAs<InvalidParamsException>(words)),
         );
       }
@@ -497,7 +537,10 @@ void main() {
         expect(job.method, 'template.render');
         final List<Progress> reports = <Progress>[];
         job.progress.listen(reports.add);
-        final Object? answer = await job.result;
+        final Object? answer = await answered(
+          job.result,
+          'the render job answering after its one report',
+        );
         if (answer case {
           'rendered': [{'output': final String written}],
           'warnings': final List<Object?> warnings,
@@ -538,7 +581,7 @@ void main() {
             'format': 'png',
           },
         );
-        await job.result;
+        await answered(job.result, 'the render job at its end');
         expect(<String>[
           for (final FileSystemEntity file in folders.out.listSync())
             if (file.path.contains('/frame_')) file.path,
@@ -684,7 +727,7 @@ void main() {
           photo: red.path,
           output: <String, Object?>{'output': replaced.path, 'format': 'h264'},
         );
-        await over.result;
+        await answered(over.result, 'the render replacing the card it names');
         // The render's own whole card stands at the name it replaced: the engine's read says so.
         await expectFinishedMovie(
           engine,
@@ -784,7 +827,11 @@ void main() {
           engine.templates.render(path, output: output),
           'the render',
         );
-        await expectLater(job.result, throwsA(refused), reason: '$output');
+        await expectLater(
+          answered(job.result, 'the render refusing its output'),
+          throwsA(refused),
+          reason: '$output',
+        );
       }
       expect(folders.out.listSync(), isEmpty);
     }, timeout: testLimit);
@@ -812,7 +859,10 @@ void main() {
       ]) {
         slice.addListener(() {});
       }
-      red = await folders.picture('red.png', const ui.Color(0xFFCC2222));
+      red = await answered(
+        folders.picture('red.png', const ui.Color(0xFFCC2222)),
+        'the red picture the control points at',
+      );
       await answered(document.refresh(), 'the refreshed document');
     });
 
@@ -963,7 +1013,7 @@ void main() {
 
         document.jobs.addListener(seen);
         seen();
-        await job.result;
+        await answered(job.result, 'the export answering its end');
         await answered(document.refresh(), 'the refreshed document');
         seen();
 
@@ -1006,7 +1056,10 @@ void main() {
         await undo(made);
         await answered(document.refresh(), 'the refreshed document');
         expect(document.compositions.value!.compositions, isEmpty);
-        await expectLater(card.controls(), throwsA(noComposition(card)));
+        await expectLater(
+          answered(card.controls(), 'the controls asked of an undone template'),
+          throwsA(noComposition(card)),
+        );
 
         for (int step = 0; step < made; step++) {
           await answered(engine.edit.redo(), 'the redo');
@@ -1046,10 +1099,16 @@ void main() {
         isNot(contains(deleted.comp.toJson())),
       );
       await expectLater(
-        deleted.set('Name', 'Gone'),
+        answered(deleted.set('Name', 'Gone'), 'the undone template being set'),
         throwsA(noComposition(deleted)),
       );
-      await expectLater(deleted.controls(), throwsA(noComposition(deleted)));
+      await expectLater(
+        answered(
+          deleted.controls(),
+          'the controls asked of the undone template',
+        ),
+        throwsA(noComposition(deleted)),
+      );
       expect(
         controlNamed(
           await answered(other.controls(), 'the controls'),
@@ -1100,13 +1159,22 @@ void main() {
           'the opened template',
         );
         await answered(document.engine.shutDown(), 'the shut down');
-        await expectLater(card.controls(), throwsA(isA<CraftException>()));
         await expectLater(
-          card.set('Name', 'Late'),
+          answered(
+            card.controls(),
+            'the controls asked after the engine was left to answer',
+          ),
           throwsA(isA<CraftException>()),
         );
         await expectLater(
-          card.setMedia('Photo', red.path),
+          answered(card.set('Name', 'Late'), 'the template name set late'),
+          throwsA(isA<CraftException>()),
+        );
+        await expectLater(
+          answered(
+            card.setMedia('Photo', red.path),
+            'the template photo set late',
+          ),
           throwsA(isA<CraftException>()),
         );
       },
@@ -1142,7 +1210,16 @@ void main() {
         );
         // Which of the two the engine takes first is not held: each start crosses on a call of its
         // own, and the native side hands each to a thread of its own.
-        await Future.wait(<Future<Object?>>[export.result, render.result]);
+        await Future.wait(<Future<Object?>>[
+          answered(
+            export.result,
+            'the export answering its end, whichever way the two cross',
+          ),
+          answered(
+            render.result,
+            'the render answering its end, whichever way the two cross',
+          ),
+        ]);
         expect(File('${folders.out.path}/export.mp4').existsSync(), isTrue);
         expect(File('${folders.out.path}/render.mp4').existsSync(), isTrue);
         await answered(document.refresh(), 'the refreshed document');

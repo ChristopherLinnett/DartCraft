@@ -58,6 +58,45 @@ void main() {
     },
   );
 
+  test('a spent span says what it spent, and ends with those words when the '
+      'clock does not move as asked', () async {
+    final started = Stopwatch()..start();
+    await spend(
+      const Duration(milliseconds: 20),
+      'a short span',
+      within: const Duration(seconds: 5),
+    );
+    expect(
+      started.elapsed,
+      greaterThanOrEqualTo(const Duration(milliseconds: 20)),
+      reason: 'the span was spent, not skipped',
+    );
+    final failure = await _caught(
+      spend(
+        const Duration(days: 1),
+        'a day of standing',
+        within: const Duration(milliseconds: 50),
+      ),
+    );
+    expect(
+      failure.message,
+      allOf(
+        contains('a day of standing, after ${const Duration(days: 1)}'),
+        contains('did not answer within'),
+      ),
+    );
+  });
+
+  test('a pumped wait that outlasts what is left of its test is ended by the '
+      'test, naming what it waited for', () async {
+    final said = await _plantRun(
+      'pumps_out.dart',
+      within: const Duration(minutes: 6),
+    );
+    expect(said, contains('the pump that never came'));
+    expect(said, contains('the test ran out first'));
+  }, timeout: const Timeout(Duration(minutes: 8)));
+
   test(
     'a limit shorter than the suite\'s own is refused as it is declared',
     () async {
@@ -134,20 +173,32 @@ Future<String> _plantRun(
       .listen(lines.add);
   late int exit;
   try {
-    exit = await process.exitCode.timeout(within);
-  } on TimeoutException {
-    process.kill(ProcessSignal.sigkill);
-    fail(
-      'the planted $plant answered nothing in ${within.inSeconds} seconds, '
-      'last said:\n${lines.join("\n")}',
-    );
+    try {
+      exit = await process.exitCode.timeout(within);
+    } on TimeoutException {
+      process.kill(ProcessSignal.sigkill);
+      fail(
+        'the planted $plant answered nothing in ${within.inSeconds} seconds, '
+        'last said:\n${lines.join("\n")}',
+      );
+    }
+  } finally {
+    // The child's own tools can leave a grandchild holding the pipe's write
+    // end open after the child itself has ended, and the way out of this
+    // reading is a failure as often as an exit: the listening is given up on
+    // every path — a pipe that outlives the child must not outlive the
+    // parent's hold on it. The pipes get their seconds to close first.
+    await Future.wait<void>(<Future<void>>[
+      out
+          .asFuture<void>()
+          .timeout(const Duration(seconds: 5), onTimeout: () {})
+          .whenComplete(out.cancel),
+      err
+          .asFuture<void>()
+          .timeout(const Duration(seconds: 5), onTimeout: () {})
+          .whenComplete(err.cancel),
+    ]);
   }
-  // The child's own tools can leave a grandchild holding the pipe's write end
-  // open after the child itself has ended: the lines stand gathered at the
-  // exit, so give the pipes their seconds to close of their own accord and
-  // stop listening either way.
-  await Future.wait([out.asFuture<void>(), err.asFuture<void>()])
-      .timeout(const Duration(seconds: 5), onTimeout: () => <void>[]);
   final said = lines.join('\n');
   expect(
     exit,

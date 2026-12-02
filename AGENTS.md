@@ -42,7 +42,7 @@ A generated file is committed and never edited by hand. A repository registers i
 
 ## 4. One definition of everything
 
-No copy-paste, in code, configuration or lists. When something is needed in a second place, reuse the one definition, extend it to cover both cases, or promote it to a shared place and repoint every user. What two packages share lives in `packages/dart_craft` when an app needs it at run time, and in `tool/craft_gate` when only the people working on the repository do.
+No copy-paste, in code, configuration or lists. When something is needed in a second place, reuse the one definition, extend it to cover both cases, or promote it to a shared place and repoint every user. What two packages share lives in `packages/dart_craft` when an app needs it at run time, in `tool/integration_waits` when it is a wait the two examples' integration tests share, and in `tool/craft_gate` when only the people working on the repository do.
 
 ## 5. Official tooling
 

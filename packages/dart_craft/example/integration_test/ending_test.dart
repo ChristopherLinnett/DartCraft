@@ -64,23 +64,36 @@ void main() {
     );
     await answered(engine.shutDown(), 'the end of the engine before the pokes');
     await expectLater(
-      engine.request('echo', {}),
-      throwsA(notStarted(engine.handle)),
-    );
-    await expectLater(engine.mcp('line'), throwsA(notStarted(engine.handle)));
-    await expectLater(
-      engine.frameBytes({'width': 4, 'height': 4}),
+      answered(engine.request('echo', {}), 'an echo to the ended engine'),
       throwsA(notStarted(engine.handle)),
     );
     await expectLater(
-      (await answered(
-        engine.startJob('count', {'beats': 1}),
-        'a job asked of the ended engine',
-      )).result,
+      answered(engine.mcp('line'), 'a line to the ended engine'),
       throwsA(notStarted(engine.handle)),
     );
     await expectLater(
-      PreviewController.create(engine, pixelSize: const Size(10, 10)),
+      answered(
+        engine.frameBytes({'width': 4, 'height': 4}),
+        'a frame of the ended engine',
+      ),
+      throwsA(notStarted(engine.handle)),
+    );
+    final pokedJob = await answered(
+      engine.startJob('count', {'beats': 1}),
+      'a job asked of the ended engine',
+    );
+    await expectLater(
+      answered(
+        pokedJob.result,
+        'the job asked of the ended engine, at its end',
+      ),
+      throwsA(notStarted(engine.handle)),
+    );
+    await expectLater(
+      answered(
+        PreviewController.create(engine, pixelSize: const Size(10, 10)),
+        'a preview of the ended engine',
+      ),
       throwsA(notStarted(engine.handle)),
     );
   }, timeout: testLimit);
@@ -102,12 +115,19 @@ void main() {
         engine.shutDown(),
         'the end of the engine with its job still running',
       );
-      await expectLater(running.result, throwsA(isA<CancelledException>()));
       await expectLater(
-        (await answered(
-          engine.startJob('count', {'beats': 1}),
-          'a job asked after the engine ended',
-        )).result,
+        answered(running.result, 'the job running at the end, at its own end'),
+        throwsA(isA<CancelledException>()),
+      );
+      final startedAfterEnd = await answered(
+        engine.startJob('count', {'beats': 1}),
+        'a job asked after the engine ended',
+      );
+      await expectLater(
+        answered(
+          startedAfterEnd.result,
+          'the job asked after the end, at its own end',
+        ),
         throwsA(notStarted(engine.handle)),
       );
     },
@@ -141,11 +161,17 @@ void main() {
         every: const Duration(milliseconds: 10),
       );
       await expectLater(
-        preview.show(standInSource(), seconds: 2),
+        answered(
+          preview.show(standInSource(), seconds: 2),
+          'a show on the preview of the ended engine',
+        ),
         throwsA(notStarted(engine.handle)),
       );
       await expectLater(
-        preview.play(standInSource(), from: 0, framesPerSecond: 30),
+        answered(
+          preview.play(standInSource(), from: 0, framesPerSecond: 30),
+          'a play on the preview of the ended engine',
+        ),
         throwsA(notStarted(engine.handle)),
       );
       expect(
@@ -173,7 +199,10 @@ void main() {
       await answered(preview.dispose(), 'the second end of that preview');
       expect(preview.handle.status.value.state, PreviewState.disposed);
       await expectLater(
-        preview.show(standInSource(), seconds: 3),
+        answered(
+          preview.show(standInSource(), seconds: 3),
+          'a show on the ended preview',
+        ),
         throwsA(
           isA<CraftException>().having(
             (error) => error.message,
@@ -219,21 +248,26 @@ void main() {
           engine.shutDown(),
           'the end of engine number $made with its play and job live',
         );
-        await expectLater(job.result, throwsA(isA<CancelledException>()));
+        await expectLater(
+          answered(job.result, 'the job of the ended engine, at its own end'),
+          throwsA(isA<CancelledException>()),
+        );
         await answered(
           preview.dispose(),
           'the end of the preview of engine number $made',
         );
       }
-      final clock = Stopwatch()..start();
-      while (await answered(
-                probe.invokeMethod<int>('pacerThreads'),
-                'the count of pacer threads still live',
-              ) !=
-              0 &&
-          clock.elapsed.inSeconds < 10) {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      }
+      await waitUntil(
+        () async =>
+            await answered(
+              probe.invokeMethod<int>('pacerThreads'),
+              'the count of pacer threads still live',
+            ) ==
+            0,
+        'every ended engine\'s pacer thread to stand down',
+        within: const Duration(seconds: 10),
+        every: const Duration(milliseconds: 20),
+      );
       expect(
         await answered(
           probe.invokeMethod<int>('pacerThreads'),
@@ -309,11 +343,17 @@ void main() {
       final api = CraftBridgeApi();
       const never = 987654321;
       for (final call in [
-        () => api.shutDown(never),
-        () => api.recovery(0, never),
+        () => answered(
+          api.shutDown(never),
+          'a shut down of a handle never started',
+        ),
+        () => answered(
+          api.recovery(0, never),
+          'a recovery of a handle never started',
+        ),
       ]) {
         await expectLater(
-          call(),
+          answered(call(), 'the refused call, at its refusal'),
           throwsA(
             isA<PlatformException>()
                 .having((error) => error.code, 'code', 'not-started')

@@ -3,7 +3,6 @@
 // speed, to an end and over a loop; the playhead held to the same clock; and the texture read back.
 // Nothing in this file asks which platform it runs on.
 
-import 'dart:async';
 import 'dart:developer' show Timeline;
 import 'dart:io';
 import 'dart:math' show min;
@@ -112,8 +111,9 @@ void main() {
 
   /// The second of the composition the texture shows, read back from the screen.
   Future<double> shownInTexture(WidgetTester tester) async {
-    final ui.Image screen = await captureImage(
-      tester.element(find.byType(Texture)),
+    final ui.Image screen = await answered(
+      captureImage(tester.element(find.byType(Texture))),
+      'the screen, captured',
     );
     try {
       final FrameData frame = await readBack(screen);
@@ -121,21 +121,6 @@ void main() {
       return length - middle.a * length / 255;
     } finally {
       screen.dispose();
-    }
-  }
-
-  /// Pumps frames until [holds], and fails rather than pumps for good.
-  Future<void> pumpUntil(
-    WidgetTester tester,
-    FutureOr<bool> Function() holds,
-    String what,
-  ) async {
-    final Stopwatch waited = Stopwatch()..start();
-    while (!await holds()) {
-      if (waited.elapsed > patience) {
-        fail('not within $patience: $what');
-      }
-      await tester.pump(perPump);
     }
   }
 
@@ -148,6 +133,7 @@ void main() {
             (await shownInTexture(tester) - min(seconds, length)).abs() <=
             readTolerance,
         'the texture shows the composition at $seconds s',
+        every: perPump,
       );
 
   /// Whether [clock] shows [seconds], to the last bit, at a moment between [from] and [to].
@@ -292,12 +278,14 @@ void main() {
           tester,
           () => !playback.isPlaying.value,
           'the play has ended',
+          every: perPump,
         );
         expect(playback.playhead.value, until);
         await pumpUntil(
           tester,
           () => preview.handle.shown.value?.seconds == until,
           'the frame at the end is drawn',
+          every: perPump,
         );
         final PreviewShown last = preview.handle.shown.value!;
         await runFor(tester, clock, longestDraw);
@@ -409,8 +397,14 @@ void main() {
       );
       expect((playback.playhead.value, playback.isPlaying.value), (1, false));
       await expectInTexture(tester, 1);
-      final Future<PreviewShown?> older = playback.scrub(2);
-      final Future<PreviewShown?> newest = playback.scrub(3.5);
+      final Future<PreviewShown?> older = answered(
+        playback.scrub(2),
+        'the older scrub, from its ask to its end',
+      );
+      final Future<PreviewShown?> newest = answered(
+        playback.scrub(3.5),
+        'the newest scrub, from its ask to its end',
+      );
       expect(playback.playhead.value, 3.5);
       expect((await newest)?.seconds, 3.5);
       expect((await older)?.seconds, anyOf(isNull, 2));
@@ -426,7 +420,10 @@ void main() {
     (WidgetTester tester) async {
       await start(tester);
       final Future<void> calledOff = expectLater(
-        playback.play(),
+        answered(
+          playback.play(),
+          'the play that is called off before it is answered',
+        ),
         throwsA(isA<CancelledException>()),
       );
       expect(
@@ -488,14 +485,20 @@ void main() {
           in <(String, Future<Object?> Function())>[
             (
               'the frame rate changed',
-              () => document.engine.comp.settings(
-                comp: ItemReference.id(comp),
-                frameRate: 24,
+              () => answered(
+                document.engine.comp.settings(
+                  comp: ItemReference.id(comp),
+                  frameRate: 24,
+                ),
+                'the frame rate, changed',
               ),
             ),
             (
               'the composition is deleted',
-              () => document.engine.project.delete(items: <int>[comp]),
+              () => answered(
+                document.engine.project.delete(items: <int>[comp]),
+                'the composition, deleted',
+              ),
             ),
           ]) {
         final PreviewPlayback clock = await answered(
@@ -504,17 +507,25 @@ void main() {
         );
         await runFor(tester, clock, const Duration(milliseconds: 400));
         expect(playback.isPlaying.value, isTrue, reason: 'before $what');
-        await change();
-        await pumpUntil(tester, () => !playback.isPlaying.value, what);
+        await answered(change(), 'the change: $what');
+        await pumpUntil(
+          tester,
+          () => !playback.isPlaying.value,
+          what,
+          every: perPump,
+        );
         final double stood = playback.playhead.value;
         await tester.pump(longestDraw);
         expect(playback.playhead.value, stood);
       }
       await expectLater(
-        playback.play(),
+        answered(playback.play(), 'a play after the composition is gone'),
         throwsA(isA<CommandFailedException>()),
       );
-      await expectLater(playback.seek(1), throwsA(isA<NotFoundException>()));
+      await expectLater(
+        answered(playback.seek(1), 'a seek after the composition is gone'),
+        throwsA(isA<NotFoundException>()),
+      );
     },
   );
 }
