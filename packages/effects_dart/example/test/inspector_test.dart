@@ -15,7 +15,7 @@ import 'package:effects_dart_example/editor/common/project_session.dart';
 import 'package:effects_dart_example/editor/common/project_store.dart';
 import 'package:effects_dart_example/editor/inspector/add_effect_sheet.dart';
 import 'package:effects_dart_example/editor/inspector/effects_section.dart';
-import 'package:effects_dart_example/editor/inspector/held_slice.dart';
+import 'package:effects_dart_example/editor/common/held_slice.dart';
 import 'package:effects_dart_example/editor/inspector/inspector_pane.dart';
 import 'package:effects_dart_example/editor/inspector/keyframe_list.dart';
 import 'package:effects_dart_example/editor/inspector/layer_inspector.dart';
@@ -24,7 +24,6 @@ import 'package:effects_dart_example/editor/inspector/number_cell.dart';
 import 'package:effects_dart_example/editor/inspector/property_group.dart';
 import 'package:effects_dart_example/editor/inspector/property_outline.dart';
 import 'package:effects_dart_example/editor/inspector/property_row.dart';
-import 'package:effects_dart_example/editor/inspector/refusal.dart';
 import 'package:effects_dart_example/editor/inspector/type_sheet.dart';
 import 'package:effects_dart_example/editor/inspector/value_editor.dart';
 import 'package:effects_dart_example/editor/inspector/value_words.dart';
@@ -562,6 +561,38 @@ void main() {
       );
       expect(rig.scene.keyTimes(opacityPath).first, lessThan(-0.5));
       expect(find.textContaining(RegExp(r'^-\d.* s: 100')), findsOneWidget);
+    });
+
+    testWidgets('dragged outside the time its layer shows, the drag\'s end '
+        'tells the engine\'s warning, like the edit it ends', (
+      WidgetTester tester,
+    ) async {
+      final Rig rig = await open(tester);
+      final Finder opacity = view(opacityPath);
+      await scrub(tester, find.text('1 s: 100'), -pixelsPerSecond * 2.5);
+      final double out = rig.scene.keyTimes(opacityPath).first;
+      expect(out, lessThan(-0.5), reason: 'the keyframe is kept outside');
+      final String words =
+          'Keyframe at comp time '
+          '${out == out.roundToDouble() ? out.round() : out} s is outside the '
+          'layer\'s active range [0 s, 10 s).';
+      expect(
+        find.descendant(of: opacity, matching: find.text(words)),
+        findsOneWidget,
+        reason: 'the drag\'s end says what the last call was answered with',
+      );
+      await tester.tap(
+        find.descendant(
+          of: opacity,
+          matching: find.byTooltip('Add keyframe at the playhead'),
+        ),
+      );
+      await settle(tester);
+      expect(
+        find.descendant(of: opacity, matching: find.text(words)),
+        findsNothing,
+        reason: 'said until the next edit, as every word of an edit is',
+      );
     });
 
     testWidgets('the engine takes with a warning shows it, with the keyframe '

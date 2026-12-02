@@ -4,13 +4,13 @@ import 'package:effects_dart/effects_dart.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'add_effect_sheet.dart';
-import 'held_slice.dart';
+import '../common/held_slice.dart';
 import 'layer_scope.dart';
 import 'property_outline.dart';
 import 'property_group.dart';
 import 'refusal.dart';
 import 'said.dart';
-import 'when_free.dart';
+import '../common/when_free.dart';
 
 /// A layer's effects: the instances it has, in their order, each with buttons that move it up and
 /// down and remove it, and a button that adds another.

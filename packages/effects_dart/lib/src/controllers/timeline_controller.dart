@@ -330,13 +330,23 @@ final class TimelineController extends DocumentController {
         from: 0,
         fit: (double seconds) =>
             min(max(framesOf(seconds), low), high) / frameRate,
-        send: (double seconds) => engine.layer.timing(
-          layers: trimmed,
-          in_: trimmingIn ? (fromFrames + framesOf(seconds)) / frameRate : null,
-          out: trimmingIn ? null : (fromFrames + framesOf(seconds)) / frameRate,
-          merge: undoStep,
-          extra: inComposition(composition),
-        ),
+        send: (double seconds) async {
+          await engine.layer.timing(
+            layers: trimmed,
+            in_: trimmingIn
+                ? (fromFrames + framesOf(seconds)) / frameRate
+                : null,
+            out: trimmingIn
+                ? null
+                : (fromFrames + framesOf(seconds)) / frameRate,
+            merge: undoStep,
+            extra: inComposition(composition),
+          );
+          // Trimming the ends answers nothing of itself, even of keyframes it
+          // leaves outside the time the layer shows: the engine's words of a
+          // warning are of a keyframe's own move.
+          return null;
+        },
       );
     }
     // The frames the engine has taken so far, which only a call it answered adds to. No call
@@ -358,6 +368,9 @@ final class TimelineController extends DocumentController {
           extra: inComposition(composition),
         );
         taken = frames;
+        // A trim answers nothing of itself, keyframes left outside the layer's
+        // time among them: those words belong to a keyframe's own move.
+        return null;
       },
     );
   }
@@ -388,6 +401,9 @@ final class TimelineController extends DocumentController {
         final int frames = framesOf(seconds);
         await shift((frames - taken) / frameRate, undoStep);
         taken = frames;
+        // Moving a layer or its work area says nothing of itself: it is the keyframes' moves
+        // that can land outside the time the layer shows.
+        return null;
       },
     );
   }

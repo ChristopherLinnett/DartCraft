@@ -245,7 +245,13 @@ void main() {
       });
     }
 
-    for (final (String why, Object? reply, String words)
+    // What the failure of the lookup says besides its own reason, once the open has answered
+    // composition 3 as every stand-in here answers it.
+    const String openStands =
+        '; the open stands in the project as composition 3, a step of the history of its own, '
+        'which an undo takes back while it is still the newest';
+
+    for (final (String why, Object? reply, String reason)
         in <(String, Object?, String)>[
           (
             'a wrapper that holds no layer',
@@ -268,13 +274,40 @@ void main() {
                 'where a whole number was expected',
           ),
         ]) {
-      test('refuses $why in its own words', () async {
+      test('tells the caller the open stands when $why', () async {
         final RecordingTransport transport = standIn(
           commands: <String, Object?>{'comp.info': reply},
         );
-        await expectLater(opened(transport), throwsA(internalError(words)));
+        await expectLater(
+          opened(transport),
+          throwsA(internalError('$reason$openStands')),
+        );
       });
     }
+
+    test('tells the caller the open stands when the lookup of the layer is '
+        'refused', () async {
+      const CraftException refused = NotFoundException(
+        'no composition 3',
+        message: 'no composition 3',
+      );
+      final RecordingTransport transport = RecordingTransport(
+        answerRequest: (String method, Map<String, Object?> params) {
+          if (method == 'template.open') {
+            return openAnswer;
+          }
+          throw refused;
+        },
+      );
+      await expectLater(
+        opened(transport),
+        throwsA(internalError('no composition 3$openStands')),
+      );
+      expect(transport.requests.map((Sent request) => request.method), <String>[
+        'template.open',
+        'exec',
+      ], reason: 'the open was answered, and it was the lookup that failed');
+    });
 
     test('refuses a value that is not JSON by where it sits, and sends '
         'nothing', () async {

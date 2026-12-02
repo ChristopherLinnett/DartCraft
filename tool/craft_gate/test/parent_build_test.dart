@@ -66,6 +66,7 @@ void main() {
     bool surface = true,
     bool cardScript = true,
     bool oracleScript = true,
+    bool corpus = true,
   }) {
     final checkout = TestTree.bare();
     trees.add(checkout);
@@ -81,6 +82,15 @@ void main() {
       ..write('ios/sdk/.swiftpm/state', 'x');
     if (facade) checkout.write(_facade, '{"facade": 1}\n');
     if (surface) checkout.write(_surface, '{"surface": 2}\n');
+    if (corpus) {
+      checkout
+        ..write(builtParentCorpus, 'corpus = "one"\n')
+        ..write('$builtParentCorpusFixtures/a.json', 'fixture a\n')
+        ..write('$builtParentCorpusFixtures/b.png', 'fixture b\n')
+        // A file that lies beside the corpus in the checkout and is none of
+        // it: a built parent holds the corpus, not the folder it lies in.
+        ..write('$corpusFolder/baseline.toml', 'not a fixture\n');
+    }
     checkout.commit();
     return checkout;
   }
@@ -96,13 +106,19 @@ void main() {
   String headOf(TestTree checkout) => headIn(checkout.root);
 
   /// A checkout like [makeCheckout]'s, made when called, that lacks the
-  /// script that makes the Birthday Card ([card]) or the one that builds the
-  /// engine's command line ([oracle]).
+  /// script that makes the Birthday Card ([card]), the one that builds the
+  /// engine's command line ([oracle]), or the conformance corpus to copy
+  /// ([corpus]).
   TestTree Function() makeCheckoutWithout({
     bool card = false,
     bool oracle = false,
+    bool corpus = false,
   }) =>
-      () => makeCheckout(cardScript: !card, oracleScript: !oracle);
+      () => makeCheckout(
+        cardScript: !card,
+        oracleScript: !oracle,
+        corpus: !corpus,
+      );
 
   void pin({
     required String commit,
@@ -130,12 +146,14 @@ void main() {
   /// prints [oraclePrints], by default the stand-in program of the sandbox.
   RecordingShell machine({
     int? Function(String executable, List<String> arguments)? tool,
+    bool Function(String executable, List<String> arguments)? scriptedToo,
     Set<String> real = const {'git', 'rsync', 'chmod'},
     void Function(String command)? heard,
     SystemShell? system,
     RunResult Function(String executable)? oraclePrints,
   }) => RecordingShell(
     real: real,
+    scriptedToo: scriptedToo,
     system: system,
     readOf: (executable, arguments, _) {
       final command = '$executable ${arguments.join(' ')}';
@@ -356,6 +374,22 @@ void main() {
         expectNothingBuilt(headOf(bareCheckout));
       });
     }
+
+    test(
+      'a checkout with no conformance corpus to copy, by its file',
+      () async {
+        final bareCheckout = makeCheckoutWithout(corpus: true)();
+        pin(commit: headOf(bareCheckout));
+        expect(await build(['--checkout', bareCheckout.root.path]), 1);
+        expect(said, [
+          'parent: the checkout at ${headOf(bareCheckout)} has no conformance '
+              'corpus: conformance/effects/corpus.toml is not in '
+              '${bareCheckout.root.path}; a built parent holds the corpus of '
+              'the parent it is built from: name a commit that has it.',
+        ]);
+        expectNothingBuilt(headOf(bareCheckout));
+      },
+    );
 
     const jdkFix =
         'install a JDK 21 and point Flutter at it: flutter config --jdk-dir '
@@ -1023,6 +1057,8 @@ void main() {
         'parent: running tools/oracle.sh in $here',
         'parent: copying ${commandLine.path} into '
             '${temporary.path}/command-line',
+        'parent: copying the conformance corpus into '
+            '${temporary.path}/$corpusFolder',
         'parent: renamed ${temporary.path} to ${finished.path}, and making '
             'it read-only',
         'parent: built ${finished.path}',
@@ -1048,6 +1084,11 @@ void main() {
         ),
         ('$here/tools/birthday-card.sh ${temporary.path}/template', here),
         ('rsync -a ${commandLine.path} ${temporary.path}/command-line/', here),
+        (
+          'rsync -a $here/$builtParentCorpus $here/$builtParentCorpusFixtures '
+              '${temporary.path}/$corpusFolder/',
+          here,
+        ),
         ('chmod -R a-w ${finished.path}', parents.path),
       ]);
       // The script that builds the engine's command line answers by printing
@@ -1063,7 +1104,7 @@ void main() {
       expect(shell.ran.map((each) => each.environment), [
         for (var count = 0; count < 3; count++)
           {'JAVA_HOME': jdk, 'ANDROID_HOME': sdk.path},
-        for (var count = 0; count < 5; count++) null,
+        for (var count = 0; count < 6; count++) null,
       ]);
       expect(
         lockSaid,
@@ -1101,11 +1142,49 @@ void main() {
       }
       expect(
         Directory(finished.path).listSync().map((e) => p.basename(e.path)),
-        unorderedEquals(['maven', 'ios', 'model', 'template', 'command-line']),
+        unorderedEquals([
+          'maven',
+          'ios',
+          'model',
+          'template',
+          'command-line',
+          'conformance',
+        ]),
       );
       expectReadOnly(finished);
       expect(parents.listSync().map((e) => p.basename(e.path)), [short]);
     });
+
+    test('holds the corpus file and each fixture of the checkout byte for '
+        'byte, and nothing else of the folder they lie in', () async {
+      expect(await build(['--checkout', here]), 0, reason: said.join('\n'));
+      expectCorpusOf(checkout.root, finished);
+    });
+
+    test(
+      'makes the folder the copy of the corpus runs into, so no step of '
+      'the build leans on what the copy command makes of its place',
+      () async {
+        // The corpus copy answers here without running, so it makes nothing
+        // of its own: the folder the corpus file stands in stands because the
+        // step that copies the corpus made it, and the build leans on no
+        // rsync, which differ on what they make along the way to a place,
+        // to make that folder for it.
+        shell = machine(
+          scriptedToo: (executable, arguments) =>
+              executable == 'rsync' &&
+              arguments.contains('$here/$builtParentCorpus'),
+          tool: (executable, _) => executable == 'rsync' ? 0 : null,
+        );
+        expect(await build(['--checkout', here]), 0, reason: said.join('\n'));
+        expect(
+          Directory(p.joinAll([finished.path, ...corpusFolder.split('/')]))
+              .existsSync(),
+          isTrue,
+          reason: 'the copy of the corpus goes into a folder the step made',
+        );
+      },
+    );
 
     test('takes the commit and the checkout by any path that names '
         'them', () async {
@@ -1713,13 +1792,13 @@ void main() {
     });
   });
 
-  group('a parent built before it held every part its own scripts make,', () {
+  group('a parent built before it held every part the command makes,', () {
     late TestTree checkout;
     late String commit;
     late Directory finished;
     late Directory scratch;
     late String here;
-    late String both;
+    late String all;
 
     /// Makes the built parent as an older build left it, holding [parts] of
     /// the parts the command makes, and read-only.
@@ -1751,7 +1830,7 @@ void main() {
       finished = builtParentIn(parents.path, commit);
       scratch = temporaryPartsIn(parents.path, commit);
       here = checkout.root.path;
-      both = '$builtParentBirthdayCard and $builtParentCommandLine';
+      all = builtParentMadeParts.map((made) => made.part).join(' and ');
     });
 
     test('is added to, by the parent\'s own scripts, in a folder of its own '
@@ -1760,23 +1839,54 @@ void main() {
       builtBefore();
       expect(await build(['--checkout', here]), 0, reason: said.join('\n'));
       expect(said, [
-        'parent: ${finished.path} was built before the command made $both: '
+        'parent: ${finished.path} was built before the command made $all: '
             'adding it',
         'parent: running tools/birthday-card.sh ${scratch.path}/template in '
             '$here',
         'parent: running tools/oracle.sh in $here',
         'parent: copying ${commandLine.path} into ${scratch.path}/command-line',
-        'parent: making ${finished.path} writable to add $both',
-        'parent: copying $both into ${finished.path}',
+        'parent: copying the conformance corpus into '
+            '${scratch.path}/$corpusFolder',
+        'parent: making ${finished.path} writable to add $all',
+        'parent: copying everything but $all into ${finished.path}',
+        'parent: copying $builtParentBirthdayCard into ${finished.path}',
+        'parent: copying $builtParentCommandLine into ${finished.path}',
+        'parent: copying $builtParentCorpus into ${finished.path}',
         'parent: making ${finished.path} read-only again',
         'parent: the folder of parts is removed.',
-        'parent: added $both to ${finished.path}',
+        'parent: added $all to ${finished.path}',
       ]);
       expect(shell.ran.map((each) => (each.command, each.directory.path)), [
         ('$here/tools/birthday-card.sh ${scratch.path}/template', here),
         ('rsync -a ${commandLine.path} ${scratch.path}/command-line/', here),
+        (
+          'rsync -a $here/$builtParentCorpus $here/$builtParentCorpusFixtures '
+              '${scratch.path}/$corpusFolder/',
+          here,
+        ),
         ('chmod -R u+w ${finished.path}', parents.path),
-        ('rsync -a ${scratch.path}/ ${finished.path}/', parents.path),
+        (
+          'rsync -a --exclude $builtParentBirthdayCard '
+              '--exclude $builtParentCommandLine '
+              '--exclude $builtParentCorpus '
+              '${scratch.path}/ ${finished.path}/',
+          parents.path,
+        ),
+        (
+          'rsync -a ${scratch.path}/template/Birthday Card.ectemplate '
+              '${finished.path}/template/',
+          parents.path,
+        ),
+        (
+          'rsync -a ${scratch.path}/command-line/effectcraft-cli '
+              '${finished.path}/command-line/',
+          parents.path,
+        ),
+        (
+          'rsync -a ${scratch.path}/$builtParentCorpus '
+              '${finished.path}/$corpusFolder/',
+          parents.path,
+        ),
         ('chmod -R a-w ${finished.path}', parents.path),
       ]);
       expect(
@@ -1801,7 +1911,13 @@ void main() {
       );
       expect(
         finished.listSync().map((each) => p.basename(each.path)),
-        unorderedEquals(['maven', 'model', 'template', 'command-line']),
+        unorderedEquals([
+          'maven',
+          'model',
+          'template',
+          'command-line',
+          'conformance',
+        ]),
       );
       expectUntouched();
       expect(parents.listSync().map((e) => p.basename(e.path)), [
@@ -1811,7 +1927,7 @@ void main() {
 
     test('adds only the part it lacks, and leaves the part it holds as it '
         'is', () async {
-      builtBefore([builtParentBirthdayCard]);
+      builtBefore([builtParentBirthdayCard, builtParentCorpus]);
       expect(await build(['--checkout', here]), 0, reason: said.join('\n'));
       expect(
         said.first,
@@ -1830,6 +1946,94 @@ void main() {
         File(p.join(finished.path, builtParentCommandLine)).existsSync(),
         isTrue,
       );
+      expectUntouched();
+    });
+
+    test('adds only the conformance corpus, byte for byte with its fixtures, '
+        'and leaves the parts it holds as they are', () async {
+      builtBefore([builtParentBirthdayCard, builtParentCommandLine]);
+      expect(await build(['--checkout', here]), 0, reason: said.join('\n'));
+      expect(said, [
+        'parent: ${finished.path} was built before the command made '
+            '$builtParentCorpus: adding it',
+        'parent: copying the conformance corpus into '
+            '${scratch.path}/$corpusFolder',
+        'parent: making ${finished.path} writable to add $builtParentCorpus',
+        'parent: copying everything but $builtParentCorpus into '
+            '${finished.path}',
+        'parent: copying $builtParentCorpus into ${finished.path}',
+        'parent: making ${finished.path} read-only again',
+        'parent: the folder of parts is removed.',
+        'parent: added $builtParentCorpus to ${finished.path}',
+      ]);
+      expect(shell.ran.map((each) => each.command), [
+        'rsync -a $here/$builtParentCorpus $here/$builtParentCorpusFixtures '
+            '${scratch.path}/$corpusFolder/',
+        'chmod -R u+w ${finished.path}',
+        'rsync -a --exclude $builtParentCorpus ${scratch.path}/ '
+            '${finished.path}/',
+        'rsync -a ${scratch.path}/$builtParentCorpus '
+            '${finished.path}/$corpusFolder/',
+        'chmod -R a-w ${finished.path}',
+      ]);
+      expectCorpusOf(checkout.root, finished);
+      for (final part in [builtParentBirthdayCard, builtParentCommandLine]) {
+        expect(
+          File(p.joinAll([finished.path, ...part.split('/')]))
+              .readAsStringSync(),
+          'the older part',
+          reason: 'what the parent held is as it was',
+        );
+      }
+      expectUntouched();
+    });
+
+    test('holds no part half in when the copy into the parent ends midway: '
+        'the file a part is weighed by goes in last, and the run after finds '
+        'the part lacking still and makes it whole', () async {
+      builtBefore([builtParentBirthdayCard, builtParentCommandLine]);
+      // A folder standing where a fixture belongs ends the copy of the
+      // folders past the corpus file: rsync lays that file down before the
+      // folder of fixtures beside it, so the single copy would end with the
+      // part's file standing above fixtures that never were. The file goes
+      // in last of all instead, and what such a run leaves is a parent
+      // holding none of the part.
+      Process.runSync('chmod', ['-R', 'u+w', finished.path]);
+      final blocked = p.joinAll([
+        finished.path,
+        ...builtParentCorpusFixtures.split('/'),
+        'a.json',
+      ]);
+      File(p.join(blocked, 'holds the folder')).createSync(recursive: true);
+      expect(await build(['--checkout', here]), 1, reason: said.join('\n'));
+      expect(
+        said.last,
+        'parent: the copy of the parts failed with exit 23: '
+        '${finished.path} may hold only some of $builtParentCorpus; '
+        'run the command again, and make it read-only by hand if it is '
+        'not: chmod -R a-w "${finished.path}"',
+      );
+      expect(
+        File(p.joinAll([finished.path, ...builtParentCorpus.split('/')]))
+            .existsSync(),
+        isFalse,
+        reason:
+            'the copy that ended midway left no part standing on its '
+            'file alone',
+      );
+      // Take the block away and run again: the part was never stood, so the
+      // run after finds it lacking still, and ends with the whole part.
+      Process.runSync('chmod', ['-R', 'u+w', finished.path]);
+      Directory(blocked).deleteSync(recursive: true);
+      expect(await build(['--checkout', here]), 0, reason: said.join('\n'));
+      expect(
+        said,
+        contains(
+          'parent: ${finished.path} was built before the command made '
+          '$builtParentCorpus: adding it',
+        ),
+      );
+      expectCorpusOf(checkout.root, finished);
       expectUntouched();
     });
 
@@ -1950,7 +2154,7 @@ void main() {
       expect(
         said.last,
         'parent: the copy of the parts failed with exit 23: ${finished.path} '
-        'may hold only some of $both; run the command again, and make it '
+        'may hold only some of $all; run the command again, and make it '
         'read-only by hand if it is not: chmod -R a-w "${finished.path}"',
       );
       expect(shell.ran.last.command, 'chmod -R a-w ${finished.path}');
@@ -2009,7 +2213,7 @@ void main() {
     });
   });
 
-  group('what a built parent holds that its own scripts make', () {
+  group('what a built parent holds beyond its libraries and models', () {
     test('is named once, by the path each has in the built parent', () {
       expect(builtParentMadeParts, [
         (
@@ -2017,44 +2221,50 @@ void main() {
           what: 'Birthday Card template',
         ),
         (part: 'command-line/effectcraft-cli', what: "engine's command line"),
+        (part: 'conformance/effects/corpus.toml', what: 'conformance corpus'),
       ]);
     });
 
-    test('is asked of a built parent through the pin, which refuses one built '
-        'before the part was made, by name and with the command that adds '
-        'it', () {
-      final built = Directory.systemTemp.createTempSync('built-');
-      addTearDown(() => built.deleteSync(recursive: true));
-      const commit = 'b4d84897331f4d8628e674c1a1e644924f28862a';
-      final pinned = Parent(
-        file: File('parent.yaml'),
-        repository: 'r',
-        commit: commit,
-        version: '0.1.0',
-      );
-      final refused = throwsA(
-        isA<PinRefusal>().having(
-          (refusal) => refusal.message,
-          'message',
-          'the built parent in ${built.path} holds no engine\'s command line '
-              '(command-line/effectcraft-cli): it was built before the '
-              'command made one, and the command adds it to a parent built '
-              'before: dart run craft_gate:parent build $commit',
-        ),
-      );
-      expect(() => pinned.madePart(built, builtParentCommandLine), refused);
-      // A folder of the part's name is no part: the file is what is read.
-      Directory(p.dirname(p.join(built.path, builtParentCommandLine)))
-          .createSync(recursive: true);
-      expect(() => pinned.madePart(built, builtParentCommandLine), refused);
-      File(p.join(built.path, builtParentCommandLine))
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync('x');
-      expect(
-        pinned.madePart(built, builtParentCommandLine).path,
-        p.join(built.path, 'command-line', 'effectcraft-cli'),
-      );
-    });
+    for (final (part, words) in [
+      (builtParentCommandLine, "engine's command line"),
+      (builtParentCorpus, 'conformance corpus'),
+    ]) {
+      test('is asked of a built parent through the pin, which refuses one '
+          'built before the part was made, by name and with the command that '
+          'adds it: $words', () {
+        final built = Directory.systemTemp.createTempSync('built-');
+        addTearDown(() => built.deleteSync(recursive: true));
+        const commit = 'b4d84897331f4d8628e674c1a1e644924f28862a';
+        final pinned = Parent(
+          file: File('parent.yaml'),
+          repository: 'r',
+          commit: commit,
+          version: '0.1.0',
+        );
+        final refused = throwsA(
+          isA<PinRefusal>().having(
+            (refusal) => refusal.message,
+            'message',
+            'the built parent in ${built.path} holds no $words ($part): it '
+                'was built before the command made one, and the command adds '
+                'it to a parent built before: '
+                'dart run craft_gate:parent build $commit',
+          ),
+        );
+        expect(() => pinned.madePart(built, part), refused);
+        // A folder of the part's name is no part: the file is what is read.
+        Directory(p.dirname(p.join(built.path, part)))
+            .createSync(recursive: true);
+        expect(() => pinned.madePart(built, part), refused);
+        File(p.joinAll([built.path, ...part.split('/')]))
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync('x');
+        expect(
+          pinned.madePart(built, part).path,
+          p.joinAll([built.path, ...part.split('/')]),
+        );
+      });
+    }
 
     group('the engine commit of a built parent', () {
       late Directory built;
@@ -2096,6 +2306,26 @@ void main() {
         expect(() => engineCommitIn(built), throwsA(isA<PinRefusal>()));
       });
     });
+  });
+
+  test('the corpus is held to its bytes, so a file a decoder would read '
+      'as the same text is told apart', () {
+    final scratch = Directory.systemTemp.createTempSync('corpus-bytes');
+    addTearDown(() => scratch.deleteSync(recursive: true));
+    Directory side(String name, List<int> corpus) {
+      final root = Directory(p.join(scratch.path, name));
+      File(p.joinAll([root.path, ...builtParentCorpus.split('/')]))
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(corpus);
+      Directory(p.joinAll([root.path, ...builtParentCorpusFixtures.split('/')]))
+          .createSync(recursive: true);
+      return root;
+    }
+
+    // The same text, but for a byte-order mark before it on the built side.
+    final checkout = side('checkout', [97]);
+    final built = side('built', [0xEF, 0xBB, 0xBF, 97]);
+    expect(() => expectCorpusOf(checkout, built), throwsA(isA<TestFailure>()));
   });
 
   group('a termination watched as an end of the run', () {
@@ -2727,7 +2957,9 @@ Future<void> main() async {
         )
         ..write('ios/sdk/Package.swift', '// swift-tools-version: 6.0\n')
         ..write(_facade, '{"facade": 1}\n')
-        ..write(_surface, '{"surface": 2}\n');
+        ..write(_surface, '{"surface": 2}\n')
+        ..write(builtParentCorpus, 'corpus = "one"\n')
+        ..write('$builtParentCorpusFixtures/a.json', 'a\n');
       for (final tool in [
         'tools/build-android.sh',
         'tools/build-xcframework.sh',
@@ -2798,6 +3030,43 @@ Future<void> main() async {
       timeout: const Timeout(Duration(minutes: 2)),
     );
   });
+}
+
+/// The folder of a built parent the corpus file stands in, as one path
+/// derived from the part: no test of it spells the folder out again.
+final String corpusFolder = p.url.dirname(builtParentCorpus);
+
+/// Holds [built] to the corpus of the checkout at [checkout]: its file and
+/// each fixture of its folder of fixtures, byte for byte as the checkout
+/// holds them, and none of the file that lies beside the corpus there and
+/// is none of it.
+void expectCorpusOf(Directory checkout, Directory built) {
+  // Bytes, not text: a decoder would take a leading byte-order mark away
+  // from one side and call two different files the same.
+  List<int> at(Directory folder, String part) =>
+      File(p.joinAll([folder.path, ...part.split('/')])).readAsBytesSync();
+  final fixtures = Directory(
+    p.joinAll([checkout.path, ...builtParentCorpusFixtures.split('/')]),
+  );
+  for (final part in [
+    builtParentCorpus,
+    for (final entry in fixtures.listSync().whereType<File>())
+      '$builtParentCorpusFixtures/${p.basename(entry.path)}',
+  ]) {
+    expect(
+      at(built, part),
+      at(checkout, part),
+      reason: 'the built parent holds $part as the checkout holds it',
+    );
+  }
+  expect(
+    File(p.joinAll([built.path, ...corpusFolder.split('/'), 'baseline.toml']))
+        .existsSync(),
+    isFalse,
+    reason:
+        'the corpus is its file and its fixtures, not the folder '
+        'they lie in',
+  );
 }
 
 /// Makes [built] hold every part its own scripts make, as a parent built by

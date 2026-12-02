@@ -3,12 +3,18 @@
 // it over a real engine.
 
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart_example/editor/common/edit_turn.dart';
+import 'package:effects_dart_example/editor/common/project_session.dart';
+import 'package:effects_dart_example/editor/common/project_store.dart';
+import 'package:effects_dart_example/editor/history/history_calls.dart';
+import 'package:effects_dart_example/editor/history/history_pane.dart';
+import 'package:effects_dart_example/editor/history/history_part.dart';
 import 'package:effects_dart_example/editor/timeline/bar_places.dart';
 import 'package:effects_dart_example/editor/timeline/layer_row.dart';
 import 'package:effects_dart_example/editor/timeline/playhead.dart';
@@ -212,6 +218,56 @@ void main() {
     await settle(tester);
     expect(find.byType(LayerRow), findsWidgets);
     return (document, fake);
+  }
+
+  /// Shows the timeline of [show] beside the history part's own paths of the
+  /// same project: undo and redo in the bar, and the steps under them. The
+  /// project opened for the files it needs is what both are shown of, and its
+  /// turn is the one the timeline edits are made in, as it is in the app.
+  Future<ProjectSession> showWithHistory(WidgetTester tester) async {
+    tester.view
+      ..physicalSize = const Size(390, 844)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    fake = FakeComposition.named(<String>['A', 'B', 'C']);
+    final Directory root = Directory.systemTemp.createTempSync('timeline-');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final ProjectStore store = ProjectStore(Directory('${root.path}/projects'));
+    final ProjectSession session =
+        await tester.runAsync(() async {
+          final ProjectFolder folder = await store.create('Trim');
+          return ProjectSession.begin(
+            folder,
+            () async => document = EffectsDocument(fake.engine()),
+          );
+        }) ??
+        (throw StateError('the project never opened'));
+    // Told to let go of the document this show made, as [show] is for its own.
+    addTearDown(() => tester.runAsync(session.document.dispose));
+    edits = session.edits;
+    built = <int>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: <Widget>[
+              Expanded(
+                child: TimelinePane(
+                  document: document,
+                  edits: edits,
+                  onRowBuilt: built.add,
+                ),
+              ),
+              HistoryButtons(session: session),
+              Expanded(child: HistoryPane(session: session)),
+            ],
+          ),
+        ),
+      ),
+    );
+    await settle(tester);
+    expect(find.byType(LayerRow), findsWidgets);
+    return session;
   }
 
   /// Makes [change] in what the engine holds, as another part of the app or the engine's own work
@@ -1809,11 +1865,18 @@ void main() {
         'is refused, and the trim and its cancel end where they say', (
       WidgetTester tester,
     ) async {
-      await show(tester);
+      final ProjectSession session = await showWithHistory(tester);
       final double second = pixelsPerSecond(tester);
       await tester.tapAt(barOf(tester, 'A').center);
       await tester.tapAt(rulerAt(tester, 5));
       await settle(tester);
+      expect(
+        tester
+            .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.undo))
+            .onPressed,
+        isNotNull,
+        reason: 'the undo of the bar stands ready while nothing holds the turn',
+      );
       final Rect start = barOf(tester, 'A');
       final TestGesture finger = await holdFinger(
         tester,
@@ -1859,8 +1922,74 @@ void main() {
         reason: 'Split is refused while the drag holds the turn',
       );
       expect(span(4), <double>[0, 9]);
+
+      // The history part's own paths ask to move what this drag is about to
+      // write: the undo and the redo of the bar, and a jump back to an earlier
+      // step. While the trim holds the turn they show out of reach, and asked
+      // anyway they send the engine nothing and say it is another edit's turn.
+      expect(
+        tester
+            .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.undo))
+            .onPressed,
+        isNull,
+        reason:
+            'the undo of the bar is shown out of reach while the trim holds '
+            'the turn',
+      );
+      expect(
+        tester
+            .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.redo))
+            .onPressed,
+        isNull,
+        reason:
+            'the redo of the bar is shown out of reach while the trim holds '
+            'the turn',
+      );
+      final HistoryRow backRow = tester.widget<HistoryRow>(
+        find.widgetWithText(HistoryRow, 'Original'),
+      );
+      expect(
+        backRow.onGo,
+        isNull,
+        reason:
+            'the row of an earlier step is shown out of reach while the trim '
+            'holds the turn',
+      );
+      final HistoryCalls calls = HistoryCalls(session);
+      expect(
+        await calls.undo(),
+        anotherEdit,
+        reason:
+            'the undo asked anyway is refused with the words for another edit',
+      );
+      expect(
+        await calls.redo(),
+        anotherEdit,
+        reason:
+            'the redo asked anyway is refused with the words for another edit',
+      );
+      expect(
+        await calls.goTo(backRow.step),
+        anotherEdit,
+        reason:
+            'the jump asked anyway is refused with the words for another edit',
+      );
+      expect(
+        fake.commands,
+        isEmpty,
+        reason: 'nothing of what the history asked reached the engine',
+      );
+      expect(span(4), <double>[
+        0,
+        9,
+      ], reason: 'the end the drag writes stays where the finger is');
+
+      // The end follows the finger, so the second finger takes it where it now
+      // stands: a finger at where the end was before the drag brought it here
+      // stands past the bar and comes to nothing on its own.
+      final Rect current = barOf(tester, 'A');
       final TestGesture beside = await tester.startGesture(
-        Offset(start.right - 4, start.center.dy),
+        Offset(current.right - 4, current.center.dy),
       );
       await beside.moveBy(Offset(second, 0));
       await settle(tester);

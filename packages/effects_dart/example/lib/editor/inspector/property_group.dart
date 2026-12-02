@@ -2,7 +2,7 @@ import 'package:effects_dart/effects_dart.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'effects_section.dart';
-import 'held_slice.dart';
+import '../common/held_slice.dart';
 import 'layer_scope.dart';
 import 'property_outline.dart';
 import 'property_row.dart';

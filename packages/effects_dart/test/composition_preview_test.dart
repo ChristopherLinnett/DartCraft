@@ -11,7 +11,8 @@ import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:effects_dart/effects_dart.dart';
-import 'package:effects_dart/src/composition_preview.dart' show compositionPlay;
+import 'package:effects_dart/src/composition_preview.dart'
+    show compositionPlay, refusePlay;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -91,6 +92,7 @@ void main() {
           compositionPlay(
             compositionOf(rate, 5),
             until: null,
+            rate: 1,
             loop: false,
           ).framesPerSecond,
           rate,
@@ -98,26 +100,105 @@ void main() {
       }
     });
 
-    test('its duration for the end of a loop that names none', () {
+    test('its duration for the end of a loop that names none, forwards at '
+        'any speed', () {
+      for (final double speed in <double>[1, 2, 0.5]) {
+        expect(
+          compositionPlay(
+            compositionOf(30, 5),
+            until: null,
+            rate: speed,
+            loop: true,
+          ).until,
+          5,
+        );
+      }
+    });
+
+    test('0 for the end of a loop that names none and plays backwards', () {
       expect(
-        compositionPlay(compositionOf(30, 5), until: null, loop: true).until,
-        5,
+        compositionPlay(
+          compositionOf(30, 5),
+          until: null,
+          rate: -1,
+          loop: true,
+        ).until,
+        0,
       );
     });
 
     test('the end it is given for a loop that names one, and for a play '
         'that is no loop', () {
       expect(
-        compositionPlay(compositionOf(30, 5), until: 2.5, loop: true).until,
+        compositionPlay(
+          compositionOf(30, 5),
+          until: 2.5,
+          rate: 1,
+          loop: true,
+        ).until,
         2.5,
       );
       expect(
-        compositionPlay(compositionOf(30, 5), until: 2.5, loop: false).until,
+        compositionPlay(
+          compositionOf(30, 5),
+          until: 2.5,
+          rate: 1,
+          loop: false,
+        ).until,
         2.5,
       );
       expect(
-        compositionPlay(compositionOf(30, 5), until: null, loop: false).until,
+        compositionPlay(
+          compositionOf(30, 5),
+          until: null,
+          rate: 1,
+          loop: false,
+        ).until,
         isNull,
+      );
+      // A play that is no loop fills nothing backwards either: it stands at 0.
+      expect(
+        compositionPlay(
+          compositionOf(30, 5),
+          until: null,
+          rate: -1,
+          loop: false,
+        ).until,
+        isNull,
+      );
+    });
+
+    test('and is refused, before anything is asked of a preview, for what '
+        'its own numbers refuse', () {
+      for (final double from in <double>[0, -1]) {
+        expect(
+          () => refusePlay(from: from, rate: -1, until: null, loop: true),
+          throwsA(
+            isA<InvalidParamsException>().having(
+              (InvalidParamsException e) => e.message,
+              'message',
+              'from is $from: a backwards loop that names no until wraps '
+                  'at 0, which a start at or below 0 leaves nothing to wrap '
+                  'back from',
+            ),
+          ),
+        );
+      }
+      // A backwards loop that names its end, or begins after 0, is asked; a
+      // forwards loop never fills 0, so these stand.
+      refusePlay(from: 0, rate: -1, until: 3, loop: true);
+      refusePlay(from: 3, rate: -1, until: null, loop: true);
+      refusePlay(from: 0, rate: 1, until: null, loop: true);
+      // The times and the rate are the core's refusal, in its words.
+      expect(
+        () => refusePlay(from: double.nan, rate: 1, until: null, loop: false),
+        throwsA(
+          isA<InvalidParamsException>().having(
+            (InvalidParamsException e) => e.message,
+            'message',
+            'from is NaN: it must be a finite number',
+          ),
+        ),
       );
     });
   });

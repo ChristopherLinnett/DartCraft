@@ -4,7 +4,7 @@ import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/foundation.dart';
 
 import '../common/edit_turn.dart';
-import 'held_slice.dart';
+import '../common/held_slice.dart';
 import 'layer_scope.dart';
 import 'refusal.dart';
 
@@ -104,17 +104,16 @@ final class PropertyCalls extends ChangeNotifier {
   });
 
   /// Moves the keyframe at [from] seconds of the composition to [to] seconds.
-  Future<String?> moveKeyframe(double from, double to) => _edit(() async {
-    await scope.inspector.moveKeyframe(
+  Future<String?> moveKeyframe(double from, double to) => _edit(
+    () async => (await scope.inspector.moveKeyframe(
       composition: scope.composition,
       layer: scope.layer,
       path: path,
       from: from,
       to: to,
       clock: KeyClock.composition,
-    );
-    return null;
-  });
+    )).warning,
+  );
 
   Future<String?> _edit(Future<String?> Function() call) async {
     if (read.failure.value case final CraftException unread) {
@@ -166,15 +165,14 @@ final class PropertyDrag<T extends Object> {
   /// Asks the drag for [value].
   void update(T value) => _gesture.update(value);
 
-  /// Ends the drag with the last value it was asked for.
-  Future<void> end() => _settle(() async {
-    await _gesture.end();
-    return null;
-  });
+  /// Ends the drag with the last value it was asked for. What the engine's last answer said of
+  /// the drag — what it warned of, as a keyframe dragged outside the time its layer shows — is
+  /// told like any other edit's words.
+  Future<void> end() => _settle(_gesture.end);
 
   /// Takes back what the drag changed, as it was taken from the finger: by another app that came
-  /// in front, or by the system. A call that was made beside the drag, as an undo of the bar is, is
-  /// one the gesture cannot tell its own step from, and it then takes nothing back.
+  /// in front, or by the system. A call that was made beside the drag, as an export's own step is,
+  /// is one the gesture cannot tell its own step from, and it then takes nothing back.
   Future<void> cancel() => _settle(
     () async => await _gesture.cancel()
         ? null
@@ -192,8 +190,7 @@ final class PropertyDrag<T extends Object> {
   void drop() => unawaited(
     _settle(() async {
       await Future<void>.value();
-      await _gesture.end();
-      return null;
+      return _gesture.end();
     }),
   );
 

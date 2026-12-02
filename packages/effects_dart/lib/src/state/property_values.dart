@@ -48,10 +48,11 @@ base class PropertyKey {
 }
 
 /// One keyframe of a property, as the property itself lists it: with where it falls in the layer's
-/// time and in the composition's.
+/// time and in the composition's, and what the engine warns of about it.
 @immutable
 final class PropertyKeyframe extends PropertyKey {
-  /// The keyframe at [time] holding [value].
+  /// The keyframe at [time] holding [value], which the engine warns of with [warning], if it
+  /// warns of anything.
   const PropertyKeyframe({
     required super.time,
     required super.value,
@@ -59,6 +60,7 @@ final class PropertyKeyframe extends PropertyKey {
     required super.outInterpolation,
     required this.compTime,
     required this.layerTime,
+    this.warning,
   });
 
   /// The keyframe's time in the composition, in seconds.
@@ -67,20 +69,28 @@ final class PropertyKeyframe extends PropertyKey {
   /// The keyframe's time in the layer, in seconds.
   final double layerTime;
 
+  /// What the engine warns of about this keyframe, in its own words, or `null` when it warns of
+  /// nothing: a keyframe outside the time its layer shows, which is kept all the same. Advice
+  /// that comes in a shape this package does not read is told in this package's own words, with
+  /// the value as it came, so it is never dropped and never fails the read it came with.
+  final String? warning;
+
   @override
   bool operator ==(Object other) =>
       other is PropertyKeyframe &&
       super == other &&
       other.compTime == compTime &&
-      other.layerTime == layerTime;
+      other.layerTime == layerTime &&
+      other.warning == warning;
 
   @override
-  int get hashCode => Object.hash(super.hashCode, compTime, layerTime);
+  int get hashCode => Object.hash(super.hashCode, compTime, layerTime, warning);
 
   @override
   String toString() =>
       'PropertyKeyframe(time: $time, compTime: $compTime, '
-      'layerTime: $layerTime, value: $value)';
+      'layerTime: $layerTime, value: $value'
+      '${warning == null ? '' : ', warning: $warning'})';
 }
 
 /// One choice of a property that is a menu: the value that picks it and the words that show it.

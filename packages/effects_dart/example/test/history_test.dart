@@ -12,6 +12,7 @@ import 'package:effects_dart_example/editor/shell/workspace_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'drawing.dart';
 import 'stand_in_engine.dart';
 
 void main() {
@@ -340,17 +341,6 @@ Future<void> settle(WidgetTester tester) async {
       () => Future<void>.delayed(const Duration(milliseconds: 10)),
     );
     await tester.pump(const Duration(milliseconds: 100));
-  }
-}
-
-/// Waits for the files' real work and draws, until [done].
-Future<void> drawUntil(WidgetTester tester, bool Function() done) async {
-  for (int waits = 0; !done(); waits++) {
-    if (waits > 3000) fail('nothing came');
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 10)),
-    );
-    await tester.pump(const Duration(milliseconds: 20));
   }
 }
 

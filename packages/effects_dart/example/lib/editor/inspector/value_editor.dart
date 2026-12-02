@@ -3,14 +3,14 @@ import 'dart:async';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'held_slice.dart';
+import '../common/held_slice.dart';
 import 'number_cell.dart';
 import 'property_calls.dart';
 import 'property_outline.dart';
 import 'type_sheet.dart';
 import 'value_box.dart';
 import 'value_words.dart';
-import 'when_free.dart';
+import '../common/when_free.dart';
 
 /// The names of a vector's parts, in the order the engine lists them, by the engine's word for the
 /// property's type.

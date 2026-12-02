@@ -1,7 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/services.dart';
-
+import '../common/asset_copy.dart';
 import '../common/last_name.dart';
 import '../common/media_source.dart';
 
@@ -24,13 +23,7 @@ final class BundledSamples implements MediaSource {
       MediaOffer(
         name: lastNameOf(sample.key),
         kind: sample.value,
-        copyTo: (File destination) async {
-          final ByteData bytes = await rootBundle.load(sample.key);
-          await destination.writeAsBytes(
-            bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
-            flush: true,
-          );
-        },
+        copyTo: (File destination) => copyAsset(sample.key, destination),
       ),
   ];
 }

@@ -600,6 +600,22 @@
    "bytes": 326,
    "crc32": 1689589698,
    "sha256": "39b22a5bee1e5ee9c3e0328f91667323449f671e5fdb4bfc70714c546760093b"
+  },
+  {
+   "file": "facts2.ids_deleted.4.get_comp.json",
+   "recipe": "facts2",
+   "line": 144,
+   "bytes": 4599,
+   "crc32": 3798151361,
+   "sha256": "d133f09c42788e434bf0ff483decb4c330ffbf7f80a88573c81e76975a39192e"
+  },
+  {
+   "file": "facts2.ids_deleted.14.get_comp.json",
+   "recipe": "facts2",
+   "line": 154,
+   "bytes": 4599,
+   "crc32": 1185961123,
+   "sha256": "0024a84534addd744965cfd1ea15ee3d54b3f69ba5f1d26385f2a024ce145045"
   }
  ],
  "engine": "665bfac0b33904b1dcda6de889f43f43a94ad3f8",
@@ -635,28 +651,28 @@
    "about": "The inspector controller's operations, each followed by what a round reads and by the undo that takes it back.",
    "steps": {
     "file": "ct.inspector.steps.jsonl",
-    "lines": 910,
-    "bytes": 109542,
-    "crc32": 704760608,
-    "sha256": "3cf978ca78f72dab137756b351c8bee0bd565de3229fedbdbc51f59412105f76"
+    "lines": 990,
+    "bytes": 119446,
+    "crc32": 2074914841,
+    "sha256": "0ee9c38aa7c706a7337e6110b411c6d9d67085f7e8732280a7fc8ea47302f387"
    },
    "replies": {
     "file": "ct.inspector.replies.jsonl",
-    "lines": 910,
-    "bytes": 1125207,
-    "crc32": 1063695127,
-    "sha256": "a2c330feb439a47ac0252e7221e38675515c71265316b22fc7d8a1167cf34633"
+    "lines": 990,
+    "bytes": 1246494,
+    "crc32": 4227831468,
+    "sha256": "8d48277dfd6894bec0c9ddf94b898e5625b64d32c2a76faea3d4c8ed337d3d4a"
    },
    "refused": [
-    459,
-    475,
-    491,
-    507,
-    523,
-    615,
-    627,
-    639,
-    805
+    539,
+    555,
+    571,
+    587,
+    603,
+    695,
+    707,
+    719,
+    885
    ]
   },
   {
@@ -783,10 +799,10 @@
    "about": "The same scene, for what `facts` could not show from the state it left: a layer deleted, undone and redone, an id after an undone creation, the work area, a resolution, a composition that starts late, and a property's uid across an undo, a save and a reopen.",
    "steps": {
     "file": "facts2.steps.jsonl",
-    "lines": 138,
-    "bytes": 17382,
-    "crc32": 2231807513,
-    "sha256": "3a7e04341b44965c418b4215a4bb3148f9f9dddc0ef14759d0764d6649479fc4"
+    "lines": 155,
+    "bytes": 19152,
+    "crc32": 77987699,
+    "sha256": "29475f029ab6b42414dea9aaeaccf62c5e287046a339d218cdaebaca01da4114"
    }
   },
   {

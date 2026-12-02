@@ -136,3 +136,20 @@
 {"jsonrpc":"2.0","id":136,"method":"tools/call","params":{"name":"save_project","arguments":{"path":"a1b.ecproj"}}}
 {"jsonrpc":"2.0","id":137,"method":"tools/call","params":{"name":"open_project","arguments":{"path":"a1b.ecproj"}}}
 {"jsonrpc":"2.0","id":138,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":"C0","layer":"L0_1","path":"transform/opacity"}}}
+{"jsonrpc":"2.0","id":"case: ids_deleted","method":"ping"}
+{"jsonrpc":"2.0","id":140,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"comp.open","params":{"comp":"C0"}}}}
+{"jsonrpc":"2.0","id":141,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.newNull","params":{"name":"D1"}}}}
+{"jsonrpc":"2.0","id":142,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
+{"jsonrpc":"2.0","id":143,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
+{"jsonrpc":"2.0","id":144,"method":"tools/call","params":{"name":"get_comp","arguments":{"comp":"C0"}}}
+{"jsonrpc":"2.0","id":145,"method":"tools/call","params":{"name":"history","arguments":{}}}
+{"jsonrpc":"2.0","id":146,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"edit.clear","params":{"layers":["D1"]}}}}
+{"jsonrpc":"2.0","id":147,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
+{"jsonrpc":"2.0","id":148,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
+{"jsonrpc":"2.0","id":149,"method":"tools/call","params":{"name":"get_comp","arguments":{"comp":"C0"}}}
+{"jsonrpc":"2.0","id":150,"method":"tools/call","params":{"name":"history","arguments":{}}}
+{"jsonrpc":"2.0","id":151,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.newNull","params":{"name":"D2"}}}}
+{"jsonrpc":"2.0","id":152,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
+{"jsonrpc":"2.0","id":153,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
+{"jsonrpc":"2.0","id":154,"method":"tools/call","params":{"name":"get_comp","arguments":{"comp":"C0"}}}
+{"jsonrpc":"2.0","id":155,"method":"tools/call","params":{"name":"history","arguments":{}}}

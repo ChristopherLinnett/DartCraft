@@ -376,7 +376,8 @@ class _CompositionTimelineState extends State<CompositionTimeline> {
 
 /// The key of a layer's row in one timeline, which the row keeps its state by as it is lifted, and
 /// as it comes to stand at another place. It is the layer's slice, which is the layer's alone: the
-/// engine gives the id of a layer that is gone to the next one it makes.
+/// engine gives a gone layer's id out again after an undo, in a new project and in an opened
+/// one, though not after a deletion.
 @optionalTypeArgs
 final class _RowKey extends GlobalObjectKey {
   const _RowKey(this.scope, super.slice);
