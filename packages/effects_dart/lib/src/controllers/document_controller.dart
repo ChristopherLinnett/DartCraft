@@ -62,7 +62,7 @@ abstract base class DocumentController {
   /// controller that is disposed of disposes of it, and one begun after that is born ended.
   @protected
   DocumentGesture<T> beginGesture<T extends Object>({
-    required Future<void> Function(T value) send,
+    required Future<String?> Function(T value) send,
     T? from,
     T Function(T value)? fit,
   }) {

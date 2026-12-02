@@ -298,6 +298,10 @@ PropertyState readProperty(ReplyValue reply) {
         outInterpolation: key['out'].text,
         compTime: key['compTime'].number,
         layerTime: key['layerTime'].number,
+        // The engine's own words when it holds a keyframe outside the time its layer shows,
+        // `nothing` when it does not: the only place the reply's warning is read, so that every
+        // reader of a keyframe, whoever it is, holds them alike.
+        warning: key.optional('warning')?.text,
       ),
     ),
     expression: reply['expression'].textOrNull,

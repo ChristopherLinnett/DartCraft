@@ -37,10 +37,13 @@ final class Rig {
       frames: pacer ?? frames,
       from: from,
       fit: fit,
-      send: (double value) => h.document.engine.exec(
-        command,
-        params: <String, Object?>{'value': value},
-      ),
+      send: (double value) async {
+        await h.document.engine.exec(
+          command,
+          params: <String, Object?>{'value': value},
+        );
+        return null;
+      },
     );
   }
 
@@ -351,7 +354,10 @@ void main() {
       final DocumentGesture<double> other = DocumentGesture<double>(
         rig.h.document,
         frames: rig.frames,
-        send: (double value) => rig.h.document.engine.exec(command),
+        send: (double value) async {
+          await rig.h.document.engine.exec(command);
+          return null;
+        },
       );
       rig.gesture.update(1);
       await rig.frame();
@@ -383,7 +389,10 @@ void main() {
       final DocumentGesture<double> other = DocumentGesture<double>(
         rig.h.document,
         frames: rig.frames,
-        send: (double value) => rig.h.document.engine.exec(command),
+        send: (double value) async {
+          await rig.h.document.engine.exec(command);
+          return null;
+        },
       );
       rig.gesture.update(1);
       await rig.frame();
@@ -469,7 +478,10 @@ void main() {
       final DocumentGesture<double> gesture = DocumentGesture<double>(
         h.document,
         frames: frames,
-        send: (double value) => h.document.engine.exec(command),
+        send: (double value) async {
+          await h.document.engine.exec(command);
+          return null;
+        },
       )..update(1);
       expect(gesture.hasEnded, isTrue);
       expect(frames.isAsked, isFalse);
@@ -595,6 +607,39 @@ void main() {
       await second;
       expect(rig.sent, <Object?>[1.0, 2.0], reason: 'no frame was begun');
       expect(rig.gesture.answered, 2);
+    });
+
+    test('its end answers the last thing a call was answered with, and a '
+        'later call that answered nothing says nothing', () async {
+      final Rig rig = Rig();
+      final DocumentGesture<double> warned = DocumentGesture<double>(
+        rig.h.document,
+        frames: rig.frames,
+        send: (double value) async => 'the engine warned of it',
+      )..update(1);
+      await rig.frame();
+      await settle();
+      expect(
+        await warned.end(),
+        'the engine warned of it',
+        reason: 'the end says what the answer said',
+      );
+      final List<String?> said = <String?>['the engine warned of it', null];
+      final DocumentGesture<double> cleared = DocumentGesture<double>(
+        rig.h.document,
+        frames: rig.frames,
+        send: (double value) async => said.removeAt(0),
+      )..update(1);
+      await rig.frame();
+      await settle();
+      cleared.update(2);
+      await rig.frame();
+      await settle();
+      expect(
+        await cleared.end(),
+        isNull,
+        reason: 'the last call was answered with nothing to say',
+      );
     });
 
     test('its end lets the call in flight be answered before it sends the '

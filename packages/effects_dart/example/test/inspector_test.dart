@@ -560,6 +560,38 @@ void main() {
       expect(find.textContaining(RegExp(r'^-\d.* s: 100')), findsOneWidget);
     });
 
+    testWidgets('dragged outside the time its layer shows, the drag\'s end '
+        'tells the engine\'s warning, like the edit it ends', (
+      WidgetTester tester,
+    ) async {
+      final Rig rig = await open(tester);
+      final Finder opacity = view(opacityPath);
+      await scrub(tester, find.text('1 s: 100'), -pixelsPerSecond * 2.5);
+      final double out = rig.scene.keyTimes(opacityPath).first;
+      expect(out, lessThan(-0.5), reason: 'the keyframe is kept outside');
+      final String words =
+          'Keyframe at comp time '
+          '${out == out.roundToDouble() ? out.round() : out} s is outside the '
+          'layer\'s active range [0 s, 10 s).';
+      expect(
+        find.descendant(of: opacity, matching: find.text(words)),
+        findsOneWidget,
+        reason: 'the drag\'s end says what the last call was answered with',
+      );
+      await tester.tap(
+        find.descendant(
+          of: opacity,
+          matching: find.byTooltip('Add keyframe at the playhead'),
+        ),
+      );
+      await settle(tester);
+      expect(
+        find.descendant(of: opacity, matching: find.text(words)),
+        findsNothing,
+        reason: 'said until the next edit, as every word of an edit is',
+      );
+    });
+
     testWidgets('the engine takes with a warning shows it, with the keyframe '
         'it added, until the next edit', (WidgetTester tester) async {
       const String words =

@@ -79,7 +79,9 @@ final class DocumentGesture<T extends Object> {
   ///
   /// [send] makes one call to the engine through [document]'s engine and completes when it is
   /// answered. It is called with the latest value, never while a call of this gesture is
-  /// unanswered.
+  /// unanswered. It answers what the call was answered with to say: the engine's own words of a
+  /// warning, or `null` when the call said nothing; the gesture keeps each answer, and its [end]
+  /// answers with the last.
   ///
   /// [from], when given, is the value the gesture starts from, which the document holds already:
   /// a first value equal to it is not sent, and a cancel shows it while it ends. [fit], when
@@ -130,7 +132,7 @@ final class DocumentGesture<T extends Object> {
   static int _keysMade = 0;
 
   final EffectsDocument _document;
-  final Future<void> Function(T value) _send;
+  final Future<String?> Function(T value) _send;
   final FramePacer _frames;
   final T Function(T value)? _fit;
   final ValueListenable<bool> _documentEnded;
@@ -191,6 +193,11 @@ final class DocumentGesture<T extends Object> {
   int _sends = 0;
 
   int _answered = 0;
+
+  /// The words the last call that was answered was answered with to say, which the engine
+  /// answers of a call it warns of and `null` answers of one it does not. The gesture's [end]
+  /// answers with the last of them, so an app tells what the engine said of the gesture.
+  String? _lastSaid;
 
   /// The value the gesture shows: the latest it was given, as its `fit` made it, from the first
   /// [update] until the gesture has ended and the document has read every slice, and `null`
@@ -253,7 +260,13 @@ final class DocumentGesture<T extends Object> {
   ///
   /// Throws the [CraftException] a call of the gesture was refused with, this last one or one
   /// before it. The slices are true all the same: the round has read what the engine holds.
-  Future<void> end() => _close(sendLast: true);
+  ///
+  /// It answers the last thing a call of the gesture was answered with to say: the engine's own
+  /// words of it, or `null` when the last call that was answered said nothing.
+  Future<String?> end() async {
+    await _close(sendLast: true);
+    return _lastSaid;
+  }
 
   /// Ends the gesture and takes back what it changed: a value that was not sent yet is dropped,
   /// the call in flight is let be answered, and then the gesture's own undo step is taken back
@@ -481,7 +494,8 @@ final class DocumentGesture<T extends Object> {
         _startedAt = startedAt;
       }
       _sends++;
-      await _send(value);
+      final String? said = await _send(value);
+      _lastSaid = said;
       _answered++;
     } on CraftException catch (failure) {
       _refused(failure);
