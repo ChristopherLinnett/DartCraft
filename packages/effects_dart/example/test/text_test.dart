@@ -27,6 +27,7 @@ import 'package:effects_dart_example/editor/text/template_fill.dart';
 import 'package:effects_dart_example/editor/text/text_layers.dart';
 import 'package:effects_dart_example/editor/text/text_pane.dart';
 import 'package:effects_dart_example/editor/timeline/timeline_pane.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -288,10 +289,14 @@ void main() {
   Finder inThePane(Finder matching) =>
       find.descendant(of: find.byType(TextPane), matching: matching);
 
-  /// Whether nothing the pane asked for is on its way: whatever makes a call switches something of
-  /// the pane off until the call has ended, an edit's turn among them, and what was not read yet
-  /// is shown as that.
+  /// Whether nothing the pane asked for is on its way: no edit has the project's turn, which each
+  /// keeps until it has ended, a card's that was let go meanwhile among them; whatever makes a call
+  /// switches something of the pane off until the call has ended; and what was not read yet is
+  /// shown as that.
   bool idle(WidgetTester tester) =>
+      tester
+          .widgetList<TextPane>(find.byType(TextPane))
+          .every((TextPane pane) => pane.session.edits.value) &&
       tester
           .widgetList<TextField>(inThePane(find.byType(TextField)))
           .every((TextField field) => field.enabled ?? true) &&
@@ -1016,6 +1021,53 @@ void main() {
       await session.document.dispose();
     });
 
+    // A write the engine took and no read has answered is what the engine holds: a refusal after
+    // it puts the field back to that, and not to the text last read, unless a read has told
+    // something newer since.
+    for (final (String what, String? toldSince) in <(String, String?)>[
+      ('no read has answered since', null),
+      ('a read has told another text since', 'Changed elsewhere'),
+    ]) {
+      testWidgets(
+        'a write refused after one the engine took and no read answered puts '
+        'the field back to what the engine holds, where $what',
+        (WidgetTester tester) async {
+          final StandInEngine engine = newsEngine();
+          final ProjectSession session = (await tester.runAsync(
+            () => sessionOver(engine),
+          ))!;
+          await show(tester, session);
+          await tester.enterText(fieldOf(textLayer), 'Taken, not read');
+          await tester.pump();
+          failLayer = true;
+          await tapIt(tester, find.byTooltip('Write it'));
+          await settle(tester);
+          expect(engineText, 'Taken, not read');
+          expect(fieldWidgetOf(tester, textLayer).engineText, 'Big news');
+          if (toldSince case final String told) {
+            engineText = told;
+            failLayer = false;
+            await round(tester, session);
+            expect(shownIn(tester, fieldOf(textLayer)), told);
+          }
+
+          refusedWrite = InvalidParamsException(
+            'invalid parameters for `layer.setText`: not now',
+            message: 'layer.setText: invalid parameters for `layer.setText`: not now',
+          );
+          await tester.enterText(fieldOf(textLayer), 'Refused');
+          await tester.pump();
+          await tapIt(tester, find.byTooltip('Write it'));
+          await settle(tester);
+          expect(find.textContaining('not now'), findsOneWidget);
+          expect(engineText, toldSince ?? 'Taken, not read');
+          expect(shownIn(tester, fieldOf(textLayer)), engineText);
+          expect(sentOf(engine, EngineCommandIds.layerSetText), hasLength(2));
+          await session.document.dispose();
+        },
+      );
+    }
+
     testWidgets('what the engine answers while the field is being written in '
         'does not write over what was typed, and what was typed is what goes', (
       WidgetTester tester,
@@ -1114,44 +1166,6 @@ void main() {
     );
 
     testWidgets(
-      'a scroll that begins outside the field leaves what was typed where it was, and asks for nothing',
-      (WidgetTester tester) async {
-        final StandInEngine engine = newsEngine();
-        final ProjectSession session = (await tester.runAsync(
-          () => sessionOver(engine),
-        ))!;
-        await show(tester, session);
-        await tester.tap(fieldOf(textLayer));
-        await tester.pump();
-        await tester.enterText(fieldOf(textLayer), 'Typed before the scroll');
-        await tester.pump();
-
-        // A finger that falls on the pane and travels is a scroll of the list, not a leaving of
-        // the field: the fall is not yet known to be a tap, and nothing is owed to the engine for
-        // a press that is still a maybe.
-        final Offset fell = tester.getCenter(find.text('Add text'));
-        final TestPointer scroll = TestPointer(7);
-        await tester.sendEventToBinding(scroll.down(fell));
-        await tester.pump();
-        await tester.sendEventToBinding(
-          scroll.move(fell + const Offset(0, -60)),
-        );
-        await tester.pump();
-        await tester.sendEventToBinding(scroll.up());
-        await settle(tester);
-
-        expect(sentOf(engine, EngineCommandIds.layerSetText), isEmpty);
-        expect(
-          tester.widget<TextField>(fieldOf(textLayer)).focusNode!.hasFocus,
-          isTrue,
-          reason: 'a scroll is not a leaving of the field',
-        );
-        expect(find.byTooltip('Write it'), findsOneWidget);
-        await session.document.dispose();
-      },
-    );
-
-    testWidgets(
       'a press that rose where it fell, elsewhere, is the field left, and what was typed is written',
       (WidgetTester tester) async {
         final StandInEngine engine = newsEngine();
@@ -1215,44 +1229,6 @@ void main() {
       expect(shownIn(tester, fieldOf(textLayer)), typed);
     }
 
-    testWidgets('a second finger set down where the first ended a drag elsewhere is no tap: lifting the '
-        'first, and then the second, leaves the field as it was, and a tap of one finger after them '
-        'is the field left', (WidgetTester tester) async {
-      final StandInEngine engine = newsEngine();
-      final ProjectSession session = await typedIn(
-        tester,
-        engine,
-        'Two fingers',
-      );
-      final Offset fell = tester.getCenter(find.text('Templates'));
-      final Offset travelled = fell + const Offset(0, 60);
-      final TestPointer first = TestPointer(11);
-      final TestPointer second = TestPointer(12);
-      await tester.sendEventToBinding(first.down(fell));
-      await tester.pump();
-      await tester.sendEventToBinding(first.move(travelled));
-      await tester.pump();
-      await tester.sendEventToBinding(second.down(travelled));
-      await tester.pump();
-      await tester.sendEventToBinding(first.up());
-      await tester.pump();
-      expectStillTyping(tester, engine, 'Two fingers');
-      await tester.sendEventToBinding(second.up());
-      await settle(tester);
-      expectStillTyping(tester, engine, 'Two fingers');
-
-      final TestPointer tap = TestPointer(13);
-      await tester.sendEventToBinding(tap.down(fell));
-      await tester.pump();
-      await tester.sendEventToBinding(tap.up());
-      await settle(tester);
-      expect(
-        sentOf(engine, EngineCommandIds.layerSetText).single,
-        contains('"text":"Two fingers"'),
-      );
-      await session.document.dispose();
-    });
-
     testWidgets(
       'a press held while the field loses its focus and gets it back is no leaving of it: '
       'what is typed after the focus went and came back stays the person\'s, and the next '
@@ -1273,17 +1249,13 @@ void main() {
         await tester.sendEventToBinding(held.down(fell));
         await tester.pump();
 
-        // The focus is taken from the field and given back. The field was left clean, and the
-        // press still held weighed itself against a field that no longer held the focus:
-        // it can say nothing of what the field is given after its focus comes back.
+        // The focus is taken from the field and given back, by no finger: a second one coming
+        // down would be what spoils the held press, and this is the focus alone. The field was
+        // left clean, and the press still held weighed itself against a field that no longer held
+        // the focus: it can say nothing of what the field is given after its focus comes back.
         leaveTheField(tester);
         await tester.pump();
-        final TestPointer back = TestPointer(10);
-        await tester.sendEventToBinding(
-          back.down(tester.getCenter(fieldOf(textLayer))),
-        );
-        await tester.pump();
-        await tester.sendEventToBinding(back.up());
+        tester.widget<TextField>(fieldOf(textLayer)).focusNode!.requestFocus();
         await tester.pump();
         await tester.enterText(fieldOf(textLayer), 'Typed after');
         await tester.pump();
@@ -1309,11 +1281,73 @@ void main() {
       },
     );
 
-    // The field is told one rise for each fall it was focused for, whichever finger's, and nothing
-    // of a press the system takes away: a press whose own rise it is not told of is forgotten all
-    // the same, as its finger ends, and the next tap of one finger is weighed by itself.
+    // A tap outside the field is one pointer's press of the primary button that never travelled
+    // farther than a tap may, with no other coming down while it was down (`OutsideTap`): each
+    // press below is none, and the next tap of one finger is weighed by itself.
     for (final (String what, Future<void> Function(WidgetTester, Offset) end)
         in <(String, Future<void> Function(WidgetTester, Offset))>[
+          (
+            'that travelled, as a scroll of the pane does',
+            (WidgetTester tester, Offset at) async {
+              final TestPointer press = TestPointer(21);
+              await tester.sendEventToBinding(press.down(at));
+              await tester.pump();
+              await tester.sendEventToBinding(
+                press.move(at + const Offset(0, -60)),
+              );
+              await tester.pump();
+              await tester.sendEventToBinding(press.up());
+              await tester.pump();
+            },
+          ),
+          (
+            'that travelled and came back to where it fell',
+            (WidgetTester tester, Offset at) async {
+              final TestPointer press = TestPointer(21);
+              await tester.sendEventToBinding(press.down(at));
+              await tester.pump();
+              await tester.sendEventToBinding(
+                press.move(at + const Offset(0, 60)),
+              );
+              await tester.pump();
+              await tester.sendEventToBinding(press.move(at));
+              await tester.pump();
+              await tester.sendEventToBinding(press.up());
+              await tester.pump();
+            },
+          ),
+          (
+            'set down where another ended a drag, while that one was still down, both lifted',
+            (WidgetTester tester, Offset at) async {
+              final Offset travelled = at + const Offset(0, 60);
+              final TestPointer first = TestPointer(21);
+              final TestPointer second = TestPointer(22);
+              await tester.sendEventToBinding(first.down(at));
+              await tester.pump();
+              await tester.sendEventToBinding(first.move(travelled));
+              await tester.pump();
+              await tester.sendEventToBinding(second.down(travelled));
+              await tester.pump();
+              await tester.sendEventToBinding(first.up());
+              await tester.pump();
+              await tester.sendEventToBinding(second.up());
+              await tester.pump();
+            },
+          ),
+          (
+            'of a mouse\'s secondary button, which rose where it fell',
+            (WidgetTester tester, Offset at) async {
+              final TestGesture click = await tester.createGesture(
+                kind: PointerDeviceKind.mouse,
+                buttons: kSecondaryMouseButton,
+              );
+              await click.down(at);
+              await tester.pump();
+              await click.up();
+              await tester.pump();
+              await click.removePointer();
+            },
+          ),
           (
             'taken away by the system',
             (WidgetTester tester, Offset at) async {
@@ -1691,6 +1725,8 @@ void main() {
 
         await tester.tap(find.text('Add text'));
         await settle(tester);
+        // The batch of a composition and its first layer is one request of its own.
+        expect(sentOf(engine, EngineCommandIds.engineBatch), isEmpty);
         expect(sentOf(engine, EngineCommandIds.compNew), isEmpty);
         expect(sentOf(engine, EngineCommandIds.layerNewText), isEmpty);
         expect(find.textContaining('no state for you'), findsNWidgets(2));
@@ -1698,6 +1734,7 @@ void main() {
         failState = false;
         await tester.tap(find.text('Add text'));
         await settle(tester);
+        expect(sentOf(engine, EngineCommandIds.engineBatch), isEmpty);
         expect(sentOf(engine, EngineCommandIds.compNew), isEmpty);
         expect(sentOf(engine, EngineCommandIds.layerNewText), hasLength(1));
         await session.document.dispose();
@@ -2341,9 +2378,18 @@ void main() {
           label,
     ];
 
+    /// What the engine refuses [command] with, for [why], where it finds the parameters it was given
+    /// wrong.
+    InvalidParamsException invalidFor(String command, String why) =>
+        InvalidParamsException(
+          'invalid parameters for `$command`: $why',
+          message: why,
+        );
+
     /// An engine that opens a template at any path as composition 7 of one layer 8, answers the
-    /// controls of [controls], and takes every fill as [writes], the control then holding what it
-    /// was given. The item an import makes is 5, and goes with the step that made it.
+    /// controls of [controls] of that instance alone, and takes every fill of it as [writes], the
+    /// control then holding what it was given. The item an import makes is 5, and goes with the step
+    /// that made it.
     StandInEngine cardEngine() => StandInEngine(
       (String method, Map<String, Object?> request) {
         final (String command, Map<String, Object?> params) = (
@@ -2374,6 +2420,16 @@ void main() {
             ],
           };
         }
+        // A control is read and set on the layer of an instance alone, named in its composition:
+        // what the engine answers a layer that holds none, as the text layer of another.
+        if ((command == EngineCommandIds.essentialInstance ||
+                command == EngineCommandIds.essentialSet) &&
+            (plain(params['comp']), plain(params['layer'])) != (7, 8)) {
+          throw invalidFor(
+            command,
+            'the layer is not a precomp with Essential Properties',
+          );
+        }
         if (command == EngineCommandIds.essentialInstance) {
           Object? told([Object? _]) {
             if (instanceRefused case final CraftException denied) throw denied;
@@ -2393,18 +2449,11 @@ void main() {
           // an answer held back that took nothing would let a test see a fill the engine
           // never made, and show a value the engine was never given.
           Object? took([Object? _]) {
-            if (params['item'] != null && mediaSetRefused) {
-              throw InvalidParamsException(
-                'invalid parameters for `essential.set`: replacement media '
-                'must be footage with video',
-                message: 'replacement media must be footage with video',
-              );
-            }
-            if (params['item'] != null && !stepsNow().contains('Import')) {
-              throw InvalidParamsException(
-                'invalid parameters for `essential.set`: replacement media '
-                'must be footage with video',
-                message: 'replacement media must be footage with video',
+            if (params['item'] != null &&
+                (mediaSetRefused || !stepsNow().contains('Import'))) {
+              throw invalidFor(
+                command,
+                'replacement media must be footage with video',
               );
             }
             writes.add('$named $written');
@@ -2630,6 +2679,38 @@ void main() {
           EngineCommandIds.essentialInstance,
         ]);
         expect(shownIn(tester, fieldNamed('Headline')), 'Happy birthday!');
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets(
+      'a fill sent to a layer that holds no instance is refused in the engine\'s words, '
+      'and fills no control of the one the card was opened with',
+      (WidgetTester tester) async {
+        final (ProjectSession session, _) = await opened(tester);
+        final Object? refusal = await tester.runAsync<Object?>(
+          () => refused(
+            () => session.document.engine.essential.set_(
+              layer: textLayer,
+              control: ItemReference.name('Headline'),
+              value: 'Elsewhere',
+              extra: <String, Object?>{'comp': openComp},
+            ),
+          ),
+        );
+        expect(
+          refusal,
+          isA<InvalidParamsException>().having(
+            (InvalidParamsException failure) => failure.detail,
+            'detail',
+            'invalid parameters for `essential.set`: the layer is not a '
+                'precomp with Essential Properties',
+          ),
+        );
+        expect(writes, isEmpty);
+        await tapIt(tester, find.byTooltip('Read its controls'));
+        await settle(tester);
+        expect(shownIn(tester, fieldNamed('Headline')), 'Big news');
         await session.document.dispose();
       },
     );
@@ -3755,11 +3836,14 @@ void main() {
             (
               'a media fill copies its file',
               (WidgetTester tester, StandInEngine engine) async {
-                await type(tester, 'Photo', photo().path);
+                final Completer<void> held = Completer<void>();
+                final CopyHeld copy = CopyHeld(photo().path, held.future);
+                IOOverrides.global = copy;
+                addTearDown(() => IOOverrides.global = null);
+                await type(tester, 'Photo', copy.path);
                 await tapIt(tester, find.byTooltip('Write it'));
-                // The file system answers only between the frames: the fill waits on the copy.
-                await tester.pump();
-                return () {};
+                await drawUntil(tester, () => copy.started);
+                return held.complete;
               },
               null,
               0,
@@ -3815,20 +3899,20 @@ void main() {
               final (ProjectSession session, StandInEngine engine) =
                   await opened(tester);
               final void Function() release = await hold(tester, engine);
+              expect(
+                session.edits.value,
+                isFalse,
+                reason: 'the action has the turn',
+              );
               final List<String> asked = askedOfInstance(engine);
               final int sent = engine.sent.length;
               invalidate();
               release();
+              // The pane settles once the action has given the turn back, which it does once it has
+              // ended: an import that was not made has taken its copy away by then.
               await settle(tester);
-              // The action has ended once the project keeps of the file what stands: an import that
-              // was not made takes its copy away, on the file system's time, and is then over.
               final Directory media = session.folder.mediaDirectory;
-              await drawUntil(
-                tester,
-                () =>
-                    (media.existsSync() ? media.listSync().length : 0) ==
-                    copies,
-              );
+              expect(media.existsSync() ? media.listSync().length : 0, copies);
               await round(tester, session);
               await settle(tester);
               expect(
@@ -4161,4 +4245,48 @@ void main() {
       await session.document.dispose();
     });
   });
+}
+
+/// The file system while a test holds the copy of the file at [path] at its start: the copy waits
+/// for [held], and [started] tells that it was asked for. Every other file is the file system's own.
+final class CopyHeld extends IOOverrides {
+  /// Holds the copy of [path] until [held] completes.
+  CopyHeld(this.path, this.held);
+
+  /// The file whose copy is held.
+  final String path;
+
+  /// What the copy waits for.
+  final Future<void> held;
+
+  /// Whether the copy was asked for.
+  bool started = false;
+
+  @override
+  File createFile(String path) => path == this.path
+      ? _HeldSource(this, super.createFile(path))
+      : super.createFile(path);
+}
+
+/// The file a held copy is made from, of which nothing but its copy is asked.
+final class _HeldSource implements File {
+  _HeldSource(this._holding, this._file);
+
+  final CopyHeld _holding;
+  final File _file;
+
+  @override
+  String get path => _file.path;
+
+  @override
+  Future<File> copy(String newPath) async {
+    _holding.started = true;
+    await _holding.held;
+    return _file.copy(newPath);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw UnsupportedError(
+    'only the copy is asked of a file whose copy is held',
+  );
 }

@@ -275,7 +275,11 @@ final class StandInHistory {
     final _State made = _State(label, at);
     at.children.insert(0, made);
     _line = <_State>[..._line.take(_current + 1), made];
-    if (_line.length > levels + 1) _line = _line.sublist(1);
+    if (_line.length > levels + 1) {
+      // The oldest goes, and the branches that grew from it with it: nothing reaches them now.
+      _line = _line.sublist(1);
+      _line.first.parent = null;
+    }
     _line.first.label = oldest;
     _current = _line.length - 1;
   }
@@ -361,11 +365,11 @@ final class StandInHistory {
 }
 
 /// One state of a [StandInHistory]: what the step that made it is called, the state it was made from,
-/// and those made from it.
+/// none for the oldest the history keeps, and those made from it.
 final class _State {
   _State(this.label, this.parent);
 
   String label;
-  final _State? parent;
+  _State? parent;
   final List<_State> children = <_State>[];
 }

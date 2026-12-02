@@ -1,39 +1,40 @@
 // A field of the pane that writes to the project when the person finishes with it, and never while
 // they are still typing: what they wrote is sent once, on the check or when the field is left, which
-// the keyboard's done of a field of one line does, with the project's turn, and what the engine
-// answers of it is what the field then shows.
+// the keyboard's done of a field of one line does, and a tap elsewhere, with the project's turn, and
+// what the engine answers of it is what the field then shows.
 
 import 'dart:async';
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../common/edit_turn.dart';
 import '../common/failure_words.dart';
+import 'outside_tap.dart';
 import 'slice_view.dart';
 
 /// A field whose text belongs to the project and is written to it once per finished edit.
 ///
 /// The field keeps one base — the text last heard from the engine, or last taken by a write — and
-/// whether the read that would stand a taken write up is still owed, and one verdict the person's
-/// hands alone set: whether the text in the field is theirs. Every event does one thing to those:
+/// one verdict the person's hands alone set: whether the text in the field is theirs. Every event
+/// does one thing to those:
 ///
 /// | Event | What it does |
 /// |---|---|
-/// | a keystroke that changes the text | the text is the person's while it differs from the base, and nobody's once typed back to it; a read still owed stays owed |
+/// | a keystroke that changes the text | the text is the person's while it differs from the base, and nobody's once typed back to it |
 /// | a cursor moved, a composition underlined | nothing: neither carries a text of its own |
-/// | a read told — a changed [engineText], or [refused] lifting though the text be unchanged | the base becomes what it answers, owed no more, and is shown — unless the person holds a draft, which no read writes over, not one answering its very text: the read of a text the engine has never been told answers nobody |
-/// | [finish] answered | the base becomes the answer, owed no more, and is shown |
-/// | [finish] answered with nothing, the write taken but its text not heard | the base becomes what was written, owed a read; the field keeps what was written meanwhile |
-/// | [finish] thrown | nothing of the write stands: the base is what the engine held, shown, with the refusal told under the field |
+/// | a read told — a changed [engineText], or [refused] lifting though the text be unchanged | the base becomes what it answers, and is shown — unless the person holds a draft, which no read writes over, not one answering its very text: the read of a text the engine has never been told answers nobody |
+/// | [finish] answered | the base becomes the answer, and is shown |
+/// | [finish] answered with nothing, the write taken but its text not heard | the base becomes what was written, which the field shows already, until a read is told |
+/// | [finish] thrown | nothing of the write stands: the base stays what it was, and is shown, with the refusal told under the field |
 /// | finished while another edit has the project's turn | nothing is sent: the text stays the person's, with why told under the field |
 ///
 /// Finishing is the check or leaving the field, which the keyboard's done of a field of one line
-/// does: what the field holds is sent once, by [finish], and the field is left, so that the keyboard
-/// that held it says nothing more. A field of several lines ([multiline]) needs its line breaks, so
-/// its keyboard's action is a new line, and it finishes by its check or by being left.
+/// does, and a tap elsewhere ([OutsideTap]): what the field holds is sent once, by [finish], and the
+/// field is left, so that the keyboard that held it says nothing more. A field of several lines
+/// ([multiline]) needs its line breaks, so its keyboard's action is a new line, and it finishes by
+/// its check or by being left.
 ///
 /// A write is an edit of the project, made with its turn ([edits]), which it holds until [finish]
 /// has completed: the check is shown disabled while another edit has the turn, and a field left
@@ -91,9 +92,9 @@ class _ApplyFieldState extends State<ApplyField> {
   final FocusNode _focus = FocusNode();
   String? _refusal;
 
-  /// What the text is weighed against: what the engine was last heard to hold, or last took, and
-  /// whether the read that would stand a taken write up is still owed. See the table in the class doc.
-  late ({String text, bool owed}) _base;
+  /// What the text is weighed against: what the engine was last heard to hold, or last took. See
+  /// the table in the class doc.
+  late String _base;
 
   /// Whether the text in the field is the person's. Only a keystroke that changes the text sets it
   /// and lifts it — a cursor moved and a composition underlined own no text to be the person's — and
@@ -116,19 +117,14 @@ class _ApplyFieldState extends State<ApplyField> {
   /// the field being left.
   bool _focused = false;
 
-  /// The press now down outside the field, while one is: its pointer, and where it fell. The region
-  /// is told of a press as it falls and again as it rises, whichever gesture it turns out to be:
-  /// where one finger fell and where the same finger rose tell a tap completed elsewhere from the
-  /// pane being scrolled. It is one finger's: one that comes down while another is down is no tap
-  /// of the field's to weigh, so a second finger set down where the first ended a drag is never
-  /// taken for where the first fell.
-  ({int pointer, Offset at})? _pressedOutside;
+  /// A tap elsewhere leaves the field.
+  late final OutsideTap _outside = OutsideTap(_focus.unfocus);
 
   @override
   void initState() {
     super.initState();
     _refusing = widget.refused.value != null;
-    _base = (text: widget.engineText, owed: false);
+    _base = widget.engineText;
     _lastText = widget.engineText;
     _field.value = TextEditingValue(
       text: widget.engineText,
@@ -146,8 +142,8 @@ class _ApplyFieldState extends State<ApplyField> {
     final bool heard = widget.engineText != oldWidget.engineText;
     if (!heard && !told) return;
     // Either is a read told: the answer itself when it differs, and the lifting of the refusal
-    // when it does not — a read succeeded again either way, and owes nothing more of a write.
-    _base = (text: widget.engineText, owed: false);
+    // when it does not — a read succeeded again either way, and says what the engine holds.
+    _base = widget.engineText;
     // A person's draft gives way to no read, not one answering its very text; it is weighed
     // against what the engine holds now all the same, so typing back to it is typing back to the
     // base. Where the field shows something else, the read is what it answers.
@@ -156,7 +152,7 @@ class _ApplyFieldState extends State<ApplyField> {
 
   @override
   void dispose() {
-    _forgetThePress();
+    _outside.dispose();
     _focus.removeListener(_leftTheField);
     _field.removeListener(_typed);
     _focus.dispose();
@@ -164,28 +160,32 @@ class _ApplyFieldState extends State<ApplyField> {
     super.dispose();
   }
 
-  /// Puts [text] in the field as the engine's own: it is the base now, heard and stood, and no
-  /// draft is left over it.
+  /// Puts [text] in the field as the engine's own: it is the base now, and no draft is left over it.
   void _show(String text) {
-    _base = (text: text, owed: false);
+    _base = text;
+    _putBack();
+  }
+
+  /// Puts the base in the field, and leaves no draft over it.
+  void _putBack() {
     _person = false;
     // Weighed before the field is told, so the listener this change wakes counts it no typing.
-    _lastText = text;
+    _lastText = _base;
     _field.value = TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(offset: text.length),
+      text: _base,
+      selection: TextSelection.collapsed(offset: _base.length),
     );
   }
 
   /// Only a change of the text is typing. What the person types is theirs while it differs from the
   /// base — what the engine last was heard or took, not what the field happened to show before the
   /// last write was read: the text of a taken write typed back is still the engine's until it is
-  /// heard otherwise — and what is typed back to the base is nothing owed, a read owed or not.
+  /// heard otherwise — and what is typed back to the base is nobody's to write.
   void _typed() {
     final String text = _field.text;
     if (text == _lastText) return;
     _lastText = text;
-    final bool person = text != _base.text;
+    final bool person = text != _base;
     if (person != _person) setState(() => _person = person);
   }
 
@@ -193,45 +193,8 @@ class _ApplyFieldState extends State<ApplyField> {
     final bool left = _focused && !_focus.hasFocus;
     _focused = _focus.hasFocus;
     if (!left) return;
-    // A press still held when the field lost its focus was weighed against a field that is gone:
-    // the finger fell while this focus was the field's, and whatever is typed after the focus
-    // went and came back is not what that finger meant to leave behind. Only a press that fell
-    // while the field holds the focus again may say the field was left.
-    _forgetThePress();
+    _outside.focusLost();
     unawaited(_finish());
-  }
-
-  void _fellOutside(PointerDownEvent fell) {
-    if (_pressedOutside != null) return;
-    _pressedOutside = (pointer: fell.pointer, at: fell.position);
-    // The region tells one rise for each fall the field was focused for, whichever finger's, and
-    // nothing of a touch the system takes away: so the press is forgotten as its own pointer ends,
-    // however it ends, which the pointer's route is told of after the region.
-    GestureBinding.instance.pointerRouter.addRoute(fell.pointer, _pressEnded);
-  }
-
-  void _roseOutside(PointerUpEvent rose) {
-    // A press that fell elsewhere and rose where it fell is a tap completed elsewhere: the field is
-    // left, and what it held is finished. One that travelled is the pane being scrolled, and a
-    // scroll is no leaving: the field keeps its draft and focus, and owes the engine nothing.
-    if (_pressedOutside case (:final int pointer, :final Offset at)
-        when pointer == rose.pointer &&
-            (rose.position - at).distance <= kTouchSlop) {
-      _focus.unfocus();
-    }
-  }
-
-  void _pressEnded(PointerEvent event) {
-    if (event is PointerUpEvent || event is PointerCancelEvent) {
-      _forgetThePress();
-    }
-  }
-
-  void _forgetThePress() {
-    if (_pressedOutside case (:final int pointer, at: _)) {
-      _pressedOutside = null;
-      GestureBinding.instance.pointerRouter.removeRoute(pointer, _pressEnded);
-    }
   }
 
   /// Sends what the field holds, once, and only while it is the person's. Whatever else says the
@@ -266,13 +229,15 @@ class _ApplyFieldState extends State<ApplyField> {
         _show(told);
       } else {
         // Where nothing was read, what was written stands until a read is told: it is the base,
-        // owed one, and nobody's to write meanwhile.
-        _base = (text: written, owed: true);
+        // and nobody's to write meanwhile.
+        _base = written;
         _person = false;
       }
     } on Object catch (failure) {
       if (!mounted) return;
-      _show(widget.engineText);
+      // Nothing of this write stands, and the engine holds what it held before it: the base, which
+      // may be a write it took that no read has told since, or what a read told meanwhile.
+      _putBack();
       refusal = wordsOf(failure);
     }
     setState(() {
@@ -297,8 +262,8 @@ class _ApplyFieldState extends State<ApplyField> {
             textInputAction: widget.multiline
                 ? TextInputAction.newline
                 : TextInputAction.done,
-            onTapOutside: _fellOutside,
-            onTapUpOutside: _roseOutside,
+            onTapOutside: (PointerDownEvent fell) =>
+                _outside.fell(fell, MediaQuery.maybeGestureSettingsOf(context)),
             decoration: InputDecoration(
               labelText: widget.label,
               // What was typed says itself that it is waiting to be written to the project, and
