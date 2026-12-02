@@ -430,7 +430,15 @@ void main() {
         await tester.tap(find.widgetWithText(Tab, 'Inspector'));
         await tester.pumpAndSettle();
         await settle(tester);
-        expect(find.text('Fill'), findsOneWidget);
+        // The name is counted in the inspector's pane alone: the workspace beside it shows the
+        // same layer in its timeline, which is that pane's own business.
+        expect(
+          find.descendant(
+            of: find.byType(InspectorPane),
+            matching: find.text('Fill'),
+          ),
+          findsOneWidget,
+        );
         expect(cell('100'), findsOneWidget);
       });
     }
