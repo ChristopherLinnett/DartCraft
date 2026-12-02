@@ -1157,6 +1157,56 @@ void main() {
       );
     });
 
+    testWidgets(
+      'of an end, with another call at that same end beside it, writes '
+      'over it and says what its cancel will not take back',
+      (WidgetTester tester) async {
+        await show(tester);
+        final double second = pixelsPerSecond(tester);
+        final Rect start = barOf(tester, 'A');
+        final TestGesture finger = await holdFinger(
+          tester,
+          Offset(start.right - 4, start.center.dy),
+          Offset(-second * 2, 0),
+        );
+        await settle(tester);
+        expect(span(4), <double>[0, 8]);
+
+        // Another client of the same engine puts its own value at the end the drag is trimming
+        // while the drag holds it: a trim of one layer sends that layer's point itself, weighed
+        // from where it stood when the drag began, so the drag's next call writes over the value
+        // beside it, and the cancel gate, which counts every call made beside the drag, leaves
+        // both standing rather than undo what it cannot tell apart. No path of the app can ask
+        // for this beside a drag: whatever changes the project holds its turn, as the drag does.
+        await tester.runAsync(
+          () => document.engine.layer.timing(layers: <int>[4], out: 6),
+        );
+        await settle(tester);
+        expect(span(4), <double>[0, 6]);
+
+        await finger.moveBy(Offset(second, 0));
+        await settle(tester);
+        expect(span(4), <double>[
+          0,
+          9,
+        ], reason: 'the drag writes over the value put at its end beside it');
+        await finger.cancel();
+        await settle(tester);
+        expect(
+          span(4),
+          <double>[0, 9],
+          reason:
+              'the cancel takes back neither the drag nor the call beside it',
+        );
+        expect(
+          find.text(
+            'The drag was taken away, and what it had moved could not be undone.',
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+
     testWidgets('is the only one: another finger drags no other layer until it '
         'has ended', (WidgetTester tester) async {
       await show(tester);
@@ -1753,6 +1803,109 @@ void main() {
       expect(built, isEmpty);
       expect(inRows, isEmpty);
       handle.dispose();
+    });
+
+    testWidgets('a trim drag holds the turn, what would move its end meanwhile '
+        'is refused, and the trim and its cancel end where they say', (
+      WidgetTester tester,
+    ) async {
+      await show(tester);
+      final double second = pixelsPerSecond(tester);
+      await tester.tapAt(barOf(tester, 'A').center);
+      await tester.tapAt(rulerAt(tester, 5));
+      await settle(tester);
+      final Rect start = barOf(tester, 'A');
+      final TestGesture finger = await holdFinger(
+        tester,
+        Offset(start.right - 4, start.center.dy),
+        Offset(second * 3, 0),
+      );
+      await settle(tester);
+      expect(
+        span(4),
+        <double>[0, 10],
+        reason: 'the end stands at the composition end, where the drag has no room out',
+      );
+      expect(
+        edits.value,
+        isFalse,
+        reason: 'the drag holds the project\'s turn',
+      );
+      await finger.moveBy(Offset(-second * 4, 0));
+      await settle(tester);
+      expect(
+        span(4),
+        <double>[0, 9],
+        reason: 'back off the stop and past where it began, the end follows the finger',
+      );
+
+      // The app's own paths of changing this very end, asked while the drag holds the turn,
+      // reach nothing: Split cuts what the finger has trimmed, and a second finger on the
+      // same end would trim it again.
+      fake.commands.clear();
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Split'))
+            .onPressed,
+        isNull,
+        reason:
+            'Split is shown to be out of reach while the trim holds the turn',
+      );
+      await tester.tap(find.text('Split'));
+      await settle(tester);
+      expect(
+        fake.commands,
+        isEmpty,
+        reason: 'Split is refused while the drag holds the turn',
+      );
+      expect(span(4), <double>[0, 9]);
+      final TestGesture beside = await tester.startGesture(
+        Offset(start.right - 4, start.center.dy),
+      );
+      await beside.moveBy(Offset(second, 0));
+      await settle(tester);
+      expect(
+        span(4),
+        <double>[0, 9],
+        reason: 'a finger on the end the drag trims begins nothing of its own',
+      );
+      await beside.up();
+      await settle(tester);
+
+      // The drag ends where it says, either way: taken away by the system, its cancel stands
+      // the end back where the drag found it, since nothing ran beside it to tell apart; let
+      // go, it stays under the finger, at the stop wherever it passed it.
+      await finger.cancel();
+      await settle(tester);
+      expect(span(4), <double>[
+        0,
+        10,
+      ], reason: 'the cancel ends where the drag began');
+      expect(
+        find.byType(SnackBar),
+        findsNothing,
+        reason: 'nothing was made beside the drag, so its own step gave itself back',
+      );
+      expect(
+        edits.value,
+        isTrue,
+        reason: 'the turn is given back once the document has read what the cancel did',
+      );
+
+      final TestGesture again = await holdFinger(
+        tester,
+        Offset(start.right - 4, start.center.dy),
+        Offset(second * 3, 0),
+      );
+      await settle(tester);
+      await again.moveBy(Offset(-second * 5, 0));
+      await letGo(tester, again);
+      expect(
+        span(4),
+        <double>[0, 8],
+        reason: 'the trim ends where the finger stands, at the stop wherever it went past it',
+      );
+      expect(find.byType(SnackBar), findsNothing);
     });
 
     testWidgets(
