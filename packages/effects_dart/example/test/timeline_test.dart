@@ -283,8 +283,6 @@ void main() {
     ];
   }
 
-  /// Holds that [names] are the rows the timeline shows, top first, and nothing else: a count
-  /// of rows is only worth what it counts, so every row a test counts by is named at its place.
   /// The names the rows show, in the order they stand on the screen.
   List<String> namesShown(WidgetTester tester) => <String>[
     for (final Text text in tester.widgetList<Text>(
@@ -293,6 +291,8 @@ void main() {
       text.data!,
   ];
 
+  /// Holds that [names] are the rows the timeline shows, top first, and nothing else: a count
+  /// of rows is only worth what it counts, so every row a test counts by is named at its place.
   void expectRows(WidgetTester tester, List<String> names) {
     expect(
       namesShown(tester),
@@ -327,21 +327,8 @@ void main() {
   ScrollPosition downOf(WidgetTester tester) =>
       positionOf(tester, Axis.vertical);
 
-  Future<void> zoomIn(WidgetTester tester) async {
-    await tester.tap(find.byTooltip('Zoom in'));
-    await settle(tester);
-  }
-
-  /// Zooms in until no more can be.
-  Future<void> zoomInToTheMost(WidgetTester tester) async {
-    VoidCallback? more() => tester
-        .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.zoom_in))
-        .onPressed;
-    for (int presses = 0; more() != null; presses++) {
-      expect(presses, lessThan(20), reason: 'a zoom has a most');
-      await zoomIn(tester);
-    }
-  }
+  Future<void> zoomIn(WidgetTester tester) =>
+      pressZoomIn(tester, () => settle(tester));
 
   /// The semantics under the timeline, each label with what can be done with it.
   Map<String, SemanticsNode> nodesOf(WidgetTester tester) {
@@ -995,6 +982,8 @@ void main() {
         }
         await settle(tester);
         await tester.pumpWidget(const SizedBox());
+        await settle(tester);
+        expect(edits.value, isFalse, reason: '$command: the call is out');
         fake.refusing[command] = CommandFailedException(
           command,
           'late',
@@ -1002,6 +991,7 @@ void main() {
         );
         answer.complete();
         await settle(tester);
+        expect(edits.value, isTrue, reason: '$command: it was answered');
         expect(tester.takeException(), isNull, reason: command);
         expect(fake.commands, contains(command));
       }
@@ -1157,6 +1147,8 @@ void main() {
       await finger.cancel();
       await settle(tester);
       expect(span(28), <double>[1, 11], reason: 'what the drag moved stands');
+      expect(span(4), <double>[1, 11], reason: 'and so does the other call');
+      expect(fake.steps, 2, reason: 'each of the two is a step of its own');
       expect(
         find.text(
           'The drag was taken away, and what it had moved could not be undone.',
@@ -2280,6 +2272,8 @@ void main() {
           putRow(fake, 1, FakeLayer(28, 'New'));
           await document.refresh();
         });
+        await settle(tester);
+        expect(edits.value, isFalse, reason: 'the call is out');
         answer.complete();
         await settle(tester);
         expect(
@@ -2305,8 +2299,8 @@ void main() {
     }
 
     testWidgets(
-      'by a drag that ended with its layer, once the document has read '
-      'after it',
+      'by a drag that ended with its layer, once its call that was out has '
+      'been answered and read',
       (WidgetTester tester) async {
         await show(tester);
         final TestGesture finger = await fingerOnB(tester, drags: true);
@@ -2315,24 +2309,20 @@ void main() {
         await finger.moveBy(const Offset(60, 0));
         await letGo(tester, finger);
         expect(edits.value, isFalse);
-        // The round that finds the layer gone is answered, and the one after it is held back.
-        final Completer<void> read = Completer<void>();
-        final DocumentSlice<CompositionLayers> layers = document
-            .composition(FakeComposition.id)
-            .layers;
-        void hold() => fake.slowRead = read.future;
-        layers.addListener(hold);
-        addTearDown(() => layers.removeListener(hold));
-        dropRow(fake, at: 1);
-        unawaited(document.refresh());
-        await settle(tester);
+        // The round that finds the layer gone is answered while the drag's last call is out.
+        await elsewhere(tester, () => dropRow(fake, at: 1));
         expectRows(tester, <String>['A', 'C']);
-        expect(edits.value, isFalse);
-        read.complete();
-        await settle(tester);
-        expect(edits.value, isTrue);
-        fake.slowRead = null;
+        expect(edits.value, isFalse, reason: 'the call is out');
+        final Completer<void> read = Completer<void>();
+        fake.slowRead = read.future;
         answer.complete();
+        await settle(tester);
+        expect(
+          edits.value,
+          isFalse,
+          reason: 'the read of what the call did is out',
+        );
+        read.complete();
         await settle(tester);
         await expectFree(tester);
       },
@@ -2355,6 +2345,7 @@ void main() {
       expect(edits.value, isFalse);
       await elsewhere(tester, () => dropRow(fake, at: 1));
       await elsewhere(tester, () => putRow(fake, 1, FakeLayer(28, 'New')));
+      expect(edits.value, isFalse, reason: 'the call is out');
       answer.complete();
       await settle(tester);
       expect(find.byType(SnackBar), findsNothing);
@@ -2390,6 +2381,17 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await settle(tester);
       expect(edits.value, isFalse, reason: 'the call is out');
+      // A read asked after the pane went is answered while the call is still out: the turn waits
+      // for the call itself, and then for the read of what it did.
+      read.complete();
+      await settle(tester);
+      expect(
+        edits.value,
+        isFalse,
+        reason: 'the call is out, though a read after it has been answered',
+      );
+      final Completer<void> after = Completer<void>();
+      fake.slowRead = after.future;
       call.complete();
       await settle(tester);
       expect(
@@ -2397,7 +2399,7 @@ void main() {
         isFalse,
         reason: 'the read of what the call did is out',
       );
-      read.complete();
+      after.complete();
       await settle(tester);
       expect(edits.value, isTrue);
       await letGo(tester, finger);
@@ -2473,7 +2475,11 @@ void main() {
           await make(tester);
           await settle(tester);
           expect(edits.value, isFalse, reason: how);
-          if (gone) await tester.pumpWidget(const SizedBox());
+          if (gone) {
+            await tester.pumpWidget(const SizedBox());
+            await settle(tester);
+            expect(edits.value, isFalse, reason: '$how: the call is out');
+          }
           final Completer<void> read = Completer<void>();
           if (!gone) fake.slowRead = read.future;
           answer.complete();
@@ -2994,7 +3000,7 @@ void main() {
       'wherever they are scrolled to',
       (WidgetTester tester) async {
         await show(tester);
-        await zoomInToTheMost(tester);
+        await zoomInToTheMost(tester, () => settle(tester));
         for (final double at in <double>[900, 3000, 13000]) {
           acrossOf(tester).jumpTo(at);
           await settle(tester);
@@ -3121,7 +3127,7 @@ void main() {
         tester,
         over: FakeComposition.named(<String>['A'])..duration = 3600,
       );
-      await zoomInToTheMost(tester);
+      await zoomInToTheMost(tester, () => settle(tester));
       for (final double at in <double>[0, 1000000]) {
         acrossOf(tester).jumpTo(at);
         await settle(tester);

@@ -404,18 +404,21 @@ void main() {
         int id(String name) => layers.layers
             .singleWhere((LayerState layer) => layer.name == name)
             .id;
+        final InspectorController keys = InspectorController(document);
         for (final (double time, double value) in <(double, double)>[
           (1, 20),
           (6, 80),
         ]) {
-          await askTool(engine.mcp, EngineTools.addKeyframe, <String, Object?>{
-            'comp': composition,
-            'layer': id('Keys'),
-            'path': 'transform/opacity',
-            'time': time,
-            'value': value,
-          });
+          await keys.addKeyframe(
+            composition: composition,
+            layer: id('Keys'),
+            path: 'transform/opacity',
+            time: time,
+            clock: KeyClock.composition,
+            value: value,
+          );
         }
+        keys.dispose();
         await engine.effect.apply(
           layers: <int>[id('Keys')],
           effect: const ItemReference.name('ec.blur.gaussian'),
@@ -657,11 +660,7 @@ void main() {
       await show(tester, names: <String>['A', 'B'], duration: duration);
       final List<Map<String, Object?>> before = await engineLayers(tester);
       expectAgree(tester, before);
-      final Finder more = find.widgetWithIcon(IconButton, Icons.zoom_in);
-      while (tester.widget<IconButton>(more).onPressed != null) {
-        await tester.tap(more);
-        await tester.pumpAndSettle();
-      }
+      await zoomInToTheMost(tester, tester.pumpAndSettle);
       final Rect row = tester.getRect(find.byType(LayerRow).first);
       final double middle = tester.getCenter(find.byType(TimelinePane)).dx;
       await dragAt(tester, 0, middle - row.left - handleWidth, 1 / 30);
@@ -957,6 +956,9 @@ void main() {
             },
           ),
           (EngineCommandIds.timeSet, <String, Object?>{'time': '5'}),
+          // A time that is missing, or none, is no time either.
+          (EngineCommandIds.timeSet, <String, Object?>{}),
+          (EngineCommandIds.timeSet, <String, Object?>{'time': null}),
         ]) {
       final String what = '$command $params';
       // Everything an attempt could leave behind, taken now and weighed again before the
@@ -970,8 +972,13 @@ void main() {
           (fake.read(EngineTools.getState, const <String, Object?>{})!
                   as Map<String, Object?>)['state']!
               as Map<String, Object?>;
-      final List<Object?> stepsWere = await engineSteps(tester);
-      final int fakeSteps = fake.steps;
+      // The whole history, the steps ahead of its cursor among it: a refusal that left one there,
+      // to be brought back by a redo, would change it.
+      final Object? historyWas = await ask(EngineTools.history);
+      final Object? fakeHistoryWas = fake.read(
+        EngineTools.history,
+        const <String, Object?>{},
+      );
       final String words = refusalOf(() => fake.run(command, params));
       final String? engine = await tester.runAsync(
         () => askRefusal(
@@ -1004,8 +1011,16 @@ void main() {
       expect(state, stateWas, reason: '$what: the state');
       expect(fakeState, fakeStateWas, reason: "$what: the fake's state");
       sayState(fakeState, held, what);
-      expect(await engineSteps(tester), stepsWere, reason: '$what: the steps');
-      expect(fake.steps, fakeSteps, reason: "$what: the fake's steps");
+      expect(
+        await ask(EngineTools.history),
+        historyWas,
+        reason: '$what: the history',
+      );
+      expect(
+        fake.read(EngineTools.history, const <String, Object?>{}),
+        fakeHistoryWas,
+        reason: "$what: the fake's history",
+      );
     }
     expect(await ask(EngineTools.getComp), before);
     expectSaid(

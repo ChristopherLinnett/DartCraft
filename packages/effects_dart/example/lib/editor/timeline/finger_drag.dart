@@ -46,14 +46,19 @@ abstract base class FingerDrag {
   Future<void> takeAway();
 
   /// What the finger came down on went away: nothing more is sent, and what the engine took stays.
+  /// It completes once the engine has answered what the drag sent, and the document has read what
+  /// came of it.
   Future<void> drop() => _dropped ??= _drop();
 
   Future<void> _drop() async {
     _of.removeListener(_endWithIt);
-    if (gesture.hasEnded) return;
+    final bool wasOpen = !gesture.hasEnded;
     gesture.dispose();
-    // A call of it may be on its way: the engine answers the read after it.
-    await document.refresh();
+    // A call of the drag may still be out, and what it changes can come after whatever is asked
+    // next. A read asked now is no sign of its answer, since the native side answers calls on many
+    // threads, so the drag's own calls are waited for.
+    await gesture.callsAnswered;
+    if (wasOpen) await document.refresh();
   }
 
   /// What the drag changes may have gone with its finger down, or with its last value not sent yet.

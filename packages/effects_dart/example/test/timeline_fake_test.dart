@@ -67,14 +67,14 @@ Future<List<String>> replay(
   final Set<String> readsIn = <String>{};
 
   /// Counts the case that just ended: it is no case of the session until it has held its own
-  /// command and a whole round of reads among its lines. A case whose records were dropped from
-  /// the file is named, not counted short of it.
+  /// command and, after the last of them, a whole round of reads, which is what the command is
+  /// judged by. A case whose records were dropped from the file is named, not counted short of it.
   void counts() {
     expect(commandsIn, greaterThan(0), reason: '$caseName holds no command');
     expect(
       readsIn,
       containsAll(round),
-      reason: '$caseName reads no whole round',
+      reason: '$caseName reads no whole round after its last command',
     );
     held.add(caseName);
   }
@@ -144,14 +144,13 @@ Future<List<String>> replay(
             agreement: sayState,
           );
         case EngineTools.history:
-          // Six steps made the session's compositions.
+          // Six steps made the session's compositions, and the model starts from the last of
+          // them: its line is held to the engine's from there on, the steps ahead of the cursor
+          // among it.
           judge(
-            given: fake.steps + 6,
-            agreement: (Object? model, Object? engine, String where) => expect(
-              model,
-              (engine! as Map<String, Object?>)['current'],
-              reason: where,
-            ),
+            given: lineOf(given, from: 0),
+            agreement: (Object? model, Object? engine, String where) =>
+                expect(model, lineOf(engine, from: 6), reason: where),
           );
         case EngineTools.getProject:
           // What the project says of this run — where it is saved, whether it is dirty — the
@@ -163,6 +162,8 @@ Future<List<String>> replay(
       continue;
     }
     commandsIn++;
+    // What the command did is read by the round after it, and no read before it counts for it.
+    readsIn.clear();
     final Map<String, Object?> params =
         arguments['params']! as Map<String, Object?>;
     Object? given;
@@ -189,6 +190,26 @@ Future<List<String>> replay(
   }
   return held;
 }
+
+/// The line of [history], a reply of the engine's `history` read, from its state [from] on: each
+/// state's name, whether it is ahead of the cursor, and whether it is the cursor. The name of the
+/// first is left out, since a model names the state it starts from its own way; the branches the
+/// engine keeps beside the line are left out, since no timeline reads them.
+List<(String?, bool, bool)> lineOf(Object? history, {required int from}) =>
+    <(String?, bool, bool)>[
+      for (final Object? state
+          in (history! as Map<String, Object?>)['states']! as List<Object?>)
+        if (state
+            case {
+              'line': true,
+              'index': final int at,
+              'label': final String label,
+              'future': final bool future,
+              'current': final bool current,
+            }
+            when at >= from)
+          (at == from ? null : label, future, current),
+    ];
 
 /// An agreement that weighs no figure: what the project says is of the run, and the reply being
 /// there at all is all the model is held to.
@@ -606,14 +627,116 @@ void main() {
         ]) {
       expect(refusalOf(() => fake.run(command, params)), words);
     }
-    // A timing that names no time is one the engine takes and does nothing by.
-    expect(
-      () => fake.run(EngineCommandIds.layerTiming, <String, Object?>{
-        'layers': <int>[4],
-      }),
-      throwsStateError,
-    );
     expect(await readsOf(fake), before);
+  });
+
+  test('what no timeline sends is refused as no part of the stand-in, and '
+      'changes nothing, the steps ahead of the history included', () async {
+    final FakeComposition fake = FakeComposition.named(<String>['A', 'B'])
+      ..time = 5;
+    void move(double by) =>
+        fake.run(EngineCommandIds.layerTiming, <String, Object?>{
+          'layers': <int>[4],
+          'delta': by,
+        });
+    move(1);
+    move(1);
+    fake.run(EngineCommandIds.editUndo, <String, Object?>{});
+    // The history now has a step ahead of its cursor, which a refusal must leave there.
+    final Map<String, Object?> before = await readsOf(fake);
+    RunStep step(String command, [Map<String, Object?>? params]) =>
+        RunStep(command, params: params ?? const <String, Object?>{});
+    Map<String, Object?> batch(List<RunStep> steps) => <String, Object?>{
+      'label': 'Many',
+      'steps': steps,
+    };
+    for (final (String what, String command, Map<String, Object?> params)
+        in <(String, String, Map<String, Object?>)>[
+          (
+            '`edit.undo` as a step of a batch',
+            EngineCommandIds.engineBatch,
+            batch(<RunStep>[
+              step(EngineCommandIds.editUndo),
+              step(EngineCommandIds.editSplitLayer, <String, Object?>{
+                'layers': <int>[999],
+              }),
+            ]),
+          ),
+          (
+            '`engine.batch` as a step of a batch',
+            EngineCommandIds.engineBatch,
+            batch(<RunStep>[
+              step(EngineCommandIds.layerTiming, <String, Object?>{
+                'layers': <int>[28],
+                'delta': 1,
+              }),
+              step(
+                EngineCommandIds.engineBatch,
+                batch(<RunStep>[
+                  step(EngineCommandIds.layerTiming, <String, Object?>{
+                    'layers': <int>[4],
+                    'delta': 1,
+                  }),
+                ]),
+              ),
+            ]),
+          ),
+          (
+            'a `layer.timing` that names no time',
+            EngineCommandIds.layerTiming,
+            <String, Object?>{
+              'layers': <int>[4],
+            },
+          ),
+          (
+            '`layer.select` without layers',
+            EngineCommandIds.layerSelect,
+            <String, Object?>{},
+          ),
+          (
+            'the command `edit.redo`',
+            EngineCommandIds.editRedo,
+            <String, Object?>{},
+          ),
+        ]) {
+      final String words = refusalOf(() => fake.run(command, params));
+      expect(
+        words,
+        'no part of what the stand-in stands in for: $what, which no timeline '
+        'sends',
+      );
+      expect(await readsOf(fake), before, reason: what);
+    }
+    expect(
+      () => fake.run(EngineCommandIds.editSplitLayer, <String, Object?>{}),
+      throwsA(isA<UnsupportedException>()),
+      reason: 'a refusal of its own kind, which the engine gives none of',
+    );
+    // The cursor stands where it stood: the next undo takes the one step left behind it back.
+    fake.run(EngineCommandIds.editUndo, <String, Object?>{});
+    expect(fake.steps, 0);
+    expect(fake.layer(4).inPoint, 0);
+  });
+
+  test('a time is refused when it is missing, none or no number, and zero is '
+      'one', () async {
+    final FakeComposition fake = FakeComposition.named(<String>['A'])..time = 5;
+    final Map<String, Object?> before = await readsOf(fake);
+    for (final Map<String, Object?> params in <Map<String, Object?>>[
+      <String, Object?>{},
+      <String, Object?>{'time': null},
+      <String, Object?>{'time': '5'},
+    ]) {
+      expect(
+        refusalOf(() => fake.run(EngineCommandIds.timeSet, params)),
+        'invalid parameters for `time.set`: need `time`, `frame` or '
+        '`timecode`',
+        reason: '$params',
+      );
+      expect(await readsOf(fake), before, reason: '$params');
+    }
+    fake.run(EngineCommandIds.timeSet, <String, Object?>{'time': 0});
+    expect(fake.time, 0);
   });
 
   test('a split leaves selected what it made, which may be nothing', () {

@@ -66,3 +66,32 @@ Future<void> reorderBy(WidgetController screen, int row, int rows) async {
   await finger.up();
   await screen.pumpAndSettle();
 }
+
+/// Presses Zoom in once, and lets what that changes settle by [settled].
+Future<void> pressZoomIn(
+  WidgetController screen,
+  Future<void> Function() settled,
+) async {
+  await screen.tap(find.byTooltip('Zoom in'));
+  await settled();
+}
+
+/// Presses Zoom in until it is shown disabled, none at all where it is from the start. A zoom has a
+/// most, which an hour reaches in fewer than twenty presses: one still enabled after twenty fails
+/// by name, where a loop with no bound would run until the test timed out.
+Future<void> zoomInToTheMost(
+  WidgetController screen,
+  Future<void> Function() settled,
+) async {
+  VoidCallback? more() => screen
+      .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.zoom_in))
+      .onPressed;
+  for (int presses = 0; more() != null; presses++) {
+    expect(
+      presses,
+      lessThan(20),
+      reason: 'Zoom in is still enabled after $presses presses',
+    );
+    await pressZoomIn(screen, settled);
+  }
+}

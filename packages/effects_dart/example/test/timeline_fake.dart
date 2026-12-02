@@ -1,25 +1,32 @@
 // What the stand-in engine of the timeline's tests answers with: one composition whose layers a
-// few commands change, as the answers them, and the reads of the document's rounds. The state a
-// command is answered over is a value: what a command makes is a new one, published only once the
-// answer is whole, so a refusal leaves nothing moved — not what a test reads again, and not what
-// it kept from before. `timeline_fake_test.dart` holds it to what the engine itself answered.
+// few commands change, as the engine answers them, and the reads of the document's rounds. All the
+// stand-in holds is one value, the layers and the history with its cursor among it: a command maps
+// one value to the next, published only once the answer is whole, so a refusal leaves everything as
+// it was — the steps ahead of the history too, and what a test kept from before. It answers only
+// what the timeline sends; `timeline_fake_test.dart` holds it to what the engine itself answered.
 
 import 'dart:async';
 import 'dart:math';
 
 import 'package:effects_dart/effects_dart.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'stand_in_engine.dart';
 
-/// A layer of [FakeComposition]: a value. Nothing read of the fake can be changed in place, by a
-/// test or by the fake's own command, so what a test kept of the state stands as it was however
-/// the command ends.
+/// A layer of [FakeComposition]: a value, equal to another of the same figures. Nothing read of
+/// the fake can be changed in place, by a test or by the fake's own command, so what a test kept of
+/// the state stands as it was however the command ends.
+@immutable
 final class FakeLayer {
-  FakeLayer(int id, String name, {double inPoint = 0, double outPoint = 10})
-    : this._(id, name, inPoint, outPoint, start: inPoint);
+  const FakeLayer(
+    int id,
+    String name, {
+    double inPoint = 0,
+    double outPoint = 10,
+  }) : this._(id, name, inPoint, outPoint, start: inPoint);
 
-  FakeLayer._(
+  const FakeLayer._(
     this.id,
     this.name,
     this.inPoint,
@@ -40,6 +47,18 @@ final class FakeLayer {
   /// This layer with its out point at [seconds].
   FakeLayer withOutPoint(double seconds) =>
       FakeLayer._(id, name, inPoint, seconds, start: start);
+
+  @override
+  bool operator ==(Object other) =>
+      other is FakeLayer &&
+      other.id == id &&
+      other.name == name &&
+      other.inPoint == inPoint &&
+      other.outPoint == outPoint &&
+      other.start == start;
+
+  @override
+  int get hashCode => Object.hash(id, name, inPoint, outPoint, start);
 
   Map<String, Object?> toJson(int index) => <String, Object?>{
     'id': id,
@@ -73,13 +92,20 @@ final class FakeLayer {
   };
 }
 
-/// What a state of the history holds. The layers are values, so a state shares them with the
-/// state the next step changed without either moving.
-typedef _Document = ({List<FakeLayer> layers, int nextLayer});
+/// A state of the history: the name of the step that made it, the key that folds the next call
+/// into it, and the layers it holds. The layers are values, so a state shares them with the one the
+/// next step changed without either moving.
+typedef _Step = ({
+  String label,
+  String? merge,
+  List<FakeLayer> layers,
+  int nextLayer,
+});
 
-/// Everything the engine holds of a project, one value: each part is one that making it asks
-/// for, so a command answers a new [with] of its own and a part added later is in none by
-/// accident.
+/// Everything the engine holds of a project, one value: its one composition, which is the active
+/// one throughout, its layers, the selection, the playhead, and the history with the steps ahead of
+/// its cursor. Each part is one that making it asks for, so a command answers a new [_again] of its
+/// own and a part added later is in none by accident.
 final class _Held {
   _Held({
     required this.frameRate,
@@ -90,8 +116,11 @@ final class _Held {
     required this.nextLayer,
     required List<int> selected,
     required this.timeSet,
+    required List<_Step> history,
+    required this.current,
   }) : layers = List<FakeLayer>.unmodifiable(layers),
-       selected = List<int>.unmodifiable(selected);
+       selected = List<int>.unmodifiable(selected),
+       history = List<_Step>.unmodifiable(history);
 
   final double frameRate;
   final double duration;
@@ -101,6 +130,10 @@ final class _Held {
   final int nextLayer;
   final List<int> selected;
   final double? timeSet;
+  final List<_Step> history;
+
+  /// The state of [history] the project is in: the steps after it are the ones a redo brings back.
+  final int current;
 
   _Held _again({
     List<FakeLayer>? layers,
@@ -110,6 +143,8 @@ final class _Held {
     String? path,
     double? duration,
     String? resolution,
+    List<_Step>? history,
+    int? current,
   }) => _Held(
     frameRate: frameRate,
     duration: duration ?? this.duration,
@@ -119,49 +154,23 @@ final class _Held {
     nextLayer: nextLayer ?? this.nextLayer,
     selected: selected ?? this.selected,
     timeSet: timeSet ?? this.timeSet,
+    history: history ?? this.history,
+    current: current ?? this.current,
   );
-
-  _Held withLayers(List<FakeLayer> moved) => _again(layers: moved);
-
-  _Held withNextLayer(int id) => _again(nextLayer: id);
-
-  _Held withSelected(List<int> ids) => _again(selected: ids);
-
-  _Held withTimeSet(double? seconds) => _again(timeSet: seconds);
-
-  _Held withPath(String path) => _again(path: path);
-
-  _Held withDuration(double seconds) => _again(duration: seconds);
-
-  _Held withResolution(String name) => _again(resolution: name);
 }
 
-/// The layers a command names and what each is for, read beside [FakeComposition._keys].
-enum _Kind {
-  /// The composition's id: the engine reads only a whole number of the composition it holds,
-  /// measured at its command line.
-  comp,
+/// What one command answered: what the engine said, and the whole state the answer makes, which
+/// is the engine's from the answer on.
+typedef _Answer = ({Object? said, _Held held});
 
-  /// A layer id, or a list of them: a whole number of a layer that stands, in each command's
-  /// own reading of what an id it cannot read is worth.
-  ids,
-
-  /// The time to put the playhead at: any number to the engine, and one written otherwise is
-  /// as no time at all.
-  time,
-
-  /// A place to move layers to: a whole index, or none — the engine reads an index written
-  /// with a decimal point as no place, measured, and a `to` of no known word likewise.
-  place,
-
-  /// Text the engine takes as it is given: shown back, or folding nothing when it is none.
-  text,
-}
+/// What the timeline sends of one command: the keys it is sent with, beside the composition's, and
+/// those of them it is never sent without.
+typedef _Sent = ({Set<String> takes, Set<String> needs});
 
 /// One composition, 30 frames a second and ten seconds long unless a test says otherwise, that
 /// answers the commands a timeline sends and the reads of a round. A command is answered over a
-/// state of its own, made whole below, and published in one step; there is nothing to roll back,
-/// and nothing mutable to keep hold of.
+/// state of its own and published in one step; there is nothing to roll back, and nothing mutable
+/// to keep hold of.
 final class FakeComposition {
   FakeComposition(List<FakeLayer> layers)
     : _held = _Held(
@@ -175,14 +184,16 @@ final class FakeComposition {
         nextLayer: _firstLayer + _layerStep * layers.length - 1,
         selected: const <int>[],
         timeSet: null,
-      ),
-      _states = <(String, String?, _Document)>[
-        (
-          'Original',
-          null,
-          (layers: const <FakeLayer>[], nextLayer: _firstLayer),
-        ),
-      ];
+        history: const <_Step>[
+          (
+            label: 'Original',
+            merge: null,
+            layers: <FakeLayer>[],
+            nextLayer: _firstLayer,
+          ),
+        ],
+        current: 0,
+      );
 
   /// A composition of layers called [names], the first one at the top, ids 4, 28, 52, ...
   FakeComposition.named(List<String> names)
@@ -202,13 +213,13 @@ final class FakeComposition {
   double get frameRate => _held.frameRate;
 
   double get duration => _held.duration;
-  set duration(double seconds) => _held = _held.withDuration(seconds);
+  set duration(double seconds) => _held = _held._again(duration: seconds);
 
   /// The composition's resolution, which no row shows.
-  set resolution(String name) => _held = _held.withResolution(name);
+  set resolution(String name) => _held = _held._again(resolution: name);
 
   /// Where the project is saved.
-  set path(String path) => _held = _held.withPath(path);
+  set path(String path) => _held = _held._again(path: path);
 
   /// The layers from the top one down, a list no one can change in place.
   ///
@@ -216,32 +227,35 @@ final class FakeComposition {
   /// [replace] with one layer changed — which is how the engine's own layers are changed too:
   /// in new values, heard of as one whole.
   List<FakeLayer> get layers => _held.layers;
-  set layers(List<FakeLayer> layers) => _held = _held.withLayers(layers);
+  set layers(List<FakeLayer> layers) => _held = _held._again(layers: layers);
 
   /// The one way a test gives one live layer a new value: through the fake, whole, as a command
   /// does.
-  void replace(FakeLayer layer) => _held = _held.withLayers(<FakeLayer>[
-    for (final FakeLayer live in _held.layers)
-      if (live.id == layer.id) layer else live,
-  ]);
+  void replace(FakeLayer layer) => _held = _held._again(
+    layers: <FakeLayer>[
+      for (final FakeLayer live in _held.layers)
+        if (live.id == layer.id) layer else live,
+    ],
+  );
 
   /// The ids of the selected layers, a list no one can change in place.
   List<int> get selected => _held.selected;
-  set selected(List<int> ids) => _held = _held.withSelected(ids);
+  set selected(List<int> ids) => _held = _held._again(selected: ids);
 
   /// Where the playhead is, in seconds.
   double get time => _held.timeSet ?? 0;
 
   /// Puts the playhead at [seconds]. The engine has it nowhere until it is put somewhere, which
   /// is the start.
-  set time(double seconds) => _held = _held.withTimeSet(seconds);
+  set time(double seconds) => _held = _held._again(timeSet: seconds);
 
   /// The id of the next layer made.
   int get nextLayer => _held.nextLayer;
-  set nextLayer(int id) => _held = _held.withNextLayer(id);
+  set nextLayer(int id) => _held = _held._again(nextLayer: id);
 
-  /// How many undo steps the history holds.
-  int get steps => _current;
+  /// How many steps of the history the project stands after: the cursor, which an undo moves
+  /// back and a step forward. The steps ahead of it are in the history's read.
+  int get steps => _held.current;
 
   /// Whether a read of the composition fails.
   bool failing = false;
@@ -275,51 +289,34 @@ final class FakeComposition {
     ),
   );
 
+  /// A refusal in the engine's own words.
   static CraftException _refusal(String words) =>
       CommandFailedException('command', words, message: words);
 
-  final List<(String label, String? merge, _Document document)> _states;
-  int _current = 0;
-
-  /// The history one step for [after], what stood before being [before], folded into the step
-  /// before when both carry [merge]. A step of a batch is no step of its own; the batch's one
-  /// label stands for them all.
-  void _stepped(_Held before, _Held after, String label, String? merge) {
-    if (_describe(before.layers) == _describe(after.layers)) return;
-    final _Document was = (layers: before.layers, nextLayer: before.nextLayer);
-    if (_current == 0) _states[0] = ('Original', null, was);
-    if (merge != null &&
-        _current == _states.length - 1 &&
-        _states[_current].$2 == merge) {
-      _states[_current] = (
-        label,
-        merge,
-        (layers: after.layers, nextLayer: after.nextLayer),
-      );
-      return;
-    }
-    _states
-      ..removeRange(_current + 1, _states.length)
-      ..add((label, merge, (layers: after.layers, nextLayer: after.nextLayer)));
-    _current++;
+  /// What the stand-in answers a call of a shape no timeline sends: no answer the engine was heard
+  /// to give, so that none is imitated, and none answered as made.
+  static CraftException _unsent(String what) {
+    final String words =
+        'no part of what the stand-in stands in for: $what, which no '
+        'timeline sends';
+    return UnsupportedException(words, message: words);
   }
 
-  /// Whether the command answered now is a step of a batch, which makes no step of its own.
-  bool _making = false;
-
-  static String _describe(List<FakeLayer> layers) => <String>[
-    for (final FakeLayer l in layers)
-      '${l.id} ${l.inPoint} ${l.outPoint} ${l.start}',
-  ].join(';');
+  /// Takes note that the engine was sent [command] with [arguments]: asked when the call came, not
+  /// when it was answered, so a test holds that a call stands asked while its reply waits.
+  void _heard(String command, Map<String, Object?> arguments) {
+    commands.add(command);
+    asked.add(command);
+    if (command == EngineCommandIds.layerTiming) {
+      merges.add(arguments['merge']);
+    }
+  }
 
   FutureOr<Object?> _run(String method, Map<String, Object?> params) {
     final String command = params['command']! as String;
     final Map<String, Object?> arguments =
         params['params']! as Map<String, Object?>;
-    // The engine was asked when the call came, not when it answered: a test holds that a call
-    // stands asked while its reply waits.
-    commands.add(command);
-    asked.add(command);
+    _heard(command, arguments);
     final Future<void>? wait = slow[command];
     return wait == null
         ? _take(command, arguments)
@@ -330,32 +327,67 @@ final class FakeComposition {
   /// before the one that was refused included: a command's state is published only once the
   /// answer is whole.
   Object? run(String command, Map<String, Object?> arguments) {
-    commands.add(command);
-    asked.add(command);
+    _heard(command, arguments);
     return _take(command, arguments);
   }
 
   Object? _take(String command, Map<String, Object?> arguments) {
     if (refusing[command] case final CraftException refusal) throw refusal;
-    final _Answer answer = _answer(_held, command, arguments);
+    _screen(command, arguments);
+    final _Answer answer = switch (command) {
+      EngineCommandIds.editUndo => _undo(_held),
+      EngineCommandIds.engineBatch => _batch(_held, arguments),
+      // A command that changes no layer makes no step, whatever it would be named.
+      _ => _stepped(
+        _held,
+        _change(_held, command, arguments),
+        _stepNames[command] ?? command,
+        merge: switch (arguments['merge']) {
+          final String key => key,
+          // The engine takes a key that is no text and folds nothing by it, measured.
+          _ => null,
+        },
+      ),
+    };
     _held = answer.held;
     return answer.said;
   }
 
-  /// The keys a command takes here, beside the composition's, which every command takes. The
-  /// engine refuses a key it does not know, and this one it does not, so a step that spells one
-  /// otherwise is never answered as made.
-  static const Map<String, Set<String>> _keys = <String, Set<String>>{
-    EngineCommandIds.fileNewProject: <String>{},
-    EngineCommandIds.fileSaveAs: <String>{'path'},
-    EngineCommandIds.layerTiming: <String>{'layers', 'merge', ..._times},
-    EngineCommandIds.layerArrange: <String>{'layers', 'to', 'index'},
-    EngineCommandIds.layerSelect: <String>{'layers'},
-    EngineCommandIds.timeSet: <String>{'time'},
-    EngineCommandIds.editUndo: <String>{},
-    EngineCommandIds.engineBatch: <String>{'steps', 'label'},
-    EngineCommandIds.compOpen: <String>{},
-    EngineCommandIds.editSplitLayer: <String>{'layers'},
+  /// What the timeline sends, and so all this stands in for: the library's calls and the editor's.
+  /// `TimelineController` sends `layer.timing`, `layer.arrange` and one batch, a split's
+  /// `[comp.open, edit.splitLayer]`, and its gestures a lone `edit.undo` to take a drag back; the
+  /// timeline itself sends `layer.select` and `time.set`, and the editor's opening of a project
+  /// `file.newProject` and `file.saveAs`.
+  static const Map<String, _Sent> _sent = <String, _Sent>{
+    EngineCommandIds.fileNewProject: (takes: <String>{}, needs: <String>{}),
+    EngineCommandIds.fileSaveAs: (
+      takes: <String>{'path'},
+      needs: <String>{'path'},
+    ),
+    EngineCommandIds.layerTiming: (
+      takes: <String>{'layers', 'merge', ..._times},
+      needs: <String>{'layers'},
+    ),
+    EngineCommandIds.layerArrange: (
+      takes: <String>{'layers', 'to', 'index'},
+      needs: <String>{'layers'},
+    ),
+    EngineCommandIds.layerSelect: (
+      takes: <String>{'layers'},
+      needs: <String>{'layers'},
+    ),
+    // Without a time the engine refuses the call in words of its own, which `_setTime` gives.
+    EngineCommandIds.timeSet: (takes: <String>{'time'}, needs: <String>{}),
+    EngineCommandIds.editUndo: (takes: <String>{}, needs: <String>{}),
+    EngineCommandIds.engineBatch: (
+      takes: <String>{'steps', 'label'},
+      needs: <String>{'steps', 'label'},
+    ),
+    EngineCommandIds.compOpen: (takes: <String>{}, needs: <String>{}),
+    EngineCommandIds.editSplitLayer: (
+      takes: <String>{'layers'},
+      needs: <String>{'layers'},
+    ),
   };
 
   /// What `layer.timing` moves a layer's times by.
@@ -368,77 +400,117 @@ final class FakeComposition {
     'outDelta',
   };
 
-  /// What each key of a command takes, measured on the engine's own command line at the pin:
-  /// the words the refusals below give are the engine's.
-  static const Map<String, _Kind> _kinds = <String, _Kind>{
-    'comp': _Kind.comp,
-    'layers': _Kind.ids,
-    'index': _Kind.place,
-    'to': _Kind.place,
-    'time': _Kind.time,
-    'merge': _Kind.text,
-    'path': _Kind.text,
-    'label': _Kind.text,
+  /// The name the engine gives the undo step of each command that changes the layers.
+  static const Map<String, String> _stepNames = <String, String>{
+    EngineCommandIds.layerTiming: 'Layer Timing',
+    EngineCommandIds.layerArrange: 'Arrange Layers',
+    EngineCommandIds.editSplitLayer: TimelineController.splitStepName,
   };
 
-  _Answer _answer(_Held held, String command, Map<String, Object?> arguments) {
-    final Set<String>? keys = _keys[command];
-    if (keys == null) {
-      throw StateError('the stand-in engine has no command $command');
-    }
+  /// Refuses [command] before anything of it is answered: as no part of what the stand-in stands
+  /// in for when it is none the timeline sends, or lacks a key the timeline always sends it with;
+  /// and in the engine's words for a key the engine refuses, which is read first, as the engine
+  /// reads it. So no command moves a layer of its state and then hears its own parameters were
+  /// none.
+  static void _screen(String command, Map<String, Object?> arguments) {
+    final _Sent? sent = _sent[command];
+    if (sent == null) throw _unsent('the command `$command`');
     final Set<String> unknown = arguments.keys
         .toSet()
-        .difference(keys)
+        .difference(sent.takes)
         .difference(const <String>{'comp'});
+    // The engine refuses a key it does not know, in these words, measured. One it knows that no
+    // timeline sends, as `layer.arrange`'s `above`, is refused here in the same words: it is
+    // never answered as made.
     if (unknown.isNotEmpty) {
       throw _refusal(
         'invalid parameters for `$command`: unknown parameter(s) '
         '${unknown.map((String key) => '`$key`').join(', ')}',
       );
     }
-    // Read by kind before anything is dispatched, so no command moves a layer of its state and
-    // then hears its own parameters were none. The engine reads a composition's id only as a
-    // whole number: `comp: 1.0`, which compares equal to its `1`, is refused as no composition,
-    // in its words. A time written otherwise is as no time at all, which is what the engine
-    // says it needs. A layer id and a place are read below, where it is known whether the
-    // command has the engine's strictness for what it cannot read — `layer.select` drops it and
-    // the others are refused — and a place written with a decimal point is no place, which the
-    // engine measured to answer made, the default taking the layer to the front.
-    for (final String key in arguments.keys) {
-      switch ((_kinds[key], arguments[key])) {
-        case (_Kind.comp, final Object comp) when comp is! int || comp != id:
-          throw _refusal(
-            command == EngineCommandIds.compOpen
-                ? 'no active composition'
-                : 'no composition $comp',
-          );
-        case (_Kind.time, final Object value) when value is! num:
-          throw _refusal(
-            'invalid parameters for `$command`: need `time`, `frame` or '
-            '`timecode`',
-          );
-        default:
-          break;
+    // The engine reads a composition's id only as a whole number: `comp: 1.0`, which compares
+    // equal to its `1`, is refused as no composition, in its words, measured.
+    if (arguments.containsKey('comp')) {
+      if (arguments['comp'] case final Object? comp
+          when comp is! int || comp != id) {
+        throw _refusal(
+          command == EngineCommandIds.compOpen
+              ? 'no active composition'
+              : 'no composition $comp',
+        );
       }
     }
-    return switch (command) {
-      EngineCommandIds.fileSaveAs => (
-        said: held.withPath(arguments['path']! as String).path,
-        held: held.withPath(arguments['path']! as String),
-      ),
-      EngineCommandIds.layerTiming => _timing(held, arguments),
-      EngineCommandIds.layerArrange => _arrange(held, arguments),
-      EngineCommandIds.layerSelect => _select(held, arguments),
-      EngineCommandIds.timeSet => _setTime(held, arguments),
-      EngineCommandIds.editUndo => _undo(held),
-      EngineCommandIds.engineBatch => _batch(held, arguments),
-      EngineCommandIds.compOpen => (
-        said: <String, Object?>{'comp': id},
-        held: held,
-      ),
-      EngineCommandIds.editSplitLayer => _split(held, arguments),
-      _ => (said: null, held: held),
-    };
+    if (sent.needs.difference(arguments.keys.toSet())
+        case final Set<String> missing when missing.isNotEmpty) {
+      throw _unsent('`$command` without ${missing.join(', ')}');
+    }
+    if (command == EngineCommandIds.layerTiming &&
+        !arguments.keys.any(_times.contains)) {
+      throw _unsent('a `layer.timing` that names no time');
+    }
+  }
+
+  /// What [command] changes of [held], with no step of the history: a lone command's step is made
+  /// by [_take], and a batch's steps are one step, which the batch makes.
+  _Answer _change(_Held held, String command, Map<String, Object?> arguments) =>
+      switch (command) {
+        EngineCommandIds.fileSaveAs => switch (arguments['path']) {
+          final String path => (said: path, held: held._again(path: path)),
+          _ => throw _unsent('a `file.saveAs` whose path is no text'),
+        },
+        EngineCommandIds.layerTiming => _timing(held, arguments),
+        EngineCommandIds.layerArrange => _arrange(held, arguments),
+        EngineCommandIds.layerSelect => _select(held, arguments),
+        EngineCommandIds.timeSet => _setTime(held, arguments),
+        EngineCommandIds.compOpen => (
+          said: <String, Object?>{'comp': id},
+          held: held,
+        ),
+        EngineCommandIds.editSplitLayer => _split(held, arguments),
+        EngineCommandIds.fileNewProject => (said: null, held: held),
+        // An undo and a batch are no change a step of a batch makes: `_take` answers each alone.
+        _ => throw _unsent('`$command` as a step of a batch'),
+      };
+
+  /// [answer], whose state [before] was, with the history one step further when the layers
+  /// changed: named [label], and folded into the step before when both carry [merge] and no step
+  /// stands ahead of it. A step made with steps ahead of it takes their place, as the engine's line
+  /// does (it keeps them as a branch, which no timeline reads).
+  static _Answer _stepped(
+    _Held before,
+    _Answer answer,
+    String label, {
+    String? merge,
+  }) {
+    final _Held after = answer.held;
+    if (listEquals(before.layers, after.layers)) return answer;
+    final _Step made = (
+      label: label,
+      merge: merge,
+      layers: after.layers,
+      nextLayer: after.nextLayer,
+    );
+    final List<_Step> line = <_Step>[
+      // The state a project starts in is the one the first step is made over.
+      if (before.current == 0)
+        (
+          label: 'Original',
+          merge: null,
+          layers: before.layers,
+          nextLayer: before.nextLayer,
+        )
+      else
+        ...before.history.take(before.current + 1),
+    ];
+    final bool folds =
+        merge != null &&
+        before.current == before.history.length - 1 &&
+        line.last.merge == merge;
+    if (folds) line.removeLast();
+    return (
+      said: answer.said,
+      held: after._again(history: <_Step>[...line, made], current: line.length),
+    );
   }
 
   _Answer _select(_Held held, Map<String, Object?> arguments) {
@@ -449,7 +521,7 @@ final class FakeComposition {
         if (one is int && held.layers.any((FakeLayer layer) => layer.id == one))
           one,
     ];
-    return (said: ids, held: held.withSelected(ids));
+    return (said: ids, held: held._again(selected: ids));
   }
 
   /// The ids a command names, as given: a lone id reads as the one-element list the engine was
@@ -480,13 +552,7 @@ final class FakeComposition {
 
   _Answer _timing(_Held held, Map<String, Object?> arguments) {
     double? seconds(String key) => (arguments[key] as num?)?.toDouble();
-    // The engine takes a timing that moves nothing and changes nothing. A timeline means none,
-    // and this answers none as made.
-    if (!arguments.keys.any(_times.contains)) {
-      throw StateError('a timing that moves nothing: $arguments');
-    }
     final double frame = 1 / held.frameRate;
-    merges.add(arguments['merge']);
     final List<FakeLayer> moved = <FakeLayer>[
       for (final FakeLayer layer in _ids(held, arguments))
         () {
@@ -520,17 +586,18 @@ final class FakeComposition {
           return each;
         }(),
     ];
-    final _Held next = held.withLayers(<FakeLayer>[
-      for (final FakeLayer layer in held.layers)
-        moved.firstWhere(
-          (FakeLayer one) => one.id == layer.id,
-          orElse: () => layer,
-        ),
-    ]);
-    if (!_making) {
-      _stepped(held, next, 'Layer Timing', arguments['merge'] as String?);
-    }
-    return (said: null, held: next);
+    return (
+      said: null,
+      held: held._again(
+        layers: <FakeLayer>[
+          for (final FakeLayer layer in held.layers)
+            moved.firstWhere(
+              (FakeLayer one) => one.id == layer.id,
+              orElse: () => layer,
+            ),
+        ],
+      ),
+    );
   }
 
   _Answer _arrange(_Held held, Map<String, Object?> arguments) {
@@ -551,85 +618,100 @@ final class FakeComposition {
       {'to': 'back'} => rest.length,
       _ => 0,
     };
-    final _Held next = held.withLayers(
-      <FakeLayer>[...rest]..insertAll(place.clamp(0, rest.length), block),
+    return (
+      said: null,
+      held: held._again(
+        layers: <FakeLayer>[...rest]
+          ..insertAll(place.clamp(0, rest.length), block),
+      ),
     );
-    if (!_making) _stepped(held, next, 'Arrange Layers', null);
-    return (said: null, held: next);
   }
 
   _Answer _setTime(_Held held, Map<String, Object?> arguments) {
-    // The engine puts the playhead on a frame of the composition and answers it there: a time
-    // written between frames comes back as the frame nearest it, in the answer and in every
-    // reading after. Measured on the engine's command line.
+    // A time is any number to the engine, zero among them; one missing, `null`, or written
+    // otherwise is as no time at all, which the engine refuses in these words, measured. It puts
+    // the playhead on a frame of the composition and answers it there: a time written between
+    // frames comes back as the frame nearest it, in the answer and in every reading after.
+    final num time = switch (arguments['time']) {
+      final num time => time,
+      _ => throw _refusal(
+        'invalid parameters for `time.set`: need `time`, `frame` or '
+        '`timecode`',
+      ),
+    };
     final double seconds = _frame(
-      (arguments['time']! as num)
-          .toDouble()
-          .clamp(0, held.duration - 1 / held.frameRate)
-          .toDouble(),
+      time.toDouble().clamp(0, held.duration - 1 / held.frameRate).toDouble(),
     );
     return (
       said: <String, Object?>{'time': seconds},
-      held: held.withTimeSet(seconds),
+      held: held._again(timeSet: seconds),
     );
   }
 
-  _Answer _undo(_Held held) {
+  static _Answer _undo(_Held held) {
     // The engine refuses the undo of the first state and makes no step of it, so a caller hears
     // the same refusal here as it does from the engine.
-    if (_current == 0) {
+    if (held.current == 0) {
       throw _refusal(
         'command `edit.undo` is not available right now: nothing to undo',
       );
     }
-    final String undone = _states[_current].$1;
-    final _Document before = _states[--_current].$3;
+    final _Step before = held.history[held.current - 1];
     return (
-      said: <String, Object?>{'undone': undone},
-      held: held
-          .withLayers(before.layers)
-          .withNextLayer(before.nextLayer)
-          // A selection of a layer the undone step made stands for nothing now.
-          .withSelected(<int>[
-            for (final int id in held.selected)
-              if (before.layers.any((FakeLayer layer) => layer.id == id)) id,
-          ]),
+      said: <String, Object?>{'undone': held.history[held.current].label},
+      held: held._again(
+        layers: before.layers,
+        nextLayer: before.nextLayer,
+        // A selection of a layer the undone step made stands for nothing now.
+        selected: <int>[
+          for (final int id in held.selected)
+            if (before.layers.any((FakeLayer layer) => layer.id == id)) id,
+        ],
+        current: held.current - 1,
+      ),
     );
   }
 
+  /// A batch: its steps folded over a state of their own, which is the engine's only once every
+  /// step has been taken, and then one step of the history named as the batch says.
   _Answer _batch(_Held held, Map<String, Object?> arguments) {
+    final (List<Object?> steps, String label) = switch (arguments) {
+      {'steps': final List<Object?> steps, 'label': final String label} => (
+        steps,
+        label,
+      ),
+      _ => throw _unsent('a batch whose steps or label are of another kind'),
+    };
     final List<Object?> results = <Object?>[];
-    _Answer answer = (said: null, held: held);
-    _making = true;
-    try {
-      for (final Object? step in arguments['steps']! as List<Object?>) {
-        final Map<String, Object?> one = (step! as RunStep).toJson();
-        final String command = one['command']! as String;
-        final Map<String, Object?> params =
-            one['params']! as Map<String, Object?>;
-        commands.add(command);
-        asked.add(command);
-        try {
-          if (refusing[command] case final CraftException refusal) {
-            throw refusal;
-          }
-          answer = _answer(answer.held, command, params);
-          results.add(answer.said);
-        } on CraftException catch (refusal) {
-          throw _refusal(
-            'step ${results.length + 1} ($command): ${refusal.message}; the '
-            'batch was rolled back (nothing changed)',
-          );
+    _Held candidate = held;
+    for (final Object? step in steps) {
+      if (step is! RunStep) throw _unsent('a step of a batch that is none');
+      final Map<String, Object?> one = step.toJson();
+      final String command = one['command']! as String;
+      final Map<String, Object?> params =
+          one['params']! as Map<String, Object?>;
+      _heard(command, params);
+      try {
+        if (refusing[command] case final CraftException refusal) {
+          throw refusal;
         }
+        _screen(command, params);
+        final _Answer answer = _change(candidate, command, params);
+        candidate = answer.held;
+        results.add(answer.said);
+      } on UnsupportedException {
+        rethrow;
+      } on CraftException catch (refusal) {
+        throw _refusal(
+          'step ${results.length + 1} ($command): ${refusal.message}; the '
+          'batch was rolled back (nothing changed)',
+        );
       }
-    } finally {
-      _making = false;
     }
-    _stepped(held, answer.held, arguments['label']! as String, null);
-    return (
+    return _stepped(held, (
       said: <String, Object?>{'results': results, 'steps': results.length},
-      held: answer.held,
-    );
+      held: candidate,
+    ), label);
   }
 
   _Answer _split(_Held held, Map<String, Object?> arguments) {
@@ -661,13 +743,15 @@ final class FakeComposition {
       ordered.insert(at, later);
       made.add(later.id);
     }
-    final _Held next = held
-        .withLayers(ordered)
-        .withNextLayer(nextLayer)
+    return (
+      said: made,
+      held: held._again(
+        layers: ordered,
+        nextLayer: nextLayer,
         // What it made is selected, which is nothing where it made nothing.
-        .withSelected(made);
-    if (!_making) _stepped(held, next, 'Split Layer', null);
-    return (said: made, held: next);
+        selected: made,
+      ),
+    );
   }
 
   /// What the engine answers [tool] of a round with, counted among what it was asked.
@@ -697,16 +781,16 @@ final class FakeComposition {
     },
     EngineTools.history => <String, Object?>{
       'branches': 0,
-      'current': steps,
+      'current': _held.current,
       'states': <Object?>[
-        for (int at = 0; at < _states.length; at++)
+        for (int at = 0; at < _held.history.length; at++)
           <String, Object?>{
-            'current': at == steps,
+            'current': at == _held.current,
             'depth': 0,
-            'future': at > steps,
+            'future': at > _held.current,
             'id': 's$at',
             'index': at,
-            'label': _states[at].$1,
+            'label': _held.history[at].label,
             'line': true,
             'parent': at == 0 ? null : at - 1,
           },
@@ -756,10 +840,6 @@ final class FakeComposition {
     _ => throw StateError('the stand-in engine has no tool $tool'),
   };
 }
-
-/// What one command answered: what the engine said, and the whole state the answer makes, which
-/// is the engine's from the answer on.
-typedef _Answer = ({Object? said, _Held held});
 
 /// Lets the document's rounds and the frames they ask for end.
 Future<void> settle(WidgetTester tester) async {
