@@ -704,19 +704,21 @@ void main() {
   boundedTestWidgets('an engine that ends takes its previews with it', (
     tester,
   ) async {
-    final other = await startStandIn('the second stand-in engine\'s start');
+    final (other, shutOther) = await startStandIn(
+      'the second stand-in engine\'s start',
+    );
+    final dispose = endsOnce((PreviewController late) => late.dispose());
     final controller = await made(
       PreviewController.create(other, pixelSize: const Size(270, 480)),
       'the making of the preview of the engine that will end',
-      end: (PreviewController late) => late.dispose(),
-      endedByTest: true,
+      end: dispose,
     );
     rig.controllers.add(controller);
     await answered(
       controller.show(standInSource(), seconds: 1),
       'the frame drawn before the engine ends',
     );
-    await answered(other.shutDown(), 'the end of the second engine');
+    await answered(shutOther(other), 'the end of the second engine');
     await answered(
       tester.pump(const Duration(milliseconds: 200)),
       'the frames after the engine ended',
@@ -751,11 +753,11 @@ void main() {
       restarted.runningEngines(),
       'the engines this Flutter process found running',
     ).then((found) => found.last);
+    final disposeFirst = endsOnce((PreviewController late) => late.dispose());
     final first = await made(
       PreviewController.create(found, pixelSize: const Size(270, 480)),
       'the new isolate\'s first preview, which ends every preview before',
-      end: (PreviewController late) => late.dispose(),
-      endedByTest: true,
+      end: disposeFirst,
     );
     await expectLater(
       answered(
@@ -770,11 +772,11 @@ void main() {
         ),
       ),
     );
+    final disposeSecond = endsOnce((PreviewController late) => late.dispose());
     final second = await made(
       PreviewController.create(found, pixelSize: const Size(135, 240)),
       'the new isolate\'s second preview, which ends nothing',
-      end: (PreviewController late) => late.dispose(),
-      endedByTest: true,
+      end: disposeSecond,
     );
     expect(
       (await answered(
@@ -799,11 +801,11 @@ void main() {
       isThePicture,
     );
     await answered(
-      first.dispose(),
+      disposeFirst(first),
       'the end of the new isolate\'s first preview',
     );
     await answered(
-      second.dispose(),
+      disposeSecond(second),
       'the end of the new isolate\'s second preview',
     );
     // The earlier isolate's controller was ended natively; its own dispose finds nothing to end.

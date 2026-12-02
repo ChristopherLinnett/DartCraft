@@ -36,12 +36,16 @@ void main() {
           environment: Future<EditorEnvironment>.value(
             EditorEnvironment(
               store: ProjectStore(Directory('$container/projects')),
-              startDocument: () => made(
-                startOnlyDocument(folders: foldersIn(container)),
-                'the document the editor opens',
-                end: (EffectsDocument late) => late.dispose(),
-                endedByTest: true,
-              ),
+              startDocument: () {
+                final dispose = endsOnce(
+                  (EffectsDocument late) => late.dispose(),
+                );
+                return made(
+                  startOnlyDocument(folders: foldersIn(container)),
+                  'the document the editor opens',
+                  end: dispose,
+                );
+              },
               mediaSources: const <BundledSamples>[BundledSamples()],
             ),
           ),

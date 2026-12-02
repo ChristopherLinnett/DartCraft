@@ -95,11 +95,11 @@ void main() {
     'an engine starts, runs comp.new through exec, reads it back and shuts '
     'down',
     () async {
+      final shutDown = endsOnce((EffectsEngine late) => late.shutDown());
       final EffectsEngine engine = await made(
         EffectsEngine.start(),
         'the started engine',
-        end: (EffectsEngine late) => late.shutDown(),
-        endedByTest: true,
+        end: shutDown,
       );
       final int comp = valueIn<int>(
         await answered(
@@ -126,7 +126,7 @@ void main() {
       expect(valueIn<String>(read, 'name'), 'First');
       expect(valueIn<int>(read, 'width'), 640);
       expect(valueIn<int>(read, 'height'), 360);
-      await answered(engine.shutDown(), 'the shut down');
+      await answered(shutDown(engine), 'the shut down');
     },
     timeout: testLimit,
   );
@@ -135,11 +135,11 @@ void main() {
     'a method of the engine other than exec crosses under its own name: a '
     'run of two steps, and the properties of the layer they made',
     () async {
+      final shutDown = endsOnce((EffectsEngine late) => late.shutDown());
       final EffectsEngine engine = await made(
         EffectsEngine.start(),
         'the started engine',
-        end: (EffectsEngine late) => late.shutDown(),
-        endedByTest: true,
+        end: shutDown,
       );
       final List<Object?> answers = await answered(
         engine.run(const <RunStep>[
@@ -167,7 +167,7 @@ void main() {
         'the layer tree',
       );
       expect(properties['name'], 'Made by a run');
-      await answered(engine.shutDown(), 'the shut down');
+      await answered(shutDown(engine), 'the shut down');
     },
     timeout: testLimit,
   );
@@ -177,11 +177,11 @@ void main() {
     'to none, one undo gives the layer back, and a property that cannot '
     'hold none is the engine\'s typed refusal',
     () async {
+      final dispose = endsOnce((EffectsDocument late) => late.dispose());
       final EffectsDocument document = await made(
         EffectsDocument.start(),
         'the started document',
-        end: (EffectsDocument late) => late.dispose(),
-        endedByTest: true,
+        end: dispose,
       );
       final EffectsEngine engine = document.engine;
       final int comp = valueIn<int>(
@@ -262,7 +262,7 @@ void main() {
           ),
         ),
       );
-      await answered(document.dispose(), 'the deallocation');
+      await answered(dispose(document), 'the deallocation');
     },
     timeout: testLimit,
   );
@@ -272,15 +272,15 @@ void main() {
     'key, extra, ids read from replies, and a refusal caught by its '
     'type',
     () async {
+      final shutDown = endsOnce((EffectsEngine late) => late.shutDown());
       final EffectsEngine engine = await made(
         EffectsEngine.start(),
         'the started engine',
-        end: (EffectsEngine late) => late.shutDown(),
-        endedByTest: true,
+        end: shutDown,
       );
       final List<String> lines = <String>[];
       await answered(tour(engine, lines.add), 'the tour');
-      await answered(engine.shutDown(), 'the shut down');
+      await answered(shutDown(engine), 'the shut down');
       expect(lines.sublist(0, lines.length - 1), <String>[
         'made the composition "Title card", 1920 by 1080, with 1 layer in it',
         'a word the list does not hold is still a value: '
@@ -304,11 +304,11 @@ void main() {
     boundedTest('holds the engine\'s state: a command made through the document '
         'changes a slice to the engine\'s own answer, with no read asked '
         'for', () async {
+      final dispose = endsOnce((EffectsDocument late) => late.dispose());
       final EffectsDocument document = await made(
         EffectsDocument.start(),
         'the started document',
-        end: (EffectsDocument late) => late.dispose(),
-        endedByTest: true,
+        end: dispose,
       );
       final DocumentSlice<CompositionsState> compositions =
           document.compositions;
@@ -387,11 +387,11 @@ void main() {
       'editor\'s state, a composition, a layer, its property tree and one '
       'property, which a call through the document changes',
       () async {
+        final dispose = endsOnce((EffectsDocument late) => late.dispose());
         final EffectsDocument document = await made(
           EffectsDocument.start(),
           'the started document',
-          end: (EffectsDocument late) => late.dispose(),
-          endedByTest: true,
+          end: dispose,
         );
         final EffectsEngine engine = document.engine;
         final int comp = valueIn<int>(
@@ -517,11 +517,11 @@ void main() {
           CraftEngine.running(),
           'the running engines',
         )).length;
+        final dispose = endsOnce((EffectsDocument late) => late.dispose());
         final EffectsDocument document = await made(
           EffectsDocument.start(),
           'the started document',
-          end: (EffectsDocument late) => late.dispose(),
-          endedByTest: true,
+          end: dispose,
         );
         final DocumentSlice<CompositionsState> compositions =
             document.compositions..addListener(() {});
@@ -570,7 +570,7 @@ void main() {
           atStart,
         );
         await answered(
-          document.dispose(),
+          dispose(document),
           'the end of the document whose engine ended first',
         );
         // The state stays what the engine last answered, with no failure of a
@@ -593,11 +593,11 @@ void main() {
           CraftEngine.running(),
           'the running engines',
         )).length;
+        final dispose = endsOnce((EffectsDocument late) => late.dispose());
         final EffectsDocument document = await made(
           EffectsDocument.start(),
           'the started document',
-          end: (EffectsDocument late) => late.dispose(),
-          endedByTest: true,
+          end: dispose,
         );
         final DocumentSlice<CompositionsState> compositions =
             document.compositions..addListener(() {});
@@ -617,7 +617,7 @@ void main() {
         );
 
         await answered(
-          document.dispose(),
+          dispose(document),
           'the end of the document, taking its engine with it',
         );
         expect(
@@ -668,6 +668,7 @@ void main() {
         );
         addTearDown(() => scratch.deleteSync(recursive: true));
         final String container = '${scratch.path}/container';
+        final dispose = endsOnce((EffectsDocument late) => late.dispose());
         final EffectsDocument document = await made(
           EffectsDocument.start(
             folders: foldersIn(container),
@@ -675,8 +676,7 @@ void main() {
             heavyReadLength: 7,
           ),
           'the started document',
-          end: (EffectsDocument late) => late.dispose(),
-          endedByTest: true,
+          end: dispose,
         );
         expect(document.heavyReadLength, 7);
         expect(Directory('$container/config').existsSync(), isTrue);
@@ -713,15 +713,15 @@ void main() {
     boundedTest('an engine starts in the folders an app names, and makes its '
         'working folders there', () async {
       final String container = '${scratch.path}/container';
+      final shutDown = endsOnce((EffectsEngine late) => late.shutDown());
       final EffectsEngine engine = await made(
         EffectsEngine.start(folders: foldersIn(container)),
         'the started engine',
-        end: (EffectsEngine late) => late.shutDown(),
-        endedByTest: true,
+        end: shutDown,
       );
       await makeComposition(engine, 'In named folders');
       expect(await compositionsOf(engine), <String>['In named folders']);
-      await answered(engine.shutDown(), 'the shut down');
+      await answered(shutDown(engine), 'the shut down');
       for (final String working in <String>[
         'config',
         'cache',
@@ -760,14 +760,14 @@ void main() {
             ),
           ),
         );
+        final shutDown = endsOnce((EffectsEngine late) => late.shutDown());
         final EffectsEngine engine = await made(
           EffectsEngine.start(folders: foldersIn('${scratch.path}/container')),
           'the started engine',
-          end: (EffectsEngine late) => late.shutDown(),
-          endedByTest: true,
+          end: shutDown,
         );
         expect(await compositionsOf(engine), isEmpty);
-        await answered(engine.shutDown(), 'the shut down');
+        await answered(shutDown(engine), 'the shut down');
       },
       timeout: testLimit,
     );
@@ -828,25 +828,25 @@ void main() {
     );
 
     boundedTest('asked to render on the CPU, it says that it does', () async {
+      final shutDown = endsOnce((EffectsEngine late) => late.shutDown());
       final EffectsEngine engine = await made(
         EffectsEngine.start(gpu: GpuChoice.cpuOnly),
         'the started engine',
-        end: (EffectsEngine late) => late.shutDown(),
-        endedByTest: true,
+        end: shutDown,
       );
       expect(valueIn<String>(await rendererOf(engine), 'active'), 'cpu');
-      await answered(engine.shutDown(), 'the shut down');
+      await answered(shutDown(engine), 'the shut down');
     }, timeout: testLimit);
 
     boundedTest(
       'asked for a GPU, it names the device it renders on, or says why '
       'it has none',
       () async {
+        final shutDown = endsOnce((EffectsEngine late) => late.shutDown());
         final EffectsEngine engine = await made(
           EffectsEngine.start(),
           'the started engine',
-          end: (EffectsEngine late) => late.shutDown(),
-          endedByTest: true,
+          end: shutDown,
         );
         final Object renderer = await rendererOf(engine);
         // Which of the two a device answers is the device's own, so it is said
@@ -860,7 +860,7 @@ void main() {
           case final String other:
             fail('the engine renders on neither a GPU nor the CPU: $other');
         }
-        await answered(engine.shutDown(), 'the shut down');
+        await answered(shutDown(engine), 'the shut down');
       },
       timeout: testLimit,
     );
@@ -870,17 +870,17 @@ void main() {
     'a second start is a second engine, with a thread and a document of '
     'its own',
     () async {
+      final shutFirst = endsOnce((EffectsEngine late) => late.shutDown());
       final EffectsEngine first = await made(
         EffectsEngine.start(),
         'the first engine, started',
-        end: (EffectsEngine late) => late.shutDown(),
-        endedByTest: true,
+        end: shutFirst,
       );
+      final shutSecond = endsOnce((EffectsEngine late) => late.shutDown());
       final EffectsEngine second = await made(
         EffectsEngine.start(),
         'the second engine, started',
-        end: (EffectsEngine late) => late.shutDown(),
-        endedByTest: true,
+        end: shutSecond,
       );
       await makeComposition(first, 'In the first');
       expect(await compositionsOf(first), <String>['In the first']);
@@ -900,9 +900,9 @@ void main() {
           <String>['In the second'],
         ],
       );
-      await answered(first.shutDown(), 'the first engine\'s shut down');
+      await answered(shutFirst(first), 'the first engine\'s shut down');
       expect(await compositionsOf(second), <String>['In the second']);
-      await answered(second.shutDown(), 'the second engine\'s shut down');
+      await answered(shutSecond(second), 'the second engine\'s shut down');
     },
     timeout: testLimit,
   );
@@ -911,24 +911,24 @@ void main() {
     'a start after a shut down is a new engine, and the one shut down '
     'answers no call but its report and a second shut down',
     () async {
+      final shutEnded = endsOnce((EffectsEngine late) => late.shutDown());
       final EffectsEngine ended = await made(
         EffectsEngine.start(),
         'the engine to be shut down, started',
-        end: (EffectsEngine late) => late.shutDown(),
-        endedByTest: true,
+        end: shutEnded,
       );
       await makeComposition(ended, 'Before the shut down');
       final Recovery atStart = await answered(ended.recovery(), 'the recovery');
       await answered(
-        ended.shutDown(),
+        shutEnded(ended),
         'the first shut down of the engine to end',
       );
 
+      final shutDown = endsOnce((EffectsEngine late) => late.shutDown());
       final EffectsEngine engine = await made(
         EffectsEngine.start(),
         'the engine started after it',
-        end: (EffectsEngine late) => late.shutDown(),
-        endedByTest: true,
+        end: shutDown,
       );
       expect(await compositionsOf(engine), isEmpty);
       await makeComposition(engine, 'After the shut down');
@@ -963,7 +963,7 @@ void main() {
       // Nothing the ended one was asked reached the new one.
       expect(await compositionsOf(engine), <String>['After the shut down']);
       await answered(
-        engine.shutDown(),
+        shutDown(engine),
         'the shut down of the engine started after it',
       );
     },
@@ -974,11 +974,11 @@ void main() {
     'a whole number reaches the engine whole, whatever holds it: steps '
     'held in a double are taken back',
     () async {
+      final shutDown = endsOnce((EffectsEngine late) => late.shutDown());
       final EffectsEngine engine = await made(
         EffectsEngine.start(),
         'the started engine',
-        end: (EffectsEngine late) => late.shutDown(),
-        endedByTest: true,
+        end: shutDown,
       );
       await makeComposition(engine, 'One');
       await makeComposition(engine, 'Two');
@@ -991,7 +991,7 @@ void main() {
       );
       expect(valueIn<List<Object?>>(history, 'redo'), hasLength(2));
       expect(await compositionsOf(engine), <String>['One']);
-      await answered(engine.shutDown(), 'the shut down');
+      await answered(shutDown(engine), 'the shut down');
     },
     timeout: testLimit,
   );
@@ -1000,11 +1000,11 @@ void main() {
     'a reply reaches Dart as the engine wrote it: a number written with a '
     'point is a double, and the keys are in the engine\'s order',
     () async {
+      final shutDown = endsOnce((EffectsEngine late) => late.shutDown());
       final EffectsEngine engine = await made(
         EffectsEngine.start(),
         'the started engine',
-        end: (EffectsEngine late) => late.shutDown(),
-        endedByTest: true,
+        end: shutDown,
       );
       final int comp = valueIn<int>(
         await answered(
@@ -1032,18 +1032,18 @@ void main() {
       // order they were written.
       expect(info.keys.toList(), orderedEquals(info.keys.toList()..sort()));
       expect(info.keys, containsAll(<String>['background', 'workArea']));
-      await answered(engine.shutDown(), 'the shut down');
+      await answered(shutDown(engine), 'the shut down');
     },
     timeout: testLimit,
   );
 
   boundedTest('a line of the MCP transport crosses as text and as JSON, and a '
       'message that needs no reply has none', () async {
+    final shutDown = endsOnce((EffectsEngine late) => late.shutDown());
     final EffectsEngine engine = await made(
       EffectsEngine.start(),
       'the started engine',
-      end: (EffectsEngine late) => late.shutDown(),
-      endedByTest: true,
+      end: shutDown,
     );
     await makeComposition(engine, 'Asked for over MCP');
     final Map<String, Object?> call = toolCall(EngineTools.getProject, id: 7);
@@ -1084,7 +1084,7 @@ void main() {
       ),
       isNull,
     );
-    await answered(engine.shutDown(), 'the shut down');
+    await answered(shutDown(engine), 'the shut down');
   }, timeout: testLimit);
 
   boundedTest(
@@ -1092,11 +1092,11 @@ void main() {
     'to what a short one is, on another isolate than the one that asked, '
     'where a short one is decoded in place',
     () async {
+      final shutDown = endsOnce((EffectsEngine late) => late.shutDown());
       final EffectsEngine engine = await made(
         EffectsEngine.start(),
         'the started engine',
-        end: (EffectsEngine late) => late.shutDown(),
-        endedByTest: true,
+        end: shutDown,
       );
       final Map<String, Object?> call = toolCall(
         EngineTools.listCommands,
@@ -1131,7 +1131,7 @@ void main() {
         ),
         Isolate.current.debugName,
       );
-      await answered(engine.shutDown(), 'the shut down');
+      await answered(shutDown(engine), 'the shut down');
     },
     timeout: testLimit,
   );
@@ -1139,11 +1139,11 @@ void main() {
   boundedTest('a first start found nothing an export left behind', () async {
     final Directory scratch = Directory.systemTemp.createTempSync('recovery-');
     addTearDown(() => scratch.deleteSync(recursive: true));
+    final shutDown = endsOnce((EffectsEngine late) => late.shutDown());
     final EffectsEngine engine = await made(
       EffectsEngine.start(folders: foldersIn('${scratch.path}/container')),
       'the started engine',
-      end: (EffectsEngine late) => late.shutDown(),
-      endedByTest: true,
+      end: shutDown,
     );
     final Recovery recovery = await answered(engine.recovery(), 'the recovery');
     expect(recovery.removed, isEmpty);
@@ -1151,7 +1151,7 @@ void main() {
     expect(recovery.refused, isEmpty);
     expect(recovery.failed, isEmpty);
     expect(recovery.journal, isEmpty);
-    await answered(engine.shutDown(), 'the shut down');
+    await answered(shutDown(engine), 'the shut down');
   }, timeout: testLimit);
 
   group('the parent\'s door for a frame and a job, on a real engine', () {

@@ -27,14 +27,14 @@ void main() {
     'a second shut down succeeds, and recovery after the first answers as '
     'before',
     () async {
-      final engine = await startStandIn(
+      final (engine, shutDown) = await startStandIn(
         'a stand-in engine start to end twice over',
       );
       final before = await answered(
         engine.recovery(),
         'the recovery before the end',
       );
-      await answered(engine.shutDown(), 'the first shut down');
+      await answered(shutDown(engine), 'the first shut down');
       await answered(engine.shutDown(), 'the second shut down');
       await answered(engine.shutDown(), 'the third shut down');
       final after = await answered(
@@ -58,10 +58,10 @@ void main() {
   );
 
   boundedTest('every other call of an ended engine is not-started', () async {
-    final engine = await startStandIn(
+    final (engine, shutDown) = await startStandIn(
       'a stand-in engine start to end before poking it',
     );
-    await answered(engine.shutDown(), 'the end of the engine before the pokes');
+    await answered(shutDown(engine), 'the end of the engine before the pokes');
     await expectLater(
       answered(engine.request('echo', {}), 'an echo to the ended engine'),
       throwsA(notStarted(engine.handle)),
@@ -101,7 +101,7 @@ void main() {
     'a job running at the end fails as cancelled, and one started after '
     'it as not-started',
     () async {
-      final engine = await startStandIn(
+      final (engine, shutDown) = await startStandIn(
         'a stand-in engine start to end while a job runs',
       );
       final running = await answered(
@@ -110,7 +110,7 @@ void main() {
       );
       await answered(running.progress.first, 'the long job\'s first report');
       await answered(
-        engine.shutDown(),
+        shutDown(engine),
         'the end of the engine with its job still running',
       );
       await expectLater(
@@ -136,21 +136,21 @@ void main() {
     'a preview of an ended engine draws nothing and keeps its texture until '
     'it is disposed',
     () async {
-      final engine = await startStandIn(
+      final (engine, shutDown) = await startStandIn(
         'a stand-in engine start to end under a preview',
       );
+      final dispose = endsOnce((PreviewController late) => late.dispose());
       final preview = await made(
         PreviewController.create(engine, pixelSize: const Size(64, 64)),
         'a preview of 64 by 64 pixels under that engine',
-        end: (PreviewController late) => late.dispose(),
-        endedByTest: true,
+        end: dispose,
       );
       final shown = await answered(
         preview.show(standInSource(), seconds: 1),
         'the preview\'s frame of one second, drawn before the end',
       );
       await answered(
-        engine.shutDown(),
+        shutDown(engine),
         'the end of the engine that holds the preview',
       );
       await waitUntil(
@@ -192,7 +192,7 @@ void main() {
         'a size asked of the ended preview',
       );
       await answered(
-        preview.dispose(),
+        dispose(preview),
         'the first end of the ended engine\'s preview',
       );
       await answered(preview.dispose(), 'the second end of that preview');
@@ -221,15 +221,15 @@ void main() {
       const probe = MethodChannel('dart_craft_example/probe');
       final handles = <int>{};
       for (var number = 0; number < 20; number++) {
-        final engine = await startStandIn(
+        final (engine, shutDown) = await startStandIn(
           'stand-in engine start number $number of the twenty',
         );
         handles.add(engine.handle);
+        final dispose = endsOnce((PreviewController late) => late.dispose());
         final preview = await made(
           PreviewController.create(engine, pixelSize: const Size(64, 64)),
           'the preview of engine number $number, to play as it ends',
-          end: (PreviewController late) => late.dispose(),
-          endedByTest: true,
+          end: dispose,
         );
         await answered(
           preview.play(standInSource(), from: 0, framesPerSecond: 30),
@@ -245,7 +245,7 @@ void main() {
           'the first report of job number $number',
         );
         await answered(
-          engine.shutDown(),
+          shutDown(engine),
           'the end of engine number $number with its play and job live',
         );
         await expectLater(
@@ -253,7 +253,7 @@ void main() {
           throwsA(isA<CancelledException>()),
         );
         await answered(
-          preview.dispose(),
+          dispose(preview),
           'the end of the preview of engine number $number',
         );
       }
@@ -300,7 +300,7 @@ void main() {
     'many shut downs made while the first is still ending answer once the '
     'engine has stopped',
     () async {
-      final engine = await startStandIn(
+      final (engine, shutDown) = await startStandIn(
         'a stand-in engine start to shut down a hundred ways',
       );
       // The engine's one thread is held for a second after the job's first report, and its end waits behind that.
@@ -313,7 +313,13 @@ void main() {
       final clock = Stopwatch()..start();
       final endedAt = <Duration>[];
       await Future.wait([
-        for (var number = 0; number < 100; number++)
+        // The guard lets the first shut down through untouched — it is this engine's first
+        // end, made mid-end like the rest — and holds back only the tear-down's hand after.
+        answered(
+          shutDown(engine),
+          'shut down number 0 of the hundred made mid-end',
+        ).then((_) => endedAt.add(clock.elapsed)),
+        for (var number = 1; number < 100; number++)
           answered(
             engine.shutDown(),
             'shut down number $number of the hundred made mid-end',
@@ -379,14 +385,17 @@ void main() {
       final before = (await counts(
         'the stand-in counts of starts and ends before the two hundred',
       ))!;
-      final started = [
+      final started = <(CraftEngine, Future<void> Function(CraftEngine))>[
         for (var number = 0; number < 200; number++)
           await startStandIn('start number $number of the two hundred'),
       ];
-      for (final engine in started) {
-        await answered(engine.shutDown(), 'one of the two hundred engine ends');
+      // Each guard ends its engine once and only once: none of the two hundred takes a
+      // second shut down from the tear-downs [made] registers, and none that the host has
+      // forgotten of its sixty-four last ends answers one with a refusal either.
+      for (final (engine, shutDown) in started) {
+        await answered(shutDown(engine), 'one of the two hundred engine ends');
       }
-      final handles = {for (final engine in started) engine.handle};
+      final handles = {for (final (engine, _) in started) engine.handle};
       expect(handles, hasLength(200));
       expect([
         for (final engine in await answered(

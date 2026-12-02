@@ -6,8 +6,8 @@
 // at its file and line, each such form that waits on what no shared wait bounds. It is not a
 // proof over all Dart: no reading of a program's text can show that every wait the program makes
 // ends, and forms these folders do not write — a future held under a wider type than Future, a
-// list of futures changed after the join was given it, a test declared through a tear-off, a
-// matcher the runner waits on with no await — are not traced here. What the rule does not see,
+// test declared through a tear-off, a matcher the runner waits on with no await — are not traced
+// here. What the rule does not see,
 // the test's own limit covers: every test of both folders is declared with `boundedTest` or
 // `boundedTestWidgets`, which the rule holds them to and which hand the runner `testLimit` as the
 // test's own limit, so a wait the rule missed still ends at that limit, in a failure the runner
@@ -70,8 +70,10 @@
 //    spread or an iterable made some other way, is refused, since what it waits on is unknown. A
 //    join handed to a shared wait is that wait's to bound, as a whole, and what it lists is not
 //    weighed again;
-//  * `expectLater` is allowed only over a future or a function written at the call, whose own
-//    future is weighed there; over a stream, or anything else, its matcher would wait for good;
+//  * `expectLater` is allowed over a future, weighed at the call, over a function written at the
+//    call, whose own future is weighed there, and over a value that is neither future nor stream,
+//    whose matcher answers as it is asked and waits on nothing; over a stream its matcher would
+//    wait for events that may never come;
 //  * `await for` over a stream, which ends only when the stream does, is refused;
 //  * a `.then` that nothing waits on is no wait: it observes a future and holds no test;
 //  * a declaration the runner times with its own default — `setUpAll`, `tearDownAll` — is refused,
@@ -349,6 +351,20 @@ void main() {
   boundedTest('planted', () async {
     await Future.wait(<Future<void>>[...<Future<void>>[Completer<void>().future]]);
   });''', 'a join of futures this rule cannot list');
+    // A final list given futures after its declaration holds what its written list does not:
+    // the join waits on what this rule, which reads initializers, cannot see.
+    await refusedTest('''
+  boundedTest('planted', () async {
+    final pending = <Future<void>>[];
+    pending.add(answered(Future<void>.value(), 'a wait'));
+    await Future.wait(pending);
+  });''', 'a join of futures this rule cannot list');
+    await refusedTest('''
+  boundedTest('planted', () async {
+    final pending = <Future<void>>[answered(Future<void>.value(), 'a wait')];
+    pending[0] = answered(Future<void>.value(), 'another wait');
+    await Future.wait(pending);
+  });''', 'a join of futures this rule cannot list');
     // A join given to a shared wait is bounded whole by it; the same join waited on bare is not.
     await allowedTest('''
   boundedTest('planted', () async {
@@ -374,6 +390,11 @@ void main() {
   boundedTest('planted', () async {
     await expectLater(StreamController<int>().stream, emitsDone);
   });''', 'an expectLater over what is no future');
+    // expectLater over a value that is neither future nor stream answers as it is asked.
+    await allowedTest('''
+  boundedTest('planted', () async {
+    await expectLater(1, equals(1));
+  });''');
     await allowedTest('''
   boundedTest('planted', () async {
     await answered(
@@ -559,6 +580,11 @@ class _Rule {
   /// Every local of the folders that was given a value as it was declared, and that value.
   final Map<Element, Expression> names = {};
 
+  /// The final local collections of the folders that were given something after their
+  /// declaration: what one holds when a join is handed it is not what its written list listed,
+  /// so its name stands for no list this rule can read — it reads initializers alone.
+  final Set<Element> changedLists = {};
+
   /// The folder functions that wait on anything, and those of them found bounded so far.
   final Set<Element> withWaits = {};
   final Set<Element> bounded = {};
@@ -603,13 +629,15 @@ class _Rule {
         }
       }
       // expectLater waits on the future it is given, weighed at the call, or on the one a
-      // function written at the call gives back, weighed in its body — and on nothing else.
+      // function written at the call gives back, weighed in its body — and on a stream, whose
+      // matcher would wait for events that may never come. Over a value that is neither, the
+      // matcher answers as it is asked and waits on nothing.
       if (madeBy.name == 'expectLater' && _isFramework(madeBy)) {
         final actual = source is MethodInvocation
             ? source.argumentList.arguments.firstOrNull
             : null;
         return actual is FunctionExpression ||
-                (actual is Expression && _isWait(actual.staticType))
+                (actual is Expression && !_isStream(actual.staticType))
             ? null
             : 'an expectLater over what is no future, whose matcher waits on it for good: '
                   'give the expectLater to answered(...)';
@@ -701,14 +729,16 @@ class _Rule {
 
   /// The expression a value stands for: itself, or — where it is a final local, or wears one —
   /// what that local was given as it was declared, followed as far as such names go. Null where
-  /// a name holds what this rule cannot follow: a local that may be given another value, or one
-  /// given nothing as it was declared.
+  /// a name holds what this rule cannot follow: a local that may be given another value, one
+  /// given nothing as it was declared, or a final list that was given something after its
+  /// declaration — this rule reads initializers alone.
   Expression? _source(Expression value, [Set<Element>? seen]) {
     switch (value) {
       case ParenthesizedExpression(:final expression):
         return _source(expression, seen);
       case SimpleIdentifier(:final element)
           when element is LocalVariableElement:
+        if (changedLists.contains(element)) return null;
         final given = names[element];
         if (!(element.isFinal || element.isConst) || given == null) return null;
         seen ??= <Element>{};
@@ -721,7 +751,8 @@ class _Rule {
 
   /// The futures a join lists, one by one, through a collection's `for` and `if`, or null where
   /// it is handed something it cannot list: a variable that is no final list written out, a
-  /// spread, or an iterable made some other way.
+  /// final list given something after its declaration, a spread, or an iterable made some
+  /// other way.
   List<Expression>? _listed(Expression argument) {
     final source = _source(argument);
     if (source is! ListLiteral) return null;
@@ -782,6 +813,13 @@ bool _isWait(DartType? type) =>
     type is InterfaceType &&
     type.element.library.uri.toString() == 'dart:async' &&
     (type.element.name == 'Future' || type.element.name == 'FutureOr');
+
+/// Whether a value of this type is a stream: an `expectLater` over one hands the matcher events
+/// that may never come, which no bounded wait of these folders ends.
+bool _isStream(DartType? type) =>
+    type is InterfaceType &&
+    type.element.library.uri.toString() == 'dart:async' &&
+    type.element.name == 'Stream';
 
 /// Whether a value of this type is a function that answers a wait.
 bool _answersWait(DartType? type) =>
@@ -1023,9 +1061,35 @@ class _Hold extends RecursiveAstVisitor<void> {
     if (given != null && name != null) _rule.names[name] = given;
   }
 
+  /// Mark the final local collection [target] names, if it is one: a collection given something
+  /// after its declaration — by a method call, or by a place written in it — no longer holds
+  /// what its written list listed, so no join handed it can be listed from its name.
+  void _changedList(Expression target) {
+    if (_element(target) case final LocalVariableElement local
+        when local.isFinal) {
+      if (local.type case final InterfaceType type
+          when type.element.library.isDartCore &&
+              const {'List', 'Set', 'Iterable'}.contains(type.element.name)) {
+        _rule.changedLists.add(local);
+      }
+    }
+  }
+
+  @override
+  void visitAssignmentExpression(AssignmentExpression node) {
+    super.visitAssignmentExpression(node);
+    if (node.leftHandSide case IndexExpression(:final target)
+        when target is Expression) {
+      _changedList(target);
+    }
+  }
+
   @override
   void visitMethodInvocation(MethodInvocation node) {
     super.visitMethodInvocation(node);
+    if (node.target case final Expression target) {
+      _changedList(target);
+    }
     final element = node.methodName.element;
     final framework = element != null && _isFramework(element);
     final shared =

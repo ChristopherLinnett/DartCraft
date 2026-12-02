@@ -6,8 +6,10 @@
 // the condition's own answer, a frame asked of the app, the clock it spends. A wait that ends
 // leaves nothing of its own behind: its listener is taken off, its timer cancelled, and a frame
 // it asked of the app drawn rather than left standing. What it cannot take back — an answer
-// still on its way — it lets go, and a thing the test must end that is made after its wait gave
-// up is ended as it comes (`made`).
+// still on its way — it lets go, and a thing the test must end is ended whichever way its wait
+// went: made after the wait gave up, it is ended as it comes; made in time, its tear-down ends
+// it, once and not twice, whether the body reached its own end or failed before it
+// (`made`, and `EndsOnce` where the body ends the thing itself).
 //
 // A test declared with `boundedTest` or `boundedTestWidgets` hands its own limit to every wait
 // made inside it: each wait takes the lesser of its own bound and the time the test has left off
@@ -359,20 +361,39 @@ Future<void> settleFrames(
   } while (tester.binding.hasScheduledFrame);
 }
 
+/// The ending [ending] is one end exactly once: the returned function sends it on its first
+/// call and sends nothing on every call after. A test that ends a thing in its body and the
+/// tear-down [made] registers for a body that may fail before that end are two hands reaching
+/// for one ending; hand [made] the guard as its [end], end through the same guard in the body,
+/// and whichever hand comes first ends the thing and no second end is ever sent — not even as
+/// an accident, where an engine whose end the host has forgotten would answer a repeat with a
+/// refusal. The first call goes through untouched, so a test may end through the guard and go
+/// on asking for the ends that are its own subject after it.
+Future<void> Function(T ended) endsOnce<T>(
+  FutureOr<void> Function(T ended) ending,
+) {
+  var sent = false;
+  return (T ended) async {
+    if (sent) return;
+    sent = true;
+    await Future<void>.sync(() => ending(ended));
+  };
+}
+
 /// Awaits [making], a thing the test must end once it is made — an engine, a document, a preview,
 /// a session — as [answered] awaits an answer, and sees it ended whichever way the wait goes.
 /// Made after the wait gave up, it is ended through [end] the moment it comes: a timeout ends the
 /// wait, not the making, nothing of the failed test holds the thing to end it then, and no one is
-/// left to hear how that end goes. Made in time, it is ended by the test's tear-down, through
-/// [end], under a wait of its own named for it — unless [endedByTest] says the test ends it
-/// itself, in its body, as a test of what an end does must, or by a tear-down of its own: a second
-/// end here would be a step the test never asked for, and of an engine whose end the host has
-/// since forgotten, a refusal.
+/// left to hear how that end goes. Made in time, the test's tear-down ends it through [end], under
+/// a wait of its own named for it — always, so that nothing stands running when a body fails
+/// before the end it meant to make. A test that ends the thing itself, in its body, as a test of
+/// what an end does must, hands [made] an [endsOnce] guard over that ending as [end] and ends
+/// through the same guard in its body: the tear-down then sends nothing after the body's end has
+/// sent, so the thing is ended once and never a second time.
 Future<T> made<T>(
   Future<T> making,
   String what, {
   required FutureOr<void> Function(T made) end,
-  bool endedByTest = false,
   Duration within = patience,
 }) async {
   final T thing;
@@ -382,11 +403,9 @@ Future<T> made<T>(
     making.then<void>((T late) => end(late)).ignore();
     rethrow;
   }
-  if (!endedByTest) {
-    addTearDown(
-      () => answered(Future<void>.sync(() => end(thing)), 'the end of $what'),
-    );
-  }
+  addTearDown(
+    () => answered(Future<void>.sync(() => end(thing)), 'the end of $what'),
+  );
   return thing;
 }
 

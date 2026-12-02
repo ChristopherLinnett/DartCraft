@@ -99,12 +99,14 @@ Future<void> holdScenario(Scenario scenario) async {
   addTearDown(() => root.deleteSync(recursive: true));
   final ScenarioRunner runner = ScenarioRunner(
     root: root,
-    start: (Folders folders, GpuChoice gpu) => made(
-      EffectsEngine.start(folders: folders, gpu: gpu),
-      'the engine for the scenario',
-      end: (EffectsEngine late) => late.shutDown(),
-      endedByTest: true,
-    ),
+    start: (Folders folders, GpuChoice gpu) {
+      final shutDown = endsOnce((EffectsEngine late) => late.shutDown());
+      return made(
+        EffectsEngine.start(folders: folders, gpu: gpu),
+        'the engine for the scenario',
+        end: shutDown,
+      );
+    },
     read: (String path) async => bytesOf(
       await answered(rootBundle.load(assetOf(path)), 'the corpus asset'),
     ),

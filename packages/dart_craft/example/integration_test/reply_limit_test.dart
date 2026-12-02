@@ -13,7 +13,7 @@ import 'stand_in_engine.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  Future<CraftEngine> start() =>
+  Future<(CraftEngine, Future<void> Function(CraftEngine))> start() =>
       startStandIn('a stand-in engine start for replies at the size limit');
 
   /// The largest reply the tests ask the stand-in for, whose size is chosen here alone: over the limit, and as far
@@ -30,10 +30,10 @@ void main() {
   /// an Android whose app heap is under the [needed] bytes: the stand-in engine makes the reply's text in that heap,
   /// in more than one copy of its own, so its allocation runs out there, and a heap of 48 MB (an API 29 emulator's)
   /// is such a device.
-  Future<CraftEngine?> startForTheLimit({
+  Future<(CraftEngine, Future<void> Function(CraftEngine))?> startForTheLimit({
     int needed = 4 * maxReplyBytes,
   }) async {
-    final engine = await start();
+    final (engine, shutDown) = await start();
     final memory = await answered(
       engine.request('memory', {}),
       'the app heap\'s own room, asked before the reply sizes',
@@ -44,12 +44,12 @@ void main() {
         'the app heap is $heap bytes, under the $needed the test needs',
       );
       await answered(
-        engine.shutDown(),
+        shutDown(engine),
         'the end of the engine that measured the heap',
       );
       return null;
     }
-    return engine;
+    return (engine, shutDown);
   }
 
   /// The stand-in answers the letters of `bytes` between two quotes: this many bytes in all.
@@ -68,23 +68,25 @@ void main() {
   );
 
   boundedTest('a reply of exactly the limit comes back', () async {
-    final engine = await startForTheLimit();
-    if (engine == null) return;
+    final started = await startForTheLimit();
+    if (started == null) return;
+    final (engine, shutDown) = started;
     final reply = await answered(
       engine.request('big', replyOf(maxReplyBytes)),
       'the reply of the limit',
     );
     expect((reply! as String).length, maxReplyBytes - 2);
-    await answered(engine.shutDown(), 'the shut down');
+    await answered(shutDown(engine), 'the shut down');
   }, timeout: testLimit);
 
   boundedTest(
     'a reply over the limit is a typed error, and the next call answers',
     () async {
-      final engine = await startForTheLimit(
+      final started = await startForTheLimit(
         needed: 2 * farOverTheLimit + heldBeside,
       );
-      if (engine == null) return;
+      if (started == null) return;
+      final (engine, shutDown) = started;
       if (Platform.isAndroid) {
         await answered(
           engine.request('hold', {'bytes': heldBeside}),
@@ -112,7 +114,7 @@ void main() {
         ),
         {'next': true},
       );
-      await answered(engine.shutDown(), 'the shut down');
+      await answered(shutDown(engine), 'the shut down');
     },
     timeout: testLimit,
   );
@@ -120,8 +122,9 @@ void main() {
   boundedTest(
     'an mcp reply over the limit is refused as a request is',
     () async {
-      final engine = await startForTheLimit();
-      if (engine == null) return;
+      final started = await startForTheLimit();
+      if (started == null) return;
+      final (engine, shutDown) = started;
       // The stand-in answers `re:` and the line.
       final line = 'x' * (maxReplyBytes - 2);
       await expectLater(
@@ -132,7 +135,7 @@ void main() {
         refusedAsTooLarge(maxReplyBytes + 1),
       );
       expect(await answered(engine.mcp('é'), 'the mcp line'), 're:é');
-      await answered(engine.shutDown(), 'the shut down');
+      await answered(shutDown(engine), 'the shut down');
     },
     timeout: testLimit,
   );
@@ -140,8 +143,9 @@ void main() {
   boundedTest(
     'a command whose reply is refused has still changed the document',
     () async {
-      final engine = await startForTheLimit();
-      if (engine == null) return;
+      final started = await startForTheLimit();
+      if (started == null) return;
+      final (engine, shutDown) = started;
       await expectLater(
         answered(
           engine.request('edit', replyOf(maxReplyBytes + 1)),
@@ -152,15 +156,16 @@ void main() {
       expect(await answered(engine.request('edits', {}), 'the edits count'), {
         'edits': 1,
       });
-      await answered(engine.shutDown(), 'the shut down');
+      await answered(shutDown(engine), 'the shut down');
     },
     timeout: testLimit,
   );
 
   boundedTest('a job\'s result over the limit fails the job, and the next job '
       'answers', () async {
-    final engine = await startForTheLimit();
-    if (engine == null) return;
+    final started = await startForTheLimit();
+    if (started == null) return;
+    final (engine, shutDown) = started;
     final job = await answered(
       engine.startJob('big', replyOf(maxReplyBytes + 1)),
       'the job over the limit',
@@ -176,12 +181,12 @@ void main() {
     expect(await answered(next.result, 'the next job answering'), {
       'next': true,
     });
-    await answered(engine.shutDown(), 'the shut down');
+    await answered(shutDown(engine), 'the shut down');
   }, timeout: testLimit);
 
   boundedTest('a failure far longer than its limit crosses cut, with its '
       'kind', () async {
-    final engine = await start();
+    final (engine, shutDown) = await start();
     await expectLater(
       answered(
         engine.request('fail', {
@@ -205,13 +210,13 @@ void main() {
       ),
       {'next': true},
     );
-    await answered(engine.shutDown(), 'the shut down');
+    await answered(shutDown(engine), 'the shut down');
   }, timeout: testLimit);
 
   boundedTest(
     'the count of a text\'s bytes is what this device\'s encoder makes',
     () async {
-      final engine = await start();
+      final (engine, shutDown) = await start();
       final check = await answered(
         engine.request('utf8Check', {}),
         'the encoder check',
@@ -219,7 +224,7 @@ void main() {
       expect(check?['samples'], greaterThan(2000));
       expect(check?['below'], isEmpty);
       expect(check?['inexact'], isEmpty);
-      await answered(engine.shutDown(), 'the shut down');
+      await answered(shutDown(engine), 'the shut down');
     },
     skip: Platform.isAndroid
         ? false
@@ -229,7 +234,7 @@ void main() {
 
   boundedTest('a frame larger than a reply may be comes back, as only its address '
       'crosses', () async {
-    final engine = await start();
+    final (engine, shutDown) = await start();
     const width = 2200;
     const height = 2000;
     final frame = await answered(
@@ -238,6 +243,6 @@ void main() {
     );
     expect(frame.bytes.length, width * height * 4);
     expect(frame.bytes.length, greaterThan(maxReplyBytes));
-    await answered(engine.shutDown(), 'the shut down');
+    await answered(shutDown(engine), 'the shut down');
   }, timeout: testLimit);
 }

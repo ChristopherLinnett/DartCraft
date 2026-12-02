@@ -2,10 +2,13 @@
 // the test with the name of what it waited for; a listenable waited for by default names itself;
 // everything a wait awaits inside itself — a condition's own answer, a frame asked of the app —
 // is held to the same bound, and a timer it set and a frame it asked go with it; and a thing a
-// test must end is ended whichever way its wait went. The shapes no test can see from its own
+// test must end is ended whichever way its wait went, exactly once — a body that fails before
+// the end it meant has the tear-down send it, and a body that ended it through its guard leaves
+// that tear-down nothing to send. The shapes no test can see from its own
 // inside — a limit shorter than the suite's refused at declaration, a wait that fails between the
 // pumps of a widget test, a tear-down's wait, a body whose waits leave less of the test than
-// patience by the last of them, and a frame an app off the screen never draws, on the live
+// patience by the last of them, a body that fails before its own end and one that fails after
+// it, and a frame an app off the screen never draws, on the live
 // binding a device runs — run as planted files through a `flutter test` of their own, whose
 // output is what the test weighs. A child that outstays its welcome is ended through its own
 // handle, and the child's run belongs to no widget-test binding: its waits keep their real clocks.
@@ -326,30 +329,54 @@ void main() {
     expect(ended, isEmpty, reason: 'the body still holds it');
   });
 
-  test('a thing the test ends itself is not ended again by the tear-down, and '
-      'one made late is ended all the same', () async {
-    final ended = <String>[];
-    addTearDown(() => expect(ended, <String>['late']));
-    expect(
-      await made(
+  test(
+    'a thing the test ends itself is ended once: the body\'s guard leaves the '
+    'tear-down nothing to send, and one made late is ended all the same',
+    () async {
+      final ended = <String>[];
+      addTearDown(() => expect(ended, <String>['ready', 'late']));
+      final end = endsOnce(ended.add);
+      final String ready = await made(
         Future<String>.value('ready'),
         'the thing the test ends',
-        end: ended.add,
-        endedByTest: true,
+        end: end,
+      );
+      await end(ready);
+      expect(ended, <String>[
+        'ready',
+      ], reason: 'the body\'s end was the one end sent');
+      await _caught(
+        made<String>(
+          Future<String>.delayed(
+            const Duration(milliseconds: 200),
+            () => 'late',
+          ),
+          'the slow thing the test would have ended',
+          end: endsOnce(ended.add),
+          within: const Duration(milliseconds: 50),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+    },
+  );
+
+  test('a body that fails around its end is held to one end: a body that fails before the '
+      'end it meant leaves the tear-down to send it, and a body that fails after its own '
+      'end sends no second', () async {
+    final said = (await _plantRun('ends_after_fail.dart'))
+        .replaceAll(RegExp(r'\s+'), ' ');
+    expect(
+      said,
+      contains(
+        'nothing stands running after the test that failed before its end',
       ),
-      'ready',
     );
-    await _caught(
-      made<String>(
-        Future<String>.delayed(const Duration(milliseconds: 200), () => 'late'),
-        'the slow thing the test would have ended',
-        end: ended.add,
-        endedByTest: true,
-        within: const Duration(milliseconds: 50),
-      ),
+    expect(
+      said,
+      contains('nothing was ended twice by the test that failed after its end'),
     );
-    await Future<void>.delayed(const Duration(milliseconds: 600));
-  });
+    expect(said, contains('+2 -2: Some tests failed'));
+  }, timeout: const Timeout(Duration(minutes: 5)));
 }
 
 /// The failure [awaiting] ends with, caught the moment it is thrown so one test can read what

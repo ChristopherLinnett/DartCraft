@@ -293,10 +293,15 @@ void main() {
       );
       hearReportsOf(second);
       expect(second.id, isNot(first.id));
-      await Future.wait(<Future<Object?>>[
-        answered(first.result, 'the first export at its own end'),
-        answered(second.result, 'the second export at its own end'),
-      ]);
+      await Future.wait(
+        <Future<Object?>>[
+          answered(first.result, 'the first export at its own end'),
+          answered(second.result, 'the second export at its own end'),
+        ],
+        // One export failing is the test's answer at once: kept lazily, that failure would wait
+        // for the other export to be answered or time out before it was told.
+        eagerError: true,
+      );
       await answered(document.refresh(), 'the refreshed document');
 
       // The engine renders one export at a time and takes either first: each export's job carries
@@ -544,10 +549,14 @@ void main() {
         rendering.cancel(),
         'the cancellation of the rendering export',
       );
-      final List<bool> ended = await Future.wait(<Future<bool>>[
-        endsDone(rendering.result, what: 'the rendering export, ended'),
-        endsDone(waiting.result, what: 'the waiting export, ended'),
-      ]);
+      final List<bool> ended = await Future.wait(
+        <Future<bool>>[
+          endsDone(rendering.result, what: 'the rendering export, ended'),
+          endsDone(waiting.result, what: 'the waiting export, ended'),
+        ],
+        // One export ending wrong is the test's answer at once, not after the other is answered.
+        eagerError: true,
+      );
       final bool done = ended[1];
 
       // An export the engine has begun makes an undo step, a cancelled one too, so the count of them

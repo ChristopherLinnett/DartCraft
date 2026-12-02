@@ -32,7 +32,7 @@ void main() {
     'the count of blocks the native side has freed',
   ))!;
 
-  Future<CraftEngine> start() =>
+  Future<(CraftEngine, Future<void> Function(CraftEngine))> start() =>
       startStandIn('a stand-in engine start beside the native free counts');
 
   /// How many blocks the native side has given back since its count of frees stood at [before], once [expected] are
@@ -140,7 +140,7 @@ void main() {
 
   boundedTest('the isolates of one Flutter engine each take the blocks sent to '
       'them, while the others begin and end', () async {
-    final engine = await start();
+    final (engine, shutDown) = await start();
     final token = RootIsolateToken.instance!;
     final handle = engine.handle;
     final before = await frees();
@@ -164,14 +164,14 @@ void main() {
       0,
       reason: 'every block was taken by the isolate it was sent to',
     );
-    await answered(engine.shutDown(), 'the shut down');
+    await answered(shutDown(engine), 'the shut down');
   }, timeout: testLimit);
 
   boundedTest(
     'an isolate that ends gives back every block it did not take, and none '
     'of another isolate',
     () async {
-      final engine = await start();
+      final (engine, shutDown) = await start();
       final token = RootIsolateToken.instance!;
       final handle = engine.handle;
       const left = 4;
@@ -189,7 +189,7 @@ void main() {
       );
       expect(await freedSince(beforeLeaving, left), left);
       expect(await _take(engine), _taken);
-      await answered(engine.shutDown(), 'the shut down');
+      await answered(shutDown(engine), 'the shut down');
     },
     timeout: testLimit,
   );
@@ -198,7 +198,7 @@ void main() {
     'a job whose large answer its isolate left is found by another, whole, '
     'until it is heard',
     () async {
-      final engine = await start();
+      final (engine, shutDown) = await start();
       final token = RootIsolateToken.instance!;
       final handle = engine.handle;
       final beforeLeaving = await frees();
@@ -226,7 +226,7 @@ void main() {
       await spend(settle, 'the taken job to leave the jobs list');
       expect(await answered(engine.jobs(), 'the jobs'), isEmpty);
       expect(await frees() - before, 0, reason: 'the answer was taken');
-      await answered(engine.shutDown(), 'the shut down');
+      await answered(shutDown(engine), 'the shut down');
     },
     timeout: testLimit,
   );

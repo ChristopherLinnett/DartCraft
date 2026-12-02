@@ -999,6 +999,9 @@ void main() {
       )).single;
 
       PreviewController? preview;
+      final disposePreview = endsOnce(
+        (PreviewController late) => late.dispose(),
+      );
       addTearDown(() async {
         if (preview case final controller?) {
           await answered(controller.dispose(), 'the preview, left to close');
@@ -1060,8 +1063,7 @@ void main() {
             preview = await made<PreviewController>(
               engine.startPreview(pixelSize: const Size(64, 36)),
               'the started preview',
-              end: (PreviewController late) => late.dispose(),
-              endedByTest: true,
+              end: disposePreview,
             );
             final PreviewShown? shown = await answered(
               preview!.showComp(comp: previewed, seconds: 0.5),
@@ -1129,11 +1131,13 @@ void main() {
             );
           },
           'a preview disposed in the middle of a draw': () async {
+            final dispose = endsOnce(
+              (PreviewController late) => late.dispose(),
+            );
             final PreviewController drawing = await made(
               engine.startPreview(pixelSize: const Size(1080, 1920)),
               'the started preview',
-              end: (PreviewController late) => late.dispose(),
-              endedByTest: true,
+              end: dispose,
             );
             // The draw is asked first and the dispose while it draws, both joined as they are
             // made: a failure of either reaches this await.
@@ -1144,7 +1148,7 @@ void main() {
                   'the preview, shown while it is ended',
                 ),
                 answered(
-                  drawing.dispose(),
+                  dispose(drawing),
                   'the deallocation of the preview disposed mid-draw',
                 ),
               ],
@@ -1153,7 +1157,7 @@ void main() {
           },
           'endPreview': () async {
             await answered(
-              preview!.dispose(),
+              disposePreview(preview!),
               'the deallocation of the preview',
             );
             expect(preview!.handle.status.value.state, PreviewState.disposed);

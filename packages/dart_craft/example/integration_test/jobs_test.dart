@@ -73,12 +73,12 @@ void main() {
     'what is on its way from the native side to arrive',
   );
 
-  Future<CraftEngine> start() =>
+  Future<(CraftEngine, Future<void> Function(CraftEngine))> start() =>
       startStandIn('a stand-in engine start for a job');
 
   boundedTest('a job reports its progress in order and ends with the engine\'s '
       'reply', () async {
-    final engine = await start();
+    final (engine, shutDown) = await start();
     // The test opens each report and waits for it before the next, so no report is overtaken and the job stays
     // open while its last report is on its way.
     final job = await answered(
@@ -111,12 +111,12 @@ void main() {
     expect(reports.first, const Progress(done: 1, total: 5));
     expect(reports.last, const Progress(done: 5, total: 5, secondsLeft: 0));
     expect([for (final report in reports) report.done], [1, 2, 3, 4, 5]);
-    await answered(engine.shutDown(), 'the shut down');
+    await answered(shutDown(engine), 'the shut down');
   }, timeout: testLimit);
 
   boundedTest('a job that fails ends as the engine\'s refusal, after its '
       'progress', () async {
-    final engine = await start();
+    final (engine, shutDown) = await start();
     final job = await answered(
       engine.startJob('count', {
         'beats': 2,
@@ -155,13 +155,13 @@ void main() {
     );
     await settle();
     expect(said, [1, 2, 'closed', 'failed']);
-    await answered(engine.shutDown(), 'the shut down');
+    await answered(shutDown(engine), 'the shut down');
   }, timeout: testLimit);
 
   boundedTest(
     'a cancelled job stops in the engine and ends as cancelled',
     () async {
-      final engine = await start();
+      final (engine, shutDown) = await start();
       final job = await answered(
         engine.startJob('count', {'beats': 2000, 'latch': 'stop'}),
         'the started job',
@@ -192,14 +192,14 @@ void main() {
         ),
         {'after': 'cancel'},
       );
-      await answered(engine.shutDown(), 'the shut down');
+      await answered(shutDown(engine), 'the shut down');
     },
     timeout: testLimit,
   );
 
   boundedTest('a job cancelled before its first report ends cleanly, having '
       'reported nothing', () async {
-    final engine = await start();
+    final (engine, shutDown) = await start();
     final job = await answered(
       engine.startJob('count', {'beats': 5, 'latch': 'early'}),
       'the started job',
@@ -213,11 +213,11 @@ void main() {
     );
     await settle();
     expect(said, ['closed', 'failed']);
-    await answered(engine.shutDown(), 'the shut down');
+    await answered(shutDown(engine), 'the shut down');
   }, timeout: testLimit);
 
   boundedTest('a job cancelled after its last report ends cleanly', () async {
-    final engine = await start();
+    final (engine, shutDown) = await start();
     final job = await answered(
       engine.startJob('count', {'beats': 2, 'latch': 'lastreport'}),
       'the started job',
@@ -250,14 +250,14 @@ void main() {
     expect(said, [1, 2, 'closed', 'failed']);
     // Cancelling again, now that it has ended, changes nothing.
     await answered(job.cancel(), 'the second cancel');
-    await answered(engine.shutDown(), 'the shut down');
+    await answered(shutDown(engine), 'the shut down');
   }, timeout: testLimit);
 
   boundedTest(
     'a job cancelled after its last report, whose engine then fails it, '
     'ends with the engine\'s failure',
     () async {
-      final engine = await start();
+      final (engine, shutDown) = await start();
       final job = await answered(
         engine.startJob('count', {
           'beats': 2,
@@ -297,7 +297,7 @@ void main() {
       );
       await settle();
       expect(said, [1, 2, 'closed', 'failed']);
-      await answered(engine.shutDown(), 'the shut down');
+      await answered(shutDown(engine), 'the shut down');
     },
     timeout: testLimit,
   );
@@ -306,7 +306,7 @@ void main() {
     'a hundred reports and the reply at once: none reaches the app after '
     'the result, and every one it gets is in order',
     () async {
-      final engine = await start();
+      final (engine, shutDown) = await start();
       var reports = 0;
       for (var run = 0; run < 20; run++) {
         final job = await answered(
@@ -330,14 +330,14 @@ void main() {
       // How many of the two thousand reports reached the app before a result: the rest were overtaken by it.
       // ignore: avoid_print
       print('reports heard before their result: $reports of 2000');
-      await answered(engine.shutDown(), 'the shut down');
+      await answered(shutDown(engine), 'the shut down');
     },
     timeout: testLimit,
   );
 
   boundedTest('two jobs on two engines report each to its own', () async {
-    final first = await start();
-    final second = await start();
+    final (first, shutFirst) = await start();
+    final (second, shutSecond) = await start();
     final one = await answered(
       first.startJob('count', {'beats': 4, 'latch': 'one'}),
       'the job on the first engine',
@@ -400,13 +400,13 @@ void main() {
     await settle();
     expect(ofOne, [1, 2, 3, 4, 'closed', 'result']);
     expect(ofTwo, [1, 2, 3, 'closed', 'result']);
-    await answered(first.shutDown(), 'the first engine\'s shut down');
-    await answered(second.shutDown(), 'the second engine\'s shut down');
+    await answered(shutFirst(first), 'the first engine\'s shut down');
+    await answered(shutSecond(second), 'the second engine\'s shut down');
   }, timeout: testLimit);
 
   boundedTest('after a restart of Dart the running job is found again, and its '
       'result arrives', () async {
-    final engine = await start();
+    final (engine, shutDown) = await start();
     final started = await answered(
       engine.startJob('count', {'beats': 12, 'latch': 'restart'}),
       'the started job',
@@ -461,7 +461,7 @@ void main() {
     expect(dones, [...dones]..sort());
     expect(dones.last, 12);
     expect(await answered(again.jobs(), 'the jobs'), isEmpty);
-    await answered(again.shutDown(), 'the shut down');
+    await answered(shutDown(again), 'the shut down');
   }, timeout: testLimit);
 
   boundedTest(
@@ -473,11 +473,11 @@ void main() {
           ServicesBinding.instance.defaultBinaryMessenger,
         ),
       );
+      final shutDown = endsOnce((CraftEngine late) => late.shutDown());
       final engine = await made(
         gone.startEngine(standInNoun),
         'a stand-in engine start on the Dart that cannot hear answers',
-        end: (CraftEngine late) => late.shutDown(),
-        endedByTest: true,
+        end: shutDown,
       );
 
       final started = await answered(
@@ -518,7 +518,7 @@ void main() {
         'the jobs the native side still holds for the unheard answer',
       )).any((held) => held.job == started.id)) {}
       expect(await jobsOfARestartedDart(), isEmpty);
-      await answered(engine.shutDown(), 'the shut down');
+      await answered(shutDown(engine), 'the shut down');
     },
     timeout: testLimit,
   );
@@ -526,11 +526,11 @@ void main() {
   boundedTest(
     'a job found after a restart is cancelled as any job is',
     () async {
+      final shutDown = endsOnce((CraftEngine late) => late.shutDown());
       final engine = await made(
         CraftBridge().startEngine(standInNoun),
         'a stand-in engine start to be found again after a restart',
-        end: (CraftEngine late) => late.shutDown(),
-        endedByTest: true,
+        end: shutDown,
       );
       final started = await answered(
         engine.startJob('count', {'beats': 2000, 'latch': 'latefound'}),
@@ -559,15 +559,15 @@ void main() {
         answered(found.result, 'the found at its own end'),
         throwsA(isA<CancelledException>()),
       );
-      await answered(again.shutDown(), 'the shut down');
+      await answered(shutDown(again), 'the shut down');
     },
     timeout: testLimit,
   );
 
   boundedTest('a job on an engine that has been shut down fails its result as '
       'not-started', () async {
-    final engine = await start();
-    await answered(engine.shutDown(), 'the shut down');
+    final (engine, shutDown) = await start();
+    await answered(shutDown(engine), 'the shut down');
     final job = await answered(
       engine.startJob('count', {'beats': 1}),
       'the job asked of the ended engine',

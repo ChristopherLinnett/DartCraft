@@ -84,7 +84,7 @@ void main() {
       boundedTest(
         'arrives pixel for pixel as bytes, $width by $height',
         () async {
-          final engine = await startStandIn(
+          final (engine, shutDown) = await startStandIn(
             'a stand-in engine start for the bytes of $width by $height',
           );
           final frame = await answered(
@@ -97,7 +97,7 @@ void main() {
           expect(frame.bytes.sublist(0, 4), standInTranslucentPixel);
           expect(frame.bytes, standInFrame(width, height));
           await answered(
-            engine.shutDown(),
+            shutDown(engine),
             'the end of the engine behind the bytes of $width by $height',
           );
         },
@@ -108,7 +108,7 @@ void main() {
         'arrives pixel for pixel as an image, read back once it has '
         'been drawn, $width by $height',
         (tester) async {
-          final engine = await startStandIn(
+          final (engine, shutDown) = await startStandIn(
             'a stand-in engine start for the image of $width by $height',
           );
           final image = await answered(
@@ -130,7 +130,7 @@ void main() {
           );
           image.dispose();
           await answered(
-            engine.shutDown(),
+            shutDown(engine),
             'the end of the engine behind the image of $width by $height',
           );
         },
@@ -146,7 +146,7 @@ void main() {
 
     /// An engine whose frames are freed by the counting free, with every block the native side hands over watched
     /// from the moment its answer arrives.
-    Future<CraftEngine> counting() {
+    Future<(CraftEngine, Future<void> Function(CraftEngine))> counting() async {
       blocks = CountedBlocks();
       decodedAtOnce = 0;
       decodedByTheFallback = 0;
@@ -169,16 +169,17 @@ void main() {
           },
         ),
       ).startEngine(standInNoun);
-      return made(
+      final shutDown = endsOnce((CraftEngine late) => late.shutDown());
+      final engine = await made(
         start,
         'the start of an engine whose frames are counted',
-        end: (CraftEngine late) => late.shutDown(),
-        endedByTest: true,
+        end: shutDown,
       );
+      return (engine, shutDown);
     }
 
     boundedTest('a hundred frames as bytes, dropped', () async {
-      final engine = await counting();
+      final (engine, shutDown) = await counting();
       // Each frame is taken and let go inside a call of its own, so nothing of this test still holds the last one.
       Future<void> takeAndDrop() async {
         final frame = await answered(
@@ -200,13 +201,13 @@ void main() {
       await answered(collectHard(), 'the collector, made to run its rounds');
       expect(blocks.counts, {1});
       await answered(
-        engine.shutDown(),
+        shutDown(engine),
         'the end of the counted engine after the hundred bytes',
       );
     }, timeout: testLimit);
 
     boundedTest('a hundred frames as images, disposed', () async {
-      final engine = await counting();
+      final (engine, shutDown) = await counting();
       for (var taken = 0; taken < 100; taken++) {
         (await answered(
           engine.frameImage(_sized(16, 16)),
@@ -225,7 +226,7 @@ void main() {
         '$decodedByTheFallback',
       );
       await answered(
-        engine.shutDown(),
+        shutDown(engine),
         'the end of the counted engine after the hundred images',
       );
       // A hundred frames taken as images and disposed take more wall than a suite's
@@ -238,7 +239,7 @@ void main() {
       'a frame held as bytes is not freed, and its view alone keeps it '
       'readable',
       () async {
-        final engine = await counting();
+        final (engine, shutDown) = await counting();
         Uint8List? kept = Uint8List.sublistView(
           (await answered(
             engine.frameBytes(_sized(16, 16)),
@@ -257,7 +258,7 @@ void main() {
         );
         expect(blocks.counts, {1});
         await answered(
-          engine.shutDown(),
+          shutDown(engine),
           'the end of the counted engine under a kept view',
         );
       },
@@ -270,6 +271,7 @@ void main() {
     'that, and still reads right',
     () async {
       final blocks = CountedBlocks();
+      final shutDown = endsOnce((CraftEngine late) => late.shutDown());
       final engine = await made(
         CraftBridge(
           binaryMessenger: RecordingMessenger(
@@ -279,15 +281,14 @@ void main() {
           frames: FrameForms(free: countingFree),
         ).startEngine(standInNoun),
         'the start of an engine whose frame the test holds',
-        end: (CraftEngine late) => late.shutDown(),
-        endedByTest: true,
+        end: shutDown,
       );
       Uint8List? held = (await answered(
         engine.frameBytes(_sized(16, 16)),
         'the frame whose bytes outlive the engine\'s end',
       )).bytes;
       await answered(
-        engine.shutDown(),
+        shutDown(engine),
         'the end of the engine whose held frame outlives it',
       );
       await answered(collectHard(), 'the collector, made to run its rounds');
@@ -307,7 +308,7 @@ void main() {
     'straight RGBA arrives as the bytes the engine wrote, asked for as '
     'straight RGBA',
     () async {
-      final engine = await startStandIn(
+      final (engine, shutDown) = await startStandIn(
         'a stand-in engine start for straight RGBA',
       );
       final frame = await answered(
@@ -347,7 +348,7 @@ void main() {
         ),
       );
       await answered(
-        engine.shutDown(),
+        shutDown(engine),
         'the end of the engine behind the straight RGBA frame',
       );
     },
@@ -355,7 +356,9 @@ void main() {
   );
 
   boundedTest('a PNG arrives as the bytes the engine wrote', () async {
-    final engine = await startStandIn('a stand-in engine start for a PNG');
+    final (engine, shutDown) = await startStandIn(
+      'a stand-in engine start for a PNG',
+    );
     expect(
       await answered(
         engine.framePng(_sized(640, 360)),
@@ -363,13 +366,13 @@ void main() {
       ),
       standInPng,
     );
-    await answered(engine.shutDown(), 'the end of the engine behind the PNG');
+    await answered(shutDown(engine), 'the end of the engine behind the PNG');
   }, timeout: testLimit);
 
   boundedTest(
     'a job and a frame are asked of the engine from IO workers',
     () async {
-      final engine = await startStandIn(
+      final (engine, shutDown) = await startStandIn(
         'a stand-in engine start for the thread watch',
       );
       final echo = await answered(
@@ -395,7 +398,7 @@ void main() {
       expect(threads['seen'], hasLength(5));
       expect(threads['offIo'], isEmpty);
       await answered(
-        engine.shutDown(),
+        shutDown(engine),
         'the end of the engine of the thread watch',
       );
     },
@@ -410,7 +413,7 @@ void main() {
   boundedTest(
     'the stand-in times the copy the native side makes of a frame',
     () async {
-      final engine = await startStandIn(
+      final (engine, shutDown) = await startStandIn(
         'a stand-in engine start for the copy timing',
       );
       final cost = (await answered(
@@ -421,7 +424,7 @@ void main() {
       expect(cost['allocateMicros'], hasLength(3));
       expect(cost['copyMicros'], hasLength(3));
       await answered(
-        engine.shutDown(),
+        shutDown(engine),
         'the end of the engine of the copy timing',
       );
     },
@@ -463,7 +466,7 @@ void main() {
     ];
     for (final (name, wrong, words) in cases) {
       boundedTest(name, () async {
-        final engine = await startStandIn(
+        final (engine, shutDown) = await startStandIn(
           'a stand-in engine start for the wrong answer $name',
         );
         for (final ask in [engine.frameBytes, engine.frameImage]) {
@@ -483,14 +486,14 @@ void main() {
           );
         }
         await answered(
-          engine.shutDown(),
+          shutDown(engine),
           'the end of the engine of the wrong answer $name',
         );
       }, timeout: testLimit);
     }
 
     boundedTest('pixels where a PNG was asked for', () async {
-      final engine = await startStandIn(
+      final (engine, shutDown) = await startStandIn(
         'a stand-in engine start for pixels asked as PNG',
       );
       await expectLater(
@@ -508,7 +511,7 @@ void main() {
         ),
       );
       await answered(
-        engine.shutDown(),
+        shutDown(engine),
         'the end of the engine asked for a PNG it answers with pixels',
       );
     }, timeout: testLimit);
@@ -517,7 +520,7 @@ void main() {
   boundedTest(
     'what the engine refuses a frame with arrives as its type',
     () async {
-      final engine = await startStandIn(
+      final (engine, shutDown) = await startStandIn(
         'a stand-in engine start for a refused frame',
       );
       final refused = {
@@ -541,7 +544,7 @@ void main() {
         );
       }
       await answered(
-        engine.shutDown(),
+        shutDown(engine),
         'the end of the engine that refuses frames',
       );
       await expectLater(

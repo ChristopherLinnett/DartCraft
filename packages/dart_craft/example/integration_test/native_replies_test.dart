@@ -10,7 +10,7 @@ import 'stand_in_engine.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  Future<CraftEngine> start() =>
+  Future<(CraftEngine, Future<void> Function(CraftEngine))> start() =>
       startStandIn('a stand-in engine start for replies that cross as memory');
 
   /// Text of two, three and four bytes a character, in pairs that no piece boundary of the native side may split, as
@@ -20,7 +20,7 @@ void main() {
   boundedTest(
     'a reply just over the size, and one many times it, come back',
     () async {
-      final engine = await start();
+      final (engine, shutDown) = await start();
       for (final size in [
         nativeReplyBytes + 1,
         3 * nativeReplyBytes,
@@ -39,7 +39,7 @@ void main() {
         ),
         {'next': true},
       );
-      await answered(engine.shutDown(), 'the shut down');
+      await answered(shutDown(engine), 'the shut down');
     },
     timeout: testLimit,
   );
@@ -47,13 +47,13 @@ void main() {
   boundedTest(
     'text of every width comes back as it went, from the block',
     () async {
-      final engine = await start();
+      final (engine, shutDown) = await start();
       final text = mixed(2 * nativeReplyBytes);
       expect(
         await answered(engine.request('echo', {'text': text}), 'the echo'),
         {'text': text},
       );
-      await answered(engine.shutDown(), 'the shut down');
+      await answered(shutDown(engine), 'the shut down');
     },
     timeout: testLimit,
   );
@@ -61,7 +61,7 @@ void main() {
   boundedTest(
     'an mcp line, and a job result, above the size come back whole',
     () async {
-      final engine = await start();
+      final (engine, shutDown) = await start();
       final line = mixed(nativeReplyBytes + 1000);
       expect(await answered(engine.mcp(line), 'the long mcp line'), 're:$line');
       final job = await answered(
@@ -73,7 +73,7 @@ void main() {
             .length,
         2 * nativeReplyBytes,
       );
-      await answered(engine.shutDown(), 'the shut down');
+      await answered(shutDown(engine), 'the shut down');
     },
     timeout: testLimit,
   );
@@ -81,7 +81,7 @@ void main() {
   boundedTest(
     'replies that cross as memory, one after another, all come back',
     () async {
-      final engine = await start();
+      final (engine, shutDown) = await start();
       for (var round = 0; round < 12; round++) {
         final reply = await answered(
           engine.request('big', {'bytes': 4000000}),
@@ -89,7 +89,7 @@ void main() {
         );
         expect((reply! as String).length, 4000000);
       }
-      await answered(engine.shutDown(), 'the shut down');
+      await answered(shutDown(engine), 'the shut down');
     },
     timeout: testLimit,
   );
