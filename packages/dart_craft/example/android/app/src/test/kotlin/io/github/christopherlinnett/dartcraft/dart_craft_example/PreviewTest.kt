@@ -1294,6 +1294,41 @@ class PreviewTest : HostTesting() {
         assertTrue(told.threads.all { it == PREVIEW_MAIN })
     }
 
+    @Test fun `a preview lost and made ready again before one send is told lost and ready, in that order`() {
+        // A `lost` waits for its send the way a failure does: Dart is to hear that the preview left the screen
+        // even when it is ready again before the main thread has sent a word of it. Once during a play, once at rest.
+        for (atRest in listOf(false, true)) {
+            val preview = created()
+            if (atRest) {
+                show(preview, 2.0)
+            } else {
+                val started = played(preview)
+                vsync(T0)
+                started.answer()
+            }
+            val seen = states().size
+            // The main thread is busy from the moment the platform takes the surface to the one the picture is
+            // drawn again: everything the preview tells meanwhile waits for one send.
+            val held = Gate()
+            main.begin {
+                surface.watching!!.onSurfaceCleanup()
+                held.pass()
+            }
+            held.awaitArrival()
+            if (!atRest) {
+                assertTrue("the play is over with the surface", pacers.started.last().stopped)
+            }
+            // The app asks for a frame while the surface is gone, and the surface comes back: the draw waits for it,
+            // lands on its return, and the preview is ready again — all of it unheard, because nothing can send.
+            val redrawn = showing(preview, 5.0)
+            surface.watching!!.onSurfaceAvailable()
+            redrawn.answer()
+            held.open()
+            assertEquals(listOf(PreviewStateMessage.LOST, PreviewStateMessage.READY), states().drop(seen))
+            assertEquals(5.0, events().last().shown!!.seconds, 0.0)
+        }
+    }
+
     @Test fun `what is told while nobody listens is dropped, and what a preview that ended had still to tell is forgotten`() {
         val preview = created()
         sender.onCancel(null)

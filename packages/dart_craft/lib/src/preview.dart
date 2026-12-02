@@ -382,15 +382,7 @@ final class PreviewController {
     if (!(framesPerSecond.isFinite && framesPerSecond > 0)) {
       throw _refused('framesPerSecond is $framesPerSecond: it must be above 0');
     }
-    for (final (name, value) in [
-      ('from', from),
-      ('rate', rate),
-      ('until', until),
-    ]) {
-      if (value != null && !value.isFinite) {
-        throw _refused('$name is $value: it must be a finite number');
-      }
-    }
+    refusePlayNumbers(from: from, rate: rate, until: until);
     // The native clocks hold a frame number as a 64-bit whole number, and a number past it ends an app on iOS: so a
     // play's frames, and the frames its rate passes in a second, stay far inside it.
     for (final (name, value) in [('from', from), ('until', until)]) {
@@ -403,11 +395,6 @@ final class PreviewController {
     }
     // The clocks multiply the time a play has run by its rate before they multiply by its frames a second, so a rate
     // alone must stay finite in that product however small the frames a second are.
-    if (rate.abs() > _mostRate) {
-      throw _refused(
-        'rate is $rate: it must be no more than $_mostRate either way',
-      );
-    }
     if ((rate * framesPerSecond).abs() > _mostFramesPerSecond) {
       throw _refused(
         'rate is $rate: at $framesPerSecond frames a second that passes '
@@ -657,8 +644,9 @@ const int _mostPixels = 1 << 24;
 const int _mostFrames = 1000000000000;
 const int _mostFramesPerSecond = 1000000;
 
-/// The fastest a play may run, either way, as a multiple of its own speed.
-const int _mostRate = 1000000;
+/// The fastest a play may run, either way, as a multiple of its own speed. A play's route may weigh its own
+/// numbers against it before handing anything to the preview, as [refusePlayNumbers] does.
+const int maxPlayRate = 1000000;
 
 int _pixels(double length) =>
     length.isNaN ? 1 : length.clamp(1, _mostPixels.toDouble()).round();
@@ -696,3 +684,29 @@ PreviewStatus _status(PreviewStatusMessage status) {
 
 InvalidParamsException _refused(String words) =>
     InvalidParamsException(words, message: words);
+
+/// Refuses a play's numbers that stand wrong by themselves, on whatever clock the play will run: a [from], [rate]
+/// or named [until] that is no finite number, and a [rate] past [maxPlayRate] either way. These are all a play
+/// can be refused for before its composition is known, so a route to a play that reads or changes something before
+/// handing the play over asks this itself, first: a play refused for its own numbers then leaves whatever was
+/// playing before it playing. [PreviewController.play] asks it too, whatever asked it has asked before.
+void refusePlayNumbers({
+  required double from,
+  required double rate,
+  double? until,
+}) {
+  for (final (name, value) in [
+    ('from', from),
+    ('rate', rate),
+    ('until', until),
+  ]) {
+    if (value != null && !value.isFinite) {
+      throw _refused('$name is $value: it must be a finite number');
+    }
+  }
+  if (rate.abs() > maxPlayRate) {
+    throw _refused(
+      'rate is $rate: it must be no more than $maxPlayRate either way',
+    );
+  }
+}

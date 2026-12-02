@@ -1248,6 +1248,46 @@ import UIKit
         #expect(await self.events().count == 2)
     }
 
+    @Test func aPreviewLostAndMadeReadyAgainBeforeOneSendIsToldLostAndReadyInThatOrder() async throws {
+        // A `lost` waits for its send the way a failure does: Dart is to hear that the preview left the screen
+        // even when it is ready again before the main thread has sent a word of it. Once during a play, once at rest.
+        for atRest in [false, true] {
+            let preview = try await created()
+            if atRest {
+                _ = try await show(preview, 2)
+            } else {
+                let started = try await played(preview)
+                _ = try await vsync(Self.t0)
+                _ = try await started.value
+            }
+            let seen = await states().count
+            // The main thread is busy from the moment the app leaves the screen to the one the picture is drawn
+            // again: everything the preview tells meanwhile waits for one send.
+            let free = DispatchSemaphore(value: 0)
+            let gone = Shared(false)
+            DispatchQueue.main.async {
+                previews.leftScreen()
+                gone.value = true
+                free.wait()
+            }
+            try await eventually("the screen was left with the main thread busy after") { gone.value }
+            if !atRest {
+                #expect(pacers.started.value.last?.stopped.value == true)  // the play is over with the screen
+            }
+            // The app asks for a frame while the screen is gone, and comes back: the draw waits for it, lands on
+            // the return, and the preview is ready again — all of it unheard, because nothing can send.
+            let redrawn = showing(preview, 5)
+            previews.backOnScreen()
+            _ = try await redrawn.value
+            free.signal()
+            let heard = await states()
+            #expect(heard[seen...].elementsEqual([.lost, .ready]))
+            #expect((await events()).last?.shown?.seconds == 5.0)
+            // A host takes every preview of it off the screen at once: end this one before the next is made.
+            try await host.endPreview(preview: preview.preview)
+        }
+    }
+
     // MARK: sessions, engines and the end
 
     @Test func theFirstPreviewOfANewSessionEndsEveryPreviewOfTheOneBefore() async throws {

@@ -197,6 +197,50 @@ void main() {
     }
   });
 
+  testWidgets('a loop that plays backwards and names no end fills 0, and shows '
+      'the start again once it has reached it', (WidgetTester tester) async {
+    await start(GpuChoice.cpuOnly);
+    final ItemReference comp = await compositionOf();
+    final CompositionState figures = await figuresOf(comp);
+    final PreviewController controller = await previewing();
+    final List<double> reported = <double>[];
+    controller.handle.shown.addListener(() {
+      if (controller.handle.shown.value case final PreviewShown shown) {
+        reported.add(shown.seconds);
+      }
+    });
+    final PreviewPlayback loop = await controller.playComp(
+      figures,
+      comp: comp,
+      from: 3,
+      rate: -1,
+      loop: true,
+    );
+    expect(loop.until, 0, reason: 'the filled end of a backwards loop');
+    // Three seconds down to the filled end and back past the halfway mark,
+    // with a little room for the frames either side of them.
+    await Future<void>.delayed(const Duration(milliseconds: 6500));
+    final PreviewShown? last = await controller.stop();
+    expect(reported.first, 3, reason: 'the start is shown first');
+    // The wrap turns back at the filled end, so the lowest frame drawn is 0
+    // or the one just after it: however near, the play reached the end.
+    final double lowest = reported.reduce(
+      (double a, double b) => a < b ? a : b,
+    );
+    expect(lowest, lessThan(1 / 15), reason: 'it reaches the filled end of 0');
+    expect(
+      reported.lastIndexOf(lowest),
+      lessThan(reported.length - 1),
+      reason: 'it does not stand at the end as a play that never ended',
+    );
+    expect(reported.last, greaterThan(2), reason: 'the start shows again');
+    expect(
+      last?.seconds,
+      reported.last,
+      reason: 'what it stopped on was drawn',
+    );
+  });
+
   testWidgets('a play is of the composition, the start, the speed and the end '
       'it names, and reports what it shows only when it is asked to', (
     WidgetTester tester,

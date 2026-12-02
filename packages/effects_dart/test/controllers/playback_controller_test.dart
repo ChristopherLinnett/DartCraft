@@ -270,6 +270,21 @@ void main() {
       });
     }
 
+    test('when a preview is lost and made ready again before one send, the '
+        'playhead standing where it ended', () async {
+      await playFor(1);
+      // What one send carries home from a surface taken and given back while the main
+      // thread was busy to send: the lost first, and the ready after it, both heard.
+      await rig.reports(const PreviewStatus(PreviewState.lost));
+      await rig.reports(const PreviewStatus(PreviewState.ready));
+      expect(rig.asked, <String>['play 0.0', 'stop']);
+      // The play stood where the surface went: the return to ready does not take it
+      // up again, and running the clock on moves nothing.
+      rig.runFor(3);
+      await pumpEventQueue();
+      expect((c.playhead.value, c.isPlaying.value), (1, false));
+    });
+
     test('when its preview is disposed of', () async {
       await playFor(1);
       await rig.preview.dispose();
@@ -709,14 +724,57 @@ void main() {
       expect(rig.asked, <String>['stop']);
     });
 
-    test('a play the preview refuses for what it was given has ended the one '
-        'before it too', () async {
+    test('a play the caller\'s own numbers refuse is refused before it takes '
+        'up anything, and the play before it runs on', () async {
       await playFor(1);
-      await expectLater(
-        c.play(rate: double.nan),
-        throwsA(isA<InvalidParamsException>()),
-      );
-      expect((c.playhead.value, c.isPlaying.value), (1, false));
+      rig.asked.clear();
+      final List<(Future<void> Function(), String)>
+      refuses = <(Future<void> Function(), String)>[
+        (
+          () => c.play(from: double.nan),
+          'from is NaN: it must be a finite number',
+        ),
+        (
+          () => c.play(rate: double.infinity),
+          'rate is Infinity: it must be a finite number',
+        ),
+        (
+          () => c.play(until: double.negativeInfinity),
+          'until is -Infinity: it must be a finite number',
+        ),
+        (
+          () => c.play(rate: 1000001),
+          'rate is 1000001.0: it must be no more than 1000000 either way',
+        ),
+        (
+          () => c.play(rate: -1, loop: true),
+          'from is 0.0: a backwards loop that names no until wraps at 0, '
+              'which a start at or below 0 leaves nothing to wrap back from',
+        ),
+        (
+          () => c.play(from: -2, rate: -1, loop: true),
+          'from is -2.0: a backwards loop that names no until wraps at 0, '
+              'which a start at or below 0 leaves nothing to wrap back from',
+        ),
+      ];
+      for (final (Future<void> Function() call, String words) in refuses) {
+        await expectLater(
+          call(),
+          throwsA(
+            isA<InvalidParamsException>().having(
+              (InvalidParamsException e) => e.message,
+              'message',
+              words,
+            ),
+          ),
+        );
+        // The play before it was never handed over to stop, and stands nowhere.
+        expect((c.playhead.value, c.isPlaying.value), (1, true), reason: words);
+      }
+      expect(rig.asked, isEmpty);
+      // And it is really that play running on: its own clock still moves the playhead.
+      rig.runFor(1);
+      expect(c.playhead.value, closeTo(2, 1 / 30));
     });
 
     test(
