@@ -1683,6 +1683,235 @@ void main() {
       );
     });
 
+    // A preview report is made by the preview's host and by the bridge that reads it, and by the
+    // one test that stands at the host's raw door for what no real preview tells. Every stand is
+    // listed with its reason; an entry no file holds any more is stale, and the test fails on it.
+    const reportHolders = {
+      host:
+          'the host, which builds each report of what its own preview drew and told, and the '
+          'failure only its raw door tells',
+      generated:
+          "the bridge's own Dart, which its generator writes from the definition: it reads every "
+          'message and hands its report on to whatever listens',
+      'packages/dart_craft/test/preview_test.dart':
+          'the raw door of what no real preview says: this test builds the message as the '
+          'native side would tell it, and hands it to the host\'s own door',
+    };
+
+    test('so no other file of the repository makes a preview report', () {
+      expect({
+        for (final MapEntry(key: path, value: read) in reads.entries)
+          if (read.makesPreviewReports) path,
+      }, reportHolders.keys.toSet());
+    });
+
+    for (final (what, source) in [
+      (
+        'a preview answered with its own message',
+        'm.setMockMessageHandler(channelPrefix, (b) => PreviewMessage(textureId: 1));',
+      ),
+      (
+        'a status told as the native side tells it',
+        'final report = PreviewStatusMessage(state: s);',
+      ),
+      (
+        'a drawn frame told as the native side tells it',
+        'final report = PreviewShownMessage(token: t);',
+      ),
+      (
+        'a whole event told as the native side tells it',
+        'final report = PreviewEventMessage(preview: 1);',
+      ),
+      (
+        'the statistics told as the native side tells them',
+        'final report = PreviewStatsMessage(drawn: 1);',
+      ),
+      (
+        'the report of a failure',
+        'final report = pigeonMethodCodec.encodeErrorEnvelope(code: "gone");',
+      ),
+      (
+        'the stream of reports handed to a bridge',
+        'CraftBridge(previewEvents: () => stream);',
+      ),
+      (
+        'the stream of reports handed to a bridge under another name',
+        'CraftBridge(events: previewEvents);',
+      ),
+      (
+        "a message's constructor handed over as a value",
+        'final make = PreviewShownMessage.new;',
+      ),
+      (
+        "a preview's call answered by name in another package's host",
+        'host.handlers["showPreview"] = (a) => r;',
+      ),
+      (
+        'a message built with new',
+        'final report = new PreviewShownMessage(token: t);',
+      ),
+      (
+        'a message built with const',
+        'final report = const PreviewStatusMessage(state: s);',
+      ),
+      (
+        'a message told by a factory of its own type',
+        'final report = PreviewEventMessage.decode([1]);',
+      ),
+      (
+        'a factory of a message handed over as a value',
+        'final make = PreviewEventMessage.decode;',
+      ),
+      (
+        'the failure envelope handed over as a value',
+        'give(encodeErrorEnvelope);',
+      ),
+      (
+        "a preview's answer filled on the host reached along a chain",
+        'rig.host.handlers["sizePreview"] = (a) => r;',
+      ),
+      (
+        "a preview's answer filled in a cascade on the host",
+        'host..handlers["shownPreview"] = (a) => r;',
+      ),
+      (
+        "a preview's answer filled on a host that may stand absent",
+        'host?.handlers["playPreview"] = (a) => r;',
+      ),
+      (
+        "a preview's answer filled null-aware on the map itself",
+        'host.handlers?["stopPreview"] = (a) => r;',
+      ),
+      (
+        "a preview's answer filled null-aware on a map reached along a chain",
+        'rig.host.handlers?["sizePreview"] = (a) => r;',
+      ),
+      (
+        "a preview's answer filled null-aware under a key written in two pieces",
+        "host.handlers?['show' 'Preview'] = (a) => r;",
+      ),
+      (
+        "a preview's answer filled under a key written in two pieces",
+        "host.handlers['show' 'Preview'] = (a) => r;",
+      ),
+      (
+        "a preview's answer left in by putIfAbsent",
+        'handlers.putIfAbsent("showPreview", () => (a) => r);',
+      ),
+      (
+        "a preview's answer brought in by update",
+        'host.handlers.update("endPreview", (_) => (a) => r);',
+      ),
+      (
+        "a preview's answer filled whole by addAll",
+        'host.handlers.addAll({"createPreview": (a) => r});',
+      ),
+      (
+        "a preview's answer added whole by addEntries",
+        'host.handlers.addEntries([MapEntry("stopPreview", (a) => r)]);',
+      ),
+    ]) {
+      test('a preview report is found in $what', () {
+        expect(readOf('void f() { $source }').makesPreviewReports, isTrue);
+      });
+    }
+
+    // A prefix a source imported is the only distance a report name can stand at and still build:
+    // every one of these is the same act a line further down, told across that distance.
+    for (final (what, source) in [
+      (
+        'a message built through an import prefix',
+        "import 'bridge.g.dart' as bridge;\n"
+            'void f() { final report = bridge.PreviewShownMessage(token: t); }',
+      ),
+      (
+        'a message built with new through an import prefix',
+        "import 'bridge.g.dart' as bridge;\n"
+            'void f() { final report = new bridge.PreviewStatsMessage(drawn: 1); }',
+      ),
+      (
+        'a message told by a factory through an import prefix',
+        "import 'bridge.g.dart' as bridge;\n"
+            'void f() { final report = bridge.PreviewEventMessage.decode([1]); }',
+      ),
+      (
+        'a factory of a message through an import prefix handed over',
+        "import 'bridge.g.dart' as bridge;\n"
+            'void f() { final make = bridge.PreviewEventMessage.decode; }',
+      ),
+    ]) {
+      test('a preview report is found in $what', () {
+        expect(readOf(source).makesPreviewReports, isTrue);
+      });
+    }
+
+    test('a library that only reads the messages makes no report', () {
+      expect(
+        readOf(
+          'PreviewState read(PreviewStatusMessage message) => message.state;',
+        ).makesPreviewReports,
+        isFalse,
+      );
+    });
+
+    // Every way of meeting these names that reads instead of writes. The last one is the
+    // limitation the rule says of itself: keys made in another source and handed whole arrive as
+    // a name this text cannot see through.
+    for (final (where, source) in [
+      (
+        'in a generic argument naming the message',
+        'final Stream<PreviewEventMessage> events = empty;',
+      ),
+      ('in an is test', 'void tell(x) { if (x is PreviewEventMessage) {} }'),
+      ('in an as cast', 'final held = x as PreviewEventMessage;'),
+      ('in a member read of that name', 'final held = report.PreviewMessage;'),
+      (
+        'in the report stream read off its bridge',
+        'final stream = bridge.previewEvents;',
+      ),
+      (
+        'in an import that shows the name',
+        "import 'bridge.g.dart' show PreviewMessage;\nvoid f() {}",
+      ),
+      (
+        'in a doc comment naming it',
+        '/// See [PreviewMessage] and [bridge.PreviewEventMessage.decode].'
+            '\nvoid f() {}',
+      ),
+      (
+        "in the message's own definition",
+        'class PreviewMessage {\n'
+            '  PreviewMessage({required int textureId});\n'
+            '  int get textureId => 0;\n'
+            '}',
+      ),
+      (
+        'in an answer read from the host map',
+        'void f() { final answer = host.handlers["showPreview"]; }',
+      ),
+      (
+        'in an answer taken out again',
+        'void f() { handlers.remove("showPreview"); }',
+      ),
+      (
+        'in another call keyed null-aware on the map itself',
+        'void f() { host.handlers?["otherPreview"] = (a) => r; }',
+      ),
+      (
+        'in the same word keyed in another map',
+        'void f() { state["endPreview"] = (a) => r; '
+            'state.addAll({"endPreview": (a) => r}); }',
+      ),
+      (
+        'in a map made elsewhere and handed whole',
+        'void f() { host.handlers.addAll(made); }',
+      ),
+    ]) {
+      test('no report is made $where', () {
+        expect(readOf(source).makesPreviewReports, isFalse);
+      });
+    }
+
     for (final (what, source) in [
       ('in one text', "final name = 'dev.flutter.${bridgeWords}Api.m';"),
       (
