@@ -2,14 +2,20 @@
 // neither of them publishes, so the rule that a wait says, as it starts, what it waits for is
 // held in one place. Every future this package hands back is a bounded wait that names what it
 // waited for — an answer, a listenable's next word, a condition coming true, a pumped wait, a
-// settle — and a test declared with `boundedTest` or `boundedTestWidgets` hands its own limit to
-// every wait made inside it: each wait takes the lesser of its own bound and the time the test
-// has left off its limit, less the `tearMargin` the test keeps back for its own ending.
-// However many waits a test stacks up they therefore cannot add past the test, and a wait that
-// ends one says which of the two — its own bound or the test's limit — ended it. A wait outside
-// a bounded body, one made in `setUp` or in tear-down, keeps the plain `patience` it was
-// written with. Nothing waits for good: a wait that does not get what it waits for ends the test
-// with those words, before the test's own limit can say anything duller.
+// settle — and a wait holds everything it awaits inside itself to what is left of its one bound:
+// the condition's own answer, a frame asked of the app, the clock it spends. A wait that ends
+// leaves nothing of its own behind: its listener is taken off and its timer cancelled. What it
+// cannot take back — an answer still on its way — it lets go, and a thing the test must end
+// that is made after its wait gave up is ended as it comes (`made`).
+//
+// A test declared with `boundedTest` or `boundedTestWidgets` hands its own limit to every wait
+// made inside it: each wait takes the lesser of its own bound and the time the test has left off
+// its limit, less the `tearMargin` the test keeps back for what runs around its body. However
+// many waits a test stacks up they therefore cannot add past the test, and a wait that ends one
+// says which of the two — its own bound or the test's limit — ended it. A wait outside a bounded
+// body, one made in `setUp` or in tear-down, keeps the plain `patience` it was written with.
+// Nothing waits for good: a wait that does not get what it waits for ends the test with those
+// words, before the test's own limit can say anything duller.
 
 import 'dart:async';
 
@@ -25,19 +31,19 @@ import 'package:flutter_test/flutter_test.dart';
 /// test pass.
 const Duration patience = Duration(seconds: 30);
 
-/// The limit a test stands under when it names none of its own.
+/// The limit a test stands under when it names none of its own: the one definition of it.
 ///
 /// Longer than [patience] — so a wait, with its words, ends a waiting test first — and what a
-/// [boundedTest] holds every wait of its body to. Plain tests of either example also stand under
-/// their package's `dart_test.yaml`, which names this same span for the whole folder; a
-/// `testWidgets` test needs it as its own `timeout:`, since the integration binding gives those
-/// tests no limit otherwise.
+/// [boundedTest] holds every wait of its body to. Every test of either example's integration
+/// folder is declared with [boundedTest] or [boundedTestWidgets], which hand the runner this limit
+/// as the test's own; the integration binding would give a `testWidgets` test none otherwise.
 const Timeout testLimit = Timeout(Duration(minutes: 3));
 
-/// The time a bounded test keeps back off its limit for its own tear-down: patience itself, so
-/// the room a last cut wait leaves is as much as every wait of the suite was ever given, for the
-/// engine that must be asked to end, the files to remove and the listeners to let go. A
-/// tear-down slower than that is no wait's doing, and the test's own limit is finite too.
+/// The time a bounded test keeps back off its limit for what runs around its body: patience
+/// itself. The body's clock starts as the body does, so this is the room left for the test's
+/// `setUp` before it and its tear-down after it together — the engine to start and to end, the
+/// files to remove, the listeners to let go. What runs around a body slower than that is no
+/// wait's doing, and the test's own limit is finite too.
 const Duration tearMargin = patience;
 
 /// The time a running bounded test has left, carried to every wait of its body by the zone the
@@ -54,11 +60,24 @@ class _TestTime {
   Duration left() => span - _gone.elapsed;
 }
 
-/// The bound one wait was given, and which clock gave it: the wait's own `within`, or the test's
-/// remaining time when that is the lesser.
+/// The one bound of one wait, and which clock gave it: the wait's own `within`, or the test's
+/// remaining time when that is the lesser. Everything the wait awaits is held to what is left of
+/// it, so nothing inside a wait can outlast the wait.
 class _Bound {
-  _Bound.own(this.on) : left = null, span = null;
-  _Bound.byTest(this.on, this.left, this.span);
+  _Bound._(this.on, this.left, this.span) : _since = Stopwatch()..start();
+
+  /// The bound for a wait asked to wait [within]: the running bounded test's remaining time less
+  /// [tearMargin] where that is shorter, and [within] everywhere else — outside a bounded body,
+  /// and in a test whose time is nowhere near out.
+  factory _Bound(Duration within) {
+    final _TestTime? time = Zone.current[_testTimeKey] as _TestTime?;
+    if (time == null) return _Bound._(within, null, null);
+    final Duration left = time.left();
+    final Duration give = left - tearMargin;
+    return give < within
+        ? _Bound._(give, left, time.span)
+        : _Bound._(within, null, null);
+  }
 
   /// The bound the wait runs to.
   final Duration on;
@@ -69,7 +88,12 @@ class _Bound {
   /// The running test's limit. Nothing where the wait's own bound ruled.
   final Duration? span;
 
+  final Stopwatch _since;
+
   bool get byTest => left != null;
+
+  /// What is left of the bound now.
+  Duration get remaining => on - _since.elapsed;
 
   /// The words that end the test, saying which clock ended the wait — its own span, or the test
   /// running out, naming the span the test stands under and the margin it keeps back.
@@ -77,27 +101,48 @@ class _Bound {
     if (!byTest) return '$what $did within $on';
     if (on <= Duration.zero) {
       return '$what was asked when its test had no time left to wait: it stood $left '
-          'from its $span limit, $tearMargin of which the test keeps back for its own '
-          'tear-down';
+          'from its $span limit, $tearMargin of which the test keeps back for what runs '
+          'around its body';
     }
     return '$what $did within $on — the test ran out first: it had $left left of its '
-        '$span limit when the wait started, $tearMargin of which it keeps back for its '
-        'own tear-down';
+        '$span limit when the wait started, $tearMargin of which it keeps back for what '
+        'runs around its body';
+  }
+
+  /// Ends the test with [what]'s words, and [more] after them.
+  Never fails(String did, String what, [String more = '']) =>
+      fail('${ended(did, what)}$more');
+
+  /// Awaits [inside] for what is left of this bound, and fails with [what]'s words, and [more]'s
+  /// after them, when it has not answered by then: an answer that comes later counts for nothing,
+  /// and is let go.
+  Future<T> hold<T>(
+    Future<T> inside,
+    String did,
+    String what, [
+    String Function()? more,
+  ]) async {
+    final Duration rest = remaining;
+    if (rest <= Duration.zero) {
+      inside.ignore();
+      fails(did, what, more?.call() ?? '');
+    }
+    try {
+      return await inside.timeout(rest, onTimeout: () => throw const _Out());
+    } on _Out {
+      fails(did, what, more?.call() ?? '');
+    }
   }
 }
 
-/// The bound [within] shrinks to inside a running bounded test: the test's remaining time less
-/// [tearMargin] where that is shorter, and [within] everywhere else — outside a bounded body,
-/// and in a test whose time is nowhere near out.
-_Bound _boundOf(Duration within) {
-  final _TestTime? time = Zone.current[_testTimeKey] as _TestTime?;
-  if (time == null) return _Bound.own(within);
-  final Duration left = time.left();
-  final Duration give = left - tearMargin;
-  return give < within
-      ? _Bound.byTest(give, left, time.span)
-      : _Bound.own(within);
+/// The bound of a wait running out: its own type, so a `TimeoutException` that what is waited for
+/// ends with is that thing's own failure, passed on as it is, and never taken for the bound's.
+class _Out implements Exception {
+  const _Out();
 }
+
+/// The words a failed wait adds for what the waited-for thing stood at, where anything says.
+String _standing(String verb, Object? at) => at == null ? '' : '; $verb $at';
 
 /// Awaits [answer], and fails with [what]'s own words when it has not answered within [within]
 /// — or sooner still, with the test's words, when the running test has less than that left.
@@ -105,34 +150,38 @@ Future<T> answered<T>(
   Future<T> answer,
   String what, {
   Duration within = patience,
-}) async {
-  final _Bound bound = _boundOf(within);
-  if (bound.on <= Duration.zero) fail(bound.ended('did not answer', what));
-  try {
-    return await answer.timeout(bound.on);
-  } on TimeoutException {
-    fail(bound.ended('did not answer', what));
-  }
-}
+}) => _Bound(within).hold(answer, 'did not answer', what);
 
 /// Lets [span] of real time pass, and names [what] the passing was for: a wait on the clock is
 /// only honest when the passage of time is itself what the test holds — for a fact becoming
 /// true, [waitUntil] asks the fact instead. Like every wait here it is bounded, and fails with
-/// [what]'s words when the clock did not move as the test expected.
-Future<void> spend(Duration span, String what, {Duration within = patience}) =>
-    answered(Future<void>.delayed(span), '$what, after $span', within: within);
+/// [what]'s words when the clock did not move as the test expected; its timer goes with it.
+Future<void> spend(
+  Duration span,
+  String what, {
+  Duration within = patience,
+}) async {
+  final Completer<void> spent = Completer<void>();
+  final Timer timer = Timer(span, spent.complete);
+  try {
+    await _Bound(within)
+        .hold(spent.future, 'did not answer', '$what, after $span');
+  } finally {
+    timer.cancel();
+  }
+}
 
 /// Completes when [listenable] next tells its listeners, and fails rather than wait for good:
 /// with [what]'s own words, and — where the listenable itself, or [standsAt], can say it — the
 /// value it stood at throughout. Like every wait here it takes the lesser of [within] and the
-/// running test's remaining time.
+/// running test's remaining time, and its listener goes with it.
 Future<void> nextChangeOf(
   Listenable listenable, {
   String what = 'the listenable',
   Object? Function()? standsAt,
   Duration within = patience,
 }) async {
-  final _Bound bound = _boundOf(within);
+  final _Bound bound = _Bound(within);
   final Completer<void> told = Completer<void>();
   void listener() {
     if (!told.isCompleted) told.complete();
@@ -140,57 +189,51 @@ Future<void> nextChangeOf(
 
   listenable.addListener(listener);
   try {
-    if (bound.on <= Duration.zero) fail(bound.ended('told nothing', what));
-    await told.future.timeout(bound.on);
-  } on TimeoutException {
-    final Object? at =
+    await bound.hold(
+      told.future,
+      'told nothing',
+      what,
+      () => _standing(
+        'it stood at',
         standsAt?.call() ??
-        (listenable is ValueListenable<Object?> ? listenable.value : null);
-    fail(
-      '${bound.ended('told nothing', what)}'
-      '${at == null ? '' : '; it stood at $at'}',
+            (listenable is ValueListenable<Object?> ? listenable.value : null),
+      ),
     );
   } finally {
     listenable.removeListener(listener);
   }
 }
 
-/// Keeps asking [done] — pausing between the asks, never past the limit — until it comes true,
-/// and fails with [what]'s own words if it has not come true within [within] — or the remaining
-/// time of the running test, whichever is sooner — naming through [standsAt] what the waited-for
-/// thing was sitting at when we gave up waiting. The pause is the shorter of [every] and what is
-/// left of the limit, so the last ask lands at the limit itself and the wait never overshoots by
-/// a whole pause. [done] may answer immediately or take a moment to say: an asking that has to
-/// ask something of the bridge is the same wait with only the answer being late.
+/// Keeps asking [done], pausing [every] between the asks, until it comes true, and fails with
+/// [what]'s own words if it has not come true within [within] — or the remaining time of the
+/// running test, whichever is sooner — naming through [standsAt] what the waited-for thing was
+/// sitting at when we gave up waiting. [done] may answer at once or take a moment to say, as an
+/// asking that asks something of the bridge does: its answer is held to what is left of the same
+/// bound, and an answer that comes after it counts for nothing. No pause runs past the bound.
 Future<void> waitUntil(
   FutureOr<bool> Function() done,
   String what, {
   Object? Function()? standsAt,
   Duration within = patience,
   Duration every = const Duration(milliseconds: 20),
-}) async {
-  final _Bound bound = _boundOf(within);
-  final Stopwatch waited = Stopwatch()..start();
-  while (!await done()) {
-    if (bound.on <= Duration.zero || waited.elapsed > bound.on) {
-      final Object? at = standsAt?.call();
-      fail(
-        '${bound.ended('had not come', what)}'
-        '${at == null ? '' : '; it stood at $at'}',
-      );
-    }
-    final Duration left = bound.on - waited.elapsed;
-    await Future<void>.delayed(every < left ? every : left);
-  }
+}) {
+  final _Bound bound = _Bound(within);
+  return _until(
+    bound,
+    done,
+    what,
+    () => _standing('it stood at', standsAt?.call()),
+    every,
+    (Duration pause) => Future<void>.delayed(pause),
+  );
 }
 
 /// Asks [done] and draws [tester]'s frames between the asks — the wait of a widget test, where
-/// nothing an engine or a timer holds arrives unless the tester draws it. It stands under the same
-/// bound as every wait here: [within], or the running test's remaining time where that is
-/// shorter, and a wait that gives up fails with [what]'s own words and, through [standsAt], with
-/// what the screen said when it did. One wait of one loop: the pump is what this wait does between
-/// its asks, so a pumping wait takes the test's clock exactly as [waitUntil] takes it between
-/// its pauses.
+/// nothing an engine or a timer holds arrives unless the tester draws it. It is [waitUntil] with a
+/// frame in place of each pause: [done]'s answer and each frame are held to what is left of the
+/// one bound, [within] or the running test's remaining time where that is shorter, so a frame the
+/// app never draws — it draws none while it is off the screen — ends the wait with [what]'s own
+/// words and, through [standsAt], what the screen said when it did.
 Future<void> pumpUntil(
   WidgetController tester,
   FutureOr<bool> Function() done,
@@ -198,19 +241,46 @@ Future<void> pumpUntil(
   Object? Function()? standsAt,
   Duration within = patience,
   Duration every = const Duration(milliseconds: 100),
-}) async {
-  final _Bound bound = _boundOf(within);
-  final Stopwatch waited = Stopwatch()..start();
-  while (!await done()) {
-    if (bound.on <= Duration.zero || waited.elapsed > bound.on) {
-      final Object? at = standsAt?.call();
-      fail(
-        '${bound.ended('had not come', what)}'
-        '${at == null ? '' : '; it says $at'}',
-      );
-    }
-    final Duration left = bound.on - waited.elapsed;
-    await tester.pump(every < left ? every : left);
+}) {
+  final _Bound bound = _Bound(within);
+  String said() => _standing('it says', standsAt?.call());
+  return _until(
+    bound,
+    done,
+    what,
+    said,
+    every,
+    (Duration pause) => bound.hold(
+      tester.pump(pause),
+      'had not come',
+      what,
+      () => '${said()}$_noFrame',
+    ),
+  );
+}
+
+/// What a wait adds when the frame it asked of the app was never drawn.
+const String _noFrame = '; the app had not drawn the frame asked of it';
+
+/// The one loop of [waitUntil] and [pumpUntil]: ask, and between the asks do what the wait does
+/// for its time to pass — a pause, or a frame — never past what is left of [bound].
+Future<void> _until(
+  _Bound bound,
+  FutureOr<bool> Function() done,
+  String what,
+  String Function() said,
+  Duration every,
+  Future<void> Function(Duration pause) between,
+) async {
+  while (!await bound.hold(
+    Future<bool>.sync(done),
+    'had not come',
+    what,
+    said,
+  )) {
+    final Duration rest = bound.remaining;
+    if (rest <= Duration.zero) bound.fails('had not come', what, said());
+    await between(every < rest ? every : rest);
   }
 }
 
@@ -220,20 +290,50 @@ Future<void> pumpUntil(
 /// the tester's own small frame steps rather than [WidgetController.pumpAndSettle]: that asks
 /// its one duration of the real clock as well as the fake one, so on a device a settle given a
 /// whole patience would sleep a whole patience between two frames, and a screen that never
-/// comes to rest would outlast its test without ever naming itself.
+/// comes to rest would outlast its test without ever naming itself. Each frame is held to what
+/// is left of the bound, as the frames of [pumpUntil] are.
 Future<void> settleFrames(
   WidgetController tester,
   String what, {
   Duration within = patience,
 }) async {
-  final _Bound bound = _boundOf(within);
-  final Stopwatch waited = Stopwatch()..start();
+  const Duration step = Duration(milliseconds: 100);
+  const String did = 'left the screen still moving';
+  final _Bound bound = _Bound(within);
   while (tester.binding.hasScheduledFrame) {
-    if (bound.on <= Duration.zero || waited.elapsed > bound.on) {
-      fail(bound.ended('left the screen still moving', what));
-    }
-    await tester.pump(const Duration(milliseconds: 100));
+    final Duration rest = bound.remaining;
+    if (rest <= Duration.zero) bound.fails(did, what);
+    await bound.hold(
+      tester.pump(step < rest ? step : rest),
+      did,
+      what,
+      () => _noFrame,
+    );
   }
+}
+
+/// Awaits [making], a thing the test must end once it is made — an engine, a document, a preview
+/// — as [answered] awaits an answer, and sees it ended whichever way the wait goes. Made in time,
+/// it is ended by the test's tear-down, through [end], under a wait of its own named for it. Made
+/// after the wait gave up, it is ended through [end] the moment it comes: nothing of the failed
+/// test holds it to end it then, and no one is left to hear how that end goes.
+Future<T> made<T>(
+  Future<T> making,
+  String what, {
+  required FutureOr<void> Function(T made) end,
+  Duration within = patience,
+}) async {
+  final T thing;
+  try {
+    thing = await answered(making, what, within: within);
+  } on TestFailure {
+    making.then<void>((T late) => end(late)).ignore();
+    rethrow;
+  }
+  addTearDown(
+    () => answered(Future<void>.sync(() => end(thing)), 'the end of $what'),
+  );
+  return thing;
 }
 
 /// A test under [timeout], with its own time handed to every wait of [body]: a wait takes the

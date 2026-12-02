@@ -109,11 +109,11 @@ void main() {
     final Directory scratch = Directory.systemTemp.createTempSync('export-');
     addTearDown(() => scratch.deleteSync(recursive: true));
     final String container = '${scratch.path}/container';
-    final EffectsDocument document = await answered(
+    final EffectsDocument document = await made(
       EffectsDocument.start(folders: foldersIn(container)),
       'the started document',
+      end: (held) => held.dispose(),
     );
-    addTearDown(document.dispose);
     // The engine writes only inside the container it was started in.
     final Directory out = Directory('$container/out')
       ..createSync(recursive: true);
@@ -192,11 +192,11 @@ void main() {
       final Directory scratch = Directory.systemTemp.createTempSync('cancel-');
       addTearDown(() => scratch.deleteSync(recursive: true));
       final String container = '${scratch.path}/container';
-      final EffectsDocument document = await answered(
+      final EffectsDocument document = await made(
         EffectsDocument.start(folders: foldersIn(container)),
         'the started document',
+        end: (held) => held.dispose(),
       );
-      addTearDown(document.dispose);
       // The engine writes only inside the container it was started in.
       final Directory out = Directory('$container/out')
         ..createSync(recursive: true);
@@ -254,11 +254,11 @@ void main() {
       final Directory scratch = Directory.systemTemp.createTempSync('two-');
       addTearDown(() => scratch.deleteSync(recursive: true));
       final String container = '${scratch.path}/container';
-      final EffectsDocument document = await answered(
+      final EffectsDocument document = await made(
         EffectsDocument.start(folders: foldersIn(container)),
         'the started document',
+        end: (held) => held.dispose(),
       );
-      addTearDown(document.dispose);
       final Directory out = Directory('$container/out')
         ..createSync(recursive: true);
       // Long enough that the engine, which reports its progress about every 100 ms whatever its
@@ -376,14 +376,14 @@ void main() {
       final Directory scratch = Directory.systemTemp.createTempSync('movie-');
       addTearDown(() => scratch.deleteSync(recursive: true));
       final String container = '${scratch.path}/container';
-      final EffectsEngine engine = await answered(
+      final EffectsEngine engine = await made(
         EffectsEngine.start(
           folders: foldersIn(container),
           gpu: GpuChoice.cpuOnly,
         ),
         'the started engine',
+        end: (held) => held.shutDown(),
       );
-      addTearDown(engine.shutDown);
       final Directory out = Directory('$container/out')
         ..createSync(recursive: true);
       const int seconds = 4;
@@ -431,14 +431,14 @@ void main() {
       final Directory scratch = Directory.systemTemp.createTempSync('stopped-');
       addTearDown(() => scratch.deleteSync(recursive: true));
       final String container = '${scratch.path}/container';
-      final EffectsDocument document = await answered(
+      final EffectsDocument document = await made(
         EffectsDocument.start(
           folders: foldersIn(container),
           gpu: GpuChoice.cpuOnly,
         ),
         'the started document',
+        end: (held) => held.dispose(),
       );
-      addTearDown(document.dispose);
       final Directory out = Directory('$container/out')
         ..createSync(recursive: true);
       final ItemReference comp = await makeSolidComposition(
@@ -488,14 +488,14 @@ void main() {
       );
       addTearDown(() => scratch.deleteSync(recursive: true));
       final String container = '${scratch.path}/container';
-      final EffectsDocument document = await answered(
+      final EffectsDocument document = await made(
         EffectsDocument.start(
           folders: foldersIn(container),
           gpu: GpuChoice.cpuOnly,
         ),
         'the started document',
+        end: (held) => held.dispose(),
       );
-      addTearDown(document.dispose);
       final Directory out = Directory('$container/out')
         ..createSync(recursive: true);
       final ItemReference comp = await makeSolidComposition(
@@ -611,14 +611,14 @@ void main() {
       final Directory scratch = Directory.systemTemp.createTempSync('failed-');
       addTearDown(() => scratch.deleteSync(recursive: true));
       final String container = '${scratch.path}/container';
-      final EffectsEngine engine = await answered(
+      final EffectsEngine engine = await made(
         EffectsEngine.start(
           folders: foldersIn(container),
           gpu: GpuChoice.cpuOnly,
         ),
         'the started engine',
+        end: (held) => held.shutDown(),
       );
-      addTearDown(engine.shutDown);
       final Directory out = Directory('$container/out')
         ..createSync(recursive: true);
       List<String> names() => filesStarting(out, '');
@@ -703,11 +703,11 @@ void main() {
       final Directory scratch = Directory.systemTemp.createTempSync('end-');
       addTearDown(() => scratch.deleteSync(recursive: true));
       final String container = '${scratch.path}/container';
-      final EffectsDocument document = await answered(
+      final EffectsDocument document = await made(
         EffectsDocument.start(folders: foldersIn(container)),
         'the started document',
+        end: (held) => held.dispose(),
       );
-      addTearDown(document.dispose);
       final Directory out = Directory('$container/out')
         ..createSync(recursive: true);
       await makeSolidComposition(document.engine, 40);

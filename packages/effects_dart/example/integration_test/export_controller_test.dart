@@ -22,14 +22,14 @@ void main() {
     final Directory scratch = Directory.systemTemp.createTempSync(name);
     addTearDown(() => scratch.deleteSync(recursive: true));
     final String container = '${scratch.path}/container';
-    final EffectsDocument document = await answered(
+    final EffectsDocument document = await made(
       EffectsDocument.start(
         folders: foldersIn(container),
         gpu: GpuChoice.cpuOnly,
       ),
       'the started document',
+      end: (held) => held.dispose(),
     );
-    addTearDown(document.dispose);
     final ExportController exporter = ExportController(document);
     addTearDown(exporter.dispose);
     // The engine writes only inside the container it was started in.
@@ -317,14 +317,14 @@ void main() {
     );
     // The export's own engine is ended; a fresh one over the same folders reads whatever
     // stands at the output, as any app could.
-    final EffectsEngine reader = await answered(
+    final EffectsEngine reader = await made(
       EffectsEngine.start(
         folders: foldersIn(out.parent.path),
         gpu: GpuChoice.cpuOnly,
       ),
       'the started engine',
+      end: (held) => held.shutDown(),
     );
-    addTearDown(reader.shutDown);
     await expectEndedExport(
       out: out,
       name: 'ended.mp4',

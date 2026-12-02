@@ -98,11 +98,11 @@ final class CardFolders {
 
 /// Starts an engine in [folders]' container, which ends with the test.
 Future<EffectsEngine> startedIn(CardFolders folders) async {
-  final EffectsEngine engine = await answered(
+  final EffectsEngine engine = await made(
     EffectsEngine.start(folders: foldersIn(folders.container)),
     'the started engine',
+    end: (held) => held.shutDown(),
   );
-  addTearDown(engine.shutDown);
   return engine;
 }
 
@@ -844,11 +844,11 @@ void main() {
 
     setUp(() async {
       folders = await CardFolders.make();
-      document = await answered(
+      document = await made(
         EffectsDocument.start(folders: foldersIn(folders.container)),
         'the started document',
+        end: (held) => held.dispose(),
       );
-      addTearDown(document.dispose);
       // A slice is read only while it is listened to.
       for (final Listenable slice in <Listenable>[
         document.project,

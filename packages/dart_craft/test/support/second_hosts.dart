@@ -29,12 +29,43 @@ const _answering = {
   'setMockStreamHandler',
 };
 
-/// What a source holds of a stand-in for the bridge: whether it writes a channel's name, names the bridge in that way
-/// or another, and answers a channel; and every name it uses, apart from what it hides of another library.
+/// The messages a preview report is made of, and the one call that makes a report of a failure
+/// instead. Only a preview's answer, or its host's door, has business making one.
+const _previewReports = {
+  'PreviewMessage',
+  'PreviewShownMessage',
+  'PreviewEventMessage',
+  'PreviewStatusMessage',
+  'PreviewStatsMessage',
+  'encodeErrorEnvelope',
+};
+
+/// The calls a preview makes of the native side, and the stream of its reports: a source that
+/// fills the answer to one, or hands one over by its name, stands in for the native preview too.
+const _previewBridgeNames = {
+  'createPreview',
+  'showPreview',
+  'playPreview',
+  'stopPreview',
+  'shownPreview',
+  'sizePreview',
+  'endPreview',
+  'previewEvents',
+};
+
+/// The calls a map fills an entry with by itself, beside the index assignment. A map made under
+/// another name and handed whole to `addAll` holds its keys in the source it was made in, which
+/// is past what the text of this one can read.
+const _mapWriters = {'addAll', 'addEntries', 'putIfAbsent', 'update'};
+
+/// What a source holds of a stand-in for the bridge: whether it writes a channel's name, names
+/// the bridge in that way or another, answers a channel, and builds a preview's report or hands a
+/// bridge a stream of them; and every name it uses, apart from what it hides of another library.
 typedef SourceRead = ({
   bool writesAChannel,
   bool namesTheBridge,
   bool answersAChannel,
+  bool makesPreviewReports,
   Set<String> called,
 });
 
@@ -46,6 +77,7 @@ SourceRead readOf(String source) {
     writesAChannel: reader.writes,
     namesTheBridge: reader.writes || reader.names,
     answersAChannel: reader.answers,
+    makesPreviewReports: reader.previews,
     called: reader.called,
   );
 }
@@ -54,10 +86,12 @@ final class _Reader extends RecursiveAstVisitor<void> {
   bool writes = false;
   bool names = false;
   bool answers = false;
+  bool previews = false;
   final Set<String> called = {};
+  final Set<String> prefixes = {};
 
   /// The text [expression] makes, with what the program puts into it left out.
-  static String _textOf(Expression expression) => switch (expression) {
+  static String _textOf(Argument expression) => switch (expression) {
     SimpleStringLiteral(:final value) => value,
     AdjacentStrings(:final strings) => strings.map(_textOf).join(),
     StringInterpolation(:final elements) => [
@@ -90,20 +124,158 @@ final class _Reader extends RecursiveAstVisitor<void> {
   @override
   void visitBinaryExpression(BinaryExpression node) => _read(node);
 
+  // A name an import hides or shows only says which names the import brings; the source writes
+  // none of them itself.
   @override
   void visitHideCombinator(HideCombinator node) {}
 
   @override
+  void visitShowCombinator(ShowCombinator node) {}
+
+  @override
   void visitNamedArgument(NamedArgument node) {
     answers |= _answering.contains(node.name.lexeme);
+    // The one way a source hands a bridge a stream of the native preview's reports.
+    previews |= node.name.lexeme == 'previewEvents';
     super.visitNamedArgument(node);
   }
+
+  @override
+  void visitImportDirective(ImportDirective node) {
+    // A qualified name is built through an import only when this very source carried the prefix
+    // in; without one the same shape says a member of that name was read.
+    final prefix = node.prefix;
+    if (prefix != null) prefixes.add(prefix.name);
+    super.visitImportDirective(node);
+  }
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    // The host's answers filled in bulk: the map's own writer naming a preview's call fills an
+    // answer as surely as the index assignment does.
+    previews |= _fillsPreviewAnswerByMap(node);
+    super.visitMethodInvocation(node);
+  }
+
+  /// Whether [node] writes one of [_previewBridgeNames]'s calls into the host's map of answers
+  /// through one of [_mapWriters].
+  bool _fillsPreviewAnswerByMap(MethodInvocation node) =>
+      _mapWriters.contains(node.methodName.name) &&
+      _isHandlers(node.target) &&
+      switch (node.methodName.name) {
+        'addAll' => switch (node.argumentList.arguments) {
+          [SetOrMapLiteral(:final elements), ...] => elements.any(
+            (entry) =>
+                entry is MapLiteralEntry &&
+                _previewBridgeNames.contains(_textOf(entry.key)),
+          ),
+          _ => false,
+        },
+        'addEntries' => switch (node.argumentList.arguments) {
+          [ListLiteral(:final elements), ...] => elements.any(
+            _keyOfMapEntryIsAPreviewCall,
+          ),
+          _ => false,
+        },
+        _ => switch (node.argumentList.arguments) {
+          [final key, ...] => _previewBridgeNames.contains(_textOf(key)),
+          _ => false,
+        },
+      };
+
+  /// Whether [entry] is a `MapEntry` built with one of [_previewBridgeNames]'s calls as its key.
+  static bool _keyOfMapEntryIsAPreviewCall(CollectionElement entry) =>
+      switch (entry) {
+        MethodInvocation(:final methodName, :final argumentList)
+            when methodName.name == 'MapEntry' =>
+          switch (argumentList.arguments) {
+            [final key, ...] => _previewBridgeNames.contains(_textOf(key)),
+            _ => false,
+          },
+        _ => false,
+      };
+
+  @override
+  void visitInstanceCreationExpression(InstanceCreationExpression node) {
+    // An explicit `new` or `const` keeps its type's name out of the identifiers this walk visits,
+    // so what is built stands only here. And a constructor named past its type keeps the type in
+    // the slot an import prefix fills, with or without one of those in front.
+    final type = node.constructorName.type;
+    final through = type.importPrefix?.name.lexeme;
+    previews |=
+        _previewReports.contains(type.name.lexeme) ||
+        (through != null && _previewReports.contains(through));
+    super.visitInstanceCreationExpression(node);
+  }
+
+  @override
+  void visitAssignmentExpression(AssignmentExpression node) {
+    // Filling the answer to a preview's call in the host's hands is standing in for its native
+    // side. No whole map is ever assigned to `handlers` in its place: the host's is final.
+    final written = node.leftHandSide;
+    previews |= switch (written) {
+      // The parser gives a null-aware index at this same node, so one arm reads a plain
+      // write to the map and a null-aware one alike, key and all.
+      IndexExpression(:final target, :final index) when _isHandlers(target) =>
+        _previewBridgeNames.contains(_textOf(index)),
+      _ => false,
+    };
+    super.visitAssignmentExpression(node);
+  }
+
+  /// Whether [target] names the host's map of scripted answers however the host is reached: the
+  /// map under its own name, beside its host, further along a property chain, in a cascade's own
+  /// section, and any of these read null-aware.
+  static bool _isHandlers(Expression? target) => switch (target) {
+    SimpleIdentifier(:final name) => name == 'handlers',
+    PrefixedIdentifier(:final identifier) => identifier.name == 'handlers',
+    PropertyAccess(:final propertyName) => propertyName.name == 'handlers',
+    _ => false,
+  };
 
   @override
   void visitSimpleIdentifier(SimpleIdentifier node) {
     called.add(node.name);
     names |= _bridgeNames.contains(node.name);
     answers |= _answering.contains(node.name) && !_isHandedToAHost(node);
+    // A preview's report is built wherever its message's name, or the failure envelope's, stands
+    // as a thing of its own: the name a call runs under, one a member is read off, a tear-off
+    // handed over, each of these through an import prefix as well. A type kept as a type builds
+    // nothing, and the analyzer holds a type's name off the identifiers this walk visits; a name
+    // beside a field says a field of that name was read, and a name in a doc comment points at
+    // what to read up, neither of them a report made.
+    previews |=
+        _previewReports.contains(node.name) &&
+        !_readsAMember(node) &&
+        !_insideADocComment(node);
+    // The preview's report stream slipped into a call under whatever name it is given there: a
+    // bridge so started hears its reports as the native side sends them, which stands in too.
+    previews |= switch (node.parent) {
+      NamedArgument() => node.name == 'previewEvents',
+      _ => false,
+    };
+  }
+
+  /// Whether [node] names a member read off something rather than a report: `report.PreviewMessage`
+  /// reads a member of that name, and only `bridge.PreviewMessage`, the prefix this source
+  /// imported, builds a report through it.
+  bool _readsAMember(SimpleIdentifier node) => switch (node.parent) {
+    PropertyAccess(:final propertyName) => propertyName == node,
+    // A constructor named in the message's own definition names the definition, never a report.
+    ConstructorDeclaration() => true,
+    PrefixedIdentifier(:final prefix, :final identifier) =>
+      identifier == node && !prefixes.contains(prefix.name),
+    _ => false,
+  };
+
+  /// Whether [node] sits in a doc comment, where `[PreviewMessage]` and [bridge.PreviewEventMessage]
+  /// say which names to read up, never a report built.
+  static bool _insideADocComment(SimpleIdentifier node) {
+    for (AstNode? outer = node.parent; outer != null; outer = outer.parent) {
+      if (outer is Comment) return true;
+      if (outer is CompilationUnit) return false;
+    }
+    return false;
   }
 
   /// Whether [name] is the messenger's setter handed whole to a host's `install`, which is how every test stands the

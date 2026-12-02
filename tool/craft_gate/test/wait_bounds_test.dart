@@ -9,49 +9,68 @@
 // wait on:
 //
 //  * a future the shared package hands back. Every future `integration_waits` gives out is a
-//    bounded wait that says what it waits for — the package says so in its own words, and its own
-//    tests hold it to that — so any of them ends a test by name;
+//    bounded wait that says what it waits for, and everything it awaits inside is held to the same
+//    bound — the package says so in its own words, and its own tests hold it to that — so any of
+//    them ends a test by name. A function handed to one of its waits (a condition to ask, an end
+//    to run) is that wait's to bound;
 //  * a function of these folders that the rule itself bounds. A function here is bounded when
 //    every wait inside it is one of these allowed forms — the same test the rule applies to a
 //    test body, applied to a helper: a body whose awaits all end by name ends by name, however
 //    deep the helpers reach. Nothing here is trusted by its name or its file: a returned future
 //    is traced to what made it, and a helper that waits bare stands unbounded and names whoever
 //    awaits it along with its own waits;
-//  * the tester's own frame work — its pumps, taps, typing and gesture steps, which advance the
-//    fake clock and finish at the frame they stand for, and `runAsync`, whose waited-on real
-//    work is the body at the call, held to this rule itself. The tester's own settling stands
-//    refused among them: it would wait ten minutes by default, longer than any test here, and
-//    speaks of the pump and not the step, so the shared `settleFrames` waits it and names it;
-//  * a join or a chain of allowed waits — `Future.wait` of them, a `.then` on one — which add
-//    no waiting of their own to what they wait on.
+//  * the tester's own steps that draw no frame — a tap, a gesture's steps, making a widget
+//    visible — and `runAsync`, whose waited-on real work is the body at the call, held to this
+//    rule itself. Every other step of the tester waits for a frame the app draws, which on a
+//    device it draws only while it is on the screen, so it is refused like any other wait and
+//    goes through the shared package;
+//  * a join or a chain of allowed waits — `Future.wait` of futures it lists one by one, a `.then`
+//    on one — and an `expectLater` of a future, which add no waiting of their own to what they
+//    wait on.
 //
 // Everything else that is waited on — a package call, a getter's future, a Flutter draw or
-// readback, a helper whose own awaits this rule cannot bound, a future handed over without a
-// name it can be traced to — is named at its file and line, and stands until it goes through the
-// shared package, which ends the test by the name of what it waited for. A future *handed* to
-// `expectLater`, `Future.wait`, `.then` or the tester's `runAsync` counts the same as one
-// awaited: a wait begins when the future is set running, not where the await stands, so each of
-// two futures waited on together is bounded where it was made, and the join says both their
-// names.
+// readback, a helper whose own awaits this rule cannot bound, a future held where the rule cannot
+// follow it to what made it — is named at its file and line, and stands until it goes through the
+// shared package, which ends the test by the name of what it waited for. Where the analyzer cannot
+// resolve a future to one of the allowed forms, it is refused, never allowed. So:
 //
-// What a static rule cannot see, it says here: a future kept in a local is traced back to what
-// made it, so no name hides a wrap; a future carried in a field of an object is not traced into
-// the object that stored it — reading such a field back and waiting on it is itself refused, so
-// nothing escapes into one unseen; a
-// future kept by code outside these folders is bounded only by whatever names it there; and a
-// wait no one awaits — a `.timeout` that ends nothing, say — waits for nothing and is refused
-// where it stands all the same. The runtime bound catches what no static eye reaches: a test
-// declared with the package's bounded words hands its own limit to every wait of its body, so
-// even a wait this rule let pass cannot outlast the test, and says so with the test's words.
+//  * a future is waited on wherever it is awaited, returned, handed to `expectLater`,
+//    `Future.wait` or the tester's `runAsync`, or given back by a function written as one
+//    expression; a wait begins when the future is set running, so each of two futures waited on
+//    together is bounded where it was made, and the join says both their names;
+//  * a function that answers a future, handed over rather than called — `addTearDown(x.end)` —
+//    is waited on by whatever it was handed to, and is weighed as the future it answers; handed
+//    to a shared wait it is that wait's to bound, and handed to a function of these folders it is
+//    held wherever that function uses it;
+//  * a method of these folders that overrides one a package outside them declares — a
+//    messenger's `send` — gives what it returns to that package, which waits on it inside the call
+//    the test gives to the shared waits: what it returns is not weighed, its own awaits are, and a
+//    test that awaits it directly is refused;
+//  * a name is followed to what it holds only where it is a final local: a variable that can be
+//    given another value, a parameter, and a field or a top-level variable are held by what this
+//    rule cannot see, and a future read from one is refused;
+//  * a join is allowed only where it lists its futures one by one — written in the call or held in
+//    a final local — through a collection's `for` and `if`; one handed a list it cannot read, a
+//    spread or an iterable made some other way, is refused, since what it waits on is unknown;
+//  * `expectLater` is allowed only over a future or a function written at the call, whose own
+//    future is weighed there; over a stream, or anything else, its matcher would wait for good;
+//  * `await for` over a stream, which ends only when the stream does, is refused;
+//  * a `.then` that nothing waits on is no wait: it observes a future and holds no test;
+//  * a declaration the runner times with its own default — `setUpAll`, `tearDownAll` — is refused,
+//    since that default is no longer than one wait.
+//
+// The runtime bound holds what no static count can: a test declared with the package's bounded
+// words hands its own limit to every shared wait of its body, so however many waits it stacks up
+// they cannot add past the test, and the one that runs out says so with the test's words.
 //
 // The rule reads every file through the analyzer, which is the only tool that can tell a call of
 // the framework's own `test` and `testWidgets` from a function someone named the same, tell a
 // Future from a non-future whatever the names beside it say, resolve a call behind the name a
-// variable wears, and say whether a limit is a finite span rather than `Timeout.none` wearing a
-// number's clothes. The plants prove the rule bites, both ways: a refused shape planted is named,
-// and an allowed one passes. They stand on a copy of the repository in a folder of its own — a
-// test never edits the repository it stands in — where every planted file goes back byte for byte
-// and the whole copy is removed at the end.
+// variable wears, and evaluate a limit as the compiler would, rather than as a reader of its own
+// spells it. The plants prove the rule bites, both ways: a refused shape planted is named, at its
+// file, by the words of the branch that refuses it, and an allowed one passes. They stand on a
+// copy of the repository in a folder of its own — a test never edits the repository it stands in
+// — where every planted file goes back byte for byte and the whole copy is removed at the end.
 
 import 'dart:io';
 
@@ -64,55 +83,49 @@ import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
-import 'package:yaml/yaml.dart';
 
 import 'test_tree.dart';
 
 void main() {
   final repo = coreRepository();
 
-  test('every wait of both examples\' integration folders is bounded: every awaited future, and '
-      'every future handed to an expectLater, a join or a chain, is a shared wait, the future of '
-      'a folder function the rule itself bounds, or the tester\'s own frame work; tests are '
-      'declared bounded; no listenable is waited for nameless; and no future is timed', () async {
+  test('every wait of both examples\' integration folders is bounded: every awaited future, every '
+      'future returned or handed to an expectLater, a join or a chain, and every function that '
+      'answers a future handed over, is a shared wait, the future of a folder function the rule '
+      'itself bounds, or a step of the tester that draws no frame; tests are declared bounded; '
+      'no listenable is waited for nameless; and no future is timed', () async {
     expect(await waitProblems(repo), isEmpty);
   }, timeout: const Timeout(Duration(minutes: 10)));
 
   test(
-    'the shared waits file keeps patience shorter than a test\'s own limit, and each '
-    'example\'s dart_test.yaml names that same limit for the whole suite',
+    'the shared waits file keeps patience shorter than a test\'s own limit',
     () async {
       expect(await waitsProblems(repo), isEmpty);
     },
     timeout: const Timeout(Duration(minutes: 5)),
   );
 
-  test('a plant that waits a package call, a getter\'s future, a Flutter future, a helper '
-      'future that was left to stand awaited late, a namespace call, an expectLater of an '
-      'unbounded future, or a nameless listenable is named; a plant that waits only what the rule '
-      'allows passes; and limits, suites and durations are weighed as their own tools weigh them '
-      '— on a copy, and the repository this test stands in is not touched', () async {
+  test('each refused shape, planted, is named at its file by its own branch\'s words; each allowed '
+      'form, planted, passes; limits are weighed as the compiler evaluates them — on a copy, and '
+      'the repository this test stands in is not touched', () async {
     final copy = _copyForPlants(repo);
     addTearDown(() => copy.deleteSync(recursive: true));
 
-    Future<void> plant(
+    /// Writes [to] in place of [from] in the copy's [file], with [tail] after the file's end,
+    /// runs [rule] over the copy, and puts the file back byte for byte, whatever the rule said.
+    Future<List<String>> planted(
       String file,
       String from,
       String to,
-      Future<List<String>> Function() rule,
-    ) async {
-      // The copy holds the file as the repository does; the planted bytes go into the copy
-      // alone, and the rule reads the copy.
+      Future<List<String>> Function(Directory copy) rule, {
+      String tail = '',
+    }) async {
       final original = File(p.join(repo.path, file)).readAsStringSync();
       expect(original, contains(from), reason: 'plant site in $file');
       final path = File(p.join(copy.path, file));
       try {
-        path.writeAsStringSync(original.replaceFirst(from, to));
-        expect(
-          await rule(),
-          isNotEmpty,
-          reason: 'the rule let a plant in $file pass',
-        );
+        path.writeAsStringSync(original.replaceFirst(from, to) + tail);
+        return await rule(copy);
       } finally {
         path.writeAsStringSync(original);
         expect(
@@ -123,158 +136,280 @@ void main() {
       }
     }
 
+    /// A refused shape: the rule names [file] with [words], the words of the one branch the
+    /// shape is planted for, so a branch that broke is not hidden by another that names the
+    /// same line.
+    Future<void> refused(
+      String file,
+      String from,
+      String to,
+      String words,
+      Future<List<String>> Function(Directory copy) rule, {
+      String tail = '',
+    }) async {
+      final said = await planted(file, from, to, rule, tail: tail);
+      expect(
+        said.where((line) => line.startsWith('$file:') && line.contains(words)),
+        isNotEmpty,
+        reason: 'the rule did not name the plant in $file with "$words": $said',
+      );
+    }
+
+    /// The other half of a plant: a form the rule must let stand, planted, to prove it bit the
+    /// refused shape and not the file it stands in.
     Future<void> allowed(
       String file,
       String from,
       String to,
-      Future<List<String>> Function() rule,
-    ) async {
-      // The other half of a plant: a form the rule must let stand, planted, to prove it bit the
-      // refused shape and not the file it stands in.
-      final original = File(p.join(repo.path, file)).readAsStringSync();
-      expect(original, contains(from), reason: 'plant site in $file');
-      final path = File(p.join(copy.path, file));
-      try {
-        path.writeAsStringSync(original.replaceFirst(from, to));
-        expect(
-          await rule(),
-          isEmpty,
-          reason: 'the rule refused a plant in $file it must allow',
-        );
-      } finally {
-        path.writeAsStringSync(original);
-      }
+      Future<List<String>> Function(Directory copy) rule, {
+      String tail = '',
+    }) async {
+      expect(
+        await planted(file, from, to, rule, tail: tail),
+        isEmpty,
+        reason: 'the rule refused a plant in $file it must allow',
+      );
     }
 
-    // Patience as long as a test's own limit, so a limit rather than a wait would end a
-    // waiting test; and a suite whose dart_test.yaml moves off the shared limit.
-    await plant(
+    // Patience as long as a test's own limit, so a limit rather than a wait would end a waiting
+    // test.
+    await refused(
       _waitsFile,
       'Duration(seconds: 30)',
       'Duration(minutes: 4)',
-      () => waitsProblems(copy),
-    );
-    await plant(
-      'packages/dart_craft/example/dart_test.yaml',
-      'timeout: 3m',
-      'timeout: 45s',
-      () => waitsProblems(copy),
-    );
-    await plant(
-      'packages/effects_dart/example/dart_test.yaml',
-      'timeout: 3m',
-      'timeout: 45s',
-      () => waitsProblems(copy),
+      'patience reaches the limit',
+      waitsProblems,
     );
 
-    // The suite's timeout is the test runner's to read: the same three minutes written
-    // as `180000ms` is the suite's own limit and passes, where a relative `2x`, a longer
-    // `1d` and a nonsense `1mo` each name another limit than the shared one.
-    await allowed(
-      'packages/effects_dart/example/dart_test.yaml',
-      'timeout: 3m',
-      'timeout: 180000ms',
-      () => waitsProblems(copy),
-    );
-    await plant(
-      'packages/effects_dart/example/dart_test.yaml',
-      'timeout: 3m',
-      'timeout: 2x',
-      () => waitsProblems(copy),
-    );
-    await plant(
-      'packages/effects_dart/example/dart_test.yaml',
-      'timeout: 3m',
-      'timeout: 1d',
-      () => waitsProblems(copy),
-    );
-    await plant(
-      'packages/effects_dart/example/dart_test.yaml',
-      'timeout: 3m',
-      'timeout: 1mo',
-      () => waitsProblems(copy),
-    );
-    // A shared limit whose days component goes unread would pass for the plain minutes the
-    // suites stand at: the days must be weighed into it, or nothing may pass for it. A test
-    // limit of a whole day is a whole day to the rule, and long enough to stand.
-    await plant(
-      _waitsFile,
-      '= Timeout(Duration(minutes: 3));',
-      '= Timeout(Duration(days: 1, minutes: 3));',
-      () => waitsProblems(copy),
-    );
-    await allowed(
-      'packages/dart_craft/example/integration_test/bridge_test.dart',
-      'timeout: testLimit,',
-      'timeout: const Timeout(Duration(days: 1)),',
-      () => waitProblems(copy),
-    );
-
-    // A test declared plain, a bounded limit shorter than the suite's, a limit of none, a
-    // future timed in the folder, and a package call awaited bare — all on bridge_test,
-    // where every shape these rules hold stands.
-    await plant(
-      'packages/dart_craft/example/integration_test/bridge_test.dart',
+    // A test declared plain, a declaration the runner times by its default, a bounded limit
+    // shorter than the suite's, a limit of none, and a future timed in the folder — on
+    // bridge_test, where every shape these rules hold stands.
+    const bridge =
+        'packages/dart_craft/example/integration_test/bridge_test.dart';
+    await refused(
+      bridge,
       '  boundedTest(',
       '  test(',
-      () => waitProblems(copy),
+      'a test declared plain',
+      waitProblems,
     );
-    await plant(
-      'packages/dart_craft/example/integration_test/bridge_test.dart',
+    await refused(
+      bridge,
       'timeout: testLimit,',
       'timeout: const Timeout(Duration(minutes: 1)),',
-      () => waitProblems(copy),
+      'a test limit shorter than the suite\'s own',
+      waitProblems,
     );
-    await plant(
-      'packages/dart_craft/example/integration_test/bridge_test.dart',
+    await refused(
+      bridge,
       'timeout: testLimit,',
       'timeout: Timeout.none,',
-      () => waitProblems(copy),
+      'a limit of none',
+      waitProblems,
     );
-    await plant(
-      'packages/dart_craft/example/integration_test/bridge_test.dart',
+    await refused(
+      bridge,
       "'what was under way when the context went to reach the object still "
           "held',\n      );",
       "'what was under way when the context went to reach the object still "
           "held',\n      ).timeout(const Duration(seconds: 1));",
-      () => waitProblems(copy),
+      'a future timed here',
+      waitProblems,
     );
-    await plant(
-      'packages/dart_craft/example/integration_test/bridge_test.dart',
+    await refused(
+      bridge,
       "await answered(mine.request('echo', {'still': true}), 'the echo')",
       "await mine.request('echo', {'still': true})",
-      () => waitProblems(copy),
+      'a future a call answers with no words',
+      waitProblems,
+    );
+
+    // A limit is what the compiler makes of it: three minutes spelt through a named constant
+    // stands, and so does a whole day; a factor of the runner's default names no span at all.
+    await allowed(
+      bridge,
+      'timeout: testLimit,',
+      'timeout: const Timeout(Duration(minutes: plantedMinutes)),',
+      waitProblems,
+      tail: '\nconst int plantedMinutes = 3;\n',
+    );
+    await allowed(
+      bridge,
+      'timeout: testLimit,',
+      'timeout: const Timeout(Duration(days: 1)),',
+      waitProblems,
+    );
+    await refused(
+      bridge,
+      'timeout: testLimit,',
+      'timeout: const Timeout.factor(2),',
+      'a limit of none',
+      waitProblems,
     );
 
     // A listenable waited for with no name, on the export controller's status.
-    await plant(
+    await refused(
       'packages/effects_dart/example/integration_test/export_controller_test.dart',
       "exporter.status,\n        what: 'the export controller\\'s status, told next',",
       "exporter.status,",
-      () => waitProblems(copy),
+      'a listenable waited for without a name',
+      waitProblems,
     );
 
     // A namespace call awaited bare: a call operator of a package namespace, not a plain method.
-    await plant(
+    await refused(
       'packages/effects_dart/example/integration_test/engine_test.dart',
       'await answered(\n        engine.edit.history(steps: 2.0),\n        \'the history read back two steps\',\n      );',
       'await engine.edit.history(steps: 2.0);',
-      () => waitProblems(copy),
+      'a future a call answers with no words',
+      waitProblems,
     );
 
-    // PLANTS
-  }, timeout: const Timeout(Duration(minutes: 20)));
+    // Each shape below is planted as a test of its own in jobs_test, beside the ones it holds.
+    const jobs = 'packages/dart_craft/example/integration_test/jobs_test.dart';
+    const anchor =
+        '  IntegrationTestWidgetsFlutterBinding.ensureInitialized();\n';
+    Future<void> refusedTest(String body, String words, {String tail = ''}) =>
+        refused(
+          jobs,
+          anchor,
+          '$anchor$body\n',
+          words,
+          waitProblems,
+          tail: tail,
+        );
+    Future<void> allowedTest(String body, {String tail = ''}) =>
+        allowed(jobs, anchor, '$anchor$body\n', waitProblems, tail: tail);
+
+    await refusedTest("  setUpAll(() {});", 'a setUpAll or tearDownAll');
+    // A name that can be given another future is followed to nothing: what it holds when it is
+    // awaited is not what it was first given.
+    await refusedTest('''
+  boundedTest('planted', () async {
+    var pending = answered(Future<void>.value(), 'a first wait');
+    pending = Completer<void>().future;
+    await pending;
+  });''', 'a future held where this rule cannot follow it');
+    // A final name is followed to what made it, through a chain, with no end of its own.
+    await allowedTest('''
+  boundedTest('planted', () async {
+    final chained = answered(Future<int>.value(1), 'a value').then((n) => n + 1);
+    await chained;
+  });''');
+    await refusedTest('''
+  boundedTest('planted', () async {
+    final chained = CraftEngine.running().then((found) => found.length);
+    await chained;
+  });''', 'a future a call answers with no words');
+    // A join lists its futures one by one, through a collection's for and if, or it is refused.
+    await allowedTest('''
+  boundedTest('planted', () async {
+    await Future.wait(<Future<void>>[
+      if (plantedOn) answered(Future<void>.value(), 'a first wait'),
+      for (var n = 0; n < 2; n++) answered(Future<void>.value(), 'wait \$n'),
+    ]);
+  });''', tail: '\nconst bool plantedOn = true;\n');
+    await refusedTest('''
+  boundedTest('planted', () async {
+    final pending = <Future<void>>[answered(Future<void>.value(), 'a wait')];
+    await Future.wait(pending.toList());
+  });''', 'a join of futures this rule cannot list');
+    await refusedTest('''
+  boundedTest('planted', () async {
+    final pending = <Future<void>>[Completer<void>().future];
+    await Future.wait(pending);
+  });''', 'a future read from its place');
+    await refusedTest('''
+  boundedTest('planted', () async {
+    await Future.wait(<Future<void>>[...<Future<void>>[Completer<void>().future]]);
+  });''', 'a join of futures this rule cannot list');
+    await refusedTest(
+      '''
+  boundedTest('planted', () async {
+    await Future.wait(<Future<void>>[if (plantedOn) Completer<void>().future]);
+  });''',
+      'a future read from its place',
+      tail: '\nconst bool plantedOn = true;\n',
+    );
+    // expectLater over a stream waits on the stream's matcher for good.
+    await refusedTest('''
+  boundedTest('planted', () async {
+    await expectLater(StreamController<int>().stream, emitsDone);
+  });''', 'an expectLater over what is no future');
+    await allowedTest('''
+  boundedTest('planted', () async {
+    await answered(
+      expectLater(StreamController<int>().stream, emitsDone),
+      'the stream at its end',
+    );
+  });''');
+    // A function that answers a future, handed over: the taker waits on what it answers.
+    await refusedTest('''
+  boundedTest('planted', () async {
+    final engine = await answered(CraftEngine.start(standInNoun), 'a start');
+    addTearDown(engine.shutDown);
+  });''', 'a function handed over');
+    // A frame of the app, waited for bare.
+    await refusedTest('''
+  boundedTestWidgets('planted', (tester) async {
+    await tester.pump();
+  });''', 'a step of the tester that waits for a frame');
+    await allowedTest('''
+  boundedTestWidgets('planted', (tester) async {
+    await answered(tester.pump(), 'a frame of the app');
+  });''');
+    // A future kept in a field, read back.
+    await refusedTest(
+      '''
+  boundedTest('planted', () async {
+    await PlantedHolder().held;
+  });''',
+      'a future read from a field',
+      tail: '''
+class PlantedHolder {
+  final Future<void> held = Future<void>.value();
+}
+''',
+    );
+    // A method written as one expression gives back what it stands on.
+    await refusedTest(
+      '''
+  boundedTest('planted', () async {
+    await PlantedHolder().running();
+  });''',
+      'whose own waits this rule does not bound',
+      tail: '''
+class PlantedHolder {
+  Future<List<CraftEngine>> running() => CraftEngine.running();
+}
+''',
+    );
+    // A stream waited for to its end.
+    await refusedTest('''
+  boundedTest('planted', () async {
+    await for (final _ in StreamController<int>().stream) {}
+  });''', 'a stream waited for to its end');
+    // An observer that nothing waits on holds no test.
+    await allowedTest('''
+  boundedTest('planted', () async {
+    final job = Completer<int>().future;
+    job.then((_) {}, onError: (Object _) {}).ignore();
+  });''');
+  }, timeout: const Timeout(Duration(minutes: 30)));
 }
 
 /// A copy of the repository for the plants: every file its listing names, byte for byte, plus the
 /// one package configuration pub wrote at the root — its paths reach the copy's own folders, so
 /// the analyzer resolves the copy as it resolves the tree. What the configuration's packages
-/// hold outside the repository (the Flutter SDK, the pub cache) is read where it stands.
+/// hold outside the repository (the Flutter SDK, the pub cache) is read where it stands. The
+/// listing is git's NUL-separated one, which writes every path as it is; a path git still lists
+/// that no longer stands in the tree, a file removed and not yet committed, is no part of it.
 Directory _copyForPlants(Directory repo) {
   final listed = Process.runSync('git', [
     'ls-files',
     '-co',
     '--exclude-standard',
+    '-z',
   ], workingDirectory: repo.path);
   expect(
     listed.exitCode,
@@ -289,12 +424,17 @@ Directory _copyForPlants(Directory repo) {
   );
   final copy = Directory.systemTemp.createTempSync('wait-bounds-');
   void copyFile(String rel) {
+    final source = p.join(repo.path, rel);
+    if (FileSystemEntity.typeSync(source, followLinks: false) ==
+        FileSystemEntityType.notFound) {
+      return;
+    }
     final target = File(p.join(copy.path, rel));
     target.parent.createSync(recursive: true);
-    File(p.join(repo.path, rel)).copySync(target.path);
+    File(source).copySync(target.path);
   }
 
-  for (final rel in (listed.stdout as String).split('\n')) {
+  for (final rel in (listed.stdout as String).split('\u0000')) {
     if (rel.isNotEmpty) copyFile(rel);
   }
   copyFile(p.join('.dart_tool', 'package_config.json'));
@@ -307,28 +447,29 @@ const _folders = [
   'packages/effects_dart/example/integration_test',
 ];
 
-/// Where the one waits file lives now, in the package both examples import.
+/// Where the one waits file lives, in the package both examples import.
 const _waitsFile = 'tool/integration_waits/lib/waits.dart';
 
 /// What breaks the rule that every wait of those folders is bounded and named, one line per
-/// fault: a test declared plain rather than bounded; a bounded test whose own limit is none or
-/// shorter than the suite's; a future timed in the folder, where no words name what it waited
-/// for; a listenable waited for without a name; and a future waited on that is none of the
-/// allowed forms — with every waited-on value read as the analyzer types it, never as its name
-/// sounds.
+/// fault, each at its file and line: a declaration the runner times by a limit of its own; a
+/// bounded test whose own limit is none or shorter than the suite's; a future timed in the
+/// folder, where no words name what it waited for; a listenable waited for without a name; a
+/// stream waited for to its end; and a future waited on, or a function that answers one handed
+/// over, that is none of the allowed forms — with every value read as the analyzer types it,
+/// never as its name sounds.
 Future<List<String>> waitProblems(Directory repo) async {
   final (limit, readProblems) = await _sharedTestLimit(repo);
   final found = <String>[...readProblems];
   final root = repo.resolveSymbolicLinksSync();
-  _folderPaths = [for (final rel in _folders) p.join(root, rel) + p.separator];
+  final rule = _Rule([
+    for (final rel in _folders) p.join(root, rel) + p.separator,
+  ]);
   final waits = <_Wait>[];
   final inside = <Element, List<_Wait>>{};
-  final names = <Element, Expression>{};
   found.addAll(
-    await _readEach(repo, limit, names, (site) {
-      final wait = _Wait(site.waited, site.where);
+    await _readEach(repo, limit, rule, (wait) {
       waits.add(wait);
-      if (site.inFunction case final element?) {
+      if (wait.inFunction case final element?) {
         inside.putIfAbsent(element, () => <_Wait>[]).add(wait);
       }
     }),
@@ -336,174 +477,266 @@ Future<List<String>> waitProblems(Directory repo) async {
   // What a folder function bounds is what its own waits bound: the helpers are not trusted but
   // held to this same rule, until no more of them can stand bounded. A helper that still waits
   // bare never joins, and names its own waits and whoever awaits it in turn; one with no waits
-  // of its own bounds trivially, and is absent from both maps.
-  final bounded = <Element, List<_Wait>>{};
+  // of its own bounds trivially.
+  rule.withWaits.addAll(inside.keys);
   var grew = true;
   while (grew) {
     grew = false;
-    for (final entry in inside.entries.toList()) {
-      if (bounded.containsKey(entry.key)) continue;
-      if (entry.value.every(
-        (wait) => _unallowed(wait.waited, bounded, names) == null,
-      )) {
-        bounded[entry.key] = const <_Wait>[];
+    for (final entry in inside.entries) {
+      if (rule.bounded.contains(entry.key)) continue;
+      if (entry.value.every((wait) => rule.unallowed(wait) == null)) {
+        rule.bounded.add(entry.key);
         grew = true;
       }
     }
   }
-  // What the rule never bounded keeps its waits on record, so a wait of one says so at the call
-  // too, and not only in its own body.
-  for (final entry in inside.entries) {
-    bounded.putIfAbsent(entry.key, () => entry.value);
-  }
-  final faults = <String>[];
   for (final wait in waits) {
-    final why = _unallowed(wait.waited, bounded, names);
-    if (why != null) {
-      faults.add('${wait.where}: $why [${wait.waited.toSource()}]');
+    if (rule.unallowed(wait) case final why?) {
+      found.add('${wait.where}: $why [${wait.waited.toSource()}]');
     }
   }
-  found
-    ..addAll(faults)
-    ..sort();
-  return found;
+  return found..sort();
 }
 
-/// One place a future is waited on: the value itself and the file and line to name it with.
+/// One place a future is waited on — or a function that answers one is handed over, [handed] —
+/// with the folder function standing around it (nothing, at the top of a test body) and the file
+/// and line to name it with.
 class _Wait {
-  _Wait(this.waited, this.where);
+  _Wait(this.waited, this.inFunction, this.where, {this.handed = false});
 
   final Expression waited;
+  final Element? inFunction;
   final String where;
+  final bool handed;
 }
 
-/// Why a waited-on value [waited] stands outside the allowed forms, or null when it stands
-/// inside one. Every value's own static type says whether it is a wait at all; the analyzer's
-/// element says what made it, which no name could be trusted to tell.
-String? _unallowed(
-  Expression waited,
-  Map<Element, List<_Wait>> bounded,
-  Map<Element, Expression> names,
-) {
-  if (!_isWait(waited.staticType)) {
-    return null; // not a wait: nothing bounds it, nothing asks.
-  }
-  final madeBy = _madeBy(waited, names);
-  final library = madeBy?.library.uri.toString() ?? '';
-  // The shared package's futures are its waits: it says so, and its tests hold it to it.
-  if (library.startsWith('package:integration_waits/')) return null;
-  if (madeBy != null && _isTesterFrameWork(madeBy)) return null;
-  // The joining and chaining forms wait on the futures they were given, every one of which this
-  // rule weighed where it stood; they wait on no future of their own.
-  if (_ownsFuture(madeBy)) {
-    switch (madeBy!.name) {
-      case 'wait':
-        return null;
-      case 'then' || 'whenComplete' || 'catchError':
-        final Expression target = switch (waited) {
-          MethodInvocation(:final target?) => target,
-          _ => waited,
-        };
-        return _unallowed(target, bounded, names);
+/// The rule's judgement of a wait, over the names the walk recorded and the folder functions it
+/// has found bounded so far.
+class _Rule {
+  _Rule(this.folderPaths);
+
+  /// The folders the rule holds, as absolute paths.
+  final List<String> folderPaths;
+
+  /// Every local of the folders that was given a value as it was declared, and that value.
+  final Map<Element, Expression> names = {};
+
+  /// The folder functions that wait on anything, and those of them found bounded so far.
+  final Set<Element> withWaits = {};
+  final Set<Element> bounded = {};
+
+  /// The methods of these folders that a package outside them calls — each overrides a member
+  /// declared there, as a messenger's `send` does — whose futures that package waits on, inside
+  /// the call the test gives to the shared waits.
+  final Set<Element> calledFromOutside = {};
+
+  /// Why [wait] stands outside the allowed forms, or null when it stands inside one.
+  String? unallowed(_Wait wait) => wait.handed
+      ? _unallowedHanded(wait.waited)
+      : _unallowedFuture(wait.waited);
+
+  /// Why the future [waited] stands outside the allowed forms. Every value's own static type says
+  /// whether it is a wait at all; the analyzer's element says what made it, which no name could be
+  /// trusted to tell.
+  String? _unallowedFuture(Expression waited) {
+    if (!_isWait(waited.staticType)) {
+      return null; // not a wait: nothing bounds it, nothing asks.
     }
+    final source = _source(waited);
+    if (source == null) return _heldNowhere;
+    final madeBy = _madeBy(source);
+    if (madeBy != null) {
+      if (_ownsFuture(madeBy) && source is MethodInvocation) {
+        switch (madeBy.name) {
+          // A join waits on the futures it was given, each weighed where it stands, and on no
+          // future of its own — where it lists them.
+          case 'wait':
+            final given = source.argumentList.arguments.firstOrNull;
+            return given is Expression && _listed(given) != null
+                ? null
+                : 'a join of futures this rule cannot list one by one: list them in the '
+                      'join, or give the join to answered(...)';
+          // A chain waits on what it chains from; its callbacks' own futures are weighed in
+          // their bodies.
+          case 'then' || 'whenComplete' || 'catchError':
+            if (source.target case final target?) {
+              return _unallowedFuture(target);
+            }
+        }
+      }
+      // expectLater waits on the future it is given, weighed at the call, or on the one a
+      // function written at the call gives back, weighed in its body — and on nothing else.
+      if (madeBy.name == 'expectLater' && _isFramework(madeBy)) {
+        final actual = source is MethodInvocation
+            ? source.argumentList.arguments.firstOrNull
+            : null;
+        return actual is FunctionExpression ||
+                (actual is Expression && _isWait(actual.staticType))
+            ? null
+            : 'an expectLater over what is no future, whose matcher waits on it for good: '
+                  'give the expectLater to answered(...)';
+      }
+    }
+    // A function written here and called where it stands gives back what its body stands on,
+    // weighed in its body.
+    if (source case FunctionExpressionInvocation(:final function)
+        when _source(function) is FunctionExpression) {
+      return null;
+    }
+    final why = _unallowedMaker(madeBy);
+    if (why == null || why.isNotEmpty) return why;
+    return switch (source) {
+      MethodInvocation() || FunctionExpressionInvocation() =>
+        'a future a call answers with no words and no bound of its own: give it to '
+            'answered(...), which ends the test with its name when it does not answer',
+      InstanceCreationExpression() =>
+        'a future made here with no words and no bound of its own: give it to '
+            'answered(...), which ends the test with its name when it does not answer',
+      PropertyAccess() || PrefixedIdentifier() || SimpleIdentifier() =>
+        'a future read from its place, which none of the words here names: give it to '
+            'answered(...), which ends the test with its name when it does not answer',
+      _ =>
+        'a future none of the allowed forms waits on: only a shared wait, a function of '
+            'these folders this rule bounds, or a step of the tester that draws no frame '
+            'may be waited on',
+    };
   }
-  // `expectLater` waits on the future it was given — weighed where the call stood — and on no
-  // future of its own; its matcher cannot end a test that its future cannot outlive. The
-  // widget-test file gives its own of the same name, which frames the wait with the tester's
-  // pumps: the same right, from the tester's own place.
-  if (madeBy != null &&
-      madeBy.name == 'expectLater' &&
-      (library.startsWith('package:test_api/') ||
-          library.startsWith('package:matcher/') ||
-          library.startsWith('package:flutter_test/'))) {
-    return null;
+
+  /// Why the function value [handed], given to something that waits on what it answers, stands
+  /// outside the allowed forms: it is weighed as the future it answers, by the function it is.
+  String? _unallowedHanded(Expression handed) {
+    final source = _source(handed);
+    if (source == null) return _heldNowhere;
+    // A function written here gives back what its body stands on, weighed in its body.
+    if (source is FunctionExpression) return null;
+    final element = _element(source);
+    if (element is! ExecutableElement ||
+        (element is PropertyAccessorElement && !element.isOriginDeclaration)) {
+      return 'a function handed over that this rule cannot follow to what it answers: hand '
+          'over a function written here, which gives what it answers to answered(...)';
+    }
+    final why = _unallowedMaker(element);
+    if (why == null || why.isNotEmpty) return why;
+    return 'a function handed over whose future nothing bounds or names '
+        '(${element.displayName}): hand over a function written here, which gives it to '
+        'answered(...)';
   }
-  // A function of these folders, held to this same rule: bounded by its own waits, or not at
-  // all. One with no waits of its own bounds trivially.
-  if (madeBy != null && madeBy is! VariableElement) {
-    if (_declaredHere(madeBy)) {
-      if (bounded[madeBy]?.isEmpty ?? true) return null;
+
+  /// Null when a future [madeBy] makes is an allowed wait — the shared package's, a step of the
+  /// tester that draws no frame, or a function of these folders this rule bounds; the words of a
+  /// refusal that is [madeBy]'s own; and nothing to say, where nothing allows it and the caller
+  /// names the shape.
+  String? _unallowedMaker(ExecutableElement? madeBy) {
+    final library = madeBy?.library.uri.toString() ?? '';
+    // The shared package's futures are its waits: it says so, and its tests hold it to it.
+    if (library.startsWith('package:integration_waits/')) return null;
+    if (madeBy != null && library.startsWith('package:flutter_test/')) {
+      return _drawsNoFrame(madeBy)
+          ? null
+          : 'a step of the tester that waits for a frame the app draws, which it draws only '
+                'while it is on the screen: give it to answered(...)';
+    }
+    if (madeBy != null && _declaredHere(madeBy)) {
+      if (madeBy is PropertyAccessorElement && !madeBy.isOriginDeclaration) {
+        return 'a future read from a field or a variable of these folders, which this rule '
+            'cannot follow to what stored it: hold it in a final local, or give it to answered(...)';
+      }
+      if (calledFromOutside.contains(madeBy)) {
+        return 'a wait of ${madeBy.displayName}, which these folders write for a package outside '
+            'them to call and wait on: waited on here, give it to answered(...)';
+      }
+      if (!withWaits.contains(madeBy) || bounded.contains(madeBy)) return null;
       return madeBy is PropertyAccessorElement
           ? 'a future read from ${madeBy.displayName}, which these folders declare but whose '
                 'own waits this rule does not bound: fix what it waits there'
           : 'a wait of ${madeBy.displayName}, which these folders declare but whose own waits '
                 'this rule does not bound: fix what it waits there';
     }
+    return '';
   }
-  return switch (waited) {
-    PropertyAccess() || PrefixedIdentifier() || SimpleIdentifier() =>
-      'a future read from its place, which none of the words here names: give it to '
-          'answered(...), which ends the test with its name when it does not answer',
-    InstanceCreationExpression() =>
-      'a future made here with no words and no bound of its own: give it to '
-          'answered(...), which ends the test with its name when it does not answer',
-    _ =>
-      'a future none of the allowed forms waits on: only a shared wait, a function of '
-          'these folders this rule bounds, or the tester\'s own frame work may be waited on',
-  };
-}
 
-/// Whether [madeBy] lives in one of the folders the rule holds, comparing the library's file
-/// location (the analyzer gives it as a `file:` uri) with each folder's absolute path.
-bool _declaredHere(ExecutableElement madeBy) {
-  final uri = madeBy.library.identifier;
-  final path = uri.startsWith('file:') ? Uri.parse(uri).toFilePath() : uri;
-  return _folderPaths.any(path.startsWith);
-}
+  /// The words for a future held where this rule cannot follow it.
+  static const _heldNowhere =
+      'a future held where this rule cannot follow it to what made it — a variable that may be '
+      'given another, a parameter, or a field: hold it in a final local, or give it to '
+      'answered(...)';
 
-/// The function or getter that made [waited]: its element, resolved through whatever name the
-/// value wears — behind a namespace, behind a property, behind a prefix, and through a name of
-/// convenience holding nothing but a reference to one of these folders' own functions.
-ExecutableElement? _madeBy(Expression waited, Map<Element, Expression> names) {
-  final made = switch (waited) {
-    MethodInvocation(:final methodName) => methodName.element,
-    FunctionExpressionInvocation() => switch (waited.function) {
+  /// The expression a value stands for: itself, or — where it is a final local, or wears one —
+  /// what that local was given as it was declared, followed as far as such names go. Null where
+  /// a name holds what this rule cannot follow: a local that may be given another value, or one
+  /// given nothing as it was declared.
+  Expression? _source(Expression value, [Set<Element>? seen]) {
+    switch (value) {
+      case ParenthesizedExpression(:final expression):
+        return _source(expression, seen);
+      case SimpleIdentifier(:final element)
+          when element is LocalVariableElement:
+        final given = names[element];
+        if (!(element.isFinal || element.isConst) || given == null) return null;
+        seen ??= <Element>{};
+        if (!seen.add(element)) return null;
+        return _source(given, seen);
+      default:
+        return value;
+    }
+  }
+
+  /// The futures a join lists, one by one, through a collection's `for` and `if`, or null where
+  /// it is handed something it cannot list: a variable that is no final list written out, a
+  /// spread, or an iterable made some other way.
+  List<Expression>? _listed(Expression argument) {
+    final source = _source(argument);
+    if (source is! ListLiteral) return null;
+    final listed = <Expression>[];
+    bool list(CollectionElement element) => switch (element) {
+      Expression() => (listed..add(element)).isNotEmpty,
+      ForElement(:final body) => list(body),
+      IfElement(:final thenElement, :final elseElement) =>
+        list(thenElement) && (elseElement == null || list(elseElement)),
+      _ => false,
+    };
+    return source.elements.every(list) ? listed : null;
+  }
+
+  /// Whether [madeBy] lives in one of the folders the rule holds, comparing the library's file
+  /// location (the analyzer gives it as a `file:` uri) with each folder's absolute path.
+  bool _declaredHere(Element madeBy) {
+    final uri = madeBy.library?.identifier ?? '';
+    final path = uri.startsWith('file:') ? Uri.parse(uri).toFilePath() : uri;
+    return folderPaths.any(path.startsWith);
+  }
+
+  /// The function or getter that made [source]: its element, resolved through whatever name the
+  /// value wears — behind a namespace, behind a property, behind a prefix, and through a final
+  /// local holding nothing but a reference to a function.
+  ExecutableElement? _madeBy(Expression source) {
+    final made = switch (source) {
+      MethodInvocation(:final methodName) => methodName.element,
       // A call of a call operator stands as an invocation of a property — a namespace like
-      // engine.edit.history is one — and reaches the same packages by the same right.
-      PropertyAccess(:final propertyName) => propertyName.element,
-      // A function called under a name of its own stands on that name; the name is followed
-      // to the function it wears below.
-      SimpleIdentifier(:final element) => element,
-      PrefixedIdentifier(:final identifier) => identifier.element,
-      _ => null,
-    },
-    PropertyAccess(:final propertyName) => propertyName.element,
-    PrefixedIdentifier(:final identifier) => identifier.element,
-    SimpleIdentifier(:final element) => element,
-    _ => null,
-  };
-  return switch (made) {
-    final ExecutableElement element => element,
-    // A folder function worn by a local's name (`final preview = rig.preview;`) is that
-    // function: tracing the name is not tracing what a value carries.
-    final VariableElement name => _heldName(name, names, 0),
-    _ => null,
-  };
+      // engine.edit.history is one — and a function called under a name of its own stands on
+      // that name, followed to the function it wears.
+      FunctionExpressionInvocation(:final function) => switch (_source(
+        function,
+      )) {
+        final Expression called => _element(called),
+        null => null,
+      },
+      InstanceCreationExpression(:final constructorName) =>
+        constructorName.element,
+      _ => _element(source),
+    };
+    return made is ExecutableElement ? made : null;
+  }
 }
 
-/// The function [name] stands for when it holds nothing but a reference to one — the local's
-/// own initializer, followed through no more than a couple of such names. An initializer that
-/// makes its value right here (`final told = nextChangeOf(...)`) lends that maker to the name:
-/// what made what the name holds made the wait the name is awaited under.
-ExecutableElement? _heldName(
-  VariableElement name,
-  Map<Element, Expression> names,
-  int depth,
-) {
-  if (depth > 3) return null;
-  final given = names[name];
-  if (given == null) return null;
-  final made = switch (given) {
-    PropertyAccess(:final propertyName) => propertyName.element,
-    PrefixedIdentifier(:final identifier) => identifier.element,
-    SimpleIdentifier(:final element) => element,
-    _ => null,
-  };
-  if (made is ExecutableElement) return made;
-  if (made is VariableElement) return _heldName(made, names, depth + 1);
-  // Not a bare name or reference: whatever call or expression made the value made the wait too.
-  return _madeBy(given, names);
-}
+/// The element a name, a property or a tear-off stands on.
+Element? _element(Expression source) => switch (source) {
+  PropertyAccess(:final propertyName) => propertyName.element,
+  PrefixedIdentifier(:final identifier) => identifier.element,
+  SimpleIdentifier(:final element) => element,
+  FunctionReference(:final function) => _element(function),
+  _ => null,
+};
 
 /// Whether a value of this type is a wait: a Future or a FutureOr, the static types that say a
 /// value is waited on whatever the names beside it claim.
@@ -512,6 +745,10 @@ bool _isWait(DartType? type) =>
     type.element.library.uri.toString() == 'dart:async' &&
     (type.element.name == 'Future' || type.element.name == 'FutureOr');
 
+/// Whether a value of this type is a function that answers a wait.
+bool _answersWait(DartType? type) =>
+    type is FunctionType && _isWait(type.returnType);
+
 /// Whether [madeBy] is a member of the runner's own `Future` class, where the joins and chains
 /// that wait on what they are given live.
 bool _ownsFuture(Element? madeBy) =>
@@ -519,248 +756,126 @@ bool _ownsFuture(Element? madeBy) =>
     madeBy.library.uri.toString() == 'dart:async' &&
     madeBy.enclosingElement?.name == 'Future';
 
-/// The types whose calls the frame clock alone answers for: the tester's pumps, taps, typing and
-/// gestures, and `runAsync`, which waits only on real work whose body this rule itself holds.
-/// `pumpAndSettle` stands refused among them: its own ten-minute default outlasts any test here
-/// and says of the pump and not of the step, so the shared `settleFrames` waits it; the tester's
-/// `waitFor` keeps finding under the same too-long default, and a shared pumping wait watches it.
-bool _isTesterFrameWork(ExecutableElement madeBy) {
-  if (!madeBy.library.uri.toString().startsWith('package:flutter_test/')) {
-    return false;
-  }
-  final owner = madeBy.enclosingElement;
-  if (owner is! InterfaceElement) return false;
-  if (!const {
-    'WidgetTester',
-    'WidgetController',
-    'TestGesture',
-    'TestTextInput',
-    'TestPointer',
-    'LiveTestWidgetsFlutterBinding',
-    'AutomatedTestWidgetsFlutterBinding',
-    'TestWidgetsFlutterBinding',
-  }.contains(owner.name)) {
-    return false;
-  }
-  return madeBy.name != 'pumpAndSettle' && madeBy.name != 'waitFor';
+/// Whether [element] is the test framework's own.
+bool _isFramework(Element element) {
+  final library = element.library?.uri.toString() ?? '';
+  return library.startsWith('package:flutter_test/') ||
+      library.startsWith('package:test_api/') ||
+      library.startsWith('package:matcher/');
 }
 
-/// The span `dart_test.yaml` names, as the test runner reads it: null for none, for a relative
-/// factor, and for anything the runner would itself refuse.
-int? _yamlSpan(String text) {
-  try {
-    return Timeout.parse(text).duration?.inMicroseconds;
-  } on FormatException {
-    return null;
-  }
-}
+/// The steps of the tester that draw no frame, by the class that declares each: a tap and the
+/// gesture under it, which hand pointer events to the binding and wait for nothing it draws;
+/// making a widget visible, which jumps its scroll view at no duration; and `runAsync`, which waits
+/// only on real work whose body this rule itself holds. Every other step of the tester — a pump,
+/// a widget pumped, text entered, a settle, a find that waits — asks the app for a frame and
+/// waits until it is drawn, which on a device it is only while the app is on the screen.
+const _frameless = <String, Set<String>>{
+  'WidgetController': {'tap', 'tapAt', 'startGesture', 'ensureVisible'},
+  'WidgetTester': {'runAsync'},
+  'TestGesture': {'up', 'down', 'moveBy', 'moveTo', 'cancel'},
+};
+
+bool _drawsNoFrame(ExecutableElement madeBy) =>
+    _frameless[madeBy.enclosingElement?.name]?.contains(madeBy.name) ?? false;
 
 /// The span `testLimit` names in the shared package, in microseconds, with the faults that kept
 /// it from being read. Every bounded test's own limit is weighed against it.
 Future<(int?, List<String>)> _sharedTestLimit(Directory repo) async {
+  final (waits, problems) = await _readWaits(repo);
+  if (waits == null) return (null, problems);
+  final limit = waits.spanOf('testLimit');
+  if (limit == null) {
+    return (
+      null,
+      ['$_waitsFile: testLimit names no finite span this rule can read'],
+    );
+  }
+  return (limit, const <String>[]);
+}
+
+/// What breaks the rule the shared waits file stands under: patience as long as the limit a test
+/// holds itself to, so the limit rather than a wait would end a waiting test.
+Future<List<String>> waitsProblems(Directory repo) async {
+  final (waits, problems) = await _readWaits(repo);
+  if (waits == null) return problems;
+  final patience = waits.spanOf('patience');
+  final limit = waits.spanOf('testLimit');
+  if (patience == null || limit == null) {
+    return [
+      '$_waitsFile: it must name patience and testLimit as finite spans this rule can read',
+    ];
+  }
+  return [
+    if (patience >= limit)
+      '$_waitsFile: patience reaches the limit a test holds itself to, so the limit, '
+          'not a wait, would end the test',
+  ];
+}
+
+/// The shared waits file's top-level constants, read through the analyzer, with the faults that
+/// kept it from being read.
+Future<(_Waits?, List<String>)> _readWaits(Directory repo) async {
   final folder = repo.resolveSymbolicLinksSync();
   final path = p.join(folder, _waitsFile);
   final contexts = AnalysisContextCollection(includedPaths: [folder]);
   try {
-    final session = contexts.contextFor(path).currentSession;
-    final read = await session.getResolvedUnit(path);
+    final read = await contexts
+        .contextFor(path)
+        .currentSession
+        .getResolvedUnit(path);
     if (read is! ResolvedUnitResult) {
       return (null, ['$_waitsFile: the analyzer cannot read it']);
     }
-    final waits = _Waits(read.libraryElement);
-    final limit = waits.spanOf('testLimit');
-    if (limit == null) {
-      return (
-        null,
-        ['$_waitsFile: testLimit names no finite span this rule can read'],
-      );
-    }
-    return (limit, const <String>[]);
+    return (_Waits(read.libraryElement), const <String>[]);
   } finally {
     await contexts.dispose();
   }
 }
 
-/// What breaks the one-definition rule the shared waits file stands under, one line per fault:
-/// patience as long as the limit a test holds itself to, and a folder whose `dart_test.yaml`
-/// names the suite another span than the package names one test.
-Future<List<String>> waitsProblems(Directory repo) async {
-  final folder = repo.resolveSymbolicLinksSync();
-  final path = p.join(folder, _waitsFile);
-  final contexts = AnalysisContextCollection(includedPaths: [folder]);
-  final found = <String>[];
-  try {
-    final session = contexts.contextFor(path).currentSession;
-    final read = await session.getResolvedUnit(path);
-    if (read is! ResolvedUnitResult) {
-      return ['$_waitsFile: the analyzer cannot read it'];
-    }
-    final waits = _Waits(read.libraryElement);
-    final patience = waits.spanOf('patience');
-    final limit = waits.spanOf('testLimit');
-    if (patience == null || limit == null) {
-      found.add(
-        '$_waitsFile: it must name patience and testLimit as finite spans this rule can read',
-      );
-    } else if (patience >= limit) {
-      found.add(
-        '$_waitsFile: patience reaches the limit a test holds itself to, so the limit, '
-        'not a wait, would end the test',
-      );
-    }
-    for (final rel in _folders) {
-      final suite = p.join(folder, p.dirname(rel), 'dart_test.yaml');
-      if (!File(suite).existsSync()) {
-        found.add(
-          '${p.dirname(rel)}: no dart_test.yaml to name the suite\'s own limit, '
-          'which must be the shared testLimit',
-        );
-        continue;
-      }
-      final doc = loadYaml(File(suite).readAsStringSync());
-      final named = doc is Map ? doc['timeout'] : null;
-      final span = named is String ? _yamlSpan(named) : null;
-      if (span == null || limit == null || span != limit) {
-        found.add(
-          '${p.dirname(rel)}: its dart_test.yaml names '
-          '${named == null ? "no timeout" : '"$named"'} as the suite\'s limit, and '
-          '$_waitsFile names ${_spanWords(limit)} as a test\'s own',
-        );
-      }
-    }
-  } finally {
-    await contexts.dispose();
-  }
-  return found;
-}
-
-/// The shared waits file's top-level constants and functions by name, so spans can be weighed
-/// from the analyzer and not guessed from text.
+/// The shared waits file's top-level constants by name, so spans are weighed as the compiler
+/// evaluates them and not guessed from text.
 class _Waits {
   _Waits(LibraryElement library) {
     for (final variable in library.topLevelVariables) {
-      members['${variable.name}'] = variable;
-    }
-    for (final function in library.topLevelFunctions) {
-      members['${function.name}'] = function;
+      spans['${variable.name}'] = _spanValue(variable.computeConstantValue());
     }
   }
 
-  final Map<String, Element> members = {};
+  final Map<String, int?> spans = {};
 
-  int? spanOf(String name) {
-    final member = members[name];
-    return member is VariableElement
-        ? _spanValue(member.computeConstantValue())
-        : null;
-  }
+  int? spanOf(String name) => spans[name];
 }
 
-String _spanWords(int? micros) =>
-    micros == null ? 'no finite span' : '$micros microseconds';
-
-/// The span [value] names, in microseconds: a `Timeout` over a `Duration`, or a `Duration`
-/// spelled with its own word for the unit. Null when the value is none, infinite, names a
-/// component this table cannot weigh, or spells no span the rule can read at all.
+/// The span [value] names, in microseconds, as the analyzer evaluated it: a `Timeout` over a
+/// `Duration`, whose length is the one field the SDK's constructor computes it into,
+/// `inMicroseconds`. Null when the value is none, a factor of the runner's default, or no span at
+/// all — and for every span, were the SDK to keep its length under another name, so the rule
+/// refuses every limit rather than pass one it cannot read.
 int? _spanValue(DartObject? value) {
   if (value == null || value.isNull) return null;
-  final invocation = value.constructorInvocation;
-  if (invocation == null) return null;
-  final typeName = '${value.type}';
-  if (typeName == 'Timeout') {
-    if (invocation.positionalArguments.isEmpty) return null;
-    return _spanValue(invocation.positionalArguments.first);
+  final type = value.type;
+  if (type is! InterfaceType) return null;
+  final library = type.element.library.uri.toString();
+  if (type.element.name == 'Timeout' &&
+      library.startsWith('package:test_api/')) {
+    return _spanValue(value.getField('duration'));
   }
-  if (typeName == 'Duration') {
-    var micros = 0;
-    var known = false;
-    var unread = false;
-    invocation.namedArguments.forEach((unit, amount) {
-      final factor = _durationUnits[unit];
-      final count = amount.toIntValue();
-      if (factor == null || count == null) {
-        unread = true;
-        return;
-      }
-      micros += factor * count;
-      known = true;
-    });
-    return known && !unread ? micros : null;
+  if (type.element.name == 'Duration' && library == 'dart:core') {
+    return value.getField('inMicroseconds')?.toIntValue();
   }
   return null;
 }
 
-const _durationUnits = <String, int>{
-  'microseconds': 1,
-  'milliseconds': 1000,
-  'seconds': 1000000,
-  'minutes': 60000000,
-  'hours': 3600000000,
-  'days': 86400000000,
-};
-
-/// The span the expression [expression] names, in microseconds, or null when it names none the
-/// rule can read: `Timeout.none`, a bare `null`, and a limit the rule cannot follow to a number
-/// all give null.
-int? _span(Expression expression) {
-  switch (expression) {
-    case SimpleIdentifier(element: final element):
-      return switch (element) {
-        final VariableElement variable => _spanValue(
-          variable.computeConstantValue(),
-        ),
-        // A name of a constant is the constant's getter, which knows its variable.
-        PropertyAccessorElement(:final variable) => _spanValue(
-          variable.computeConstantValue(),
-        ),
-        _ => null,
-      };
-    case InstanceCreationExpression(:final bool isConst) when isConst:
-      final arguments = expression.argumentList.arguments;
-      switch (expression.constructorName.toSource()) {
-        case 'Timeout':
-          final positional = arguments.whereType<Expression>().toList();
-          if (positional.isEmpty) return null;
-          return _span(positional.first);
-        case 'Duration':
-          var micros = 0;
-          for (final argument in arguments.whereType<NamedArgument>()) {
-            final factor = _durationUnits[argument.name.lexeme];
-            final count = switch (argument.argumentExpression) {
-              final IntegerLiteral literal => literal.value,
-              SimpleIdentifier(element: final element) => switch (element) {
-                final VariableElement variable => _spanValue(
-                  variable.computeConstantValue(),
-                ),
-                PropertyAccessorElement(:final variable) => _spanValue(
-                  variable.computeConstantValue(),
-                ),
-                _ => null,
-              },
-              _ => null,
-            };
-            if (factor == null || count == null) return null;
-            micros += factor * count;
-          }
-          return micros;
-      }
-      return null;
-  }
-  return null;
-}
-
-/// The folders the rule holds, as absolute paths, set for each repository the rule is read over.
-List<String> _folderPaths = const [];
-
-/// Resolves every Dart file of the rule's folders and runs the declaration walk on each:
-/// [waits] hears every place a wait begins, so the caller can weigh them together — a helper
-/// bounds its callers only once its own waits are bounded, which one file alone cannot say.
-/// Faults around a test's declaration are named where the walk finds them.
+/// Resolves every Dart file of the rule's folders and walks each: [onWait] hears every place a
+/// wait begins, so the caller can weigh them together — a helper bounds its callers only once its
+/// own waits are bounded, which one file alone cannot say. Faults around a test's declaration are
+/// named where the walk finds them.
 Future<List<String>> _readEach(
   Directory repo,
   int? limit,
-  Map<Element, Expression> names,
-  void Function(_Site site) waits,
+  _Rule rule,
+  void Function(_Wait wait) onWait,
 ) async {
   final folder = repo.resolveSymbolicLinksSync();
   final contexts = AnalysisContextCollection(includedPaths: [folder]);
@@ -783,18 +898,15 @@ Future<List<String>> _readEach(
           continue;
         }
         final file = p.relative(path, from: folder);
-        int lineOf(int offset) => read.lineInfo.getLocation(offset).lineNumber;
-        final unit = read.unit;
-        unit.accept(
+        String at(AstNode node) =>
+            '$file:${read.lineInfo.getLocation(node.offset).lineNumber}';
+        read.unit.accept(
           _Hold(
             limit,
-            names,
-            (node, what) {
-              found.add('$file:${lineOf(node.offset)}: $what');
-            },
-            (node, inFunction) {
-              waits(_Site(node, inFunction, '$file:${lineOf(node.offset)}'));
-            },
+            rule,
+            (node, what) => found.add('${at(node)}: $what'),
+            (node, inFunction, {bool handed = false}) =>
+                onWait(_Wait(node, inFunction, at(node), handed: handed)),
           ),
         );
       }
@@ -805,30 +917,18 @@ Future<List<String>> _readEach(
   return found;
 }
 
-/// One place a wait begins, as the walk found it: the future waited on, the folder function
-/// standing around it — nothing, at the top of a test body — and where to name it.
-class _Site {
-  _Site(this.waited, this.inFunction, this.where);
-
-  final Expression waited;
-  final Element? inFunction;
-  final String where;
-}
-
 /// Walks one file for what stands outside the rule around a test's declaration, and gathers
 /// every place a wait begins for the caller to weigh together. Nothing in these folders is
 /// exempt — the waits moved out of the folders into the package, so a wait here is a wait of the
 /// whole folder, and one without the package's words is a wait of none, everywhere here.
 class _Hold extends RecursiveAstVisitor<void> {
-  _Hold(this._limit, this._names, this._onProblem, this._onWait);
+  _Hold(this._limit, this._rule, this._onProblem, this._onWait);
 
   final int? _limit;
-
-  /// Every local of the folders that wears nothing but a reference to a function, and the
-  /// reference it was given: names are followed to the function behind them, nowhere else.
-  final Map<Element, Expression> _names;
+  final _Rule _rule;
   final void Function(AstNode node, String what) _onProblem;
-  final void Function(Expression waited, Element? inFunction) _onWait;
+  final void Function(Expression waited, Element? inFunction, {bool handed})
+  _onWait;
 
   /// The named function this place in the file stands inside, or nothing: a body passed to
   /// `boundedTest` or `setUp` is nobody's, and every wait it holds is weighed where it stands.
@@ -845,30 +945,51 @@ class _Hold extends RecursiveAstVisitor<void> {
   @override
   void visitMethodDeclaration(MethodDeclaration node) {
     final outside = _in;
-    _in = node.declaredFragment?.element;
+    final method = node.declaredFragment?.element;
+    _in = method;
+    if (method != null && _overridesOutside(method)) {
+      _rule.calledFromOutside.add(method);
+    }
     super.visitMethodDeclaration(node);
     _in = outside;
   }
+
+  /// Whether [method] overrides a member a package outside these folders declares, which that
+  /// package calls and waits on: what it gives back is the package's to bound, inside the call
+  /// the test waits on, so its returns are not this rule's to weigh — its own awaits still are.
+  bool _overridesOutside(ExecutableElement method) {
+    final owner = method.enclosingElement;
+    final name = method.name;
+    if (owner is! InterfaceElement || name == null) return false;
+    return owner.allSupertypes.any((type) {
+      final member =
+          type.element.getMethod(name) ?? type.element.getGetter(name);
+      return member != null && !_rule._declaredHere(member);
+    });
+  }
+
+  /// Whether what the walk stands in now is written for a package outside these folders to
+  /// call: its returns and what it hands over are that package's to wait on.
+  bool get _forOutside => _rule.calledFromOutside.contains(_in);
 
   @override
   void visitVariableDeclaration(VariableDeclaration node) {
     super.visitVariableDeclaration(node);
     final given = node.initializer;
     final name = node.declaredFragment?.element;
-    if (given != null && name != null) {
-      _names[name] = given;
-    }
+    if (given != null && name != null) _rule.names[name] = given;
   }
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
     super.visitMethodInvocation(node);
-    final library = node.methodName.element?.library?.uri.toString() ?? '';
-    final framework =
-        library.startsWith('package:flutter_test/') ||
-        library.startsWith('package:test_api/') ||
-        library.startsWith('package:matcher/');
-    final shared = library.startsWith('package:integration_waits/');
+    final element = node.methodName.element;
+    final framework = element != null && _isFramework(element);
+    final shared =
+        element?.library?.uri.toString().startsWith(
+          'package:integration_waits/',
+        ) ??
+        false;
     switch (node.methodName.name) {
       case 'test' || 'testWidgets' when framework:
         _onProblem(
@@ -876,6 +997,12 @@ class _Hold extends RecursiveAstVisitor<void> {
           'a test declared plain: declare it with boundedTest or '
           'boundedTestWidgets, so every wait inside it takes a share of the '
           'test\'s own time',
+        );
+      case 'setUpAll' || 'tearDownAll' when framework:
+        _onProblem(
+          node,
+          'a setUpAll or tearDownAll, which the runner times by its own default, '
+          'no longer than one wait: do what a test needs in setUp, or in the test',
         );
       case 'boundedTest' || 'boundedTestWidgets' when shared:
         final limits = node.argumentList.arguments
@@ -885,12 +1012,14 @@ class _Hold extends RecursiveAstVisitor<void> {
         if (limits.isEmpty) {
           break; // the default, testLimit, is finite by the other rule
         }
-        final span = _span(limits.single.argumentExpression);
+        final span = _spanValue(
+          limits.single.argumentExpression.computeConstantValue()?.value,
+        );
         if (span == null) {
           _onProblem(
             node,
-            'a limit of none, no span, or a span this rule cannot read: the '
-            'test would outrun its waits or wait for good',
+            'a limit of none, no span, or one the compiler cannot evaluate: '
+            'the test would outrun its waits or wait for good',
           );
         } else if (_limit != null && span < _limit) {
           _onProblem(
@@ -919,33 +1048,41 @@ class _Hold extends RecursiveAstVisitor<void> {
       case 'expectLater' when framework:
         // expectLater waits on the future it is given wherever the call stands: it is one of
         // the places a wait begins, so that future goes through the rule right here.
-        for (final given
-            in node.argumentList.arguments.whereType<Expression>().take(1)) {
+        if (node.argumentList.arguments.firstOrNull case final Expression given
+            when _isWait(given.staticType)) {
           _onWait(given, _in);
         }
-      case 'wait' when _ownsFuture(node.methodName.element):
-        // A joined wait: every future it was given began waiting at its own making, and each
-        // goes through the rule there; the join itself waits on nothing they do not name.
-        if (node.argumentList.arguments.first case final Expression given) {
-          for (final future in _futuresGiven(given)) {
+      case 'wait' when _ownsFuture(element):
+        // A joined wait: every future it lists began waiting at its own making, and each goes
+        // through the rule there; a join that lists none it can read is refused where it is
+        // waited on.
+        if (node.argumentList.arguments.firstOrNull
+            case final Expression given) {
+          for (final future in _rule._listed(given) ?? const <Expression>[]) {
             _onWait(future, _in);
           }
         }
-      case 'then' || 'whenComplete' || 'catchError'
-          when _ownsFuture(node.methodName.element):
-        if (node.target case final target?) _onWait(target, _in);
     }
   }
 
-  /// The futures a join was given: each element of the list it stands on, every one weighed
-  /// where it stands. A join handed a value the rule cannot trace is left to the runtime bound,
-  /// which ends the test by its own words when such a wait outlasts it.
-  List<Expression> _futuresGiven(Expression argument) {
-    if (argument is! ListLiteral) return const [];
-    return [
-      for (final element in argument.elements)
-        if (element is Expression && _isWait(element.staticType)) element,
-    ];
+  @override
+  void visitArgumentList(ArgumentList node) {
+    super.visitArgumentList(node);
+    // A function handed to a shared wait is that wait's to bound; one handed to a function of
+    // these folders is held there, by this rule, wherever that function uses it.
+    if (_forOutside || _handedToSharedWait(node) || _handedToFolders(node)) {
+      return;
+    }
+    for (final argument in node.arguments) {
+      final value = argument is NamedArgument
+          ? argument.argumentExpression
+          : argument as Expression;
+      // A function written here is weighed in its own body; any other function that answers a
+      // future is waited on by whatever it was handed to.
+      if (value is! FunctionExpression && _answersWait(value.staticType)) {
+        _onWait(value, _in, handed: true);
+      }
+    }
   }
 
   @override
@@ -955,24 +1092,79 @@ class _Hold extends RecursiveAstVisitor<void> {
   }
 
   @override
-  void visitFunctionExpression(FunctionExpression node) {
-    super.visitFunctionExpression(node);
-    // A body written as one expression returns what it stands on: whoever holds the function
-    // waits on it, so it goes through the rule as surely as an await would.
-    if (node.body case ExpressionFunctionBody(:final expression)
-        when _isWait(expression.staticType)) {
-      _onWait(expression, _in);
-    }
+  void visitExpressionFunctionBody(ExpressionFunctionBody node) {
+    super.visitExpressionFunctionBody(node);
+    // A body written as one expression — a function's or a method's — gives back what it stands
+    // on: whoever holds the function waits on it, so it goes through the rule as surely as an
+    // await would. A function handed to a shared wait is that wait's to bound.
+    final parent = node.parent;
+    if (parent is FunctionExpression && _isArgumentOfSharedWait(parent)) return;
+    if (parent is MethodDeclaration && _forOutside) return;
+    if (_isWait(node.expression.staticType)) _onWait(node.expression, _in);
   }
 
   @override
   void visitReturnStatement(ReturnStatement node) {
     super.visitReturnStatement(node);
     final given = node.expression;
-    if (given != null && _isWait(given.staticType)) {
+    if (given != null && _isWait(given.staticType) && !_forOutside) {
       // A returned future is waited on by whoever called: its bound is the caller's to hold,
       // and what it waits on is this function's.
       _onWait(given, _in);
     }
+  }
+
+  @override
+  void visitForStatement(ForStatement node) {
+    super.visitForStatement(node);
+    _refuseAwaitFor(node, node.awaitKeyword);
+  }
+
+  @override
+  void visitForElement(ForElement node) {
+    super.visitForElement(node);
+    _refuseAwaitFor(node, node.awaitKeyword);
+  }
+
+  void _refuseAwaitFor(AstNode node, Object? awaitKeyword) {
+    if (awaitKeyword == null) return;
+    _onProblem(
+      node,
+      'a stream waited for to its end, which only the stream decides: wait for what '
+      'the test needs of it through the shared package',
+    );
+  }
+
+  /// Whether [node] is an argument of a call of a shared wait — one that bounds what it is
+  /// handed — and not of a test's declaration, whose body is the test.
+  bool _isArgumentOfSharedWait(AstNode node) {
+    final parent = node.parent;
+    final list = parent is NamedArgument ? parent.parent : parent;
+    return list is ArgumentList && _handedToSharedWait(list);
+  }
+
+  /// Whether [arguments] are handed to a function these folders declare.
+  bool _handedToFolders(ArgumentList arguments) {
+    final call = arguments.parent;
+    final callee = switch (call) {
+      MethodInvocation(:final methodName) => methodName.element,
+      FunctionExpressionInvocation(:final element) => element,
+      InstanceCreationExpression(:final constructorName) =>
+        constructorName.element,
+      _ => null,
+    };
+    return callee != null && _rule._declaredHere(callee);
+  }
+
+  bool _handedToSharedWait(ArgumentList arguments) {
+    final call = arguments.parent;
+    if (call is! MethodInvocation) return false;
+    final element = call.methodName.element;
+    return (element?.library?.uri.toString().startsWith(
+              'package:integration_waits/',
+            ) ??
+            false) &&
+        element?.name != 'boundedTest' &&
+        element?.name != 'boundedTestWidgets';
   }
 }

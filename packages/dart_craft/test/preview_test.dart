@@ -5,23 +5,12 @@ import 'dart:ui' show Size;
 import 'package:dart_craft/dart_craft.dart';
 import 'package:dart_craft/src/craft_engine.dart';
 import 'package:dart_craft/src/generated/bridge.g.dart';
-import 'package:dart_craft/src/testing/stand_in_host.dart' show failure;
 import 'package:dart_craft/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-PreviewMessage _made({
-  int preview = 3,
-  int textureId = 41,
-  PreviewFeedMessage feed = PreviewFeedMessage.frame,
-  int width = 540,
-  int height = 960,
-}) => PreviewMessage(
-  preview: preview,
-  textureId: textureId,
-  feed: feed,
-  size: PreviewSizeMessage(width: width, height: height),
-);
-
+// A real preview tells its frames itself, and the host's own door tells them as its rules read them;
+// these build the raw reports no real preview would tell, which cross only through the host's one
+// internal door. Each test that hands one over says, beside it, what no real preview would say.
 PreviewShownMessage _shown(
   int token, {
   double seconds = 1.5,
@@ -35,7 +24,7 @@ PreviewShownMessage _shown(
 );
 
 PreviewEventMessage _event({
-  int preview = 3,
+  int preview = 1,
   PreviewStatusMessage? status,
   PreviewShownMessage? shown,
   PreviewStatsMessage? stats,
@@ -51,33 +40,24 @@ PreviewEventMessage _event({
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   late StandInHost host;
-  late StreamController<PreviewEventMessage> events;
-  late int listens;
-  late CraftBridge bridge;
   late CraftEngine engine;
 
   final source = PreviewSource(Uint8List.fromList('{"comp":1}'.codeUnits));
+  final made = (
+    textureId: 41,
+    feed: PreviewFeed.frame,
+    width: 540,
+    height: 960,
+  );
 
   setUp(() async {
     host = StandInHost()
-      ..install(binding.defaultBinaryMessenger.setMockMessageHandler);
-    events = StreamController<PreviewEventMessage>.broadcast(sync: true);
-    listens = 0;
-    bridge = CraftBridge(
-      binaryMessenger: binding.defaultBinaryMessenger,
-      previewEvents: () {
-        listens++;
-        return events.stream;
-      },
-      session: 77,
-    );
-    host.handlers['startEngine'] = (arguments) => [7];
-    engine = await bridge.startEngine('stand-in');
-    host.handlers['createPreview'] = (arguments) => [_made()];
+      ..install(binding.defaultBinaryMessenger.setMockMessageHandler)
+      ..onStart((_) => 7)
+      ..onPreviewCreate((_) => made);
+    engine = await CraftEngine.start('stand-in');
     host.calls.clear();
   });
-
-  tearDown(() => events.close());
 
   Future<PreviewController> created({Size size = const Size(540, 960)}) =>
       PreviewController.create(engine, pixelSize: size);
@@ -88,15 +68,18 @@ void main() {
   group('create', () {
     test('names the session, the engine and the size asked, and answers the '
         'texture, the feed and the size in use', () async {
-      host.handlers['createPreview'] = (arguments) => [
-        _made(width: 1080, height: 1920),
-      ];
+      host.onPreviewCreate(
+        (_) =>
+            (textureId: 41, feed: PreviewFeed.frame, width: 1080, height: 1920),
+      );
       final controller = await created(size: const Size(2160, 3840));
-      final [session, handle, size] = host.callsOf('createPreview').single;
-      expect(session, 77);
-      expect(handle, 7);
-      size as PreviewSizeMessage;
-      expect((size.width, size.height), (2160, 3840));
+      final call = host.callsOf('createPreview').single;
+      // The session is this Dart isolate's own, which no test can name; that all of an
+      // isolate's bridges name one session is the test below's.
+      expect(call[0], isNonZero);
+      expect(call[1], 7);
+      final create = host.previewCreates.single;
+      expect((create.width, create.height), (2160, 3840));
       expect(controller.handle.textureId, 41);
       expect(controller.handle.feed, PreviewFeed.frame);
       expect(controller.handle.pixelSize.value, const Size(1080, 1920));
@@ -109,15 +92,16 @@ void main() {
     });
 
     test('reports the feed the native side chose', () async {
-      host.handlers['createPreview'] = (arguments) => [
-        _made(feed: PreviewFeedMessage.gpu),
-      ];
+      host.onPreviewCreate(
+        (_) => (textureId: 41, feed: PreviewFeed.gpu, width: 540, height: 960),
+      );
       expect((await created()).handle.feed, PreviewFeed.gpu);
     });
 
     test('a reply of a wrong shape is a typed error too', () async {
       // The same rule as every other reply of the bridge: what crossed is checked, and a wrong
-      // shape is a typed error, here in the words of the preview that failed to be.
+      // shape is a typed error, here in the words of the preview that failed to be. A live
+      // native side answers a preview whole or refuses it; this reply checks the reader alone.
       host.handlers['createPreview'] = (arguments) => ['text'];
       await expectLater(
         created(),
@@ -145,9 +129,12 @@ void main() {
         ]) {
           host.calls.clear();
           await created(size: asked);
-          final size =
-              host.callsOf('createPreview').single[2]! as PreviewSizeMessage;
-          expect((size.width, size.height), (width, height), reason: '$asked');
+          final create = host.previewCreates.single;
+          expect(
+            (create.width, create.height),
+            (width, height),
+            reason: '$asked',
+          );
         }
       },
     );
@@ -155,21 +142,23 @@ void main() {
     test(
       'listens for the native reports once, before the first preview is made',
       () async {
-        host.handlers['createPreview'] = (arguments) {
-          expect(listens, 1);
-          return [_made()];
-        };
+        expect(host.previewListens, 0);
+        host.onPreviewCreate((_) {
+          expect(host.previewListens, 1);
+          return made;
+        });
         await created();
         await created();
-        expect(listens, 1);
+        expect(host.previewListens, 1);
       },
     );
 
     test('a refusal is the typed failure it crossed as', () {
-      host.handlers['createPreview'] = (arguments) => failure(
-        'unsupported',
-        'the engine offers no preview',
-        {'detail': 'the engine offers no preview'},
+      host.onPreviewCreate(
+        (_) => throw UnsupportedException(
+          'the engine offers no preview',
+          message: 'the engine offers no preview',
+        ),
       );
       expect(
         created(),
@@ -183,26 +172,23 @@ void main() {
           'a preview of 30001 x 1 pixels is refused: no side may be over '
           '$maxPreviewSide pixels and no preview over $maxPreviewPixels '
           'pixels in all';
-      host.handlers['createPreview'] = (arguments) =>
-          failure('invalidParams', words, {'detail': words});
+      host.onPreviewCreate(
+        (_) => throw InvalidParamsException(words, message: words),
+      );
       await expectLater(
         created(size: const Size(30001, 1)),
         refusedAs<InvalidParamsException>(words),
       );
-      host.handlers['createPreview'] = (arguments) => [_made()];
+      host.onPreviewCreate((_) => made);
       await created(size: Size(maxPreviewSide.toDouble(), 1));
-      final size = host.callsOf('createPreview').last[2]! as PreviewSizeMessage;
-      expect((size.width, size.height), (maxPreviewSide, 1));
+      final create = host.previewCreates.last;
+      expect((create.width, create.height), (maxPreviewSide, 1));
     });
 
     test('every bridge of an isolate names one session', () async {
-      final ours = CraftBridge(
-        binaryMessenger: binding.defaultBinaryMessenger,
-        previewEvents: () => events.stream,
-      );
+      final ours = CraftBridge(binaryMessenger: binding.defaultBinaryMessenger);
       final theirs = CraftBridge(
         binaryMessenger: binding.defaultBinaryMessenger,
-        previewEvents: () => events.stream,
       );
       for (final made in [ours, theirs]) {
         await PreviewController.create(
@@ -220,22 +206,15 @@ void main() {
     test('carries the source as it is and the time in seconds, and answers '
         'what was drawn with the same source object', () async {
       final controller = await created();
-      host.handlers['showPreview'] = (arguments) => [
-        _shown(
-          arguments[1]! as int,
-          seconds: 2.5,
-          presentedMicros: 9000,
-          drawn: 1,
-        ),
-      ];
+      host.onPreviewShow(
+        (show) => (seconds: show.seconds, presentedMicros: 9000),
+      );
       final shown = await controller.show(source, seconds: 2.5);
-      final [preview, token, bytes, seconds] = host
-          .callsOf('showPreview')
-          .single;
-      expect(preview, 3);
-      expect(token, isA<int>());
-      expect(bytes, source.params);
-      expect(seconds, 2.5);
+      final ask = host.previewShows.single;
+      expect(ask.preview, 1);
+      expect(ask.source, '{"comp":1}');
+      expect(ask.seconds, 2.5);
+      expect(host.callsOf('showPreview').single[1], isA<int>());
       expect(shown!.source, same(source));
       expect(shown.seconds, 2.5);
       expect(shown.presentedMicros, 9000);
@@ -245,7 +224,7 @@ void main() {
     test('a request a newer one replaced completes with null and leaves the '
         'report as it was', () async {
       final controller = await created();
-      host.handlers['showPreview'] = (arguments) => [null];
+      host.onPreviewShow((_) => null);
       expect(await controller.show(source, seconds: 1), isNull);
       expect(controller.handle.shown.value, isNull);
     });
@@ -254,10 +233,11 @@ void main() {
       'a refused request is a typed failure and leaves the status as it was',
       () async {
         final controller = await created();
-        host.handlers['showPreview'] = (arguments) => failure(
-          'notFound',
-          'no composition 9',
-          {'detail': 'no composition 9'},
+        host.onPreviewShow(
+          (_) => throw NotFoundException(
+            'no composition 9',
+            message: 'no composition 9',
+          ),
         );
         await expectLater(
           controller.show(source, seconds: 1),
@@ -273,21 +253,23 @@ void main() {
     test('an answer older than the report already taken does not replace it, '
         'and is still what its own call answers', () async {
       final controller = await created();
-      final asked = Completer<Object?>();
-      host.handlers['showPreview'] = (arguments) => asked.future;
+      final asked = Completer<PreviewDrawn?>();
+      host.onPreviewShow((_) => asked.future);
       final pending = controller.show(source, seconds: 1);
       await pumpEventQueue();
       final token = host.callsOf('showPreview').single[1]! as int;
-      final newer = PreviewSource(Uint8List(0));
-      host.handlers['showPreview'] = (arguments) => [
-        _shown(arguments[1]! as int, seconds: 4, drawn: 2),
-      ];
-      await controller.show(newer, seconds: 4);
-      asked.complete([_shown(token, seconds: 1, drawn: 1)]);
+      // No real preview has a report before the answer of the ask its frame answers: the frame
+      // a real preview draws is its answer, and its counts are its own draw order.
+      await host.rawPreviewReport(
+        event: _event(
+          shown: _shown(token, seconds: 4, presentedMicros: 1000, drawn: 2),
+        ),
+      );
+      asked.complete((seconds: 1.0, presentedMicros: 9000));
       final answered = await pending;
       expect(answered!.source, same(source));
       expect(answered.seconds, 1);
-      expect(controller.handle.shown.value!.source, same(newer));
+      expect(controller.handle.shown.value!.source, same(source));
       expect(controller.handle.shown.value!.seconds, 4);
     });
   });
@@ -297,62 +279,78 @@ void main() {
       'a frame drawn becomes the report, with the source it was asked with',
       () async {
         final controller = await created();
-        final asked = Completer<Object?>();
-        host.handlers['showPreview'] = (arguments) => asked.future;
+        final asked = Completer<PreviewDrawn?>();
+        host.onPreviewShow((_) => asked.future);
         final pending = controller.show(source, seconds: 1);
         await pumpEventQueue();
         final token = host.callsOf('showPreview').single[1]! as int;
-        events.add(_event(shown: _shown(token, seconds: 1, drawn: 1)));
+        // A real preview draws the frame of a show and answers it with it, and tells only a
+        // play's frames as they are drawn; only the door tells a show's frame before its answer.
+        await host.rawPreviewReport(
+          event: _event(
+            shown: _shown(token, seconds: 1, presentedMicros: 1000, drawn: 1),
+          ),
+        );
         expect(controller.handle.shown.value!.source, same(source));
-        asked.complete([_shown(token, seconds: 1, drawn: 1)]);
+        asked.complete((seconds: 1.0, presentedMicros: 1000));
         expect(await pending, controller.handle.shown.value);
       },
     );
 
     test('a report that is not newer than the one held is dropped', () async {
       final controller = await created();
-      host.handlers['showPreview'] = (arguments) => [
-        _shown(arguments[1]! as int, seconds: 2, drawn: 5),
-      ];
+      host.onPreviewShow(
+        (show) => (seconds: show.seconds, presentedMicros: 1000),
+      );
       await controller.show(source, seconds: 2);
       final token = host.callsOf('showPreview').single[1]! as int;
-      events
-        ..add(_event(shown: _shown(token, seconds: 1, drawn: 4)))
-        ..add(_event(shown: _shown(token, seconds: 1, drawn: 5)));
+      // A real preview counts its frames as it draws them, so no report it tells is older than
+      // one told before it; only the door hands over counts that do not climb.
+      await host.rawPreviewReport(
+        event: _event(shown: _shown(token, seconds: 1, drawn: 1)),
+      );
       expect(controller.handle.shown.value!.seconds, 2);
-      events.add(_event(shown: _shown(token, seconds: 3, drawn: 6)));
+      await host.rawPreviewReport(
+        event: _event(shown: _shown(token, seconds: 3, drawn: 2)),
+      );
       expect(controller.handle.shown.value!.seconds, 3);
     });
 
     test('a report naming a source no call or report holds any more is '
         'dropped', () async {
       final controller = await created();
-      var drawn = 0;
-      host.handlers['showPreview'] = (arguments) => [
-        _shown(arguments[1]! as int, drawn: ++drawn),
-      ];
+      host.onPreviewShow(
+        (show) => (seconds: show.seconds, presentedMicros: 1000),
+      );
       await controller.show(source, seconds: 1);
       final newer = PreviewSource(Uint8List(0));
       await controller.show(newer, seconds: 1);
       final first = host.callsOf('showPreview').first[1]! as int;
-      events.add(_event(shown: _shown(first, drawn: 9)));
+      // A replaced ask's frames retire with it: no real preview tells one back over the newest
+      // ask's frame, however it is numbered; only the door lets a retired ask's frame cross.
+      await host.rawPreviewReport(
+        event: _event(shown: _shown(first, drawn: 9)),
+      );
       expect(controller.handle.shown.value!.source, same(newer));
     });
 
     test('a play the engine ended by refusing a frame leaves the status ready '
         'with the typed failure, which the next frame drawn clears', () async {
       final controller = await created();
-      events.add(
-        _event(status: PreviewStatusMessage(state: PreviewStateMessage.ready)),
+      await host.reportPreview(
+        const PreviewReport(
+          preview: 1,
+          status: PreviewStatus(PreviewState.ready),
+        ),
       );
-      events.add(
-        _event(
-          status: PreviewStatusMessage(
-            state: PreviewStateMessage.ready,
-            failure: PreviewFailureMessage(
-              kind: 'notFound',
+      await host.reportPreview(
+        PreviewReport(
+          preview: 1,
+          status: PreviewStatus(
+            PreviewState.ready,
+            error: NotFoundException(
+              'no such layer',
               message: 'notFound: no such layer',
-              detail: 'no such layer',
             ),
           ),
         ),
@@ -367,8 +365,11 @@ void main() {
           'notFound: no such layer',
         ),
       );
-      events.add(
-        _event(status: PreviewStatusMessage(state: PreviewStateMessage.ready)),
+      await host.reportPreview(
+        const PreviewReport(
+          preview: 1,
+          status: PreviewStatus(PreviewState.ready),
+        ),
       );
       expect(
         controller.handle.status.value,
@@ -380,23 +381,24 @@ void main() {
       'the status carries its state and the typed failure behind it',
       () async {
         final controller = await created();
-        events.add(
-          _event(
-            status: PreviewStatusMessage(state: PreviewStateMessage.ready),
+        await host.reportPreview(
+          const PreviewReport(
+            preview: 1,
+            status: PreviewStatus(PreviewState.ready),
           ),
         );
         expect(
           controller.handle.status.value,
           const PreviewStatus(PreviewState.ready),
         );
-        events.add(
-          _event(
-            status: PreviewStatusMessage(
-              state: PreviewStateMessage.lost,
-              failure: PreviewFailureMessage(
-                kind: 'gpu',
+        await host.reportPreview(
+          PreviewReport(
+            preview: 1,
+            status: PreviewStatus(
+              PreviewState.lost,
+              error: GpuException(
+                'there is no device to preview on',
                 message: 'GPU: there is no device to preview on',
-                detail: 'there is no device to preview on',
               ),
             ),
           ),
@@ -417,16 +419,16 @@ void main() {
                 'there is no device to preview on',
               ),
         );
-        events.add(
-          _event(
-            status: PreviewStatusMessage(
-              state: PreviewStateMessage.unavailable,
-              failure: PreviewFailureMessage(
-                kind: 'commandFailed',
-                message: 'failed',
-                detail: 'why',
-                command: 'comp.open',
+        await host.reportPreview(
+          PreviewReport(
+            preview: 1,
+            status: PreviewStatus(
+              PreviewState.unavailable,
+              error: CommandFailedException(
+                'comp.open',
+                'why',
                 step: 2,
+                message: 'failed',
               ),
             ),
           ),
@@ -438,9 +440,10 @@ void main() {
               .having((error) => error.command, 'command', 'comp.open')
               .having((error) => error.step, 'step', 2),
         );
-        events.add(
-          _event(
-            status: PreviewStatusMessage(state: PreviewStateMessage.starting),
+        await host.reportPreview(
+          const PreviewReport(
+            preview: 1,
+            status: PreviewStatus(PreviewState.starting),
           ),
         );
         expect(
@@ -452,49 +455,47 @@ void main() {
 
     test('the statistics and the size in use are the newest told', () async {
       final controller = await created();
-      events.add(
-        _event(
-          stats: PreviewStatsMessage(
-            drawn: 30,
-            replaced: 2,
-            late: 1,
-            renderMillis: 12.5,
-          ),
-          size: PreviewSizeMessage(width: 270, height: 480),
+      await host.reportPreview(
+        const PreviewReport(
+          preview: 1,
+          stats: PreviewStats(replaced: 2, late: 1, renderMillis: 12.5),
+          size: Size(270, 480),
         ),
       );
       expect(
         controller.handle.stats.value,
-        const PreviewStats(drawn: 30, replaced: 2, late: 1, renderMillis: 12.5),
+        const PreviewStats(replaced: 2, late: 1, renderMillis: 12.5),
       );
       expect(controller.handle.pixelSize.value, const Size(270, 480));
     });
 
     test('an event finds its own preview and no other', () async {
       final first = await created();
-      host.handlers['createPreview'] = (arguments) => [_made(preview: 4)];
       final second = await created();
-      events
-        ..add(
-          _event(
-            preview: 4,
-            status: PreviewStatusMessage(state: PreviewStateMessage.ready),
-          ),
-        )
-        ..add(
-          _event(
-            preview: 99,
-            status: PreviewStatusMessage(state: PreviewStateMessage.lost),
-          ),
-        );
+      await host.reportPreview(
+        const PreviewReport(
+          preview: 2,
+          status: PreviewStatus(PreviewState.ready),
+        ),
+      );
+      // No real host tells a report of a number none of its creates ever answered; only the door
+      // tells of a preview no host holds.
+      await host.rawPreviewReport(
+        event: _event(
+          preview: 99,
+          status: PreviewStatusMessage(state: PreviewStateMessage.lost),
+        ),
+      );
       expect(first.handle.status.value.state, PreviewState.starting);
       expect(second.handle.status.value.state, PreviewState.ready);
     });
 
     test('a stream that fails leaves every call answering', () async {
       final controller = await created();
-      events.addError(StateError('the channel went'));
-      host.handlers['shownPreview'] = (arguments) => [null];
+      // A real host owns its own channel and its reports never fall out of it; only the door
+      // can take the stream away from a preview that is listening.
+      await host.rawPreviewReport(failure: 'the channel went');
+      host.onPreviewShown((_) {});
       expect(await controller.currentShown(), isNull);
     });
   });
@@ -503,7 +504,7 @@ void main() {
     test('carries how to play, and answers the clock the native pacer '
         'started', () async {
       final controller = await created();
-      host.handlers['playPreview'] = (arguments) => [123456];
+      host.onPreviewPlay((_) => (startMicros: 123456));
       final playback = await controller.play(
         source,
         from: 2,
@@ -513,17 +514,16 @@ void main() {
         loop: true,
         reportShown: false,
       );
-      final [preview, token, bytes, play] = host.callsOf('playPreview').single;
-      expect(preview, 3);
-      expect(token, isA<int>());
-      expect(bytes, source.params);
-      play as PreviewPlayMessage;
-      expect(play.from, 2);
-      expect(play.framesPerSecond, 30);
-      expect(play.rate, 0.5);
-      expect(play.until, 4);
-      expect(play.loop, isTrue);
-      expect(play.reportShown, isFalse);
+      final ask = host.previewPlays.single;
+      expect(ask.preview, 1);
+      expect(ask.source, '{"comp":1}');
+      expect(ask.from, 2);
+      expect(ask.framesPerSecond, 30);
+      expect(ask.rate, 0.5);
+      expect(ask.until, 4);
+      expect(ask.loop, isTrue);
+      expect(ask.reportShown, isFalse);
+      expect(host.callsOf('playPreview').single[1], isA<int>());
       expect(playback.source, same(source));
       expect(playback.startMicros, 123456);
       expect(playback.from, 2);
@@ -536,17 +536,17 @@ void main() {
     test('plays at the composition\'s own speed, once, reporting every frame, '
         'unless told otherwise', () async {
       final controller = await created();
-      host.handlers['playPreview'] = (arguments) => [1];
+      host.onPreviewPlay((_) => (startMicros: 1));
       final playback = await controller.play(
         source,
         from: 0,
         framesPerSecond: 24,
       );
-      final play = host.callsOf('playPreview').single[3]! as PreviewPlayMessage;
-      expect(play.rate, 1);
-      expect(play.until, isNull);
-      expect(play.loop, isFalse);
-      expect(play.reportShown, isTrue);
+      final ask = host.previewPlays.single;
+      expect(ask.rate, 1);
+      expect(ask.until, isNull);
+      expect(ask.loop, isFalse);
+      expect(ask.reportShown, isTrue);
       expect((playback.rate, playback.until, playback.loop), (1, null, false));
     });
 
@@ -661,7 +661,7 @@ void main() {
     test('a play at the furthest numbers the native clocks are held to is '
         'asked as it is', () async {
       final controller = await created();
-      host.handlers['playPreview'] = (_) => [9000];
+      host.onPreviewPlay((_) => (startMicros: 9000));
       for (final (from, rate, until) in const [
         (1e12, 1e6, null),
         (1e12, -1e6, -1e12),
@@ -679,17 +679,21 @@ void main() {
           (from, rate, until),
         );
       }
-      expect(host.callsOf('playPreview'), hasLength(3));
+      expect(host.previewPlays, hasLength(3));
     });
 
     test(
       'the frames of a play are reported with the source it was given',
       () async {
         final controller = await created();
-        host.handlers['playPreview'] = (arguments) => [1];
+        host.onPreviewPlay((_) => (startMicros: 1));
         await controller.play(source, from: 0, framesPerSecond: 30);
-        final token = host.callsOf('playPreview').single[1]! as int;
-        events.add(_event(shown: _shown(token, seconds: 0.5, drawn: 16)));
+        await host.reportPreview(
+          PreviewReport(
+            preview: 1,
+            shown: (seconds: 0.5, presentedMicros: 500000),
+          ),
+        );
         expect(controller.handle.shown.value!.source, same(source));
         expect(controller.handle.shown.value!.seconds, 0.5);
       },
@@ -698,13 +702,13 @@ void main() {
     test('a play that cannot start is a typed failure, and the play before '
         'it keeps its reports', () async {
       final controller = await created();
-      host.handlers['playPreview'] = (arguments) => [1];
+      host.onPreviewPlay((_) => (startMicros: 1));
       await controller.play(source, from: 0, framesPerSecond: 30);
-      final playing = host.callsOf('playPreview').single[1]! as int;
-      host.handlers['playPreview'] = (arguments) => failure(
-        'notFound',
-        'no composition 9',
-        {'detail': 'no composition 9'},
+      host.onPreviewPlay(
+        (_) => throw NotFoundException(
+          'no composition 9',
+          message: 'no composition 9',
+        ),
       );
       await expectLater(
         controller.play(
@@ -714,7 +718,12 @@ void main() {
         ),
         refusedAs<NotFoundException>('no composition 9'),
       );
-      events.add(_event(shown: _shown(playing, seconds: 0.5, drawn: 3)));
+      await host.reportPreview(
+        PreviewReport(
+          preview: 1,
+          shown: (seconds: 0.5, presentedMicros: 500000),
+        ),
+      );
       expect(controller.handle.shown.value!.source, same(source));
     });
   });
@@ -724,15 +733,16 @@ void main() {
       'stop answers the last frame drawn, which becomes the report',
       () async {
         final controller = await created();
-        host.handlers['playPreview'] = (arguments) => [1];
+        host.onPreviewPlay((_) => (startMicros: 1));
         await controller.play(source, from: 0, framesPerSecond: 30);
         final token = host.callsOf('playPreview').single[1]! as int;
-        host.handlers['stopPreview'] = (arguments) => [
-          _shown(token, seconds: 3, presentedMicros: 77, drawn: 90),
-        ];
+        await host.reportPreview(
+          PreviewReport(preview: 1, shown: (seconds: 3, presentedMicros: 77)),
+        );
+        host.onPreviewStop((_) {});
         final last = await controller.stop();
         final [preview, stopped] = host.callsOf('stopPreview').single;
-        expect(preview, 3);
+        expect(preview, 1);
         // Higher than the play's own: the native side reads which was asked first from the two.
         expect(stopped, greaterThan(token));
         expect(last!.source, same(source));
@@ -744,37 +754,41 @@ void main() {
     test('a stop answered after a play asked after it leaves that play\'s '
         'reports their source', () async {
       final controller = await created();
-      final stopping = Completer<Object?>();
-      host.handlers['stopPreview'] = (arguments) => stopping.future;
-      host.handlers['playPreview'] = (arguments) => [1];
+      final stopping = Completer<void>();
+      host.onPreviewStop((_) => stopping.future);
+      host.onPreviewPlay((_) => (startMicros: 1));
       final stopped = controller.stop();
       await pumpEventQueue();
       await controller.play(source, from: 0, framesPerSecond: 30);
-      final playing = host.callsOf('playPreview').single[1]! as int;
-      stopping.complete([null]);
+      stopping.complete();
       await stopped;
-      events.add(_event(shown: _shown(playing, seconds: 0.5, drawn: 1)));
+      await host.reportPreview(
+        PreviewReport(
+          preview: 1,
+          shown: (seconds: 0.5, presentedMicros: 500000),
+        ),
+      );
       expect(controller.handle.shown.value?.source, same(source));
     });
 
     test('stop with nothing drawn answers null', () async {
       final controller = await created();
-      host.handlers['stopPreview'] = (arguments) => [null];
+      host.onPreviewStop((_) {});
       expect(await controller.stop(), isNull);
     });
 
     test('the newest report is asked of the native side', () async {
       final controller = await created();
-      host.handlers['showPreview'] = (arguments) => [
-        _shown(arguments[1]! as int, drawn: 1),
-      ];
+      host.onPreviewShow(
+        (show) => (seconds: show.seconds, presentedMicros: 1000),
+      );
       await controller.show(source, seconds: 1.5);
-      final token = host.callsOf('showPreview').single[1]! as int;
-      host.handlers['shownPreview'] = (arguments) => [
-        _shown(token, seconds: 1.5, presentedMicros: 2000, drawn: 2),
-      ];
+      await host.reportPreview(
+        PreviewReport(preview: 1, shown: (seconds: 1.5, presentedMicros: 2000)),
+      );
+      host.onPreviewShown((_) {});
       final newest = await controller.currentShown();
-      expect(host.callsOf('shownPreview').single, [3]);
+      expect(host.previewShownCalls, [1]);
       expect(newest!.source, same(source));
       expect(newest.presentedMicros, 2000);
       expect(controller.handle.shown.value, newest);
@@ -785,9 +799,10 @@ void main() {
     test('every request of a preview has a higher token than the one '
         'before', () async {
       final controller = await created();
-      host.handlers['showPreview'] = (arguments) => [null];
-      host.handlers['playPreview'] = (arguments) => [1];
-      host.handlers['stopPreview'] = (arguments) => [null];
+      host
+        ..onPreviewShow((_) => null)
+        ..onPreviewPlay((_) => (startMicros: 1))
+        ..onPreviewStop((_) {});
       await controller.show(source, seconds: 1);
       await controller.play(source, from: 0, framesPerSecond: 30);
       await controller.stop();
@@ -805,35 +820,31 @@ void main() {
       'sizes are asked one at a time, in the order they were asked',
       () async {
         final controller = await created();
-        final first = Completer<Object?>();
-        host.handlers['sizePreview'] = (arguments) => first.future;
+        final first = Completer<Size>();
+        host.onPreviewSize((_) => first.future);
         final one = controller.setPixelSize(const Size(100, 100));
         final two = controller.setPixelSize(const Size(200, 200));
         await pumpEventQueue();
         // The second waits for the first to be answered, so the native side cannot take them the other way round.
-        expect(host.callsOf('sizePreview'), hasLength(1));
-        host.handlers['sizePreview'] = (arguments) => [
-          arguments[1]! as PreviewSizeMessage,
-        ];
-        first.complete([PreviewSizeMessage(width: 100, height: 100)]);
-        await Future.wait([one, two]);
-        expect(
-          [
-            for (final [_, size] in host.callsOf('sizePreview'))
-              (size! as PreviewSizeMessage).width,
-          ],
-          [100, 200],
+        expect(host.previewSizes, hasLength(1));
+        host.onPreviewSize(
+          (size) => Size(size.width.toDouble(), size.height.toDouble()),
         );
+        first.complete(const Size(100, 100));
+        await Future.wait([one, two]);
+        expect([for (final size in host.previewSizes) size.width], [100, 200]);
         expect(controller.handle.pixelSize.value, const Size(200, 200));
       },
     );
 
     test('a size that fails does not hold the next one up', () async {
       final controller = await created();
-      host.handlers['sizePreview'] = (arguments) =>
-          (arguments[1]! as PreviewSizeMessage).width == 100
-          ? failure('internal', 'no', {'detail': 'no'})
-          : [PreviewSizeMessage(width: 200, height: 200)];
+      host.onPreviewSize((size) {
+        if (size.width == 100) {
+          throw InternalErrorException('no', message: 'no');
+        }
+        return const Size(200, 200);
+      });
       final failed = controller.setPixelSize(const Size(100, 100));
       final next = controller.setPixelSize(const Size(200, 200));
       await expectLater(failed, refusedAs<InternalErrorException>('no'));
@@ -847,14 +858,11 @@ void main() {
       'asks the size and reports the size the native side has in use',
       () async {
         final controller = await created();
-        host.handlers['sizePreview'] = (arguments) => [
-          PreviewSizeMessage(width: 1080, height: 1920),
-        ];
+        host.onPreviewSize((_) => const Size(1080, 1920));
         await controller.setPixelSize(const Size(2160.2, 3839.7));
-        final [preview, size] = host.callsOf('sizePreview').single;
-        expect(preview, 3);
-        size as PreviewSizeMessage;
-        expect((size.width, size.height), (2160, 3840));
+        final ask = host.previewSizes.single;
+        expect(ask.preview, 1);
+        expect((ask.width, ask.height), (2160, 3840));
         expect(controller.handle.pixelSize.value, const Size(1080, 1920));
       },
     );
@@ -867,17 +875,16 @@ void main() {
           'a preview of 30000 x 17896 pixels is refused: no side may be '
           'over $maxPreviewSide pixels and no preview over '
           '$maxPreviewPixels pixels in all';
-      host.handlers['sizePreview'] = (arguments) =>
-          failure('invalidParams', words, {'detail': words});
+      host.onPreviewSize(
+        (_) => throw InvalidParamsException(words, message: words),
+      );
       await expectLater(
         controller.setPixelSize(const Size(30000, 17896)),
         refusedAs<InvalidParamsException>(words),
       );
       expect(controller.handle.pixelSize.value, const Size(540, 960));
       // The next size asked is not held up by the refusal.
-      host.handlers['sizePreview'] = (arguments) => [
-        PreviewSizeMessage(width: 270, height: 480),
-      ];
+      host.onPreviewSize((_) => const Size(270, 480));
       await controller.setPixelSize(const Size(270, 480));
       expect(controller.handle.pixelSize.value, const Size(270, 480));
     });
@@ -887,9 +894,9 @@ void main() {
     test('ends the preview natively, says so in the status, and every later '
         'call is a typed failure that asks nothing', () async {
       final controller = await created();
-      host.handlers['endPreview'] = (arguments) => [null];
+      host.onPreviewEnd((_) {});
       await controller.dispose();
-      expect(host.callsOf('endPreview').single, [3]);
+      expect(host.previewEnds, [1]);
       expect(
         controller.handle.status.value,
         const PreviewStatus(PreviewState.disposed),
@@ -921,45 +928,43 @@ void main() {
 
     test('disposing again asks nothing more', () async {
       final controller = await created();
-      host.handlers['endPreview'] = (arguments) => [null];
+      host.onPreviewEnd((_) {});
       await controller.dispose();
       await controller.dispose();
-      expect(host.callsOf('endPreview'), hasLength(1));
+      expect(host.previewEnds, hasLength(1));
     });
 
     test('a request the dispose overtook answers null, whatever the native '
         'side made of it', () async {
       final controller = await created();
-      final asked = Completer<Object?>();
-      host.handlers['showPreview'] = (arguments) => asked.future;
+      final asked = Completer<PreviewDrawn?>();
+      host.onPreviewShow((_) => asked.future);
       final pending = controller.show(source, seconds: 1);
       await pumpEventQueue();
-      host.handlers['endPreview'] = (arguments) => [null];
+      host.onPreviewEnd((_) {});
       await controller.dispose();
-      asked.complete(
-        failure('unknown-preview', 'no preview is held under id 3'),
-      );
+      asked.complete((seconds: 1.0, presentedMicros: 1000));
       expect(await pending, isNull);
     });
 
     test('a stop, a newest report and a size the dispose overtook answer as '
         'if they had not been asked', () async {
       final controller = await created();
-      final answers = [for (var at = 0; at < 3; at++) Completer<Object?>()];
-      host.handlers['stopPreview'] = (arguments) => answers[0].future;
-      host.handlers['shownPreview'] = (arguments) => answers[1].future;
-      host.handlers['sizePreview'] = (arguments) => answers[2].future;
+      final stops = Completer<void>();
+      final showns = Completer<void>();
+      final sizes = Completer<Size>();
+      host.onPreviewStop((_) => stops.future);
+      host.onPreviewShown((_) => showns.future);
+      host.onPreviewSize((_) => sizes.future);
       final stopped = controller.stop();
       final newest = controller.currentShown();
       final sized = controller.setPixelSize(const Size(100, 100));
       await pumpEventQueue();
-      host.handlers['endPreview'] = (arguments) => [null];
+      host.onPreviewEnd((_) {});
       await controller.dispose();
-      for (final answer in answers) {
-        answer.complete(
-          failure('unknown-preview', 'no preview is held under id 3'),
-        );
-      }
+      stops.complete();
+      showns.complete();
+      sizes.complete(const Size(100, 100));
       expect(await stopped, isNull);
       expect(await newest, isNull);
       await sized;
@@ -968,18 +973,17 @@ void main() {
 
     test('a frame and a size answered after it are nobody\'s', () async {
       final controller = await created();
-      final frame = Completer<Object?>();
-      final size = Completer<Object?>();
-      host.handlers['showPreview'] = (arguments) => frame.future;
-      host.handlers['sizePreview'] = (arguments) => size.future;
+      final frame = Completer<PreviewDrawn?>();
+      final size = Completer<Size>();
+      host.onPreviewShow((_) => frame.future);
+      host.onPreviewSize((_) => size.future);
       final shown = controller.show(source, seconds: 1);
       final sized = controller.setPixelSize(const Size(100, 100));
       await pumpEventQueue();
-      final token = host.callsOf('showPreview').single[1]! as int;
-      host.handlers['endPreview'] = (arguments) => [null];
+      host.onPreviewEnd((_) {});
       await controller.dispose();
-      frame.complete([_shown(token, drawn: 1)]);
-      size.complete([PreviewSizeMessage(width: 100, height: 100)]);
+      frame.complete((seconds: 1.0, presentedMicros: 1000));
+      size.complete(const Size(100, 100));
       expect(await shown, isNull);
       await sized;
       expect(controller.handle.shown.value, isNull);
@@ -988,21 +992,23 @@ void main() {
 
     test('nothing told after it changes what the handle holds', () async {
       final controller = await created();
-      final asked = Completer<Object?>();
-      host.handlers['showPreview'] = (arguments) => asked.future;
+      final asked = Completer<PreviewDrawn?>();
+      host.onPreviewShow((_) => asked.future);
       final pending = controller.show(source, seconds: 1);
       await pumpEventQueue();
       final token = host.callsOf('showPreview').single[1]! as int;
-      host.handlers['endPreview'] = (arguments) => [null];
+      host.onPreviewEnd((_) {});
       await controller.dispose();
-      events.add(
-        _event(
+      // No real preview tells of one that has ended: its host has it no more and sends it
+      // nothing; only the door can reach the Dart side of a preview already disposed of.
+      await host.rawPreviewReport(
+        event: _event(
           status: PreviewStatusMessage(state: PreviewStateMessage.ready),
           shown: _shown(token, drawn: 1),
           size: PreviewSizeMessage(width: 1, height: 1),
         ),
       );
-      asked.complete([null]);
+      asked.complete((seconds: 1.0, presentedMicros: 1000));
       expect(await pending, isNull);
       expect(controller.handle.status.value.state, PreviewState.disposed);
       expect(controller.handle.shown.value, isNull);

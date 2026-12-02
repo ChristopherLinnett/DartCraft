@@ -138,15 +138,11 @@ void main() {
   group('every stand-in transport of the tests and of the example', () {
     final Map<String, Answers> standIns = everyStandIn('mcpJson');
 
-    // The two that are compiled in a package of their own, the example's and
-    // the one a generator test builds, have no start, end, job or frame to
-    // answer: nothing asks either what its engine's start did, or to end it.
-    // The example's reaches the one helper of the line by its path, and the
-    // generator test's answers no line at all.
-    const Set<String> compiledApart = <String>{
-      'example/test/stand_in_engine.dart: StandInEngine',
-      emitRecording,
-    };
+    // The one that is compiled in a package of its own, the one a generator test builds, has no
+    // start, end, job or frame to answer: nothing asks it what its engine's start did, or to end
+    // it. The example's reaches the helpers of the line and of the engine's life by its path,
+    // like every other stand-in; the generator test's answers no line at all.
+    const Set<String> compiledApart = <String>{emitRecording};
     const Set<String> answersNoLine = <String>{emitRecording};
 
     // The one that breaks the transport's contract by throwing at once, which is what it is for.

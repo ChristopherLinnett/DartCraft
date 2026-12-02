@@ -92,6 +92,10 @@ class ExportService : Service() {
 
         private val starts = ExportStarts()
 
+        /** Which export the service reads every message as the start of: the channel names it at each start, stamps its
+         * token on the stop it tells, and ends the service only on the finish of the export that stands. */
+        val serving = ExportServing()
+
         /** What shows the export's progress: the reports of the service in the foreground, while there is one. */
         private var showing: ExportReports? = null
 
@@ -113,11 +117,14 @@ class ExportService : Service() {
             if (refused != null) starts.settled(refused)
         }
 
-        /** The export has written [done] of [total] frames. */
+        /** The export named [token] has written [done] of [total] frames: the bar shows it only while that export
+         * is the one that stands, and never the next export's. */
         fun report(
+            token: Long?,
             done: Long,
             total: Long,
         ) {
+            if (!serving.heeds(token)) return
             showing?.reported(done, total, SystemClock.elapsedRealtime())
         }
 

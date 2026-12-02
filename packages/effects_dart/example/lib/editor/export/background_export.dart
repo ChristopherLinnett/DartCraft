@@ -4,7 +4,10 @@
 // service with a partial wake lock and a notification that shows the progress and cancels, on iOS
 // 26 and later a continued processing task that the system shows the progress of and can end. Before
 // iOS 26 the engine itself keeps an export going for the time the system grants, and nothing here
-// asks for more.
+// asks for more. On Android the service holds the export to its end even with the app waiting in
+// the background. On iOS, whichever task holds it, an export that outlives the engine's own
+// background task is cancelled while the app is in the background — the task's expiry takes it —
+// and it then ends as any other cancel ends, leaving nothing at the temporary path.
 
 import 'dart:async';
 
@@ -44,9 +47,19 @@ final class BackgroundExport {
   static const String platformHasNone =
       'the platform has no task for an export';
 
-  /// Whether an export runs under the service, or is starting or ending there. The service has one
-  /// notification and one Cancel, which are one export's.
-  static bool _serviceTaken = false;
+  /// Which one export stands under the service, or nothing when none does: the service has one
+  /// notification and one Cancel, which are one export's. The place is given to the next asking
+  /// the moment the export it serves has answered — what the service is still told of that end is
+  /// its own bookkeeping, and the next export waits for none of it — and the Cancel's listening
+  /// goes with the telling, unless a newer export already stands in the place by then.
+  static Object? _serving;
+
+  /// What every message of one export names it by: made once for an export as its start asks
+  /// the service, and carried by every progress and finish, and back on the cancel the service
+  /// tells that export. A native side keeps only the name of the export that stands, and a
+  /// message for any other — the last frames and the end of an export that is over — finds
+  /// nothing of the next to change.
+  static int _tokens = 0;
 
   /// Starts the export [start] makes under the service of the app's native code, and answers once
   /// it is under way.
@@ -66,10 +79,12 @@ final class BackgroundExport {
       final EngineJob job = await start();
       return BackgroundExport._(job, job.result, noSystemTask: platformHasNone);
     }
-    if (_serviceTaken) {
+    if (_serving != null) {
       throw StateError('an export already runs under the service');
     }
-    _serviceTaken = true;
+    final Object serving = Object();
+    _serving = serving;
+    final int token = ++_tokens;
     // The service can ask for the cancel from the moment it is started, so it is listened to from
     // before that, and a cancel that comes before there is a job waits for it.
     final Completer<EngineJob?> begun = Completer<EngineJob?>();
@@ -79,23 +94,33 @@ final class BackgroundExport {
           'no such call from the service: ${call.method}',
         );
       }
+      // A cancel names the export the service stood under when it asked: one the channel kept
+      // for want of a listener is kept for that export, and is no stop of this one.
+      if (call.arguments is! Map || (call.arguments as Map)['token'] != token) {
+        return;
+      }
       await (await begun.future)?.cancel();
     });
     bool serviceStarted = false;
     try {
       final String? noSystemTask = await exportServiceChannel
-          .invokeMethod<String>('start');
+          .invokeMethod<String>('start', <String, int>{'token': token});
       serviceStarted = true;
       final EngineJob job = await start();
       begun.complete(job);
       return BackgroundExport._(
         job,
-        _underService(job)..ignore(),
+        _underService(job, serving, token)..ignore(),
         noSystemTask: noSystemTask,
       );
     } on Object {
       begun.complete(null);
-      await _leave(serviceStarted: serviceStarted, whole: false);
+      await _leave(
+        serviceStarted: serviceStarted,
+        whole: false,
+        serving: serving,
+        token: token,
+      );
       rethrow;
     }
   }
@@ -106,13 +131,18 @@ final class BackgroundExport {
       defaultTargetPlatform == TargetPlatform.android ||
       defaultTargetPlatform == TargetPlatform.iOS;
 
-  static Future<Object?> _underService(EngineJob job) async {
+  static Future<Object?> _underService(
+    EngineJob job,
+    Object serving,
+    int token,
+  ) async {
     // The notification's bar follows the reports, each shown before the next is taken.
     final Future<void> shown = job.progress
         .asyncMap(
           (Progress report) => _tell('progress', <String, int>{
             'done': report.done,
             'total': report.total,
+            'token': token,
           }),
         )
         .drain<void>();
@@ -122,24 +152,43 @@ final class BackgroundExport {
       whole = true;
       return answer;
     } finally {
+      // The place goes free in this same breath as the export's answer, before anything this
+      // ending still waits on: a next export is no one's to hold behind the telling of this one.
+      // What is told from here on names this export, and the next one lets it pass unheard.
+      if (identical(_serving, serving)) {
+        _serving = null;
+      }
       await shown;
-      await _leave(serviceStarted: true, whole: whole);
+      await _leave(
+        serviceStarted: true,
+        whole: whole,
+        serving: serving,
+        token: token,
+      );
     }
   }
 
-  /// Ends the service, when it was started, and leaves it to the next export. The service is told
-  /// whether the export is [whole], as iOS asks of a task's end. It is listened to until it has
-  /// answered: a cancel it asked for before that is this export's, and one that reached no listener
-  /// would be kept for the next one, and cancel it.
+  /// Ends the service's bookkeeping for the export [serving] served. The place goes free first, in
+  /// case the export was never [underService] and its end came another way: an export that is over
+  /// stands in no one's way. The service is then told whether the movie is [whole], as iOS asks of
+  /// a task's end, and the Cancel's listening goes only when no newer export stands in the place
+  /// by then: a cancel answered to no export of its own is one kept for an export that never
+  /// asked for it.
   static Future<void> _leave({
     required bool serviceStarted,
     required bool whole,
+    required Object serving,
+    required int token,
   }) async {
-    if (serviceStarted) {
-      await _tell('finish', <String, bool>{'success': whole});
+    if (identical(_serving, serving)) {
+      _serving = null;
     }
-    exportServiceChannel.setMethodCallHandler(null);
-    _serviceTaken = false;
+    if (serviceStarted) {
+      await _tell('finish', <String, Object>{'success': whole, 'token': token});
+    }
+    if (identical(_serving, null)) {
+      exportServiceChannel.setMethodCallHandler(null);
+    }
   }
 
   /// Tells the service [method]. A failure to is reported as Flutter's own are, and neither stops the

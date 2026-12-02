@@ -48,11 +48,11 @@ void main() {
   late CraftEngine core;
 
   Future<void> start(GpuChoice gpu) async {
-    engine = await answered(
+    engine = await made(
       EffectsEngine.start(gpu: gpu),
       'the started engine',
+      end: (held) => held.shutDown(),
     );
-    addTearDown(engine.shutDown);
     core = (await answered(
       CraftEngine.running(noun: effectsNoun),
       'the running engines',
@@ -62,11 +62,11 @@ void main() {
   Future<PreviewController> previewing([
     Size pixels = const Size(320, 180),
   ]) async {
-    final PreviewController controller = await answered(
+    final PreviewController controller = await made(
       engine.startPreview(pixelSize: pixels),
       'the started preview',
+      end: (held) => held.dispose(),
     );
-    addTearDown(controller.dispose);
     return controller;
   }
 
@@ -87,13 +87,19 @@ void main() {
     WidgetTester tester,
     PreviewController controller,
   ) async {
-    await tester.pumpWidget(
-      Texture(
-        textureId: controller.handle.textureId,
-        filterQuality: FilterQuality.none,
+    await answered(
+      tester.pumpWidget(
+        Texture(
+          textureId: controller.handle.textureId,
+          filterQuality: FilterQuality.none,
+        ),
       ),
+      'the texture laid out on the screen',
     );
-    await tester.pump(const Duration(milliseconds: 150));
+    await answered(
+      tester.pump(const Duration(milliseconds: 150)),
+      'the frame that takes the texture up onto the screen',
+    );
     final ui.Image screen = await answered(
       captureImage(tester.element(find.byType(Texture))),
       'the screen, captured',
@@ -168,11 +174,11 @@ void main() {
     (WidgetTester tester) async {
       await start(GpuChoice.cpuOnly);
       await compositionOf();
-      final PreviewController controller = await answered(
+      final PreviewController controller = await made(
         PreviewController.create(core, pixelSize: const Size(320, 180)),
         'the created preview',
+        end: (held) => held.dispose(),
       );
-      addTearDown(controller.dispose);
       await answered(controller.showComp(seconds: 0), 'the shown frame');
       expectPixel(
         (await textureOf(tester, controller)).middle,
@@ -277,9 +283,12 @@ void main() {
         'the play started',
       );
       expect((told.from, told.rate, told.until), (2.5, 0.5, null));
-      await spend(
-        const Duration(seconds: 1),
-        'the half-speed play to move a little way',
+      // The play is let run until a frame it presents stands at 2.8 seconds or past, a little way
+      // at half the speed, whatever the device's pace of presenting.
+      await waitUntil(
+        () => reported.isNotEmpty && reported.last >= 2.8,
+        'the half-speed play presenting a frame at 2.8 seconds or past',
+        standsAt: () => reported.isEmpty ? 'no frame' : reported.last,
       );
       final double last = (await answered(
         controller.stop(),
@@ -288,7 +297,8 @@ void main() {
       final double longest = playing.elapsedMicroseconds / 1000000;
       expect(reported.first, 2.5);
       expect(reported, isNot(contains(1)), reason: 'the play before is over');
-      // A second at half the speed is half a second of the composition, with no end to stay at.
+      // The play went no faster than half the speed over all the time it was let run, and stopped
+      // where it had come to, with no end to stay at.
       expect(last, inInclusiveRange(2.8, 2.5 + longest / 2));
     },
     timeout: testLimit,
@@ -372,6 +382,16 @@ void main() {
       await answered(
         controller.showComp(comp: comp, seconds: 0),
         'the shown frame',
+      );
+      // A show answers as it starts: the first frame's ready is told when it is told. Let it arrive
+      // before the refusals — its own change of state landing among them could otherwise be read
+      // as a refusal having changed the preview.
+      await pumpUntil(
+        tester,
+        () => controller.handle.status.value.state == PreviewState.ready,
+        'the shown composition drawing, its preview ready',
+        standsAt: () => controller.handle.status.value,
+        every: const Duration(milliseconds: 50),
       );
       for (final ItemReference none in <ItemReference>[
         const ItemReference.id(9999),

@@ -30,19 +30,22 @@ void main() {
   /// reads and writes only inside the one it was started in.
   Future<void> start(WidgetTester tester) async {
     final String container = '${scratch.path}/container';
-    await tester.pumpWidget(
-      EditorApp(
-        environment: Future<EditorEnvironment>.value(
-          EditorEnvironment(
-            store: ProjectStore(Directory('$container/projects')),
-            startDocument: () => answered(
-              startOnlyDocument(folders: foldersIn(container)),
-              'the document the editor opens',
+    await answered(
+      tester.pumpWidget(
+        EditorApp(
+          environment: Future<EditorEnvironment>.value(
+            EditorEnvironment(
+              store: ProjectStore(Directory('$container/projects')),
+              startDocument: () => answered(
+                startOnlyDocument(folders: foldersIn(container)),
+                'the document the editor opens',
+              ),
+              mediaSources: const <BundledSamples>[BundledSamples()],
             ),
-            mediaSources: const <BundledSamples>[BundledSamples()],
           ),
         ),
       ),
+      'the editor laid out on the screen, its first frame drawn',
     );
     await until(tester, find.text('New project'));
   }
@@ -144,7 +147,10 @@ void main() {
           'the real half-second frame $frame gives the engine',
         ),
       );
-      await tester.pump(const Duration(milliseconds: 20));
+      await answered(
+        tester.pump(const Duration(milliseconds: 20)),
+        'frame $frame of the frames drawn while the engine answers',
+      );
     }
   }
 
@@ -325,7 +331,9 @@ void main() {
             2,
         'the drag\'s next step',
       );
-      await tester.runAsync(drag.end);
+      await tester.runAsync(
+        () => answered(drag.end(), 'the drag\'s end, its edit answered'),
+      );
       await frames(tester, 5);
       expect(current(tester), 'Layer Timing');
       expect(find.byTooltip('Nothing to redo'), findsOneWidget);
@@ -375,9 +383,10 @@ void main() {
         final Progress? report = reports.isEmpty ? null : reports.last;
         return report != null && report.total > 0 && report.done < report.total;
       }, 'the engine\'s first report of the export mid-render');
+      // The export's own answer, watched as it comes and waited for by nothing here.
       var exportEnded = false;
       unawaited(
-        answered(job.result, 'the export at its own end').then<void>(
+        job.result.then<void>(
           (_) => exportEnded = true,
           onError: (Object _) => exportEnded = true,
         ),

@@ -650,6 +650,54 @@ void main() {
       await rig.gesture.cancel();
     });
 
+    test('what it sent is answered once its calls are, after a dispose too, '
+        'and at once when it sent nothing', () async {
+      final Rig rig = Rig();
+      bool answered = false;
+      await rig.gesture.callsAnswered;
+      rig.gesture.update(1);
+      rig.h.transport.holdRequests = true;
+      await rig.frame();
+      rig.gesture
+        ..update(2)
+        ..dispose();
+      unawaited(rig.gesture.callsAnswered.then((_) => answered = true));
+      await settle();
+      expect(answered, isFalse, reason: 'its call is out');
+      rig.h.transport.holdRequests = false;
+      rig.h.transport.answerHeldRequest();
+      await settle();
+      expect(answered, isTrue);
+      expect(rig.sent, <Object?>[1.0], reason: 'nothing more was sent');
+    });
+
+    test('what it sent is answered once a cancel\'s undo is, and once a call '
+        'the engine refuses is', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      await rig.frame();
+      rig.stepOnTop('sGesture');
+      rig.h.transport.holdRequests = true;
+      final Future<bool> cancel = rig.gesture.cancel();
+      await settle();
+      expect(rig.commands, <String>[command, EngineCommandIds.editUndo]);
+      rig.gesture.dispose();
+      bool answered = false;
+      unawaited(rig.gesture.callsAnswered.then((_) => answered = true));
+      await settle();
+      expect(answered, isFalse, reason: 'the undo is out');
+      rig.h.transport
+        ..holdRequests = false
+        ..failure = const CommandFailedException(
+          EngineCommandIds.editUndo,
+          'nothing to undo',
+          message: 'nothing to undo',
+        )
+        ..answerHeldRequest();
+      await settle();
+      expect(answered, isTrue, reason: 'a refusal is an answer');
+      expect(await cancel, isFalse, reason: 'the dispose cut it short');
+    });
+
     test('a gesture that is disposed of while it ends does not wait for the '
         'round', () async {
       final Rig rig = Rig()..gesture.update(1);

@@ -13,6 +13,7 @@ import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart_example/main.dart';
 import 'package:effects_dart_example/tour.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show Text;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -1111,34 +1112,14 @@ void main() {
       // The scratch goes with the test that made it, whatever the rest of the
       // test, or its engine, goes on to do or fail at.
       addTearDown(() => scratch.deleteSync(recursive: true));
-      final starting = answered(
+      // The engine this test acquired is ended by a teardown of its own,
+      // registered the moment it is held, beside the scratch and not after it;
+      // one that starts only after its wait gave up is ended as it comes.
+      engine = await made(
         EffectsEngine.start(gpu: GpuChoice.cpuOnly),
         'the started engine',
+        end: (held) => held.shutDown(),
       );
-      try {
-        engine = await starting;
-      } on Object {
-        // The wait for the start was told to stop. A start that answers after
-        // its test is gone still gets its engine ended, the moment it can be;
-        // the test fails all the same.
-        unawaited(
-          starting.then((lateStarted) async {
-            try {
-              await answered(
-                lateStarted.shutDown(),
-                'the start that answered after its test was told to stop',
-              );
-            } on Object catch (_) {
-              // Nobody is left to hear how the late end went; it asks nothing
-              // else of the engine.
-            }
-          }),
-        );
-        rethrow;
-      }
-      // The engine this test acquired is ended by a teardown of its own,
-      // registered the moment it is held, beside the scratch and not after it.
-      addTearDown(() => answered(engine.shutDown(), 'the shut down'));
       // The newest engine the core holds is the one just started.
       core = (await answered(
         CraftEngine.running(),
@@ -1247,12 +1228,23 @@ void main() {
     'the tour, and shows the document\'s state and that the engine shut '
     'down',
     (WidgetTester tester) async {
-      await tester.pumpWidget(const ExampleApp());
+      await answered(
+        tester.pumpWidget(const ExampleApp()),
+        'the example app laid out on the screen, its first frame drawn',
+      );
       final Finder done = find.text(finished);
-      final Stopwatch waited = Stopwatch()..start();
-      while (done.evaluate().isEmpty && waited.elapsed.inSeconds < 60) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
+      // The tour is many calls of the engine one after another, each its own answer: it is given
+      // the minute it always had, which is no one wait's patience.
+      await pumpUntil(
+        tester,
+        () => done.evaluate().isNotEmpty,
+        'the example app\'s tour, to its end',
+        standsAt: () => <String?>[
+          for (final Text text in tester.widgetList<Text>(find.byType(Text)))
+            text.data,
+        ],
+        within: const Duration(seconds: 60),
+      );
       expect(done, findsOneWidget);
       expect(find.textContaining('refused: '), findsNothing);
       // The app's own widget shows the document's state as the engine last

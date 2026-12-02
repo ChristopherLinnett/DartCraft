@@ -20,7 +20,7 @@ import 'package:integration_waits/waits.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'editor_steps.dart';
-import 'support.dart' show patience, Pixel, pixelOf;
+import 'support.dart' show Pixel, pixelOf;
 
 /// The path of the layer's opacity.
 const String opacityPath = 'transform/opacity';
@@ -42,13 +42,19 @@ final class Inspected {
     String name,
     Future<Object?> Function(EffectsEngine engine) make,
   ) async {
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpWidget(
-      EditorApp(
-        environment: Future<EditorEnvironment>.value(
-          EditorEnvironment(store: ProjectStore(projects)),
+    await answered(
+      tester.pumpWidget(const SizedBox()),
+      'the frame that clears what an earlier test drew',
+    );
+    await answered(
+      tester.pumpWidget(
+        EditorApp(
+          environment: Future<EditorEnvironment>.value(
+            EditorEnvironment(store: ProjectStore(projects)),
+          ),
         ),
       ),
+      'the editor laid out on the screen, its first frame drawn',
     );
     await makeProject(tester, name);
     final EffectsDocument document = (await answered(
@@ -125,7 +131,10 @@ final class Inspected {
     );
     for (var step = 0; step < steps; step++) {
       await finger.moveBy(by / steps.toDouble());
-      await tester.pump(const Duration(milliseconds: 30));
+      await answered(
+        tester.pump(const Duration(milliseconds: 30)),
+        'the frame of the drag\'s step $step',
+      );
     }
     return finger;
   }
@@ -178,15 +187,8 @@ final class Inspected {
   }
 
   /// Draws on until [known] holds, asking the engine each time.
-  Future<void> untilEngine(Future<bool> Function() known, String what) async {
-    final Stopwatch waited = Stopwatch()..start();
-    while (!await answered(known(), 'the asking of $what')) {
-      if (waited.elapsed > patience) {
-        throw TestFailure('$what never came');
-      }
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-  }
+  Future<void> untilEngine(Future<bool> Function() known, String what) =>
+      pumpUntil(tester, known, what);
 
   Future<Map<String, Object?>> property(String path) => answered(
     engine.get(path: path, layer: _layer, comp: _comp),
@@ -484,7 +486,10 @@ void main() {
             change: () async {
               await inspected.tapIt(find.byTooltip('Add effect'));
               await until(tester, find.byType(TextField));
-              await tester.enterText(find.byType(TextField), name);
+              await answered(
+                tester.enterText(find.byType(TextField), name),
+                'the effect\'s name typed into the field, its frame drawn',
+              );
               await until(tester, find.widgetWithText(ListTile, name));
               await inspected.tapIt(find.widgetWithText(ListTile, name));
               await waitFor(

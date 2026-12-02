@@ -148,7 +148,10 @@ void main() {
     for (var round = 0; round < 16; round++) {
       final elsewhere = [
         for (var isolate = 0; isolate < 3; isolate++)
-          Isolate.run(() => _takeElsewhere(token, handle)),
+          answered(
+            Isolate.run(() => _takeElsewhere(token, handle)),
+            'the blocks isolate $isolate of round $round took',
+          ),
       ];
       expect(await _take(engine), _taken);
       expect(await Future.wait(elsewhere), everyElement(_taken));

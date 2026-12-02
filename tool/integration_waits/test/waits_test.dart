@@ -1,13 +1,13 @@
 // The runtime bounds of these waits, held to their words. A wait that never gets its answer ends
 // the test with the name of what it waited for; a listenable waited for by default names itself;
-// and the three shapes no test can see from its own inside — a limit shorter than the suite's
-// refused at declaration, a wait that fails between the pumps of a widget test, and a tear-down's
-// wait — run as planted files through a `flutter test` of their own, whose output is what the
-// test weighs. A child that outstays its welcome is ended through its own handle, and the child's
-// run belongs to no widget-test binding: its waits keep their real clocks. The slower shape
-// still, a body whose waits leave less of the test than patience by the last of them, spends
-// minutes standing under a test's real limit: it runs among the integration tests on a device,
-// where minutes are what a device is measured in.
+// everything a wait awaits inside itself — a condition's own answer, a frame asked of the app —
+// is held to the same bound, and a timer it set goes with it; and a thing a test must end is
+// ended whichever way its wait went. The shapes no test can see from its own inside — a limit
+// shorter than the suite's refused at declaration, a wait that fails between the pumps of a
+// widget test, a tear-down's wait, and a body whose waits leave less of the test than patience
+// by the last of them — run as planted files through a `flutter test` of their own, whose output
+// is what the test weighs. A child that outstays its welcome is ended through its own handle,
+// and the child's run belongs to no widget-test binding: its waits keep their real clocks.
 
 import 'dart:async';
 import 'dart:convert';
@@ -43,6 +43,23 @@ void main() {
       );
     },
   );
+
+  test('a timeout that what is waited for ends with is its own failure, not '
+      'the wait\'s', () async {
+    await expectLater(
+      answered(
+        Future<void>.error(TimeoutException('its own timeout')),
+        'the answer that timed out itself',
+      ),
+      throwsA(
+        isA<TimeoutException>().having(
+          (TimeoutException out) => out.message,
+          'message',
+          'its own timeout',
+        ),
+      ),
+    );
+  });
 
   test(
     'a listenable waited for by default says the listenable told nothing',
@@ -91,11 +108,11 @@ void main() {
       'test, naming what it waited for', () async {
     final said = await _plantRun(
       'pumps_out.dart',
-      within: const Duration(minutes: 6),
+      within: testLimit.duration! + const Duration(minutes: 3),
     );
     expect(said, contains('the pump that never came'));
     expect(said, contains('the test ran out first'));
-  }, timeout: const Timeout(Duration(minutes: 8)));
+  }, timeout: Timeout(testLimit.duration! + const Duration(minutes: 5)));
 
   test(
     'a limit shorter than the suite\'s own is refused as it is declared',
@@ -135,6 +152,124 @@ void main() {
     expect(said, contains('the tear-down wait did not answer within'));
     expect(said, isNot(contains('the test ran out first')));
   }, timeout: const Timeout(Duration(minutes: 5)));
+
+  test('a condition whose own answer never comes ends the wait with its words, '
+      'within its bound', () async {
+    final started = Stopwatch()..start();
+    final failure = await _caught(
+      waitUntil(
+        () => Completer<bool>().future,
+        'the asking that never answers',
+        within: const Duration(milliseconds: 50),
+      ),
+    );
+    expect(
+      failure.message,
+      contains('the asking that never answers had not come within'),
+    );
+    expect(started.elapsed, lessThan(const Duration(seconds: 5)));
+  }, timeout: const Timeout(Duration(seconds: 20)));
+
+  test('a condition that comes true only after the bound counts for '
+      'nothing', () async {
+    final failure = await _caught(
+      waitUntil(
+        () =>
+            Future<bool>.delayed(const Duration(milliseconds: 300), () => true),
+        'the truth that came late',
+        within: const Duration(milliseconds: 50),
+      ),
+    );
+    expect(failure.message, contains('the truth that came late had not come'));
+  });
+
+  test('a frame the app never draws ends a pumped wait and a settle by their '
+      'own words, within their bound', () async {
+    final started = Stopwatch()..start();
+    final pumped = await _caught(
+      pumpUntil(
+        _NeverDraws(),
+        () => false,
+        'the screen that waits on a frame',
+        within: const Duration(milliseconds: 200),
+      ),
+    );
+    expect(
+      pumped.message,
+      allOf(
+        contains('the screen that waits on a frame had not come within'),
+        contains('the app had not drawn the frame asked of it'),
+      ),
+    );
+    final settled = await _caught(
+      settleFrames(
+        _NeverDraws(),
+        'the settle after a step',
+        within: const Duration(milliseconds: 200),
+      ),
+    );
+    expect(
+      settled.message,
+      allOf(
+        contains('the settle after a step left the screen still moving'),
+        contains('the app had not drawn the frame asked of it'),
+      ),
+    );
+    expect(started.elapsed, lessThan(const Duration(seconds: 5)));
+  }, timeout: const Timeout(Duration(seconds: 20)));
+
+  test(
+    'a span its bound cut short leaves no timer of its own behind',
+    () async {
+      final set = <Duration, Timer>{};
+      await runZoned(
+        () async {
+          await _caught(
+            spend(
+              const Duration(days: 1),
+              'a day of standing',
+              within: const Duration(milliseconds: 50),
+            ),
+          );
+        },
+        zoneSpecification: ZoneSpecification(
+          createTimer: (self, parent, zone, duration, callback) =>
+              set[duration] = parent.createTimer(zone, duration, callback),
+        ),
+      );
+      expect(set[const Duration(days: 1)]?.isActive, isFalse);
+    },
+  );
+
+  test('a thing made after its wait gave up is ended as it comes', () async {
+    final ended = <String>[];
+    await _caught(
+      made<String>(
+        Future<String>.delayed(const Duration(milliseconds: 200), () => 'late'),
+        'the slow thing',
+        end: ended.add,
+        within: const Duration(milliseconds: 50),
+      ),
+    );
+    expect(ended, isEmpty, reason: 'nothing is made yet');
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    expect(ended, <String>['late']);
+  });
+
+  test('a thing made in time is ended by the test\'s own tear-down', () async {
+    final ended = <String>[];
+    // Tear-downs run last first: this one, added before the thing is made, runs after its end.
+    addTearDown(() => expect(ended, <String>['ready']));
+    expect(
+      await made(
+        Future<String>.value('ready'),
+        'the ready thing',
+        end: ended.add,
+      ),
+      'ready',
+    );
+    expect(ended, isEmpty, reason: 'the body still holds it');
+  });
 }
 
 /// The failure [awaiting] ends with, caught the moment it is thrown so one test can read what
@@ -164,13 +299,17 @@ Future<String> _plantRun(
   );
   final lines = <String>[];
   final out = process.stdout
-      .transform(utf8.decoder)
+      .transform(const Utf8Decoder(allowMalformed: true))
       .transform(const LineSplitter())
       .listen(lines.add);
   final err = process.stderr
-      .transform(utf8.decoder)
+      .transform(const Utf8Decoder(allowMalformed: true))
       .transform(const LineSplitter())
       .listen(lines.add);
+  // Each pipe's end is heard from the moment it is listened to, so an end that comes before the
+  // exit is not waited for again.
+  final outClosed = out.asFuture<void>();
+  final errClosed = err.asFuture<void>();
   late int exit;
   try {
     try {
@@ -189,12 +328,10 @@ Future<String> _plantRun(
     // every path — a pipe that outlives the child must not outlive the
     // parent's hold on it. The pipes get their seconds to close first.
     await Future.wait<void>(<Future<void>>[
-      out
-          .asFuture<void>()
+      outClosed
           .timeout(const Duration(seconds: 5), onTimeout: () {})
           .whenComplete(out.cancel),
-      err
-          .asFuture<void>()
+      errClosed
           .timeout(const Duration(seconds: 5), onTimeout: () {})
           .whenComplete(err.cancel),
     ]);
@@ -206,4 +343,29 @@ Future<String> _plantRun(
     reason: 'the planted $plant passed, and its test was meant to fail: $said',
   );
   return said;
+}
+
+/// A tester whose app draws no frame: every pump it is asked for stays pending, as one does on a
+/// device while the app is off the screen, and its screen always has a frame to come.
+class _NeverDraws implements WidgetTester {
+  @override
+  Future<void> pump([
+    Duration? duration,
+    EnginePhase phase = EnginePhase.sendSemanticsUpdate,
+  ]) => Completer<void>().future;
+
+  @override
+  TestWidgetsFlutterBinding get binding => _FrameScheduled();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A binding that always has a frame scheduled.
+class _FrameScheduled implements TestWidgetsFlutterBinding {
+  @override
+  bool get hasScheduledFrame => true;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

@@ -33,16 +33,22 @@ void main() {
 
   /// Starts the editor over [projects], as the app does when nothing is left of one before.
   Future<void> start(WidgetTester tester) async {
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpWidget(
-      EditorApp(
-        environment: Future<EditorEnvironment>.value(
-          EditorEnvironment(
-            store: ProjectStore(projects),
-            mediaSources: const <BundledSamples>[BundledSamples()],
+    await answered(
+      tester.pumpWidget(const SizedBox()),
+      'the frame that clears what an earlier test drew',
+    );
+    await answered(
+      tester.pumpWidget(
+        EditorApp(
+          environment: Future<EditorEnvironment>.value(
+            EditorEnvironment(
+              store: ProjectStore(projects),
+              mediaSources: const <BundledSamples>[BundledSamples()],
+            ),
           ),
         ),
       ),
+      'the editor laid out on the screen, its first frame drawn',
     );
     await until(tester, find.text('New project'));
   }
@@ -173,10 +179,13 @@ void main() {
         'the created project',
       );
       final ProjectSession session = await answered(
-        ProjectSession.begin(folder, startOnlyDocument),
+        ProjectSession.begin(
+          folder,
+          () => answered(startOnlyDocument(), 'the session\'s document start'),
+        ),
         'the opened project',
       );
-      addTearDown(session.close);
+      addTearDown(() => answered(session.close(), 'the closed session'));
       void listener() {}
       session.document.project.addListener(listener);
       expect(
@@ -305,7 +314,13 @@ void main() {
       );
       addTearDown(() => folder.directory.deleteSync(recursive: true));
       final ProjectSession session = await answered(
-        ProjectSession.begin(folder, environment.startDocument),
+        ProjectSession.begin(
+          folder,
+          () => answered(
+            environment.startDocument(),
+            'the session\'s document start, as the app starts one',
+          ),
+        ),
         'the opened project',
       );
       await answered(session.close(), 'the closed session');

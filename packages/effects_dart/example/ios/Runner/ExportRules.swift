@@ -60,6 +60,12 @@ final class ExportTaskSession {
     }
 
     private var phase = Phase.idle
+    /// Which export every message is read as the start of: the token the newest start named. The last reports and
+    /// the end of an export that is over can reach the session after the next export started; a message naming any
+    /// other export, or none, ends no task, moves no bar and changes nothing of the export that stands. A start
+    /// names a fresh token, and the finish of the export that stands frees its place. A token means nothing beyond
+    /// being no other export's.
+    private var serving: Int64?
     private var answers: [(NoSystemTask?) -> Void] = []
     /// Which wait is the current one, so a wait that gives up never ends the wait of a later start.
     private var waits = 0
@@ -71,15 +77,17 @@ final class ExportTaskSession {
         self.later = later
     }
 
-    /// A start was asked for, of an export `stop` stops when the system takes its time back. `answer` is told once the
-    /// system holds a task, with nil, or once the wait is given up, with why there is none. The task of an export that
-    /// went before, which nobody has ended, is ended. Returns the number of this wait, which `gaveUp` takes.
+    /// A start was asked for, of the export `token` names; `stop` stops that export when the system takes its time
+    /// back. `answer` is told once the system holds a task, with nil, or once the wait is given up, with why there is
+    /// none. The task of an export that went before, which nobody has ended, is ended. Returns the number of this
+    /// wait, which `gaveUp` takes.
     @discardableResult
-    func asked(stop: @escaping () -> Void, answer: @escaping (NoSystemTask?) -> Void) -> Int {
+    func asked(token: Int64, stop: @escaping () -> Void, answer: @escaping (NoSystemTask?) -> Void) -> Int {
         if case .held(let before) = phase {
             before.end(success: false)
         }
         phase = .waiting(end: nil)
+        serving = token
         stopExport = stop
         answers.append(answer)
         waits += 1
@@ -113,9 +121,32 @@ final class ExportTaskSession {
         answer(none)
     }
 
-    /// The export has ended, `success` when it is whole: the task ends with it. While a start waits, the end is taken
-    /// once that start has settled.
-    func finish(success: Bool) {
+    /// The export `token` names has ended, `success` when it is whole: its task ends with it. An end naming any other
+    /// export is no end of the one that stands, and while a start waits, the end is taken once that start has settled.
+    func finish(token: Int64?, success: Bool) {
+        guard let token, token == serving else { return }
+        serving = nil
+        ending(success: success)
+    }
+
+    /// The Dart that started the export is gone, and nobody is left to tell of a stop or to end the task, so the task
+    /// ends here. Nothing is answered, since what would be told is gone too.
+    func dartGone() {
+        answers = []
+        serving = nil
+        ending(success: false)
+    }
+
+    /// The export `token` names has written `done` of `total` frames; one naming any other export moves no bar.
+    func report(token: Int64?, done: Int64, total: Int64) {
+        guard let token, token == serving, case .held(let task) = phase else { return }
+        let units = progressUnits(done: done, total: total)
+        task.report(completed: units.completed, total: units.total)
+    }
+
+    /// The end the export that stands came to: the task ends with it, or an end waited by a start is taken once
+    /// that start has settled.
+    private func ending(success: Bool) {
         switch phase {
         case .idle: break
         case .waiting: phase = .waiting(end: success)
@@ -123,20 +154,6 @@ final class ExportTaskSession {
             phase = .idle
             task.end(success: success)
         }
-    }
-
-    /// The Dart that started the export is gone, and nobody is left to tell of a stop or to end the task, so the task
-    /// ends here. Nothing is answered, since what would be told is gone too.
-    func dartGone() {
-        answers = []
-        finish(success: false)
-    }
-
-    /// The export has written `done` of `total` frames.
-    func report(done: Int64, total: Int64) {
-        guard case .held(let task) = phase else { return }
-        let units = progressUnits(done: done, total: total)
-        task.report(completed: units.completed, total: units.total)
     }
 
     private func answer(_ none: NoSystemTask?) {

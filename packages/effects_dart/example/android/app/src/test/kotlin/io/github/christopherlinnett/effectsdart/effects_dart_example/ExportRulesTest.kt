@@ -237,4 +237,28 @@ class ExportRulesTest {
         assertTrue(pace.allows(6_000))
         assertFalse(pace.allows(6_500))
     }
+
+    @Test fun `only the export that stands is the one its messages speak for`() {
+        val serving = ExportServing()
+        assertNull(serving.current())
+        assertFalse(serving.heeds(1L))
+        assertFalse(serving.heeds(null))
+        serving.started(1L)
+        assertEquals(1L, serving.current())
+        assertTrue(serving.heeds(1L))
+        assertFalse(serving.heeds(2L))
+        assertFalse(serving.heeds(null))
+    }
+
+    @Test fun `a finish and a progress of an earlier export after a later one started change nothing of the later one, and the standing export's own finish ends it`() {
+        val serving = ExportServing()
+        serving.started(1L)
+        serving.started(2L)
+        assertFalse(serving.heeds(1L))
+        assertFalse(serving.ended(1L))
+        assertTrue(serving.heeds(2L))
+        assertTrue(serving.ended(2L))
+        assertNull(serving.current())
+        assertFalse(serving.ended(2L))
+    }
 }

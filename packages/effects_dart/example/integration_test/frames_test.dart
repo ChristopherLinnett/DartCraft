@@ -198,11 +198,11 @@ void main() {
   late EffectsEngine engine;
 
   setUp(() async {
-    engine = await answered(
+    engine = await made(
       EffectsEngine.start(gpu: GpuChoice.cpuOnly),
       'the started engine',
+      end: (held) => held.shutDown(),
     );
-    addTearDown(engine.shutDown);
   });
 
   for (final MapEntry<
@@ -637,11 +637,11 @@ void main() {
   boundedTest(
     'a frame is no change to the document: its history is as it was',
     () async {
-      final EffectsDocument document = await answered(
+      final EffectsDocument document = await made(
         EffectsDocument.start(gpu: GpuChoice.cpuOnly),
         'the started document',
+        end: (held) => held.dispose(),
       );
-      addTearDown(document.dispose);
       final ItemReference comp = await makeFrames(document.engine, blue);
       await answered(document.refresh(), 'the refreshed document');
       final int steps = document.history.value!.steps.length;

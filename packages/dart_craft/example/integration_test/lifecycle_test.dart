@@ -109,33 +109,35 @@ void main() {
     timeout: testLimit,
   );
 
-  boundedTestWidgets(
-    'a trip during a play ends the play, and the return draws the '
-    'last request once and does not play again',
-    (tester) async {
-      final controller = await rig.preview(270, 480);
-      final handle = controller.handle;
-      final source = standInSource();
-      final playback = await answered(
-        controller.play(source, from: 0, framesPerSecond: 30),
-        'the play running while the app trips off the screen',
-      );
-      await rig.mount(tester, controller);
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(playback.startMicros, greaterThan(0));
+  boundedTestWidgets('a trip during a play ends the play, and the return draws the '
+      'last request once and does not play again', (tester) async {
+    final controller = await rig.preview(270, 480);
+    final handle = controller.handle;
+    final source = standInSource();
+    final playback = await answered(
+      controller.play(source, from: 0, framesPerSecond: 30),
+      'the play running while the app trips off the screen',
+    );
+    await rig.mount(tester, controller);
+    await answered(
+      tester.pump(const Duration(milliseconds: 300)),
+      'the frames of the play before the app trips off the screen',
+    );
+    expect(playback.startMicros, greaterThan(0));
 
-      await leave(handle);
-      final atLost = handle.shown.value!;
-      await comeBack(handle, atLost);
-      final drawn = handle.shown.value!;
-      // A play that was running would put thirty frames a second into the texture and report each.
-      await tester.pump(const Duration(seconds: 1));
-      expect(handle.shown.value, drawn);
-      expect(handle.status.value.state, PreviewState.ready);
-      expect(handle.status.value.error, isNull);
-    },
-    timeout: testLimit,
-  );
+    await leave(handle);
+    final atLost = handle.shown.value!;
+    await comeBack(handle, atLost);
+    final drawn = handle.shown.value!;
+    // A play that was running would put thirty frames a second into the texture and report each.
+    await answered(
+      tester.pump(const Duration(seconds: 1)),
+      'a second of frames after the return, in which a running play would draw',
+    );
+    expect(handle.shown.value, drawn);
+    expect(handle.status.value.state, PreviewState.ready);
+    expect(handle.status.value.error, isNull);
+  }, timeout: testLimit);
 
   boundedTestWidgets('a request made while the app is off the screen is drawn when it '
       'is back, and the ask is answered then', (tester) async {
@@ -148,12 +150,10 @@ void main() {
     await rig.mount(tester, controller);
     await leave(handle);
 
-    final asked = answered(
-      controller.show(standInSource(), seconds: 2.5),
-      'the show asked while the app is off the screen',
-    );
+    // The show's own answer, watched as it comes; its failure is heard where it is waited for.
+    final asked = controller.show(standInSource(), seconds: 2.5);
     var answerCame = false;
-    unawaited(asked.then((_) => answerCame = true));
+    unawaited(asked.then((_) => answerCame = true, onError: (Object _) {}));
     await spend(
       const Duration(milliseconds: 300),
       'the answer that is to stay away while the app is off the screen',

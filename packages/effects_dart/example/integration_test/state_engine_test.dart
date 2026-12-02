@@ -781,11 +781,11 @@ void main() {
     final Directory scratch = Directory.systemTemp.createTempSync('st4-');
     addTearDown(() => scratch.deleteSync(recursive: true));
     final String container = '${scratch.path}/container';
-    final EffectsDocument document = await answered(
+    final EffectsDocument document = await made(
       EffectsDocument.start(folders: foldersIn(container)),
       'the started document',
+      end: (held) => held.dispose(),
     );
-    addTearDown(document.dispose);
     final EffectsEngine engine = document.engine;
     final CraftEngine core = (await answered(
       CraftEngine.running(noun: effectsNoun),
@@ -942,11 +942,11 @@ void main() {
     () async {
       final Directory scratch = Directory.systemTemp.createTempSync('st4-');
       addTearDown(() => scratch.deleteSync(recursive: true));
-      final EffectsDocument document = await answered(
+      final EffectsDocument document = await made(
         EffectsDocument.start(folders: foldersIn('${scratch.path}/container')),
         'the started document',
+        end: (held) => held.dispose(),
       );
-      addTearDown(document.dispose);
       final EffectsEngine engine = document.engine;
       final ItemReference previewed = await makeSolidComposition(
         engine,

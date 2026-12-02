@@ -379,6 +379,12 @@ final class CraftEngine {
 @internal
 void startBridgeAnew() => CraftEngine._shared = CraftBridge();
 
+/// The folders the shared bridge's host answers as the ones a start takes when it names none.
+/// [Folders.appDefault] is the one door an app asks through.
+@internal
+Future<Folders> sharedDefaultFolders() =>
+    CraftEngine._shared.appDefaultFolders();
+
 /// The previews of the bridge [engine] was started through: how a preview controller, which is no member of
 /// the engine, reaches the bridge its engine's calls cross.
 Previews previewsOf(CraftEngine engine) => engine._bridge._previews;
@@ -392,16 +398,14 @@ Previews previewsOf(CraftEngine engine) => engine._bridge._previews;
 final class CraftBridge {
   /// A bridge over [binaryMessenger], or the app's own when there is none, whose large replies go to
   /// [runOffIsolate], whose jobs hear the native side's reports from [events], whose frames take their forms from
-  /// [frames], and whose previews hear the native side's reports from [previewEvents] as the Dart isolate
-  /// [session] names: a number no earlier isolate of the app gave, which is how the native side tells a Dart that
-  /// restarted from the one before.
+  /// [frames], and whose previews hear the native side's own reports as the Dart isolate [session] names: a number
+  /// no earlier isolate of the app gave, which is how the native side tells a Dart that restarted from the one
+  /// before.
   CraftBridge({
     BinaryMessenger? binaryMessenger,
     this.runOffIsolate = _defaultRunner,
     Stream<JobEventMessage> Function() events = _platformEvents,
     FrameForms? frames,
-    Stream<PreviewEventMessage> Function() previewEvents =
-        _platformPreviewEvents,
     int? session,
   }) : _api = CraftBridgeApi(binaryMessenger: binaryMessenger),
        frames = frames ?? FrameForms() {
@@ -413,21 +417,13 @@ final class CraftBridge {
       events: events,
       session: () => blockSession,
     );
-    _previews = Previews(
-      _api,
-      _crossing,
-      previewEvents,
-      session ?? _isolateSession,
-    );
+    _previews = Previews(_api, _crossing, session ?? _isolateSession);
   }
 
   static Future<R> _defaultRunner<R>(R Function() computation) =>
       Isolate.run(computation);
 
   static Stream<JobEventMessage> _platformEvents() => jobEvents();
-
-  static Stream<PreviewEventMessage> _platformPreviewEvents() =>
-      previewEvents();
 
   /// Read once for each isolate: no two isolates of an app start in the same microsecond.
   static final int _isolateSession = DateTime.now().microsecondsSinceEpoch;
@@ -470,6 +466,15 @@ final class CraftBridge {
   /// How a reply becomes bytes to decode, over the same `free` as [frames].
   late final Replies replies;
 
+  /// The folders a start takes when it names none; see [Folders.appDefault].
+  Future<Folders> appDefaultFolders() async => await _crossing(
+    () => readReply(
+      'the bridge answered the default folders in a way this version cannot '
+      'read',
+      () async => foldersFromMessage(await _api.appDefaultFolders()),
+    ),
+  );
+
   /// Starts an engine of [noun]; see [CraftEngine.start].
   Future<CraftEngine> startEngine(
     String noun, {
@@ -481,7 +486,7 @@ final class CraftBridge {
       () => _api.startEngine(
         noun,
         StartMessage(
-          folders: folders == null ? null : _foldersMessage(folders),
+          folders: folders == null ? null : foldersMessage(folders),
           gpu: switch (gpu) {
             GpuChoice.preferred => GpuChoiceMessage.preferred,
             GpuChoice.cpuOnly => GpuChoiceMessage.cpuOnly,
@@ -530,7 +535,9 @@ final class CraftBridge {
   }
 }
 
-FoldersMessage _foldersMessage(Folders folders) => FoldersMessage(
+/// [folders] as the message that crosses a start or answers the default.
+@internal
+FoldersMessage foldersMessage(Folders folders) => FoldersMessage(
   container: folders.container,
   bundle: folders.bundle,
   config: folders.config,
@@ -539,4 +546,18 @@ FoldersMessage _foldersMessage(Folders folders) => FoldersMessage(
   staged: folders.staged,
   plugins: folders.plugins,
   fonts: folders.fonts,
+);
+
+/// The folders [message] carries, read to its font folders' elements: a list crosses as a view
+/// checked element by element as it is read, so a wrong element is only found by reading it.
+@internal
+Folders foldersFromMessage(FoldersMessage message) => Folders(
+  container: message.container,
+  bundle: message.bundle,
+  config: message.config,
+  cache: message.cache,
+  models: message.models,
+  staged: message.staged,
+  plugins: message.plugins,
+  fonts: List<String>.from(message.fonts),
 );

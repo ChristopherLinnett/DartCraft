@@ -56,7 +56,10 @@ void main() {
       expect(standInSecondsOf(red: red, green: green), 1.25);
       expect(pixelAt(picture, 67, 120), [128, 0, 0, 128]);
       expect(pixelAt(picture, 2, 240), [0, 0, 0, 0]);
-      await tester.pump(const Duration(milliseconds: 50));
+      await answered(
+        tester.pump(const Duration(milliseconds: 50)),
+        'a frame after the shown one, which changes nothing',
+      );
       expect(controller.handle.status.value.state, PreviewState.ready);
       expect(controller.handle.shown.value, shown);
       expect(
@@ -195,7 +198,10 @@ void main() {
         'the size in use restated as 400 by 400 pixels',
       );
       expect(controller.handle.pixelSize.value, const Size(400, 400));
-      await tester.pump();
+      await answered(
+        tester.pump(),
+        'the frame that lays out the preview at its new size',
+      );
       final barred = await shownIn(tester);
       expect(
         difference(
@@ -224,7 +230,10 @@ void main() {
         'the wider content\'s frame showing 3 seconds',
       );
       expect(controller.handle.pixelSize.value, const Size(480, 480));
-      await tester.pump();
+      await answered(
+        tester.pump(),
+        'the frame that lays out the wider content',
+      );
       final moved = await shownIn(tester);
       expect(
         difference(
@@ -265,7 +274,10 @@ void main() {
       );
       expect(controller.handle.pixelSize.value, const Size(135, 240));
       // At rest the last request is drawn again at the new size by itself.
-      await tester.pump(const Duration(milliseconds: 300));
+      await answered(
+        tester.pump(const Duration(milliseconds: 300)),
+        'the frame at rest after the new size, which draws the last request again',
+      );
       expect(
         difference(
           await shownIn(tester),
@@ -281,7 +293,10 @@ void main() {
         controller.setPixelSize(const Size(270, 480)),
         'the size in use put back to 270 by 480 pixels mid-play',
       );
-      await tester.pump(const Duration(milliseconds: 300));
+      await answered(
+        tester.pump(const Duration(milliseconds: 300)),
+        'the frames of the play at the size put back',
+      );
       final last = await answered(
         controller.stop(),
         'the play\'s last frame, held by the stop',
@@ -329,7 +344,10 @@ void main() {
       final [red, green, _, _] = pixelAt(picture, 135, 5);
       expect(standInSecondsOf(red: red, green: green), 1.9);
       // The statistics are told at most once a second, and once more when drawing stops.
-      await tester.pump(const Duration(milliseconds: 1300));
+      await answered(
+        tester.pump(const Duration(milliseconds: 1300)),
+        'the frames over which the statistics are told',
+      );
       final stats = controller.handle.stats.value;
       expect(stats.drawn, drawn.length);
       expect(stats.replaced, 20 - drawn.length);
@@ -363,7 +381,10 @@ void main() {
         greaterThanOrEqualTo(1),
       );
       await mount(tester, controller);
-      await tester.pump(const Duration(seconds: 2));
+      await answered(
+        tester.pump(const Duration(seconds: 2)),
+        'two seconds of the play\'s frames on the screen',
+      );
       final last = await answered(
         controller.stop(),
         'the play\'s last frame, held by the stop after two seconds',
@@ -391,7 +412,10 @@ void main() {
         isTrue,
       );
       // Nothing is drawn or told after the stop has answered.
-      await tester.pump(const Duration(milliseconds: 300));
+      await answered(
+        tester.pump(const Duration(milliseconds: 300)),
+        'the frames after the stop, in which nothing is drawn or told',
+      );
       expect(
         await answered(
           controller.currentShown(),
@@ -406,7 +430,10 @@ void main() {
         standInSecondsOf(red: red, green: green),
         closeTo(last.seconds, 0.0006),
       );
-      await tester.pump(const Duration(milliseconds: 1100));
+      await answered(
+        tester.pump(const Duration(milliseconds: 1100)),
+        'a second of the play\'s frames',
+      );
       expect(controller.handle.stats.value.drawn, greaterThan(30));
     },
     timeout: testLimit,
@@ -422,7 +449,10 @@ void main() {
         controller.show(source, seconds: 4),
         'the frame showing 4 seconds the unreported play starts from',
       );
-      await tester.pump(const Duration(milliseconds: 100));
+      await answered(
+        tester.pump(const Duration(milliseconds: 100)),
+        'the frame of the shown frame the unreported play starts from',
+      );
       await answered(
         controller.play(
           source,
@@ -432,7 +462,10 @@ void main() {
         ),
         'the play that reports nothing',
       );
-      await tester.pump(const Duration(milliseconds: 500));
+      await answered(
+        tester.pump(const Duration(milliseconds: 500)),
+        'the frames of the play that reports nothing',
+      );
       expect(controller.handle.shown.value, before);
       expect(
         (await answered(
@@ -454,7 +487,10 @@ void main() {
         controller.show(standInSource(), seconds: 1),
         'the drawn frame before the refusals',
       );
-      await tester.pump(const Duration(milliseconds: 100));
+      await answered(
+        tester.pump(const Duration(milliseconds: 100)),
+        'the frame of the drawn frame before the refusals',
+      );
       await expectLater(
         answered(
           controller.show(
@@ -486,7 +522,10 @@ void main() {
         ),
         throwsA(isA<NotFoundException>()),
       );
-      await tester.pump(const Duration(milliseconds: 100));
+      await answered(
+        tester.pump(const Duration(milliseconds: 100)),
+        'the frame after the refusals, which change nothing',
+      );
       expect(controller.handle.status.value.state, PreviewState.ready);
       expect(
         (await answered(
@@ -517,9 +556,13 @@ void main() {
         'the play whose fifth frame the engine is to refuse',
       );
       // The reports are told as they come: the refusal is the second status, after the first frame's ready.
-      for (var wait = 0; status.value.error == null && wait < 100; wait++) {
-        await tester.pump(const Duration(milliseconds: 50));
-      }
+      await pumpUntil(
+        tester,
+        () => status.value.error != null,
+        'the refusal of the play\'s fifth frame, told as the preview\'s status',
+        standsAt: () => status.value,
+        every: const Duration(milliseconds: 50),
+      );
       expect(status.value.state, PreviewState.ready);
       expect(
         status.value.error,
@@ -530,15 +573,22 @@ void main() {
         ),
       );
       final lastDrawn = controller.handle.stats.value.drawn;
-      await tester.pump(const Duration(milliseconds: 300));
+      await answered(
+        tester.pump(const Duration(milliseconds: 300)),
+        'the frames after the refused play ended, in which nothing is drawn',
+      );
       expect(controller.handle.stats.value.drawn, lastDrawn);
       await answered(
         controller.show(standInSource(), seconds: 2),
         'the show that clears the refused play\'s error',
       );
-      for (var wait = 0; status.value.error != null && wait < 100; wait++) {
-        await tester.pump(const Duration(milliseconds: 50));
-      }
+      await pumpUntil(
+        tester,
+        () => status.value.error == null,
+        'the refused play\'s error, cleared by the next frame drawn',
+        standsAt: () => status.value,
+        every: const Duration(milliseconds: 50),
+      );
       expect(status.value, const PreviewStatus(PreviewState.ready));
     },
     timeout: testLimit,
@@ -633,13 +683,19 @@ void main() {
         'the play asked before the preview is ended mid-run',
       );
       await mount(tester, playing);
-      await tester.pump(const Duration(milliseconds: 200));
+      await answered(
+        tester.pump(const Duration(milliseconds: 200)),
+        'the frames of the play before the preview is ended',
+      );
       await answered(
         playing.dispose(),
         'the end of the preview taken during a play',
       );
       // The texture is gone from the registry; the widget that still names it draws nothing and nothing crashes.
-      await tester.pump(const Duration(milliseconds: 300));
+      await answered(
+        tester.pump(const Duration(milliseconds: 300)),
+        'the frames after the preview ended, which draw nothing',
+      );
       expect(tester.takeException(), isNull);
     },
     timeout: testLimit,
@@ -662,7 +718,10 @@ void main() {
       'the frame drawn before the engine ends',
     );
     await answered(other.shutDown(), 'the end of the second engine');
-    await tester.pump(const Duration(milliseconds: 200));
+    await answered(
+      tester.pump(const Duration(milliseconds: 200)),
+      'the frames after the engine ended',
+    );
     expect(controller.handle.status.value.state, PreviewState.unavailable);
     await expectLater(
       answered(

@@ -49,11 +49,14 @@ Future<void> _drawOnce(WidgetTester tester, ui.Image image) async {
 
   SchedulerBinding.instance.addTimingsCallback(timings);
   try {
-    await tester.pumpWidget(
-      Directionality(
-        textDirection: TextDirection.ltr,
-        child: RawImage(image: image),
+    await answered(
+      tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: RawImage(image: image),
+        ),
       ),
+      'the frame that lays the image out on the screen',
     );
     await answered(
       rastered.future,
@@ -122,7 +125,10 @@ void main() {
           ))!.buffer.asUint8List();
           expect(read.sublist(0, 4), [100, 50, 25, 128]);
           expect(read, _asRgba(standInFrame(width, height)));
-          await tester.pumpWidget(const SizedBox());
+          await answered(
+            tester.pumpWidget(const SizedBox()),
+            'the frame that takes the image off the screen',
+          );
           image.dispose();
           await answered(
             engine.shutDown(),

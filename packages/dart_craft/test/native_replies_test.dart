@@ -109,6 +109,44 @@ final class _EndableRunner {
   }
 }
 
+/// Runs [computation] on a real isolate, as `Isolate.run` does, and ends that isolate after it has read and
+/// before it answers: what the end of every isolate but the root one, a hot restart's, leaves a decode under way.
+/// The runtime fails the wait in its own words, since an isolate's end is one message that says only that the
+/// isolate ended and nothing of how it came — an isolate ended from outside leaves that same message, which the
+/// group below reads for itself — so nothing here is a failure a test wrote.
+Future<R> _endsAfterReading<R>(R Function() computation) => Isolate.run<R>(() {
+  computation();
+  return Isolate.exit();
+});
+
+/// Runs every decode it is asked for on a real isolate, ending the first of them after its read and before its
+/// answer, so a test reads both what an ended decode leaves the call and that the decodes after it are answered.
+final class _EndsTheFirstDecode {
+  int ended = 0;
+
+  Future<R> call<R>(R Function() computation) {
+    if (ended > 0) {
+      return Isolate.run(computation);
+    }
+    ended++;
+    return _endsAfterReading(computation);
+  }
+}
+
+/// A second parse that ends the isolate that is reading, instead of answering: the isolate is then gone while it
+/// still holds the block it was given.
+Object? _endInsteadOfReadingOut(Object? tree) => Isolate.exit();
+
+/// Stays alive until something ends it, saying it is there: an isolate ended from outside is ended between two of
+/// its short sleeps, and none of them outlives the test that made it.
+void _idleUntilEnded(SendPort said) {
+  said.send('there');
+  final clock = Stopwatch()..start();
+  while (clock.elapsed < const Duration(seconds: 40)) {
+    sleep(const Duration(milliseconds: 5));
+  }
+}
+
 /// Asks for the decode of a block through a runner that tells it has been asked and never starts anything, so the
 /// block is between the isolate that asked and the one that would decode it for as long as the test likes.
 Future<void> _askAndNeverStart(_Asked asked) async {
@@ -411,6 +449,102 @@ void main() {
         expect(await asked.told, isA<StateError>());
         await collectHard();
         expect(blocks.frees(asked.address), 1);
+      },
+    );
+  });
+
+  group('a decoding isolate that ends before it answers', () {
+    CraftBridge bridgedOver(OffIsolateRunner runner) => CraftBridge(
+      binaryMessenger: binding.defaultBinaryMessenger,
+      frames: FrameForms(free: countingFree),
+      events: () => const Stream.empty(),
+      runOffIsolate: runner,
+    );
+
+    test('leaves the call the failure of the crossing this package makes, and '
+        'the block given back once', () async {
+      final ended = _EndsTheFirstDecode();
+      final one = bridgedOver(ended.call);
+      final reply = blockOf(padded(replyInlineLimit + 100));
+      host.handlers['request'] = (arguments) => [reply];
+      final engine = await one.startEngine('stand-in');
+      await expectLater(
+        engine.request('m', {}),
+        throwsA(
+          isA<InternalErrorException>().having(
+            (error) => error.message,
+            'the words of the end the runtime read',
+            'the isolate that reads a reply ended before it answered: '
+                'Computation ended without result',
+          ),
+        ),
+      );
+      expect(ended.ended, 1);
+      // The reading isolate gives the block back before it ends, and the failure is told only once it has
+      // ended, so the count has settled by now: nothing is left to free the block a second time.
+      expect(blocks.frees(reply.address), 1);
+      await collectHard();
+      expect(blocks.frees(reply.address), 1);
+      // The engine heard nothing of a call whose reading was lost on the way: the next one is answered, on a
+      // real isolate again.
+      host.handlers['request'] = (arguments) => [
+        blockOf(padded(replyInlineLimit + 200)),
+      ];
+      expect(
+        ((await engine.request('m', {}))! as Map)['a'],
+        hasLength(replyInlineLimit + 200 - 8),
+      );
+      expect(blocks.counts, {1});
+    });
+
+    test(
+      'while it holds the block leaves the call told and the block given back '
+      'once, by that isolate’s end',
+      () async {
+        final text = bytes(padded(replyInlineLimit + 100));
+        final address = blocks.allocate(text);
+        await expectLater(
+          bridge.replies.decoded(
+            ReplyMessage(
+              bytes: null,
+              address: address,
+              byteLength: text.length,
+            ),
+            thenParse: _endInsteadOfReadingOut,
+          ),
+          throwsA(isA<InternalErrorException>()),
+        );
+        expect(await collectUntil(() => blocks.frees(address) == 1), isTrue);
+        await collectHard();
+        expect(blocks.frees(address), 1);
+      },
+    );
+
+    test(
+      'an isolate ended from outside leaves the wait that same one message',
+      () async {
+        // What a hot restart's tool does is end the isolate from outside it, which no test can do to the
+        // isolate `Isolate.run` started: whichever way it went, the one that waits is given this message
+        // and nothing else, which is why the tests above end the reading isolate from within.
+        final heard = <Object?>[];
+        var next = Completer<void>();
+        final said = ReceivePort();
+        said.listen((message) {
+          heard.add(message);
+          next.complete();
+          next = Completer<void>();
+        });
+        final idle = await Isolate.spawn(
+          _idleUntilEnded,
+          said.sendPort,
+          onExit: said.sendPort,
+        );
+        await next.future;
+        expect(heard, ['there']);
+        idle.kill(priority: Isolate.immediate);
+        await next.future;
+        expect(heard.last, isNull);
+        said.close();
       },
     );
   });

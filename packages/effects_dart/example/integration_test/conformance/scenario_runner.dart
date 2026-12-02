@@ -362,9 +362,12 @@ final class ScenarioRunner {
   }) async {
     final EffectsEngine engine;
     try {
-      engine = await start(
-        engineFolders(container, plugins: step.host?.plugins),
-        gpu ? GpuChoice.preferred : GpuChoice.cpuOnly,
+      engine = await answered(
+        start(
+          engineFolders(container, plugins: step.host?.plugins),
+          gpu ? GpuChoice.preferred : GpuChoice.cpuOnly,
+        ),
+        'the engine started for step $index',
       );
     } on CraftException catch (error) {
       return (
@@ -412,7 +415,10 @@ final class ScenarioRunner {
   /// Copies [fixture] from the corpus's folder into [container], with the folder's path written
   /// wherever the file's text says `<container>` when the fixture says it names one.
   Future<void> _place(Fixture fixture, String container) async {
-    final List<int> bytes = await read(fixture.from);
+    final List<int> bytes = await answered(
+      read(fixture.from),
+      'the corpus file ${fixture.from}, read',
+    );
     final File placed = File('$container/${fixture.to}')
       ..parent.createSync(recursive: true);
     if (fixture.namesContainer) {

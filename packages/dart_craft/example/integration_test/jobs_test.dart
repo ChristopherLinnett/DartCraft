@@ -48,7 +48,8 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   /// Everything [job] says and how it ends, in the order the app hears it: each report's `done`, then `closed` when
-  /// its stream closes and `result` or `failed` when its answer arrives.
+  /// its stream closes and `result` or `failed` when its answer arrives. It watches the job's own answer and waits
+  /// for nothing: a test that needs the answer waits for it with its own words.
   List<Object> heard(CraftJob job) {
     final said = <Object>[];
     job.progress.listen(
@@ -56,7 +57,7 @@ void main() {
       onDone: () => said.add('closed'),
     );
     unawaited(
-      answered(job.result, 'the job, at its own end').then(
+      job.result.then(
         (_) => said.add('result'),
         onError: (Object _) => said.add('failed'),
       ),

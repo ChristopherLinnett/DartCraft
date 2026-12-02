@@ -55,18 +55,18 @@ void main() {
   Future<void> start(WidgetTester tester, {bool named = true}) async {
     final Directory scratch = Directory.systemTemp.createTempSync('playback-');
     addTearDown(() => scratch.deleteSync(recursive: true));
-    document = await answered(
+    document = await made(
       EffectsDocument.start(folders: foldersIn('${scratch.path}/container')),
       'the started document',
+      end: (held) => held.dispose(),
     );
-    addTearDown(document.dispose);
-    preview = await answered(
+    preview = await made(
       document.engine.startPreview(
         pixelSize: Size(width.toDouble(), height.toDouble()),
       ),
       'the started preview',
+      end: (held) => held.dispose(),
     );
-    addTearDown(preview.dispose);
     final ItemReference comp = await makeSolidComposition(
       document.engine,
       length.toInt(),
@@ -101,11 +101,14 @@ void main() {
         reported.add(shown);
       }
     });
-    await tester.pumpWidget(
-      Texture(
-        textureId: preview.handle.textureId,
-        filterQuality: FilterQuality.none,
+    await answered(
+      tester.pumpWidget(
+        Texture(
+          textureId: preview.handle.textureId,
+          filterQuality: FilterQuality.none,
+        ),
       ),
+      'the preview\'s texture laid out on the screen',
     );
   }
 
@@ -181,7 +184,7 @@ void main() {
     final int end = Timeline.now + wall.inMicroseconds;
     while (Timeline.now < end) {
       final int before = Timeline.now;
-      await tester.pump(perPump);
+      await answered(tester.pump(perPump), 'a frame of the play, $perPump on');
       expect(
         isOn(clock, playback.playhead.value, from: before, to: Timeline.now),
         isTrue,
@@ -351,20 +354,23 @@ void main() {
     (WidgetTester tester) async {
       await start(tester);
       int built = 0;
-      await tester.pumpWidget(
-        ValueListenableBuilder<double>(
-          valueListenable: playback.playhead,
-          builder: (BuildContext context, double at, Widget? texture) {
-            built++;
-            final Stopwatch busy = Stopwatch()..start();
-            while (busy.elapsed < const Duration(milliseconds: 40)) {}
-            return texture!;
-          },
-          child: Texture(
-            textureId: preview.handle.textureId,
-            filterQuality: FilterQuality.none,
+      await answered(
+        tester.pumpWidget(
+          ValueListenableBuilder<double>(
+            valueListenable: playback.playhead,
+            builder: (BuildContext context, double at, Widget? texture) {
+              built++;
+              final Stopwatch busy = Stopwatch()..start();
+              while (busy.elapsed < const Duration(milliseconds: 40)) {}
+              return texture!;
+            },
+            child: Texture(
+              textureId: preview.handle.textureId,
+              filterQuality: FilterQuality.none,
+            ),
           ),
         ),
+        'the playhead\'s widget laid out on the screen',
       );
       final PreviewPlayback clock = await answered(
         playback.play(),
@@ -432,7 +438,10 @@ void main() {
       );
       await calledOff;
       reported.clear();
-      await tester.pump(longestDraw);
+      await answered(
+        tester.pump(longestDraw),
+        'the frames after the stop, in which nothing is reported',
+      );
       // A stop ends whatever plays and answers the frame last drawn, which is the seek's.
       expect(
         (await answered(preview.stop(), 'the stopped preview'))?.seconds,
@@ -515,7 +524,10 @@ void main() {
           every: perPump,
         );
         final double stood = playback.playhead.value;
-        await tester.pump(longestDraw);
+        await answered(
+          tester.pump(longestDraw),
+          'the frames after the playhead stood, in which it does not move',
+        );
         expect(playback.playhead.value, stood);
       }
       await expectLater(
