@@ -248,7 +248,7 @@ void main() {
     // What the failure of the lookup says besides its own reason, once the open has answered
     // composition 3 as every stand-in here answers it.
     const String openStands =
-        '; the open stands in the project as composition 3, and an undo takes it back';
+        '; the open stands in the project as composition 3, a step of the history of its own';
 
     for (final (String why, Object? reply, String reason)
         in <(String, Object?, String)>[

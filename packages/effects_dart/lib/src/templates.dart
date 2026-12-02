@@ -54,7 +54,7 @@ extension TemplateCalls on TemplatesCommands {
   /// does not suit its control, an [InvalidParamsException] for a media control given anything
   /// but a file's path. An [InternalErrorException] when the open itself answered and the lookup
   /// of the instance layer then failed: its sentence names the composition the open made and
-  /// says that the open stands in the project and an undo takes it back.
+  /// says that the open stands in the project, as a step of its history of its own.
   Future<TemplateInstance> open(
     String template, {
     Map<String, Object?> values = const <String, Object?>{},
@@ -326,12 +326,13 @@ CommandFailedException _importRefused(String words) =>
 
 /// The failure of the lookup of the instance layer of an open the engine answered, where [found]
 /// is what the lookup answered. The engine had made the composition before it answered, so the
-/// caller is told besides that the open stands in the project as composition [compId] and that an
-/// undo takes it back: no engine call answers that an earlier one stood, this package does, and
-/// its internal failure is how its own findings read.
+/// caller is told besides that the open stands in the project as composition [compId], a step of
+/// the history of its own. No undo is named: an undo takes back the newest step, which is another
+/// edit's once one follows. No engine call answers that an earlier one stood: this package does,
+/// and its internal failure is how its own findings read.
 InternalErrorException _openStands(int compId, CraftException found) {
   final String words =
       '${found.message}; the open stands in the project as composition '
-      '$compId, and an undo takes it back';
+      '$compId, a step of the history of its own';
   return InternalErrorException(words, message: words);
 }
