@@ -38,16 +38,20 @@ final class ProjectSession {
   /// saying off again. A part whose pane can hold an unfinished edit — a field typed and not
   /// written — registers while its pane stands and takes itself off as the pane goes, so that no
   /// part is asked of a place it no longer stands in. [finish] finishes what its part holds, in
-  /// the part's own way of finishing it, and answers how it stands when it is done.
-  VoidCallback onLeaving(Future<FinishAnswer> Function() finish) =>
-      _leaving.add(finish);
+  /// the part's own way of finishing it, and answers how it stands when it is done. Where the
+  /// asking belongs to a whole part, it stands under the identity [part]: [settleForLeave] answers
+  /// that identity when this asking is what keeps the person in the project.
+  VoidCallback onLeaving(
+    Future<FinishAnswer> Function() finish, {
+    Object? part,
+  }) => _leaving.add(finish, part: part);
 
-  /// Finishes what the parts hold unfinished before the project is left, and answers whether the
-  /// leave may be gone on with: `false` where a finish answered unfinished or ended in a failure —
-  /// what a part could not finish keeps the person in the project, where they can finish it — and
-  /// otherwise `true`, once the asking has found nothing left for any part to write.
-  Future<bool> settleForLeave() async =>
-      await _leaving.finishAll() != FinishAnswer.unfinished;
+  /// Finishes what the parts hold unfinished before the project is left, and answers how the
+  /// one asking ended: where a finish answered unfinished or ended in a failure the person is
+  /// kept in the project, where they can finish it, and the answer carries the identity that
+  /// part's asking stood under, where it had one: that is the pane to bring to the front,
+  /// where what held the leave stands in the refusal's own words.
+  Future<LeaveAnswer> settleForLeave() => _leaving.finishAll();
 
   /// Opens the project of [folder] in a document that [start] gives. A project that has no saved
   /// document yet, as one just made, is made in it and saved, which names the file the later saves

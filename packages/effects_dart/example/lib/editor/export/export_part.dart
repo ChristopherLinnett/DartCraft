@@ -16,5 +16,5 @@ const EditorPart exportPart = EditorPart(
   ),
 );
 
-Widget _pane(BuildContext context, ProjectSession session) =>
+Widget _pane(BuildContext context, ProjectSession session, EditorPart part) =>
     ExportPane(session: session, gallery: EditorScope.of(context).gallery);

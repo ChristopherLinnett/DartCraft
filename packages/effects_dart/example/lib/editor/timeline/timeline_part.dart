@@ -15,5 +15,5 @@ const EditorPart timelinePart = EditorPart(
   ),
 );
 
-Widget _build(BuildContext context, ProjectSession session) =>
+Widget _build(BuildContext context, ProjectSession session, EditorPart part) =>
     TimelinePane(document: session.document, edits: session.edits);

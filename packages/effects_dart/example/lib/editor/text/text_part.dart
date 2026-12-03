@@ -17,5 +17,5 @@ const EditorPart textPart = EditorPart(
   ),
 );
 
-Widget _pane(BuildContext context, ProjectSession session) =>
-    TextPane(session: session);
+Widget _pane(BuildContext context, ProjectSession session, EditorPart part) =>
+    TextPane(session: session, part: part);

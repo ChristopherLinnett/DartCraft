@@ -15,5 +15,5 @@ const EditorPart inspectorPart = EditorPart(
   ),
 );
 
-Widget _build(BuildContext context, ProjectSession session) =>
+Widget _build(BuildContext context, ProjectSession session, EditorPart part) =>
     InspectorPane(session: session);

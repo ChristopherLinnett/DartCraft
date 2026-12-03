@@ -14,11 +14,13 @@ const double wideLayoutFrom = 900;
 /// state it had on the side it came from — what is opened, typed, scrolled or selected in it
 /// included, since it is nowhere but in that state.
 class WorkspaceLayout extends StatefulWidget {
-  /// The layout of the panes of [parts] over [session].
+  /// The layout of the panes of [parts] over [session], with the pane of the part a refused
+  /// leave says to show — [revealing], if one of these parts is it — brought to the front.
   const WorkspaceLayout({
     super.key,
     required this.parts,
     required this.session,
+    this.revealing,
   });
 
   /// The parts of the workspace. Each region has at least one pane among them.
@@ -26,6 +28,12 @@ class WorkspaceLayout extends StatefulWidget {
 
   /// The open project.
   final ProjectSession session;
+
+  /// The saying of a refused leave: which part's pane to show rather than whatever place is
+  /// looked at, in that part's keeping. Every new saying shows its pane — one the layout has
+  /// already heard of, standing unchanged beside a rebuild, moves it nothing, and a place with
+  /// one pane of its own has nothing to bring front.
+  final LeaveReveal? revealing;
 
   @override
   State<WorkspaceLayout> createState() => _WorkspaceLayoutState();
@@ -53,6 +61,7 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
     parts: _in(regions),
     session: widget.session,
     identity: _identityOf,
+    revealing: widget.revealing,
   );
 
   @override
@@ -102,6 +111,7 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
               }),
               session: widget.session,
               identity: _identityOf,
+              revealing: widget.revealing,
             ),
           ),
         ],
@@ -121,6 +131,7 @@ class _Panes extends StatefulWidget {
     required this.parts,
     required this.session,
     required this.identity,
+    required this.revealing,
   });
 
   final List<EditorPart> parts;
@@ -128,6 +139,10 @@ class _Panes extends StatefulWidget {
 
   /// The one identity of [part]'s pane, the same wherever the layout places it.
   final Key Function(EditorPart part) identity;
+
+  /// The identity of the part of these, if it is among them, whose pane to bring to the front.
+  /// See [WorkspaceLayout.revealing].
+  final LeaveReveal? revealing;
 
   @override
   State<_Panes> createState() => _PanesState();
@@ -140,6 +155,22 @@ class _PanesState extends State<_Panes> with SingleTickerProviderStateMixin {
   )..addListener(_toldOfTab);
 
   void _toldOfTab() => setState(() {});
+
+  @override
+  void didUpdateWidget(_Panes oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final LeaveReveal? reveal = widget.revealing;
+    if (reveal == null || identical(reveal, oldWidget.revealing)) return;
+    // The look of the place turns to the pane that kept the leave, wherever among these it is;
+    // a place that holds it alone has nothing to turn, and one that does not hold it leaves the
+    // showing to the place that does.
+    for (int place = 0; place < widget.parts.length; place++) {
+      if (identical(widget.parts[place], reveal.part)) {
+        _tabs.index = place;
+        break;
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -157,7 +188,7 @@ class _PanesState extends State<_Panes> with SingleTickerProviderStateMixin {
             key: widget.identity(part),
             margin: const EdgeInsets.all(4),
             clipBehavior: Clip.antiAlias,
-            child: pane.builder(context, widget.session),
+            child: pane.builder(context, widget.session, part),
           ),
     ];
     if (panes case <Widget>[final Widget only]) return only;

@@ -713,14 +713,16 @@ void main() {
       pane: EditorPane(
         region: PaneRegion.details,
         icon: Icons.link,
-        builder: (BuildContext context, ProjectSession session) => _HookedPane(
-          session: session,
-          settles: () async {
-            order.add('settled');
-            return await settle();
-          },
-          went: () => order.add('gone'),
-        ),
+        builder:
+            (BuildContext context, ProjectSession session, EditorPart part) =>
+                _HookedPane(
+                  session: session,
+                  settles: () async {
+                    order.add('settled');
+                    return await settle();
+                  },
+                  went: () => order.add('gone'),
+                ),
       ),
     );
 
@@ -862,8 +864,12 @@ void main() {
           pane: EditorPane(
             region: PaneRegion.details,
             icon: Icons.link,
-            builder: (BuildContext context, ProjectSession session) =>
-                paneStands
+            builder:
+                (
+                  BuildContext context,
+                  ProjectSession session,
+                  EditorPart part,
+                ) => paneStands
                 ? _HookedPane(
                     session: session,
                     settles: () async {
@@ -959,7 +965,7 @@ void main() {
             asked.add('second');
             return FinishAnswer.finished;
           });
-          expect(await asks.finishAll(), FinishAnswer.finished);
+          expect((await asks.finishAll()).how, FinishAnswer.finished);
           expect(asked, <String>['first', 'second']);
         },
       );
@@ -976,7 +982,7 @@ void main() {
           asked.add('second');
           return FinishAnswer.finished;
         });
-        expect(await asks.finishAll(), FinishAnswer.unfinished);
+        expect((await asks.finishAll()).how, FinishAnswer.unfinished);
         expect(asked, <String>['first']);
       });
 
@@ -987,7 +993,7 @@ void main() {
           asks.add(() async {
             throw FormatException('the field cannot be finished');
           });
-          expect(await asks.finishAll(), FinishAnswer.unfinished);
+          expect((await asks.finishAll()).how, FinishAnswer.unfinished);
         },
       );
 
@@ -1007,71 +1013,14 @@ void main() {
           asked.add('second');
           return FinishAnswer.finished;
         });
-        expect(await asks.finishAll(), FinishAnswer.finished);
+        expect((await asks.finishAll()).how, FinishAnswer.finished);
         expect(asked, <String>[
           'first',
         ], reason: 'what had been taken off was asked anyway');
       });
 
-      test('a finish taken off between two passes is not asked by the later one', () async {
-        final LeaveFinishes asks = LeaveFinishes();
-        final List<String> asked = <String>[];
-        late VoidCallback offSecond;
-        asks.add(() async {
-          asked.add('first');
-          if (asked.where((String word) => word == 'second').isEmpty) {
-            // The first wrote: the second, standing at the start of this pass, answers
-            // it written and is taken off before the asking comes round again.
-            return FinishAnswer.written;
-          }
-          return FinishAnswer.finished;
-        });
-        offSecond = asks.add(() async {
-          asked.add('second');
-          offSecond();
-          return FinishAnswer.written;
-        });
-        expect(await asks.finishAll(), FinishAnswer.written);
-        expect(asked, <String>['first', 'second', 'first']);
-      });
-
       test(
-        'a finish that wrote is asked again, so what was left waiting beside '
-        'the write is none of it lost',
-        () async {
-          final LeaveFinishes asks = LeaveFinishes();
-          final List<String> asked = <String>[];
-          // The first stands finished while the second's write is on its way, and takes a
-          // draft in that very moment: only the asking again that follows a write finds it.
-          var firstHasADraft = false;
-          var secondStillHoldsOne = true;
-          asks.add(() async {
-            asked.add('first');
-            if (!firstHasADraft) return FinishAnswer.finished;
-            firstHasADraft = false;
-            return FinishAnswer.written;
-          });
-          asks.add(() async {
-            asked.add('second');
-            if (!secondStillHoldsOne) return FinishAnswer.finished;
-            secondStillHoldsOne = false;
-            firstHasADraft = true; // typed while this write was on its way
-            return FinishAnswer.written;
-          });
-          expect(await asks.finishAll(), FinishAnswer.written);
-          expect(asked, <String>[
-            'first',
-            'second',
-            'first',
-            'second',
-            'first',
-            'second',
-          ]);
-        },
-      );
-
-      test(
-        'a finish added while the asking is on its way is none of that asking',
+        'a finish added during a pass that finishes is not asked in that pass',
         () async {
           final LeaveFinishes asks = LeaveFinishes();
           final List<String> asked = <String>[];
@@ -1083,8 +1032,30 @@ void main() {
             });
             return FinishAnswer.finished;
           });
-          expect(await asks.finishAll(), FinishAnswer.finished);
+          expect((await asks.finishAll()).how, FinishAnswer.finished);
           expect(asked, <String>['first']);
+        },
+      );
+
+      test(
+        'the asking that kept the leave answers the identity it stood under, '
+        'and one that let the leave go answers none',
+        () async {
+          final LeaveFinishes asks = LeaveFinishes();
+          const Object first = 'first';
+          const Object second = 'second';
+          asks.add(() async => FinishAnswer.finished, part: first);
+          asks.add(() async => FinishAnswer.unfinished, part: second);
+          final LeaveAnswer kept = await asks.finishAll();
+          expect(kept.how, FinishAnswer.unfinished);
+          expect(
+            kept.heldBy,
+            second,
+            reason: 'the asking that kept the leave answered no identity',
+          );
+          final LeaveFinishes lets = LeaveFinishes();
+          lets.add(() async => FinishAnswer.finished, part: first);
+          expect((await lets.finishAll()).heldBy, isNull);
         },
       );
     });
@@ -1552,7 +1523,7 @@ void main() {
         pane: EditorPane(
           region: PaneRegion.details,
           icon: Icons.title,
-          builder: (_, _) => TextField(
+          builder: (_, _, _) => TextField(
             focusNode: node,
             decoration: InputDecoration(labelText: title),
           ),

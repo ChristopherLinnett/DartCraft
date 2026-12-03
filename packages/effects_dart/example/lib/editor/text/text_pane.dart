@@ -3,6 +3,7 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../common/editor_part.dart';
 import '../common/leave_finishes.dart';
 import '../common/project_session.dart';
 import 'templates_section.dart';
@@ -12,11 +13,15 @@ import 'unfinished_fields.dart';
 /// The pane this part puts in the workspace: the text layers of the composition that is active, and
 /// the templates that can be opened.
 class TextPane extends StatefulWidget {
-  /// The pane of the project [session] holds open.
-  const TextPane({super.key, required this.session});
+  /// The pane of the project [session] holds open, standing as the pane of [part].
+  const TextPane({super.key, required this.session, required this.part});
 
   /// The project whose text and templates this pane shows.
   final ProjectSession session;
+
+  /// The part this is the pane of: the identity this pane's asking of the leaving stands under,
+  /// so that a leave this pane keeps can be answered back as this pane's doing.
+  final EditorPart part;
 
   @override
   State<TextPane> createState() => _TextPaneState();
@@ -44,7 +49,13 @@ class _TextPaneState extends State<TextPane>
   @override
   void initState() {
     super.initState();
-    _takesOff = widget.session.onLeaving(_unfinished.finishAll);
+    // The pane's asking of its fields stands under the part's identity, so that the leave that
+    // this pane keeps is answered back as this pane's: the shell brings this pane to the front
+    // of it, where what was typed and why it stands there can be seen and finished.
+    _takesOff = widget.session.onLeaving(
+      () async => (await _unfinished.finishAll()).how,
+      part: widget.part,
+    );
   }
 
   @override

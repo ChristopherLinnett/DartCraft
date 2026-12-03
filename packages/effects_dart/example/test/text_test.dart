@@ -31,6 +31,7 @@ import 'package:effects_dart_example/editor/text/template_card.dart';
 import 'package:effects_dart_example/editor/text/template_fill.dart';
 import 'package:effects_dart_example/editor/text/text_layers.dart';
 import 'package:effects_dart_example/editor/text/text_pane.dart';
+import 'package:effects_dart_example/editor/text/text_part.dart';
 import 'package:effects_dart_example/editor/timeline/timeline_pane.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
@@ -327,7 +328,9 @@ void main() {
   Future<void> show(WidgetTester tester, ProjectSession session) async {
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: TextPane(session: session)),
+        home: Scaffold(
+          body: TextPane(session: session, part: textPart),
+        ),
       ),
     );
     await settle(tester);
@@ -354,7 +357,9 @@ void main() {
                   edits: session.edits,
                 ),
               ),
-              Expanded(child: TextPane(session: session)),
+              Expanded(
+                child: TextPane(session: session, part: textPart),
+              ),
             ],
           ),
         ),
@@ -2170,7 +2175,10 @@ void main() {
                         edits: session.edits,
                       ),
                     ),
-                  Expanded(flex: 3, child: TextPane(session: session)),
+                  Expanded(
+                    flex: 3,
+                    child: TextPane(session: session, part: textPart),
+                  ),
                   Expanded(flex: 2, child: HistoryPane(session: session)),
                 ],
               ),
@@ -2359,10 +2367,29 @@ void main() {
         tester,
         () => find.text('Unsaved changes').evaluate().isNotEmpty,
       );
-      expect(sentOf(engine, EngineCommandIds.layerSetText), hasLength(1));
+      final List<String> writes = sentOf(engine, EngineCommandIds.layerSetText);
+      expect(writes, hasLength(1));
+      // The write names the layer its own field stands under: the draft could have
+      // been sent to no other layer than this field's.
+      expect(writes.single, contains('Half writ'));
+      expect(writes.single, contains('"layer":$textLayer'));
+      // The dirty query — the reading of the project that answered it changed, the one
+      // that opened the dialog — stands recorded apart from the write, in the line
+      // order the engine was sent: the write came before it. A write sent after that
+      // query would be found after it here, and this line would name it.
+      final List<String> asked = List<String>.of(engine.sent);
       expect(
-        sentOf(engine, EngineCommandIds.layerSetText).single,
-        contains('Half writ'),
+        asked.lastIndexWhere(
+          (String line) => line.contains(EngineTools.getProject),
+        ),
+        greaterThan(
+          asked.lastIndexWhere(
+            (String line) => line.startsWith(
+              'exec {"command":"${EngineCommandIds.layerSetText}"',
+            ),
+          ),
+        ),
+        reason: 'a write of the draft reached the engine after the dirty query',
       );
       await tester.tap(find.text('Discard'));
       await drawUntil(
@@ -2435,67 +2462,142 @@ void main() {
       );
     });
 
-    testWidgets('a draft typed into an earlier field while a later field is '
-        'being written is written too, before the save is asked', (
-      WidgetTester tester,
-    ) async {
+    testWidgets('the workspace takes no typing while a leave is on its way: '
+        'what is typed at a focused field while a write is held changes '
+        'nothing, and once a refusal ends the leave the field takes typing '
+        'again', (WidgetTester tester) async {
       textNames = <String>['First', 'Second'];
       final StandInEngine engine = newsEngine();
       final Completer<Object?> held = Completer<Object?>();
       writeHeld = held.future;
-      goneWhenWritten = true;
       await onTheScreen(tester, engine);
       final Finder later = fieldOf(3);
       await tester.tap(later);
       await tester.enterText(later, 'Later');
       final Finder earlier = fieldOf(2);
-      final TextEditingController earlierWords = tester
-          .widget<TextField>(earlier)
-          .controller!;
-      // The leave is asked. It asks the earlier field first: it holds nothing, so
-      // it is asked and answered finished at once, and what comes after it stands
-      // held — the writing of the later field, unanswered. That the asking has
-      // passed the earlier one and stands on the later is what the count says.
+      // Leaving the later field starts its write, and that write stands held: a
+      // leave asked now waits on it, and the earlier field stands under the
+      // keyboard meanwhile, its own words untouched.
+      await tester.tap(earlier);
+      await drawUntil(
+        tester,
+        () => sentOf(engine, EngineCommandIds.layerSetText).isNotEmpty,
+      );
+      // The one write sent so far is the later field's, and it names the layer that
+      // field stands under: no draft of this pane is ever sent to another layer.
+      expect(sentOf(engine, EngineCommandIds.layerSetText), hasLength(1));
+      expect(
+        sentOf(engine, EngineCommandIds.layerSetText).single,
+        contains('Later'),
+      );
+      expect(
+        sentOf(engine, EngineCommandIds.layerSetText).single,
+        contains('"layer":3'),
+        reason: 'the held write named no layer, or another field\'s',
+      );
       await tester.binding.handlePopRoute();
       await tester.pump();
-      await tester.pump();
+      // The leave is on its way and stands waiting on the held write. Whatever the
+      // keyboard brings now is none of that leave's: the whole workspace takes no
+      // typing until the leave has ended or been refused, so what the asking weighed
+      // is all the person had to say and nothing arrives after it was weighed.
+      try {
+        await tester.enterText(earlier, 'Late draft');
+      } on StateError {
+        // The field has no keyboard standing at it to type into: the leave took the
+        // focus out of the typing's reach, which is the same nothing typed.
+      }
+      expect(
+        shownIn(tester, earlier),
+        'Big news',
+        reason:
+            'typing during the leave changed the field the leave stands beside',
+      );
       expect(
         sentOf(engine, EngineCommandIds.layerSetText),
         hasLength(1),
-        reason: 'the writing of the later field is the one standing held',
+        reason: 'the typing of the leave made a write of its own',
       );
-      // In that held moment a draft is typed into the earlier field — the one the
-      // leave had already asked and taken as finished. Nothing of a tap reaches
-      // anywhere while a leave settles: the shell absorbs every pointer. So the
-      // draft comes as typing, straight into the words of the field, with no
-      // focus on it and nothing else that could take the field away.
-      earlierWords.value = const TextEditingValue(
-        text: 'Late draft',
-        selection: TextSelection.collapsed(offset: 10),
+      expect(find.text('Unsaved changes'), findsNothing);
+      // The held write is refused: the leave ends on that refusal, and what the
+      // leave had asked of that field stands the person's draft, under the words.
+      held.completeError(
+        InvalidParamsException(
+          'invalid parameters for `layer.setText`: not now',
+          message: 'layer.setText: the layer will not take it now',
+        ),
       );
-      await tester.pump();
-      expect(shownIn(tester, earlier), 'Late draft');
-      held.complete(null);
-      // Nothing of it is dropped: after the held write answers, the fields are
-      // asked again, and this draft is written too — before the project is asked
-      // what it owes.
       await drawUntil(
         tester,
-        () => find.text('Unsaved changes').evaluate().isNotEmpty,
+        () => find
+            .textContaining('the layer will not take it now')
+            .evaluate()
+            .isNotEmpty,
       );
-      final List<String> writes = sentOf(engine, EngineCommandIds.layerSetText);
+      expect(find.byType(WorkspaceScreen), findsOneWidget);
+      expect(find.text('Unsaved changes'), findsNothing);
       expect(
-        writes,
-        hasLength(2),
-        reason: 'both drafts written before the ask',
+        shownIn(tester, later),
+        'Later',
+        reason: 'the refusal dropped the draft it was refused with',
       );
-      expect(writes.first, contains('Later'));
-      expect(writes.last, contains('Late draft'));
-      await tester.tap(find.text('Discard'));
+      // The leave has ended; the workspace takes typing again: what the refusal
+      // left behind is the person's to go on with.
+      await tester.enterText(later, 'Later still');
+      await tester.pump();
+      expect(shownIn(tester, later), 'Later still');
+      expect(
+        sentOf(engine, EngineCommandIds.layerSetText),
+        hasLength(1),
+        reason: 'typing after the refused leave wrote behind the person',
+      );
+    });
+
+    testWidgets('a leave refused by a pane standing behind the tabs brings '
+        'that pane to the front, with the refusal\'s own words shown', (
+      WidgetTester tester,
+    ) async {
+      final StandInEngine engine = newsEngine();
+      await onTheScreen(tester, engine);
+      final ProjectSession screen = tester
+          .widget<TextPane>(find.byType(TextPane))
+          .session;
+      // Another edit holds the project's turn — a drag somewhere else has it — so
+      // what the Text field holds cannot be written while it lasts.
+      final EditHold turn = screen.edits.take()!;
+      addTearDown(turn.giveBack);
+      await tester.tap(fieldOf(textLayer));
+      await tester.enterText(fieldOf(textLayer), 'Not yet');
+      await tester.pump();
+      await tester.binding.handlePopRoute();
       await drawUntil(
         tester,
-        () => find.byType(WorkspaceScreen).evaluate().isEmpty,
+        () => find.text(anotherEdit).evaluate().isNotEmpty,
       );
+      // The person goes to look at the timeline. The Text pane goes behind the
+      // tabs, its draft and its refusal standing in it out of sight.
+      await tester.tap(find.widgetWithText(Tab, 'Timeline'));
+      await settle(tester);
+      expect(find.text(anotherEdit), findsNothing);
+      // The next back is kept by the Text pane while it stands behind the tabs.
+      // Nobody is left in a project on the strength of a refusal they cannot see:
+      // the pane that kept the leave comes to the front, and what was typed and
+      // the refusal's own words stand there to be seen.
+      await tester.binding.handlePopRoute();
+      await drawUntil(
+        tester,
+        () => find.text(anotherEdit).evaluate().isNotEmpty,
+      );
+      expect(find.byType(WorkspaceScreen), findsOneWidget);
+      expect(find.text('Unsaved changes'), findsNothing);
+      expect(
+        shownIn(tester, fieldOf(textLayer)),
+        'Not yet',
+        reason: 'the kept draft stands somewhere offstage, not in front',
+      );
+      // Nothing of the draft reached the engine while the turn was held, on the way
+      // to the front or after it: the pane moved, the write did not.
+      expect(sentOf(engine, EngineCommandIds.layerSetText), isEmpty);
     });
 
     testWidgets('a refusal met by a leave keeps what was typed in its field, '
@@ -4404,7 +4506,7 @@ void main() {
             child: Scaffold(
               body: TabBarView(
                 children: <Widget>[
-                  TextPane(session: session),
+                  TextPane(session: session, part: textPart),
                   const Text('Another pane'),
                   const Text('A third'),
                 ],

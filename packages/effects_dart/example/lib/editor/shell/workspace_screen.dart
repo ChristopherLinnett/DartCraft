@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../common/editor_environment.dart';
 import '../common/editor_part.dart';
+import '../common/leave_finishes.dart';
 import '../common/project_session.dart';
 import '../common/project_store.dart';
 import 'parts.dart';
@@ -34,6 +35,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   Future<ProjectSession>? _opening;
   ProjectSession? _session;
   bool _leaving = false;
+
+  /// The saying of the last refused leave, if its keeper had an identity: the layout is told to
+  /// show that part's pane. A new refusal is a new saying, numbered; a refusal none was met
+  /// since the last is no saying at all, and the layout stands where it stands.
+  LeaveReveal? _reveal;
+  int _refusals = 0;
 
   @override
   void didChangeDependencies() {
@@ -65,9 +72,21 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       // The parts finish what they hold before the engine is asked about it, so that what one of
       // them writes of the person's counts among what the project has to save. What a part cannot
       // finish keeps the person in the project; the back that asked is none, and the next asks
-      // again.
-      if (!await session.settleForLeave()) {
-        if (mounted) setState(() => _leaving = false);
+      // again. The pane that kept it comes to the front, where what was typed and the refusal's
+      // own words stand to be seen and finished.
+      final LeaveAnswer stood = await session.settleForLeave();
+      if (stood.how == FinishAnswer.unfinished) {
+        if (mounted) {
+          setState(() {
+            _leaving = false;
+            switch (stood.heldBy) {
+              case final Object keptBy:
+                _reveal = LeaveReveal(keptBy, ++_refusals);
+              case null:
+                _reveal = null;
+            }
+          });
+        }
         return;
       }
       if (!await _mayLeave(session)) {
@@ -149,38 +168,51 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         return AbsorbPointer(
           // What is asked of a project while it is left would be asked of an engine that ends.
           absorbing: _leaving,
-          child: Scaffold(
-            // The keyboard covers the panes, which have no room to give it on a phone held sideways;
-            // what the person types in stands over it.
-            resizeToAvoidBottomInset: false,
-            appBar: AppBar(
-              title: Text(widget.folder.name),
-              actions: <Widget>[
-                if (session != null) ...<Widget>[
-                  for (final EditorPart part in widget.parts)
-                    ...?part.actions?.call(context, session),
-                  ValueListenableBuilder<ProjectState?>(
-                    valueListenable: session.document.project,
-                    builder: (_, ProjectState? project, _) => IconButton(
-                      tooltip: 'Save',
-                      icon: const Icon(Icons.save),
-                      onPressed: project?.dirty == true
-                          ? () => unawaited(_save(session))
-                          : null,
+          child: ExcludeFocus(
+            // The whole workspace takes no typing while the leave is on its way: no field takes
+            // a key and none asks for the keyboard, from the first ask of the parts to the end
+            // of the leave or its refusal. What the asking weighed is all the person had to say;
+            // nothing may arrive after it was weighed and stand dropped when the leave goes on.
+            excluding: _leaving,
+            child: Scaffold(
+              // The keyboard covers the panes, which have no room to give it on a phone held sideways;
+              // what the person types in stands over it.
+              resizeToAvoidBottomInset: false,
+              appBar: AppBar(
+                title: Text(widget.folder.name),
+                actions: <Widget>[
+                  if (session != null) ...<Widget>[
+                    for (final EditorPart part in widget.parts)
+                      ...?part.actions?.call(context, session),
+                    ValueListenableBuilder<ProjectState?>(
+                      valueListenable: session.document.project,
+                      builder: (_, ProjectState? project, _) => IconButton(
+                        tooltip: 'Save',
+                        icon: const Icon(Icons.save),
+                        onPressed: project?.dirty == true
+                            ? () => unawaited(_save(session))
+                            : null,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
+              ),
+              body: switch (snapshot) {
+                AsyncSnapshot(hasError: true, :final Object error) => Center(
+                  child: Text(
+                    error is CraftException ? error.message : '$error',
+                  ),
+                ),
+                _ when session == null => const Center(
+                  child: CircularProgressIndicator(),
+                ),
+                _ => WorkspaceLayout(
+                  parts: widget.parts,
+                  session: session,
+                  revealing: _reveal,
+                ),
+              },
             ),
-            body: switch (snapshot) {
-              AsyncSnapshot(hasError: true, :final Object error) => Center(
-                child: Text(error is CraftException ? error.message : '$error'),
-              ),
-              _ when session == null => const Center(
-                child: CircularProgressIndicator(),
-              ),
-              _ => WorkspaceLayout(parts: widget.parts, session: session),
-            },
           ),
         );
       },

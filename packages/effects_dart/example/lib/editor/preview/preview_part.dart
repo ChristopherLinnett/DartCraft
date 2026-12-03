@@ -14,7 +14,7 @@ const EditorPart previewPart = EditorPart(
   ),
 );
 
-Widget _build(BuildContext context, ProjectSession session) =>
+Widget _build(BuildContext context, ProjectSession session, EditorPart part) =>
     const PanePlaceholder(
       title: 'Preview',
       coming: 'The picture of the composition at the playhead',

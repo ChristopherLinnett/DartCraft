@@ -31,7 +31,7 @@ import 'unfinished_fields.dart';
 /// | [finish] answered with nothing, the write taken but its text not heard | the base becomes what was written, which the field shows already, until a read is told |
 /// | [finish] thrown | nothing of the write stands, and the refusal is told under the field: the base stays what it was and is shown — asked by a leave, what was typed stands the person's draft under the refusal, so the next back asks the field again |
 /// | finished while another edit has the project's turn | nothing is sent: the text stays the person's, with why told under the field |
-/// | the project left while it holds a draft | the same finish, asked of it by the pane: whether the pane's fields all stand finished is what the leave is told, and the asking of them ends only on a pass that wrote nothing |
+/// | the project left while it holds a draft | the same finish, asked of it by the pane: whether the pane's fields all stand finished is what the leave is told; the asking runs once through, because while the leave is on its way the workspace takes no typing at all, so what that asking did not weigh is nothing the person could still be sending |
 ///
 /// Finishing is the check or leaving the field, which the keyboard's done of a field of one line
 /// does, and a tap elsewhere ([OutsideTap]): what the field holds is sent once, by [finish], and the
