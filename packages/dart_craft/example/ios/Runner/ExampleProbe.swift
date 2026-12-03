@@ -6,11 +6,9 @@ import dart_craft
 /// counts it against the app's limit, how many preview pacer threads are alive, that the screen stays on while a
 /// measurement runs, and the script of commands it was launched with, in the environment variable `CORE56_SCRIPT`.
 ///
-/// `leave` and `return` post what the system posts as the app enters the background and is about to come back, to
-/// the app's own notification center: a simulator cannot send an app away from inside it. `memoryWarning` posts what
-/// the system posts on a memory warning, which Flutter's own observers answer. `linkStart` makes a display link on a
-/// thread of its own, as a play's pacer does, `linkTicks` answers how many vsyncs it has been told and `linkTimes`
-/// when each came, in microseconds on the clock of Dart's `Timeline.now`, and `linkStop` ends it and its thread.
+/// `linkStart` makes a display link on a thread of its own, as a play's pacer does, `linkTicks` answers how many
+/// vsyncs it has been told and `linkTimes` when each came, in microseconds on the clock of Dart's
+/// `Timeline.now`, and `linkStop` ends it and its thread.
 enum ExampleProbe {
     /// Answers the measuring program on `messenger`.
     static func register(on messenger: any FlutterBinaryMessenger) {
@@ -21,18 +19,6 @@ enum ExampleProbe {
             case "pacerThreads": result(pacerThreads())
             // What the program was launched to do, which only the platform's side can read.
             case "script": result(ProcessInfo.processInfo.environment["CORE56_SCRIPT"])
-            case "leave":
-                NotificationCenter.default.post(
-                    name: UIApplication.didEnterBackgroundNotification, object: UIApplication.shared)
-                result(true)
-            case "return":
-                NotificationCenter.default.post(
-                    name: UIApplication.willEnterForegroundNotification, object: UIApplication.shared)
-                result(true)
-            case "memoryWarning":
-                NotificationCenter.default.post(
-                    name: UIApplication.didReceiveMemoryWarningNotification, object: UIApplication.shared)
-                result(true)
             case "linkStart":
                 linkCounter.start()
                 result(true)

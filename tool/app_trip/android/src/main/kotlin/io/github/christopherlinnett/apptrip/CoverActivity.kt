@@ -1,4 +1,4 @@
-package io.github.christopherlinnett.dartcraft.dart_craft_example
+package io.github.christopherlinnett.apptrip
 
 import android.app.Activity
 
