@@ -10,27 +10,14 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart_example/editor/common/card_asset.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 import 'card.dart';
-import 'card_files.dart';
 import 'parent_assets.dart';
 import 'support.dart';
-
-/// Where the template is among the example's assets.
-const String cardAsset = '$cardFolder/$cardTemplate';
-
-/// The file beside it that names the parent it was put there for.
-const String stampAsset = '$cardFolder/$cardStamp';
-
-/// What makes the template and puts it where the app reads it, which a failure names.
-const String cardCommand =
-    'run `dart run tool/birthday_card.dart` in packages/effects_dart, which '
-    'takes the template from the built parent of the pin (`dart run '
-    'craft_gate:parent build` adds it to a parent built before it held one), '
-    'and build the example again';
 
 /// The frames the card has: 6 seconds at 30 frames a second.
 const int cardFrames = 180;
@@ -78,22 +65,8 @@ final class CardFolders {
   final Directory out;
 
   /// A picture of one colour, in the container, as a PNG the engine imports.
-  Future<File> picture(String name, ui.Color color) async {
-    final ui.PictureRecorder recorder = ui.PictureRecorder();
-    ui.Canvas(
-      recorder,
-    ).drawRect(const ui.Rect.fromLTWH(0, 0, 64, 64), ui.Paint()..color = color);
-    final ui.Image image = await answered(
-      recorder.endRecording().toImage(64, 64),
-      'a test picture becoming an image',
-    );
-    final ByteData? png = await answered(
-      image.toByteData(format: ui.ImageByteFormat.png),
-      'the picture read back as PNG bytes',
-    );
-    return File('$container/$name')
-      ..writeAsBytesSync(png!.buffer.asUint8List());
-  }
+  Future<File> picture(String name, ui.Color color) async =>
+      File('$container/$name')..writeAsBytesSync(await pngOf(color));
 }
 
 /// Starts an engine in [folders]' container, which ends with the test.
@@ -472,6 +445,202 @@ void main() {
       },
       timeout: testLimit,
     );
+
+    Future<void> undoAll() async {
+      Future<num> steps() async => switch (await answered(
+        engine.edit.history.list(),
+        'the edit history',
+      )) {
+        {'current': final num current} => current,
+        final Object? other => fail('the history answered $other'),
+      };
+      while (await steps() > 0) {
+        await answered(engine.edit.undo(), 'an undo');
+      }
+    }
+
+    Future<TemplateInstance> open() => answered(
+      engine.templates.open(folders.template.path),
+      'the template opened',
+    );
+
+    String saved() => '${folders.container}/saved.ecproj';
+
+    // `TemplateInstance.setMedia` is an import and a set of the item it made, and what the docs of it
+    // say of the calls the engine takes between the two is the engine's own refusal of that set.
+    group('refuses the set of an item whose import was followed by', () {
+      for (final (
+            String what,
+            Future<TemplateInstance?> Function() between,
+            String words,
+          )
+          in <(String, Future<TemplateInstance?> Function(), String)>[
+            (
+              'an undo past the open',
+              () async {
+                await undoAll();
+                return null;
+              },
+              'no composition',
+            ),
+            (
+              'the same, and another open',
+              () async {
+                await undoAll();
+                return open();
+              },
+              'replacement media must be footage with video',
+            ),
+            (
+              'a new project',
+              () async {
+                await answered(engine.file.newProject(), 'a new project made');
+                return null;
+              },
+              'no composition',
+            ),
+            (
+              'a new project, and another open',
+              () async {
+                await answered(engine.file.newProject(), 'a new project made');
+                return open();
+              },
+              'replacement media must be footage with video',
+            ),
+            (
+              'the project opened as it was saved before the import',
+              () async {
+                await answered(
+                  engine.file.open(path: saved()),
+                  'the saved project opened',
+                );
+                return null;
+              },
+              'replacement media must be footage with video',
+            ),
+          ]) {
+        boundedTest(what, () async {
+          final TemplateInstance card = await open();
+          await answered(
+            engine.file.saveAs(path: saved()),
+            'the project saved before the import',
+          );
+          final Object? imported = await answered(
+            engine.file.import_(paths: <String>[red.path]),
+            'the red picture imported',
+          );
+          final Object? item = switch (imported) {
+            {'items': [final Object? item]} => item,
+            _ => fail('the import answered $imported'),
+          };
+          final TemplateInstance? again = await answered(
+            between(),
+            'what the between-call left the document holding',
+          );
+          if (again != null) {
+            expect(
+              (again.comp, again.layer),
+              (card.comp, card.layer),
+              reason: 'the engine gave the ids of the first open out again',
+            );
+          }
+          Future<Object?> photo() async => controlNamed(
+            await answered(card.controls(), 'the controls'),
+            'Photo',
+          ).value;
+          final Object? before = words == 'no composition'
+              ? null
+              : await photo();
+          await expectLater(
+            answered(
+              engine.essential.set_(
+                layer: card.layer,
+                control: const ItemReference.name('Photo'),
+                item: item,
+                extra: <String, Object?>{'comp': card.comp},
+              ),
+              'a set of the photo control',
+            ),
+            throwsA(
+              isA<CraftException>().having(
+                (CraftException refusal) => refusal.message,
+                'message',
+                contains(words),
+              ),
+            ),
+          );
+          if (before != null) expect(await photo(), before);
+        }, timeout: testLimit);
+      }
+    });
+
+    // The one case the refusals above leave, and the one exception the docs of `setMedia` name:
+    // a project in which the import's item id has been given out again. The engine took every
+    // refusal above from what the footage behind the number was; here the number itself comes
+    // back, on another footage, and the set that a pending fill sends lands on what it names now.
+    boundedTest('lets a set naming a reused item id land on the footage the id holds by then', () async {
+      final TemplateInstance card = await open();
+      final Object? firstImport = await answered(
+        engine.file.import_(paths: <String>[red.path]),
+        'the red picture imported',
+      );
+      final Object? firstItem = switch (firstImport) {
+        {'items': [final Object? item]} => item,
+        final Object? other => fail('the import answered $other'),
+      };
+      await answered(
+        engine.essential.set_(
+          layer: card.layer,
+          control: const ItemReference.name('Photo'),
+          item: firstItem,
+          extra: <String, Object?>{'comp': card.comp},
+        ),
+        'the photo control set',
+      );
+
+      // The open is undone and the template opened again, as in the refusals above; what differs
+      // is the import after it, which the engine gives the undone import's id again.
+      await undoAll();
+      final TemplateInstance again = await open();
+      expect(
+        (again.comp, again.layer),
+        (card.comp, card.layer),
+        reason: 'the engine gave the ids of the first open out again',
+      );
+      final Object? secondImport = await answered(
+        engine.file.import_(paths: <String>[blue.path]),
+        'the blue picture imported',
+      );
+      final Object? secondItem = switch (secondImport) {
+        {'items': [final Object? item]} => item,
+        final Object? other => fail('the import answered $other'),
+      };
+      expect(
+        secondItem,
+        firstItem,
+        reason: 'the engine gave the item id of the undone import out again',
+      );
+
+      // The set names the number, not the footage it first saw: it lands, on what the number
+      // names by then, which is all the docs of `setMedia` promise of a reused id.
+      await answered(
+        engine.essential.set_(
+          layer: card.layer,
+          control: const ItemReference.name('Photo'),
+          item: firstItem,
+          extra: <String, Object?>{'comp': card.comp},
+        ),
+        'the photo control set again',
+      );
+      expect(
+        controlNamed(
+          await answered(card.controls(), 'the controls'),
+          'Photo',
+        ).value,
+        await itemNamed(engine, 'blue.png'),
+        reason: 'the set wrote the footage the reused id had been given to',
+      );
+    }, timeout: testLimit);
 
     boundedTest('refuses a call of the template methods that the typed calls do not '
         'make, through the generic doors, in the engine\'s words', () async {

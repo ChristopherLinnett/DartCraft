@@ -50,12 +50,11 @@ Future<void> _drawOnce(WidgetTester tester, ui.Image image) async {
 
   SchedulerBinding.instance.addTimingsCallback(timings);
   try {
-    await answered(
-      tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: RawImage(image: image),
-        ),
+    await mountFrame(
+      tester,
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: RawImage(image: image),
       ),
       'the frame that lays the image out on the screen',
     );
@@ -124,8 +123,9 @@ void main() {
           ))!.buffer.asUint8List();
           expect(read.sublist(0, 4), [100, 50, 25, 128]);
           expect(read, _asRgba(standInFrame(width, height)));
-          await answered(
-            tester.pumpWidget(const SizedBox()),
+          await mountFrame(
+            tester,
+            const SizedBox(),
             'the frame that takes the image off the screen',
           );
           image.dispose();

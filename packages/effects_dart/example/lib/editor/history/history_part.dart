@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../common/editor_part.dart';
 import '../common/project_session.dart';
+import '../common/when_free.dart';
 import 'history_calls.dart';
 import 'history_pane.dart';
 import 'history_words.dart';
@@ -51,33 +52,36 @@ class HistoryButtons extends StatelessWidget {
   Widget _buttons(DocumentSlice<HistoryState> history) =>
       ValueListenableBuilder<HistoryState?>(
         valueListenable: history,
-        builder: (BuildContext context, HistoryState? state, _) {
-          final HistoryCalls calls = HistoryCalls(session.document);
-          return Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              IconButton(
-                icon: const Icon(Icons.undo),
-                tooltip: switch (state?.undoName) {
-                  final String name => 'Undo $name',
-                  null => 'Nothing to undo',
-                },
-                onPressed: state == null
-                    ? null
-                    : () => unawaited(tellOf(context, calls.undo())),
-              ),
-              IconButton(
-                icon: const Icon(Icons.redo),
-                tooltip: switch (state?.redoName) {
-                  final String name => 'Redo $name',
-                  null => 'Nothing to redo',
-                },
-                onPressed: state == null
-                    ? null
-                    : () => unawaited(tellOf(context, calls.redo())),
-              ),
-            ],
-          );
-        },
+        builder: (BuildContext context, HistoryState? state, _) => WhenFree(
+          edits: session.edits,
+          builder: (BuildContext context, bool mayPress, _) {
+            final HistoryCalls calls = HistoryCalls(session);
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                IconButton(
+                  icon: const Icon(Icons.undo),
+                  tooltip: switch (state?.undoName) {
+                    final String name => 'Undo $name',
+                    null => 'Nothing to undo',
+                  },
+                  onPressed: state == null || !mayPress
+                      ? null
+                      : () => unawaited(tellOf(context, calls.undo())),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.redo),
+                  tooltip: switch (state?.redoName) {
+                    final String name => 'Redo $name',
+                    null => 'Nothing to redo',
+                  },
+                  onPressed: state == null || !mayPress
+                      ? null
+                      : () => unawaited(tellOf(context, calls.redo())),
+                ),
+              ],
+            );
+          },
+        ),
       );
 }

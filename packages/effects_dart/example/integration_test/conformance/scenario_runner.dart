@@ -57,7 +57,8 @@ final class Outcome {
   final List<Object?> rendersOn = <Object?>[];
 }
 
-/// Starts the engine of one step in [folders], asking for a GPU as [gpu] says.
+/// How the engine of a step starts. The runner's one wait owns that start: this only says
+/// which engine comes; a test hands a stand-in and the runner waits it the same single way.
 typedef StartEngine = Future<EffectsEngine> Function(
   Folders folders,
   GpuChoice gpu,
@@ -222,18 +223,19 @@ String shown(Object? value) => jsonEncode(value);
 String listed(List<String> names) =>
     '[${names.map((String name) => '"$name"').join(', ')}]';
 
-/// The plug-in side of the corpus, run over scenario folders made in [root], through the engines
-/// [start] makes and the corpus's files [read] reads.
+/// The plug-in side of the corpus, run over scenario folders made in [root], through engines
+/// it starts itself and the corpus's files [read] reads.
 final class ScenarioRunner {
   /// A runner whose scenarios' folders are made in [root], which the caller removes when it is done
   /// with them: the engine of a scenario ends on its own thread a moment after the scenario does.
-  ScenarioRunner({required this.root, required this.start, required this.read});
+  /// An engine starts for real unless [start] hands a stand-in.
+  ScenarioRunner({required this.root, this.start, required this.read});
 
   /// The folder each scenario's own folder is made in.
   final Directory root;
 
-  /// How the engine of a step starts.
-  final StartEngine start;
+  /// How the engine of a step starts, or null to start it for real.
+  final StartEngine? start;
 
   /// How a file of the corpus is read.
   final ReadCorpusFile read;
@@ -360,14 +362,28 @@ final class ScenarioRunner {
     List<String> failures, {
     required bool gpu,
   }) async {
+    // One wait owns the start: the one [made] runs, in the words that name the step. Bound twice,
+    // the two bounds fall due at different moments and neither hand knows it holds the engine;
+    // bound once, by the wait that never lets an answer it gave up on go without ending it, the
+    // start that comes late is ended as it comes, and the start that comes in time is ended by
+    // the step itself below — through the same guard the tear-down holds, so the one engine is
+    // ended once, by whichever hand reaches it first, and a step whose own end gave up waiting
+    // hands its running ending to the tear-down, which waits it through and hears its failure.
+    final Future<void> Function(EffectsEngine) ended = endsOnce(
+      (EffectsEngine engine) => engine.shutDown(),
+    );
     final EffectsEngine engine;
     try {
-      engine = await answered(
-        start(
-          engineFolders(container, plugins: step.host?.plugins),
-          gpu ? GpuChoice.preferred : GpuChoice.cpuOnly,
-        ),
+      final Folders folders = engineFolders(
+        container,
+        plugins: step.host?.plugins,
+      );
+      final GpuChoice choice = gpu ? GpuChoice.preferred : GpuChoice.cpuOnly;
+      engine = await made(
+        start?.call(folders, choice) ??
+            EffectsEngine.start(folders: folders, gpu: choice),
         'the engine started for step $index',
+        end: ended,
       );
     } on CraftException catch (error) {
       return (
@@ -403,7 +419,7 @@ final class ScenarioRunner {
       throw RunnerFailure('step $index: ${failure.message}');
     } finally {
       try {
-        await answered(engine.shutDown(), 'the shut down');
+        await answered(ended(engine), 'the shut down');
       } on CraftException catch (error) {
         failures.add(
           'step $index: the engine did not end cleanly: ${error.message}',

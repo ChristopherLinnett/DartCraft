@@ -71,20 +71,19 @@ class PreviewRig {
     WidgetTester tester,
     PreviewController controller, {
     Widget? behind,
-  }) => answered(
-    tester.pumpWidget(
-      Directionality(
-        textDirection: TextDirection.ltr,
-        child: OverflowBox(
-          alignment: Alignment.topLeft,
-          minWidth: 0,
-          minHeight: 0,
-          maxWidth: double.infinity,
-          maxHeight: double.infinity,
-          child: RepaintBoundary(
-            key: boundary,
-            child: PreviewBox(handle: controller.handle, behind: behind),
-          ),
+  }) => mountFrame(
+    tester,
+    Directionality(
+      textDirection: TextDirection.ltr,
+      child: OverflowBox(
+        alignment: Alignment.topLeft,
+        minWidth: 0,
+        minHeight: 0,
+        maxWidth: double.infinity,
+        maxHeight: double.infinity,
+        child: RepaintBoundary(
+          key: boundary,
+          child: PreviewBox(handle: controller.handle, behind: behind),
         ),
       ),
     ),
@@ -94,9 +93,10 @@ class PreviewRig {
   /// What the screen shows of the preview once a frame put into the texture has had time to reach it: a frame
   /// is in the texture when its call answers, and Flutter takes it up a moment later, on its own thread.
   Future<Picture> shownIn(WidgetTester tester) async {
-    await answered(
-      tester.pump(const Duration(milliseconds: 150)),
+    await pumpFrame(
+      tester,
       'the frame that takes the texture up onto the screen',
+      after: const Duration(milliseconds: 150),
     );
     // The read-back itself is the example lib's plain pixel work; the wait of it is the
     // test's, so it ends the test with its name when the compositor never answers.

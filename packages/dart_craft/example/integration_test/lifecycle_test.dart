@@ -119,9 +119,10 @@ void main() {
       'the play running while the app trips off the screen',
     );
     await rig.mount(tester, controller);
-    await answered(
-      tester.pump(const Duration(milliseconds: 300)),
+    await pumpFrame(
+      tester,
       'the frames of the play before the app trips off the screen',
+      after: const Duration(milliseconds: 300),
     );
     expect(playback.startMicros, greaterThan(0));
 
@@ -130,9 +131,10 @@ void main() {
     await comeBack(handle, atLost);
     final drawn = handle.shown.value!;
     // A play that was running would put thirty frames a second into the texture and report each.
-    await answered(
-      tester.pump(const Duration(seconds: 1)),
+    await pumpFrame(
+      tester,
       'a second of frames after the return, in which a running play would draw',
+      after: const Duration(seconds: 1),
     );
     expect(handle.shown.value, drawn);
     expect(handle.status.value.state, PreviewState.ready);

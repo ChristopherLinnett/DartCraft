@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/foundation.dart';
 
+/// What is said of an edit that was not made since another has the turn.
+const String anotherEdit = 'Not changed: another change is still being made.';
+
 /// The turn to change a project: an editor makes one edit at a time, whichever pane it is asked in.
 ///
 /// The engine makes one undo step of a drag's calls only while no other change comes between them,
@@ -16,8 +19,9 @@ import 'package:flutter/foundation.dart';
 /// An edit that is asked for while the turn is taken is not made, and is not kept for later: what it
 /// was asked over may not be what the project holds by then. [value] is what a pane shows that by.
 ///
-/// The undo and the redo of the app's bar take no turn: what they do while a drag goes on is the
-/// engine's to say.
+/// The undo, the redo and the jump of the history part are edits of the project like these, and
+/// they take the turn the same way: none of them is made beside an edit that has it, so no jump
+/// runs between a reading and the change that was read for.
 final class EditTurn extends ChangeNotifier implements ValueListenable<bool> {
   EditHold? _hold;
   bool _toTell = false;

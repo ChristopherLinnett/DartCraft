@@ -1,8 +1,8 @@
 // What the integration tests of the example share: the folders an engine is started in, the files an
 // export left in a folder, the composition of one solid that a test renders, exports, previews or
-// measures, and the pixels a test reads back. The waits themselves — how long one may wait, and the
-// one helper of each kind of wait — stand in `package:integration_waits`, which this file hands on
-// with its own.
+// measures, a picture an engine imports, and the pixels a test reads back. The waits themselves —
+// how long one may wait, and the one helper of each kind of wait — stand in
+// `package:integration_waits`, which this file hands on with its own.
 
 export 'package:integration_waits/waits.dart';
 
@@ -249,4 +249,21 @@ Future<FrameData> readBack(ui.Image image) async {
   } finally {
     drawn.dispose();
   }
+}
+
+/// The bytes of a PNG of [color], 64 pixels square: a picture an engine imports.
+Future<Uint8List> pngOf(ui.Color color) async {
+  final ui.PictureRecorder recorder = ui.PictureRecorder();
+  ui.Canvas(
+    recorder,
+  ).drawRect(const ui.Rect.fromLTWH(0, 0, 64, 64), ui.Paint()..color = color);
+  final ui.Image image = await answered(
+    recorder.endRecording().toImage(64, 64),
+    'a test picture becoming an image',
+  );
+  final ByteData png = (await answered(
+    image.toByteData(format: ui.ImageByteFormat.png),
+    'the picture read back as PNG bytes',
+  ))!;
+  return Uint8List.sublistView(png);
 }

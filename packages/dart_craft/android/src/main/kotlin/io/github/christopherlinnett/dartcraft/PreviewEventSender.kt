@@ -8,8 +8,9 @@ package io.github.christopherlinnett.dartcraft
  * main thread alone, and on Android a send from any other throws, so every send is posted to [main]. At most one
  * post is on its way: what a preview reports meanwhile replaces, part by part, what it had still to send, so a
  * busy UI thread hears the newest of each part once and never works through a queue of frames nobody could draw.
- * A status that carries a failure is the one part a newer one never replaces unsent: it says why a play ended,
- * which a frame drawn a moment later does not undo, so it is sent as it was and the newer status after it.
+ * A status that carries a failure, and a status of `lost`, are the one part a newer one never replaces unsent:
+ * the first says why a play ended, the second that the platform took the surface, and a frame drawn a moment
+ * later undoes neither, so each is sent as it was and the newer status after it.
  *
  * A call's own answer is never sent here: it is the reply of the call.
  */
@@ -21,7 +22,7 @@ class PreviewEventSender(
 
     /**
      * What each preview has still to send, in the order they first reported: one event, or more where a status
-     * with a failure stands before a newer one. Guarded by itself.
+     * a newer one may not replace stands before it. Guarded by itself.
      */
     private val waiting = LinkedHashMap<Long, MutableList<PreviewEventMessage>>()
 
@@ -45,7 +46,7 @@ class PreviewEventSender(
             val held = waiting.getOrPut(event.preview) { ArrayList(1) }
             val last = held.lastOrNull()
             when {
-                last == null || (last.status?.failure != null && event.status != null) -> held.add(event)
+                last == null || standsUnsent(last, event) -> held.add(event)
                 else ->
                     held[held.lastIndex] =
                         PreviewEventMessage(
@@ -67,6 +68,15 @@ class PreviewEventSender(
     fun forget(preview: Long) {
         synchronized(waiting) { waiting.remove(preview) }
     }
+
+    /**
+     * Whether [event] goes beside [last] instead of replacing it: a status that carries a failure says why a play
+     * ended, and a status of `lost` that the platform took the surface, and a status told a moment later undoes
+     * neither. Dart has to hear both the trip and where the preview came back to.
+     */
+    private fun standsUnsent(last: PreviewEventMessage, event: PreviewEventMessage): Boolean =
+        event.status != null &&
+            last.status?.let { it.failure != null || it.state == PreviewStateMessage.LOST } == true
 
     private fun send() {
         val events =

@@ -4,10 +4,12 @@ import 'package:effects_dart/effects_dart.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../common/project_session.dart';
+import '../common/when_free.dart';
 import 'history_calls.dart';
 
 /// The steps the engine has taken, one row each in the engine's order, with the one the document
-/// is in marked: a tap on another goes there.
+/// is in marked: a tap on another goes there, and no row may be tapped while another edit of the
+/// project has the turn, which is when a jump would be asked over a change that has not settled.
 class HistoryPane extends StatelessWidget {
   /// The history of the project of [session].
   const HistoryPane({super.key, required this.session});
@@ -48,18 +50,21 @@ class _Steps extends StatelessWidget {
             },
           );
         }
-        final HistoryCalls calls = HistoryCalls(session.document);
-        return ListView.builder(
-          itemCount: state.steps.length,
-          itemBuilder: (BuildContext context, int index) {
-            final HistoryStep step = state.steps[index];
-            return HistoryRow(
-              step: step,
-              onGo: step.isCurrent
-                  ? null
-                  : () => unawaited(tellOf(context, calls.goTo(step))),
-            );
-          },
+        final HistoryCalls calls = HistoryCalls(session);
+        return WhenFree(
+          edits: session.edits,
+          builder: (BuildContext context, bool mayPress, _) => ListView.builder(
+            itemCount: state.steps.length,
+            itemBuilder: (BuildContext context, int index) {
+              final HistoryStep step = state.steps[index];
+              return HistoryRow(
+                step: step,
+                onGo: step.isCurrent || !mayPress
+                    ? null
+                    : () => unawaited(tellOf(context, calls.goTo(step))),
+              );
+            },
+          ),
         );
       },
     );

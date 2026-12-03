@@ -101,12 +101,11 @@ void main() {
         reported.add(shown);
       }
     });
-    await answered(
-      tester.pumpWidget(
-        Texture(
-          textureId: preview.handle.textureId,
-          filterQuality: FilterQuality.none,
-        ),
+    await mountFrame(
+      tester,
+      Texture(
+        textureId: preview.handle.textureId,
+        filterQuality: FilterQuality.none,
       ),
       'the preview\'s texture laid out on the screen',
     );
@@ -184,7 +183,11 @@ void main() {
     final int end = Timeline.now + wall.inMicroseconds;
     while (Timeline.now < end) {
       final int before = Timeline.now;
-      await answered(tester.pump(perPump), 'a frame of the play, $perPump on');
+      await pumpFrame(
+        tester,
+        'a frame of the play, $perPump on',
+        after: perPump,
+      );
       expect(
         isOn(clock, playback.playhead.value, from: before, to: Timeline.now),
         isTrue,
@@ -354,20 +357,19 @@ void main() {
     (WidgetTester tester) async {
       await start(tester);
       int built = 0;
-      await answered(
-        tester.pumpWidget(
-          ValueListenableBuilder<double>(
-            valueListenable: playback.playhead,
-            builder: (BuildContext context, double at, Widget? texture) {
-              built++;
-              final Stopwatch busy = Stopwatch()..start();
-              while (busy.elapsed < const Duration(milliseconds: 40)) {}
-              return texture!;
-            },
-            child: Texture(
-              textureId: preview.handle.textureId,
-              filterQuality: FilterQuality.none,
-            ),
+      await mountFrame(
+        tester,
+        ValueListenableBuilder<double>(
+          valueListenable: playback.playhead,
+          builder: (BuildContext context, double at, Widget? texture) {
+            built++;
+            final Stopwatch busy = Stopwatch()..start();
+            while (busy.elapsed < const Duration(milliseconds: 40)) {}
+            return texture!;
+          },
+          child: Texture(
+            textureId: preview.handle.textureId,
+            filterQuality: FilterQuality.none,
           ),
         ),
         'the playhead\'s widget laid out on the screen',
@@ -448,9 +450,10 @@ void main() {
         ).then((PreviewShown? sought) => expect(sought?.seconds, 2)),
       ]);
       reported.clear();
-      await answered(
-        tester.pump(longestDraw),
+      await pumpFrame(
+        tester,
         'the frames after the stop, in which nothing is reported',
+        after: longestDraw,
       );
       // A stop ends whatever plays and answers the frame last drawn, which is the seek's.
       expect(
@@ -534,9 +537,10 @@ void main() {
           every: perPump,
         );
         final double stood = playback.playhead.value;
-        await answered(
-          tester.pump(longestDraw),
+        await pumpFrame(
+          tester,
           'the frames after the playhead stood, in which it does not move',
+          after: longestDraw,
         );
         expect(playback.playhead.value, stood);
       }

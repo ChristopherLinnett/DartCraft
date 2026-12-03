@@ -453,6 +453,62 @@ void main() {
       },
     );
 
+    test('a preview lost and made ready again before one send is told lost '
+        'and ready, in that order', () async {
+      // A `lost` stands before a newer status the way a failure does, on the way to Dart
+      // and not just in the native sender that holds one send: nothing here may merge one
+      // away unheard. The trip once during a play, once at rest.
+      final controller = await created();
+      final heard = <PreviewState>[];
+      controller.handle.status.addListener(() {
+        heard.add(controller.handle.status.value.state);
+      });
+      // During a play: the platform takes the surface, and the preview is ready again,
+      // before Dart has heard either.
+      host.onPreviewPlay((_) => (startMicros: 1));
+      await controller.play(source, from: 0, framesPerSecond: 30);
+      await host.reportPreview(
+        const PreviewReport(
+          preview: 1,
+          status: PreviewStatus(PreviewState.ready),
+        ),
+      );
+      await host.reportPreview(
+        const PreviewReport(
+          preview: 1,
+          status: PreviewStatus(PreviewState.lost),
+        ),
+      );
+      await host.reportPreview(
+        const PreviewReport(
+          preview: 1,
+          status: PreviewStatus(PreviewState.ready),
+        ),
+      );
+      expect(heard, <PreviewState>[
+        PreviewState.ready,
+        PreviewState.lost,
+        PreviewState.ready,
+      ]);
+      // And at rest, on a preview no play is standing on.
+      heard.clear();
+      host.onPreviewShow((show) => (seconds: show.seconds, presentedMicros: 1));
+      await controller.show(source, seconds: 2);
+      await host.reportPreview(
+        const PreviewReport(
+          preview: 1,
+          status: PreviewStatus(PreviewState.lost),
+        ),
+      );
+      await host.reportPreview(
+        const PreviewReport(
+          preview: 1,
+          status: PreviewStatus(PreviewState.ready),
+        ),
+      );
+      expect(heard, <PreviewState>[PreviewState.lost, PreviewState.ready]);
+    });
+
     test('the statistics and the size in use are the newest told', () async {
       final controller = await created();
       await host.reportPreview(

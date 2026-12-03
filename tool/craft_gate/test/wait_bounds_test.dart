@@ -413,9 +413,32 @@ void main() {
   boundedTestWidgets('planted', (tester) async {
     await tester.pump();
   });''', 'a step of the tester that waits for a frame');
-    await allowedTest('''
+    // A frame asked of the tester inside a wait's words: the wait bounds the asking, but a
+    // pump that times out leaves its frame standing in the binding, and every test of the
+    // file after it pays for one test's missed frame. The helpers of the waits draw a missed
+    // frame out of turn before they fail, which is why the frame is asked through them.
+    await refusedTest('''
   boundedTestWidgets('planted', (tester) async {
     await answered(tester.pump(), 'a frame of the app');
+  });''', 'a step of the tester that waits for a frame, wrapped in a wait');
+    await refusedTest('''
+  boundedTestWidgets('planted', (tester) async {
+    await answered(
+      tester.pumpWidget(const SizedBox()),
+      'the empty screen',
+    );
+  });''', 'a step of the tester that waits for a frame, wrapped in a wait');
+    await allowedTest('''
+  boundedTestWidgets('planted', (tester) async {
+    await pumpFrame(tester, 'a frame of the app');
+  });''');
+    await allowedTest('''
+  boundedTestWidgets('planted', (tester) async {
+    await mountFrame(tester, const SizedBox(), 'the empty screen');
+  });''');
+    await allowedTest('''
+  boundedTestWidgets('planted', (tester) async {
+    await settleFrames(tester, 'the screen come to rest');
   });''');
     // A future kept in a field, read back.
     await refusedTest(
@@ -700,7 +723,8 @@ class _Rule {
       return _drawsNoFrame(madeBy)
           ? null
           : 'a step of the tester that waits for a frame the app draws, which it draws only '
-                'while it is on the screen: give it to answered(...)';
+                'while it is on the screen: ask a pump through pumpFrame, mountFrame or '
+                'settleFrames, and give any other such step to answered(...)';
     }
     if (madeBy != null && _declaredHere(madeBy)) {
       if (madeBy is PropertyAccessorElement && !madeBy.isOriginDeclaration) {
@@ -795,6 +819,24 @@ class _Rule {
       _ => _element(source),
     };
     return made is ExecutableElement ? made : null;
+  }
+
+  /// Whether [value], followed through whatever name it wears, is one of the tester's pumps:
+  /// the steps that ask the app for a frame and wait for it drawn — pump, the widget pumped,
+  /// the settle. These are the ones with a helper of the waits to ask them through; every
+  /// other call, the tester's frameless steps among them, stands as it did.
+  bool _standsForFrame(Expression value) {
+    if (_source(value) case final MethodInvocation source) {
+      final madeBy = _madeBy(source);
+      return madeBy != null &&
+          madeBy.library.uri.toString().startsWith('package:flutter_test/') &&
+          const {
+            'pump',
+            'pumpWidget',
+            'pumpAndSettle',
+          }.contains(source.methodName.name);
+    }
+    return false;
   }
 }
 
@@ -1144,6 +1186,21 @@ class _Hold extends RecursiveAstVisitor<void> {
             node,
             'a listenable waited for without a name: say what it is with '
             'what:, so its timeout says what it waited for',
+          );
+        }
+      case 'answered' || 'spend' when shared:
+        // The wait's words bound what they wrap; a step of the tester is not that what wraps:
+        // a pump of the tester whose frame never comes stands in the binding however long the
+        // words around it wait, and every test of the file after it pays for one test's
+        // missed frame. The frame is asked through the helpers of the waits, which draw a
+        // missed one out of turn before the failure goes out.
+        if (node.argumentList.arguments.firstOrNull case final Expression given
+            when _rule._standsForFrame(given)) {
+          _onProblem(
+            node,
+            'a step of the tester that waits for a frame, wrapped in a wait: ask the frame '
+            'through pumpFrame, mountFrame or settleFrames, which end the test by its '
+            'own words and leave the binding as the next test can use it',
           );
         }
       case 'timeout' when node.target != null:

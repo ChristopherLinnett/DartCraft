@@ -10,7 +10,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -99,14 +98,7 @@ Future<void> holdScenario(Scenario scenario) async {
   addTearDown(() => root.deleteSync(recursive: true));
   final ScenarioRunner runner = ScenarioRunner(
     root: root,
-    start: (Folders folders, GpuChoice gpu) {
-      final shutDown = endsOnce((EffectsEngine late) => late.shutDown());
-      return made(
-        EffectsEngine.start(folders: folders, gpu: gpu),
-        'the engine for the scenario',
-        end: shutDown,
-      );
-    },
+    // The runner's one wait owns each step's start and end; nothing here wraps it again.
     read: (String path) async => bytesOf(
       await answered(rootBundle.load(assetOf(path)), 'the corpus asset'),
     ),

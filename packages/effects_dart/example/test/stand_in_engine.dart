@@ -46,7 +46,56 @@ final class StandInEngine implements EngineTransport {
   @override
   Future<Object?> request(String method, Map<String, Object?> params) async {
     sent.add('$method ${jsonEncode(params)}');
+    // A batch is one command of itself. A test whose own answers fold it, as the inspector's
+    // scene does, keep it; one that answers none of it is stood in for here: the steps run in
+    // their turn through the same answers, each parameter that names an earlier step's answer
+    // given that answer, and the list of their results is answered as the engine answers it. A
+    // step that is refused ends the batch there; what the engine's atomic batch rolls back of the
+    // steps before it, this does not, so a test that holds what a refused batch leaves runs on a
+    // real engine.
+    if (method == 'exec' && params['command'] == EngineCommandIds.engineBatch) {
+      if (await answer(method, params) case final Object folded) {
+        return folded;
+      }
+      final List<Object?> results = <Object?>[];
+      final List<Object?> steps =
+          (params['params']! as Map<String, Object?>)['steps']!
+              as List<Object?>;
+      for (final Object? step in steps) {
+        final RunStep one = step! as RunStep;
+        results.add(
+          await answer('exec', <String, Object?>{
+            'command': one.command,
+            'params': <String, Object?>{
+              for (final MapEntry<String, Object?>(:String key, :Object? value)
+                  in one.params.entries)
+                key: _answerNamed(value, results),
+            },
+          }),
+        );
+      }
+      return <String, Object?>{'steps': results.length, 'results': results};
+    }
     return answer(method, params);
+  }
+
+  /// What a parameter [value] of a batch's step is given, as the engine's batch reads it: a text
+  /// `$N`, or `$N.key.0`, is the answer of the step N of those [before] it (from 1), or what lies
+  /// at that key and index of it; any other value is itself.
+  static Object? _answerNamed(Object? value, List<Object?> before) {
+    if (value is! String) return value;
+    final RegExpMatch? named = RegExp(r'^\$(\d+)((\.[^.]+)*)$')
+        .firstMatch(value);
+    if (named == null) return value;
+    Object? answer = before[int.parse(named[1]!) - 1];
+    for (final String part in named[2]!.split('.').skip(1)) {
+      answer = switch (answer) {
+        final Map<String, Object?> map => map[part],
+        final List<Object?> list => list[int.parse(part)],
+        _ => throw StateError('$value names nothing in $answer'),
+      };
+    }
+    return answer;
   }
 
   // A round's line is answered through [tools], with the envelope the engine
@@ -133,45 +182,155 @@ final class StandInRefusal implements Exception {
 /// The undo history of an engine, as a stand-in keeps it: what the engine's `history` tool lists, and
 /// what its `edit.undo`, `edit.redo` and `edit.history.goto` do to it.
 ///
-/// Its states lie on one working line, in the order they were made, and the first is `Original`.
+/// It is the engine's tree of states, and lists what the engine lists for the same calls
+/// (`stand_in_history_test.dart` holds it to listings of the engine's own command line): the states of
+/// the working line in the order they were made, and after them those an edit made after an undo, or
+/// a jump, left on branches. Of the engine's two limits it has the one on the line, and not the one
+/// on how many states all the branches may hold.
 final class StandInHistory {
   /// A history whose states are called [labels], the document being in the last of them.
-  StandInHistory(List<String> labels)
-    : _line = List<String>.of(labels),
-      _current = labels.length - 1;
+  StandInHistory(List<String> labels) : _line = _statesCalled(labels) {
+    _current = _line.length - 1;
+  }
 
-  final List<String> _line;
-  int _current;
+  /// How many steps back the engine keeps, unless a person sets it otherwise.
+  static const int levels = 32;
+
+  /// What the engine calls the oldest state it keeps, whatever made it.
+  static const String oldest = 'Original';
+
+  List<_State> _line;
+
+  late int _current;
+
+  static List<_State> _statesCalled(List<String> labels) {
+    final List<_State> line = <_State>[];
+    for (final String label in labels) {
+      final _State state = _State(label, line.lastOrNull);
+      line.lastOrNull?.children.add(state);
+      line.add(state);
+    }
+    return line;
+  }
+
+  /// The states in the order the engine lists them, each with how deep it lies: from each state on
+  /// down its first child, which is the line's where it is on the line, and then its others.
+  List<(_State, int)> get _listed {
+    final List<(_State, int)> listed = <(_State, int)>[];
+    void list(_State state, int depth) {
+      listed.add((state, depth));
+      for (final (int at, _State child) in state.children.indexed) {
+        final bool goesOn = _line.contains(state)
+            ? _line.contains(child)
+            : at == 0;
+        list(child, goesOn ? depth : depth + 1);
+      }
+    }
+
+    list(_line.first, 0);
+    return listed;
+  }
 
   /// The index of the state the document is in.
   int get current => _current;
 
   /// What the engine's `history` tool answers.
-  Map<String, Object?> get listing => <String, Object?>{
-    'branches': 0,
-    'current': _current,
-    'states': <Object?>[
-      for (int index = 0; index < _line.length; index++)
-        <String, Object?>{
-          'current': index == _current,
-          'depth': 0,
-          'future': index > _current,
-          'id': 's$index',
-          'index': index,
-          'label': _line[index],
-          'line': true,
-          'parent': index == 0 ? null : index - 1,
-        },
-    ],
-  };
+  Map<String, Object?> get listing {
+    final List<(_State, int)> listed = _listed;
+    final List<_State> states = <_State>[for (final (_State s, _) in listed) s];
+    int branches = 0;
+    for (final (_State state, int depth) in listed.skip(1)) {
+      final int from = states.indexOf(state.parent!);
+      if (depth > listed[from].$2) branches++;
+    }
+    return <String, Object?>{
+      'branches': branches,
+      'current': _current,
+      'states': <Object?>[
+        for (final (int index, (_State state, int depth)) in listed.indexed)
+          <String, Object?>{
+            'current': state == _line[_current],
+            'depth': depth,
+            'future': _line.indexOf(state) > _current,
+            'id': 's${identityHashCode(state)}',
+            'index': index,
+            'label': state.label,
+            'line': _line.contains(state),
+            'parent': index == 0 ? null : states.indexOf(state.parent!),
+          },
+      ],
+    };
+  }
 
   /// What an edit that is called [label] does: it makes a state after the current one, and what lay
-  /// ahead of it is gone.
+  /// ahead of that is kept as a branch. Past [levels] steps the oldest state goes, with every branch
+  /// that grew from it.
   void edit(String label) {
-    _line
-      ..removeRange(_current + 1, _line.length)
-      ..add(label);
-    _current++;
+    final _State at = _line[_current];
+    for (final _State ahead in _line.skip(_current + 1).take(1)) {
+      at.children
+        ..remove(ahead)
+        ..add(ahead);
+    }
+    final _State made = _State(label, at);
+    at.children.insert(0, made);
+    _line = <_State>[..._line.take(_current + 1), made];
+    if (_line.length > levels + 1) {
+      // The oldest goes, and the branches that grew from it with it: nothing reaches them now.
+      _line = _line.sublist(1);
+      _line.first.parent = null;
+    }
+    _line.first.label = oldest;
+    _current = _line.length - 1;
+  }
+
+  /// Whether a state lies ahead on the line.
+  bool get canRedo => _current < _line.length - 1;
+
+  /// What an undo does: the document steps back along the line. Answers the step it took back.
+  String undo() {
+    if (_current == 0) {
+      throw refused(EngineCommandIds.editUndo, 'nothing to undo');
+    }
+    return _line[_current--].label;
+  }
+
+  /// What a redo does: the document steps forward along the line. Answers the step it took.
+  String redo() {
+    if (!canRedo) {
+      throw refused(EngineCommandIds.editRedo, 'nothing to redo');
+    }
+    return _line[++_current].label;
+  }
+
+  /// What a jump to the state listed at [index] does: the way to it, and on from it, becomes the
+  /// line, and the line that was left a branch. Answers what the state is called.
+  String goTo(int index) {
+    final _State target = _listed[index].$1;
+    if (!_line.contains(target)) {
+      final List<_State> way = <_State>[target];
+      while (way.first != _line.first) {
+        way.insert(0, way.first.parent!);
+      }
+      while (way.last.children.isNotEmpty) {
+        way.add(way.last.children.first);
+      }
+      for (final _State state in way.skip(1)) {
+        state.parent!.children
+          ..remove(state)
+          ..insert(0, state);
+      }
+      _line = way;
+    }
+    _current = _line.indexOf(target);
+    return target.label;
+  }
+
+  /// What another project in this one's place does, the same one opened again from its file among
+  /// them: the history begins again, in one state.
+  void startedAnew() {
+    _line = _statesCalled(<String>[oldest]);
+    _current = 0;
   }
 
   /// What the engine's tool [name] answers, as `tools` of a [StandInEngine] asks it.
@@ -186,22 +345,15 @@ final class StandInHistory {
 
   /// What a request of the engine's `exec` that runs [command] with [params] answers, or `null` for
   /// a command that is none of the history's.
-  Object? command(String command, Map<String, Object?> params) {
-    switch (command) {
-      case EngineCommandIds.editUndo:
-        if (_current == 0) throw refused(command, 'nothing to undo');
-        return <String, Object?>{'undone': _line[_current--]};
-      case EngineCommandIds.editRedo:
-        if (_current == _line.length - 1) {
-          throw refused(command, 'nothing to redo');
-        }
-        return <String, Object?>{'redone': _line[++_current]};
-      case EngineCommandIds.editHistoryGoto:
-        _current = params['index']! as int;
-        return <String, Object?>{'label': _line[_current]};
-    }
-    return null;
-  }
+  Object? command(String command, Map<String, Object?> params) =>
+      switch (command) {
+        EngineCommandIds.editUndo => <String, Object?>{'undone': undo()},
+        EngineCommandIds.editRedo => <String, Object?>{'redone': redo()},
+        EngineCommandIds.editHistoryGoto => <String, Object?>{
+          'label': goTo(params['index']! as int),
+        },
+        _ => null,
+      };
 
   /// The stand-in's one refusal of [command], made in [reason]: what it throws for a command
   /// it will not take now, and what its callers may hold an answer to without copying it.
@@ -210,4 +362,14 @@ final class StandInHistory {
         'command `$command` is not available right now: $reason';
     return CommandFailedException(command, words, message: '$command: $words');
   }
+}
+
+/// One state of a [StandInHistory]: what the step that made it is called, the state it was made from,
+/// none for the oldest the history keeps, and those made from it.
+final class _State {
+  _State(this.label, this.parent);
+
+  String label;
+  _State? parent;
+  final List<_State> children = <_State>[];
 }

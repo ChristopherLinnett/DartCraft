@@ -377,6 +377,117 @@ void main() {
     );
     expect(said, contains('+2 -2: Some tests failed'));
   }, timeout: const Timeout(Duration(minutes: 5)));
+
+  test('a tear-down that joins an ending still running is told how that ending went: the '
+      'end\'s own failure stands in the report beside the wait that gave up on it', () async {
+    final said = (await _plantRun('end_heard.dart'))
+        .replaceAll(RegExp(r'\s+'), ' ');
+    expect(said, contains('the end asked by the body did not answer within'));
+    expect(said, contains('the end went wrong in the plant'));
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
+  test('every call after the first is handed the ending the first one started: the joiner '
+      'waits its length and hears its failure', () async {
+    final ending = Completer<void>();
+    final guard = endsOnce((int _) => ending.future);
+    Object? firstHeard;
+    guard(1)
+        .then<void>(
+          (_) {},
+          onError: (Object error) {
+            firstHeard = error;
+          },
+        )
+        .ignore();
+    Object? heard;
+    var joined = false;
+    guard(2)
+        .then<void>(
+          (_) {
+            joined = true;
+          },
+          onError: (Object error) {
+            heard = error;
+          },
+        )
+        .ignore();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(
+      joined,
+      isFalse,
+      reason:
+          'a second call that simply returned tells a tear-down the end was asked while it '
+          'still runs, and hears nothing of how it goes',
+    );
+    final Object failure = StateError('the end went wrong');
+    ending.completeError(failure);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(
+      heard,
+      same(failure),
+      reason: 'the joiner waited on the one ending and was told how it ended',
+    );
+    expect(
+      firstHeard,
+      same(failure),
+      reason: 'the first call is no less told: it is the very ending, not its receipt',
+    );
+  });
+
+  test(
+    'the end\'s failure is told once: a body that waited the ending through and took '
+    'its failure hears no second report of it when the tear-down joins',
+    () async {
+      final ending = Completer<void>();
+      final guard = endsOnce((int _) => ending.future);
+      final Object failure = StateError('the end went wrong once');
+      ending.completeError(failure);
+      Object? heard;
+      try {
+        await guard(1);
+      } on StateError catch (error) {
+        heard = error;
+      }
+      expect(
+        heard,
+        same(failure),
+        reason: 'the first wait hears how the ending went',
+      );
+      // The failure stands where the body took it; a join after is told the ending answered,
+      // for the same failure surfacing twice is a second, stranger failure of the test.
+      await guard(2);
+    },
+  );
+
+  test('the frame drawn out of turn after a failed wait is waited for to the end of that '
+      'wait\'s own bound, never a patience of its own', () async {
+    final _Screen screen = _Screen(
+      draws: false,
+      scheduled: true,
+      warmUpDraws: false,
+    );
+    final Stopwatch gone = Stopwatch()..start();
+    final TestFailure failure = await _caught(
+      pumpUntil(
+        screen,
+        () => false,
+        'the frame that never came, nor out of turn',
+        within: const Duration(milliseconds: 300),
+        every: const Duration(milliseconds: 100),
+      ),
+    );
+    expect(
+      failure.message,
+      contains('the frame that never came, nor out of turn had not come'),
+    );
+    expect(
+      gone.elapsed,
+      lessThan(const Duration(seconds: 5)),
+      reason:
+          'a fresh patience spent on the out-of-turn frame runs past the bound the wait '
+          'stood under, into the time the test keeps back for what runs around its body',
+    );
+  }, timeout: const Timeout(Duration(seconds: 20)));
 }
 
 /// The failure [awaiting] ends with, caught the moment it is thrown so one test can read what
@@ -454,8 +565,15 @@ Future<String> _plantRun(
 
 /// A tester over a [_Binding] of the test's own making, which counts the frames it is asked for.
 class _Screen implements WidgetTester {
-  _Screen({required bool draws, required bool scheduled})
-    : binding = _Binding(draws: draws, hasScheduledFrame: scheduled);
+  _Screen({
+    required bool draws,
+    required bool scheduled,
+    bool warmUpDraws = true,
+  }) : binding = _Binding(
+         draws: draws,
+         hasScheduledFrame: scheduled,
+         warmUpDraws: warmUpDraws,
+       );
 
   @override
   final _Binding binding;
@@ -478,11 +596,19 @@ class _Screen implements WidgetTester {
 /// A binding that draws the frames asked of it, or — where it does not [draws], as a device does
 /// not while the app is off the screen — keeps the one asked as the live binding does, refusing
 /// a second while it stands, until Flutter's warm-up frame draws it out of turn.
-/// [hasScheduledFrame] says whether the screen has a frame to come.
+/// [hasScheduledFrame] says whether the screen has a frame to come. Where [warmUpDraws] is false
+/// the warm-up is asked and draws nothing either, the case of a frame that nothing will draw;
+/// the failed wait is then weighed on how long it waits for a warm-up that answers nothing.
 class _Binding implements TestWidgetsFlutterBinding {
-  _Binding({required this.draws, required this.hasScheduledFrame});
+  _Binding({
+    required this.draws,
+    required this.hasScheduledFrame,
+    this.warmUpDraws = true,
+  });
 
   final bool draws;
+
+  final bool warmUpDraws;
 
   @override
   final bool hasScheduledFrame;
@@ -500,6 +626,7 @@ class _Binding implements TestWidgetsFlutterBinding {
 
   @override
   void scheduleWarmUpFrame() {
+    if (!warmUpDraws) return;
     standing?.complete();
     standing = null;
   }

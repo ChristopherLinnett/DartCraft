@@ -1281,8 +1281,9 @@ void main() {
     'the tour, and shows the document\'s state and that the engine shut '
     'down',
     (WidgetTester tester) async {
-      await answered(
-        tester.pumpWidget(const ExampleApp()),
+      await mountFrame(
+        tester,
+        const ExampleApp(),
         'the example app laid out on the screen, its first frame drawn',
       );
       final Finder done = find.text(finished);

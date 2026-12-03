@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../common/edit_turn.dart';
+import 'edit_turn.dart';
 import 'held_slice.dart';
 
 /// Builds what is pressed to change the project, and builds it again, with nothing around it, as it

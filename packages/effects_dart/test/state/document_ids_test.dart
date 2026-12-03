@@ -1,5 +1,6 @@
 // How ids are held: a slice whose id a round no longer lists is closed for good, because the
-// engine gives the id of something deleted to the next thing made.
+// engine gives an id out again after an undo, in a new project and in an opened one, though
+// not after a deletion.
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -114,6 +115,32 @@ void main() {
       expect(again, isNot(same(row)));
       expect(again.isClosed, isFalse);
       expect(again.value!.name, 'R2');
+    });
+
+    test('a deleted layer gives its id to no one: the next one made has '
+        'another, while an undone layer\'s goes to the next one made', () {
+      int idNamed(String reply, String name) {
+        final List<Object?> layers =
+            jsonOf(recorded(reply))['layers']! as List<Object?>;
+        return (layers.cast<Map<String, Object?>>().firstWhere(
+              (Map<String, Object?> one) => one['name']! as String == name,
+            )['id']!
+            as int);
+      }
+
+      // What the two cases made: ids_deleted made D1, deleted it and made D2;
+      // ids_reuse made R1, undid that and made R2, so the undo gave R1's id back.
+      final int deleted = idNamed('facts2.ids_deleted.4.get_comp', 'D1');
+      expect(
+        idNamed('facts2.ids_deleted.14.get_comp', 'D2'),
+        isNot(deleted),
+        reason: 'a deletion gives its id to nothing made after it',
+      );
+      expect(
+        idNamed('facts2.ids_reuse.13.get_comp', 'R2'),
+        idNamed('facts2.ids_reuse.3.get_comp', 'R1'),
+        reason: 'an undo gives the undone layer\'s id to the next one made',
+      );
     });
 
     test('that its composition never listed is closed by the round that reads '

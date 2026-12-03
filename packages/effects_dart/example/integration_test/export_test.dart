@@ -95,19 +95,19 @@ void main() {
 
   /// Starts the editor over [projects], with the run's own gallery standing where the app's does.
   Future<void> start(WidgetTester tester) async {
-    await answered(
-      tester.pumpWidget(const SizedBox()),
+    await mountFrame(
+      tester,
+      const SizedBox(),
       'the frame that clears what an earlier test drew',
     );
-    await answered(
-      tester.pumpWidget(
-        EditorApp(
-          environment: Future<EditorEnvironment>.value(
-            EditorEnvironment(
-              store: ProjectStore(projects),
-              mediaSources: const <BundledSamples>[BundledSamples()],
-              gallery: gallery,
-            ),
+    await mountFrame(
+      tester,
+      EditorApp(
+        environment: Future<EditorEnvironment>.value(
+          EditorEnvironment(
+            store: ProjectStore(projects),
+            mediaSources: const <BundledSamples>[BundledSamples()],
+            gallery: gallery,
           ),
         ),
       ),

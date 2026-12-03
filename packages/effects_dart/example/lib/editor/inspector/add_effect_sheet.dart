@@ -7,7 +7,7 @@ import '../common/edit_turn.dart';
 import 'close_sheet.dart';
 import 'refusal.dart';
 import 'said.dart';
-import 'when_free.dart';
+import '../common/when_free.dart';
 
 /// One effect the engine can apply, as its registry lists it.
 typedef EffectChoice = ({String id, String name, String category});

@@ -70,13 +70,12 @@ void main() {
     });
     slices = document.composition(composition);
     edits = EditTurn();
-    await answered(
-      tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SafeArea(
-              child: TimelinePane(document: document, edits: edits),
-            ),
+    await mountFrame(
+      tester,
+      MaterialApp(
+        home: Scaffold(
+          body: SafeArea(
+            child: TimelinePane(document: document, edits: edits),
           ),
         ),
       ),

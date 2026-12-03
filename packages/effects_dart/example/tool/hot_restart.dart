@@ -173,8 +173,13 @@ Future<void> beforeTheRestart() async {
     output: '${outputFolder().path}/$outputBase.png',
     format: RenderQueueAddFormat.png,
   );
-  // The engine renders one export at a time, so this one waits behind the first, across the
-  // restart, with nothing to report.
+  final Progress under = flavor == endedFlavor
+      ? await lastSecondsOf(export)
+      : await firstReport(export);
+  // The engine renders one export at a time and, of two started together, takes either first
+  // (`EffectsEngine.export`'s doc), so this one starts only now the first has reported its
+  // first progress: it then waits behind the first across the restart, with nothing to report,
+  // and both are found running because the first is the long one that has begun.
   final EngineJob? queued = flavor == succeedFlavor
       ? await document.engine.export(
           comp: ItemReference.id(scene.beta),
@@ -182,9 +187,6 @@ Future<void> beforeTheRestart() async {
           format: RenderQueueAddFormat.png,
         )
       : null;
-  final Progress under = flavor == endedFlavor
-      ? await lastSecondsOf(export)
-      : await export.progress.firstWhere((Progress report) => report.total > 0);
   final int askedAt = DateTime.now().millisecondsSinceEpoch;
   markerFile().writeAsStringSync(
     jsonEncode(<String, Object?>{
@@ -212,12 +214,39 @@ Future<void> beforeTheRestart() async {
 /// The estimate of when [export] ends, from the report the `ended` flavor asked its restart on.
 int? estEnd;
 
+/// The flavor's own failure for a first export whose first progress never arrives, written once
+/// for every wait for that report: without it a stream that closes before a report counted
+/// answers with Dart's bare `No element`, and one that stays quiet past the patience with a
+/// nameless timeout. Named, the flavor fails by these words, ahead of any limit the driver puts
+/// on the whole flavor.
+TimeoutException neverReportedFirstProgress() => TimeoutException(
+  'the first export never reported its first progress',
+  exportPatience,
+);
+
+/// The first progress report of [export] that counts its work, with the patience every export
+/// of this proof is given: a stream that closes before a report counted, and one that stays
+/// quiet past the patience, both end the flavor by [neverReportedFirstProgress].
+Future<Progress> firstReport(EngineJob export) async {
+  try {
+    return await export.progress
+        .firstWhere(
+          (Progress report) => report.total > 0,
+          orElse: () => throw neverReportedFirstProgress(),
+        )
+        .timeout(exportPatience);
+  } on TimeoutException {
+    throw neverReportedFirstProgress();
+  }
+}
+
 /// The progress report of [export] whose own secondsLeft answer says the engine will end it
 /// within [gapHigh] — the seconds a restart takes. The restart asked there ends the export in
 /// the seconds no Dart exists, and [estEnd] carries the moment the engine predicted, on this
 /// wall clock, for the timing lines of the Dart that restarts. A report that already sees every
 /// frame done asks at once, its end unheard still. Where no report answers with a secondsLeft in
-/// time, the last one answers and the timing lines say the end is unestimated.
+/// time, the last one answers and the timing lines say the end is unestimated; where the stream
+/// answers no report at all, the flavor ends by [neverReportedFirstProgress].
 Future<Progress> lastSecondsOf(EngineJob export) async {
   final Completer<Progress> near = Completer<Progress>();
   Progress? last;
@@ -242,12 +271,20 @@ Future<Progress> lastSecondsOf(EngineJob export) async {
     },
     onDone: () {
       final Progress? seen = last;
-      if (!near.isCompleted && seen != null) {
+      if (near.isCompleted) {
+        return;
+      }
+      if (seen != null) {
         near.complete(seen);
+      } else {
+        near.completeError(neverReportedFirstProgress());
       }
     },
   );
-  return near.future.timeout(exportPatience);
+  return near.future.timeout(
+    exportPatience,
+    onTimeout: () => throw neverReportedFirstProgress(),
+  );
 }
 
 /// Takes up [document], found over the engine that outlived the Dart before this one.

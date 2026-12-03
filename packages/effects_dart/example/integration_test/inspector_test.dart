@@ -42,16 +42,16 @@ final class Inspected {
     String name,
     Future<Object?> Function(EffectsEngine engine) make,
   ) async {
-    await answered(
-      tester.pumpWidget(const SizedBox()),
+    await mountFrame(
+      tester,
+      const SizedBox(),
       'the frame that clears what an earlier test drew',
     );
-    await answered(
-      tester.pumpWidget(
-        EditorApp(
-          environment: Future<EditorEnvironment>.value(
-            EditorEnvironment(store: ProjectStore(projects)),
-          ),
+    await mountFrame(
+      tester,
+      EditorApp(
+        environment: Future<EditorEnvironment>.value(
+          EditorEnvironment(store: ProjectStore(projects)),
         ),
       ),
       'the editor laid out on the screen, its first frame drawn',
@@ -131,9 +131,10 @@ final class Inspected {
     );
     for (var step = 0; step < steps; step++) {
       await finger.moveBy(by / steps.toDouble());
-      await answered(
-        tester.pump(const Duration(milliseconds: 30)),
+      await pumpFrame(
+        tester,
         'the frame of the drag\'s step $step',
+        after: const Duration(milliseconds: 30),
       );
     }
     return finger;

@@ -33,18 +33,18 @@ void main() {
 
   /// Starts the editor over [projects], as the app does when nothing is left of one before.
   Future<void> start(WidgetTester tester) async {
-    await answered(
-      tester.pumpWidget(const SizedBox()),
+    await mountFrame(
+      tester,
+      const SizedBox(),
       'the frame that clears what an earlier test drew',
     );
-    await answered(
-      tester.pumpWidget(
-        EditorApp(
-          environment: Future<EditorEnvironment>.value(
-            EditorEnvironment(
-              store: ProjectStore(projects),
-              mediaSources: const <BundledSamples>[BundledSamples()],
-            ),
+    await mountFrame(
+      tester,
+      EditorApp(
+        environment: Future<EditorEnvironment>.value(
+          EditorEnvironment(
+            store: ProjectStore(projects),
+            mediaSources: const <BundledSamples>[BundledSamples()],
           ),
         ),
       ),

@@ -23,7 +23,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart' show WidgetsBinding;
+import 'package:flutter/widgets.dart' show Widget, WidgetsBinding;
 import 'package:flutter_test/flutter_test.dart';
 
 /// How long one wait may wait before it fails by the name of what it waited for.
@@ -255,8 +255,15 @@ Future<void> pumpUntil(
     what,
     said,
     every,
-    (Duration pause) =>
-        _frameAfter(pause, tester, bound, 'had not come', what, said),
+    (Duration pause) => _frameAfter(
+      pause,
+      tester,
+      tester.pump,
+      bound,
+      'had not come',
+      what,
+      said,
+    ),
   );
 }
 
@@ -302,6 +309,7 @@ Future<void> _until(
 Future<void> _frameAfter(
   Duration pause,
   WidgetController tester,
+  Future<void> Function() ask,
   _Bound bound,
   String did,
   String what,
@@ -313,19 +321,74 @@ Future<void> _frameAfter(
       : Future<void>.delayed(pause));
   if (bound.remaining <= Duration.zero) bound.fails(did, what, said());
   bool drawn = false;
-  final Future<void> frame = tester.pump()..then((_) => drawn = true).ignore();
+  final Future<void> frame = ask()..then((_) => drawn = true).ignore();
   try {
     await bound.hold(frame, did, what, () => '${said()}$_noFrame');
   } on TestFailure {
     if (!drawn) {
-      binding.scheduleWarmUpFrame();
       // The warm-up frame is drawn on the event loop's next turns, the binding's own work and no
-      // device's: the wait for it stands under plain patience, and the failure goes on whatever
-      // it hears.
-      await frame.timeout(patience, onTimeout: () {});
+      // device's: the wait for it is held to what is left of this wait's own bound — or, when the
+      // failure spent the last of it, to one short breath of the loop for the warm-up to land —
+      // never a patience of its own, which would run past the bound the wait stood under and into
+      // the time the test keeps back for what runs around its body, and rethrow with the pump
+      // still standing when the frame is not coming. The failure goes out on whatever the frame
+      // answers by then; a frame the warm-up drew is off the binding's books either way.
+      binding.scheduleWarmUpFrame();
+      final Duration rest = bound.remaining;
+      await frame.timeout(
+        rest > Duration.zero ? rest : const Duration(milliseconds: 100),
+        onTimeout: () {},
+      );
     }
     rethrow;
   }
+}
+
+/// Asks [tester]'s app for the one frame it is next to draw — after [after] of its clock, where
+/// a step of time is what the frame is to show — and waits for it drawn, held to [within] or the
+/// running test's remaining time, whichever is sooner, and failing with [what]'s own words when
+/// it never comes. Like every frame asked here, one the app never draws is drawn out of turn by
+/// the warm-up frame before the wait fails, so the binding is left as the next test can use it.
+/// A pump of a test of these folders is this and never [WidgetController.pump] handed to another
+/// wait: the plain pump that times out leaves the frame standing in the binding, and every test
+/// after it in the file pays for one test's missed frame.
+Future<void> pumpFrame(
+  WidgetController tester,
+  String what, {
+  Duration? after,
+  Duration within = patience,
+}) {
+  final _Bound bound = _Bound(within);
+  return _frameAfter(
+    Duration.zero,
+    tester,
+    () => tester.pump(after ?? Duration.zero),
+    bound,
+    'did not come',
+    what,
+    () => '',
+  );
+}
+
+/// Mounts [widget] and waits for the frame that draws it, under the same bound and the same
+/// recovery as [pumpFrame]: a mount whose frame never comes ends the test with [what]'s words
+/// and leaves the binding clean, rather than standing pending into the tear-down.
+Future<void> mountFrame(
+  WidgetTester tester,
+  Widget widget,
+  String what, {
+  Duration within = patience,
+}) {
+  final _Bound bound = _Bound(within);
+  return _frameAfter(
+    Duration.zero,
+    tester,
+    () => tester.pumpWidget(widget),
+    bound,
+    'did not come',
+    what,
+    () => '',
+  );
 }
 
 /// Draws [tester]'s frames until the screen comes to rest, under the bound every wait here
@@ -353,6 +416,7 @@ Future<void> settleFrames(
     await _frameAfter(
       step < rest ? step : rest,
       tester,
+      tester.pump,
       bound,
       did,
       what,
@@ -362,21 +426,36 @@ Future<void> settleFrames(
 }
 
 /// The ending [ending] is one end exactly once: the returned function sends it on its first
-/// call and sends nothing on every call after. A test that ends a thing in its body and the
-/// tear-down [made] registers for a body that may fail before that end are two hands reaching
-/// for one ending; hand [made] the guard as its [end], end through the same guard in the body,
-/// and whichever hand comes first ends the thing and no second end is ever sent — not even as
-/// an accident, where an engine whose end the host has forgotten would answer a repeat with a
-/// refusal. The first call goes through untouched, so a test may end through the guard and go
-/// on asking for the ends that are its own subject after it.
+/// call, and every call after is handed the very ending the first one started — waited through
+/// to its finish, so a tear-down that joins while the ending still runs waits it under its own
+/// bound and hears how it went. A test that ends a thing in its body and the tear-down [made]
+/// registers for a body that may fail before that end are two hands reaching for one ending;
+/// hand [made] the guard as its [end], end through the same guard in the body, and whichever
+/// hand comes first ends the thing and no second end is ever sent — not even as an accident,
+/// where an engine whose end the host has forgotten would answer a repeat with a refusal.
+/// The ending's failure is told once, to the first wait that waits it through: a body that
+/// took the failure into its own record has heard it, and a wait that joins after is told the
+/// ending answered, since the failure already stands where the body put it — told again it
+/// would surface beside that record as a second, stranger failure of the test. The first call
+/// goes through untouched, so a test may end through the guard and go on asking for the ends
+/// that are its own subject after it.
 Future<void> Function(T ended) endsOnce<T>(
   FutureOr<void> Function(T ended) ending,
 ) {
-  var sent = false;
-  return (T ended) async {
-    if (sent) return;
-    sent = true;
-    await Future<void>.sync(() => ending(ended));
+  Future<void>? once;
+  var heard = false;
+  return (T ended) {
+    final Future<void> shared = once ??= Future<void>.sync(() => ending(ended));
+    if (heard) return Future<void>.value();
+    return shared.then<void>(
+      (_) {
+        heard = true;
+      },
+      onError: (Object error, StackTrace stack) {
+        heard = true;
+        Error.throwWithStackTrace(error, stack);
+      },
+    );
   };
 }
 

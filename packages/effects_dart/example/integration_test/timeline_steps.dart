@@ -44,7 +44,7 @@ Future<TestGesture> holdFinger(
 ) async {
   final TestGesture finger = await screen.startGesture(from);
   await finger.moveBy(by);
-  await answered(screen.pump(), 'the frame that shows the finger moved by $by');
+  await pumpFrame(screen, 'the frame that shows the finger moved by $by');
   return finger;
 }
 
@@ -58,16 +58,18 @@ Future<void> reorderBy(WidgetController screen, int row, int rows) async {
   final TestGesture finger = await screen.startGesture(
     screen.getCenter(handleOf(row)),
   );
-  await answered(
-    screen.pump(kLongPressTimeout + const Duration(milliseconds: 100)),
+  await pumpFrame(
+    screen,
     'the frame after the press that lifts row $row',
+    after: kLongPressTimeout + const Duration(milliseconds: 100),
   );
   const int steps = 6;
   for (int step = 0; step < steps; step++) {
     await finger.moveBy(Offset(0, rows * rowHeight / steps));
-    await answered(
-      screen.pump(const Duration(milliseconds: 50)),
+    await pumpFrame(
+      screen,
       'the frame of step $step of carrying row $row',
+      after: const Duration(milliseconds: 50),
     );
   }
   await finger.up();

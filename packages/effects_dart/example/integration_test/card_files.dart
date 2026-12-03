@@ -1,12 +1,5 @@
-// Where the parent's Birthday Card lies among the example's assets, named once for the tests that
-// read it and for `tool/birthday_card.dart`, which puts it there. It imports nothing, so the tool
-// runs on the plain Dart VM.
+// Where the parent's Birthday Card lies among the example's assets, for the tool and the package's
+// own tests, which reach it by a relative path and so cannot take the file itself from where the
+// editor's shared folder defines it once. This file holds nothing: it hands over that file.
 
-/// The folder of the template among the example's assets, from the example's root.
-const String cardFolder = 'assets/templates';
-
-/// The template's file, as the parent names it.
-const String cardTemplate = 'Birthday Card.ectemplate';
-
-/// The file beside it that names the parent it was put there for.
-const String cardStamp = 'Birthday Card.parent';
+export '../lib/editor/common/card_asset.dart';

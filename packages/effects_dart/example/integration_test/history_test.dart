@@ -30,24 +30,23 @@ void main() {
   /// reads and writes only inside the one it was started in.
   Future<void> start(WidgetTester tester) async {
     final String container = '${scratch.path}/container';
-    await answered(
-      tester.pumpWidget(
-        EditorApp(
-          environment: Future<EditorEnvironment>.value(
-            EditorEnvironment(
-              store: ProjectStore(Directory('$container/projects')),
-              startDocument: () {
-                final dispose = endsOnce(
-                  (EffectsDocument late) => late.dispose(),
-                );
-                return made(
-                  startOnlyDocument(folders: foldersIn(container)),
-                  'the document the editor opens',
-                  end: dispose,
-                );
-              },
-              mediaSources: const <BundledSamples>[BundledSamples()],
-            ),
+    await mountFrame(
+      tester,
+      EditorApp(
+        environment: Future<EditorEnvironment>.value(
+          EditorEnvironment(
+            store: ProjectStore(Directory('$container/projects')),
+            startDocument: () {
+              final dispose = endsOnce(
+                (EffectsDocument late) => late.dispose(),
+              );
+              return made(
+                startOnlyDocument(folders: foldersIn(container)),
+                'the document the editor opens',
+                end: dispose,
+              );
+            },
+            mediaSources: const <BundledSamples>[BundledSamples()],
           ),
         ),
       ),
@@ -153,9 +152,10 @@ void main() {
           'the real time frame $frame gives the engine',
         ),
       );
-      await answered(
-        tester.pump(const Duration(milliseconds: 20)),
+      await pumpFrame(
+        tester,
         'frame $frame of the frames drawn while the engine answers',
+        after: const Duration(milliseconds: 20),
       );
     }
   }

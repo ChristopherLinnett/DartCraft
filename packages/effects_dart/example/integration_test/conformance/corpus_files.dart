@@ -15,11 +15,8 @@ const String fixturesFolder = 'fixtures';
 /// The file beside the corpus that names the parent it was put there for.
 const String corpusStamp = 'corpus.parent';
 
-/// The corpus's folder in the parent, from the parent's root.
-const String parentCorpusFolder = 'conformance/effects';
-
 /// What puts the corpus where the app reads it, which a failure names.
 const String corpusCommand =
-    'run `dart run tool/conformance_corpus.dart` in packages/effects_dart, which reads the corpus at '
-    'the pinned commit in the clone of the parent `dart run craft_gate:parent build` keeps, and '
-    'build the example again';
+    'run `dart run tool/conformance_corpus.dart` in packages/effects_dart, which reads the corpus '
+    'from the built parent of the pin, the part `dart run craft_gate:parent build` copies in and '
+    'adds to a parent built before, and build the example again';
