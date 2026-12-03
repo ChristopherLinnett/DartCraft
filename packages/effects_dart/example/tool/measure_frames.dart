@@ -13,9 +13,10 @@
 // - `callLessRender`: the call as bytes less that render. It bounds nothing: `timings` renders without the layer
 //   cache, along a path of its own, so the frame call's own render can take less than it or more, and the two
 //   medians are of different calls.
-//
-// The native copy cannot be timed from Dart: no call of the engine does only that, and the copy is the core's
-// own, inside its native frame host, which holds no clock of it.
+// - `bytesCopyMicros` and `imageCopyMicros`: what the native frame host says its own copy of that frame took, in
+//   microseconds. The host times the copy and nothing beside it, and holds the count of the copies it has timed
+//   beside the time of its last. This program reads both around each call, of one frame in flight, and keeps the
+//   time only for a call that left the count exactly one further on: the copy of the frame it is beside, no other.
 
 // The rows are this program's output.
 // ignore_for_file: avoid_print
@@ -25,6 +26,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../integration_test/support.dart' show foldersIn, makeSolidComposition;
@@ -38,6 +40,11 @@ const List<(int, int)> sizes = <(int, int)>[
 /// How many times each call is timed at each size, after one that is not.
 const int runs = 9;
 
+/// The channel of the example's own native side, which answers what the core's native frame host holds of its copy.
+const MethodChannel _copyClock = MethodChannel(
+  'effects_dart_example/copy_clock',
+);
+
 late final File _rows;
 
 void _row(String part, Map<String, Object?> row) {
@@ -47,6 +54,39 @@ void _row(String part, Map<String, Object?> row) {
 }
 
 int _median(List<int> values) => (values.toList()..sort())[values.length ~/ 2];
+
+/// What the native frame host holds of its own copy of a frame: how many it has timed since the process started,
+/// and the nanoseconds of its last one. It holds these two whatever reads them, so a frame's path is what it is
+/// when nobody measures; nothing of the time crosses with the frame.
+Future<(int copies, int lastNanos)> _clock() async {
+  final Object? answer = await _copyClock.invokeMethod<Object?>('last');
+  if (answer is! Map<Object?, Object?>) {
+    throw StateError(
+      'the copy clock answered $answer, which is no map of a count and a time',
+    );
+  }
+  final Object? copies = answer['copies'];
+  final Object? lastNanos = answer['nanos'];
+  if (copies is! int || lastNanos is! int) {
+    throw StateError(
+      'the copy clock answered $answer, which holds no whole count and whole time',
+    );
+  }
+  return (copies, lastNanos);
+}
+
+/// The copy of the one frame sent since [timedBefore] was read, in microseconds, beside the count the clock stands
+/// at now. One frame is in flight here, so its copy is the next one the host times, and a count that moved on by
+/// anything but one says the time beside it is not that frame's copy: the row is refused rather than told wrongly.
+Future<(int copies, int micros)> _copyOfOneFrame(int timedBefore) async {
+  final (int copies, int lastNanos) = await _clock();
+  if (copies != timedBefore + 1) {
+    throw StateError(
+      'the host has timed $copies copies, where the one frame sent from $timedBefore called for exactly one',
+    );
+  }
+  return (copies, (lastNanos / 1000).round());
+}
 
 /// The engine's own median for rendering one frame of [comp] at its first second, in microseconds, as `timings`
 /// answers it.
@@ -79,8 +119,11 @@ Future<void> _size(EffectsEngine engine, (int, int) size) async {
   (await engine.frameImage(comp: comp, time: 0)).dispose();
   final List<int> asBytes = <int>[];
   final List<int> asImage = <int>[];
+  final List<int> bytesCopy = <int>[];
+  final List<int> imageCopy = <int>[];
   final Stopwatch clock = Stopwatch();
   for (int taken = 0; taken < runs; taken++) {
+    int timed = (await _clock()).$1;
     clock
       ..reset()
       ..start();
@@ -89,11 +132,27 @@ Future<void> _size(EffectsEngine engine, (int, int) size) async {
     if (frame.bytes.length != size.$1 * size.$2 * FrameData.bytesPerPixel) {
       throw StateError('a frame of ${frame.width} by ${frame.height}');
     }
+    final (int timedAfterBytes, int copyOfBytes) = await _copyOfOneFrame(timed);
+    timed = timedAfterBytes;
+    bytesCopy.add(copyOfBytes);
+    if (copyOfBytes > asBytes.last) {
+      throw StateError(
+        'the call took ${asBytes.last} us and its own copy $copyOfBytes us, over it',
+      );
+    }
     clock
       ..reset()
       ..start();
     final ui.Image image = await engine.frameImage(comp: comp, time: 0);
     asImage.add(clock.elapsedMicroseconds);
+    final (int timedAfterImage, int copyOfImage) = await _copyOfOneFrame(timed);
+    timed = timedAfterImage;
+    imageCopy.add(copyOfImage);
+    if (copyOfImage > asImage.last) {
+      throw StateError(
+        'the call took ${asImage.last} us and its own copy $copyOfImage us, over it',
+      );
+    }
     image.dispose();
   }
   final int render = await _render(engine, comp);
@@ -104,8 +163,12 @@ Future<void> _size(EffectsEngine engine, (int, int) size) async {
         10,
     'bytesMicros': asBytes,
     'bytesMedianMicros': _median(asBytes),
+    'bytesCopyMicros': bytesCopy,
+    'bytesCopyMedianMicros': _median(bytesCopy),
     'imageMicros': asImage,
     'imageMedianMicros': _median(asImage),
+    'imageCopyMicros': imageCopy,
+    'imageCopyMedianMicros': _median(imageCopy),
     'renderMedianMicros': render,
     'callLessRenderMicros': _median(asBytes) - render,
   });
