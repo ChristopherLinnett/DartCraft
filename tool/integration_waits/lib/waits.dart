@@ -39,7 +39,18 @@ import 'package:flutter_test/flutter_test.dart';
 /// one took 1.04 seconds. patience is near thirty times that, so on that device a wait that runs
 /// the whole of patience is not the device being slow but an answer that is never coming. The
 /// acceptance phones were not measured. No wait here was lengthened to make a test pass.
-const Duration patience = Duration(seconds: 30);
+///
+/// A run of this package's own plants names fewer seconds, through
+/// `--dart-define=integration_waits.patience_seconds=<n>`, so a plant that waits out a whole
+/// test's limit proves its failure in seconds; [testLimit] and [tearMargin] follow it. No run of
+/// either example's tests names it.
+const Duration patience = Duration(seconds: _patienceSeconds);
+
+/// The seconds of [patience]: 30, or what a run of this package's plants names.
+const int _patienceSeconds = int.fromEnvironment(
+  'integration_waits.patience_seconds',
+  defaultValue: 30,
+);
 
 /// The limit a test stands under when it names none of its own: the one definition of it.
 ///
@@ -47,7 +58,8 @@ const Duration patience = Duration(seconds: 30);
 /// [boundedTest] holds every wait of its body to. Every test of either example's integration
 /// folder is declared with [boundedTest] or [boundedTestWidgets], which hand the runner this limit
 /// as the test's own; the integration binding would give a `testWidgets` test none otherwise.
-const Timeout testLimit = Timeout(Duration(minutes: 3));
+/// Six patiences: three minutes.
+const Timeout testLimit = Timeout(Duration(seconds: 6 * _patienceSeconds));
 
 /// The time a bounded test keeps back off its limit for what runs around its body: patience
 /// itself. The body's clock starts as the body does, so this is the room left for the test's

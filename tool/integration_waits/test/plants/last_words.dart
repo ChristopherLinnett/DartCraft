@@ -9,13 +9,19 @@ void main() {
   boundedTest(
     'many short waits, and a last one that outlasts what is left',
     () async {
-      // The short waits are spent to a clock of the body's own, so that a slow machine
-      // stops on the same moment it reaches, not on the same count it reaches: what is
-      // left of the test when the last wait starts is its share, whatever the load.
+      // The short waits are spent to a clock of the body's own until nine tenths of a patience of
+      // the body is left, the last of them cut to land on that moment. What is left when the last
+      // wait starts is then less than that wait's own bound, so the test's clock ends it, and more
+      // than nothing, whatever the machine's pace, so long as no timer comes later than nine
+      // tenths of a patience.
+      final Duration body = testLimit.duration! - tearMargin;
+      final Duration last = body - patience * 9 ~/ 10;
       final Stopwatch spent = Stopwatch()..start();
-      while (spent.elapsed < const Duration(seconds: 250)) {
+      while (spent.elapsed < last) {
+        final Duration rest = last - spent.elapsed;
+        const Duration step = Duration(milliseconds: 500);
         await answered(
-          Future<void>.delayed(const Duration(milliseconds: 500)),
+          Future<void>.delayed(rest < step ? rest : step),
           'a short wait',
         );
       }
@@ -26,6 +32,5 @@ void main() {
       // The body never gets here: the wait above is ended first, by the test's own clock.
       expect(true, isFalse);
     },
-    timeout: const Timeout(Duration(minutes: 5)),
   );
 }

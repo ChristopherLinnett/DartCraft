@@ -7,6 +7,6 @@ void main() {
   boundedTest(
     'a test that named too short a limit',
     () async {},
-    timeout: const Timeout(Duration(minutes: 1)),
+    timeout: Timeout(testLimit.duration! - const Duration(seconds: 1)),
   );
 }

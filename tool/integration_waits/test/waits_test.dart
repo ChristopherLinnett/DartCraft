@@ -10,8 +10,11 @@
 // patience by the last of them, a body that fails before its own end and one that fails after
 // it, and a frame an app off the screen never draws, on the live
 // binding a device runs — run as planted files through a `flutter test` of their own, whose
-// output is what the test weighs. A child that outstays its welcome is ended through its own
-// handle, and the child's run belongs to no widget-test binding: its waits keep their real clocks.
+// output is what the test weighs. That run names a patience of a few seconds, and the test's limit
+// and margin follow it, so a plant that waits out a whole limit proves its failure in seconds; the
+// failures and their words are the ones the full limits give. A child that outstays its welcome is
+// ended through its own handle, and the child's run belongs to no widget-test binding: its waits
+// keep their real clocks.
 
 import 'dart:async';
 import 'dart:convert';
@@ -112,17 +115,14 @@ void main() {
     'a pumped wait that outlasts what is left of its test is ended by the '
     'test, naming what it waited for, after frames drawn between its asks',
     () async {
-      final said = await _plantRun(
-        'pumps_out.dart',
-        within: testLimit.duration! + const Duration(minutes: 3),
-      );
+      final said = await _plantRun('pumps_out.dart');
       expect(said, contains('the pump that never came'));
       expect(said, contains('the test ran out first'));
       // The condition says how often it was asked: more than once is a frame drawn between two
       // asks, so the deadline ended a wait that kept polling, and not one first pump that hung.
       expect(said, matches(RegExp(r'it says asked ([2-9]|\d{2,}) times')));
     },
-    timeout: Timeout(testLimit.duration! + const Duration(minutes: 5)),
+    timeout: const Timeout(Duration(minutes: 5)),
   );
 
   test(
@@ -165,13 +165,10 @@ void main() {
 
   test('a body whose short waits together pass its limit fails by the last '
       'wait, naming the test that ran out', () async {
-    final said = await _plantRun(
-      'last_words.dart',
-      within: const Duration(minutes: 7),
-    );
+    final said = await _plantRun('last_words.dart');
     expect(said, contains('the last wait did not answer within'));
     expect(said, contains('the test ran out first'));
-  }, timeout: const Timeout(Duration(minutes: 9)));
+  }, timeout: const Timeout(Duration(minutes: 5)));
 
   test('a wait made in a tear-down takes plain patience and says its own name, '
       'not the test\'s', () async {
@@ -770,6 +767,11 @@ Future<TestFailure> _caught(Future<void> awaiting) async {
   fail('the wait answered when it was planted to fail');
 }
 
+/// The seconds of patience a plant run names: room enough for every short wait a plant makes and
+/// for a busy machine's late timers, and still so few that a plant that waits out a whole test's
+/// limit — six of them — ends in half a minute.
+const int _plantPatienceSeconds = 5;
+
 /// Runs the planted file [plant] of `test/plants/` through a `flutter test` of its own and
 /// answers every line it printed. The child must end in failure — a plant whose test passed is
 /// the fault the parent names — so its own output is expected to hold the words the caller
@@ -782,7 +784,11 @@ Future<String> _plantRun(
   expect(flutterRoot, isNotNull, reason: 'flutter test gives its own root');
   final process = await Process.start(
     Uri.file('$flutterRoot/bin/flutter').toFilePath(),
-    ['test', 'test/plants/$plant'],
+    [
+      'test',
+      '--dart-define=integration_waits.patience_seconds=$_plantPatienceSeconds',
+      'test/plants/$plant',
+    ],
   );
   final lines = <String>[];
   final out = process.stdout

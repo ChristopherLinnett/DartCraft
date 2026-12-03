@@ -105,7 +105,9 @@
 // spells it. The plants prove the rule bites, both ways: a refused shape planted is named, at its
 // file, by the words of the branch that refuses it, and an allowed one passes. They stand on a
 // copy of the repository in a folder of its own — a test never edits the repository it stands in
-// — where every planted file goes back byte for byte and the whole copy is removed at the end.
+// — each shape in a file of its own beside the file it copies, so the copy is read once by each
+// rule, from fresh analyzer contexts as the gate's own scan reads the tree, and what the rule says
+// of each planted file is weighed after; the whole copy is removed at the end.
 
 import 'dart:io';
 
@@ -147,34 +149,41 @@ void main() {
     final copy = _copyForPlants(repo);
     addTearDown(() => copy.deleteSync(recursive: true));
 
-    /// Writes [to] in place of [from] in the copy's [file], with [tail] after the file's end,
-    /// runs [rule] over the copy, and puts the file back byte for byte, whatever the rule said.
-    Future<List<String>> planted(
+    /// Each shape planted, by the file it stands in in the copy, the rule that reads it, and the
+    /// words that rule must name it with: none, for a form the rule must let stand.
+    final plants =
+        <
+          ({
+            String file,
+            Future<List<String>> Function(Directory copy) rule,
+            String? words,
+          })
+        >[];
+
+    /// Writes, in a file of its own beside [file] in the copy, [file] with [to] in place of
+    /// [from] and [tail] after its end, for [rule] to read with every other plant.
+    Future<void> planted(
       String file,
       String from,
       String to,
       Future<List<String>> Function(Directory copy) rule, {
       String tail = '',
+      String? words,
     }) async {
       final original = File(p.join(repo.path, file)).readAsStringSync();
       expect(original, contains(from), reason: 'plant site in $file');
-      final path = File(p.join(copy.path, file));
-      try {
-        path.writeAsStringSync(original.replaceFirst(from, to) + tail);
-        return await rule(copy);
-      } finally {
-        path.writeAsStringSync(original);
-        expect(
-          File(p.join(copy.path, file)).readAsStringSync(),
-          original,
-          reason: '$file did not go back in the copy',
-        );
-      }
+      final at = p.join(
+        p.dirname(file),
+        'planted_${plants.length}_${p.basename(file)}',
+      );
+      File(p.join(copy.path, at))
+          .writeAsStringSync(original.replaceFirst(from, to) + tail);
+      plants.add((file: at, rule: rule, words: words));
     }
 
-    /// A refused shape: the rule names [file] with [words], the words of the one branch the
-    /// shape is planted for, so a branch that broke is not hidden by another that names the
-    /// same line.
+    /// A refused shape: the rule must name its file with [words], the words of the one branch the
+    /// shape is planted for, so a branch that broke is not hidden by another that names the same
+    /// line.
     Future<void> refused(
       String file,
       String from,
@@ -182,14 +191,7 @@ void main() {
       String words,
       Future<List<String>> Function(Directory copy) rule, {
       String tail = '',
-    }) async {
-      final said = await planted(file, from, to, rule, tail: tail);
-      expect(
-        said.where((line) => line.startsWith('$file:') && line.contains(words)),
-        isNotEmpty,
-        reason: 'the rule did not name the plant in $file with "$words": $said',
-      );
-    }
+    }) => planted(file, from, to, rule, tail: tail, words: words);
 
     /// The other half of a plant: a form the rule must let stand, planted, to prove it bit the
     /// refused shape and not the file it stands in.
@@ -199,35 +201,29 @@ void main() {
       String to,
       Future<List<String>> Function(Directory copy) rule, {
       String tail = '',
-    }) async {
-      expect(
-        await planted(file, from, to, rule, tail: tail),
-        isEmpty,
-        reason: 'the rule refused a plant in $file it must allow',
-      );
-    }
+    }) => planted(file, from, to, rule, tail: tail);
 
-    // Patience that, beside the margin a bounded body keeps back (patience itself), fills the
-    // whole limit, so the first wait of a fresh body would be cut below its own patience; a
-    // second less, and one whole patience fits.
+    // A limit that patience and the margin a bounded body keeps back (patience itself) fill
+    // whole, so the first wait of a fresh body would be cut below its own patience; a second
+    // more, and one whole patience fits.
     await refused(
       _waitsFile,
-      'Duration(seconds: 30)',
-      'Duration(seconds: 90)',
+      '6 * _patienceSeconds',
+      '2 * _patienceSeconds',
       'patience and tearMargin together reach the limit',
       waitsProblems,
     );
     await allowed(
       _waitsFile,
-      'Duration(seconds: 30)',
-      'Duration(seconds: 89)',
+      '6 * _patienceSeconds',
+      '2 * _patienceSeconds + 1',
       waitsProblems,
     );
     // A patience of none, and a margin of none, each leave a wait no time of its own.
     await refused(
       _waitsFile,
-      'Duration(seconds: 30)',
-      'Duration.zero',
+      'defaultValue: 30,',
+      'defaultValue: 0,',
       'patience and tearMargin must each be longer than none',
       waitsProblems,
     );
@@ -662,6 +658,42 @@ Future<void> plantedWrapped(Future<void> Function() step) =>
     await answered(Future<void>.value(), 'the second');
     await answered(first, 'the first');
   });''');
+
+    // Each rule reads the copy once, every plant of its own in it, and each planted file is held
+    // to what was planted there; nothing but the planted files is named, so the files the copy
+    // shares with the tree stand as the scan of the tree finds them.
+    final folderSaid = await waitProblems(copy);
+    final waitsSaid = await waitsProblems(
+      copy,
+      files: [
+        for (final plant in plants)
+          if (plant.rule == waitsProblems) plant.file,
+      ],
+    );
+    final missed = <String>[];
+    for (final plant in plants) {
+      final said = (plant.rule == waitsProblems ? waitsSaid : folderSaid)
+          .where((line) => line.startsWith('${plant.file}:'))
+          .toList();
+      final words = plant.words;
+      if (words != null && !said.any((line) => line.contains(words))) {
+        missed.add(
+          'the rule did not name the plant in ${plant.file} with "$words": $said',
+        );
+      } else if (words == null && said.isNotEmpty) {
+        missed.add(
+          'the rule refused a plant in ${plant.file} it must allow: $said',
+        );
+      }
+    }
+    expect(missed, isEmpty);
+    expect(
+      folderSaid.where(
+        (line) => !plants.any((plant) => line.startsWith('${plant.file}:')),
+      ),
+      isEmpty,
+      reason: 'the rule named a file of the copy that holds no plant',
+    );
   }, timeout: const Timeout(Duration(minutes: 30)));
 }
 
@@ -1201,8 +1233,10 @@ bool _drawsNoFrame(ExecutableElement madeBy) =>
 /// The span `testLimit` names in the shared package, in microseconds, with the faults that kept
 /// it from being read. Every bounded test's own limit is weighed against it.
 Future<(int?, List<String>)> _sharedTestLimit(Directory repo) async {
-  final (waits, problems) = await _readWaits(repo);
-  if (waits == null) return (null, problems);
+  final waits = (await _readWaits(repo, const [_waitsFile]))[_waitsFile];
+  if (waits == null) {
+    return (null, ['$_waitsFile: the analyzer cannot read it']);
+  }
   final limit = waits.spanOf('testLimit');
   if (limit == null) {
     return (
@@ -1213,49 +1247,61 @@ Future<(int?, List<String>)> _sharedTestLimit(Directory repo) async {
   return (limit, const <String>[]);
 }
 
-/// What breaks the rule the shared waits file stands under: patience that does not fit, whole,
-/// in what a bounded test's body has of the limit once it has kept `tearMargin` back, so the
-/// limit rather than a wait would end a waiting test — or cut the first wait of a fresh body
-/// below its own patience.
-Future<List<String>> waitsProblems(Directory repo) async {
-  final (waits, problems) = await _readWaits(repo);
-  if (waits == null) return problems;
+/// What breaks the rule the shared waits file stands under, in each of [files] — the file itself,
+/// or a planted copy of it: patience that does not fit, whole, in what a bounded test's body has of
+/// the limit once it has kept `tearMargin` back, so the limit rather than a wait would end a
+/// waiting test — or cut the first wait of a fresh body below its own patience.
+Future<List<String>> waitsProblems(
+  Directory repo, {
+  List<String> files = const [_waitsFile],
+}) async {
+  final read = await _readWaits(repo, files);
+  return [for (final file in files) ..._waitsProblemsIn(file, read[file])];
+}
+
+/// What breaks the waits file's rule in [file], whose constants are [waits].
+List<String> _waitsProblemsIn(String file, _Waits? waits) {
+  if (waits == null) return ['$file: the analyzer cannot read it'];
   final patience = waits.spanOf('patience');
   final margin = waits.spanOf('tearMargin');
   final limit = waits.spanOf('testLimit');
   if (patience == null || margin == null || limit == null) {
     return [
-      '$_waitsFile: it must name patience, tearMargin and testLimit as finite spans this rule '
+      '$file: it must name patience, tearMargin and testLimit as finite spans this rule '
           'can read',
     ];
   }
   return [
     if (patience <= 0 || margin <= 0)
-      '$_waitsFile: patience and tearMargin must each be longer than none: a patience of none '
+      '$file: patience and tearMargin must each be longer than none: a patience of none '
           'leaves a wait no time to wait, and a margin of none lets a body run to the limit, so '
           'the limit, not a wait, would end the test',
     if (patience + margin >= limit)
-      '$_waitsFile: patience and tearMargin together reach the limit a test holds itself to: '
+      '$file: patience and tearMargin together reach the limit a test holds itself to: '
           'a bounded body keeps tearMargin back, and what is left must still hold one whole '
           'patience, or the limit, not a wait, would end the test',
   ];
 }
 
-/// The shared waits file's top-level constants, read through the analyzer, with the faults that
-/// kept it from being read.
-Future<(_Waits?, List<String>)> _readWaits(Directory repo) async {
+/// The top-level constants of each of [files], read through one fresh collection of analyzer
+/// contexts over [repo], or nothing for one the analyzer cannot read.
+Future<Map<String, _Waits?>> _readWaits(
+  Directory repo,
+  List<String> files,
+) async {
   final folder = repo.resolveSymbolicLinksSync();
-  final path = p.join(folder, _waitsFile);
   final contexts = AnalysisContextCollection(includedPaths: [folder]);
   try {
-    final read = await contexts
-        .contextFor(path)
-        .currentSession
-        .getResolvedUnit(path);
-    if (read is! ResolvedUnitResult) {
-      return (null, ['$_waitsFile: the analyzer cannot read it']);
-    }
-    return (_Waits(read.libraryElement), const <String>[]);
+    return {
+      for (final file in files)
+        file: switch (await contexts
+            .contextFor(p.join(folder, file))
+            .currentSession
+            .getResolvedUnit(p.join(folder, file))) {
+          final ResolvedUnitResult read => _Waits(read.libraryElement),
+          _ => null,
+        },
+    };
   } finally {
     await contexts.dispose();
   }
