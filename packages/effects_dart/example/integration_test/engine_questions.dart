@@ -72,23 +72,17 @@ Future<void> expectReadsChangeNothing({
   required Future<Object?> Function() history,
   required Future<Object?> Function() state,
 }) async {
-  final Object? historyBefore = await answered(
-    history(),
-    'the history before any read ran',
-  );
-  final Object? stateBefore = await answered(
-    state(),
-    'the state before any read ran',
-  );
+  final Object? historyBefore = await history();
+  final Object? stateBefore = await state();
   for (final MapEntry<String, Future<void> Function()> read in reads.entries) {
     await answered(read.value(), 'the read `${read.key}`, run in full');
     expect(
-      await answered(history(), 'the history after the read `${read.key}`'),
+      await history(),
       equals(historyBefore),
       reason: '`${read.key}` changed the history',
     );
     expect(
-      await answered(state(), 'the state after the read `${read.key}`'),
+      await state(),
       equals(stateBefore),
       reason: '`${read.key}` changed the state',
     );

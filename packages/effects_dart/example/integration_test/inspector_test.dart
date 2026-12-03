@@ -19,6 +19,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:integration_waits/waits.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../test/inspector_finding.dart';
 import 'editor_steps.dart';
 import 'support.dart' show Pixel, pixelOf;
 
@@ -72,10 +73,7 @@ final class Inspected {
       ),
       'the made composition',
     );
-    final Object? layer = await answered(
-      make(engine),
-      'the layer the test asked for',
-    );
+    final Object? layer = await make(engine);
     final Inspected inspected = Inspected._(
       tester,
       document,
@@ -106,9 +104,11 @@ final class Inspected {
   ItemReference get _comp => ItemReference.id(comp);
   ItemReference get _layer => ItemReference.id(layer);
 
-  /// The view of the property at [path].
-  Finder view(String path) => find.byWidgetPredicate(
-    (Widget widget) => widget is PropertyView && widget.node.path == path,
+  /// The view of the property at [path], counted in the inspector's pane alone.
+  Finder view(String path) => inInspector(
+    find.byWidgetPredicate(
+      (Widget widget) => widget is PropertyView && widget.node.path == path,
+    ),
   );
 
   /// What [finder] finds in the view of the property at [path].
@@ -249,28 +249,22 @@ final class Inspected {
     required Future<void> Function() shown,
     Future<void> Function()? after,
   }) async {
-    final Object? before = await answered(state(), 'the state before the edit');
+    final Object? before = await state();
     final int stepsBefore = await steps();
-    await answered(change(), 'the edit, asked');
+    await change();
     await settled();
-    await answered(shown(), 'the pane told of the edit');
-    final Future<void> Function()? stays = after;
-    if (stays != null) {
-      await answered(
-        stays(),
-        'the check asked with the edit standing as it was made',
-      );
-    }
-    final Object? made = await answered(state(), 'the state after the edit');
+    await shown();
+    if (after != null) await after();
+    final Object? made = await state();
     expect(made, isNot(before));
     expect(await steps(), stepsBefore + 1);
     await answered(engine.edit.undo(), 'the undo');
-    expect(await answered(state(), 'the state the undo gave back'), before);
+    expect(await state(), before);
     await answered(engine.edit.redo(), 'the redo');
-    expect(await answered(state(), 'the state the redo brought back'), made);
+    expect(await state(), made);
     await answered(document.refresh(), 'the refreshed document');
     await settleFrames(tester, 'the rest before the pane is held again');
-    await answered(shown(), 'the pane told of the edit, once undone');
+    await shown();
   }
 }
 
@@ -281,309 +275,325 @@ void main() {
   setUp(() => scratch = Directory.systemTemp.createTempSync('inspector-'));
   tearDown(() => scratch.deleteSync(recursive: true));
 
-  boundedTestWidgets(
-    'a value, a keyframe and an effect are changed in the inspector, '
-    'and the pane and the engine agree: by its state after each, and by its '
-    'history and its frame after selected ones',
-    (WidgetTester tester) async {
-      // A composition of one red solid in the middle of it.
-      final Inspected inspected = await Inspected.begin(
-        tester,
-        Directory('${scratch.path}/projects'),
-        'Inspected',
-        (EffectsEngine engine) => answered(
-          engine.layer.newSolid(
-            name: 'Fill',
-            color: const RgbColor(1, 0, 0),
-            width: 320,
-            height: 180,
-          ),
-          'the red solid in the middle',
+  boundedTestWidgets('a value, a keyframe and an effect are changed in the inspector, '
+      'and the pane and the engine agree: by its state after each, and by its '
+      'history and its frame after selected ones', (WidgetTester tester) async {
+    // A composition of one red solid in the middle of it.
+    final Inspected inspected = await Inspected.begin(
+      tester,
+      Directory('${scratch.path}/projects'),
+      'Inspected',
+      (EffectsEngine engine) => answered(
+        engine.layer.newSolid(
+          name: 'Fill',
+          color: const RgbColor(1, 0, 0),
+          width: 320,
+          height: 180,
         ),
-      );
-      final EffectsEngine engine = inspected.engine;
-      // The layer's own time is not the composition's, so a keyframe is at one time on each.
-      const double layerStart = 0.5;
-      await answered(
-        engine.layer.timing(layers: <int>[inspected.layer], start: layerStart),
-        'the timing set',
-      );
-      final Finder cell = inspected.inView(
+        'the red solid in the middle',
+      ),
+    );
+    final EffectsEngine engine = inspected.engine;
+    // The layer's own time is not the composition's, so a keyframe is at one time on each.
+    const double layerStart = 0.5;
+    await answered(
+      engine.layer.timing(layers: <int>[inspected.layer], start: layerStart),
+      'the timing set',
+    );
+    final Finder cell = inspected.inView(opacityPath, find.byType(NumberCell));
+    // The layer's name is counted in the inspector's pane alone: the wide layout shows the
+    // same layer in the timeline beside it, which is that pane's own business.
+    expect(inInspector(find.text('Fill')), findsOneWidget);
+    await inspected.shows(opacityPath, '100');
+    await inspected.draws(0.5, 100);
+
+    // A value dragged.
+    await inspected.oneStep(
+      () => inspected.valueOf(opacityPath),
+      change: () async =>
+          (await inspected.press(cell, const Offset(-96, 0))).up(),
+      shown: () async => inspected.shows(
         opacityPath,
-        find.byType(NumberCell),
-      );
-      expect(find.text('Fill'), findsOneWidget);
-      await inspected.shows(opacityPath, '100');
-      await inspected.draws(0.5, 100);
+        shortNumber(await inspected.numberOf(opacityPath)),
+      ),
+      after: () async =>
+          inspected.draws(0.5, await inspected.numberOf(opacityPath)),
+    );
+    final double scrubbed = await inspected.numberOf(opacityPath);
+    expect(scrubbed, inExclusiveRange(0, 100));
 
-      // A value dragged.
-      await inspected.oneStep(
-        () => inspected.valueOf(opacityPath),
-        change: () async =>
-            (await inspected.press(cell, const Offset(-96, 0))).up(),
-        shown: () async => inspected.shows(
-          opacityPath,
-          shortNumber(await inspected.numberOf(opacityPath)),
-        ),
-        after: () async =>
-            inspected.draws(0.5, await inspected.numberOf(opacityPath)),
-      );
-      final double scrubbed = await inspected.numberOf(opacityPath);
-      expect(scrubbed, inExclusiveRange(0, 100));
+    // A drag that is taken from the finger leaves nothing of it. It is taken once the engine holds
+    // something of it, which no read of the history says: a cancel would find that read beside the
+    // drag, as a call of the engine, and take nothing back.
+    final int before = await inspected.steps();
+    final TestGesture taken = await inspected.press(cell, const Offset(-30, 0));
+    await inspected.untilEngine(
+      () async => (await inspected.numberOf(opacityPath)) != scrubbed,
+      'something of the drag at the engine',
+    );
+    await taken.cancel();
+    await inspected.settled();
+    await inspected.shows(opacityPath, shortNumber(scrubbed));
+    expect(await inspected.numberOf(opacityPath), scrubbed);
+    expect(await inspected.steps(), before);
+    await inspected.draws(0.5, scrubbed);
 
-      // A drag that is taken from the finger leaves nothing of it. It is taken once the engine holds
-      // something of it, which no read of the history says: a cancel would find that read beside the
-      // drag, as a call of the engine, and take nothing back.
-      final int before = await inspected.steps();
-      final TestGesture taken = await inspected.press(
-        cell,
-        const Offset(-30, 0),
-      );
-      await inspected.untilEngine(
-        () async => (await inspected.numberOf(opacityPath)) != scrubbed,
-        'something of the drag at the engine',
-      );
-      await taken.cancel();
-      await inspected.settled();
-      await inspected.shows(opacityPath, shortNumber(scrubbed));
-      expect(await inspected.numberOf(opacityPath), scrubbed);
-      expect(await inspected.steps(), before);
-      await inspected.draws(0.5, scrubbed);
+    // A value typed.
+    await inspected.oneStep(
+      () => inspected.valueOf(opacityPath),
+      change: () => inspected.typeInto(cell, '6e1'),
+      shown: () => inspected.shows(opacityPath, '60'),
+      after: () => inspected.draws(0.5, 60),
+    );
+    expect(await inspected.valueOf(opacityPath), 60);
 
-      // A value typed.
-      await inspected.oneStep(
-        () => inspected.valueOf(opacityPath),
-        change: () => inspected.typeInto(cell, '6e1'),
-        shown: () => inspected.shows(opacityPath, '60'),
-        after: () => inspected.draws(0.5, 60),
-      );
-      expect(await inspected.valueOf(opacityPath), 60);
-
-      // A value the engine refuses is told in its own words and put back, and nothing of it is left
-      // on the history.
-      final int refusedFrom = await inspected.steps();
-      for (final String text in <String>['abc', '50,5', 'Infinity']) {
-        String? words;
-        try {
-          await answered(
-            engine.prop.set_(
-              layer: inspected.layer,
-              path: opacityPath,
-              value: text,
-              extra: <String, Object?>{'comp': inspected.comp},
-            ),
-            'the value set',
-          );
-        } on CraftException catch (refused) {
-          words = refused.message;
-        }
-        expect(words, isNotNull);
-        await inspected.typeInto(cell, text);
-        await inspected.settled();
-        await inspected.shows(opacityPath, words!);
-        await inspected.shows(opacityPath, '60');
-        expect(await inspected.valueOf(opacityPath), 60);
-      }
-      expect(await inspected.steps(), refusedFrom);
-
-      // A keyframe at one second, and another at two with a value of its own. The first holds what
-      // the property had, so the frame there is the same with it and without it: that the engine
-      // draws the keyframes is seen between the two.
-      Future<void> playheadAt(double seconds) async {
-        await answered(engine.time.set_(time: seconds), 'the time set');
-        await answered(inspected.document.refresh(), 'the refreshed document');
-        await settleFrames(tester, 'the pane at the playhead');
-      }
-
-      await playheadAt(1);
-      await inspected.draws(1, 60);
-      await inspected.oneStep(
-        () => inspected.keyTimes(opacityPath),
-        change: () => inspected.tapIt(
-          inspected.inView(
-            opacityPath,
-            find.byTooltip('Add keyframe at the playhead'),
+    // A value the engine refuses is told in its own words and put back, and nothing of it is left
+    // on the history.
+    final int refusedFrom = await inspected.steps();
+    for (final String text in <String>['abc', '50,5', 'Infinity']) {
+      String? words;
+      try {
+        await answered(
+          engine.prop.set_(
+            layer: inspected.layer,
+            path: opacityPath,
+            value: text,
+            extra: <String, Object?>{'comp': inspected.comp},
           ),
-        ),
-        shown: () => inspected.shows(opacityPath, '1 s: 60'),
-        after: () => inspected.draws(1, 60),
-      );
-      expect(await inspected.keyTimes(opacityPath), <double>[1]);
-      await playheadAt(2);
-      await inspected.oneStep(
-        () => inspected.keyTimes(opacityPath),
-        change: () => inspected.typeInto(cell, '20'),
-        shown: () => inspected.shows(opacityPath, '2 s: 20'),
-        after: () async {
-          await inspected.draws(1, 60);
-          await inspected.draws(1.5, 40);
-          await inspected.draws(2, 20);
-        },
-      );
-      expect(await inspected.keyTimes(opacityPath), <double>[1, 2]);
-
-      // The first keyframe is dragged to the right: less than half of the second between the two,
-      // whatever the platform takes of it for its slop, so that the middle of it is still between.
-      await inspected.oneStep(
-        () => inspected.keyTimes(opacityPath),
-        change: () async => (await inspected.press(
-          find.text('1 s: 60'),
-          const Offset(29, 0),
-          steps: 3,
-        )).up(),
-        shown: () async {
-          final double at = (await inspected.keyTimes(opacityPath)).first;
-          await inspected.shows(opacityPath, '${shortNumber(at)} s: 60');
-        },
-        after: () async {
-          final double at = (await inspected.keyTimes(opacityPath)).first;
-          await inspected.draws(1.5, 60 - 40 * (1.5 - at) / (2 - at));
-        },
-      );
-      final List<double> moved = await inspected.keyTimes(opacityPath);
-      expect(moved.first, inExclusiveRange(1, 1.5));
-      expect(moved.last, 2);
-
-      // Dragged over the other, it stays before it and goes on as it did, at an ease of its own.
-      await answered(
-        engine.keys.setEase(
-          layer: inspected.layer,
-          path: opacityPath,
-          time: moved.first - layerStart,
-          side: KeysSetEaseSide.out,
-          speed: 0,
-          influence: 50,
-          extra: <String, Object?>{'comp': inspected.comp},
-        ),
-        'the ease set',
-      );
-      await (await inspected.press(
-        find.text('${shortNumber(moved.first)} s: 60'),
-        const Offset(150, 0),
-      )).up();
+          'the value set',
+        );
+      } on CraftException catch (refused) {
+        words = refused.message;
+      }
+      expect(words, isNotNull);
+      await inspected.typeInto(cell, text);
       await inspected.settled();
-      final List<Map<String, Object?>> keys = await inspected.keys(opacityPath);
-      expect(keys, hasLength(2));
-      expect(keys.first['compTime'], inExclusiveRange(moved.first, 2));
-      expect(keys.first['value'], 60);
-      expect(keys.first['out'], 'Bezier');
-      expect(keys.last['compTime'], 2);
-      await inspected.draws(1.5, 60);
+      await inspected.shows(opacityPath, words!);
+      await inspected.shows(opacityPath, '60');
+      expect(await inspected.valueOf(opacityPath), 60);
+    }
+    expect(await inspected.steps(), refusedFrom);
 
-      // A keyframe removed leaves the other.
-      await inspected.oneStep(
-        () => inspected.keyTimes(opacityPath),
-        change: () => inspected.tapIt(find.byTooltip('Remove keyframe').first),
-        shown: () async =>
-            expect(find.byTooltip('Remove keyframe'), findsOneWidget),
-        after: () => inspected.draws(1.5, 20),
-      );
-      expect(await inspected.keyTimes(opacityPath), <double>[2]);
-
-      // An effect applied from the engine's own list turns the red solid to its opposite.
-      Future<void> addEffect(String name, {Future<void> Function()? after}) =>
-          inspected.oneStep(
-            inspected.effectNames,
-            change: () async {
-              await inspected.tapIt(find.byTooltip('Add effect'));
-              await until(tester, find.byType(TextField));
-              await answered(
-                tester.enterText(find.byType(TextField), name),
-                'the effect\'s name typed into the field, its frame drawn',
-              );
-              await until(tester, find.widgetWithText(ListTile, name));
-              await inspected.tapIt(find.widgetWithText(ListTile, name));
-              await waitFor(
-                tester,
-                () => find.byType(BottomSheet).evaluate().isEmpty,
-                'the sheet that closes',
-              );
-            },
-            shown: () async => expect(
-              find.widgetWithText(ExpansionTile, name),
-              findsOneWidget,
-            ),
-            after: after,
-          );
-
-      await playheadAt(0);
-      await inspected.draws(0.5, 20);
-      await addEffect(
-        'Invert',
-        after: () => inspected.draws(0.5, 20, inverted: true),
-      );
-      expect(await inspected.effectNames(), <String>['Invert']);
-      await addEffect('Gaussian Blur');
-      expect(await inspected.effectNames(), <String>[
-        'Invert',
-        'Gaussian Blur',
-      ]);
-
-      // Ordered, as the engine's own list says: the frame would be the same either way.
-      await inspected.oneStep(
-        inspected.effectNames,
-        change: () => inspected.tapIt(find.byTooltip('Move Gaussian Blur up')),
-        shown: () async => expect(
-          tester
-              .widget<IconButton>(
-                find.ancestor(
-                  of: find.byTooltip('Move Gaussian Blur up'),
-                  matching: find.byType(IconButton),
-                ),
-              )
-              .onPressed,
-          isNull,
-          reason: 'the blur is at the top',
-        ),
-      );
-      expect(await inspected.effectNames(), <String>[
-        'Gaussian Blur',
-        'Invert',
-      ]);
-
-      // The blur's own property is changed in the inspector, by the path it has now.
-      const String blurriness = 'effects/#1/blurriness';
-      await inspected.tapIt(
-        find.widgetWithText(ExpansionTile, 'Gaussian Blur'),
-      );
-      await until(
-        tester,
-        inspected.inView(blurriness, find.byType(NumberCell)),
-      );
-      await inspected.typeInto(
-        inspected.inView(blurriness, find.byType(NumberCell)),
-        '5',
-      );
-      await inspected.settled();
-      await inspected.shows(blurriness, '5');
-      expect(await inspected.valueOf(blurriness), 5);
-
-      // Removed, one by one.
-      await inspected.oneStep(
-        inspected.effectNames,
-        change: () => inspected.tapIt(find.byTooltip('Remove Invert')),
-        shown: () async =>
-            expect(find.widgetWithText(ExpansionTile, 'Invert'), findsNothing),
-        after: () => inspected.draws(0.5, 20),
-      );
-      expect(await inspected.effectNames(), <String>['Gaussian Blur']);
-      await inspected.tapIt(find.byTooltip('Remove Gaussian Blur'));
-      await inspected.settled();
-      expect(find.text('No effects'), findsOneWidget);
-      expect(await inspected.effectNames(), isEmpty);
-
-      // A purge of the history closes every slice that holds an id. The pane reads on, and what is
-      // done in it is made.
-      await answered(engine.edit.purgeUndo(), 'the history purged');
+    // A keyframe at one second, and another at two with a value of its own. The first holds what
+    // the property had, so the frame there is the same with it and without it: that the engine
+    // draws the keyframes is seen between the two.
+    Future<void> playheadAt(double seconds) async {
+      await answered(engine.time.set_(time: seconds), 'the time set');
       await answered(inspected.document.refresh(), 'the refreshed document');
-      await until(tester, cell);
-      await inspected.typeInto(cell, '35');
-      await inspected.settled();
-      await inspected.shows(opacityPath, '35');
-      expect(await inspected.valueOf(opacityPath), 35);
-      expect(tester.takeException(), isNull);
-    },
-  );
+      await settleFrames(tester, 'the pane at the playhead');
+    }
+
+    await playheadAt(1);
+    await inspected.draws(1, 60);
+    await inspected.oneStep(
+      () => inspected.keyTimes(opacityPath),
+      change: () => inspected.tapIt(
+        inspected.inView(
+          opacityPath,
+          find.byTooltip('Add keyframe at the playhead'),
+        ),
+      ),
+      shown: () => inspected.shows(opacityPath, '1 s: 60'),
+      after: () => inspected.draws(1, 60),
+    );
+    expect(await inspected.keyTimes(opacityPath), <double>[1]);
+    await playheadAt(2);
+    await inspected.oneStep(
+      () => inspected.keyTimes(opacityPath),
+      change: () => inspected.typeInto(cell, '20'),
+      shown: () => inspected.shows(opacityPath, '2 s: 20'),
+      after: () async {
+        await inspected.draws(1, 60);
+        await inspected.draws(1.5, 40);
+        await inspected.draws(2, 20);
+      },
+    );
+    expect(await inspected.keyTimes(opacityPath), <double>[1, 2]);
+
+    // The first keyframe is dragged to the right: less than half of the second between the two,
+    // whatever the platform takes of it for its slop, so that the middle of it is still between.
+    await inspected.oneStep(
+      () => inspected.keyTimes(opacityPath),
+      change: () async => (await inspected.press(
+        inInspector(find.text('1 s: 60')),
+        const Offset(29, 0),
+        steps: 3,
+      )).up(),
+      shown: () async {
+        final double at = (await inspected.keyTimes(opacityPath)).first;
+        await inspected.shows(opacityPath, '${shortNumber(at)} s: 60');
+      },
+      after: () async {
+        final double at = (await inspected.keyTimes(opacityPath)).first;
+        await inspected.draws(1.5, 60 - 40 * (1.5 - at) / (2 - at));
+      },
+    );
+    final List<double> moved = await inspected.keyTimes(opacityPath);
+    expect(moved.first, inExclusiveRange(1, 1.5));
+    expect(moved.last, 2);
+
+    // Dragged before the layer's start, the keyframe is kept there and the engine says, in its
+    // own words, what it makes of it: the pane shows the words the drag's end answered with.
+    await (await inspected.press(
+      inInspector(find.text('${shortNumber(moved.first)} s: 60')),
+      const Offset(-300, 0),
+      steps: 3,
+    )).up();
+    await inspected.settled();
+    final String outside =
+        (await inspected.keys(opacityPath)).first['warning']! as String;
+    expect(outside, contains('is outside the layer'));
+    await inspected.shows(opacityPath, outside);
+    await answered(engine.edit.undo(), 'the undo');
+    // The undo came from outside the app's own edits, so the document is asked to read it, as
+    // when a history step is taken back beside an edit: the pane then shows the keyframe in
+    // the time its layer shows again, and says no more of what it had warned of.
+    await answered(inspected.document.refresh(), 'the refreshed document');
+    await inspected.settled();
+    expect(
+      await inspected.keyTimes(opacityPath),
+      <double>[moved.first, 2],
+      reason: 'the undo takes the keyframe back into the time its layer shows',
+    );
+    await inspected.shows(opacityPath, '${shortNumber(moved.first)} s: 60');
+
+    // Dragged over the other, it stays before it and goes on as it did, at an ease of its own.
+    await answered(
+      engine.keys.setEase(
+        layer: inspected.layer,
+        path: opacityPath,
+        time: moved.first - layerStart,
+        side: KeysSetEaseSide.out,
+        speed: 0,
+        influence: 50,
+        extra: <String, Object?>{'comp': inspected.comp},
+      ),
+      'the ease set',
+    );
+    await (await inspected.press(
+      inInspector(find.text('${shortNumber(moved.first)} s: 60')),
+      const Offset(150, 0),
+    )).up();
+    await inspected.settled();
+    final List<Map<String, Object?>> keys = await inspected.keys(opacityPath);
+    expect(keys, hasLength(2));
+    expect(keys.first['compTime'], inExclusiveRange(moved.first, 2));
+    expect(keys.first['value'], 60);
+    expect(keys.first['out'], 'Bezier');
+    expect(keys.last['compTime'], 2);
+    await inspected.draws(1.5, 60);
+
+    // A keyframe removed leaves the other.
+    await inspected.oneStep(
+      () => inspected.keyTimes(opacityPath),
+      change: () =>
+          inspected.tapIt(inInspector(find.byTooltip('Remove keyframe')).first),
+      shown: () async => expect(
+        inInspector(find.byTooltip('Remove keyframe')),
+        findsOneWidget,
+      ),
+      after: () => inspected.draws(1.5, 20),
+    );
+    expect(await inspected.keyTimes(opacityPath), <double>[2]);
+
+    // An effect applied from the engine's own list turns the red solid to its opposite.
+    Future<void> addEffect(String name, {Future<void> Function()? after}) =>
+        inspected.oneStep(
+          inspected.effectNames,
+          change: () async {
+            await inspected.tapIt(inInspector(find.byTooltip('Add effect')));
+            await until(tester, find.byType(TextField));
+            await answered(
+              tester.enterText(find.byType(TextField), name),
+              'the effect\'s name typed into the field, its frame drawn',
+            );
+            await until(tester, find.widgetWithText(ListTile, name));
+            await inspected.tapIt(find.widgetWithText(ListTile, name));
+            await waitFor(
+              tester,
+              () => find.byType(BottomSheet).evaluate().isEmpty,
+              'the sheet that closes',
+            );
+          },
+          shown: () async => expect(
+            inInspector(find.widgetWithText(ExpansionTile, name)),
+            findsOneWidget,
+          ),
+          after: after,
+        );
+
+    await playheadAt(0);
+    await inspected.draws(0.5, 20);
+    await addEffect(
+      'Invert',
+      after: () => inspected.draws(0.5, 20, inverted: true),
+    );
+    expect(await inspected.effectNames(), <String>['Invert']);
+    await addEffect('Gaussian Blur');
+    expect(await inspected.effectNames(), <String>['Invert', 'Gaussian Blur']);
+
+    // Ordered, as the engine's own list says: the frame would be the same either way.
+    await inspected.oneStep(
+      inspected.effectNames,
+      change: () =>
+          inspected.tapIt(inInspector(find.byTooltip('Move Gaussian Blur up'))),
+      shown: () async => expect(
+        tester
+            .widget<IconButton>(
+              find.ancestor(
+                of: inInspector(find.byTooltip('Move Gaussian Blur up')),
+                matching: find.byType(IconButton),
+              ),
+            )
+            .onPressed,
+        isNull,
+        reason: 'the blur is at the top',
+      ),
+    );
+    expect(await inspected.effectNames(), <String>['Gaussian Blur', 'Invert']);
+
+    // The blur's own property is changed in the inspector, by the path it has now.
+    const String blurriness = 'effects/#1/blurriness';
+    await inspected.tapIt(
+      inInspector(find.widgetWithText(ExpansionTile, 'Gaussian Blur')),
+    );
+    await until(tester, inspected.inView(blurriness, find.byType(NumberCell)));
+    await inspected.typeInto(
+      inspected.inView(blurriness, find.byType(NumberCell)),
+      '5',
+    );
+    await inspected.settled();
+    await inspected.shows(blurriness, '5');
+    expect(await inspected.valueOf(blurriness), 5);
+
+    // Removed, one by one.
+    await inspected.oneStep(
+      inspected.effectNames,
+      change: () =>
+          inspected.tapIt(inInspector(find.byTooltip('Remove Invert'))),
+      shown: () async => expect(
+        inInspector(find.widgetWithText(ExpansionTile, 'Invert')),
+        findsNothing,
+      ),
+      after: () => inspected.draws(0.5, 20),
+    );
+    expect(await inspected.effectNames(), <String>['Gaussian Blur']);
+    await inspected.tapIt(inInspector(find.byTooltip('Remove Gaussian Blur')));
+    await inspected.settled();
+    expect(inInspector(find.text('No effects')), findsOneWidget);
+    expect(await inspected.effectNames(), isEmpty);
+
+    // A purge of the history closes every slice that holds an id. The pane reads on, and what is
+    // done in it is made.
+    await answered(engine.edit.purgeUndo(), 'the history purged');
+    await answered(inspected.document.refresh(), 'the refreshed document');
+    await until(tester, cell);
+    await inspected.typeInto(cell, '35');
+    await inspected.settled();
+    await inspected.shows(opacityPath, '35');
+    expect(await inspected.valueOf(opacityPath), 35);
+    expect(tester.takeException(), isNull);
+  });
 
   boundedTestWidgets(
     'a text, a layer, a choice and a colour of a group deep in an '
@@ -623,14 +633,19 @@ void main() {
 
       /// Opens the tile called [title].
       Future<void> openTile(String title) async {
-        await until(tester, find.widgetWithText(ExpansionTile, title));
+        await until(
+          tester,
+          inInspector(find.widgetWithText(ExpansionTile, title)),
+        );
         await inspected.tapIt(
-          find
-              .descendant(
-                of: find.widgetWithText(ExpansionTile, title).last,
-                matching: find.text(title),
-              )
-              .first,
+          inInspector(
+            find
+                .descendant(
+                  of: find.widgetWithText(ExpansionTile, title).last,
+                  matching: find.text(title),
+                )
+                .first,
+          ),
         );
         await settleFrames(tester, 'the $title tile, opened');
       }
@@ -653,6 +668,12 @@ void main() {
 
       // A layer, by its name.
       const String named = 'effects/#1/layer';
+
+      /// Opens the menu of the dropdown of the property at [path] and taps [choice] of
+      /// its options. The options are a route opened above the workspace, not rows of
+      /// the inspector's, so [choice] is counted across the whole screen; `.last` is
+      /// the menu's own option, since the button and, on the wide layout, the
+      /// timeline beside the pane can show the same word.
       Future<void> pick(String path, String choice) async {
         await inspected.tapIt(
           inspected.inView(path, find.byType(DropdownButton<PropertyOption>)),

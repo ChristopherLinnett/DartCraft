@@ -230,6 +230,7 @@ Future<FrameData> readBack(ui.Image image) async {
   final ui.Image drawn = await answered(
     recorder.endRecording().toImage(image.width, image.height),
     'the drawn picture becoming an image',
+    endLate: (ui.Image late) => late.dispose(),
   );
   try {
     final ByteData rgba = (await answered(
@@ -260,10 +261,15 @@ Future<Uint8List> pngOf(ui.Color color) async {
   final ui.Image image = await answered(
     recorder.endRecording().toImage(64, 64),
     'a test picture becoming an image',
+    endLate: (ui.Image late) => late.dispose(),
   );
-  final ByteData png = (await answered(
-    image.toByteData(format: ui.ImageByteFormat.png),
-    'the picture read back as PNG bytes',
-  ))!;
-  return Uint8List.sublistView(png);
+  try {
+    final ByteData png = (await answered(
+      image.toByteData(format: ui.ImageByteFormat.png),
+      'the picture read back as PNG bytes',
+    ))!;
+    return Uint8List.sublistView(png);
+  } finally {
+    image.dispose();
+  }
 }

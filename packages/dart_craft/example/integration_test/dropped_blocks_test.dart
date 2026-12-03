@@ -179,12 +179,7 @@ void main() {
       await answered(leaveReplies(handle, left), 'the left replies');
       final beforeLeaving = await frees();
       await answered(
-        Isolate.run(
-          () async => await answered(
-            _leaveElsewhere(token, handle, left),
-            'the isolate\'s leaving of the replies',
-          ),
-        ),
+        Isolate.run(() => _leaveElsewhere(token, handle, left)),
         'the isolate that leaves the replies elsewhere, to its end',
       );
       expect(await freedSince(beforeLeaving, left), left);
@@ -203,12 +198,7 @@ void main() {
       final handle = engine.handle;
       final beforeLeaving = await frees();
       await answered(
-        Isolate.run(
-          () async => await answered(
-            _leaveJobElsewhere(token, handle),
-            'the isolate\'s leaving of the job',
-          ),
-        ),
+        Isolate.run(() => _leaveJobElsewhere(token, handle)),
         'the isolate that leaves the job elsewhere, to its end',
       );
       expect(await freedSince(beforeLeaving, 1), 1);

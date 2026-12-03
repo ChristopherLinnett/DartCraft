@@ -82,7 +82,7 @@ Future<void> pressZoomIn(
   Future<void> Function() settled,
 ) async {
   await screen.tap(find.byTooltip('Zoom in'));
-  await answered(settled(), 'what pressing Zoom in changes, at rest');
+  await settled();
 }
 
 /// Presses Zoom in until it is shown disabled, none at all where it is from the start. A zoom has a

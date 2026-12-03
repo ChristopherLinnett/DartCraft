@@ -553,10 +553,7 @@ void main() {
           RefreshOutcome.disposed,
         );
         await expectLater(
-          answered(
-            makeComposition(document.engine, 'After the end'),
-            'a composition asked of the ended engine',
-          ),
+          makeComposition(document.engine, 'After the end'),
           failsAsShutDown,
         );
         // The two calls the parent's own engine answers after its end, through
@@ -628,13 +625,7 @@ void main() {
           await answered(document.refresh(), 'the refreshed document'),
           RefreshOutcome.disposed,
         );
-        await expectLater(
-          answered(
-            compositionsOf(document.engine),
-            'the compositions asked of the ended engine',
-          ),
-          failsAsShutDown,
-        );
+        await expectLater(compositionsOf(document.engine), failsAsShutDown);
         await answered(
           document.dispose(),
           'a second dispose, asked for nothing more',

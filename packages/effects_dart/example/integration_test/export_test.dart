@@ -120,11 +120,9 @@ void main() {
   /// on Android always stands and on iOS answers what the photo library says of the app. A run
   /// that never granted finds it [not standing] and skips by name what it cannot ask for.
   Future<bool> skipUnlessTheKeepingStands(WidgetTester tester) async {
-    final String? standing = await tester.runAsync<String?>(
-      () => answered(
-        galleryChannel.invokeMethod<String>('standing'),
-        'the photo library\'s keeping, as the example stands',
-      ),
+    final String? standing = await answered(
+      galleryChannel.invokeMethod<String>('standing'),
+      'the photo library\'s keeping, as the example stands',
     );
     if (standing == 'standing') {
       return true;
@@ -140,10 +138,11 @@ void main() {
 
   /// The project called [name], as the store holds it.
   Future<ProjectFolder> folderOf(WidgetTester tester, String name) async {
-    final ProjectListing? listing = await tester.runAsync(
-      () => answered(ProjectStore(projects).list(), 'the projects, listed'),
+    final ProjectListing listing = await answered(
+      ProjectStore(projects).list(),
+      'the projects, listed',
     );
-    return listing!.projects.singleWhere(
+    return listing.projects.singleWhere(
       (ProjectFolder project) => project.name == name,
     );
   }
@@ -170,18 +169,16 @@ void main() {
     int seconds,
   ) async {
     await makeProject(tester, name);
-    await tester.runAsync(() async {
-      final EffectsDocument open = (await answered(
-        EffectsDocument.running(),
-        'the running documents',
-      )).single;
-      await makeSolidComposition(
-        open.engine,
-        seconds,
-        name: 'Title card',
-        color: movieColour,
-      );
-    });
+    final EffectsDocument open = (await answered(
+      EffectsDocument.running(),
+      'the running documents',
+    )).single;
+    await makeSolidComposition(
+      open.engine,
+      seconds,
+      name: 'Title card',
+      color: movieColour,
+    );
     await save(tester);
     await openTab(tester, 'Export');
     await until(tester, find.widgetWithText(FilledButton, 'Export'));
@@ -240,7 +237,7 @@ void main() {
       );
       final Directory export = await exportFolder(tester, 'Movie Night');
       expect(
-        await tester.runAsync<List<String>>(() async => namesIn(export)),
+        namesIn(export),
         isEmpty,
         reason: 'the editor took its temporary movie back after the save',
       );
@@ -258,15 +255,11 @@ void main() {
       // its own, and the colour the movie was rendered of — the picture of the saved movie, read
       // off the movie, and not of whatever the project is edited into after.
       final Uint8List poster = gallery.frame!;
-      final (ui.Image posterImage, Uint8List posterPixels) = (await tester
-          .runAsync(() async {
-            final ui.Image image = await decodePng(poster);
-            final ByteData? data = await answered(
-              image.toByteData(format: ui.ImageByteFormat.rawStraightRgba),
-              'the gallery\'s frame, read back as pixels',
-            );
-            return (image, data!.buffer.asUint8List());
-          }))!;
+      final ui.Image posterImage = await decodePng(poster);
+      final Uint8List posterPixels = (await answered(
+        posterImage.toByteData(format: ui.ImageByteFormat.rawStraightRgba),
+        'the gallery\'s frame, read back as pixels',
+      ))!.buffer.asUint8List();
       final int centre =
           ((posterImage.height ~/ 2) * posterImage.width +
               posterImage.width ~/ 2) *
@@ -284,76 +277,74 @@ void main() {
       }
       posterImage.dispose();
 
-      await tester.runAsync(() async {
-        final String container = '${scratch.path}/playback';
-        final EffectsDocument viewer = await made(
-          EffectsDocument.start(folders: foldersIn(container)),
-          'the document that plays the movie back',
-          end: (held) => held.dispose(),
-        );
-        final Object? imported = await answered(
-          viewer.engine.file.import_(paths: <String>[played.path]),
-          'the movie, imported',
-        );
-        final Object? item =
-            ((imported! as Map<String, Object?>)['items']! as List<Object?>)
-                .single;
-        final ItemReference footage = ItemReference.id((item! as num).toInt());
-        final Map<String, Object?> probed =
-            (await answered(
-                  viewer.engine.item.metadata(item: footage),
-                  'the movie\'s metadata',
-                ))!
-                as Map<String, Object?>;
+      final String container = '${scratch.path}/playback';
+      final EffectsDocument viewer = await made(
+        EffectsDocument.start(folders: foldersIn(container)),
+        'the document that plays the movie back',
+        end: (held) => held.dispose(),
+      );
+      final Object? imported = await answered(
+        viewer.engine.file.import_(paths: <String>[played.path]),
+        'the movie, imported',
+      );
+      final Object? item =
+          ((imported! as Map<String, Object?>)['items']! as List<Object?>)
+              .single;
+      final ItemReference footage = ItemReference.id((item! as num).toInt());
+      final Map<String, Object?> probed =
+          (await answered(
+                viewer.engine.item.metadata(item: footage),
+                'the movie\'s metadata',
+              ))!
+              as Map<String, Object?>;
+      expect(
+        probed['item']! as Map<String, Object?>,
+        allOf(
+          containsPair('hasVideo', true),
+          containsPair('missing', false),
+          containsPair('width', 640),
+          containsPair('height', 360),
+          containsPair('frames', framesOf(4)),
+        ),
+      );
+      // One frame of it, played: the film laid over a composition of its own size and shown.
+      final Object? shown = await answered(
+        viewer.engine.comp.new_(
+          name: 'Playback',
+          width: 640,
+          height: 360,
+          frameRate: 30,
+          duration: 4,
+        ),
+        'the composition the movie plays in',
+      );
+      final ItemReference comp = ItemReference.id(
+        ((shown! as Map<String, Object?>)['comp']! as num).toInt(),
+      );
+      await answered(
+        viewer.engine.layer.addItem(item: footage, time: 0),
+        'the movie laid over its composition',
+      );
+      final FrameData frame = await answered(
+        viewer.engine.frameBytes(comp: comp),
+        'a frame of the movie, played',
+      );
+      final Pixel middle = pixelOf(frame, 320, 180);
+      for (final (int got, int want) in <(int, int)>[
+        (middle.r, (0.85 * 255).round()),
+        (middle.g, (0.35 * 255).round()),
+        (middle.b, (0.1 * 255).round()),
+      ]) {
         expect(
-          probed['item']! as Map<String, Object?>,
-          allOf(
-            containsPair('hasVideo', true),
-            containsPair('missing', false),
-            containsPair('width', 640),
-            containsPair('height', 360),
-            containsPair('frames', framesOf(4)),
-          ),
+          (got - want).abs(),
+          lessThan(32),
+          reason: 'the frame came back the colour it was exported as',
         );
-        // One frame of it, played: the film laid over a composition of its own size and shown.
-        final Object? shown = await answered(
-          viewer.engine.comp.new_(
-            name: 'Playback',
-            width: 640,
-            height: 360,
-            frameRate: 30,
-            duration: 4,
-          ),
-          'the composition the movie plays in',
-        );
-        final ItemReference comp = ItemReference.id(
-          ((shown! as Map<String, Object?>)['comp']! as num).toInt(),
-        );
-        await answered(
-          viewer.engine.layer.addItem(item: footage, time: 0),
-          'the movie laid over its composition',
-        );
-        final FrameData frame = await answered(
-          viewer.engine.frameBytes(comp: comp),
-          'a frame of the movie, played',
-        );
-        final Pixel centre = pixelOf(frame, 320, 180);
-        for (final (int got, int want) in <(int, int)>[
-          (centre.r, (0.85 * 255).round()),
-          (centre.g, (0.35 * 255).round()),
-          (centre.b, (0.1 * 255).round()),
-        ]) {
-          expect(
-            (got - want).abs(),
-            lessThan(32),
-            reason: 'the frame came back the colour it was exported as',
-          );
-        }
-        expect(
-          (probed['item']! as Map<String, Object?>)['codec'],
-          startsWith('H.264'),
-        );
-      });
+      }
+      expect(
+        (probed['item']! as Map<String, Object?>)['codec'],
+        startsWith('H.264'),
+      );
     },
   );
 
@@ -381,7 +372,7 @@ void main() {
       );
       final Directory export = await exportFolder(tester, 'Long Take');
       expect(
-        await tester.runAsync<List<String>>(() async => namesIn(export)),
+        namesIn(export),
         isEmpty,
         reason:
             'a stopped export leaves no file where the editor still offers it',
@@ -400,27 +391,23 @@ void main() {
     (WidgetTester tester) async {
       await start(tester);
       await makeProject(tester, 'Nowhere');
-      await tester.runAsync(() async {
-        final EffectsDocument open = (await answered(
-          EffectsDocument.running(),
-          'the running documents',
-        )).single;
-        await makeSolidComposition(
-          open.engine,
-          4,
-          name: 'Title card',
-          color: movieColour,
-        );
-      });
+      final EffectsDocument open = (await answered(
+        EffectsDocument.running(),
+        'the running documents',
+      )).single;
+      await makeSolidComposition(
+        open.engine,
+        4,
+        name: 'Title card',
+        color: movieColour,
+      );
       await save(tester);
       // Where the editor would make its temporary movies there stands a file instead: the export
       // has nowhere to be written, and the pane says so rather than losing anything.
       final File inTheWay = File(
         '${(await folderOf(tester, 'Nowhere')).directory.path}/export',
       );
-      await tester.runAsync<void>(
-        () async => inTheWay.writeAsStringSync('in the way'),
-      );
+      inTheWay.writeAsStringSync('in the way');
       await openTab(tester, 'Export');
       await until(tester, find.widgetWithText(FilledButton, 'Export'));
       await tester.ensureVisible(find.widgetWithText(FilledButton, 'Export'));
@@ -454,13 +441,14 @@ void main() {
         find.textContaining('The app was ended while it exported'),
         findsNothing,
       );
-      final Recovery found = (await tester.runAsync(() async {
-        final EffectsDocument open = (await answered(
-          EffectsDocument.running(),
-          'the running documents',
-        )).single;
-        return answered(open.engine.recovery(), 'the engine\'s recovery');
-      }))!;
+      final EffectsDocument open = (await answered(
+        EffectsDocument.running(),
+        'the running documents',
+      )).single;
+      final Recovery found = await answered(
+        open.engine.recovery(),
+        'the engine\'s recovery',
+      );
       expect(found.removed, isEmpty);
     },
   );
@@ -471,11 +459,15 @@ Future<ui.Image> decodePng(Uint8List png) async {
   final ui.Codec codec = await answered(
     ui.instantiateImageCodec(png),
     'the PNG\'s decoder',
+    endLate: (ui.Codec late) => late.dispose(),
   );
-  final ui.Image image = (await answered(
-    codec.getNextFrame(),
-    'the PNG\'s picture, decoded',
-  )).image;
-  codec.dispose();
-  return image;
+  try {
+    return (await answered(
+      codec.getNextFrame(),
+      'the PNG\'s picture, decoded',
+      endLate: (ui.FrameInfo late) => late.image.dispose(),
+    )).image;
+  } finally {
+    codec.dispose();
+  }
 }

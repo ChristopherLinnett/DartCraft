@@ -870,6 +870,60 @@ void main() {
       }
     });
 
+    test('a warning holding a number JSON cannot write is told as Dart writes '
+        'it, and never fails the read it is about', () {
+      // A reply the engine's transport decodes never holds such a number, but the
+      // advice is told whatever it holds: telling it must not turn what the
+      // engine did into a failure.
+      for (final (Object given, String told) in <(Object, String)>[
+        (double.nan, 'NaN'),
+        (<String, Object?>{'at': double.infinity}, '{at: Infinity}'),
+      ]) {
+        expect(
+          readKeyframeWarning(
+            ReplyValue('get_property', <String, Object?>{'warning': given}),
+          ),
+          'The engine gave a warning this package does not read: $told',
+          reason: '$given',
+        );
+      }
+    });
+
+    test('stands when a keyframe\'s warning is of any shape, the reader told '
+        'what came when it is not the words the engine answers it with', () {
+      // The warning is the engine's advice about what it did, not the read's own
+      // answer: none of its shapes turns the reply into a refusal. The engine's
+      // words when it gives words; JSON's null says nothing, as the absent key
+      // does; a shape this package does not read is told in this package's own
+      // words, with the value as it came, so nothing is dropped and the read
+      // holds what the engine did as it ever did.
+      final PropertyState recordedOne = parse(read, line);
+      expect(recordedOne.keys.first.warning, isNull);
+      for (final (Object? given, String? told) in <(Object?, String?)>[
+        ('out of range, kept', 'out of range, kept'),
+        (null, null),
+        (90, 'The engine gave a warning this package does not read: 90'),
+        (
+          <String, Object?>{'where': -1},
+          'The engine gave a warning this package does not read: {"where":-1}',
+        ),
+      ]) {
+        final PropertyState parsedOne = parse(
+          read,
+          withField(line, <Object>['keys', 0, 'warning'], given),
+        );
+        expect(parsedOne.keys.first.warning, told, reason: '$given');
+        // What the engine did stands beside the advice, read as it ever was.
+        expect(parsedOne.uid, recordedOne.uid);
+        expect(parsedOne.keys.length, recordedOne.keys.length);
+        expect(parsedOne.keys.first.value, recordedOne.keys.first.value);
+        expect(
+          parsedOne.keys.first.layerTime,
+          recordedOne.keys.first.layerTime,
+        );
+      }
+    });
+
     test('reads every field by its name', () {
       expectReadByName(read, line, <List<Object>, String>{
         <Object>['uid']: 'a whole number',

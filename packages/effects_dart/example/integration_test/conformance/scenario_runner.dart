@@ -354,7 +354,10 @@ final class ScenarioRunner {
   /// the start that started it, where it renders, and the step is not judged from there when it
   /// renders elsewhere: what it would print on the wrong side would be judged for the right one.
   /// The engine ends with the step, and one that does not end cleanly is a failure [failures] is
-  /// told of. Throws a [RunnerFailure] that names the step when it cannot be judged.
+  /// told of. Throws a [RunnerFailure] that names the step when it cannot be judged. A wait of the
+  /// step that fails ends the test by its own words, and leaves the engine to the tear-down [made]
+  /// registered, which ends it through the same guard under a wait of its own: an end asked with
+  /// what is left of the step's time would fail at once and take the place of those words.
   Future<_Printed> _step(
     Step step,
     int index,
@@ -392,6 +395,7 @@ final class ScenarioRunner {
         rendersOn: null,
       );
     }
+    _Printed printed;
     try {
       Object? rendersOn;
       if (step.host?.gpu ?? false) {
@@ -408,23 +412,35 @@ final class ScenarioRunner {
       for (final Call call in step.calls) {
         documents = await _make(call, engine, container, step.stdin);
       }
-      return (documents: documents, failed: null, rendersOn: rendersOn);
+      printed = (documents: documents, failed: null, rendersOn: rendersOn);
     } on CraftException catch (error) {
-      return (
+      printed = (
         documents: <Object?>[documentOf(error)],
         failed: error,
         rendersOn: null,
       );
     } on RunnerFailure catch (failure) {
+      await _end(index, ended, engine, failures);
       throw RunnerFailure('step $index: ${failure.message}');
-    } finally {
-      try {
-        await answered(ended(engine), 'the shut down');
-      } on CraftException catch (error) {
-        failures.add(
-          'step $index: the engine did not end cleanly: ${error.message}',
-        );
-      }
+    }
+    await _end(index, ended, engine, failures);
+    return printed;
+  }
+
+  /// Ends the engine of step [index] through [ended], and tells [failures] of an end that is not
+  /// clean.
+  static Future<void> _end(
+    int index,
+    Future<void> Function(EffectsEngine) ended,
+    EffectsEngine engine,
+    List<String> failures,
+  ) async {
+    try {
+      await answered(ended(engine), 'the shut down');
+    } on CraftException catch (error) {
+      failures.add(
+        'step $index: the engine did not end cleanly: ${error.message}',
+      );
     }
   }
 
@@ -659,25 +675,33 @@ final class ScenarioRunner {
     );
     Progress? stoppedAt;
     Future<void>? stopped;
-    final StreamSubscription<Progress> hearing = job.progress.listen((
-      Progress report,
-    ) {
-      if (stoppedAt == null &&
-          stop.stops(done: report.done, total: report.total)) {
-        stoppedAt = report;
-        // Awaited once the call has answered, so a failure of it is nobody's until then.
-        stopped = job.cancel()..ignore();
-      }
-    });
+    // The hearing is closed once the job has answered; a job whose end did not come leaves it to
+    // the tear-down, which closes it through the same guard under a wait of its own.
+    final Future<void> Function(StreamSubscription<Progress>) closed = endsOnce(
+      (StreamSubscription<Progress> hearing) => hearing.cancel(),
+    );
+    final StreamSubscription<Progress> hearing = await made(
+      Future<StreamSubscription<Progress>>.value(
+        job.progress.listen((Progress report) {
+          if (stoppedAt == null &&
+              stop.stops(done: report.done, total: report.total)) {
+            stoppedAt = report;
+            // Awaited once the call has answered, so a failure of it is nobody's until then.
+            stopped = job.cancel()..ignore();
+          }
+        }),
+      ),
+      'the progress hearing',
+      end: closed,
+    );
     Object? answer;
     CraftException? failure;
     try {
       answer = await answered(job.result, 'the job\'s end');
     } on CraftException catch (error) {
       failure = error;
-    } finally {
-      await answered(hearing.cancel(), 'the progress hearing closed');
     }
+    await answered(closed(hearing), 'the progress hearing closed');
     final Future<void>? telling = stopped;
     if (telling != null) {
       try {

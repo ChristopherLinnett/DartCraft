@@ -57,6 +57,7 @@ Future<ui.Image> decoded(FrameData frame) async {
       straight ? premultiplied(frame.bytes) : frame.bytes,
     ),
     'the frame\'s bytes becoming a buffer',
+    endLate: (ui.ImmutableBuffer late) => late.dispose(),
   );
   ui.ImageDescriptor? descriptor;
   ui.Codec? codec;
@@ -71,16 +72,19 @@ Future<ui.Image> decoded(FrameData frame) async {
         : await answered(
             ui.ImageDescriptor.encoded(buffer),
             'the PNG\'s own descriptor',
+            endLate: (ui.ImageDescriptor late) => late.dispose(),
           );
     descriptor = opened;
     final ui.Codec frames = await answered(
       opened.instantiateCodec(),
       'the codec that opens the frame',
+      endLate: (ui.Codec late) => late.dispose(),
     );
     codec = frames;
     return (await answered(
       frames.getNextFrame(),
       'the first frame of the codec',
+      endLate: (ui.FrameInfo late) => late.image.dispose(),
     )).image;
   } finally {
     codec?.dispose();
@@ -128,6 +132,7 @@ Future<Raster?> straightPng(File file) async {
         await answered(file.readAsBytes(), 'the PNG file read from its place'),
       ),
       'the file\'s bytes becoming a buffer',
+      endLate: (ui.ImmutableBuffer late) => late.dispose(),
     );
   } on Exception {
     return null;
@@ -138,16 +143,19 @@ Future<Raster?> straightPng(File file) async {
     final ui.ImageDescriptor opened = await answered(
       ui.ImageDescriptor.encoded(buffer),
       'the PNG file\'s own descriptor',
+      endLate: (ui.ImageDescriptor late) => late.dispose(),
     );
     descriptor = opened;
     final ui.Codec frames = await answered(
       opened.instantiateCodec(),
       'the codec that opens the PNG file',
+      endLate: (ui.Codec late) => late.dispose(),
     );
     codec = frames;
     final ui.FrameInfo frame = await answered(
       frames.getNextFrame(),
       'the first frame of the PNG file',
+      endLate: (ui.FrameInfo late) => late.image.dispose(),
     );
     final ui.Image picture = frame.image;
     try {

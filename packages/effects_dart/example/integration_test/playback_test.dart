@@ -116,6 +116,7 @@ void main() {
     final ui.Image screen = await answered(
       captureImage(tester.element(find.byType(Texture))),
       'the screen, captured',
+      endLate: (ui.Image late) => late.dispose(),
     );
     try {
       final FrameData frame = await readBack(screen);

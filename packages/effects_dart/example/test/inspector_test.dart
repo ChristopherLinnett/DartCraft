@@ -34,6 +34,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'inspector_finding.dart';
 import 'inspector_scene.dart';
 import 'stand_in_engine.dart';
 
@@ -435,13 +436,7 @@ void main() {
         await settle(tester);
         // The name is counted in the inspector's pane alone: the workspace beside it shows the
         // same layer in its timeline, which is that pane's own business.
-        expect(
-          find.descendant(
-            of: find.byType(InspectorPane),
-            matching: find.text('Fill'),
-          ),
-          findsOneWidget,
-        );
+        expect(inInspector(find.text('Fill')), findsOneWidget);
         expect(cell('100'), findsOneWidget);
       });
     }
@@ -561,6 +556,38 @@ void main() {
       );
       expect(rig.scene.keyTimes(opacityPath).first, lessThan(-0.5));
       expect(find.textContaining(RegExp(r'^-\d.* s: 100')), findsOneWidget);
+    });
+
+    testWidgets('dragged outside the time its layer shows, the drag\'s end '
+        'tells the engine\'s warning, like the edit it ends', (
+      WidgetTester tester,
+    ) async {
+      final Rig rig = await open(tester);
+      final Finder opacity = view(opacityPath);
+      await scrub(tester, find.text('1 s: 100'), -pixelsPerSecond * 2.5);
+      final double out = rig.scene.keyTimes(opacityPath).first;
+      expect(out, lessThan(-0.5), reason: 'the keyframe is kept outside');
+      final String words =
+          'Keyframe at comp time '
+          '${out == out.roundToDouble() ? out.round() : out} s is outside the '
+          'layer\'s active range [0 s, 10 s).';
+      expect(
+        find.descendant(of: opacity, matching: find.text(words)),
+        findsOneWidget,
+        reason: 'the drag\'s end says what the last call was answered with',
+      );
+      await tester.tap(
+        find.descendant(
+          of: opacity,
+          matching: find.byTooltip('Add keyframe at the playhead'),
+        ),
+      );
+      await settle(tester);
+      expect(
+        find.descendant(of: opacity, matching: find.text(words)),
+        findsNothing,
+        reason: 'said until the next edit, as every word of an edit is',
+      );
     });
 
     testWidgets('the engine takes with a warning shows it, with the keyframe '

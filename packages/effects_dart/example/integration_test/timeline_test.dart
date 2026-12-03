@@ -36,38 +36,32 @@ void main() {
     double duration = 10,
     Future<void> Function()? making,
   }) async {
-    document = (await tester.runAsync(
-      () => made(
-        EffectsDocument.start(),
-        'the started document',
-        end: (held) => held.dispose(),
-      ),
-    ))!;
+    document = await made(
+      EffectsDocument.start(),
+      'the started document',
+      end: (held) => held.dispose(),
+    );
     final EffectsEngine engine = document.engine;
-    await tester.runAsync(() async {
-      composition =
-          ((await answered(
-                    engine.comp.new_(
-                      name: 'Main',
-                      width: 640,
-                      height: 360,
-                      frameRate: 30,
-                      duration: duration,
-                    ),
-                    'the made composition',
-                  ))!
-                  as Map<String, Object?>)['comp']!
-              as int;
-      for (final String name in names) {
-        await answered(
-          engine.layer.newSolid(name: name),
-          'the solid layer $name',
-        );
-      }
-      if (making != null) {
-        await answered(making(), 'the composition, as the test changes it');
-      }
-    });
+    composition =
+        ((await answered(
+                  engine.comp.new_(
+                    name: 'Main',
+                    width: 640,
+                    height: 360,
+                    frameRate: 30,
+                    duration: duration,
+                  ),
+                  'the made composition',
+                ))!
+                as Map<String, Object?>)['comp']!
+            as int;
+    for (final String name in names) {
+      await answered(
+        engine.layer.newSolid(name: name),
+        'the solid layer $name',
+      );
+    }
+    if (making != null) await making();
     slices = document.composition(composition);
     edits = EditTurn();
     await mountFrame(
@@ -92,10 +86,10 @@ void main() {
   /// What the engine holds of each layer of the composition, from the top one down: asked of the
   /// engine itself, past the document's own reads.
   Future<List<Map<String, Object?>>> engineLayers(WidgetTester tester) async {
-    final Object? reply = await tester.runAsync<Object?>(
-      () => askTool(document.engine.mcp, EngineTools.getComp, <String, Object?>{
-        'comp': composition,
-      }),
+    final Object? reply = await askTool(
+      document.engine.mcp,
+      EngineTools.getComp,
+      <String, Object?>{'comp': composition},
     );
     return <Map<String, Object?>>[
       for (final Object? layer
@@ -108,21 +102,17 @@ void main() {
   Future<Map<Object?, Object?>> engineTrees(WidgetTester tester) async =>
       <Object?, Object?>{
         for (final Map<String, Object?> layer in await engineLayers(tester))
-          layer['id']: await tester.runAsync<Object?>(
-            () => askTool(
-              document.engine.mcp,
-              EngineTools.getLayer,
-              <String, Object?>{'comp': composition, 'layer': layer['id']},
-            ),
+          layer['id']: await askTool(
+            document.engine.mcp,
+            EngineTools.getLayer,
+            <String, Object?>{'comp': composition, 'layer': layer['id']},
           ),
       };
 
   /// The labels of the engine's history up to the step it is at.
   Future<List<Object?>> engineSteps(WidgetTester tester) async {
     final Map<String, Object?> history =
-        (await tester.runAsync<Object?>(
-              () => askTool(document.engine.mcp, EngineTools.history),
-            ))!
+        (await askTool(document.engine.mcp, EngineTools.history))!
             as Map<String, Object?>;
     return <Object?>[
       for (final Object? state in history['states']! as List<Object?>)
@@ -250,9 +240,7 @@ void main() {
     WidgetTester tester,
     List<Map<String, Object?>> before,
   ) async {
-    await tester.runAsync(
-      () => answered(document.undo(), 'the undo, asked of the document'),
-    );
+    await answered(document.undo(), 'the undo, asked of the document');
     await waitFor(tester, () => timelineHolds(before), 'the undo');
     await settleFrames(tester, 'the rest after the undo');
     final List<Map<String, Object?>> held = await engineLayers(tester);
@@ -809,12 +797,10 @@ void main() {
       final int middle = fake.layers[1].id;
 
       Future<Object?> ask(String tool, [Map<String, Object?>? arguments]) =>
-          tester.runAsync<Object?>(
-            () => askTool(
-              document.engine.mcp,
-              tool,
-              arguments ?? const <String, Object?>{},
-            ),
+          askTool(
+            document.engine.mcp,
+            tool,
+            arguments ?? const <String, Object?>{},
           );
 
       final (String, Map<String, Object?>) undo = (
@@ -1055,12 +1041,10 @@ void main() {
           const <String, Object?>{},
         );
         final String words = refusalOf(() => fake.run(command, params));
-        final String? engine = await tester.runAsync(
-          () => askRefusal(
-            document.engine.mcp,
-            EngineTools.commandRun,
-            <String, Object?>{'id': command, 'params': params},
-          ),
+        final String engine = await askRefusal(
+          document.engine.mcp,
+          EngineTools.commandRun,
+          <String, Object?>{'id': command, 'params': params},
         );
         expect(engine, startsWith(words), reason: what);
         expect(

@@ -147,14 +147,8 @@ void main() {
     setUp(() async {
       folders = await CardFolders.make();
       engine = await startedIn(folders);
-      red = await answered(
-        folders.picture('red.png', const ui.Color(0xFFCC2222)),
-        'the red picture made for the media control',
-      );
-      blue = await answered(
-        folders.picture('blue.png', const ui.Color(0xFF2222CC)),
-        'the blue picture made for the media control',
-      );
+      red = await folders.picture('red.png', const ui.Color(0xFFCC2222));
+      blue = await folders.picture('blue.png', const ui.Color(0xFF2222CC));
     });
 
     boundedTest(
@@ -469,56 +463,13 @@ void main() {
     // `TemplateInstance.setMedia` is an import and a set of the item it made, and what the docs of it
     // say of the calls the engine takes between the two is the engine's own refusal of that set.
     group('refuses the set of an item whose import was followed by', () {
-      for (final (
-            String what,
-            Future<TemplateInstance?> Function() between,
-            String words,
-          )
-          in <(String, Future<TemplateInstance?> Function(), String)>[
-            (
-              'an undo past the open',
-              () async {
-                await undoAll();
-                return null;
-              },
-              'no composition',
-            ),
-            (
-              'the same, and another open',
-              () async {
-                await undoAll();
-                return open();
-              },
-              'replacement media must be footage with video',
-            ),
-            (
-              'a new project',
-              () async {
-                await answered(engine.file.newProject(), 'a new project made');
-                return null;
-              },
-              'no composition',
-            ),
-            (
-              'a new project, and another open',
-              () async {
-                await answered(engine.file.newProject(), 'a new project made');
-                return open();
-              },
-              'replacement media must be footage with video',
-            ),
-            (
-              'the project opened as it was saved before the import',
-              () async {
-                await answered(
-                  engine.file.open(path: saved()),
-                  'the saved project opened',
-                );
-                return null;
-              },
-              'replacement media must be footage with video',
-            ),
-          ]) {
+      /// Declares the test of the set refused after an import that [between] follows, with
+      /// [words] in the engine's refusal: [between] is the call the test is named [what] for.
+      void refusesAfter(
+        String what,
+        Future<TemplateInstance?> Function() between,
+        String words,
+      ) {
         boundedTest(what, () async {
           final TemplateInstance card = await open();
           await answered(
@@ -533,10 +484,7 @@ void main() {
             {'items': [final Object? item]} => item,
             _ => fail('the import answered $imported'),
           };
-          final TemplateInstance? again = await answered(
-            between(),
-            'what the between-call left the document holding',
-          );
+          final TemplateInstance? again = await between();
           if (again != null) {
             expect(
               (again.comp, again.layer),
@@ -572,6 +520,34 @@ void main() {
           if (before != null) expect(await photo(), before);
         }, timeout: testLimit);
       }
+
+      refusesAfter('an undo past the open', () async {
+        await undoAll();
+        return null;
+      }, 'no composition');
+      refusesAfter('the same, and another open', () async {
+        await undoAll();
+        return open();
+      }, 'replacement media must be footage with video');
+      refusesAfter('a new project', () async {
+        await answered(engine.file.newProject(), 'a new project made');
+        return null;
+      }, 'no composition');
+      refusesAfter('a new project, and another open', () async {
+        await answered(engine.file.newProject(), 'a new project made');
+        return open();
+      }, 'replacement media must be footage with video');
+      refusesAfter(
+        'the project opened as it was saved before the import',
+        () async {
+          await answered(
+            engine.file.open(path: saved()),
+            'the saved project opened',
+          );
+          return null;
+        },
+        'replacement media must be footage with video',
+      );
     });
 
     // The one case the refusals above leave, and the one exception the docs of `setMedia` name:
@@ -1028,10 +1004,7 @@ void main() {
       ]) {
         slice.addListener(() {});
       }
-      red = await answered(
-        folders.picture('red.png', const ui.Color(0xFFCC2222)),
-        'the red picture the control points at',
-      );
+      red = await folders.picture('red.png', const ui.Color(0xFFCC2222));
       await answered(document.refresh(), 'the refreshed document');
     });
 

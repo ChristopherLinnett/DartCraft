@@ -110,9 +110,10 @@ void main() {
           final (engine, shutDown) = await startStandIn(
             'a stand-in engine start for the image of $width by $height',
           );
-          final image = await answered(
+          final image = await made(
             engine.frameImage(_sized(width, height)),
             'the frame answered as an image, $width by $height',
+            end: (held) => held.dispose(),
           );
           expect(image.width, width);
           expect(image.height, height);
@@ -128,7 +129,6 @@ void main() {
             const SizedBox(),
             'the frame that takes the image off the screen',
           );
-          image.dispose();
           await answered(
             shutDown(engine),
             'the end of the engine behind the image of $width by $height',
@@ -212,6 +212,7 @@ void main() {
         (await answered(
           engine.frameImage(_sized(16, 16)),
           'one of the hundred frames taken as images',
+          endLate: (late) => late.dispose(),
         )).dispose();
       }
       expect(blocks.addresses, hasLength(100));

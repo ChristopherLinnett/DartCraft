@@ -579,20 +579,8 @@ void main() {
         final Object? answered => fail('comp.info answered $answered'),
       };
       // A text layer is called what its text says until it is given a name of its own.
-      expect(
-        await answered(
-          namesOf(row.comp),
-          'the names of the first composition\'s layers',
-        ),
-        <String>['Its own'],
-      );
-      expect(
-        await answered(
-          namesOf(other),
-          'the names of the other composition\'s layers',
-        ),
-        isNot(contains('Its own')),
-      );
+      expect(await namesOf(row.comp), <String>['Its own']);
+      expect(await namesOf(other), isNot(contains('Its own')));
     },
     timeout: testLimit,
   );

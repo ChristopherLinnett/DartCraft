@@ -34,9 +34,13 @@
 //    deep the helpers reach. Nothing here is trusted by its name or its file: a returned future
 //    is traced to what made it, and a helper that waits bare stands unbounded and names whoever
 //    awaits it along with its own waits;
+//  * a call of a parameter that takes a function answering a future, of a function these
+//    folders declare by name, where every function handed to that parameter is itself a bounded
+//    wait — one written where it is handed, weighed in its body, or any other this rule allows
+//    as the function it is. A parameter handed a function nothing bounds, or one of a function
+//    handed on to a package to call with functions of its own, is called inside a shared wait;
 //  * the tester's own steps that draw no frame — a tap, a gesture's steps, making a widget
-//    visible — and `runAsync`, whose waited-on real work is the body at the call, held to this
-//    rule itself. Every other step of the tester waits for a frame the app draws, which on a
+//    visible. Every other step of the tester waits for a frame the app draws, which on a
 //    device it draws only while it is on the screen, so it is refused like any other wait and
 //    goes through the shared package;
 //  * a join or a chain of allowed waits — `Future.wait` of futures it lists one by one, a `.then`
@@ -50,14 +54,25 @@
 // analyzer cannot resolve such a future to one of the allowed forms, it is refused, never
 // allowed. So:
 //
-//  * a future is waited on wherever it is awaited, returned, handed to `expectLater`,
-//    `Future.wait` or the tester's `runAsync`, or given back by a function written as one
-//    expression; a wait begins when the future is set running, so each of two futures waited on
-//    together is bounded where it was made, and the join says both their names;
+//  * a future is waited on wherever it is awaited, returned, handed to `expectLater` or
+//    `Future.wait`, or given back by a function written as one expression; a wait begins when the
+//    future is set running, so each of two futures waited on together is bounded where it was
+//    made, and the join says both their names;
+//  * a future held in a local while another is awaited is refused, unless it is handled from
+//    its making: a failure of it in the meantime is caught by no await of the test and goes out
+//    as an uncaught error beside it; the two are joined as the second is asked;
 //  * a function that answers a future, handed over rather than called — `addTearDown(x.end)` —
-//    is waited on by whatever it was handed to, and is weighed as the future it answers; handed
-//    to a shared wait it is that wait's to bound, and handed to a function of these folders it is
-//    held wherever that function uses it;
+//    is waited on by whatever it was handed to, and is weighed as the future it answers, there;
+//    handed to a shared wait it is that wait's to bound;
+//  * a shared wait around a future that is already a bounded wait — a shared one, a function of
+//    these folders the rule bounds that holds waits of its own, or a call of a parameter every
+//    function handed to which is one — is refused: the outer bound would end first, under its
+//    words and not the inner wait's;
+//  * a wait in a `finally` is refused: when it fails as the body is failing, its failure takes
+//    the place of the body's; what the body holds is ended where the body goes on, or by the
+//    tear-down `made` registers, under a wait of its own;
+//  * the tester's `runAsync` is refused: on the live binding these folders run on it reports a
+//    failure of its body and answers null, so the test goes on past a wait that failed;
 //  * a method of these folders that overrides one a package outside them declares — a
 //    messenger's `send` — gives what it returns to that package, which waits on it inside the call
 //    the test gives to the shared waits: what it returns is not weighed, its own awaits are, and a
@@ -477,6 +492,148 @@ class PlantedHolder {
     final job = Completer<int>().future;
     job.then((_) {}, onError: (Object _) {}).ignore();
   });''');
+
+    // A parameter that takes a function is called bare where every function handed to it is a
+    // bounded wait, weighed where it is handed, and handed on to another such parameter as well;
+    // one handed a function nothing bounds, or whose function is handed on to a package to call
+    // with functions of its own, is not.
+    const callTail = '''
+Future<void> plantedCall(Future<void> Function() step) async {
+  await step();
+}
+/// Hands [step] on to [plantedCall], which a comment names and hands to no one.
+Future<void> plantedForward(Future<void> Function() step) => plantedCall(step);
+''';
+    await allowedTest('''
+  boundedTest('planted', () async {
+    await plantedForward(() => answered(Future<void>.value(), 'a step'));
+  });''', tail: callTail);
+    await refusedTest(
+      '''
+  boundedTest('planted', () async {
+    await plantedCall(CraftEngine.running);
+  });''',
+      'a call of a parameter that is handed a function nothing bounds',
+      tail: callTail,
+    );
+    await refusedTest(
+      '''
+  boundedTest('planted', () async {
+    await answered(
+      Future.forEach(
+        <Future<void> Function()>[() => answered(Future<void>.value(), 'a step')],
+        plantedCall,
+      ),
+      'the steps',
+    );
+  });''',
+      'a call of a parameter that is handed a function nothing bounds',
+      tail: callTail,
+    );
+    // A default is handed where it is written, and weighed there.
+    await refusedTest(
+      '''
+  boundedTest('planted', () async {
+    await plantedDefault();
+  });''',
+      'a function handed over whose future nothing bounds',
+      tail: '''
+Future<void> plantedDefault({
+  Future<void> Function() step = CraftEngine.running,
+}) async {
+  await step();
+}
+''',
+    );
+    // A wait around a wait: a shared one, a function of these folders the rule bounds, and a
+    // parameter every function handed to which is bounded. A parameter handed functions nothing
+    // bounds is bounded at its call, and an ending a guard hands back is no wait of its own.
+    await refusedTest('''
+  boundedTest('planted', () async {
+    await answered(
+      answered(Future<void>.value(), 'the inner wait'),
+      'the outer wait',
+    );
+  });''', 'a wait wrapped in a wait');
+    await refusedTest(
+      '''
+  boundedTest('planted', () async {
+    await answered(
+      plantedCall(() => answered(Future<void>.value(), 'a step')),
+      'the outer wait',
+    );
+  });''',
+      'a wait wrapped in a wait',
+      tail: callTail,
+    );
+    const wrapTail = '''
+Future<void> plantedWrapped(Future<void> Function() step) =>
+    answered(step(), 'the step, wrapped');
+''';
+    await refusedTest(
+      '''
+  boundedTest('planted', () async {
+    await plantedWrapped(() => answered(Future<void>.value(), 'a step'));
+  });''',
+      'a wait wrapped in a wait',
+      tail: wrapTail,
+    );
+    await allowedTest('''
+  boundedTest('planted', () async {
+    await plantedWrapped(CraftEngine.running);
+  });''', tail: wrapTail);
+    await allowedTest('''
+  boundedTest('planted', () async {
+    final end = endsOnce((int _) {});
+    await answered(end(1), 'the end');
+  });''');
+    // A runAsync, which on the live binding reports its body's failure and goes on.
+    await refusedTest('''
+  boundedTestWidgets('planted', (tester) async {
+    await tester.runAsync(() => answered(Future<void>.value(), 'real work'));
+  });''', 'a runAsync');
+    // A wait in a finally, whose failure takes the place of the body's; a clean-up that waits
+    // on nothing may stand there, and the wait after the try.
+    await refusedTest('''
+  boundedTest('planted', () async {
+    try {
+      await answered(Future<void>.value(), 'the work');
+    } finally {
+      await answered(Future<void>.value(), 'the clean-up');
+    }
+  });''', 'a wait in a finally');
+    await allowedTest('''
+  boundedTest('planted', () async {
+    final held = <int>[1];
+    try {
+      await answered(Future<void>.value(), 'the work');
+    } finally {
+      held.clear();
+    }
+    await answered(Future<void>.value(), 'the clean-up');
+  });''');
+    // A future held while another is awaited; joined as the second is asked, or handled from
+    // its making, it is not.
+    await refusedTest('''
+  boundedTest('planted', () async {
+    final first = answered(Future<void>.value(), 'the first');
+    await answered(Future<void>.value(), 'the second');
+    await first;
+  });''', 'a wait held while another is awaited');
+    await allowedTest('''
+  boundedTest('planted', () async {
+    final first = answered(Future<void>.value(), 'the first');
+    await Future.wait(<Future<void>>[
+      first,
+      answered(Future<void>.value(), 'the second'),
+    ]);
+  });''');
+    await allowedTest('''
+  boundedTest('planted', () async {
+    final first = Completer<void>().future..ignore();
+    await answered(Future<void>.value(), 'the second');
+    await answered(first, 'the first');
+  });''');
   }, timeout: const Timeout(Duration(minutes: 30)));
 }
 
@@ -554,6 +711,9 @@ Future<List<String>> waitProblems(Directory repo) async {
       if (wait.inFunction case final element?) {
         inside.putIfAbsent(element, () => <_Wait>[]).add(wait);
       }
+      if (wait.handed && wait.into != null) {
+        rule.handedTo.putIfAbsent(wait.into!, () => <_Wait>[]).add(wait);
+      }
     }),
   );
   // What a folder function bounds is what its own waits bound: the helpers are not trusted but
@@ -577,6 +737,15 @@ Future<List<String>> waitProblems(Directory repo) async {
       found.add('${wait.where}: $why [${wait.waited.toSource()}]');
     }
   }
+  for (final (given, where) in rule.wraps) {
+    if (rule.wrapsAWait(given)) {
+      found.add(
+        '$where: a wait wrapped in a wait: what it wraps is a bounded wait that names itself, '
+        'and the outer bound, falling due first, would end the test under its own words: '
+        'await it bare [${given.toSource()}]',
+      );
+    }
+  }
   return found..sort();
 }
 
@@ -584,12 +753,21 @@ Future<List<String>> waitProblems(Directory repo) async {
 /// with the folder function standing around it (nothing, at the top of a test body) and the file
 /// and line to name it with.
 class _Wait {
-  _Wait(this.waited, this.inFunction, this.where, {this.handed = false});
+  _Wait(
+    this.waited,
+    this.inFunction,
+    this.where, {
+    this.handed = false,
+    this.into,
+  });
 
   final Expression waited;
   final Element? inFunction;
   final String where;
   final bool handed;
+
+  /// The parameter a function handed over was handed to, where the analyzer names one.
+  final Element? into;
 }
 
 /// The rule's judgement of a wait, over the names the walk recorded and the folder functions it
@@ -617,10 +795,87 @@ class _Rule {
   /// the call the test gives to the shared waits.
   final Set<Element> calledFromOutside = {};
 
+  /// The parameters that take a function answering a future, of the functions these folders
+  /// declare by name, each with its function.
+  final Map<Element, Element> weighedParameters = {};
+
+  /// The functions handed over to each such parameter, where they were handed.
+  final Map<Element, List<_Wait>> handedTo = {};
+
+  /// The functions of these folders named anywhere but as the one called: handed on, a function
+  /// is called by whatever took it, with functions this rule never weighed.
+  final Set<Element> tornOff = {};
+
+  /// Each future handed to a shared wait to bound, with its file and line: weighed once every
+  /// helper's bound is known, since a wait around a wait is known only then.
+  final List<(Expression, String)> wraps = [];
+
+  /// The parameters being weighed now, so a function that hands its parameter on to itself is
+  /// weighed once and not for good.
+  final Set<Element> _weighing = {};
+
+  /// The parameter whose function [function], called, stands for, where it is one.
+  Element? _parameterOf(Expression function) => switch (_source(function)) {
+    SimpleIdentifier(:final element?)
+        when weighedParameters.containsKey(element) =>
+      element,
+    _ => null,
+  };
+
+  /// Whether every function handed to [parameter] is a bounded wait: one written where it is
+  /// handed is weighed in its body, and any other is weighed here as the function it is. A
+  /// function of these folders that is handed on to a package is called there, with functions
+  /// this rule never sees, so its parameters hold nothing this rule can vouch for.
+  bool _handedAllBounded(Element parameter) {
+    if (tornOff.contains(weighedParameters[parameter])) return false;
+    if (!_weighing.add(parameter)) return false;
+    try {
+      return (handedTo[parameter] ?? const <_Wait>[]).every(
+        (handed) => _unallowedHanded(handed.waited) == null,
+      );
+    } finally {
+      _weighing.remove(parameter);
+    }
+  }
+
+  /// Whether [function], called, is a parameter whose every function is a bounded wait.
+  bool _isWeighedParameter(Expression function) {
+    final parameter = _parameterOf(function);
+    return parameter != null && _handedAllBounded(parameter);
+  }
+
+  /// Whether [given], handed to a shared wait, is already a bounded wait that names itself: one
+  /// of the shared package's own, a call of a function of these folders this rule bounds that
+  /// holds waits of its own, or a call of a parameter every function handed to which is one.
+  bool wrapsAWait(Expression given) {
+    final source = _source(given);
+    if (source == null) return false;
+    if (source case FunctionExpressionInvocation(:final function)
+        when _isWeighedParameter(function)) {
+      return true;
+    }
+    final madeBy = _madeBy(source);
+    if (madeBy == null) return false;
+    if (madeBy.library.uri.toString().startsWith(
+      'package:integration_waits/',
+    )) {
+      return true;
+    }
+    return _declaredHere(madeBy) &&
+        withWaits.contains(madeBy) &&
+        bounded.contains(madeBy) &&
+        !calledFromOutside.contains(madeBy);
+  }
+
   /// Why [wait] stands outside the allowed forms, or null when it stands inside one.
-  String? unallowed(_Wait wait) => wait.handed
-      ? _unallowedHanded(wait.waited)
-      : _unallowedFuture(wait.waited);
+  String? unallowed(_Wait wait) => !wait.handed
+      ? _unallowedFuture(wait.waited)
+      // A function handed to a parameter of these folders is weighed where that parameter is
+      // called: a call bounded by a shared wait holds any function, and a bare one only
+      // functions that are bounded waits.
+      : weighedParameters.containsKey(wait.into)
+      ? null
+      : _unallowedHanded(wait.waited);
 
   /// Why the future [waited] stands outside the allowed forms. Every value's own static type says
   /// whether it is a wait at all; the analyzer's element says what made it, which no name could be
@@ -667,10 +922,17 @@ class _Rule {
       }
     }
     // A function written here and called where it stands gives back what its body stands on,
-    // weighed in its body.
-    if (source case FunctionExpressionInvocation(:final function)
-        when _source(function) is FunctionExpression) {
-      return null;
+    // weighed in its body; a parameter that takes a function is called on what was handed to
+    // it, each weighed where it was handed.
+    if (source case FunctionExpressionInvocation(:final function)) {
+      if (_source(function) is FunctionExpression) return null;
+      if (_parameterOf(function) case final parameter?) {
+        return _handedAllBounded(parameter)
+            ? null
+            : 'a call of a parameter that is handed a function nothing bounds, or whose '
+                  'function is handed on to a package to call: give the call to '
+                  'answered(...), which ends the test with its name when it does not answer';
+      }
     }
     final why = _unallowedMaker(madeBy);
     if (why == null || why.isNotEmpty) return why;
@@ -696,8 +958,11 @@ class _Rule {
   String? _unallowedHanded(Expression handed) {
     final source = _source(handed);
     if (source == null) return _heldNowhere;
-    // A function written here gives back what its body stands on, weighed in its body.
-    if (source is FunctionExpression) return null;
+    // A function written here gives back what its body stands on, weighed in its body; a
+    // parameter handed on holds what was handed to it, weighed where it was handed.
+    if (source is FunctionExpression || _isWeighedParameter(source)) {
+      return null;
+    }
     final element = _element(source);
     if (element is! ExecutableElement ||
         (element is PropertyAccessorElement && !element.isOriginDeclaration)) {
@@ -856,6 +1121,13 @@ bool _isWait(DartType? type) =>
     type.element.library.uri.toString() == 'dart:async' &&
     (type.element.name == 'Future' || type.element.name == 'FutureOr');
 
+/// Whether a value of this type is a Future itself: a FutureOr a local holds, as a stand-in's
+/// answer does, may be the value already, so holding one across an await is no wait left alone.
+bool _isFuture(DartType? type) =>
+    type is InterfaceType &&
+    type.element.library.uri.toString() == 'dart:async' &&
+    type.element.name == 'Future';
+
 /// Whether a value of this type is a stream: an `expectLater` over one hands the matcher events
 /// that may never come, which no bounded wait of these folders ends.
 bool _isStream(DartType? type) =>
@@ -884,10 +1156,11 @@ bool _isFramework(Element element) {
 
 /// The steps of the tester that draw no frame, by the class that declares each: a tap and the
 /// gesture under it, which hand pointer events to the binding and wait for nothing it draws;
-/// making a widget visible, which jumps its scroll view at no duration; and `runAsync`, which waits
-/// only on real work whose body this rule itself holds. Every other step of the tester — a pump,
-/// a widget pumped, text entered, a settle, a find that waits — asks the app for a frame and
-/// waits until it is drawn, which on a device it is only while the app is on the screen.
+/// making a widget visible, which jumps its scroll view at no duration; and `runAsync`, which
+/// draws none either and is refused where it is called, for what it does with a failure. Every
+/// other step of the tester — a pump, a widget pumped, text entered, a settle, a find that waits —
+/// asks the app for a frame and waits until it is drawn, which on a device it is only while the
+/// app is on the screen.
 const _frameless = <String, Set<String>>{
   'WidgetController': {'tap', 'tapAt', 'startGesture', 'ensureVisible'},
   'WidgetTester': {'runAsync'},
@@ -1028,8 +1301,10 @@ Future<List<String>> _readEach(
             limit,
             rule,
             (node, what) => found.add('${at(node)}: $what'),
-            (node, inFunction, {bool handed = false}) =>
-                onWait(_Wait(node, inFunction, at(node), handed: handed)),
+            (node, inFunction, {bool handed = false, Element? into}) => onWait(
+              _Wait(node, inFunction, at(node), handed: handed, into: into),
+            ),
+            (call, given) => rule.wraps.add((given, at(call))),
           ),
         );
       }
@@ -1045,13 +1320,19 @@ Future<List<String>> _readEach(
 /// exempt — the waits moved out of the folders into the package, so a wait here is a wait of the
 /// whole folder, and one without the package's words is a wait of none, everywhere here.
 class _Hold extends RecursiveAstVisitor<void> {
-  _Hold(this._limit, this._rule, this._onProblem, this._onWait);
+  _Hold(this._limit, this._rule, this._onProblem, this._onWait, this._onWrap);
 
   final int? _limit;
   final _Rule _rule;
   final void Function(AstNode node, String what) _onProblem;
-  final void Function(Expression waited, Element? inFunction, {bool handed})
+  final void Function(
+    Expression waited,
+    Element? inFunction, {
+    bool handed,
+    Element? into,
+  })
   _onWait;
+  final void Function(AstNode call, Expression given) _onWrap;
 
   /// The named function this place in the file stands inside, or nothing: a body passed to
   /// `boundedTest` or `setUp` is nobody's, and every wait it holds is weighed where it stands.
@@ -1060,7 +1341,9 @@ class _Hold extends RecursiveAstVisitor<void> {
   @override
   void visitFunctionDeclaration(FunctionDeclaration node) {
     final outside = _in;
-    _in = node.declaredFragment?.element;
+    final function = node.declaredFragment?.element;
+    _in = function;
+    _weighParameters(function, node.functionExpression.parameters);
     super.visitFunctionDeclaration(node);
     _in = outside;
   }
@@ -1072,9 +1355,61 @@ class _Hold extends RecursiveAstVisitor<void> {
     _in = method;
     if (method != null && _overridesOutside(method)) {
       _rule.calledFromOutside.add(method);
+    } else {
+      _weighParameters(method, node.parameters);
     }
     super.visitMethodDeclaration(node);
     _in = outside;
+  }
+
+  /// Marks each parameter of [function] that takes a function answering a future as one whose
+  /// functions are weighed where they are handed, and weighs a default of one, written among
+  /// [written], where it is written.
+  void _weighParameters(
+    ExecutableElement? function,
+    FormalParameterList? written,
+  ) {
+    if (function == null) return;
+    for (final parameter in function.formalParameters) {
+      if (_answersWait(parameter.type)) {
+        _rule.weighedParameters[parameter] = function;
+      }
+    }
+    for (final parameter in written?.parameters ?? const <FormalParameter>[]) {
+      final given = parameter.defaultClause?.value;
+      if (given != null && _answersWait(given.staticType)) {
+        _onWait(given, function, handed: true);
+      }
+    }
+  }
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    super.visitSimpleIdentifier(node);
+    final element = node.element;
+    final called = switch (node.parent) {
+      MethodInvocation(:final methodName) => identical(methodName, node),
+      FunctionExpressionInvocation(:final function) => identical(
+        function,
+        node,
+      ),
+      _ => false,
+    };
+    if (element is ExecutableElement &&
+        !called &&
+        !node.inDeclarationContext() &&
+        !_inComment(node)) {
+      _rule.tornOff.add(element);
+    }
+  }
+
+  /// Whether [node] stands in a comment, which names a function and hands it to no one.
+  static bool _inComment(AstNode node) {
+    for (AstNode? at = node.parent; at != null; at = at.parent) {
+      if (at is Comment) return true;
+      if (at is Statement || at is Declaration) return false;
+    }
+    return false;
   }
 
   /// Whether [method] overrides a member a package outside these folders declares, which that
@@ -1101,6 +1436,52 @@ class _Hold extends RecursiveAstVisitor<void> {
     final given = node.initializer;
     final name = node.declaredFragment?.element;
     if (given != null && name != null) _rule.names[name] = given;
+    if (given != null &&
+        name is LocalVariableElement &&
+        _isFuture(given.staticType) &&
+        !_handledAtMaking(given) &&
+        _heldAcrossAnAwait(node, name)) {
+      _onProblem(
+        node,
+        'a wait held while another is awaited, whose failure in the meantime no await of '
+        'the test catches: join the two with Future.wait as the second is asked, or hand it '
+        'a handler as it is made',
+      );
+    }
+  }
+
+  /// Whether [given] is handed a handler as it is made — `..ignore()` — so a failure before the
+  /// wait for it is no one's uncaught error, and that wait still receives it.
+  static bool _handledAtMaking(Expression given) =>
+      given is CascadeExpression &&
+      given.cascadeSections.any(
+        (section) =>
+            section is MethodInvocation &&
+            section.methodName.name == 'ignore' &&
+            section.methodName.element?.library?.uri.toString() == 'dart:async',
+      );
+
+  /// Whether the function body [declaration] stands in awaits anything between it and the first
+  /// place [local] is named after it: a future held so has no listener while that other wait
+  /// runs.
+  static bool _heldAcrossAnAwait(
+    VariableDeclaration declaration,
+    LocalVariableElement local,
+  ) {
+    AstNode? body = declaration.parent;
+    while (body != null && body is! FunctionBody) {
+      body = body.parent;
+    }
+    if (body == null) return false;
+    final uses = _Uses(local, declaration.end);
+    body.accept(uses);
+    final first = uses.named.fold<int?>(
+      null,
+      (int? first, int at) => first == null || at < first ? at : first,
+    );
+    return uses.awaits.any(
+      (AwaitExpression wait) => first == null || wait.end <= first,
+    );
   }
 
   /// Mark the final local collection [target] names, if it is one: a collection given something
@@ -1153,6 +1534,13 @@ class _Hold extends RecursiveAstVisitor<void> {
           'a setUpAll or tearDownAll, which the runner times by its own default, '
           'no longer than one wait: do what a test needs in setUp, or in the test',
         );
+      case 'runAsync' when framework:
+        _onProblem(
+          node,
+          'a runAsync, which on the live binding these folders run on reports a failure of '
+          'its body and answers null: the test goes on past a wait that failed; await the '
+          'body itself',
+        );
       case 'boundedTest' || 'boundedTestWidgets' when shared:
         final limits = node.argumentList.arguments
             .whereType<NamedArgument>()
@@ -1188,20 +1576,24 @@ class _Hold extends RecursiveAstVisitor<void> {
             'what:, so its timeout says what it waited for',
           );
         }
-      case 'answered' || 'spend' when shared:
-        // The wait's words bound what they wrap; a step of the tester is not that what wraps:
-        // a pump of the tester whose frame never comes stands in the binding however long the
-        // words around it wait, and every test of the file after it pays for one test's
-        // missed frame. The frame is asked through the helpers of the waits, which draw a
-        // missed one out of turn before the failure goes out.
-        if (node.argumentList.arguments.firstOrNull case final Expression given
-            when _rule._standsForFrame(given)) {
-          _onProblem(
-            node,
-            'a step of the tester that waits for a frame, wrapped in a wait: ask the frame '
-            'through pumpFrame, mountFrame or settleFrames, which end the test by its '
-            'own words and leave the binding as the next test can use it',
-          );
+      case 'answered' || 'made' || 'spend' when shared:
+        if (node.argumentList.arguments.firstOrNull
+            case final Expression given) {
+          // A wait around a wait is known only once every helper's bound is: it is weighed then.
+          _onWrap(node, given);
+          // The wait's words bound what they wrap; a step of the tester is not that what wraps:
+          // a pump of the tester whose frame never comes stands in the binding however long the
+          // words around it wait, and every test of the file after it pays for one test's
+          // missed frame. The frame is asked through the helpers of the waits, which draw a
+          // missed one out of turn before the failure goes out.
+          if (_rule._standsForFrame(given)) {
+            _onProblem(
+              node,
+              'a step of the tester that waits for a frame, wrapped in a wait: ask the frame '
+              'through pumpFrame, mountFrame or settleFrames, which end the test by its '
+              'own words and leave the binding as the next test can use it',
+            );
+          }
         }
       case 'timeout' when node.target != null:
         _onProblem(
@@ -1235,9 +1627,9 @@ class _Hold extends RecursiveAstVisitor<void> {
   @override
   void visitArgumentList(ArgumentList node) {
     super.visitArgumentList(node);
-    // A function handed to a shared wait is that wait's to bound; one handed to a function of
-    // these folders is held there, by this rule, wherever that function uses it.
-    if (_forOutside || _handedToSharedWait(node) || _handedToFolders(node)) {
+    // A function handed to a shared wait is that wait's to bound; one handed anywhere else, to
+    // a function of these folders as well, is weighed here, where it is handed.
+    if (_forOutside || _handedToSharedWait(node)) {
       return;
     }
     for (final argument in node.arguments) {
@@ -1247,7 +1639,12 @@ class _Hold extends RecursiveAstVisitor<void> {
       // A function written here is weighed in its own body; any other function that answers a
       // future is waited on by whatever it was handed to.
       if (value is! FunctionExpression && _answersWait(value.staticType)) {
-        _onWait(value, _in, handed: true);
+        _onWait(
+          value,
+          _in,
+          handed: true,
+          into: value.correspondingParameter?.baseElement,
+        );
       }
     }
   }
@@ -1256,6 +1653,26 @@ class _Hold extends RecursiveAstVisitor<void> {
   void visitAwaitExpression(AwaitExpression node) {
     super.visitAwaitExpression(node);
     _onWait(node.expression, _in);
+    if (_inFinally(node)) {
+      _onProblem(
+        node,
+        'a wait in a finally, whose failure, as the body fails, takes the place of the '
+        'body\'s: end what the body holds where the body goes on, or through the tear-down '
+        'made registers',
+      );
+    }
+  }
+
+  /// Whether [node] stands in the `finally` of a try statement of its own function body.
+  static bool _inFinally(AstNode node) {
+    for (
+      AstNode? below = node, at = node.parent;
+      at != null && at is! FunctionBody;
+      below = at, at = at.parent
+    ) {
+      if (at is TryStatement && identical(at.finallyBlock, below)) return true;
+    }
+    return false;
   }
 
   @override
@@ -1310,19 +1727,6 @@ class _Hold extends RecursiveAstVisitor<void> {
     return list is ArgumentList && _handedToSharedWait(list);
   }
 
-  /// Whether [arguments] are handed to a function these folders declare.
-  bool _handedToFolders(ArgumentList arguments) {
-    final call = arguments.parent;
-    final callee = switch (call) {
-      MethodInvocation(:final methodName) => methodName.element,
-      FunctionExpressionInvocation(:final element) => element,
-      InstanceCreationExpression(:final constructorName) =>
-        constructorName.element,
-      _ => null,
-    };
-    return callee != null && _rule._declaredHere(callee);
-  }
-
   bool _handedToSharedWait(ArgumentList arguments) {
     final call = arguments.parent;
     if (call is! MethodInvocation) return false;
@@ -1333,5 +1737,35 @@ class _Hold extends RecursiveAstVisitor<void> {
             false) &&
         element?.name != 'boundedTest' &&
         element?.name != 'boundedTestWidgets';
+  }
+}
+
+/// The places a function body names [local] after [after], and the awaits it stands in there,
+/// its own and none of a function written inside it, which runs when it is called.
+class _Uses extends RecursiveAstVisitor<void> {
+  _Uses(this.local, this.after);
+
+  final LocalVariableElement local;
+  final int after;
+  final List<int> named = [];
+  final List<AwaitExpression> awaits = [];
+  int _inside = 0;
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    if (node.offset > after && node.element == local) named.add(node.offset);
+  }
+
+  @override
+  void visitAwaitExpression(AwaitExpression node) {
+    if (_inside == 0 && node.offset > after) awaits.add(node);
+    super.visitAwaitExpression(node);
+  }
+
+  @override
+  void visitFunctionExpression(FunctionExpression node) {
+    _inside++;
+    super.visitFunctionExpression(node);
+    _inside--;
   }
 }

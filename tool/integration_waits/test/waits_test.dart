@@ -247,6 +247,7 @@ void main() {
       allOf(
         contains('the screen that waits on a frame had not come within'),
         contains('the app had not drawn the frame asked of it'),
+        isNot(contains('nor did the warm-up frame draw it')),
       ),
     );
     expect(pumping.binding.standing, isNull);
@@ -383,7 +384,15 @@ void main() {
     final said = (await _plantRun('end_heard.dart'))
         .replaceAll(RegExp(r'\s+'), ' ');
     expect(said, contains('the end asked by the body did not answer within'));
-    expect(said, contains('the end went wrong in the plant'));
+    expect(said, contains('the end went wrong while the tear-down waited'));
+    // Another tear-down holds the join back until the ending has failed: the failure came to no
+    // waiter, so the join is told it all the same.
+    expect(
+      said,
+      contains('the end asked by the late body did not answer within'),
+    );
+    expect(said, contains('the end went wrong before the tear-down joined'));
+    expect(said, contains('+0 -2: Some tests failed'));
   }, timeout: const Timeout(Duration(minutes: 5)));
 
   test('every call after the first is handed the ending the first one started: the joiner '
@@ -444,7 +453,7 @@ void main() {
       ending.completeError(failure);
       Object? heard;
       try {
-        await guard(1);
+        await answered(guard(1), 'the end the body waits through');
       } on StateError catch (error) {
         heard = error;
       }
@@ -458,6 +467,123 @@ void main() {
       await guard(2);
     },
   );
+
+  test(
+    'an end\'s failure that came after the body\'s wait gave up on it is told '
+    'to the call after: the wait was handed nothing, so the failure is still '
+    'the guard\'s to tell',
+    () async {
+      final ending = Completer<void>();
+      final guard = endsOnce((int _) => ending.future);
+      final TestFailure gaveUp = await _caught(
+        answered(
+          guard(1),
+          'the end the body gave up on',
+          within: const Duration(milliseconds: 50),
+        ),
+      );
+      expect(
+        gaveUp.message,
+        contains('the end the body gave up on did not answer'),
+      );
+      final Object failure = StateError('the end went wrong after the wait');
+      ending.completeError(failure);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      Object? told;
+      try {
+        await answered(guard(2), 'the end the tear-down joins');
+      } on StateError catch (error) {
+        told = error;
+      }
+      expect(
+        told,
+        same(failure),
+        reason:
+            'a guard that counted the failure told when it reached the wait that had given '
+            'up hands the tear-down a clean end, and the failure is heard by no one',
+      );
+    },
+  );
+
+  test('an answer that comes after its wait gave up is ended as it comes, and one that '
+      'comes in time is left to the caller', () async {
+    final ended = <String>[];
+    await _caught(
+      answered<String>(
+        Future<String>.delayed(const Duration(milliseconds: 200), () => 'late'),
+        'the slow answer',
+        within: const Duration(milliseconds: 50),
+        endLate: ended.add,
+      ),
+    );
+    expect(ended, isEmpty, reason: 'nothing has come yet');
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    expect(ended, <String>['late']);
+    expect(
+      await answered(
+        Future<String>.value('in time'),
+        'the quick answer',
+        endLate: ended.add,
+      ),
+      'in time',
+    );
+    expect(ended, <String>[
+      'late',
+    ], reason: 'the caller holds what came in time');
+  });
+
+  test('a step longer than what is left of the bound asks no frame at all, so none is '
+      'left standing, and the wait fails by its words', () async {
+    final _Screen screen = _Screen(draws: false, scheduled: true);
+    final Stopwatch gone = Stopwatch()..start();
+    final TestFailure failure = await _caught(
+      pumpFrame(
+        screen,
+        'the frame after a day',
+        after: const Duration(days: 1),
+        within: const Duration(milliseconds: 50),
+      ),
+    );
+    expect(
+      failure.message,
+      contains('the frame after a day did not come within'),
+    );
+    expect(
+      screen.pumps,
+      0,
+      reason: 'the step passed within the bound and no pump was asked',
+    );
+    expect(screen.binding.standing, isNull);
+    expect(gone.elapsed, lessThan(const Duration(seconds: 5)));
+  });
+
+  test(
+    'a frame whose step passed within the bound is asked after it and drawn',
+    () async {
+      final _Screen screen = _Screen(draws: true, scheduled: false);
+      final Stopwatch gone = Stopwatch()..start();
+      await pumpFrame(
+        screen,
+        'the frame after a short step',
+        after: const Duration(milliseconds: 60),
+      );
+      expect(screen.pumps, 1);
+      expect(
+        gone.elapsed,
+        greaterThanOrEqualTo(const Duration(milliseconds: 60)),
+      );
+    },
+  );
+
+  test('on the live binding, a frame wait whose bound ends inside its step fails by its '
+      'words, and the next test of the run begins and draws', () async {
+    final said = (await _plantRun('pump_step.dart'))
+        .replaceAll(RegExp(r'\s+'), ' ');
+    expect(said, contains('the frame after a long step did not come within'));
+    expect(said, contains('+1 -1: Some tests failed'));
+    expect(said, isNot(contains('Failed assertion')));
+    expect(said, isNot(contains('guarded function')));
+  }, timeout: const Timeout(Duration(minutes: 5)));
 
   test('the frame drawn out of turn after a failed wait is waited for to the end of that '
       'wait\'s own bound, never a patience of its own', () async {
@@ -478,7 +604,17 @@ void main() {
     );
     expect(
       failure.message,
-      contains('the frame that never came, nor out of turn had not come'),
+      allOf(
+        contains('the frame that never came, nor out of turn had not come'),
+        contains(
+          'nor did the warm-up frame draw it: it still stands asked in the binding',
+        ),
+      ),
+    );
+    expect(
+      screen.binding.standing,
+      isNotNull,
+      reason: 'the frame the failure says still stands is the one the binding holds',
     );
     expect(
       gone.elapsed,

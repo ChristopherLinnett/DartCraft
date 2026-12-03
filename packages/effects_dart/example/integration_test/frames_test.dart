@@ -79,11 +79,13 @@ final Map<String, Future<FrameData> Function(EffectsEngine, FrameAsk)> forms =
         final ui.Codec codec = await answered(
           ui.instantiateImageCodec(file),
           'the PNG decoded far enough to ask its first picture',
+          endLate: (ui.Codec late) => late.dispose(),
         );
         try {
           final ui.FrameInfo first = await answered(
             codec.getNextFrame(),
             'the PNG\'s first picture',
+            endLate: (ui.FrameInfo late) => late.image.dispose(),
           );
           final ui.Image image = first.image;
           try {
@@ -106,6 +108,7 @@ final Map<String, Future<FrameData> Function(EffectsEngine, FrameAsk)> forms =
             transparent: ask.transparent,
           ),
           'the rendered image',
+          endLate: (ui.Image late) => late.dispose(),
         );
         try {
           return await readBack(image);
@@ -559,18 +562,16 @@ void main() {
         );
         expect(png.layout, FrameLayout.png);
         expect((png.width, png.height), (160, 90));
-        final ui.Codec codec = await answered(
+        final ui.Codec codec = await made(
           ui.instantiateImageCodec(png.bytes),
           'the PNG frame decoded far enough to ask its first picture',
+          end: (ui.Codec held) => held.dispose(),
         );
-        final ui.Image image = (await answered(
+        final ui.Image image = (await made(
           codec.getNextFrame(),
           'the PNG frame\'s first picture',
+          end: (ui.FrameInfo held) => held.image.dispose(),
         )).image;
-        addTearDown(() {
-          image.dispose();
-          codec.dispose();
-        });
         expect((image.width, image.height), (160, 90));
       },
       timeout: testLimit,
@@ -648,6 +649,7 @@ void main() {
       final ui.Image image = await answered(
         document.engine.frameImage(comp: comp),
         'the rendered image',
+        endLate: (ui.Image late) => late.dispose(),
       );
       image.dispose();
       await answered(

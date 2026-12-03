@@ -103,6 +103,7 @@ void main() {
     final ui.Image screen = await answered(
       captureImage(tester.element(find.byType(Texture))),
       'the screen, captured',
+      endLate: (ui.Image late) => late.dispose(),
     );
     try {
       final FrameData read = await readBack(screen);
@@ -483,7 +484,7 @@ void main() {
       ) async {
         final PreviewStatus before = controller.handle.status.value;
         await expectLater(
-          answered(call(), 'the refused call, at its answer or refusal'),
+          call(),
           throwsA(
             isA<T>().having(
               (T refused) => refused.message,
@@ -712,15 +713,18 @@ void main() {
         controller.playComp(await figuresOf(comp), comp: comp, loop: true),
         'the play started',
       );
-      final Future<void> resized = nextChangeOf(
-        controller.handle.pixelSize,
-        what: 'the preview\'s pixel size, told next',
-      );
-      await answered(
-        engine.comp.settings(comp: comp, width: 160, height: 90),
-        'the composition resized to 160 by 90',
-      );
-      await resized;
+      // The listener is on before the resize is asked, and the two are waited for together, so
+      // a failure of either reaches the test.
+      await Future.wait(<Future<void>>[
+        nextChangeOf(
+          controller.handle.pixelSize,
+          what: 'the preview\'s pixel size, told next',
+        ),
+        answered(
+          engine.comp.settings(comp: comp, width: 160, height: 90),
+          'the composition resized to 160 by 90',
+        ),
+      ]);
       expect(controller.handle.pixelSize.value, const Size(160, 90));
       expect(controller.handle.status.value.error, isNull);
       expect(controller.handle.textureId, texture);

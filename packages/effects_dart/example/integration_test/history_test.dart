@@ -146,11 +146,9 @@ void main() {
   /// Draws frames while the engine answers, which takes no frame of its own.
   Future<void> frames(WidgetTester tester, int count) async {
     for (int frame = 0; frame < count; frame++) {
-      await tester.runAsync(
-        () => spend(
-          const Duration(milliseconds: 50),
-          'the real time frame $frame gives the engine',
-        ),
+      await spend(
+        const Duration(milliseconds: 50),
+        'the real time frame $frame gives the engine',
       );
       await pumpFrame(
         tester,
@@ -167,26 +165,22 @@ void main() {
     EffectsDocument document,
     int seconds,
   ) async {
-    final Object? made = await tester.runAsync<Object?>(
-      () => answered(
-        document.engine.comp.new_(
-          name: 'Made',
-          width: 640,
-          height: 360,
-          frameRate: 30,
-          duration: seconds,
-        ),
-        'the composition made',
+    final Object? made = await answered(
+      document.engine.comp.new_(
+        name: 'Made',
+        width: 640,
+        height: 360,
+        frameRate: 30,
+        duration: seconds,
       ),
+      'the composition made',
     );
-    await tester.runAsync(
-      () => answered(
-        document.engine.layer.newSolid(
-          name: 'Fill',
-          color: const RgbColor(0.2, 0.4, 0.6),
-        ),
-        'the solid filling it',
+    await answered(
+      document.engine.layer.newSolid(
+        name: 'Fill',
+        color: const RgbColor(0.2, 0.4, 0.6),
       ),
+      'the solid filling it',
     );
     return ((made! as Map<Object?, Object?>)['comp']! as num).toInt();
   }
@@ -203,12 +197,8 @@ void main() {
       expect(find.byTooltip('Nothing to redo'), findsOneWidget);
       // The refusals are the engine's own words, taken from its own typed failure: the test names
       // no command and copies no sentence of the engine's.
-      final String undoRefused = (await tester.runAsync(
-        () => refused(document.undo),
-      ))!;
-      final String redoRefused = (await tester.runAsync(
-        () => refused(document.redo),
-      ))!;
+      final String undoRefused = await refused(document.undo);
+      final String redoRefused = await refused(document.redo);
       await press(tester, undo, undoRefused);
       await press(tester, redo, redoRefused);
 
@@ -303,9 +293,7 @@ void main() {
       void listener() {}
       slices.layers.addListener(listener);
       addTearDown(() => slices.layers.removeListener(listener));
-      await tester.runAsync(
-        () => answered(document.refresh(), 'the document read again'),
-      );
+      await answered(document.refresh(), 'the document read again');
       final int layer = slices.layers.value!.layers.single.id;
       final TimelineController timeline = TimelineController(document);
       addTearDown(timeline.dispose);
@@ -337,9 +325,7 @@ void main() {
             2,
         'the drag\'s next step',
       );
-      await tester.runAsync(
-        () => answered(drag.end(), 'the drag\'s end, its edit answered'),
-      );
+      await answered(drag.end(), 'the drag\'s end, its edit answered');
       await frames(tester, 5);
       expect(current(tester), 'Layer Timing');
       expect(find.byTooltip('Nothing to redo'), findsOneWidget);
@@ -361,22 +347,18 @@ void main() {
       // on both platforms several seconds pass between this export's first report and its own
       // answer crossing back, so the tap falls between the two and not by luck.
       final int comp = await makeComposition(tester, document, 120);
-      await tester.runAsync(
-        () => answered(document.refresh(), 'the document read again'),
-      );
+      await answered(document.refresh(), 'the document read again');
       await showPane(tester, 'History');
       final Directory out = Directory('${scratch.path}/container/out')
         ..createSync(recursive: true);
 
-      final EngineJob job = (await tester.runAsync(
-        () => answered(
-          document.engine.export(
-            comp: ItemReference.id(comp),
-            output: '${out.path}/shot.png',
-            format: RenderQueueAddFormat.png,
-          ),
-          'the export asked of the engine',
+      final EngineJob job = (await answered(
+        document.engine.export(
+          comp: ItemReference.id(comp),
+          output: '${out.path}/shot.png',
+          format: RenderQueueAddFormat.png,
         ),
+        'the export asked of the engine',
       ))!;
       // Every report as it crosses, counted off the stream they come on and not off a snapshot.
       final List<Progress> reports = <Progress>[];
@@ -415,14 +397,10 @@ void main() {
         tester,
         'Undone: Add to Render Queue, an export was running',
       );
-      await tester.runAsync(
-        () => answered(job.result, 'the export answering its own end'),
-      );
+      await answered(job.result, 'the export answering its own end');
       expect(document.jobs.value!.exports.single.phase, ExportPhase.succeeded);
       // And the history's own words: the step taken back is the export's, and the redo names it.
-      await tester.runAsync(
-        () => answered(document.refresh(), 'the document read again'),
-      );
+      await answered(document.refresh(), 'the document read again');
       await frames(tester, 3);
       expect(current(tester), 'New Solid');
       expect(find.byTooltip('Redo Add to Render Queue'), findsOneWidget);
