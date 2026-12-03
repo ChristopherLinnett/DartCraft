@@ -340,6 +340,7 @@ void main() {
         ['-c', 'test "\$CRAFT_GATE_PROBE" = yes && test -n "\$PATH"'],
         directory: root,
         environment: environment,
+        timeout: const Duration(minutes: 1),
       );
       expect(await probe(environment: {'CRAFT_GATE_PROBE': 'yes'}), 0);
       expect(await probe(), 1);

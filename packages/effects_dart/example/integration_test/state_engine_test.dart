@@ -146,7 +146,10 @@ Future<Object?> command(
   CraftEngine core,
   String id, [
   Map<String, Object?> params = const <String, Object?>{},
-]) => core.request(EngineMethods.exec, RunStep(id, params: params).toJson());
+]) => answered(
+  core.request(EngineMethods.exec, RunStep(id, params: params).toJson()),
+  'command $id, asked of the engine',
+);
 
 /// What the engine answers about the document, each in a call of its own, none of them the
 /// document's round.
@@ -194,22 +197,28 @@ final class EngineAnswers {
       trees: <HeldTree, Map<String, Object?>>{
         for (final HeldTree tree in scene.trees)
           tree: asMap(
-            await core.request(EngineMethods.props, <String, Object?>{
-              'comp': tree.comp,
-              'layer': tree.layer,
-              'depth': tree.depth,
-              'time': playheadOf(tree.comp),
-            }),
+            await answered(
+              core.request(EngineMethods.props, <String, Object?>{
+                'comp': tree.comp,
+                'layer': tree.layer,
+                'depth': tree.depth,
+                'time': playheadOf(tree.comp),
+              }),
+              'the layer tree',
+            ),
           ),
       },
       properties: <HeldProperty, Map<String, Object?>>{
         for (final HeldProperty property in scene.properties)
           property: asMap(
-            await core.request(EngineMethods.get, <String, Object?>{
-              'comp': property.comp,
-              'layer': property.layer,
-              'path': property.path,
-            }),
+            await answered(
+              core.request(EngineMethods.get, <String, Object?>{
+                'comp': property.comp,
+                'layer': property.layer,
+                'path': property.path,
+              }),
+              'the property read',
+            ),
           ),
       },
     );
@@ -725,26 +734,32 @@ void expectEverySliceEquals(
 }
 
 /// How long a moment waits for the document's own round to bring a slice to the engine's answer.
-/// Well inside the test's own [momentsTimeout], so that a slice that stays wrong fails by its name
+/// Well inside the suite's own limit, so that a slice that stays wrong fails by its name
 /// and not as a test that timed out.
 const Duration roundPatience = Duration(seconds: 10);
 
-/// How long the test of the five moments may take: each may wait out [roundPatience].
-const Timeout momentsTimeout = Timeout(Duration(minutes: 3));
-
 /// Runs [check] until it stops failing, and fails with its last failure once [roundPatience] is up:
-/// the document's own round follows a call a moment later, and nothing here asks for one.
+/// the document's own round follows a call a moment later, and nothing here asks for one. A test
+/// whose own time runs out under the pause between two asks fails with that last failure too,
+/// which names the wait that was running, and not with the pause's.
 Future<void> eventually(Future<void> Function() check) async {
   final DateTime end = DateTime.now().add(roundPatience);
   while (true) {
     try {
       await check();
       return;
-    } on TestFailure {
+    } on TestFailure catch (failed, stack) {
       if (DateTime.now().isAfter(end)) {
         rethrow;
       }
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      try {
+        await spend(
+          const Duration(milliseconds: 20),
+          'another ask of the round that did not pass',
+        );
+      } on TestFailure {
+        Error.throwWithStackTrace(failed, stack);
+      }
     }
   }
 }
@@ -753,7 +768,9 @@ Future<void> eventually(Future<void> Function() check) async {
 /// and fails on a line the engine refuses.
 Future<void> makeScene(EffectsEngine engine) async {
   for (final String line in const LineSplitter().convert(sceneStepsText)) {
-    final Object? reply = jsonDecode((await engine.mcp(line))!);
+    final Object? reply = jsonDecode(
+      (await answered(engine.mcp(line), 'the mcp line reply'))!,
+    );
     if (reply case {'result': {'isError': true}} || {'error': Object()}) {
       fail('the engine refused a line of the scene: $line\n$reply');
     }
@@ -763,26 +780,32 @@ Future<void> makeScene(EffectsEngine engine) async {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  test('every slice of a document equals what the engine answers when it is '
+  boundedTest('every slice of a document equals what the engine answers when it is '
       'asked another way, after an edit, an undo, a redo, a save and a '
       'reopen, and every field the state layer reads is in the engine\'s '
       'replies, as the recordings hold it', () async {
     final Directory scratch = Directory.systemTemp.createTempSync('st4-');
     addTearDown(() => scratch.deleteSync(recursive: true));
     final String container = '${scratch.path}/container';
-    final EffectsDocument document = await EffectsDocument.start(
-      folders: foldersIn(container),
+    final EffectsDocument document = await made(
+      EffectsDocument.start(folders: foldersIn(container)),
+      'the started document',
+      end: (held) => held.dispose(),
     );
-    addTearDown(document.dispose);
     final EffectsEngine engine = document.engine;
-    final CraftEngine core = (await CraftEngine.running(noun: effectsNoun))
-        .single;
+    final CraftEngine core = (await answered(
+      CraftEngine.running(noun: effectsNoun),
+      'the running engines',
+    )).single;
 
     await makeScene(engine);
     // A background task that ends, so that the jobs list a finished one.
-    await engine.file.import_(
-      paths: <String>['$container/missing.png'],
-      background: true,
+    await answered(
+      engine.file.import_(
+        paths: <String>['$container/missing.png'],
+        background: true,
+      ),
+      'the imported file',
     );
     await eventually(() async {
       expect(
@@ -887,17 +910,17 @@ void main() {
     );
 
     // After an undo of the last step, and after its redo, on the slices already held.
-    await document.undo();
+    await answered(document.undo(), 'the undo');
     await slicesEqualTheEngine(slices, 'after an undo');
-    await document.redo();
+    await answered(document.redo(), 'the redo');
     await slicesEqualTheEngine(slices, 'after a redo');
 
     // After a save, which names the document, and after it is opened again.
     final String file = '$container/Alpha.ecproj';
-    await engine.file.saveAs(path: file);
+    await answered(engine.file.saveAs(path: file), 'the saved document');
     slices = await slicesAfterAnother(slices);
     await slicesEqualTheEngine(slices, 'after a save');
-    await engine.file.open(path: file);
+    await answered(engine.file.open(path: file), 'the opened document');
     slices = await slicesAfterAnother(slices);
     await slicesEqualTheEngine(slices, 'after a reopen');
 
@@ -915,157 +938,249 @@ void main() {
             'reply of this engine to the same lines did',
       );
     });
-  }, timeout: momentsTimeout);
+  }, timeout: testLimit);
 
-  test('the bridge\'s own reads, props, get, frame, timings, commands and '
-      'recovery, a preview shown, resized, refused, played and disposed of as it '
-      'draws, and the end of one, each leave the history and the editor\'s state '
-      'as they were', () async {
-    final Directory scratch = Directory.systemTemp.createTempSync('st4-');
-    addTearDown(() => scratch.deleteSync(recursive: true));
-    final EffectsDocument document = await EffectsDocument.start(
-      folders: foldersIn('${scratch.path}/container'),
-    );
-    addTearDown(document.dispose);
-    final EffectsEngine engine = document.engine;
-    final ItemReference previewed = await makeSolidComposition(
-      engine,
-      2,
-      name: 'Previewed',
-      width: 1080,
-      height: 1920,
-    );
-    final int comp = asInt(
-      asMap(
-        await engine.comp.new_(
-          name: 'Read',
-          width: 640,
-          height: 360,
-          frameRate: 30,
-          duration: 2,
-        ),
-      )['comp'],
-    );
-    final int layer = asInt(
-      asMap(await engine.layer.newSolid(name: 'Fill'))['layer'],
-    );
-    await engine.set(path: opacity, layer: ItemReference.id(layer), value: 50);
-    await engine.time.set_(time: 1);
-    // A slice is read while it is listened to: what a play takes of the composition is the document's.
-    final DocumentSlice<CompositionState> figures = document
-        .composition(previewed.toJson() as int)
-        .settings;
-    void listener() {}
-    figures.addListener(listener);
-    addTearDown(() => figures.removeListener(listener));
-    await document.refresh();
+  boundedTest(
+    'the bridge\'s own reads, props, get, frame, timings, commands and '
+    'recovery, a preview shown, resized, refused, played and disposed of as it '
+    'draws, and the end of one, each leave the history and the editor\'s state '
+    'as they were',
+    () async {
+      final Directory scratch = Directory.systemTemp.createTempSync('st4-');
+      addTearDown(() => scratch.deleteSync(recursive: true));
+      final EffectsDocument document = await made(
+        EffectsDocument.start(folders: foldersIn('${scratch.path}/container')),
+        'the started document',
+        end: (held) => held.dispose(),
+      );
+      final EffectsEngine engine = document.engine;
+      final ItemReference previewed = await makeSolidComposition(
+        engine,
+        2,
+        name: 'Previewed',
+        width: 1080,
+        height: 1920,
+      );
+      final int comp = asInt(
+        asMap(
+          await answered(
+            engine.comp.new_(
+              name: 'Read',
+              width: 640,
+              height: 360,
+              frameRate: 30,
+              duration: 2,
+            ),
+            'the made composition',
+          ),
+        )['comp'],
+      );
+      final int layer = asInt(
+        asMap(
+          await answered(
+            engine.layer.newSolid(name: 'Fill'),
+            'the added solid layer',
+          ),
+        )['layer'],
+      );
+      await answered(
+        engine.set(path: opacity, layer: ItemReference.id(layer), value: 50),
+        'the value set',
+      );
+      await answered(engine.time.set_(time: 1), 'the time set');
+      // A slice is read while it is listened to: what a play takes of the composition is the document's.
+      final DocumentSlice<CompositionState> figures = document
+          .composition(previewed.toJson() as int)
+          .settings;
+      void listener() {}
+      figures.addListener(listener);
+      addTearDown(() => figures.removeListener(listener));
+      await answered(document.refresh(), 'the refreshed document');
 
-    // The core's own engine, the one the document started: the reads below that the effects
-    // engine has no call for are the core's.
-    final CraftEngine core = (await CraftEngine.running(noun: effectsNoun))
-        .single;
+      // The core's own engine, the one the document started: the reads below that the effects
+      // engine has no call for are the core's.
+      final CraftEngine core = (await answered(
+        CraftEngine.running(noun: effectsNoun),
+        'the running engines',
+      )).single;
 
-    PreviewController? preview;
-    addTearDown(() async => preview?.dispose());
-    await expectReadsChangeNothing(
-      reads: <String, Future<void> Function()>{
-        'props': () async {
-          final Map<String, Object?> tree = await engine.props(
-            layer: ItemReference.id(layer),
-            comp: ItemReference.id(comp),
-          );
-          expect(tree['properties'], isA<Map<String, Object?>>());
+      PreviewController? preview;
+      final disposePreview = endsOnce(
+        (PreviewController late) => late.dispose(),
+      );
+      addTearDown(() async {
+        if (preview case final controller?) {
+          await answered(controller.dispose(), 'the preview, left to close');
+        }
+      });
+      await expectReadsChangeNothing(
+        reads: <String, Future<void> Function()>{
+          'props': () async {
+            final Map<String, Object?> tree = await answered(
+              engine.props(
+                layer: ItemReference.id(layer),
+                comp: ItemReference.id(comp),
+              ),
+              'the layer tree',
+            );
+            expect(tree['properties'], isA<Map<String, Object?>>());
+          },
+          'get': () async {
+            final Map<String, Object?> property = await answered(
+              engine.get(
+                path: opacity,
+                layer: ItemReference.id(layer),
+                comp: ItemReference.id(comp),
+              ),
+              'the property read',
+            );
+            expect(property['value'], 50);
+          },
+          'timings': () async {
+            expect(
+              await answered(
+                engine.timings(comp: ItemReference.id(comp), runs: 1),
+                'the timings',
+              ),
+              isNotEmpty,
+            );
+          },
+          'commands': () async {
+            expect(
+              await answered(
+                core.request('commands', <String, Object?>{}),
+                'the command list',
+              ),
+              isNotEmpty,
+            );
+          },
+          'frame': () async {
+            final FrameData frame = await answered(
+              core.frameBytes(<String, Object?>{'comp': comp, 'maxSide': 64}),
+              'the rendered frame',
+            );
+            expect(frame.width, greaterThan(0));
+            expect(frame.height, greaterThan(0));
+            expect(frame.bytes, isNotEmpty);
+          },
+          // Every preview below is at a time that is not a playhead, and all but one of a composition that is not the
+          // active one: a preview that opened what it draws, or moved a playhead to it, would show in the state.
+          'preview': () async {
+            preview = await made<PreviewController>(
+              engine.startPreview(pixelSize: const Size(64, 36)),
+              'the started preview',
+              end: disposePreview,
+            );
+            final PreviewShown? shown = await answered(
+              preview!.showComp(comp: previewed, seconds: 0.5),
+              'the frame shown of the previewed composition',
+            );
+            expect(shown?.seconds, 0.5);
+          },
+          'a preview of the active composition': () async {
+            expect(
+              (await answered(
+                preview!.showComp(seconds: 0.5),
+                'the frame shown of the active composition',
+              ))?.seconds,
+              0.5,
+            );
+          },
+          'a preview resized': () async {
+            await answered(
+              preview!.setPixelSize(const Size(128, 72)),
+              'the resized preview',
+            );
+            expect(
+              (await answered(
+                preview!.showComp(comp: previewed, seconds: 0.5),
+                'the frame shown at the new size',
+              ))?.seconds,
+              0.5,
+            );
+            expect(preview!.handle.pixelSize.value, const Size(128, 72));
+          },
+          'a preview that fails': () async {
+            await expectLater(
+              answered(
+                preview!.showComp(
+                  comp: const ItemReference.id(9999),
+                  seconds: 0.5,
+                ),
+                'a preview of no composition',
+              ),
+              throwsA(isA<NotFoundException>()),
+            );
+          },
+          'a preview played and stopped': () async {
+            final Future<void> told = nextChangeOf(
+              preview!.handle.shown,
+              what: 'the preview\'s shown frame, told next',
+            );
+            // Joined at once: a shown frame that fails to arrive while the
+            // play is under way fails this await, not the zone beside it.
+            await Future.wait(<Future<Object?>>[
+              told.then((_) => null),
+              answered(
+                preview!.playComp(
+                  figures.value!,
+                  comp: previewed,
+                  from: 0.5,
+                  loop: true,
+                ),
+                'the play started',
+              ).then((_) => null),
+            ]);
+            expect(
+              await answered(preview!.stop(), 'the stopped preview'),
+              isNotNull,
+            );
+          },
+          'a preview disposed in the middle of a draw': () async {
+            final dispose = endsOnce(
+              (PreviewController late) => late.dispose(),
+            );
+            final PreviewController drawing = await made(
+              engine.startPreview(pixelSize: const Size(1080, 1920)),
+              'the started preview',
+              end: dispose,
+            );
+            // The draw is asked first and the dispose while it draws, both joined as they are
+            // made: a failure of either reaches this await.
+            final List<Object?> shownAndEnded = await Future.wait(
+              <Future<Object?>>[
+                answered(
+                  drawing.showComp(comp: previewed, seconds: 0.5),
+                  'the preview, shown while it is ended',
+                ),
+                answered(
+                  dispose(drawing),
+                  'the deallocation of the preview disposed mid-draw',
+                ),
+              ],
+            );
+            expect(shownAndEnded.first, isNull);
+          },
+          'endPreview': () async {
+            await answered(
+              disposePreview(preview!),
+              'the deallocation of the preview',
+            );
+            expect(preview!.handle.status.value.state, PreviewState.disposed);
+          },
+          'recovery': () async {
+            expect(
+              await answered(engine.recovery(), 'the recovery'),
+              isA<Recovery>(),
+            );
+          },
         },
-        'get': () async {
-          final Map<String, Object?> property = await engine.get(
-            path: opacity,
-            layer: ItemReference.id(layer),
-            comp: ItemReference.id(comp),
-          );
-          expect(property['value'], 50);
-        },
-        'timings': () async {
-          expect(
-            await engine.timings(comp: ItemReference.id(comp), runs: 1),
-            isNotEmpty,
-          );
-        },
-        'commands': () async {
-          expect(
-            await core.request('commands', <String, Object?>{}),
-            isNotEmpty,
-          );
-        },
-        'frame': () async {
-          final FrameData frame = await core.frameBytes(<String, Object?>{
-            'comp': comp,
-            'maxSide': 64,
-          });
-          expect(frame.width, greaterThan(0));
-          expect(frame.height, greaterThan(0));
-          expect(frame.bytes, isNotEmpty);
-        },
-        // Every preview below is at a time that is not a playhead, and all but one of a composition that is not the
-        // active one: a preview that opened what it draws, or moved a playhead to it, would show in the state.
-        'preview': () async {
-          preview = await engine.startPreview(pixelSize: const Size(64, 36));
-          final PreviewShown? shown = await preview!.showComp(
-            comp: previewed,
-            seconds: 0.5,
-          );
-          expect(shown?.seconds, 0.5);
-        },
-        'a preview of the active composition': () async {
-          expect((await preview!.showComp(seconds: 0.5))?.seconds, 0.5);
-        },
-        'a preview resized': () async {
-          await preview!.setPixelSize(const Size(128, 72));
-          expect(
-            (await preview!.showComp(comp: previewed, seconds: 0.5))?.seconds,
-            0.5,
-          );
-          expect(preview!.handle.pixelSize.value, const Size(128, 72));
-        },
-        'a preview that fails': () async {
-          await expectLater(
-            preview!.showComp(comp: const ItemReference.id(9999), seconds: 0.5),
-            throwsA(isA<NotFoundException>()),
-          );
-        },
-        'a preview played and stopped': () async {
-          final Future<void> told = nextChangeOf(preview!.handle.shown);
-          await preview!.playComp(
-            figures.value!,
-            comp: previewed,
-            from: 0.5,
-            loop: true,
-          );
-          await told;
-          expect(await preview!.stop(), isNotNull);
-        },
-        'a preview disposed in the middle of a draw': () async {
-          final PreviewController drawing = await engine.startPreview(
-            pixelSize: const Size(1080, 1920),
-          );
-          final Future<PreviewShown?> shown = drawing.showComp(
-            comp: previewed,
-            seconds: 0.5,
-          );
-          await drawing.dispose();
-          expect(await shown, isNull);
-        },
-        'endPreview': () async {
-          await preview!.dispose();
-          expect(preview!.handle.status.value.state, PreviewState.disposed);
-        },
-        'recovery': () async {
-          expect(await engine.recovery(), isA<Recovery>());
-        },
-      },
-      history: () => askTool(core.mcp, EngineTools.history),
-      state: () => askTool(core.mcp, EngineTools.getState),
-    );
-  });
+        history: () => askTool(core.mcp, EngineTools.history),
+        state: () => askTool(core.mcp, EngineTools.getState),
+      );
+    },
+    timeout: testLimit,
+  );
 }
 
 /// The uid of the mask in the property tree of [answer]: the one group the engine marks as a mask.

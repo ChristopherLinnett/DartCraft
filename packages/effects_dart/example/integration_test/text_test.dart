@@ -60,26 +60,43 @@ void main() {
 
   /// Opens the project called [name], turns to the pane of text, and answers its document.
   Future<EffectsDocument> openTextPane(WidgetTester tester, String name) async {
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpWidget(
+    await mountFrame(
+      tester,
+      const SizedBox(),
+      'the screen emptied of the project before',
+    );
+    await mountFrame(
+      tester,
       EditorApp(
         environment: Future<EditorEnvironment>.value(
           EditorEnvironment(
             store: ProjectStore(projects),
-            startDocument: () =>
+            startDocument: () {
+              final dispose = endsOnce(
+                (EffectsDocument late) => late.dispose(),
+              );
+              return made(
                 startOnlyDocument(folders: foldersIn(container)),
+                'the document the editor opens',
+                end: dispose,
+              );
+            },
           ),
         ),
       ),
+      'the editor opened on ${jsonEncode(name)}',
     );
     await until(tester, find.text('New project'));
     await makeProject(tester, name);
     final Finder tab = find.widgetWithText(Tab, 'Text');
     await tester.ensureVisible(tab);
-    await tester.pumpAndSettle();
+    await settleFrames(tester, 'the scroll to the Text tab come to rest');
     await tester.tap(tab);
     await until(tester, find.text('Add text'));
-    return (await tester.runAsync(EffectsDocument.running))!.single;
+    return (await answered(
+      EffectsDocument.running(),
+      'the document the pane runs on',
+    )).single;
   }
 
   /// Opens the card the app carries, from the pane's own offer, and waits for its controls.
@@ -87,7 +104,7 @@ void main() {
     expect(find.text(cardName), findsOneWidget);
     final Finder open = find.widgetWithText(TextButton, 'Open');
     await tester.ensureVisible(open);
-    await tester.pumpAndSettle();
+    await settleFrames(tester, 'the scroll to the card\'s Open come to rest');
     await tester.tap(open);
     await until(
       tester,
@@ -133,11 +150,11 @@ void main() {
           tester.widget<IconButton>(check).onPressed != null,
       'the check of ${jsonEncode(text)} offered',
     );
-    await tester.pumpAndSettle();
+    await settleFrames(tester, 'the frame after the check offered');
     await tester.ensureVisible(check);
-    await tester.pumpAndSettle();
+    await settleFrames(tester, 'the scroll to the check come to rest');
     await tester.tap(check);
-    await tester.pump();
+    await pumpFrame(tester, 'the frame of the check being pressed');
   }
 
   /// The button of writing in the field of the control [control].
@@ -152,19 +169,17 @@ void main() {
       .engineText;
 
   /// The frame the preview shows of [comp] one second in, as the engine draws it.
-  Future<FrameData> frameOf(
-    WidgetTester tester,
-    EffectsDocument document,
-    int comp,
-  ) async => (await tester.runAsync(
-    () => document.engine.frameBytes(
-      comp: ItemReference.id(comp),
-      time: 1,
-      maxSide: 320,
-    ),
-  ))!;
+  Future<FrameData> frameOf(EffectsDocument document, int comp) async =>
+      await answered(
+        document.engine.frameBytes(
+          comp: ItemReference.id(comp),
+          time: 1,
+          maxSide: 320,
+        ),
+        'the frame of composition $comp one second in, as the engine draws it',
+      );
 
-  testWidgets('a text layer is added to the composition, and every text a finished '
+  boundedTestWidgets('a text layer is added to the composition, and every text a finished '
       'edit writes stands in the field, in the engine\'s history as one step of its '
       'own, and in the frame the preview shows', (WidgetTester tester) async {
     final EffectsDocument document = await openTextPane(tester, 'Words');
@@ -176,7 +191,10 @@ void main() {
 
     await tester.tap(find.text('Add text'));
     await until(tester, theTextField());
-    await tester.runAsync(document.refresh);
+    await answered(
+      document.refresh(),
+      'the document read after the layer was added',
+    );
     final int comp = document.activeComposition.value!.active!;
     // The layer the pane made, and the tree the pane reads its text out of, held by a listener so
     // that the test sees what the engine answers and not only what the field was given.
@@ -192,7 +210,10 @@ void main() {
     /// where that read did not reach the tree. The answer is weighed as itself, so the empty text
     /// tells the engine's answering `''` from a readback that never came.
     Future<String?> answerOf() async {
-      await tester.runAsync(document.refresh);
+      await answered(
+        document.refresh(),
+        'the document read for the engine\'s own answer',
+      );
       return textOfTree(tree.value);
     }
 
@@ -209,7 +230,7 @@ void main() {
       'مرحبا بعيد ميلاد',
       '',
     ]) {
-      final FrameData before = await frameOf(tester, document, comp);
+      final FrameData before = await frameOf(document, comp);
       final int states = document.history.value!.steps.length;
 
       await writeIn(
@@ -223,7 +244,7 @@ void main() {
         () => document.history.value!.steps.length > states,
         'the step of ${jsonEncode(text)}',
       );
-      final String? answered = await answerOf();
+      final String? readBack = await answerOf();
       expect(
         document.history.value!.steps.length,
         states + 1,
@@ -237,24 +258,24 @@ void main() {
       // What the engine answers the layer holds is what the field is left holding, and what the
       // frame the preview shows is made of.
       expect(
-        answered,
+        readBack,
         text,
         reason: 'the engine answered ${jsonEncode(text)} back as itself',
       );
       await waitFor(
         tester,
-        () => shownIn(tester, theTextField()) == answered,
-        'the field left with what the engine answers for ${jsonEncode(answered)}',
+        () => shownIn(tester, theTextField()) == readBack,
+        'the field left with what the engine answers for ${jsonEncode(readBack)}',
       );
       expect(
-        (await frameOf(tester, document, comp)).bytes,
+        (await frameOf(document, comp)).bytes,
         isNot(before.bytes),
-        reason: 'the frame the preview shows holds ${jsonEncode(answered)}',
+        reason: 'the frame the preview shows holds ${jsonEncode(readBack)}',
       );
     }
-  });
+  }, timeout: testLimit);
 
-  testWidgets('the parent\'s Birthday Card is opened in the pane, and every control '
+  boundedTestWidgets('the parent\'s Birthday Card is opened in the pane, and every control '
       'the engine answers a way of filling is filled the way its own type says, each '
       'one shown in the frame the preview shows', (WidgetTester tester) async {
     // The card must be in the app, put there for the pin the repository holds, before any of this.
@@ -264,12 +285,25 @@ void main() {
 
     // A screen tall enough for the whole card at once, so that every control the engine answers is
     // there to be filled in its turn, wherever a phone would have had to scroll for it.
-    await tester.binding.setSurfaceSize(const Size(1000, 4200));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+    // The size is put back by a tear-down registered before the change is asked: the change is
+    // made as it is asked, and a wait for it that fails must not leave it to the tests after.
+    addTearDown(() async {
+      await answered(
+        tester.binding.setSurfaceSize(null),
+        'the screen put back to its own size',
+      );
+    });
+    await answered(
+      tester.binding.setSurfaceSize(const Size(1000, 4200)),
+      'the screen made tall enough for the whole card',
+    );
 
     final EffectsDocument document = await openTextPane(tester, 'Birthday');
     await openCarriedCard(tester);
-    await tester.runAsync(document.refresh);
+    await answered(
+      document.refresh(),
+      'the document read after the card opened',
+    );
     // The engine puts the composition the instance plays in where a preview looks: it is the active
     // one, so the frame asked of it is the frame of the card.
     final int comp = document.activeComposition.value!.active!;
@@ -285,13 +319,14 @@ void main() {
         .widget<TemplateInstanceCard>(find.byType(TemplateInstanceCard))
         .opened
         .instance!;
-    final List<TemplateControl> answered = (await tester.runAsync(
-      instance.controls,
-    ))!;
-    expect(answered, isNotEmpty, reason: 'the engine answered no controls');
+    final List<TemplateControl> fromEngine = await answered(
+      instance.controls(),
+      'the controls the engine answers for the opened card',
+    );
+    expect(fromEngine, isNotEmpty, reason: 'the engine answered no controls');
     debugPrint(
       'the engine answered: <String>['
-      '${[for (final TemplateControl c in answered) '${c.name} (${c.kind}, ${c.type})']}]',
+      '${[for (final TemplateControl c in fromEngine) '${c.name} (${c.kind}, ${c.type})']}]',
     );
 
     // The project's own copies of the picture: what a media control is filled with, which the pane
@@ -313,7 +348,7 @@ void main() {
 
     final List<String> filled = <String>[];
     final List<String> answeredLines = <String>[];
-    for (final TemplateControl control in answered) {
+    for (final TemplateControl control in fromEngine) {
       final String name = control.name;
       if (!fillable.contains(control.type)) continue;
 
@@ -344,7 +379,7 @@ void main() {
         numberControlType => '${(num.tryParse(was) ?? 0) + 3}',
         _ => picture.path,
       };
-      final FrameData before = await frameOf(tester, document, comp);
+      final FrameData before = await frameOf(document, comp);
 
       await writeIn(
         tester,
@@ -364,7 +399,11 @@ void main() {
       // is two lines, which a field of one line would have joined); a colour as its parts, each
       // between nothing and everything, its alpha whole; a number as that number; a file as the item
       // the engine made of the project's own copy of it.
-      final Object? stored = (await tester.runAsync(instance.controls))!
+      final List<TemplateControl> readBack = await answered(
+        instance.controls(),
+        'the controls read back after $name was filled',
+      );
+      final Object? stored = readBack
           .singleWhere((TemplateControl each) => each.name == name)
           .value;
       switch (control.type) {
@@ -383,10 +422,11 @@ void main() {
           expect(stored, num.parse(fill), reason: name);
         default:
           expect(stored, isA<num>(), reason: '$name holds no item');
-          final Object? item = await tester.runAsync<Object?>(
-            () => document.engine.item.metadata(
+          final Object? item = await answered(
+            document.engine.item.metadata(
               item: ItemReference.id((stored! as num).toInt()),
             ),
+            'the item the engine made of the project\'s copy',
           );
           expect(item, <String, Object?>{
             'item': containsPair(
@@ -412,9 +452,12 @@ void main() {
         '${jsonEncode(shownOf(tester, name))}',
       );
 
-      await tester.runAsync(document.refresh);
+      await answered(
+        document.refresh(),
+        'the document read after $name was filled',
+      );
       expect(
-        (await frameOf(tester, document, comp)).bytes,
+        (await frameOf(document, comp)).bytes,
         isNot(before.bytes),
         reason:
             'the frame the preview shows holds $name as ${jsonEncode(fill)}',
@@ -428,7 +471,9 @@ void main() {
     expect(
       filled,
       hasLength(
-        answered.where((TemplateControl c) => fillable.contains(c.type)).length,
+        fromEngine
+            .where((TemplateControl c) => fillable.contains(c.type))
+            .length,
       ),
       reason: 'a control the engine answered a type for stands unfiled',
     );
@@ -441,11 +486,14 @@ void main() {
       hasLength(1),
       reason: 'the file was not copied into the project once',
     );
-    final FrameData standing = await frameOf(tester, document, comp);
+    final FrameData standing = await frameOf(document, comp);
     picture.deleteSync();
-    await tester.runAsync(document.refresh);
+    await answered(
+      document.refresh(),
+      'the document read after the original went',
+    );
     expect(
-      (await frameOf(tester, document, comp)).bytes,
+      (await frameOf(document, comp)).bytes,
       standing.bytes,
       reason:
           'the frame is made of the project\'s copy, not of the original file',
@@ -454,11 +502,11 @@ void main() {
     // Every control the engine answered is accounted for, each in its own row and in the engine's
     // order: the fillable ones above, each in the field its type says; the rest shown on the card
     // as ones there is no filling here, each with the words of its own type in its own row.
-    final List<TemplateControl> unfilled = answered
+    final List<TemplateControl> unfilled = fromEngine
         .where((TemplateControl c) => !fillable.contains(c.type))
         .toList();
     expect(cardRows(), <List<String>>[
-      for (final TemplateControl control in answered)
+      for (final TemplateControl control in fromEngine)
         rowOf(control, fillable: fillable.contains(control.type)),
     ], reason: 'a row of the card is not its own control\'s');
     debugPrint(
@@ -466,15 +514,21 @@ void main() {
       '${[for (final TemplateControl c in unfilled) '${c.name} (${c.type})']}]',
     );
     expect(fields.evaluate().length, filled.length);
-  });
+  }, timeout: testLimit);
 
-  testWidgets(
+  boundedTestWidgets(
     'a text is written to its own layer though another composition has become the '
     'active one, whose layer at the same place keeps its own',
     (WidgetTester tester) async {
       final EffectsDocument document = await openTextPane(tester, 'Two');
-      await tester.runAsync(() => addTextLayer(document));
-      await tester.runAsync(document.refresh);
+      await answered(
+        addTextLayer(document),
+        'a text layer added through the pane\'s own calls',
+      );
+      await answered(
+        document.refresh(),
+        'the document read after the layer was added',
+      );
       await until(tester, theTextField());
       final TextRow row = tester.widget<TextRow>(find.byType(TextRow));
       // A row that writes is one that is still read.
@@ -487,29 +541,39 @@ void main() {
       addTearDown(() => read.removeListener(heard));
 
       // The other composition has as many text layers as the first one's layer counts up to.
-      await tester.runAsync(() => document.engine.comp.new_(name: 'The other'));
+      await answered(
+        document.engine.comp.new_(name: 'The other'),
+        'the second composition made',
+      );
       for (int layer = 0; layer < row.layer; layer++) {
-        await tester.runAsync(document.engine.layer.newText);
+        await answered(
+          document.engine.layer.newText(),
+          'a text layer of the second composition',
+        );
       }
-      await tester.runAsync(document.refresh);
+      await answered(
+        document.refresh(),
+        'the document read after the second composition was filled',
+      );
       final int other = document.activeComposition.value!.active!;
       expect(other, isNot(row.comp));
 
       expect(
-        await tester.runAsync(
-          () => writeText(
+        await answered(
+          writeText(
             document,
             comp: row.comp,
             layer: row.layer,
             text: 'Its own',
           ),
+          'the write of the layer\'s own text',
         ),
         anyOf(isNull, 'Its own'),
       );
-      Future<List<Object?>> namesOf(int comp) async => switch (await document
-          .engine
-          .comp
-          .info(comp: ItemReference.id(comp))) {
+      Future<List<Object?>> namesOf(int comp) async => switch (await answered(
+        document.engine.comp.info(comp: ItemReference.id(comp)),
+        'the layers of composition $comp',
+      )) {
         {'layers': final List<Object?> layers} => <Object?>[
           for (final Object? layer in layers)
             if (layer case {'name': final Object? name}) name,
@@ -517,14 +581,10 @@ void main() {
         final Object? answered => fail('comp.info answered $answered'),
       };
       // A text layer is called what its text says until it is given a name of its own.
-      expect(await tester.runAsync(() => namesOf(row.comp)), <String>[
-        'Its own',
-      ]);
-      expect(
-        await tester.runAsync(() => namesOf(other)),
-        isNot(contains('Its own')),
-      );
+      expect(await namesOf(row.comp), <String>['Its own']);
+      expect(await namesOf(other), isNot(contains('Its own')));
     },
+    timeout: testLimit,
   );
 
   /// That the one card of the pane is gone, and [lines] say why an open is not offered.
@@ -537,15 +597,21 @@ void main() {
     );
   }
 
-  /// Makes [call] of [document]'s engine, and draws what the round after it reads.
-  Future<void> made(
+  /// Waits [making] of [document]'s engine under [what]'s words, the way the pane's
+  /// own round would: the call, then the round it asks for, then the frame that
+  /// shows what that round read.
+  Future<void> round(
     WidgetTester tester,
     EffectsDocument document,
-    Future<Object?> Function() call,
+    Future<void> making,
+    String what,
   ) async {
-    await tester.runAsync(call);
-    await tester.runAsync(document.refresh);
-    await tester.pump();
+    await answered(making, what);
+    await answered(document.refresh(), 'the document read after $what');
+    await pumpFrame(
+      tester,
+      'the frame drawing what the round after $what read',
+    );
   }
 
   /// The project called [name], with the card the app carries opened in its pane of text.
@@ -556,18 +622,28 @@ void main() {
     return document;
   }
 
-  testWidgets('an undo lets a card go, and no redo brings it back', (
+  boundedTestWidgets('an undo lets a card go, and no redo brings it back', (
     WidgetTester tester,
   ) async {
     final EffectsDocument document = await cardOpenedIn(tester, 'Undone');
-    await made(tester, document, document.undo);
+    await round(
+      tester,
+      document,
+      document.undo(),
+      'an undo through the document',
+    );
     expectGone();
-    await made(tester, document, document.redo);
+    await round(
+      tester,
+      document,
+      document.redo(),
+      'a redo through the document',
+    );
     expect(document.history.value!.canRedo, isFalse);
     expectGone();
-  });
+  }, timeout: testLimit);
 
-  testWidgets(
+  boundedTestWidgets(
     'a jump to another branch lets a card go, where that branch has an open of '
     'its own with the same ids',
     (WidgetTester tester) async {
@@ -577,9 +653,19 @@ void main() {
           .opened
           .instance!;
       final TemplateInstance first = shown();
-      await made(tester, document, () => first.set('Headline', 'The first'));
+      await round(
+        tester,
+        document,
+        first.set('Headline', 'The first'),
+        'the headline filled on the first card',
+      );
       while (document.history.value!.canUndo) {
-        await made(tester, document, document.undo);
+        await round(
+          tester,
+          document,
+          document.undo(),
+          'an undo back over the steps',
+        );
       }
       expectGone();
 
@@ -589,22 +675,31 @@ void main() {
       expect((second.comp, second.layer), (first.comp, first.layer));
 
       final HistoryState before = document.history.value!;
-      await made(tester, document, () => document.goTo(before.steps.last));
+      await round(
+        tester,
+        document,
+        document.goTo(before.steps.last),
+        'the jump to the branch of the last step',
+      );
       final HistoryState now = document.history.value!;
       expect(now.steps, hasLength(before.steps.length));
       expect(now.branches, before.branches);
       expect(now.steps[before.current].label, before.currentStep.label);
       expectGone(lines: 2);
       expect(
-        (await tester.runAsync(first.controls))!.first.value,
+        (await answered(
+          first.controls(),
+          'the first card\'s controls after the jump',
+        )).first.value,
         'The first',
         reason:
             'the ids are the first open\'s again, which nothing has written to',
       );
     },
+    timeout: testLimit,
   );
 
-  testWidgets('a composition made for a first text layer and the layer ride one undo '
+  boundedTestWidgets('a composition made for a first text layer and the layer ride one undo '
       'step, one undo takes the pair back, and a refusal of the layer\'s step '
       'leaves neither', (WidgetTester tester) async {
     final EffectsDocument document = await openTextPane(tester, 'Paired');
@@ -622,9 +717,10 @@ void main() {
     // left without its layer. That is the engine's, which the pane leans on by sending the two as
     // one batch.
     final RunStep layerStep = firstTextSteps.last;
-    final Object? refusal = await tester.runAsync<Object?>(() async {
-      try {
-        await document.engine.engine.batch(
+    Object? refusal;
+    try {
+      await answered(
+        document.engine.engine.batch(
           steps: <RunStep>[
             ...firstTextSteps.take(firstTextSteps.length - 1),
             RunStep(
@@ -633,12 +729,12 @@ void main() {
             ),
           ],
           label: addTextWords,
-        );
-        return null;
-      } on CraftException catch (refused) {
-        return refused;
-      }
-    });
+        ),
+        'the batch whose layer step the engine refuses',
+      );
+    } on CraftException catch (refused) {
+      refusal = refused;
+    }
     expect(
       refusal,
       isA<CraftException>().having(
@@ -647,7 +743,10 @@ void main() {
         contains(layerStep.command),
       ),
     );
-    await tester.runAsync(document.refresh);
+    await answered(
+      document.refresh(),
+      'the document read after the refused batch',
+    );
     expect(
       document.history.value!.steps,
       hasLength(1),
@@ -673,7 +772,7 @@ void main() {
       reason: 'the step says what it added',
     );
 
-    await made(tester, document, document.undo);
+    await round(tester, document, document.undo(), 'the undo of the pair');
     expect(
       document.compositions.value!.compositions,
       isEmpty,
@@ -686,44 +785,66 @@ void main() {
       findsOneWidget,
       reason: 'the pane says again that nothing is open to write in',
     );
-  });
+  }, timeout: testLimit);
 
-  testWidgets('a new project in this one\'s place lets a card go', (
+  boundedTestWidgets('a new project in this one\'s place lets a card go', (
     WidgetTester tester,
   ) async {
     final EffectsDocument document = await cardOpenedIn(tester, 'Replaced');
-    await made(tester, document, () => document.engine.file.newProject());
+    await round(
+      tester,
+      document,
+      document.engine.file.newProject(),
+      'a new project in the open project\'s place',
+    );
     expectGone();
-  });
+  }, timeout: testLimit);
 
-  testWidgets(
+  boundedTestWidgets(
     'the project opened again from its file, at the very path, lets a card go',
     (WidgetTester tester) async {
       final EffectsDocument document = await cardOpenedIn(tester, 'Reopened');
       final String path = document.project.value!.path!;
-      await made(tester, document, () => document.engine.file.save(path: path));
+      await round(
+        tester,
+        document,
+        document.engine.file.save(path: path),
+        'the project saved to its own path',
+      );
       expect(find.byType(TemplateInstanceCard), findsOneWidget);
-      await made(tester, document, () => document.engine.file.open(path: path));
+      await round(
+        tester,
+        document,
+        document.engine.file.open(path: path),
+        'the project opened again at its very path',
+      );
       expect(document.project.value!.path, path);
       expect(document.history.value!.canUndo, isFalse);
       expectGone();
     },
+    timeout: testLimit,
   );
 
-  testWidgets('a card opened and filled past the steps the engine keeps stays, and is filled '
+  boundedTestWidgets('a card opened and filled past the steps the engine keeps stays, and is filled '
       'again', (WidgetTester tester) async {
     await parentAsset(cardAsset, stamp: stampAsset, command: cardCommand);
     final EffectsDocument document = await openTextPane(tester, 'Long');
-    await made(
+    await round(
       tester,
       document,
-      () => document.engine.comp.new_(name: 'Steps'),
+      document.engine.comp.new_(name: 'Steps'),
+      'the composition made to fill the history',
     );
     int kept = 0;
     // Edits until one more adds no state: the engine keeps as many as it will.
     while (document.history.value!.steps.length > kept) {
       kept = document.history.value!.steps.length;
-      await made(tester, document, document.engine.layer.newNull);
+      await round(
+        tester,
+        document,
+        document.engine.layer.newNull(),
+        'an edit past what the engine keeps in its history',
+      );
     }
     await openCarriedCard(tester);
     for (final (String control, String text) in <(String, String)>[
@@ -744,28 +865,30 @@ void main() {
     }
     expect(document.history.value!.steps, hasLength(kept));
     expect(find.byType(TemplateInstanceCard), findsOneWidget);
-  });
+  }, timeout: testLimit);
 
-  testWidgets(
+  boundedTestWidgets(
     'an instance the engine no longer holds is shown gone, in the words '
     'the engine answers it gone with',
     (WidgetTester tester) async {
       final EffectsDocument document = await cardOpenedIn(tester, 'Away');
       final int comp = document.activeComposition.value!.active!;
       // A Set crosses no JSON: the engine's keys take lists, and the ids go as a list.
-      await made(
+      await round(
         tester,
         document,
-        () => document.engine.project.delete(
-          items: <Object>[ItemReference.id(comp)],
-        ),
+        document.engine.project.delete(items: <Object>[ItemReference.id(comp)]),
+        'the deletion of the instance\'s composition',
       );
       // The card stands at first: a deletion is an edit, and what the engine holds of the instance
       // is asked of it when someone asks.
       expect(find.byType(TemplateInstanceCard), findsOneWidget);
       final Finder read = find.byTooltip('Read its controls');
       await tester.ensureVisible(read);
-      await tester.pumpAndSettle();
+      await settleFrames(
+        tester,
+        'the scroll to Read its controls come to rest',
+      );
       await tester.tap(read);
       await waitFor(
         tester,
@@ -774,5 +897,6 @@ void main() {
       );
       expectGone();
     },
+    timeout: testLimit,
   );
 }

@@ -1,15 +1,18 @@
 // The pane of the part: the composition's picture at the playhead, and what moves the playhead.
+// What it shows when, and how a scrub, a play and a pause leave the playhead, is said once, in the
+// header of `preview_part.dart`.
 //
 // The library answers a preview of the engine as data — a texture to show, a play's clock — and
 // this pane is where that data becomes the picture: Flutter's `Texture` over the preview's own
 // texture, sized to the composition, over the pane's own background because the composition shows
 // through with its alpha.
 //
-// The frame shown is the one at the document's playhead, and it is asked again whenever the
-// document says the picture may be of a moment before: whenever the playhead moved, wherever it
-// was moved from, and whenever the project changed. An ask that is answered after a newer one was
-// made is dropped by the preview itself, so an ask for a place the finger has left cannot be the
-// frame last shown, and nothing queues behind it.
+// Everything the pane holds is one project's: a pane given another project is another state, and
+// the first one's preview, listeners and turn end with the state that held them, so whatever is
+// answered to a state that has gone finds nothing of the project after it to change. Within one
+// project, the preview is made and sized one step at a time, each step asked of the figures that
+// stand as it begins and the figures looked at again once it is answered; and an edit of the
+// playhead is ended by whichever of its ends comes first, which alone gives its turn back.
 
 import 'dart:async';
 
@@ -18,12 +21,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../common/edit_turn.dart';
 import '../common/failure_words.dart';
+import '../common/playhead_gesture.dart';
 import '../common/project_session.dart';
 import 'preview_bar.dart';
 
 /// The pane this part puts in the workspace: the composition that is active at the playhead, and
 /// the bar that plays it, pauses it, and moves the playhead.
-class PreviewPane extends StatefulWidget {
+class PreviewPane extends StatelessWidget {
   /// The pane of the project [session] holds open.
   const PreviewPane({super.key, required this.session});
 
@@ -31,10 +35,23 @@ class PreviewPane extends StatefulWidget {
   final ProjectSession session;
 
   @override
-  State<PreviewPane> createState() => _PreviewPaneState();
+  Widget build(BuildContext context) => _Stage(
+    // What the stage holds is the project's: its preview, the slices it listens to, its turn.
+    key: ObjectKey(session),
+    session: session,
+  );
 }
 
-class _PreviewPaneState extends State<PreviewPane> {
+class _Stage extends StatefulWidget {
+  const _Stage({super.key, required this.session});
+
+  final ProjectSession session;
+
+  @override
+  State<_Stage> createState() => _StageState();
+}
+
+class _StageState extends State<_Stage> {
   /// The preview of the engine the project is open on, once it was made.
   PreviewController? _preview;
 
@@ -48,36 +65,28 @@ class _PreviewPaneState extends State<PreviewPane> {
   /// the texture's, its frame rate and whole are the bar's and a play's.
   DocumentSlice<CompositionState>? _settings;
 
-  /// The texture's size as it was last asked: a new one is asked only when this differs, which is
-  /// what a composition being resized or replaced amounts to.
-  Size? _asked;
+  /// The size the preview was last made or resized to, as its answer said.
+  Size? _sized;
 
-  /// A preview on its way, which nothing else makes beside it.
-  bool _making = false;
+  /// Whether a step of the preview's making or sizing is on its way.
+  bool _keeping = false;
 
-  /// This pane's own drag of the playhead, and the turn it holds while it lasts.
-  DocumentGesture<double>? _put;
-  EditHold? _scrubHold;
-  bool get _scrubbing => _put != null;
-
-  /// The play's clock put onto the document as the play runs, and the turn the play holds. A play
-  /// changes the playhead as a drag of it does, so it takes the project's turn the same way and
-  /// gives it back when the play stands at its end.
-  DocumentGesture<double>? _mirror;
-  EditHold? _playHold;
+  /// This pane's own drag of the playhead, and a play, each from its beginning until it has
+  /// settled.
+  _PlayheadEdit? _scrub;
+  _PlayheadEdit? _played;
 
   /// What the last call answered against, in the engine's words, or `null` while the last one held
   /// no complaint.
   String? _fault;
 
-  // The preview's own news, each a function of its own so it can be given back with the preview:
-  // the texture's size moves the picture, and the status tells whether there is a picture to see.
-  void _onPixels() => setState(() {});
+  EffectsDocument get _document => widget.session.document;
 
-  /// The project's turn changed hands: what may start an edit of its own, this pane's play
-  /// among it, changes with it.
-  void _onTurn() => setState(() {});
-  void _onStatus() => setState(() {});
+  /// The project's turn changed hands, the preview's size or its status changed: what is shown,
+  /// and what may start an edit of its own, this pane's play among it, changes with it.
+  void _redraw() {
+    if (mounted) setState(() {});
+  }
 
   /// Says against the picture what [failure] said, in the engine's words, until the next call
   /// that went well.
@@ -85,70 +94,38 @@ class _PreviewPaneState extends State<PreviewPane> {
     if (mounted) setState(() => _fault = wordsOf(failure));
   }
 
-  EffectsDocument get _document => widget.session.document;
-
   @override
   void initState() {
     super.initState();
-    _follow();
-  }
-
-  @override
-  void didUpdateWidget(PreviewPane before) {
-    super.didUpdateWidget(before);
-    if (before.session.document == _document) return;
-    // Another project's document is another document's news: everything followed is let go and
-    // taken up again, and what the old one left behind ends with it.
-    _letGo();
-    _fault = null;
-    _follow();
-  }
-
-  @override
-  void dispose() {
-    _letGo();
-    super.dispose();
-  }
-
-  /// Takes up every slice the pane needs of the document it now stands on.
-  void _follow() {
     _document.activeComposition.addListener(_onCompositions);
     _document.playhead.addListener(_onPlayhead);
-    _document.history.addListener(_onHistory);
-    widget.session.edits.addListener(_onTurn);
+    _document.history.addListener(_showWhereThePlayheadStands);
+    widget.session.edits.addListener(_redraw);
     _onCompositions();
   }
 
-  /// Ends the preview and its play, lets go of every slice and every gesture, and gives back every
-  /// turn: whatever the pane held of the document it held it no more.
-  void _letGo() {
+  /// Ends the preview and its play, and lets go of every slice and every edit: an edit that has not
+  /// ended sends nothing more, and gives its turn back once what it sent has been answered.
+  @override
+  void dispose() {
     _document.activeComposition.removeListener(_onCompositions);
     _document.playhead.removeListener(_onPlayhead);
-    _document.history.removeListener(_onHistory);
-    widget.session.edits.removeListener(_onTurn);
-    _detachSettings();
-    final PlaybackController? playback = _playback;
-    _playback = null;
-    if (playback != null) {
-      playback.playhead.removeListener(_onPlayTick);
+    _document.history.removeListener(_showWhereThePlayheadStands);
+    widget.session.edits.removeListener(_redraw);
+    _settings?.removeListener(_onSettings);
+    _scrub?.drop();
+    _played?.drop();
+    if (_playback case final PlaybackController playback?) {
       playback.isPlaying.removeListener(_onPlaying);
+      playback.playhead.removeListener(_onPlayTick);
       playback.dispose();
     }
-    _mirror?.dispose();
-    _mirror = null;
-    _put?.dispose();
-    _put = null;
-    _playHold?.giveBack();
-    _playHold = null;
-    _scrubHold?.giveBack();
-    _scrubHold = null;
-    final PreviewController? preview = _preview;
-    _preview = null;
-    if (preview != null) {
-      preview.handle.pixelSize.removeListener(_onPixels);
-      preview.handle.status.removeListener(_onStatus);
+    if (_preview case final PreviewController preview?) {
+      preview.handle.pixelSize.removeListener(_redraw);
+      preview.handle.status.removeListener(_redraw);
       unawaited(preview.dispose());
     }
+    super.dispose();
   }
 
   // ---- What the document tells.
@@ -156,120 +133,105 @@ class _PreviewPaneState extends State<PreviewPane> {
   void _onCompositions() {
     final int? active = _document.activeComposition.value?.active;
     if (active == _comp) return;
-    _detachSettings();
+    _settings?.removeListener(_onSettings);
     _comp = active;
-    if (active != null) {
-      final DocumentSlice<CompositionState> settings = _document
-          .composition(active)
-          .settings;
-      _settings = settings;
-      settings.addListener(_onSettings);
-      // The slice is read from now; until it has an answer of its own there is no size to ask a
-      // preview for, and none was before, so one look is all it takes to get going.
-      if (settings.value case final CompositionState figures) {
-        _startPreview(figures);
-      }
-    }
-    _showWhereThePlayheadStands();
-    if (mounted) setState(() {});
+    _settings = active == null
+        ? null
+        : (_document.composition(active).settings..addListener(_onSettings));
+    _onSettings();
   }
 
   void _onSettings() {
-    final CompositionState? figures = _settings?.value;
-    if (figures == null || !mounted) return;
-    if (_preview == null) {
-      _startPreview(figures);
-    } else {
-      final Size size = Size(
-        figures.width.toDouble(),
-        figures.height.toDouble(),
-      );
-      if (size != _asked) _askSize(size);
-    }
+    unawaited(_keepUp());
     // A play keeps its own figures for its own length; whatever else changed, the frame asked for
     // is asked again through the playhead, which every such read comes with.
     _showWhereThePlayheadStands();
-    setState(() {});
+    _redraw();
   }
 
   void _onPlayhead() {
     _showWhereThePlayheadStands();
-    if (mounted) setState(() {});
-  }
-
-  void _onHistory() => _showWhereThePlayheadStands();
-
-  void _detachSettings() {
-    if (_settings case final DocumentSlice<CompositionState> settings?) {
-      settings.removeListener(_onSettings);
-    }
-    _settings = null;
-    _asked = null;
+    _redraw();
   }
 
   // ---- The preview: its making, its size, its frames.
 
-  /// Makes the one preview this pane holds, at the size of the composition that is active now.
-  Future<void> _startPreview(CompositionState figures) async {
-    if (_making || _preview != null || _comp == null) return;
-    _making = true;
-    final Size size = Size(figures.width.toDouble(), figures.height.toDouble());
+  /// Makes the one preview this pane holds and keeps it at the active composition's size, one step
+  /// at a time: each step is asked of the figures that stand as it begins, and once it is answered
+  /// the figures are looked at again, so a resize or another composition that came while a step
+  /// was on its way is the next step's. Figures a step was refused for are told, and asked again
+  /// only once the slice reads others, which it does only when they differ.
+  Future<void> _keepUp() async {
+    if (_keeping) return;
+    _keeping = true;
+    CompositionState? refused;
     try {
-      final PreviewController preview = await _document.engine.startPreview(
-        pixelSize: size,
-      );
-      if (!mounted) {
-        // The pane went away while the preview was on its way: it ends with it, unseen.
-        await preview.dispose();
-        return;
+      while (mounted) {
+        final CompositionState? figures = _settings?.value;
+        if (figures == null || identical(figures, refused)) return;
+        final Size wanted = Size(
+          figures.width.toDouble(),
+          figures.height.toDouble(),
+        );
+        if (_preview != null && wanted == _sized) return;
+        try {
+          if (_preview case final PreviewController preview?) {
+            await preview.setPixelSize(wanted);
+          } else {
+            final PreviewController made = await _document.engine.startPreview(
+              pixelSize: wanted,
+            );
+            if (!mounted) {
+              // The pane went away while the preview was on its way: it ends with it, unseen.
+              await made.dispose();
+              return;
+            }
+            _hold(made);
+          }
+          _sized = wanted;
+        } on Object catch (failure) {
+          refused = figures;
+          _failed(failure);
+        }
       }
-      _preview = preview;
-      _asked = size;
-      _making = false;
-      preview.handle.pixelSize.addListener(_onPixels);
-      preview.handle.status.addListener(_onStatus);
-      final PlaybackController playback = PlaybackController(
-        _document,
-        preview,
-      );
-      _playback = playback;
-      playback.isPlaying.addListener(_onPlaying);
-      setState(() {});
-      _showWhereThePlayheadStands();
-    } on Object catch (failure) {
-      _making = false;
-      _failed(failure);
+    } finally {
+      _keeping = false;
+      _redraw();
     }
   }
 
-  /// Asks the texture a new size: the same texture, the same play, at the composition's new pixels.
-  void _askSize(Size size) {
-    _asked = size;
-    unawaited(
-      _preview!.setPixelSize(size).catchError((Object failure) {
-        _failed(failure);
-      }),
-    );
+  /// Takes [made] up as the pane's preview, with the play over it, and shows the frame at the
+  /// playhead.
+  void _hold(PreviewController made) {
+    _preview = made;
+    made.handle.pixelSize.addListener(_redraw);
+    made.handle.status.addListener(_redraw);
+    _playback = PlaybackController(_document, made)
+      ..isPlaying.addListener(_onPlaying)
+      ..playhead.addListener(_onPlayTick);
+    _showWhereThePlayheadStands();
+    _redraw();
   }
 
-  /// Asks for the frame at the playhead, unless something is already drawing newer frames than
-  /// that: a play draws its own, and a drag of this pane's own playhead asks for every place it
-  /// passes itself, and a slice read a step behind the finger must not ask over it.
+  /// Asks for the frame at the playhead, unless an edit of the playhead is drawing newer frames
+  /// than that: a play draws its own, a scrub asks for every place it passes itself, and a slice
+  /// read a step behind either must not ask over them.
   void _showWhereThePlayheadStands() {
-    if (_preview == null || _comp == null) return;
-    if (_scrubbing || _playback?.isPlaying.value == true) return;
-    unawaited(_showAt(_document.playhead.value?.secondsOf(_comp) ?? 0));
+    if (_comp == null || _scrub != null || _played != null) return;
+    _showAt(_document.playhead.value?.secondsOf(_comp) ?? 0);
   }
 
-  Future<void> _showAt(double seconds) async {
-    final PreviewController? preview = _preview;
-    if (preview == null) return;
-    try {
-      await preview.showComp(seconds: seconds);
-      if (mounted && _fault != null) setState(() => _fault = null);
-    } on Object catch (failure) {
-      _failed(failure);
-    }
+  /// Asks for the frame at [seconds]. The newest ask outranks every one before it at the preview,
+  /// so an ask for a place the playhead has left is no frame the preview will end on, and nothing
+  /// queues behind it.
+  void _showAt(double seconds) {
+    final PlaybackController? playback = _playback;
+    if (playback == null) return;
+    unawaited(
+      playback.seek(seconds).then<void>((_) {
+        if (_fault != null && mounted) setState(() => _fault = null);
+      }, onError: _failed),
+    );
   }
 
   // ---- Playing and pausing.
@@ -284,70 +246,48 @@ class _PreviewPaneState extends State<PreviewPane> {
     if (hold == null) return;
     final double last = figures.duration - 1 / figures.frameRate;
     final double at = _positionAt();
-    final double from = at >= last ? 0 : at;
-    _playHold = hold;
+    final _PlayheadEdit play = _played = _PlayheadEdit(
+      _document,
+      hold,
+      from: at,
+    );
     try {
-      await playback.play(from: from, until: last);
-      if (!mounted || !playback.isPlaying.value) {
-        // The play stood at its end before the clock could be wired to the document, or the pane
-        // is gone; either way the turn is given back and nothing is mirrored.
-        hold.giveBack();
-        _playHold = null;
-        return;
-      }
-      _mirror = DocumentGesture<double>(
-        _document,
-        send: (double seconds) => _document.engine.time.set_(time: seconds),
-        from: from,
-      );
-      playback.playhead.addListener(_onPlayTick);
-      _mirror!.update(playback.playhead.value);
-      setState(() {});
+      await playback.play(from: at >= last ? 0 : at, until: last);
     } on Object catch (failure) {
-      hold.giveBack();
-      _playHold = null;
       _failed(failure);
-      if (mounted) setState(() {});
     }
+    // A play that was refused, or that stood at its end as it was answered, never ran, so no end
+    // of it is told: it ends here.
+    if (!mounted || !playback.isPlaying.value) await _settle(play);
+    _redraw();
   }
 
-  /// Stops the play and leaves the playhead at the frame the preview last drew.
+  /// Stops the play. The playhead comes to stand at the frame the preview last drew, which the
+  /// play's playhead says once the stop is answered, and the play's end waits for that.
   Future<void> _pause() async {
     final PlaybackController? playback = _playback;
-    if (playback == null) return;
-    try {
-      final PreviewShown? drawn = await playback.pause();
-      if (drawn != null) _mirror?.update(drawn.seconds);
-    } on Object catch (failure) {
-      _failed(failure);
-    }
-    // Whatever was drawn last is where the document's playhead stands from now; the play ending
-    // closes the mirror and gives the turn back, as it does when the play ends on its own.
+    final _PlayheadEdit? play = _played;
+    // A play that is ending is the last press's, or its clock's: a press of the button as it was
+    // built before has nothing left to stop.
+    if (playback == null || play == null || play.isOver) return;
+    final Completer<PreviewShown?> stopped = Completer<PreviewShown?>();
+    // The end is begun before the pause is asked, since the pause tells that the play has stopped
+    // before its stop is answered, and that news must find the end already under way.
+    final Future<void> settled = _settle(play, after: stopped.future);
+    stopped.complete(playback.pause());
+    await settled;
   }
 
   void _onPlayTick() {
-    _mirror?.update(_playback!.playhead.value);
-    if (mounted) setState(() {});
+    final PlaybackController? playback = _playback;
+    if (playback == null) return;
+    _played?.gesture.update(playback.playhead.value);
+    _redraw();
   }
 
   void _onPlaying() {
-    if (_playback?.isPlaying.value ?? false) return;
-    final DocumentGesture<double>? mirror = _mirror;
-    _mirror = null;
-    _playback?.playhead.removeListener(_onPlayTick);
-    _playHold?.giveBack();
-    _playHold = null;
-    unawaited(_endMirror(mirror));
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _endMirror(DocumentGesture<double>? mirror) async {
-    if (mirror == null) return;
-    try {
-      await mirror.end();
-    } on Object catch (failure) {
-      _failed(failure);
-    }
+    if (!(_playback?.isPlaying.value ?? false)) unawaited(_settle(_played));
+    _redraw();
   }
 
   // ---- This pane's own drag of the playhead.
@@ -355,73 +295,54 @@ class _PreviewPaneState extends State<PreviewPane> {
   bool _dragStart() {
     final EditHold? hold = widget.session.edits.take();
     if (hold == null) return false;
-    _scrubHold = hold;
-    _put = DocumentGesture<double>(
-      _document,
-      send: (double seconds) => _document.engine.time.set_(time: seconds),
-      from: _positionAt(),
-    );
+    _scrub = _PlayheadEdit(_document, hold, from: _positionAt());
     return true;
   }
 
   void _dragMove(double seconds) {
-    final DocumentGesture<double>? put = _put;
-    if (put == null) return;
-    put.update(seconds);
+    final _PlayheadEdit? scrub = _scrub;
+    // A scrub that is ending is the last drag's: a finger that came down on the bar before it
+    // turned the bar off began no drag of its own, and moves nothing.
+    if (scrub == null || scrub.isOver) return;
+    scrub.gesture.update(seconds);
     // The frame is asked at once, with no waiting for the document's round of the place: the
-    // newest ask outranks every one before it at the preview, so the picture runs to where the
-    // finger is, and an ask for a place it left is no frame the preview will end on.
-    unawaited(_askNewest(seconds));
+    // picture runs to where the finger is.
+    _showAt(seconds);
+    _redraw();
   }
 
-  Future<void> _askNewest(double seconds) async {
-    try {
-      if (_playback case final PlaybackController playback?) {
-        await playback.scrub(seconds);
-      } else {
-        await _preview?.showComp(seconds: seconds);
-      }
-    } on Object catch (failure) {
-      _failed(failure);
-    }
-  }
+  Future<void> _dragEnd() => _settle(_scrub);
 
-  Future<void> _dragEnd() => _letTheDragGo(cancel: false);
+  // ---- How an edit of the playhead ends.
 
-  void _dragCancel() => unawaited(_letTheDragGo(cancel: true));
-
-  Future<void> _letTheDragGo({required bool cancel}) async {
-    final DocumentGesture<double>? put = _put;
-    if (put == null) return;
-    _put = null;
-    try {
-      if (cancel) {
-        await put.cancel();
-      } else {
-        await put.end();
-      }
-    } on Object catch (failure) {
-      _failed(failure);
-    }
-    _scrubHold?.giveBack();
-    _scrubHold = null;
-    // The frame the playhead came to stand at, from the document now that its round has read the
-    // last place: the newest ask, whatever the finger passed over on its way here.
+  /// Ends [edit], a scrub or a play, once [after] has completed, and then shows the frame where the
+  /// playhead has come to stand: the one place such an edit ends. An edit that is ending already,
+  /// or has ended, is left to the end that has it.
+  Future<void> _settle(_PlayheadEdit? edit, {Future<Object?>? after}) async {
+    final Future<void>? ending = edit?.end(after: after, failed: _failed);
+    if (ending == null) return;
+    await ending;
+    if (!mounted) return;
+    if (identical(_scrub, edit)) _scrub = null;
+    if (identical(_played, edit)) _played = null;
     _showWhereThePlayheadStands();
-    if (mounted) setState(() {});
+    _redraw();
   }
 
   // ---- What is painted.
 
   /// Where the playhead stands as the bar and a play's `from` should know it: the play's own clock
-  /// while it runs, this pane's drag while it holds a place, the document otherwise.
+  /// while it runs, the place an edit put it while the document has not read that yet, the
+  /// document's otherwise.
   double _positionAt() {
     final PlaybackController? playback = _playback;
     if (playback != null && playback.isPlaying.value) {
       return playback.playhead.value;
     }
-    if (_put?.pending.value case final double held) return held;
-    return _document.playhead.value?.secondsOf(_comp) ?? 0;
+    return _scrub?.gesture.pending.value ??
+        _played?.gesture.pending.value ??
+        _document.playhead.value?.secondsOf(_comp) ??
+        0;
   }
 
   @override
@@ -442,7 +363,7 @@ class _PreviewPaneState extends State<PreviewPane> {
                 )
               : preview == null
               ? Center(
-                  child: _making
+                  child: _keeping
                       ? const CircularProgressIndicator()
                       : Text(
                           _fault ?? 'The preview is starting',
@@ -476,13 +397,12 @@ class _PreviewPaneState extends State<PreviewPane> {
                   onDragStart: _dragStart,
                   onDrag: _dragMove,
                   onDragEnd: _dragEnd,
-                  onDragCancel: _dragCancel,
                 ),
               ),
             ],
           ),
         ),
-        if (_wordsOfThePreview(scheme) case final String words)
+        if (_wordsOfThePreview() case final String words)
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
             child: Text(
@@ -498,7 +418,7 @@ class _PreviewPaneState extends State<PreviewPane> {
 
   /// What is said against the picture: the last call's refusal, or the preview's own state when it
   /// is not the picture, and nothing while all is well.
-  String? _wordsOfThePreview(ColorScheme scheme) {
+  String? _wordsOfThePreview() {
     if (_fault case final String fault?) return fault;
     if (_preview case final PreviewController preview?) {
       final PreviewStatus status = preview.handle.status.value;
@@ -512,6 +432,63 @@ class _PreviewPaneState extends State<PreviewPane> {
       };
     }
     return null;
+  }
+}
+
+/// An edit of the playhead that holds the project's turn: a scrub, which the finger moves, or a
+/// play, which its clock moves. It ends once, by whichever end comes first, and gives the turn
+/// back only once it has settled.
+final class _PlayheadEdit {
+  _PlayheadEdit(EffectsDocument document, this._hold, {required double from})
+    : gesture = playheadGesture(document, from: from);
+
+  final EditHold _hold;
+
+  /// What puts the playhead where the edit takes it.
+  final DocumentGesture<double> gesture;
+
+  /// Whether the edit has ended, or is ending.
+  bool get isOver => _over;
+  bool _over = false;
+
+  /// Ends the edit once [after] has completed: the gesture sends the place it was last given, the
+  /// engine answers it, the document reads it, and then the turn is given back, however each of
+  /// those went; what failed is told to [failed]. Answers `null`, and does nothing, for an edit
+  /// that has ended or is ending already.
+  Future<void>? end({
+    Future<Object?>? after,
+    required void Function(Object failure) failed,
+  }) {
+    if (_over) return null;
+    _over = true;
+    return _end(after, failed);
+  }
+
+  Future<void> _end(
+    Future<Object?>? after,
+    void Function(Object failure) failed,
+  ) async {
+    try {
+      await after;
+    } on Object catch (failure) {
+      failed(failure);
+    }
+    try {
+      await gesture.end();
+    } on Object catch (failure) {
+      failed(failure);
+    } finally {
+      _hold.giveBack();
+    }
+  }
+
+  /// Lets the edit go with the pane: an edit that has not ended sends nothing more, and gives the
+  /// turn back once what it sent has been answered.
+  void drop() {
+    if (_over) return;
+    _over = true;
+    gesture.dispose();
+    unawaited(gesture.callsAnswered.whenComplete(_hold.giveBack));
   }
 }
 

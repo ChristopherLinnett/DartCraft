@@ -6,6 +6,7 @@ import 'package:dart_craft_example/stand_in.dart';
 import 'package:dart_craft_example/texture_check.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:integration_waits/waits.dart';
 
 import 'preview_rig.dart';
 
@@ -15,15 +16,6 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   final rig = PreviewRig()..useHooks();
-
-  /// Waits until [done] holds, checking every 20 ms, for as long as the platform may take to act.
-  Future<void> until(bool Function() done, String what) async {
-    final limit = Stopwatch()..start();
-    while (!done()) {
-      if (limit.elapsed.inSeconds >= 20) fail('after 20 s still not: $what');
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    }
-  }
 
   /// Every status [handle] tells from now on.
   List<PreviewStatus> record(PreviewHandle handle) {
@@ -38,10 +30,14 @@ void main() {
     PreviewSource source,
     double seconds,
   ) async {
-    final shown = (await controller.show(source, seconds: seconds))!;
-    await until(
+    final shown = (await answered(
+      controller.show(source, seconds: seconds),
+      'the frame of $seconds seconds the preview is shown with',
+    ))!;
+    await waitUntil(
       () => controller.handle.status.value.state == PreviewState.ready,
-      'the preview is ready',
+      'the preview becoming ready after that show',
+      standsAt: () => controller.handle.status.value,
     );
     return shown;
   }
@@ -59,63 +55,75 @@ void main() {
 
   /// Leaves the screen and waits until [handle] is `lost`.
   Future<void> leave(PreviewHandle handle) async {
-    await leaveScreen();
-    await until(
+    await answered(leaveScreen(), 'the app being sent off the screen');
+    await waitUntil(
       () => handle.status.value.state == PreviewState.lost,
-      'the preview is lost',
+      'the preview becoming lost with the screen gone',
+      standsAt: () => handle.status.value,
     );
   }
 
   /// Comes back and waits until [handle] is `ready` and has been drawn after [before].
   Future<void> comeBack(PreviewHandle handle, PreviewShown before) async {
-    await returnToScreen();
-    await until(
+    await answered(
+      returnToScreen(),
+      'the app being brought back to the screen',
+    );
+    await waitUntil(
       () =>
           handle.status.value.state == PreviewState.ready &&
           (handle.shown.value?.presentedMicros ?? 0) > before.presentedMicros,
-      'the preview is ready and has drawn its last request again',
+      'the preview becoming ready and drawing its last request again',
+      standsAt: () => (handle.status.value, handle.shown.value),
     );
   }
 
-  testWidgets('a trip off the screen at rest loses the preview with no error, '
-      'and the last request is drawn again on the return with no call from '
-      'Dart', (tester) async {
-    final controller = await rig.preview(270, 480);
-    final handle = controller.handle;
-    final source = standInSource();
-    final heard = record(handle);
-    final before = await showAndSettle(controller, source, 1.25);
-    await rig.mount(tester, controller);
-    final textureId = handle.textureId;
+  boundedTestWidgets(
+    'a trip off the screen at rest loses the preview with no error, '
+    'and the last request is drawn again on the return with no call from '
+    'Dart',
+    (tester) async {
+      final controller = await rig.preview(270, 480);
+      final handle = controller.handle;
+      final source = standInSource();
+      final heard = record(handle);
+      final before = await showAndSettle(controller, source, 1.25);
+      await rig.mount(tester, controller);
+      final textureId = handle.textureId;
 
-    await leave(handle);
-    expect(handle.status.value.error, isNull);
-    await comeBack(handle, before);
+      await leave(handle);
+      expect(handle.status.value.error, isNull);
+      await comeBack(handle, before);
 
-    expect(handle.textureId, textureId);
-    expect(handle.shown.value!.seconds, 1.25);
-    expect(handle.shown.value!.source, same(source));
-    // `ready` with the first frame, then `lost` and `ready`, in that order, and nothing else.
-    expect(heard.map((status) => status.state), [
-      PreviewState.ready,
-      PreviewState.lost,
-      PreviewState.ready,
-    ]);
-    await expectShows(tester, 1.25);
-  });
+      expect(handle.textureId, textureId);
+      expect(handle.shown.value!.seconds, 1.25);
+      expect(handle.shown.value!.source, same(source));
+      // `ready` with the first frame, then `lost` and `ready`, in that order, and nothing else.
+      expect(heard.map((status) => status.state), [
+        PreviewState.ready,
+        PreviewState.lost,
+        PreviewState.ready,
+      ]);
+      await expectShows(tester, 1.25);
+    },
+    timeout: testLimit,
+  );
 
-  testWidgets('a trip during a play ends the play, and the return draws the '
+  boundedTestWidgets('a trip during a play ends the play, and the return draws the '
       'last request once and does not play again', (tester) async {
     final controller = await rig.preview(270, 480);
     final handle = controller.handle;
     final source = standInSource();
-    final playback = await controller.play(
-      source,
-      from: 0,
-      framesPerSecond: 30,
+    final playback = await answered(
+      controller.play(source, from: 0, framesPerSecond: 30),
+      'the play running while the app trips off the screen',
     );
     await rig.mount(tester, controller);
-    await tester.pump(const Duration(milliseconds: 300));
+    await pumpFrame(
+      tester,
+      'the frames of the play before the app trips off the screen',
+      after: const Duration(milliseconds: 300),
+    );
     expect(playback.startMicros, greaterThan(0));
 
     await leave(handle);
@@ -123,79 +131,117 @@ void main() {
     await comeBack(handle, atLost);
     final drawn = handle.shown.value!;
     // A play that was running would put thirty frames a second into the texture and report each.
-    await tester.pump(const Duration(seconds: 1));
+    await pumpFrame(
+      tester,
+      'a second of frames after the return, in which a running play would draw',
+      after: const Duration(seconds: 1),
+    );
     expect(handle.shown.value, drawn);
     expect(handle.status.value.state, PreviewState.ready);
     expect(handle.status.value.error, isNull);
-  });
+  }, timeout: testLimit);
 
-  testWidgets('a request made while the app is off the screen is drawn when it '
+  boundedTestWidgets('a request made while the app is off the screen is drawn when it '
       'is back, and the ask is answered then', (tester) async {
     final controller = await rig.preview(270, 480);
     final handle = controller.handle;
-    final first = (await controller.show(standInSource(), seconds: 1))!;
+    final first = (await answered(
+      controller.show(standInSource(), seconds: 1),
+      'the frame drawn before the app leaves the screen',
+    ))!;
     await rig.mount(tester, controller);
     await leave(handle);
 
+    // The show's own answer, watched as it comes; its failure is heard where it is waited for.
     final asked = controller.show(standInSource(), seconds: 2.5);
-    var answered = false;
-    unawaited(asked.then((_) => answered = true));
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    expect(answered, isFalse);
+    var answerCame = false;
+    unawaited(asked.then((_) => answerCame = true, onError: (Object _) {}));
+    await spend(
+      const Duration(milliseconds: 300),
+      'the answer that is to stay away while the app is off the screen',
+    );
+    expect(answerCame, isFalse);
 
-    await returnToScreen();
-    final shown = await asked.timeout(const Duration(seconds: 20));
+    await answered(
+      returnToScreen(),
+      'the app being brought back with a show asked',
+    );
+    final shown = await answered(
+      asked,
+      'the show asked while the app was off the screen, answered on its return',
+    );
     expect(shown!.seconds, 2.5);
     expect(shown.presentedMicros, greaterThan(first.presentedMicros));
-    await until(
+    await waitUntil(
       () => handle.status.value.state == PreviewState.ready,
-      'the preview is ready',
+      'the preview becoming ready after the show asked off screen',
+      standsAt: () => handle.status.value,
     );
     await expectShows(tester, 2.5);
-  });
+  }, timeout: testLimit);
 
-  testWidgets('a hundred trips leave the preview ready each time on the same '
-      'texture, drawing the same picture', (tester) async {
-    final controller = await rig.preview(270, 480);
-    final handle = controller.handle;
-    final heard = record(handle);
-    await showAndSettle(controller, standInSource(), 1.25);
-    await rig.mount(tester, controller);
-    final textureId = handle.textureId;
-    for (var trip = 0; trip < 100; trip++) {
-      final before = handle.shown.value!;
+  boundedTestWidgets(
+    'a hundred trips leave the preview ready each time on the same '
+    'texture, drawing the same picture',
+    (tester) async {
+      final controller = await rig.preview(270, 480);
+      final handle = controller.handle;
+      final heard = record(handle);
+      await showAndSettle(controller, standInSource(), 1.25);
+      await rig.mount(tester, controller);
+      final textureId = handle.textureId;
+      for (var trip = 0; trip < 100; trip++) {
+        final before = handle.shown.value!;
+        await leave(handle);
+        await comeBack(handle, before);
+        expect(handle.status.value.error, isNull, reason: 'trip $trip');
+      }
+      expect(handle.textureId, textureId);
+      // The first frame's, and two for each trip.
+      expect(heard.length, 201);
+      await expectShows(tester, 1.25);
+    },
+    // A hundred trips off the screen and back take more wall than a suite's test
+    // limit, so this test names a longer one of its own; every wait inside still keeps
+    // its patience' share of this longer time, and no single wait grows with it.
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
+
+  boundedTestWidgets(
+    'memory running short while the app is off the screen leaves the '
+    'preview lost as it was, tells Dart nothing more, and the return draws '
+    'once',
+    (tester) async {
+      final controller = await rig.preview(270, 480);
+      final handle = controller.handle;
+      final heard = record(handle);
+      final before = await showAndSettle(controller, standInSource(), 1);
+      await rig.mount(tester, controller);
       await leave(handle);
+      // Android takes the surface again for each trim, with no return between.
+      await answered(
+        runShortOfMemory(),
+        'the device being asked to run short of memory, the first time',
+      );
+      await answered(
+        runShortOfMemory(),
+        'the device being asked to run short of memory, the second time',
+      );
+      // Flutter draws no frame while the app is away, so there is none to pump.
+      await spend(
+        const Duration(milliseconds: 200),
+        'the loss to reach the status with no frame to carry it',
+      );
+      expect(handle.status.value.state, PreviewState.lost);
       await comeBack(handle, before);
-      expect(handle.status.value.error, isNull, reason: 'trip $trip');
-    }
-    expect(handle.textureId, textureId);
-    // The first frame's, and two for each trip.
-    expect(heard.length, 201);
-    await expectShows(tester, 1.25);
-  });
-
-  testWidgets('memory running short while the app is off the screen leaves the '
-      'preview lost as it was, tells Dart nothing more, and the return draws '
-      'once', (tester) async {
-    final controller = await rig.preview(270, 480);
-    final handle = controller.handle;
-    final heard = record(handle);
-    final before = await showAndSettle(controller, standInSource(), 1);
-    await rig.mount(tester, controller);
-    await leave(handle);
-    // Android takes the surface again for each trim, with no return between.
-    await runShortOfMemory();
-    await runShortOfMemory();
-    // Flutter draws no frame while the app is away, so there is none to pump.
-    await Future<void>.delayed(const Duration(milliseconds: 200));
-    expect(handle.status.value.state, PreviewState.lost);
-    await comeBack(handle, before);
-    expect(heard.map((status) => status.state), [
-      PreviewState.ready,
-      PreviewState.lost,
-      PreviewState.ready,
-    ]);
-    expect(heard.where((status) => status.error != null), isEmpty);
-    await expectShows(tester, 1);
-  });
+      expect(heard.map((status) => status.state), [
+        PreviewState.ready,
+        PreviewState.lost,
+        PreviewState.ready,
+      ]);
+      expect(heard.where((status) => status.error != null), isEmpty);
+      await expectShows(tester, 1);
+    },
+    timeout: testLimit,
+  );
 }

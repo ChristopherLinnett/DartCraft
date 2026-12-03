@@ -12,6 +12,9 @@ import 'package:dart_craft_example/main.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:integration_waits/waits.dart';
+
+import 'stand_in_engine.dart';
 
 /// A messenger whose Dart never gets to say that it heard a job's answer, as a Dart that restarts in that moment
 /// does not: everything else crosses as it does in an app.
@@ -47,7 +50,8 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   /// Everything [job] says and how it ends, in the order the app hears it: each report's `done`, then `closed` when
-  /// its stream closes and `result` or `failed` when its answer arrives.
+  /// its stream closes and `result` or `failed` when its answer arrives. It watches the job's own answer and waits
+  /// for nothing: a test that needs the answer waits for it with its own words.
   List<Object> heard(CraftJob job) {
     final said = <Object>[];
     job.progress.listen(
@@ -64,51 +68,83 @@ void main() {
   }
 
   /// Lets what is already on its way from the native side arrive.
-  Future<void> settle() =>
-      Future<void>.delayed(const Duration(milliseconds: 100));
+  Future<void> settle() => spend(
+    const Duration(milliseconds: 100),
+    'what is on its way from the native side to arrive',
+  );
 
-  test('a job reports its progress in order and ends with the engine\'s '
+  Future<(CraftEngine, Future<void> Function(CraftEngine))> start() =>
+      startStandIn('a stand-in engine start for a job');
+
+  boundedTest('a job reports its progress in order and ends with the engine\'s '
       'reply', () async {
-    final engine = await CraftEngine.start(standInNoun);
+    final (engine, shutDown) = await start();
     // The test opens each report and waits for it before the next, so no report is overtaken and the job stays
     // open while its last report is on its way.
-    final job = await engine.startJob('count', {
-      'beats': 5,
-      'latch': 'progress',
-    });
+    final job = await answered(
+      engine.startJob('count', {'beats': 5, 'latch': 'progress'}),
+      'the job of five beats',
+    );
     final reports = <Progress>[];
     job.progress.listen(reports.add);
     for (var beat = 1; beat <= 5; beat++) {
-      final arrived = job.progress.firstWhere((report) => report.done == beat);
-      await engine.request('openLatch', {'name': 'progress', 'to': beat});
-      await arrived;
+      final arrived = answered(
+        job.progress.firstWhere((report) => report.done == beat),
+        'the report of the beat that was to be told',
+      );
+      await Future.wait(<Future<Object?>>[
+        arrived,
+        answered(
+          engine.request('openLatch', {'name': 'progress', 'to': beat}),
+          'the latch opened to beat $beat',
+        ),
+      ]);
     }
-    await engine.request('openLatch', {'name': 'progress', 'to': 6});
-    expect(await job.result, {'counted': 5});
+    await answered(
+      engine.request('openLatch', {'name': 'progress', 'to': 6}),
+      'the latch opened past the last beat',
+    );
+    expect(await answered(job.result, 'the job, at its own end'), {
+      'counted': 5,
+    });
     expect(reports, hasLength(5));
     expect(reports.first, const Progress(done: 1, total: 5));
     expect(reports.last, const Progress(done: 5, total: 5, secondsLeft: 0));
     expect([for (final report in reports) report.done], [1, 2, 3, 4, 5]);
-    await engine.shutDown();
-  });
+    await answered(shutDown(engine), 'the shut down');
+  }, timeout: testLimit);
 
-  test('a job that fails ends as the engine\'s refusal, after its '
+  boundedTest('a job that fails ends as the engine\'s refusal, after its '
       'progress', () async {
-    final engine = await CraftEngine.start(standInNoun);
-    final job = await engine.startJob('count', {
-      'beats': 2,
-      'latch': 'refused',
-      'fail': {'kind': 'io', 'detail': 'the disk is full'},
-    });
+    final (engine, shutDown) = await start();
+    final job = await answered(
+      engine.startJob('count', {
+        'beats': 2,
+        'latch': 'refused',
+        'fail': {'kind': 'io', 'detail': 'the disk is full'},
+      }),
+      'the started job',
+    );
     final said = heard(job);
     for (var beat = 1; beat <= 2; beat++) {
-      final arrived = job.progress.firstWhere((report) => report.done == beat);
-      await engine.request('openLatch', {'name': 'refused', 'to': beat});
-      await arrived;
+      final arrived = answered(
+        job.progress.firstWhere((report) => report.done == beat),
+        'the report of the beat that was to be told',
+      );
+      await Future.wait(<Future<Object?>>[
+        arrived,
+        answered(
+          engine.request('openLatch', {'name': 'refused', 'to': beat}),
+          'the latch opened to beat $beat',
+        ),
+      ]);
     }
-    await engine.request('openLatch', {'name': 'refused', 'to': 3});
+    await answered(
+      engine.request('openLatch', {'name': 'refused', 'to': 3}),
+      'the latch opened past the last beat',
+    );
     await expectLater(
-      job.result,
+      answered(job.result, 'the job, at its own end'),
       throwsA(
         isA<IoException>().having(
           (error) => error.message,
@@ -119,264 +155,425 @@ void main() {
     );
     await settle();
     expect(said, [1, 2, 'closed', 'failed']);
-    await engine.shutDown();
-  });
+    await answered(shutDown(engine), 'the shut down');
+  }, timeout: testLimit);
 
-  test('a cancelled job stops in the engine and ends as cancelled', () async {
-    final engine = await CraftEngine.start(standInNoun);
-    final job = await engine.startJob('count', {
-      'beats': 2000,
-      'latch': 'stop',
-    });
-    final said = heard(job);
-    final onFirst = job.progress.first;
-    await engine.request('openLatch', {'name': 'stop', 'to': 1});
-    await onFirst;
-    // The engine waits at the next gate: the cancel wakes it there, as the next beat would have.
-    await job.cancel();
-    await expectLater(job.result, throwsA(isA<CancelledException>()));
-    await settle();
-    expect(said.last, 'failed');
-    expect(said[said.length - 2], 'closed');
-    // The engine is free again: the job no longer holds its thread.
-    expect(await engine.request('echo', {'after': 'cancel'}), {
-      'after': 'cancel',
-    });
-    await engine.shutDown();
-  });
+  boundedTest(
+    'a cancelled job stops in the engine and ends as cancelled',
+    () async {
+      final (engine, shutDown) = await start();
+      final job = await answered(
+        engine.startJob('count', {'beats': 2000, 'latch': 'stop'}),
+        'the started job',
+      );
+      final said = heard(job);
+      final onFirst = answered(job.progress.first, 'the first progress report');
+      await Future.wait(<Future<Object?>>[
+        onFirst,
+        answered(
+          engine.request('openLatch', {'name': 'stop', 'to': 1}),
+          'the latch opening',
+        ),
+      ]);
+      // The engine waits at the next gate: the cancel wakes it there, as the next beat would have.
+      await answered(job.cancel(), 'the cancel');
+      await expectLater(
+        answered(job.result, 'the job at its own end'),
+        throwsA(isA<CancelledException>()),
+      );
+      await settle();
+      expect(said.last, 'failed');
+      expect(said[said.length - 2], 'closed');
+      // The engine is free again: the job no longer holds its thread.
+      expect(
+        await answered(
+          engine.request('echo', {'after': 'cancel'}),
+          'the echo after the cancel',
+        ),
+        {'after': 'cancel'},
+      );
+      await answered(shutDown(engine), 'the shut down');
+    },
+    timeout: testLimit,
+  );
 
-  test('a job cancelled before its first report ends cleanly, having '
+  boundedTest('a job cancelled before its first report ends cleanly, having '
       'reported nothing', () async {
-    final engine = await CraftEngine.start(standInNoun);
-    final job = await engine.startJob('count', {'beats': 5, 'latch': 'early'});
+    final (engine, shutDown) = await start();
+    final job = await answered(
+      engine.startJob('count', {'beats': 5, 'latch': 'early'}),
+      'the started job',
+    );
     final said = heard(job);
     // The engine waits at the first gate: the cancel finds the job before any report and wakes it there.
-    await job.cancel();
-    await expectLater(job.result, throwsA(isA<CancelledException>()));
+    await answered(job.cancel(), 'the cancel');
+    await expectLater(
+      answered(job.result, 'the job at its own end'),
+      throwsA(isA<CancelledException>()),
+    );
     await settle();
     expect(said, ['closed', 'failed']);
-    await engine.shutDown();
-  });
+    await answered(shutDown(engine), 'the shut down');
+  }, timeout: testLimit);
 
-  test('a job cancelled after its last report ends cleanly', () async {
-    final engine = await CraftEngine.start(standInNoun);
-    final job = await engine.startJob('count', {
-      'beats': 2,
-      'latch': 'lastreport',
-    });
+  boundedTest('a job cancelled after its last report ends cleanly', () async {
+    final (engine, shutDown) = await start();
+    final job = await answered(
+      engine.startJob('count', {'beats': 2, 'latch': 'lastreport'}),
+      'the started job',
+    );
     final said = heard(job);
     for (var beat = 1; beat <= 2; beat++) {
-      final arrived = job.progress.firstWhere((report) => report.done == beat);
-      await engine.request('openLatch', {'name': 'lastreport', 'to': beat});
-      await arrived;
+      final arrived = answered(
+        job.progress.firstWhere((report) => report.done == beat),
+        'the report of the beat that was to be told',
+      );
+      await Future.wait(<Future<Object?>>[
+        arrived,
+        answered(
+          engine.request('openLatch', {'name': 'lastreport', 'to': beat}),
+          'the latch opening',
+        ),
+      ]);
     }
     // The engine waits once more before its answer: the cancel comes to a job that has reported everything and
     // has not answered yet.
-    await job.cancel();
+    await answered(job.cancel(), 'the cancel');
     // The work ran to its end and the call answered it; the cancel reached the call as it ended, so the finished
     // answer is thrown away and the job ends as cancelled, the same on both platforms. The words that carry the
     // kind are each platform's own, so only the kind is held here.
-    await expectLater(job.result, throwsA(isA<CancelledException>()));
-    await settle();
-    expect(said, [1, 2, 'closed', 'failed']);
-    // Cancelling again, now that it has ended, changes nothing.
-    await job.cancel();
-    await engine.shutDown();
-  });
-
-  test('a job cancelled after its last report, whose engine then fails it, '
-      'ends with the engine\'s failure', () async {
-    final engine = await CraftEngine.start(standInNoun);
-    final job = await engine.startJob('count', {
-      'beats': 2,
-      'latch': 'lastrefusal',
-      'fail': {'kind': 'io', 'detail': 'the disk is full'},
-    });
-    final said = heard(job);
-    for (var beat = 1; beat <= 2; beat++) {
-      final arrived = job.progress.firstWhere((report) => report.done == beat);
-      await engine.request('openLatch', {'name': 'lastrefusal', 'to': beat});
-      await arrived;
-    }
-    // The engine waits once more before its answer: the cancel comes to a job that has reported everything, and
-    // the refusal it waits with stands.
-    await job.cancel();
-    // The cancel reached the job while it ran, and the engine failed it all the same. A failure is no answer for
-    // a cancel to take the place of: what the engine failed the job with stands, on both platforms.
     await expectLater(
-      job.result,
-      throwsA(
-        isA<IoException>().having(
-          (error) => error.message,
-          'message',
-          contains('the disk is full'),
-        ),
-      ),
+      answered(job.result, 'the job at its own end'),
+      throwsA(isA<CancelledException>()),
     );
     await settle();
     expect(said, [1, 2, 'closed', 'failed']);
-    await engine.shutDown();
-  });
+    // Cancelling again, now that it has ended, changes nothing.
+    await answered(job.cancel(), 'the second cancel');
+    await answered(shutDown(engine), 'the shut down');
+  }, timeout: testLimit);
 
-  test('a hundred reports and the reply at once: none reaches the app after '
-      'the result, and every one it gets is in order', () async {
-    final engine = await CraftEngine.start(standInNoun);
-    var reports = 0;
-    for (var run = 0; run < 20; run++) {
-      final job = await engine.startJob('count', {'beats': 100});
+  boundedTest(
+    'a job cancelled after its last report, whose engine then fails it, '
+    'ends with the engine\'s failure',
+    () async {
+      final (engine, shutDown) = await start();
+      final job = await answered(
+        engine.startJob('count', {
+          'beats': 2,
+          'latch': 'lastrefusal',
+          'fail': {'kind': 'io', 'detail': 'the disk is full'},
+        }),
+        'the started job',
+      );
       final said = heard(job);
-      expect(await job.result, {'counted': 100});
+      for (var beat = 1; beat <= 2; beat++) {
+        final arrived = answered(
+          job.progress.firstWhere((report) => report.done == beat),
+          'the report of the beat that was to be told',
+        );
+        await Future.wait(<Future<Object?>>[
+          arrived,
+          answered(
+            engine.request('openLatch', {'name': 'lastrefusal', 'to': beat}),
+            'the latch opening',
+          ),
+        ]);
+      }
+      // The engine waits once more before its answer: the cancel comes to a job that has reported everything, and
+      // the refusal it waits with stands.
+      await answered(job.cancel(), 'the cancel');
+      // The cancel reached the job while it ran, and the engine failed it all the same. A failure is no answer for
+      // a cancel to take the place of: what the engine failed the job with stands, on both platforms.
+      await expectLater(
+        answered(job.result, 'the job the engine was to fail, at its own end'),
+        throwsA(
+          isA<IoException>().having(
+            (error) => error.message,
+            'message',
+            contains('the disk is full'),
+          ),
+        ),
+      );
       await settle();
-      expect(said.sublist(said.length - 2), [
-        'closed',
-        'result',
-      ], reason: '$said');
-      final dones = said.sublist(0, said.length - 2).cast<int>();
-      expect(dones, [...dones]..sort(), reason: '$said');
-      expect(dones.toSet(), hasLength(dones.length), reason: '$said');
-      reports += dones.length;
-    }
-    // How many of the two thousand reports reached the app before a result: the rest were overtaken by it.
-    // ignore: avoid_print
-    print('reports heard before their result: $reports of 2000');
-    await engine.shutDown();
-  });
+      expect(said, [1, 2, 'closed', 'failed']);
+      await answered(shutDown(engine), 'the shut down');
+    },
+    timeout: testLimit,
+  );
 
-  test('two jobs on two engines report each to its own', () async {
-    final first = await CraftEngine.start(standInNoun);
-    final second = await CraftEngine.start(standInNoun);
-    final one = await first.startJob('count', {'beats': 4, 'latch': 'one'});
-    final two = await second.startJob('count', {'beats': 3, 'latch': 'two'});
+  boundedTest(
+    'a hundred reports and the reply at once: none reaches the app after '
+    'the result, and every one it gets is in order',
+    () async {
+      final (engine, shutDown) = await start();
+      var reports = 0;
+      for (var run = 0; run < 20; run++) {
+        final job = await answered(
+          engine.startJob('count', {'beats': 100}),
+          'the started job',
+        );
+        final said = heard(job);
+        expect(await answered(job.result, 'the job, at its own end'), {
+          'counted': 100,
+        });
+        await settle();
+        expect(said.sublist(said.length - 2), [
+          'closed',
+          'result',
+        ], reason: '$said');
+        final dones = said.sublist(0, said.length - 2).cast<int>();
+        expect(dones, [...dones]..sort(), reason: '$said');
+        expect(dones.toSet(), hasLength(dones.length), reason: '$said');
+        reports += dones.length;
+      }
+      // How many of the two thousand reports reached the app before a result: the rest were overtaken by it.
+      // ignore: avoid_print
+      print('reports heard before their result: $reports of 2000');
+      await answered(shutDown(engine), 'the shut down');
+    },
+    timeout: testLimit,
+  );
+
+  boundedTest('two jobs on two engines report each to its own', () async {
+    final (first, shutFirst) = await start();
+    final (second, shutSecond) = await start();
+    final one = await answered(
+      first.startJob('count', {'beats': 4, 'latch': 'one'}),
+      'the job on the first engine',
+    );
+    final two = await answered(
+      second.startJob('count', {'beats': 3, 'latch': 'two'}),
+      'the job on the second engine',
+    );
     expect(one.id, isNot(two.id));
     final ofOne = heard(one);
     final ofTwo = heard(two);
     // Each job waits at its own gate: every report of either arrives before the test opens the next.
     for (var beat = 1; beat <= 3; beat++) {
-      final onOne = one.progress.firstWhere((report) => report.done == beat);
-      await first.request('openLatch', {'name': 'one', 'to': beat});
-      final onTwo = two.progress.firstWhere((report) => report.done == beat);
-      await second.request('openLatch', {'name': 'two', 'to': beat});
-      await onOne;
-      await onTwo;
+      // Both reports are listened for before either gate opens, and the gates open in turn.
+      await Future.wait(<Future<Object?>>[
+        answered(
+          one.progress.firstWhere((report) => report.done == beat),
+          'the first job\'s report of the beat',
+        ),
+        answered(
+          two.progress.firstWhere((report) => report.done == beat),
+          'the second job\'s report of the beat',
+        ),
+        answered(
+          first.request('openLatch', {'name': 'one', 'to': beat}),
+          'the first job\'s latch opening',
+        ).then(
+          (_) => answered(
+            second.request('openLatch', {'name': 'two', 'to': beat}),
+            'the second job\'s latch opening',
+          ),
+        ),
+      ]);
     }
-    final onFour = one.progress.firstWhere((report) => report.done == 4);
-    await first.request('openLatch', {'name': 'one', 'to': 4});
-    await onFour;
-    await Future.wait([
-      first.request('openLatch', {'name': 'one', 'to': 5}),
-      second.request('openLatch', {'name': 'two', 'to': 4}),
+    final onFour = answered(
+      one.progress.firstWhere((report) => report.done == 4),
+      'the first job\'s report of its fourth beat',
+    );
+    await Future.wait(<Future<Object?>>[
+      onFour,
+      answered(
+        first.request('openLatch', {'name': 'one', 'to': 4}),
+        'the latch opening',
+      ),
     ]);
-    await Future.wait([one.result, two.result]);
+    await Future.wait([
+      answered(
+        first.request('openLatch', {'name': 'one', 'to': 5}),
+        'the opening of the first job\'s last latch',
+      ),
+      answered(
+        second.request('openLatch', {'name': 'two', 'to': 4}),
+        'the opening of the second job\'s last latch',
+      ),
+    ]);
+    await Future.wait([
+      answered(one.result, 'the first job, at its own end'),
+      answered(two.result, 'the second job, at its own end'),
+    ]);
     await settle();
     expect(ofOne, [1, 2, 3, 4, 'closed', 'result']);
     expect(ofTwo, [1, 2, 3, 'closed', 'result']);
-    await first.shutDown();
-    await second.shutDown();
-  });
+    await answered(shutFirst(first), 'the first engine\'s shut down');
+    await answered(shutSecond(second), 'the second engine\'s shut down');
+  }, timeout: testLimit);
 
-  test('after a restart of Dart the running job is found again, and its '
+  boundedTest('after a restart of Dart the running job is found again, and its '
       'result arrives', () async {
-    final engine = await CraftEngine.start(standInNoun);
-    final started = await engine.startJob('count', {
-      'beats': 12,
-      'latch': 'restart',
-    });
-    final onFirst = started.progress.first;
-    await engine.request('openLatch', {'name': 'restart', 'to': 1});
-    await onFirst;
+    final (engine, shutDown) = await start();
+    final started = await answered(
+      engine.startJob('count', {'beats': 12, 'latch': 'restart'}),
+      'the started job',
+    );
+    final onFirst = answered(
+      started.progress.first,
+      'the first progress report',
+    );
+    await Future.wait(<Future<Object?>>[
+      onFirst,
+      answered(
+        engine.request('openLatch', {'name': 'restart', 'to': 1}),
+        'the latch opened to beat 1',
+      ),
+    ]);
     // A hot restart drops every Dart object and keeps the native side: a second bridge is what the new Dart has,
     // and its listening takes the event channel over, as the new isolate's would.
     final restarted = CraftBridge();
-    final again = (await restarted.runningEngines(noun: standInNoun))
-        .singleWhere((found) => found.handle == engine.handle);
-    final found = (await again.jobs()).single;
+    final again = (await answered(
+      restarted.runningEngines(noun: standInNoun),
+      'the running engines after the restart',
+    )).singleWhere((found) => found.handle == engine.handle);
+    final found = (await answered(again.jobs(), 'the jobs')).single;
     expect(found.id, started.id);
     expect(found.method, 'count');
     final said = heard(found);
     // The new Dart opens the gate one step at a time too: every report after the restart reaches it before the next.
     for (var beat = 2; beat <= 12; beat++) {
-      final arrived = found.progress.firstWhere(
-        (report) => report.done == beat,
+      final arrived = answered(
+        found.progress.firstWhere((report) => report.done == beat),
+        'the report of the beat that was to be told',
       );
-      await again.request('openLatch', {'name': 'restart', 'to': beat});
-      await arrived;
+      await Future.wait(<Future<Object?>>[
+        arrived,
+        answered(
+          again.request('openLatch', {'name': 'restart', 'to': beat}),
+          'the latch opened to beat $beat, after the restart',
+        ),
+      ]);
     }
-    await again.request('openLatch', {'name': 'restart', 'to': 13});
-    expect(await found.result, {'counted': 12});
+    await answered(
+      again.request('openLatch', {'name': 'restart', 'to': 13}),
+      'the latch opened past the last beat',
+    );
+    expect(await answered(found.result, 'the found job at its own end'), {
+      'counted': 12,
+    });
     await settle();
     expect(said.sublist(said.length - 2), ['closed', 'result']);
     final dones = said.sublist(0, said.length - 2).cast<int>();
     expect(dones, isNotEmpty);
     expect(dones, [...dones]..sort());
     expect(dones.last, 12);
-    expect(await again.jobs(), isEmpty);
-    await again.shutDown();
-  });
+    expect(await answered(again.jobs(), 'the jobs'), isEmpty);
+    await answered(shutDown(again), 'the shut down');
+  }, timeout: testLimit);
 
-  test('a job that ended with no Dart to hear its answer is found after a '
-      'restart, with its result', () async {
-    final gone = CraftBridge(
-      binaryMessenger: _NeverTells(
-        ServicesBinding.instance.defaultBinaryMessenger,
-      ),
-    );
-    final engine = await gone.startEngine(standInNoun);
-    final started = await engine.startJob('count', {
-      'beats': 2,
-      'latch': 'quiet',
-    });
-    // The test opens every gate at once: the job runs to its end, and the answer waits there for a Dart that
-    // cannot hear it.
-    await engine.request('openLatch', {'name': 'quiet', 'to': 3});
-    expect(await started.result, {'counted': 2});
-    await settle();
-    Future<List<CraftJob>> jobsOfARestartedDart() async =>
-        (await CraftBridge().runningEngines())
-            .singleWhere((found) => found.handle == engine.handle)
-            .jobs();
-    final found = (await jobsOfARestartedDart()).single;
-    expect(found.id, started.id);
-    expect(found.method, 'count');
-    final said = heard(found);
-    expect(await found.result, {'counted': 2});
-    await settle();
-    expect(said, ['closed', 'result']);
-    // That Dart tells the native side it heard the answer as the answer reaches it, and nothing answers the telling: the
-    // test asks the native side until it has let the job go, and a side that never does fails the test by its limit.
-    while ((await CraftBridgeApi().listJobs()).any(
-      (held) => held.job == started.id,
-    )) {}
-    expect(await jobsOfARestartedDart(), isEmpty);
-    await engine.shutDown();
-  });
+  boundedTest(
+    'a job that ended with no Dart to hear its answer is found after a '
+    'restart, with its result',
+    () async {
+      final gone = CraftBridge(
+        binaryMessenger: _NeverTells(
+          ServicesBinding.instance.defaultBinaryMessenger,
+        ),
+      );
+      final shutDown = endsOnce((CraftEngine late) => late.shutDown());
+      final engine = await made(
+        gone.startEngine(standInNoun),
+        'a stand-in engine start on the Dart that cannot hear answers',
+        end: shutDown,
+      );
 
-  test('a job found after a restart is cancelled as any job is', () async {
-    final engine = await CraftBridge().startEngine(standInNoun);
-    final started = await engine.startJob('count', {
-      'beats': 2000,
-      'latch': 'latefound',
-    });
-    final onFirst = started.progress.first;
-    await engine.request('openLatch', {'name': 'latefound', 'to': 1});
-    await onFirst;
-    final restarted = CraftBridge();
-    final again = (await restarted.runningEngines()).singleWhere(
-      (found) => found.handle == engine.handle,
-    );
-    final found = (await again.jobs()).single;
-    // The engine waits at the next gate: the cancel found there ends the job as any other cancel does.
-    await found.cancel();
-    await expectLater(found.result, throwsA(isA<CancelledException>()));
-    await again.shutDown();
-  });
+      final started = await answered(
+        engine.startJob('count', {'beats': 2, 'latch': 'quiet'}),
+        'the started job',
+      );
+      // The test opens every gate at once: the job runs to its end, and the answer waits there for a Dart that
+      // cannot hear it.
+      await answered(
+        engine.request('openLatch', {'name': 'quiet', 'to': 3}),
+        'the latch opening',
+      );
+      expect(
+        await answered(started.result, 'the started job, at its own end'),
+        {'counted': 2},
+      );
+      await settle();
+      Future<List<CraftJob>> jobsOfARestartedDart() async => answered(
+        (await answered(
+          CraftBridge().runningEngines(),
+          'the running engines',
+        )).singleWhere((found) => found.handle == engine.handle).jobs(),
+        'the jobs of the restarted Dart',
+      );
+      final found = (await jobsOfARestartedDart()).single;
+      expect(found.id, started.id);
+      expect(found.method, 'count');
+      final said = heard(found);
+      expect(await answered(found.result, 'the found job at its own end'), {
+        'counted': 2,
+      });
+      await settle();
+      expect(said, ['closed', 'result']);
+      // That Dart tells the native side it heard the answer as the answer reaches it, and nothing answers the telling: the
+      // test asks the native side until it has let the job go, and a side that never does fails the test by its limit.
+      while ((await answered(
+        CraftBridgeApi().listJobs(),
+        'the jobs the native side still holds for the unheard answer',
+      )).any((held) => held.job == started.id)) {}
+      expect(await jobsOfARestartedDart(), isEmpty);
+      await answered(shutDown(engine), 'the shut down');
+    },
+    timeout: testLimit,
+  );
 
-  test('a job on an engine that has been shut down fails its result as '
+  boundedTest(
+    'a job found after a restart is cancelled as any job is',
+    () async {
+      final shutDown = endsOnce((CraftEngine late) => late.shutDown());
+      final engine = await made(
+        CraftBridge().startEngine(standInNoun),
+        'a stand-in engine start to be found again after a restart',
+        end: shutDown,
+      );
+      final started = await answered(
+        engine.startJob('count', {'beats': 2000, 'latch': 'latefound'}),
+        'the started job',
+      );
+      final onFirst = answered(
+        started.progress.first,
+        'the first progress report',
+      );
+      await Future.wait(<Future<Object?>>[
+        onFirst,
+        answered(
+          engine.request('openLatch', {'name': 'latefound', 'to': 1}),
+          'the latch opening',
+        ),
+      ]);
+      final restarted = CraftBridge();
+      final again = (await answered(
+        restarted.runningEngines(),
+        'the running engines',
+      )).singleWhere((found) => found.handle == engine.handle);
+      final found = (await answered(again.jobs(), 'the jobs')).single;
+      // The engine waits at the next gate: the cancel found there ends the job as any other cancel does.
+      await answered(found.cancel(), 'the cancel');
+      await expectLater(
+        answered(found.result, 'the found at its own end'),
+        throwsA(isA<CancelledException>()),
+      );
+      await answered(shutDown(again), 'the shut down');
+    },
+    timeout: testLimit,
+  );
+
+  boundedTest('a job on an engine that has been shut down fails its result as '
       'not-started', () async {
-    final engine = await CraftEngine.start(standInNoun);
-    await engine.shutDown();
-    final job = await engine.startJob('count', {'beats': 1});
+    final (engine, shutDown) = await start();
+    await answered(shutDown(engine), 'the shut down');
+    final job = await answered(
+      engine.startJob('count', {'beats': 1}),
+      'the job asked of the ended engine',
+    );
     await expectLater(
-      job.result,
+      answered(job.result, 'the job, at its own end'),
       throwsA(
         isA<InternalErrorException>().having(
           (error) => error.message,
@@ -385,5 +582,5 @@ void main() {
         ),
       ),
     );
-  });
+  }, timeout: testLimit);
 }

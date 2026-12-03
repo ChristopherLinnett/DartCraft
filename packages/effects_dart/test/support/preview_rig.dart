@@ -14,6 +14,8 @@ import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/core_transport.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'mcp_json.dart';
+
 /// A host with an engine started over it and a document over that engine, whose answers of the
 /// document's reads a test may change between the reads.
 final class PreviewRig {
@@ -41,10 +43,15 @@ final class PreviewRig {
   /// Every call of the preview, in the words a test weighs: what was asked of it, in order.
   final List<String> asked = <String>[];
 
-  /// The preview's calls of its own, each whole, beside the words.
+  /// The preview's calls of its own, each whole, beside the words: [shows] holds those the
+  /// preview began to draw, which a newer one that waits takes the place of before it begins.
   final List<PreviewCreateCall> creates = <PreviewCreateCall>[];
   final List<PreviewShowCall> shows = <PreviewShowCall>[];
   final List<PreviewPlayCall> plays = <PreviewPlayCall>[];
+
+  /// The seconds of every frame put into the texture, in the order they were put there: a show's
+  /// once it is drawn, and a play's as [drew] tells it. The last is the frame the texture shows.
+  final List<double> presented = <double>[];
 
   /// Commands the document's door sent that this rig answers with nothing, counted by their name.
   final Map<String, int> commands = <String, int>{};
@@ -55,6 +62,12 @@ final class PreviewRig {
 
   /// Held to keep a round's line on its way, so an answer may be told in any order.
   Completer<void>? round;
+
+  /// Held to keep the making of a preview on its way.
+  Completer<void>? creating;
+
+  /// What the next size asked of the preview is refused with, once.
+  CraftException? refuseSize;
 
   /// Whether the host answers and an engine runs over it. A widget test's messenger belongs to
   /// the test's own zone, so a rig must be started there, not beside it: [start] is what a test
@@ -72,9 +85,10 @@ final class PreviewRig {
       ..onStart((_) => 7)
       ..onRequest(_command)
       ..onMcp(_answer)
-      ..onPreviewCreate((PreviewCreateCall create) {
+      ..onPreviewCreate((PreviewCreateCall create) async {
         creates.add(create);
         asked.add('create ${create.width}x${create.height}');
+        await creating?.future;
         return (
           textureId: 41,
           feed: PreviewFeed.frame,
@@ -86,6 +100,7 @@ final class PreviewRig {
         shows.add(show);
         asked.add('show ${show.seconds}');
         await drawing?.future;
+        presented.add(show.seconds);
         return (seconds: show.seconds, presentedMicros: Timeline.now);
       })
       ..onPreviewPlay((PreviewPlayCall play) {
@@ -96,6 +111,10 @@ final class PreviewRig {
       ..onPreviewStop((_) => asked.add('stop'))
       ..onPreviewSize((PreviewSizeCall size) {
         asked.add('size ${size.width}x${size.height}');
+        if (refuseSize case final CraftException refusal?) {
+          refuseSize = null;
+          throw refusal;
+        }
         return Size(size.width.toDouble(), size.height.toDouble());
       })
       ..onPreviewEnd((_) => asked.add('end'));
@@ -114,6 +133,10 @@ final class PreviewRig {
     host.uninstall();
   }
 
+  /// Another document over the same engine, as a second project an editor opens is: it reads
+  /// the same tables, and the test ends it.
+  EffectsDocument anotherDocument() => EffectsDocument(CoreTransport(craft));
+
   /// What the last `show` of the preview asked for, in seconds, or `null` where none yet.
   double? get lastShow => shows.isEmpty ? null : shows.last.seconds;
 
@@ -121,16 +144,20 @@ final class PreviewRig {
   double get playheadSeconds => document.playhead.value?.secondsOf(comp) ?? 0;
 
   /// Has the preview draw the frame at [seconds], as its own report would.
-  Future<void> drew(double seconds) => host.reportPreview(
-    PreviewReport(
-      preview: 1,
-      shown: (seconds: seconds, presentedMicros: Timeline.now),
-    ),
-  );
+  Future<void> drew(double seconds) {
+    presented.add(seconds);
+    return host.reportPreview(
+      PreviewReport(
+        preview: 1,
+        shown: (seconds: seconds, presentedMicros: Timeline.now),
+      ),
+    );
+  }
 
   /// A call of the engine's door: the typed commands the panes make. Each is answered with
-  /// nothing, and the ones that move the playhead or dirty the project are read and remembered,
-  /// so the next round tells what the engine would hold.
+  /// nothing, and what it changes is remembered, so the next round tells what the engine would
+  /// hold: `time.set` moves the playhead and makes no step of the history, as the engine makes
+  /// none, and every other command but a project's opening and saving is a step.
   String _command(RequestCall call) {
     // The door's calls cross as one `exec` request whose parameters name the command.
     final Map<String, Object?> whole =
@@ -141,7 +168,6 @@ final class PreviewRig {
     switch (name) {
       case EngineCommandIds.timeSet:
         playhead = (arguments['time']! as num).toDouble();
-        steps++;
       case EngineCommandIds.fileOpen ||
           EngineCommandIds.fileSaveAs ||
           EngineCommandIds.fileNewProject:
@@ -265,9 +291,6 @@ final class PreviewRig {
   };
 }
 
-/// One entry's JSON-RPC answer, of [id], holding [json] as the text the engine writes it in.
-String _said(int id, Object? json) {
-  final String text = jsonEncode(json is String ? json : jsonEncode(json));
-  return '{"id":$id,"jsonrpc":"2.0","result":{"content":[{"text":$text,'
-      '"type":"text"}],"isError":false}}';
-}
+/// One entry's answer, of [id], holding [json] as the text the engine writes it in.
+String _said(int id, Object? json) =>
+    jsonEncode(toolAnswer(id, json is String ? json : jsonEncode(json)));

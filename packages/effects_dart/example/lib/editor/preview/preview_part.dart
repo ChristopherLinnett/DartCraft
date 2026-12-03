@@ -13,8 +13,14 @@
 // it: an ask for a place the finger has left never becomes the frame last shown.
 //
 // Playing and pausing go through the library's `PlaybackController`, and the play's clock moves
-// the document's playhead as it runs, so the timeline's playhead moves with it. A pane that goes
-// away ends its preview.
+// the document's playhead as it runs, so the timeline's playhead moves with it. A pause leaves the
+// playhead at the frame the preview last drew, the frame on the screen. A play and a drag of the
+// bar each hold the project's turn until the document has read where they left the playhead, so
+// no other edit starts from a place that is not the document's yet. A drag the system takes away
+// ends as a lifted one does, where its last move put the playhead: the engine keeps no step of
+// where the playhead is, so there is nothing to take back, as with the timeline's ruler.
+//
+// A pane that goes away ends its preview, and a pane given another project starts over with it.
 
 import 'package:material_ui/material_ui.dart';
 

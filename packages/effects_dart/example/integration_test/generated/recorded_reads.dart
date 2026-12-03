@@ -129,6 +129,7 @@ get_property keys[].layerTime required number scene
 get_property keys[].out required text scene
 get_property keys[].time required number scene
 get_property keys[].value required list|null|number scene
+get_property keys[].warning optional text other
 get_property layer required number scene
 get_property time required number scene
 get_property type required text scene

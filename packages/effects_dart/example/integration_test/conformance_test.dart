@@ -10,10 +10,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:integration_waits/waits.dart';
 
 import 'conformance/corpus.dart';
 import 'conformance/corpus_files.dart';
@@ -57,7 +57,7 @@ Future<void> main() async {
   for (final Scenario scenario in plan.scenarios) {
     declared.add(scenario.id);
     final String? reason = plan.leftOut[scenario];
-    test(
+    boundedTest(
       '$scenario',
       () {
         began.add(scenario.id);
@@ -69,7 +69,7 @@ Future<void> main() async {
   }
 
   // Declared last, so it runs after every scenario has.
-  test('every scenario the plug-in runs is run or left out, by name', () {
+  boundedTest('every scenario the plug-in runs is run or left out, by name', () {
     final List<String> held = pluginScenarioIds(text);
     // ignore: avoid_print
     print(
@@ -81,13 +81,16 @@ Future<void> main() async {
     expect(began, <String>[
       for (final Scenario scenario in plan.run) scenario.id,
     ]);
-  });
+  }, timeout: testLimit);
 }
 
 /// Declares the one test of a run that has no corpus to take, which fails saying [why]: there are then
 /// no scenarios to name.
-void refuse(String why) =>
-    test('the corpus is one this runner takes', () => fail(why));
+void refuse(String why) => boundedTest(
+  'the corpus is one this runner takes',
+  () => fail(why),
+  timeout: testLimit,
+);
 
 /// Runs [scenario] on engines of its own, and fails with everything it found wrong.
 Future<void> holdScenario(Scenario scenario) async {
@@ -95,9 +98,10 @@ Future<void> holdScenario(Scenario scenario) async {
   addTearDown(() => root.deleteSync(recursive: true));
   final ScenarioRunner runner = ScenarioRunner(
     root: root,
-    start: (Folders folders, GpuChoice gpu) =>
-        EffectsEngine.start(folders: folders, gpu: gpu),
-    read: (String path) async => bytesOf(await rootBundle.load(assetOf(path))),
+    // The runner's one wait owns each step's start and end; nothing here wraps it again.
+    read: (String path) async => bytesOf(
+      await answered(rootBundle.load(assetOf(path)), 'the corpus asset'),
+    ),
   );
   final Outcome outcome = await runner.run(scenario);
   // ignore: avoid_print

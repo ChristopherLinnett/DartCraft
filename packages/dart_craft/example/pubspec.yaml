@@ -15,6 +15,9 @@ dev_dependencies:
     sdk: flutter
   integration_test:
     sdk: flutter
+  # The bounded waits, held once for both examples' integration tests.
+  integration_waits:
+    path: ../../../tool/integration_waits
 
 flutter:
   uses-material-design: true

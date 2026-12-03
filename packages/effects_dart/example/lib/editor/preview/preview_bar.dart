@@ -20,7 +20,6 @@ class PreviewBar extends StatelessWidget {
     required this.onDragStart,
     required this.onDrag,
     required this.onDragEnd,
-    required this.onDragCancel,
   });
 
   /// Where the playhead stands, in seconds.
@@ -39,11 +38,9 @@ class PreviewBar extends StatelessWidget {
   /// Tells the pane the seconds the finger is over, as the drag moves.
   final void Function(double seconds) onDrag;
 
-  /// Tells the pane the drag is over.
+  /// Tells the pane the drag is over: lifted, or taken away by the system, which ends a drag that
+  /// has begun the same way.
   final Future<void> Function() onDragEnd;
-
-  /// Tells the pane the drag was taken away: its playhead goes back where it was.
-  final VoidCallback onDragCancel;
 
   /// The playhead stands this far in from either end of the bar, so its whole holds inside.
   static const double _edge = 8;
@@ -75,7 +72,6 @@ class PreviewBar extends StatelessWidget {
                         onHorizontalDragUpdate: (DragUpdateDetails move) =>
                             _tell(move.localPosition.dx, bar.maxWidth),
                         onHorizontalDragEnd: (_) => onDragEnd(),
-                        onHorizontalDragCancel: onDragCancel,
                         child: CustomPaint(
                           painter: _HeadPainter(
                             track: scheme.outlineVariant,

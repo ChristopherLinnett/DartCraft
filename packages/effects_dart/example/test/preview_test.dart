@@ -28,6 +28,10 @@ const double lastFrame = duration - 1 / frameRate;
 /// The playhead the bar stands at before anything moves it.
 const double start = 0;
 
+/// How far a time read back may be from the one put: the engine's playhead is a whole number of
+/// its own ticks, far finer than a frame.
+const double tick = 1e-3;
+
 void main() {
   late PreviewRig rig;
   late Directory root;
@@ -46,22 +50,33 @@ void main() {
     root.deleteSync(recursive: true);
   });
 
+  /// Opens a project called [name] over [document], the rig's own where none is given.
+  Future<ProjectSession> begin(
+    WidgetTester tester,
+    String name, [
+    EffectsDocument? document,
+  ]) async =>
+      await tester.runAsync(
+        () async => ProjectSession.begin(
+          await store.create(name),
+          () async => document ?? rig.document,
+        ),
+      ) ??
+      (throw StateError('the project $name never opened'));
+
+  /// Shows the pane of [session] alone.
+  Future<void> show(WidgetTester tester, ProjectSession session) =>
+      tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: PreviewPane(session: session)),
+        ),
+      );
+
   /// Opens the project over the rig's document and shows the pane alone.
   Future<ProjectSession> open(WidgetTester tester) async {
     await rig.start();
-    final ProjectSession session =
-        await tester.runAsync(
-          () async => ProjectSession.begin(
-            await store.create('Stage'),
-            () async => rig.document,
-          ),
-        ) ??
-        (throw StateError('the project never opened'));
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: PreviewPane(session: session)),
-      ),
-    );
+    final ProjectSession session = await begin(tester, 'Stage');
+    await show(tester, session);
     // The preview ends with the pane, and ends it must before the engine does: every test's own
     // ending therefore goes first, while the host still answers, and gives the end its turns.
     addTearDown(() async {
@@ -81,27 +96,32 @@ void main() {
     return session;
   }
 
-  /// Takes the pane's finger from [from] along the bar's strip to [to], as fractions of its
-  /// width, one frame per step.
-  Future<void> dragBar(
+  /// The width over the height of the texture on the screen.
+  double textureShape(WidgetTester tester) =>
+      tester.getRect(find.byType(Texture)).width /
+      tester.getRect(find.byType(Texture)).height;
+
+  /// What the play button does when it is pressed, or `null` while it is disabled.
+  VoidCallback? playPress(WidgetTester tester) => tester
+      .widget<IconButton>(find.byKey(const Key('preview-play')))
+      .onPressed;
+
+  /// Puts the pane's finger at [from] along the bar's strip, a fraction of its width, and takes it
+  /// to each of [to] in turn, one frame for each.
+  Future<TestGesture> fingerOnBar(
     WidgetTester tester,
     double from,
-    double to, {
-    int steps = 5,
-  }) async {
+    List<double> to,
+  ) async {
     final Rect strip = tester.getRect(find.byKey(const Key('preview-scrub')));
-    final double first = strip.left + strip.width * from;
-    final double last = strip.left + strip.width * to;
-    final TestGesture finger = await tester.startGesture(
-      Offset(first, strip.center.dy),
-    );
-    for (int step = 1; step <= steps; step++) {
-      await finger.moveTo(
-        Offset(first + (last - first) * step / steps, strip.center.dy),
-      );
+    Offset at(double fraction) =>
+        Offset(strip.left + strip.width * fraction, strip.center.dy);
+    final TestGesture finger = await tester.startGesture(at(from));
+    for (final double fraction in to) {
+      await finger.moveTo(at(fraction));
       await tester.pump(const Duration(milliseconds: 20));
     }
-    await finger.up();
+    return finger;
   }
 
   /// The seconds the bar puts the playhead at when a finger is at [fraction] of its width —
@@ -115,17 +135,22 @@ void main() {
     return part.clamp(0.0, 1.0) * duration;
   }
 
+  /// Plays from the bar, and waits until the play runs.
+  Future<void> play(WidgetTester tester) async {
+    await tester.tap(find.byKey(const Key('preview-play')));
+    await drawUntil(
+      tester,
+      () => find.byIcon(Icons.pause).evaluate().isNotEmpty,
+    );
+  }
+
   group('the picture', () {
     testWidgets('is Flutter\'s own texture at the composition\'s size', (
       WidgetTester tester,
     ) async {
       await openAndShow(tester);
       expect(find.byType(Texture), findsOneWidget);
-      expect(
-        tester.getRect(find.byType(Texture)).width /
-            tester.getRect(find.byType(Texture)).height,
-        closeTo(640 / 360, 0.01),
-      );
+      expect(textureShape(tester), closeTo(640 / 360, 0.01));
       // One preview, asked at the composition's own pixels.
       expect(rig.creates, hasLength(1));
       expect(rig.asked.first, 'create 640x360');
@@ -143,11 +168,49 @@ void main() {
       expect(rig.creates, hasLength(1), reason: 'the same preview, re-asked');
       expect(rig.asked, contains('size 320x240'));
       await tester.pump();
-      expect(
-        tester.getRect(find.byType(Texture)).width /
-            tester.getRect(find.byType(Texture)).height,
-        closeTo(320 / 240, 0.01),
+      expect(textureShape(tester), closeTo(320 / 240, 0.01));
+    });
+
+    testWidgets('a composition resized while its preview is made is the size '
+        'the preview takes', (WidgetTester tester) async {
+      rig.creating = Completer<void>();
+      await open(tester);
+      await drawUntil(tester, () => rig.creates.isNotEmpty);
+      rig.width = 320;
+      rig.height = 240;
+      await tester.runAsync(() => rig.document.refresh());
+      await tester.pump();
+      rig.creating!.complete();
+      await drawUntil(tester, () => rig.asked.contains('size 320x240'));
+      await tester.pump();
+      expect(rig.asked.first, 'create 640x360');
+      expect(textureShape(tester), closeTo(320 / 240, 0.01));
+    });
+
+    testWidgets('a size the preview refused is asked again when the figures '
+        'come again', (WidgetTester tester) async {
+      await openAndShow(tester);
+      rig.refuseSize = const InvalidParamsException(
+        'no room',
+        message: 'no room for 320x240',
       );
+      rig.width = 320;
+      rig.height = 240;
+      await tester.runAsync(() => rig.document.refresh());
+      await drawUntil(
+        tester,
+        () => find.text('no room for 320x240').evaluate().isNotEmpty,
+      );
+      // The same size, read again with another of the composition's figures.
+      rig.duration = 6;
+      await tester.runAsync(() => rig.document.refresh());
+      await drawUntil(
+        tester,
+        () =>
+            rig.asked.where((String ask) => ask == 'size 320x240').length == 2,
+      );
+      await tester.pump();
+      expect(textureShape(tester), closeTo(320 / 240, 0.01));
     });
 
     testWidgets('where no composition is open there is no preview to make', (
@@ -155,18 +218,20 @@ void main() {
     ) async {
       rig.hasComp = false;
       await open(tester);
+      // The pane says so before anything is read, so it is the read that is waited for.
       await drawUntil(
         tester,
-        () => find.text('No composition is open').evaluate().isNotEmpty,
+        () => rig.document.activeComposition.value != null,
       );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      await tester.pump();
+      expect(rig.document.activeComposition.value?.active, isNull);
+      expect(find.text('No composition is open'), findsOneWidget);
       expect(find.byType(Texture), findsNothing);
       expect(rig.creates, isEmpty);
-      expect(
-        tester
-            .widget<IconButton>(find.byKey(const Key('preview-play')))
-            .onPressed,
-        isNull,
-      );
+      expect(playPress(tester), isNull);
     });
 
     testWidgets('it ends with the pane', (WidgetTester tester) async {
@@ -178,6 +243,82 @@ void main() {
     });
   });
 
+  group('another project in the same place', () {
+    /// A second document over the rig's engine, and the project opened over it, which [read]
+    /// has read its active composition before the pane is given it.
+    Future<(EffectsDocument, ProjectSession)> second(
+      WidgetTester tester, {
+      required bool read,
+    }) async {
+      final EffectsDocument document = rig.anotherDocument();
+      final ProjectSession session = await begin(tester, 'Next', document);
+      if (read) {
+        void listening() {}
+        document.activeComposition.addListener(listening);
+        addTearDown(() => document.activeComposition.removeListener(listening));
+        await tester.runAsync(document.refresh);
+        expect(document.activeComposition.value?.active, rig.comp);
+      }
+      return (document, session);
+    }
+
+    testWidgets('ends the first project\'s preview and makes the second its '
+        'own, though its composition has the same id', (
+      WidgetTester tester,
+    ) async {
+      await openAndShow(tester);
+      final (_, ProjectSession next) = await second(tester, read: true);
+      await show(tester, next);
+      await drawUntil(
+        tester,
+        () =>
+            rig.creates.length == 2 &&
+            find.byType(Texture).evaluate().isNotEmpty,
+      );
+      expect(rig.asked.where((String ask) => ask == 'end'), hasLength(1));
+    });
+
+    testWidgets('lets the first project\'s document go', (
+      WidgetTester tester,
+    ) async {
+      final ProjectSession first = await openAndShow(tester);
+      final (_, ProjectSession next) = await second(tester, read: false);
+      await show(tester, next);
+      await drawUntil(tester, () => rig.creates.length == 2);
+      await drawUntil(tester, () => rig.presented.isNotEmpty);
+      final int shownBefore = rig.host.previewShows.length;
+      // The first document reads a new playhead and a new history: nothing of the pane hears it.
+      rig.playhead = 2;
+      rig.steps++;
+      await tester.runAsync(first.document.refresh);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      await tester.pump();
+      expect(rig.host.previewShows, hasLength(shownBefore));
+    });
+
+    testWidgets('never takes a preview made for the first project', (
+      WidgetTester tester,
+    ) async {
+      rig.creating = Completer<void>();
+      await open(tester);
+      await drawUntil(tester, () => rig.creates.isNotEmpty);
+      final (_, ProjectSession next) = await second(tester, read: true);
+      await show(tester, next);
+      await tester.pump();
+      rig.creating!.complete();
+      await drawUntil(
+        tester,
+        () =>
+            rig.creates.length == 2 &&
+            find.byType(Texture).evaluate().isNotEmpty,
+      );
+      // The first project's preview came after its pane had gone, and ended unseen.
+      await drawUntil(tester, () => rig.asked.contains('end'));
+    });
+  });
+
   group('the playhead', () {
     testWidgets('the bar tells where it stands of five seconds whole', (
       WidgetTester tester,
@@ -186,46 +327,50 @@ void main() {
       expect(find.text('0.00 s / 5.00 s'), findsOneWidget);
     });
 
-    testWidgets(
-      'a drag of the bar puts the playhead and asks the picture there',
-      (WidgetTester tester) async {
-        final ProjectSession session = await openAndShow(tester);
-        rig.drawing = Completer<void>();
-        final int askedBefore = rig.shows.length;
-        await dragBar(tester, 0.1, 0.7);
-        rig.drawing!.complete();
-        final double at = barSeconds(tester, 0.7);
-        await drawUntil(
-          tester,
-          () =>
-              rig.shows.isNotEmpty &&
-              rig.shows.last.seconds >= at - 1 / frameRate &&
-              rig.playheadSeconds >= at - 1 / frameRate,
-        );
-        // Every place the finger passed was asked, in its order, none twice: none waited behind
-        // another, and the newest is the last the preview was asked for.
-        final List<double> during = <double>[
-          for (final ask in rig.shows.skip(askedBefore)) ask.seconds,
-        ];
-        // None of what the preview was still drawing waited to be drawn: at most one ask
-        // stood waiting behind the one being drawn, however many the finger made, and each
-        // ask was of a place no earlier than the one before, within the frame's breadth
-        // the engine's own time arithmetic moves a place by.
-        expect(during.length, lessThanOrEqualTo(4));
-        for (int step = 1; step < during.length; step++) {
-          expect(
-            during[step],
-            greaterThanOrEqualTo(during[step - 1] - 1 / frameRate),
-            reason:
-                'a place the finger left is never asked after one it reached',
-          );
-        }
-        expect(during.last, closeTo(at, 1 / frameRate));
-        expect(rig.playheadSeconds, closeTo(at, 1 / frameRate));
-        // And the turn the drag held is given back with it.
-        expect(session.edits.value, isTrue);
-      },
-    );
+    testWidgets('a drag of the bar puts the playhead, and the frame shown last '
+        'is the place the finger left it, whichever way it went', (
+      WidgetTester tester,
+    ) async {
+      final ProjectSession session = await openAndShow(tester);
+      // Nothing is drawn while the finger moves, so every ask meets one being drawn.
+      rig.drawing = Completer<void>();
+      final int drawnBefore = rig.shows.length;
+      final TestGesture finger = await fingerOnBar(tester, 0.1, <double>[
+        0.3,
+        0.5,
+        0.7,
+        0.6,
+        0.4,
+      ]);
+      await finger.up();
+      rig.drawing!.complete();
+      final double at = barSeconds(tester, 0.4);
+      await drawUntil(tester, () => session.edits.value);
+      await drawUntil(tester, () => rig.presented.length == rig.shows.length);
+      expect(rig.presented.last, closeTo(at, tick));
+      expect(rig.playheadSeconds, closeTo(at, tick));
+      // No frame waited behind another: of the six places asked, the one being drawn as the
+      // finger came down and the newest that waited were drawn, and then the place it stands at.
+      expect(rig.shows.length - drawnBefore, lessThanOrEqualTo(3));
+    });
+
+    testWidgets('a drag the system takes away leaves the playhead where the '
+        'last move put it', (WidgetTester tester) async {
+      final ProjectSession session = await openAndShow(tester);
+      final TestGesture finger = await fingerOnBar(tester, 0.1, <double>[
+        0.3,
+        0.6,
+      ]);
+      await finger.cancel();
+      final double at = barSeconds(tester, 0.6);
+      await drawUntil(tester, () => session.edits.value);
+      await drawUntil(
+        tester,
+        () =>
+            rig.presented.isNotEmpty && (rig.presented.last - at).abs() < tick,
+      );
+      expect(rig.playheadSeconds, closeTo(at, tick));
+    });
 
     testWidgets('the picture follows the playhead wherever it is put', (
       WidgetTester tester,
@@ -237,8 +382,8 @@ void main() {
         await rig.document.refresh();
       });
       await drawUntil(tester, () => rig.shows.length > askedBefore);
-      expect(rig.lastShow, closeTo(3, 1 / frameRate));
-      expect(rig.playheadSeconds, closeTo(3, 1 / frameRate));
+      expect(rig.lastShow, closeTo(3, tick));
+      expect(rig.playheadSeconds, closeTo(3, tick));
     });
 
     testWidgets('the picture is asked again when the project has changed', (
@@ -251,7 +396,7 @@ void main() {
         await rig.document.refresh();
       });
       await drawUntil(tester, () => rig.shows.length > askedBefore);
-      expect(rig.lastShow, closeTo(rig.playheadSeconds, 1 / frameRate));
+      expect(rig.lastShow, closeTo(rig.playheadSeconds, tick));
     });
   });
 
@@ -260,24 +405,14 @@ void main() {
       WidgetTester tester,
     ) async {
       final ProjectSession session = await openAndShow(tester);
-      await tester.tap(find.byKey(const Key('preview-play')));
-      await drawUntil(tester, () => rig.plays.isNotEmpty);
-      final play = rig.plays.single;
-      expect(play.from, start);
-      expect(play.until, closeTo(lastFrame, 1 / frameRate));
-      expect(play.framesPerSecond, frameRate);
-      expect(play.loop, isFalse);
+      await play(tester);
+      final play0 = rig.plays.single;
+      expect(play0.from, start);
+      expect(play0.until, lastFrame);
+      expect(play0.framesPerSecond, frameRate);
+      expect(play0.loop, isFalse);
       // The play's clock moves the document's playhead, which is how the timeline follows.
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
-      for (int pump = 0; pump < 4; pump++) {
-        await tester.pump(const Duration(milliseconds: 30));
-      }
       await drawUntil(tester, () => rig.playheadSeconds > start);
-      expect(rig.playheadSeconds, greaterThan(start));
-      // And the button now pauses.
-      expect(find.byIcon(Icons.pause), findsOneWidget);
       await tester.tap(find.byKey(const Key('preview-play')));
       await drawUntil(tester, () => rig.asked.contains('stop'));
       await drawUntil(
@@ -285,7 +420,59 @@ void main() {
         () => find.byIcon(Icons.play_arrow).evaluate().isNotEmpty,
       );
       // The turn the play held is given back: the project takes edits again.
-      expect(session.edits.value, isTrue);
+      await drawUntil(tester, () => session.edits.value);
+    });
+
+    testWidgets('a pause leaves the document\'s playhead at the frame last '
+        'drawn, and the turn is held until the document has read it', (
+      WidgetTester tester,
+    ) async {
+      final ProjectSession session = await openAndShow(tester);
+      await play(tester);
+      // The play has put the playhead once, which reads where the history stands before its first
+      // call: a round held from here on holds back no call of the play's, only its reads.
+      await drawUntil(tester, () => rig.playhead != null);
+      // A frame of the play the clock is nowhere near, so only the pause's own answer says it.
+      await tester.runAsync(() => rig.drew(2.5));
+      rig.round = Completer<void>();
+      await tester.tap(find.byKey(const Key('preview-play')));
+      await drawUntil(tester, () => rig.asked.contains('stop'));
+      await drawUntil(tester, () => ((rig.playhead ?? 0) - 2.5).abs() < tick);
+      // The engine has the place, and the document has not read it: the play still has the turn.
+      for (int turn = 0; turn < 5; turn++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(session.edits.value, isFalse);
+      rig.round!.complete();
+      await drawUntil(tester, () => session.edits.value);
+      expect(
+        rig.document.playhead.value?.secondsOf(rig.comp),
+        closeTo(2.5, tick),
+      );
+    });
+
+    testWidgets('a pause pressed again before the bar is drawn anew asks '
+        'nothing more of the preview', (WidgetTester tester) async {
+      final ProjectSession session = await openAndShow(tester);
+      await play(tester);
+      // What a pause that finds nothing playing would ask of the preview, refused: an answer no
+      // one waits for would be an error no one hears.
+      rig.host.onPreviewShown((_) {
+        rig.asked.add('shown');
+        throw const InternalErrorException(
+          'gone',
+          message: 'the preview is gone',
+        );
+      });
+      // Both presses land on the button as it was built while the play ran.
+      await tester.tap(find.byKey(const Key('preview-play')));
+      await tester.tap(find.byKey(const Key('preview-play')));
+      await drawUntil(tester, () => session.edits.value);
+      expect(rig.asked.where((String ask) => ask == 'stop'), hasLength(1));
+      expect(rig.asked, isNot(contains('shown')));
     });
 
     testWidgets('play from the bar\'s last frame starts again at the start', (
@@ -297,18 +484,9 @@ void main() {
         await rig.document.engine.time.set_(time: lastFrame);
         await rig.document.refresh();
       });
-      await drawUntil(
-        tester,
-        () => rig.playheadSeconds >= lastFrame - 1 / frameRate,
-      );
-      await tester.tap(find.byKey(const Key('preview-play')));
-      await drawUntil(tester, () => rig.plays.isNotEmpty);
+      await drawUntil(tester, () => rig.playheadSeconds == lastFrame);
+      await play(tester);
       expect(rig.plays.single.from, 0);
-      // The bar shows the pause like any play: the button is the pause before it is tapped again.
-      await drawUntil(
-        tester,
-        () => find.byIcon(Icons.pause).evaluate().isNotEmpty,
-      );
       await tester.tap(find.byKey(const Key('preview-play')));
       await drawUntil(tester, () => rig.asked.contains('stop'));
     });
@@ -321,20 +499,10 @@ void main() {
       final ProjectSession session = await openAndShow(tester);
       final EditHold hold = session.edits.take()!;
       await tester.pump();
-      expect(
-        tester
-            .widget<IconButton>(find.byKey(const Key('preview-play')))
-            .onPressed,
-        isNull,
-      );
+      expect(playPress(tester), isNull);
       hold.giveBack();
       await tester.pump();
-      expect(
-        tester
-            .widget<IconButton>(find.byKey(const Key('preview-play')))
-            .onPressed,
-        isNotNull,
-      );
+      expect(playPress(tester), isNotNull);
     });
 
     testWidgets('a drag that finds the turn held asks for nothing', (
@@ -343,18 +511,44 @@ void main() {
       final ProjectSession session = await openAndShow(tester);
       final EditHold hold = session.edits.take()!;
       await tester.pump();
-      final int askedBefore = rig.shows.length;
-      final Rect strip = tester.getRect(find.byKey(const Key('preview-scrub')));
-      final TestGesture finger = await tester.startGesture(
-        Offset(strip.left + 10, strip.center.dy),
-      );
-      await finger.moveTo(Offset(strip.right - 10, strip.center.dy));
-      await tester.pump(const Duration(milliseconds: 20));
+      final int askedBefore = rig.host.previewShows.length;
+      final TestGesture finger = await fingerOnBar(tester, 0.05, <double>[
+        0.95,
+      ]);
       await finger.up();
       await tester.pump();
-      expect(rig.shows.length, askedBefore);
+      expect(rig.host.previewShows, hasLength(askedBefore));
       hold.giveBack();
       await tester.pump();
+    });
+
+    testWidgets('a finger that comes down while the last drag ends moves '
+        'nothing', (WidgetTester tester) async {
+      final ProjectSession session = await openAndShow(tester);
+      // No round reads the first drag's place until the test lets it, so the drag keeps the turn.
+      rig.round = Completer<void>();
+      final Rect strip = tester.getRect(find.byKey(const Key('preview-scrub')));
+      Offset at(double fraction) =>
+          Offset(strip.left + strip.width * fraction, strip.center.dy);
+      // No frame is drawn between the two: the second finger comes down on the bar as it was
+      // built before the first drag began.
+      final TestGesture first = await tester.startGesture(at(0.1));
+      await first.moveTo(at(0.3));
+      await first.moveTo(at(0.4));
+      await first.up();
+      final TestGesture second = await tester.startGesture(at(0.6));
+      await second.moveTo(at(0.8));
+      await second.moveTo(at(0.9));
+      await second.up();
+      await tester.pump();
+      final double firstEnd = barSeconds(tester, 0.4);
+      expect(
+        rig.host.previewShows.where((show) => show.seconds > firstEnd + tick),
+        isEmpty,
+      );
+      rig.round!.complete();
+      await drawUntil(tester, () => session.edits.value);
+      expect(rig.playheadSeconds, closeTo(firstEnd, tick));
     });
   });
 }
