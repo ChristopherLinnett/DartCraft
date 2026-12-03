@@ -220,6 +220,10 @@ final class TimelineController extends DocumentController {
   /// hold one turn, which its gestures take before they begin and give back once the document
   /// has read what they did, so every other of its own edits is refused or waits while a drag
   /// holds it; what no app can order is a change made by another holder of the same engine.
+  /// A change made through this document before a drag begins, which its document had not read
+  /// when the drag weighed its point, is not ordered either: the drag sends what it weighed,
+  /// and one who writes a point and then drags it through the same document waits until the
+  /// document has read that write first — which the turn the example holds gives its own edits.
   ///
   /// Throws an [InvalidParamsException] that names [frameRate] when it is no number above 0, and
   /// one that names the composition when either slice holds nothing or [layers] names a layer its

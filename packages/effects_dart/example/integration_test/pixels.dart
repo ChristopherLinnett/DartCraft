@@ -9,6 +9,8 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
+import 'package:flutter_test/flutter_test.dart' show TestFailure;
+import 'package:integration_waits/waits.dart';
 
 import 'conformance/corpus.dart' show Tolerance;
 
@@ -51,22 +53,40 @@ String? pictureDifference(
 /// caller disposes it.
 Future<ui.Image> decoded(FrameData frame) async {
   final bool straight = frame.layout == FrameLayout.rgba8Straight;
-  final ui.ImmutableBuffer buffer = await ui.ImmutableBuffer.fromUint8List(
-    straight ? premultiplied(frame.bytes) : frame.bytes,
+  final ui.ImmutableBuffer buffer = await answered(
+    ui.ImmutableBuffer.fromUint8List(
+      straight ? premultiplied(frame.bytes) : frame.bytes,
+    ),
+    'the frame\'s bytes becoming a buffer',
+    endLate: (ui.ImmutableBuffer late) => late.dispose(),
   );
   ui.ImageDescriptor? descriptor;
   ui.Codec? codec;
   try {
-    descriptor = straight
+    final ui.ImageDescriptor opened = straight
         ? ui.ImageDescriptor.raw(
             buffer,
             width: frame.width,
             height: frame.height,
             pixelFormat: ui.PixelFormat.rgba8888,
           )
-        : await ui.ImageDescriptor.encoded(buffer);
-    codec = await descriptor.instantiateCodec();
-    return (await codec.getNextFrame()).image;
+        : await answered(
+            ui.ImageDescriptor.encoded(buffer),
+            'the PNG\'s own descriptor',
+            endLate: (ui.ImageDescriptor late) => late.dispose(),
+          );
+    descriptor = opened;
+    final ui.Codec frames = await answered(
+      opened.instantiateCodec(),
+      'the codec that opens the frame',
+      endLate: (ui.Codec late) => late.dispose(),
+    );
+    codec = frames;
+    return (await answered(
+      frames.getNextFrame(),
+      'the first frame of the codec',
+      endLate: (ui.FrameInfo late) => late.image.dispose(),
+    )).image;
   } finally {
     codec?.dispose();
     descriptor?.dispose();
@@ -81,7 +101,10 @@ Future<Uint8List> pixelsOf(
   ui.Image picture, {
   ui.ImageByteFormat format = ui.ImageByteFormat.rawRgba,
 }) async {
-  final ByteData? bytes = await picture.toByteData(format: format);
+  final ByteData? bytes = await answered(
+    picture.toByteData(format: format),
+    'the picture read back as ${format.name}',
+  );
   if (bytes == null) {
     throw StateError('the picture cannot be read back as ${format.name}');
   }
@@ -105,20 +128,43 @@ final class Raster {
 Future<Raster?> straightPng(File file) async {
   final ui.ImmutableBuffer buffer;
   try {
-    buffer = await ui.ImmutableBuffer.fromUint8List(await file.readAsBytes());
+    buffer = await answered(
+      ui.ImmutableBuffer.fromUint8List(
+        await answered(file.readAsBytes(), 'the PNG file read from its place'),
+      ),
+      'the file\'s bytes becoming a buffer',
+      endLate: (ui.ImmutableBuffer late) => late.dispose(),
+    );
+  } on TestFailure {
+    rethrow;
   } on Exception {
     return null;
   }
   ui.ImageDescriptor? descriptor;
   ui.Codec? codec;
   try {
-    descriptor = await ui.ImageDescriptor.encoded(buffer);
-    codec = await descriptor.instantiateCodec();
-    final ui.FrameInfo frame = await codec.getNextFrame();
+    final ui.ImageDescriptor opened = await answered(
+      ui.ImageDescriptor.encoded(buffer),
+      'the PNG file\'s own descriptor',
+      endLate: (ui.ImageDescriptor late) => late.dispose(),
+    );
+    descriptor = opened;
+    final ui.Codec frames = await answered(
+      opened.instantiateCodec(),
+      'the codec that opens the PNG file',
+      endLate: (ui.Codec late) => late.dispose(),
+    );
+    codec = frames;
+    final ui.FrameInfo frame = await answered(
+      frames.getNextFrame(),
+      'the first frame of the PNG file',
+      endLate: (ui.FrameInfo late) => late.image.dispose(),
+    );
     final ui.Image picture = frame.image;
     try {
-      final ByteData? levels = await picture.toByteData(
-        format: ui.ImageByteFormat.rawStraightRgba,
+      final ByteData? levels = await answered(
+        picture.toByteData(format: ui.ImageByteFormat.rawStraightRgba),
+        'the picture\'s levels read back straight',
       );
       if (levels == null) return null;
       return Raster(
@@ -129,6 +175,8 @@ Future<Raster?> straightPng(File file) async {
     } finally {
       picture.dispose();
     }
+  } on TestFailure {
+    rethrow;
   } on Exception {
     return null;
   } finally {

@@ -15,6 +15,8 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
+import 'package:flutter_test/flutter_test.dart' show TestFailure;
+import 'package:integration_waits/waits.dart';
 
 import '../pixels.dart';
 import '../support.dart' show namesIn;
@@ -56,7 +58,8 @@ final class Outcome {
   final List<Object?> rendersOn = <Object?>[];
 }
 
-/// Starts the engine of one step in [folders], asking for a GPU as [gpu] says.
+/// How the engine of a step starts. The runner's one wait owns that start: this only says
+/// which engine comes; a test hands a stand-in and the runner waits it the same single way.
 typedef StartEngine = Future<EffectsEngine> Function(
   Folders folders,
   GpuChoice gpu,
@@ -221,18 +224,19 @@ String shown(Object? value) => jsonEncode(value);
 String listed(List<String> names) =>
     '[${names.map((String name) => '"$name"').join(', ')}]';
 
-/// The plug-in side of the corpus, run over scenario folders made in [root], through the engines
-/// [start] makes and the corpus's files [read] reads.
+/// The plug-in side of the corpus, run over scenario folders made in [root], through engines
+/// it starts itself and the corpus's files [read] reads.
 final class ScenarioRunner {
   /// A runner whose scenarios' folders are made in [root], which the caller removes when it is done
   /// with them: the engine of a scenario ends on its own thread a moment after the scenario does.
-  ScenarioRunner({required this.root, required this.start, required this.read});
+  /// An engine starts for real unless [start] hands a stand-in.
+  ScenarioRunner({required this.root, this.start, required this.read});
 
   /// The folder each scenario's own folder is made in.
   final Directory root;
 
-  /// How the engine of a step starts.
-  final StartEngine start;
+  /// How the engine of a step starts, or null to start it for real.
+  final StartEngine? start;
 
   /// How a file of the corpus is read.
   final ReadCorpusFile read;
@@ -351,7 +355,10 @@ final class ScenarioRunner {
   /// the start that started it, where it renders, and the step is not judged from there when it
   /// renders elsewhere: what it would print on the wrong side would be judged for the right one.
   /// The engine ends with the step, and one that does not end cleanly is a failure [failures] is
-  /// told of. Throws a [RunnerFailure] that names the step when it cannot be judged.
+  /// told of. Throws a [RunnerFailure] that names the step when it cannot be judged. A wait of the
+  /// step that fails ends the test by its own words, and leaves the engine to the tear-down [made]
+  /// registered, which ends it through the same guard under a wait of its own: an end asked with
+  /// what is left of the step's time would fail at once and take the place of those words.
   Future<_Printed> _step(
     Step step,
     int index,
@@ -359,11 +366,28 @@ final class ScenarioRunner {
     List<String> failures, {
     required bool gpu,
   }) async {
+    // One wait owns the start: the one [made] runs, in the words that name the step. Bound twice,
+    // the two bounds fall due at different moments and neither hand knows it holds the engine;
+    // bound once, by the wait that never lets an answer it gave up on go without ending it, the
+    // start that comes late is ended as it comes, and the start that comes in time is ended by
+    // the step itself below — through the same guard the tear-down holds, so the one engine is
+    // ended once, by whichever hand reaches it first, and a step whose own end gave up waiting
+    // hands its running ending to the tear-down, which waits it through and hears its failure.
+    final Future<void> Function(EffectsEngine) ended = endsOnce(
+      (EffectsEngine engine) => engine.shutDown(),
+    );
     final EffectsEngine engine;
     try {
-      engine = await start(
-        engineFolders(container, plugins: step.host?.plugins),
-        gpu ? GpuChoice.preferred : GpuChoice.cpuOnly,
+      final Folders folders = engineFolders(
+        container,
+        plugins: step.host?.plugins,
+      );
+      final GpuChoice choice = gpu ? GpuChoice.preferred : GpuChoice.cpuOnly;
+      engine = await made(
+        start?.call(folders, choice) ??
+            EffectsEngine.start(folders: folders, gpu: choice),
+        'the engine started for step $index',
+        end: ended,
       );
     } on CraftException catch (error) {
       return (
@@ -372,12 +396,13 @@ final class ScenarioRunner {
         rendersOn: null,
       );
     }
+    _Printed printed;
     try {
       Object? rendersOn;
       if (step.host?.gpu ?? false) {
-        final Object? info = await engine.request(
-          infoMethod,
-          const <String, Object?>{},
+        final Object? info = await answered(
+          engine.request(infoMethod, const <String, Object?>{}),
+          'the engine info',
         );
         if (rendererFailure(info, onTheGPU: gpu) case final String elsewhere) {
           throw RunnerFailure(elsewhere);
@@ -388,30 +413,51 @@ final class ScenarioRunner {
       for (final Call call in step.calls) {
         documents = await _make(call, engine, container, step.stdin);
       }
-      return (documents: documents, failed: null, rendersOn: rendersOn);
+      printed = (documents: documents, failed: null, rendersOn: rendersOn);
     } on CraftException catch (error) {
-      return (
+      printed = (
         documents: <Object?>[documentOf(error)],
         failed: error,
         rendersOn: null,
       );
     } on RunnerFailure catch (failure) {
-      throw RunnerFailure('step $index: ${failure.message}');
-    } finally {
       try {
-        await engine.shutDown();
-      } on CraftException catch (error) {
-        failures.add(
-          'step $index: the engine did not end cleanly: ${error.message}',
-        );
+        await _end(index, ended, engine, failures);
+      } on TestFailure {
+        // An end that did not answer in the step's time is the tear-down's to wait through,
+        // under a bound of its own, through the same guard: the step's own failure is what the
+        // scenario is judged by.
       }
+      throw RunnerFailure('step $index: ${failure.message}');
+    }
+    await _end(index, ended, engine, failures);
+    return printed;
+  }
+
+  /// Ends the engine of step [index] through [ended], and tells [failures] of an end that is not
+  /// clean.
+  static Future<void> _end(
+    int index,
+    Future<void> Function(EffectsEngine) ended,
+    EffectsEngine engine,
+    List<String> failures,
+  ) async {
+    try {
+      await answered(ended(engine), 'the shut down');
+    } on CraftException catch (error) {
+      failures.add(
+        'step $index: the engine did not end cleanly: ${error.message}',
+      );
     }
   }
 
   /// Copies [fixture] from the corpus's folder into [container], with the folder's path written
   /// wherever the file's text says `<container>` when the fixture says it names one.
   Future<void> _place(Fixture fixture, String container) async {
-    final List<int> bytes = await read(fixture.from);
+    final List<int> bytes = await answered(
+      read(fixture.from),
+      'the corpus file ${fixture.from}, read',
+    );
     final File placed = File('$container/${fixture.to}')
       ..parent.createSync(recursive: true);
     if (fixture.namesContainer) {
@@ -434,13 +480,18 @@ final class ScenarioRunner {
       case RequestCall(:final String method, :final Stop? progress):
         final Map<String, Object?> sent = _parameters(call, container);
         if (progress == null) {
-          return <Object?>[await engine.request(method, sent)];
+          return <Object?>[
+            await answered(engine.request(method, sent), 'the request reply'),
+          ];
         }
         return <Object?>[await _listened(engine, method, sent, progress)];
       case McpCall():
         return <Object?>[
           for (final String line in input)
-            if (await engine.mcp(line.replaceAll(containerMarker, container))
+            if (await answered(
+                  engine.mcp(line.replaceAll(containerMarker, container)),
+                  'the mcp line reply',
+                )
                 case final String reply)
               _replyOf(reply),
         ];
@@ -450,7 +501,10 @@ final class ScenarioRunner {
         :final String out,
       ):
         final Map<String, Object?> sent = _fields(params, container);
-        final FrameData frame = await engine.frame(sent, _layoutOf(format));
+        final FrameData frame = await answered(
+          engine.frame(sent, _layoutOf(format)),
+          'the rendered frame',
+        );
         final ui.Image picture = await _pictureOf(frame);
         try {
           await _holdToOtherLayout(engine, sent, frame, picture);
@@ -489,11 +543,14 @@ final class ScenarioRunner {
     FrameData frame,
     ui.Image picture,
   ) async {
-    final FrameData other = await engine.frame(
-      _otherLayoutRequest(sent),
-      frame.layout == FrameLayout.png
-          ? FrameLayout.rgba8Straight
-          : FrameLayout.png,
+    final FrameData other = await answered(
+      engine.frame(
+        _otherLayoutRequest(sent),
+        frame.layout == FrameLayout.png
+            ? FrameLayout.rgba8Straight
+            : FrameLayout.png,
+      ),
+      'the rendered frame',
     );
     final ui.Image otherPicture = await _pictureOf(other);
     try {
@@ -543,6 +600,8 @@ final class ScenarioRunner {
     final ui.Image picture;
     try {
       picture = await decoded(frame);
+    } on TestFailure {
+      rethrow;
     } on Exception catch (error) {
       throw RunnerFailure('cannot read the ${frame.layout.name}: $error');
     }
@@ -563,7 +622,10 @@ final class ScenarioRunner {
     List<int> bytes,
   ) async {
     try {
-      await File('$container/$out').writeAsBytes(bytes);
+      await answered(
+        File('$container/$out').writeAsBytes(bytes),
+        'the file $out written in the engine\'s container',
+      );
     } on FileSystemException catch (error) {
       final String detail = 'cannot write $out: ${error.message}';
       throw IoException(detail, message: detail);
@@ -616,34 +678,48 @@ final class ScenarioRunner {
     Map<String, Object?> params,
     Stop stop,
   ) async {
-    final EngineJob job = await engine.job(method, params);
+    final EngineJob job = await answered(
+      engine.job(method, params),
+      'the started job',
+    );
     Progress? stoppedAt;
     Future<void>? stopped;
-    final StreamSubscription<Progress> hearing = job.progress.listen((
-      Progress report,
-    ) {
-      if (stoppedAt == null &&
-          stop.stops(done: report.done, total: report.total)) {
-        stoppedAt = report;
-        // Awaited once the call has answered, so a failure of it is nobody's until then.
-        stopped = job.cancel()..ignore();
-      }
-    });
+    // The hearing is closed once the job has answered; a job whose end did not come leaves it to
+    // the tear-down, which closes it through the same guard under a wait of its own.
+    final Future<void> Function(StreamSubscription<Progress>) closed = endsOnce(
+      (StreamSubscription<Progress> hearing) => hearing.cancel(),
+    );
+    final StreamSubscription<Progress> hearing = await made(
+      Future<StreamSubscription<Progress>>.value(
+        job.progress.listen((Progress report) {
+          if (stoppedAt == null &&
+              stop.stops(done: report.done, total: report.total)) {
+            stoppedAt = report;
+            // Awaited once the call has answered, so a failure of it is nobody's until then.
+            stopped = job.cancel()..ignore();
+          }
+        }),
+      ),
+      'the progress hearing',
+      end: closed,
+    );
     Object? answer;
     CraftException? failure;
     try {
-      answer = await job.result;
+      answer = await answered(job.result, 'the job\'s end');
     } on CraftException catch (error) {
       failure = error;
-    } finally {
-      await hearing.cancel();
     }
-    try {
-      await stopped;
-    } on CraftException catch (error) {
-      throw RunnerFailure(
-        'the job could not be told to stop: ${error.message}',
-      );
+    await answered(closed(hearing), 'the progress hearing closed');
+    final Future<void>? telling = stopped;
+    if (telling != null) {
+      try {
+        await answered(telling, 'the stop told to the job');
+      } on CraftException catch (error) {
+        throw RunnerFailure(
+          'the job could not be told to stop: ${error.message}',
+        );
+      }
     }
     final Progress? at = stoppedAt;
     final List<Object?> statuses = at == null
@@ -663,7 +739,10 @@ final class ScenarioRunner {
 
   /// The status of each item of the engine's render queue, as `renderQueue.list` gives it.
   Future<List<Object?>> _statuses(EffectsEngine engine) async {
-    final Object? list = await engine.renderQueue.list();
+    final Object? list = await answered(
+      engine.renderQueue.list(),
+      'the render queue list',
+    );
     final (:bool found, :Object? value) = valueAt(list, '/items');
     if (!found || value is! List<Object?>) {
       throw RunnerFailure('the render queue lists no items: ${shown(list)}');

@@ -477,6 +477,19 @@ equals = "0.24.1"
       expect(rig.transports.single.life.hasEnded, isTrue);
     });
 
+    test('keeps its own failure when its engine\'s end does not answer in the step\'s time, and '
+        'leaves that end to the tear-down', () async {
+      final Outcome outcome = await ScenarioRunner(
+        root: Rig().root,
+        start: (Folders folders, GpuChoice gpu) async =>
+            EffectsEngine(_EndGivenUp(answerLine: (String line) => 'no JSON')),
+        read: (String path) async => <int>[],
+      ).run(Corpus.parse(scenario(twoSteps)).scenarios.single);
+      expect(outcome.failures, <String>[
+        'step 0: `mcp` answered a line that is no JSON: no JSON',
+      ]);
+    });
+
     test('counts the steps before it that ran', () async {
       final Rig rig = Rig(line: (String line) => '{}');
       final Outcome outcome = await rig.run(scenario(twoSteps));
@@ -1442,4 +1455,17 @@ reference = "frame.png"'''),
       );
     });
   });
+}
+
+/// A stand-in whose end fails as a wait that gave up on it fails: the failure a step meets when
+/// its engine's end does not answer in what is left of the step's time, met here without the
+/// patience the real wait would spend first.
+final class _EndGivenUp extends RecordingTransport {
+  _EndGivenUp({super.answerLine});
+
+  @override
+  Future<void> shutDown() async {
+    await super.shutDown();
+    throw TestFailure('the shut down did not answer within 0:00:30.000000');
+  }
 }

@@ -22,11 +22,14 @@ void main() {
     final Directory scratch = Directory.systemTemp.createTempSync(name);
     addTearDown(() => scratch.deleteSync(recursive: true));
     final String container = '${scratch.path}/container';
-    final EffectsDocument document = await EffectsDocument.start(
-      folders: foldersIn(container),
-      gpu: GpuChoice.cpuOnly,
+    final EffectsDocument document = await made(
+      EffectsDocument.start(
+        folders: foldersIn(container),
+        gpu: GpuChoice.cpuOnly,
+      ),
+      'the started document',
+      end: (held) => held.dispose(),
     );
-    addTearDown(document.dispose);
     final ExportController exporter = ExportController(document);
     addTearDown(exporter.dispose);
     // The engine writes only inside the container it was started in.
@@ -43,87 +46,118 @@ void main() {
   Future<void> untilFramesWritten(ExportController exporter) async {
     while ((exporter.status.value.progress?.done ?? 0) == 0) {
       expect(exporter.status.value.isActive, isTrue, reason: 'ended too soon');
-      await nextChangeOf(exporter.status);
+      await nextChangeOf(
+        exporter.status,
+        what: 'the export controller\'s status, told next',
+      );
     }
   }
 
-  test('an export completes through the controller: it was starting, then '
-      'running with progress, and ends done with the finished file', () async {
-    final (EffectsDocument document, ExportController exporter, Directory out) =
-        await rig('export-done-');
-    final ItemReference comp = await makeSolidComposition(document.engine, 4);
-    final List<ExportStage> stages = <ExportStage>[];
-    final List<Progress> reports = <Progress>[];
-    exporter.status.addListener(() {
-      final ExportStatus status = exporter.status.value;
-      if (stages.isEmpty || stages.last != status.stage) {
-        stages.add(status.stage);
-      }
-      if (status.progress != null) reports.add(status.progress!);
-    });
-    final File movie = File('${out.path}/card.mp4');
+  boundedTest(
+    'an export completes through the controller: it was starting, then '
+    'running with progress, and ends done with the finished file',
+    () async {
+      final (
+        EffectsDocument document,
+        ExportController exporter,
+        Directory out,
+      ) = await rig(
+        'export-done-',
+      );
+      final ItemReference comp = await makeSolidComposition(document.engine, 4);
+      final List<ExportStage> stages = <ExportStage>[];
+      final List<Progress> reports = <Progress>[];
+      exporter.status.addListener(() {
+        final ExportStatus status = exporter.status.value;
+        if (stages.isEmpty || stages.last != status.stage) {
+          stages.add(status.stage);
+        }
+        if (status.progress != null) reports.add(status.progress!);
+      });
+      final File movie = File('${out.path}/card.mp4');
 
-    final ExportStatus ended = await exporter
-        .start(
+      final ExportStatus ended = await answered(
+        exporter.start(
           comp: comp,
           output: movie.path,
           format: RenderQueueAddFormat.h264,
-        )
-        .timeout(patience);
+        ),
+        'the movie export, run to its end',
+      );
 
-    expect(ended.stage, ExportStage.done);
-    expect(ended.failure, isNull);
-    expect(ended.result, isA<Map<Object?, Object?>>());
-    expect(stages, <ExportStage>[
-      ExportStage.starting,
-      ExportStage.running,
-      ExportStage.done,
-    ]);
-    expect(reports, isNotEmpty, reason: 'the engine pushed progress');
-    expect(movie.existsSync(), isTrue);
-    expect(movie.lengthSync(), greaterThan(1000));
-  });
+      expect(ended.stage, ExportStage.done);
+      expect(ended.failure, isNull);
+      expect(ended.result, isA<Map<Object?, Object?>>());
+      expect(stages, <ExportStage>[
+        ExportStage.starting,
+        ExportStage.running,
+        ExportStage.done,
+      ]);
+      expect(reports, isNotEmpty, reason: 'the engine pushed progress');
+      expect(movie.existsSync(), isTrue);
+      expect(movie.lengthSync(), greaterThan(1000));
+    },
+    timeout: testLimit,
+  );
 
-  test('a cancel ends the export as it was answered, and the output holds '
-      'none or the finished file', () async {
-    final (EffectsDocument document, ExportController exporter, Directory out) =
-        await rig('export-cancel-');
-    final ItemReference comp = await makeSolidComposition(document.engine, 60);
-    final File movie = File('${out.path}/stopped.mp4');
-    final Future<ExportStatus> ended = exporter.start(
-      comp: comp,
-      output: movie.path,
-      format: RenderQueueAddFormat.h264,
-    );
-    await untilFramesWritten(exporter);
+  boundedTest(
+    'a cancel ends the export as it was answered, and the output holds '
+    'none or the finished file',
+    () async {
+      final (
+        EffectsDocument document,
+        ExportController exporter,
+        Directory out,
+      ) = await rig(
+        'export-cancel-',
+      );
+      final ItemReference comp = await makeSolidComposition(
+        document.engine,
+        60,
+      );
+      final File movie = File('${out.path}/stopped.mp4');
+      // Its answer is handled from its making: an end that fails before the wait for it below is
+      // no uncaught error, and that wait, whose bound starts once the cancel is asked, still
+      // receives it.
+      final Future<ExportStatus> ended = exporter.start(
+        comp: comp,
+        output: movie.path,
+        format: RenderQueueAddFormat.h264,
+      )..ignore();
+      await untilFramesWritten(exporter);
 
-    await exporter.cancel();
-    final ExportStatus status = await ended.timeout(patience);
+      await answered(exporter.cancel(), 'the cancellation');
+      final ExportStatus status = await answered(
+        ended,
+        'the cancelled export\'s end',
+      );
 
-    // The controller answers the end it was given — done, or cancelled, whichever moment the
-    // ask's arrival met, as the docs of EffectsEngine.export say — and the helper holds the
-    // output to what that ending leaves, reading a standing movie back through the engine.
-    expect(
-      status.stage,
-      anyOf(ExportStage.done, ExportStage.cancelled),
-      reason: 'the engine neither refused nor failed this export',
-    );
-    expect(status.failure, isNull);
-    expect(status.output, movie.path);
-    await expectEndedExport(
-      out: out,
-      name: 'stopped.mp4',
-      endedDone: status.stage == ExportStage.done,
-      movie: (
-        engine: document.engine,
-        width: 640,
-        height: 360,
-        frames: framesOf(60),
-      ),
-    );
-  });
+      // The controller answers the end it was given — done, or cancelled, whichever moment the
+      // ask's arrival met, as the docs of EffectsEngine.export say — and the helper holds the
+      // output to what that ending leaves, reading a standing movie back through the engine.
+      expect(
+        status.stage,
+        anyOf(ExportStage.done, ExportStage.cancelled),
+        reason: 'the engine neither refused nor failed this export',
+      );
+      expect(status.failure, isNull);
+      expect(status.output, movie.path);
+      await expectEndedExport(
+        out: out,
+        name: 'stopped.mp4',
+        endedDone: status.stage == ExportStage.done,
+        movie: (
+          engine: document.engine,
+          width: 640,
+          height: 360,
+          frames: framesOf(60),
+        ),
+      );
+    },
+    timeout: testLimit,
+  );
 
-  test('an export cancelled as it finishes is told as the engine answered it: '
+  boundedTest('an export cancelled as it finishes is told as the engine answered it: '
       'either ending may come, and a done one leaves its finished file, a '
       'cancelled one what the engine left', () async {
     final (EffectsDocument document, ExportController exporter, Directory out) =
@@ -136,11 +170,12 @@ void main() {
     // to the contract the docs of EffectsEngine.export say; either ending may come in any round.
     for (int round = 1; round <= 4; round++) {
       final File movie = File('${out.path}/last$round.mp4');
+      // Handled from its making, and waited for once the cancel is asked, as above.
       final Future<ExportStatus> ended = exporter.start(
         comp: comp,
         output: movie.path,
         format: RenderQueueAddFormat.h264,
-      );
+      )..ignore();
       // The last thing a listener can be given before the end: the first report that counts the
       // engine's own total done. The answer may have arrived already, which is the same race.
       while (true) {
@@ -152,10 +187,16 @@ void main() {
                 progress.done == progress.total)) {
           break;
         }
-        await nextChangeOf(exporter.status);
+        await nextChangeOf(
+          exporter.status,
+          what: 'the export controller\'s status',
+        );
       }
-      await exporter.cancel();
-      final ExportStatus answer = await ended.timeout(patience);
+      await answered(exporter.cancel(), 'the cancellation');
+      final ExportStatus answer = await answered(
+        ended,
+        'the export cancelled at its last report',
+      );
       final bool toldDone = answer.stage == ExportStage.done;
       expect(
         toldDone || answer.stage == ExportStage.cancelled,
@@ -184,78 +225,94 @@ void main() {
         ),
       );
     }
-  });
+  }, timeout: testLimit);
 
-  test('an export the engine refuses is answered as failed, with its typed '
-      'failure, and leaves no file; the file of the export before it '
-      'stays', () async {
-    final (EffectsDocument document, ExportController exporter, Directory out) =
-        await rig('export-refused-');
-    final ItemReference comp = await makeSolidComposition(document.engine, 1);
-    Future<ExportStatus> export(
-      String output, {
-      ItemReference? of,
-      Map<String, Object?> extra = const <String, Object?>{},
-    }) => exporter
-        .start(
+  boundedTest(
+    'an export the engine refuses is answered as failed, with its typed '
+    'failure, and leaves no file; the file of the export before it '
+    'stays',
+    () async {
+      final (
+        EffectsDocument document,
+        ExportController exporter,
+        Directory out,
+      ) = await rig(
+        'export-refused-',
+      );
+      final ItemReference comp = await makeSolidComposition(document.engine, 1);
+      Future<ExportStatus> export(
+        String output, {
+        ItemReference? of,
+        Map<String, Object?> extra = const <String, Object?>{},
+      }) => answered(
+        exporter.start(
           comp: of ?? comp,
           output: output,
           format: RenderQueueAddFormat.h264,
           extra: extra,
-        )
-        .timeout(patience);
+        ),
+        'an export asked of the controller',
+      );
 
-    final ExportStatus done = await export('${out.path}/done.mp4');
-    expect(done.stage, ExportStage.done);
-    final int written = File('${out.path}/done.mp4').lengthSync();
+      final ExportStatus done = await export('${out.path}/done.mp4');
+      expect(done.stage, ExportStage.done);
+      final int written = File('${out.path}/done.mp4').lengthSync();
 
-    final ExportStatus noComposition = await export(
-      '${out.path}/none.mp4',
-      of: const ItemReference.id(987654),
-    );
-    expect(noComposition.stage, ExportStage.failed);
-    expect(noComposition.failure, isA<NotFoundException>());
+      final ExportStatus noComposition = await export(
+        '${out.path}/none.mp4',
+        of: const ItemReference.id(987654),
+      );
+      expect(noComposition.stage, ExportStage.failed);
+      expect(noComposition.failure, isA<NotFoundException>());
 
-    final Directory outside = Directory('${out.parent.parent.path}/outside')
-      ..createSync();
-    final ExportStatus unwritable = await export('${outside.path}/movie.mp4');
-    expect(unwritable.stage, ExportStage.failed);
-    expect(unwritable.failure, isA<IoException>());
-    expect(filesStarting(outside, ''), isEmpty);
+      final Directory outside = Directory('${out.parent.parent.path}/outside')
+        ..createSync();
+      final ExportStatus unwritable = await export('${outside.path}/movie.mp4');
+      expect(unwritable.stage, ExportStage.failed);
+      expect(unwritable.failure, isA<IoException>());
+      expect(filesStarting(outside, ''), isEmpty);
 
-    final ExportStatus noJson = await export(
-      '${out.path}/bad.mp4',
-      extra: <String, Object?>{'bad': Object()},
-    );
-    expect(noJson.stage, ExportStage.failed);
-    expect(noJson.failure, isA<InvalidParamsException>());
-    expect(noJson.jobId, isNull);
+      final ExportStatus noJson = await export(
+        '${out.path}/bad.mp4',
+        extra: <String, Object?>{'bad': Object()},
+      );
+      expect(noJson.stage, ExportStage.failed);
+      expect(noJson.failure, isA<InvalidParamsException>());
+      expect(noJson.jobId, isNull);
 
-    expect(filesStarting(out, ''), <String>['done.mp4']);
-    expect(File('${out.path}/done.mp4').lengthSync(), written);
-  });
+      expect(filesStarting(out, ''), <String>['done.mp4']);
+      expect(File('${out.path}/done.mp4').lengthSync(), written);
+    },
+    timeout: testLimit,
+  );
 
-  test('an engine that ends while it exports ends the export as it was '
+  boundedTest('an engine that ends while it exports ends the export as it was '
       'answered, holds the output to none or the finished file, and an '
       'export asked of it afterwards is answered as failed', () async {
     final (EffectsDocument document, ExportController exporter, Directory out) =
         await rig('export-ended-');
     final ItemReference comp = await makeSolidComposition(document.engine, 60);
-    Future<ExportStatus> export(String name) => exporter
-        .start(
-          comp: comp,
-          output: '${out.path}/$name.mp4',
-          format: RenderQueueAddFormat.h264,
-        )
-        .timeout(patience);
-    final Future<ExportStatus> ended = export('ended');
+    // Handled from its making, and waited for only once the document has ended: the end it
+    // waits for is the one the document's end makes, so its bound starts after that end and
+    // never covers it.
+    final Future<ExportStatus> ended = exporter.start(
+      comp: comp,
+      output: '${out.path}/ended.mp4',
+      format: RenderQueueAddFormat.h264,
+    )..ignore();
     await untilFramesWritten(exporter);
 
-    await document.dispose().timeout(patience);
+    await answered(
+      document.dispose(),
+      'the end of the document under a running export',
+    );
     // The end of the engine meets the export's call, and the export ends as it was answered —
     // which of the two endings that is, and what each leaves at the output, the docs of
     // EffectsEngine.export say; the helper holds the output to that contract.
-    final ExportStatus answer = await ended;
+    final ExportStatus answer = await answered(
+      ended,
+      'the export its document ended under',
+    );
     expect(
       answer.stage,
       anyOf(ExportStage.done, ExportStage.cancelled),
@@ -263,11 +320,14 @@ void main() {
     );
     // The export's own engine is ended; a fresh one over the same folders reads whatever
     // stands at the output, as any app could.
-    final EffectsEngine reader = await EffectsEngine.start(
-      folders: foldersIn(out.parent.path),
-      gpu: GpuChoice.cpuOnly,
+    final EffectsEngine reader = await made(
+      EffectsEngine.start(
+        folders: foldersIn(out.parent.path),
+        gpu: GpuChoice.cpuOnly,
+      ),
+      'the started engine',
+      end: (held) => held.shutDown(),
     );
-    addTearDown(reader.shutDown);
     await expectEndedExport(
       out: out,
       name: 'ended.mp4',
@@ -275,7 +335,14 @@ void main() {
       movie: (engine: reader, width: 640, height: 360, frames: framesOf(60)),
     );
 
-    final ExportStatus after = await export('after');
+    final ExportStatus after = await answered(
+      exporter.start(
+        comp: comp,
+        output: '${out.path}/after.mp4',
+        format: RenderQueueAddFormat.h264,
+      ),
+      'the export asked after its document ended',
+    );
     expect(after.stage, ExportStage.failed);
     expect(
       after.failure,
@@ -288,5 +355,5 @@ void main() {
     // The refused export never started, so it wrote nothing of its own; whatever the export
     // before it left at its own name is its own, and asked of nothing here.
     expect(filesStarting(out, 'after'), isEmpty);
-  });
+  }, timeout: testLimit);
 }

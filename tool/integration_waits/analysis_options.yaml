@@ -1,0 +1,5 @@
+# The waits are held to the same analysis as everything else in the repository.
+analyzer:
+  exclude:
+    - build/**
+include: package:craft_gate/analysis_options.yaml
