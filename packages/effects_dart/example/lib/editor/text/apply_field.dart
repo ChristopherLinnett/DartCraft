@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../common/edit_turn.dart';
 import '../common/failure_words.dart';
+import '../common/leave_finishes.dart';
 import 'outside_tap.dart';
 import 'slice_view.dart';
 import 'unfinished_fields.dart';
@@ -28,9 +29,9 @@ import 'unfinished_fields.dart';
 /// | a read told — a changed [engineText], or [refused] lifting though the text be unchanged | the base becomes what it answers, and is shown — unless the person holds a draft, which no read writes over, not one answering its very text: the read of a text the engine has never been told answers nobody |
 /// | [finish] answered | the base becomes the answer, and is shown |
 /// | [finish] answered with nothing, the write taken but its text not heard | the base becomes what was written, which the field shows already, until a read is told |
-/// | [finish] thrown | nothing of the write stands: the base stays what it was, and is shown, with the refusal told under the field |
+/// | [finish] thrown | nothing of the write stands, and the refusal is told under the field: the base stays what it was and is shown — asked by a leave, what was typed stands the person's draft under the refusal, so the next back asks the field again |
 /// | finished while another edit has the project's turn | nothing is sent: the text stays the person's, with why told under the field |
-/// | the project left while it holds a draft | the same finish, asked of it by the pane: whether it stands finished is what the leave is told |
+/// | the project left while it holds a draft | the same finish, asked of it by the pane: whether the pane's fields all stand finished is what the leave is told, and the asking of them ends only on a pass that wrote nothing |
 ///
 /// Finishing is the check or leaving the field, which the keyboard's done of a field of one line
 /// does, and a tap elsewhere ([OutsideTap]): what the field holds is sent once, by [finish], and the
@@ -124,12 +125,17 @@ class _ApplyFieldState extends State<ApplyField> {
 
   /// The pane gathering this field for the leaving of the project, while it stands in one, and the
   /// call that takes it off the gathering again.
-  UnfinishedFields? _pane;
+  LeaveFinishes? _pane;
   VoidCallback? _offThePane;
 
   /// The finish of this field that is on its way, if one is: a second ask waits for it and answers
   /// what it answers, asking the engine for nothing beside.
-  Future<bool>? _finishing;
+  Future<FinishAnswer>? _finishing;
+
+  /// Whether the leaving of the project has asked this field and waits on it. A refusal that
+  /// meets such a finish keeps what was typed even where it was the field's own leaving that
+  /// first sent the writing — it is the leave that stands waiting on the answer now.
+  bool _leaveAsked = false;
 
   @override
   void initState() {
@@ -164,11 +170,11 @@ class _ApplyFieldState extends State<ApplyField> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final UnfinishedFields? pane = UnfinishedFieldsScope.maybeOf(context);
+    final LeaveFinishes? pane = UnfinishedFieldsScope.maybeOf(context);
     if (identical(pane, _pane)) return;
     _offThePane?.call();
     _pane = pane;
-    _offThePane = pane?.add(_finish);
+    _offThePane = pane?.add(_finishForLeave);
   }
 
   @override
@@ -219,6 +225,10 @@ class _ApplyFieldState extends State<ApplyField> {
     unawaited(_finish());
   }
 
+  /// The finish as the leaving of the project asks it: what the engine will not take stands the
+  /// person's draft under the refusal it was refused with, so the next back asks the field again.
+  Future<FinishAnswer> _finishForLeave() => _finish(byLeave: true);
+
   /// Sends what the field holds, once, and only while it is the person's. Whatever else says the
   /// edit is finished in the same moment finds it sent already or nothing to send, and asks the
   /// engine for nothing.
@@ -226,28 +236,33 @@ class _ApplyFieldState extends State<ApplyField> {
   /// It is sent with the project's turn: while another edit has it nothing is sent, and what the
   /// field holds stays the person's, with why, to be finished again.
   ///
-  /// Answers whether the field stands finished: `true` where it held nothing to send or the write
-  /// stood, `false` where the turn held it back or the engine refused it — each told under the
-  /// field, for the person to finish again in the project they have not left.
-  Future<bool> _finish() {
-    if (_finishing case final Future<bool> onTheWay) return onTheWay;
-    final Future<bool> finishing = _finishNow().whenComplete(
-      () => _finishing = null,
-    );
+  /// Answers how the field stands afterwards: `finished` where it held nothing to send, `written`
+  /// where the write stood, and `unfinished` where the turn held it back or the engine refused it
+  /// — each told under the field, for the person to finish again in the project they have not
+  /// left. A refusal met by the leave's asking ([byLeave]) is answered with the draft kept, so
+  /// the leave that was refused did not take the typing it came for.
+  Future<FinishAnswer> _finish({bool byLeave = false}) {
+    if (byLeave) _leaveAsked = true;
+    if (_finishing case final Future<FinishAnswer> onTheWay) return onTheWay;
+    final Future<FinishAnswer> finishing = _finishNow().whenComplete(() {
+      _finishing = null;
+      _leaveAsked = false;
+    });
     _finishing = finishing;
     return finishing;
   }
 
-  Future<bool> _finishNow() async {
-    if (_sending || !_person) return true;
+  Future<FinishAnswer> _finishNow() async {
+    if (_sending || !_person) return FinishAnswer.finished;
     final String written = _field.text;
     if (!await widget.edits.run(() => _write(written))) {
       if (mounted) setState(() => _refusal = anotherEdit);
-      return false;
+      return FinishAnswer.unfinished;
     }
     // What the write left behind says whether it stood: a refusal told under the field, and the
-    // person's text back over it once the engine has taken nothing, are both a not yet.
-    return _refusal == null && !_person;
+    // person's text still over the base once the engine has taken nothing, are both a not yet.
+    if (_refusal != null || _person) return FinishAnswer.unfinished;
+    return FinishAnswer.written;
   }
 
   /// Writes [written], and shows what the engine answers of it.
@@ -274,9 +289,15 @@ class _ApplyFieldState extends State<ApplyField> {
       }
     } on Object catch (failure) {
       if (!mounted) return;
-      // Nothing of this write stands, and the engine holds what it held before it: the base, which
-      // may be a write it took that no read has told since, or what a read told meanwhile.
-      _putBack();
+      if (!_leaveAsked) {
+        // Nothing of this write stands, and the engine holds what it held before it: the base,
+        // which may be a write it took that no read has told since, or what a read told meanwhile.
+        _putBack();
+      }
+      // Asked by the leave — the leave's own asking, or one already under way that the leave
+      // now waits on — what was typed stands the person's all the same, under the refusal: a
+      // refused leave keeps the draft it was refused rather than erase the typing it came for,
+      // so the next back finds the field waiting and asks it again.
       refusal = wordsOf(failure);
     }
     setState(() {

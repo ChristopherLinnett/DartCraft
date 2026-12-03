@@ -3,6 +3,7 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../common/leave_finishes.dart';
 import '../common/project_session.dart';
 import 'templates_section.dart';
 import 'text_layers.dart';
@@ -33,8 +34,9 @@ class _TextPaneState extends State<TextPane>
   bool get wantKeepAlive => true;
 
   /// The fields of the pane that can hold a draft of the person's, gathered for the finishing the
-  /// pane does for them when the project is left.
-  final UnfinishedFields _unfinished = UnfinishedFields();
+  /// pane does for them when the project is left: the shared asking, asked here a floor under the
+  /// session's asking of the parts.
+  final LeaveFinishes _unfinished = LeaveFinishes();
 
   /// Takes the pane's asking of the project off again, as the pane goes.
   late final VoidCallback _takesOff;

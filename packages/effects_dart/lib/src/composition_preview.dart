@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'effects_engine.dart';
 import 'item_reference.dart';
+import 'own_words.dart';
 import 'request_fields.dart';
 import 'state/composition_values.dart';
 
@@ -24,17 +25,40 @@ PreviewSource compositionSource([ItemReference? comp]) =>
 /// The frame rate and the end a play of [composition] has, as [compositionPlay] answers them.
 typedef CompositionPlay = ({double framesPerSecond, double? until});
 
-/// What a play of [composition] asks of the preview: its frame rate, and for a [loop] the composition's own end when
-/// no [until] is named.
+/// What a play of [composition] asks of the preview: its frame rate, and, for a [loop] that names no [until],
+/// the end its direction moves towards — the composition's duration when [rate] goes forwards, and 0 when it
+/// goes backwards, where a backwards play that begins at 0 or below has nothing to wrap back from and [refusePlay]
+/// refuses the pair outright.
 @visibleForTesting
 CompositionPlay compositionPlay(
   CompositionState composition, {
   required double? until,
+  required double rate,
   required bool loop,
 }) => (
   framesPerSecond: composition.frameRate,
-  until: until ?? (loop ? composition.duration : null),
+  until: until ?? (loop ? (rate < 0 ? 0 : composition.duration) : null),
 );
+
+/// Refuses a play the caller's own numbers refuse, before anything of it is handed to a preview: what
+/// [refusePlayNumbers] refuses of the times and the rate, and a [loop] that plays backwards and names no [until]
+/// at a [from] of 0 or below, where the filled 0 leaves the play nothing to wrap back from. A route to a play
+/// that reads or changes something before handing over asks this first, as `PlaybackController.seek` weighs its
+/// seconds first, so that a play refused for its numbers leaves the play before it running.
+void refusePlay({
+  required double from,
+  required double rate,
+  required double? until,
+  required bool loop,
+}) {
+  refusePlayNumbers(from: from, rate: rate, until: until);
+  if (loop && rate < 0 && until == null && from <= 0) {
+    throw argumentRefusal(
+      'from is $from: a backwards loop that names no until wraps at 0, '
+      'which a start at or below 0 leaves nothing to wrap back from',
+    );
+  }
+}
 
 /// The two calls that draw a composition into a preview's texture, for a controller an [EffectsEngine] answered: the
 /// source they name is this engine's own, and another app's engine refuses it or reads it in a way of its own.
@@ -54,11 +78,19 @@ extension CompositionPreviews on PreviewController {
   /// Plays the composition [comp], or the active one when none is named, from [from] seconds, on the native side's own
   /// clock, as [PreviewController.play] does. [composition] is that composition's own figures, as the document's
   /// `settings` slice answers them: [PreviewPlayback.framesPerSecond] is its frame rate, so each time the pacer
-  /// chooses is the start of a frame, and a [loop] with no [until] wraps at its duration.
+  /// chooses is the start of a frame.
   ///
-  /// A play that is no loop fills no end: it goes on past the composition's until it is stopped, or stays at [until].
-  /// A play that is to stay on the composition's last frame names the time of that frame, one frame before the
-  /// duration: at the duration itself the composition holds no picture.
+  /// This is where the end of a play is settled, and every route to a composition's play says so rather than saying
+  /// it again. A [loop] wraps back to [from] at [until], or, when it names none, at the end its direction moves
+  /// towards: the composition's duration when [rate] goes forwards, and 0 when it goes backwards — a backwards loop
+  /// therefore begins after 0, or names its [until]. A play that is no loop fills no end: it goes on past the
+  /// composition's until it is stopped, or stays at [until]. A play that is to stay on the composition's last frame
+  /// names the time of that frame, one frame before the duration: at the duration itself the composition holds no
+  /// picture.
+  ///
+  /// Throws an [InvalidParamsException], with nothing handed to the preview, for the numbers and the loop
+  /// [refusePlay] refuses — which a route that reads the composition first asks before it reads, so that a refused
+  /// play leaves the play before it running — and the [CraftException] the preview refuses the play with.
   Future<PreviewPlayback> playComp(
     CompositionState composition, {
     ItemReference? comp,
@@ -68,9 +100,11 @@ extension CompositionPreviews on PreviewController {
     bool loop = false,
     bool reportShown = true,
   }) {
+    refusePlay(from: from, rate: rate, until: until, loop: loop);
     final CompositionPlay filled = compositionPlay(
       composition,
       until: until,
+      rate: rate,
       loop: loop,
     );
     return play(

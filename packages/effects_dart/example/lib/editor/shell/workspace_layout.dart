@@ -178,15 +178,21 @@ class _PanesState extends State<_Panes> with SingleTickerProviderStateMixin {
               for (int place = 0; place < panes.length; place++)
                 Positioned.fill(
                   // The panes beside the one looked at are laid out and stand, but are out of
-                  // all else's way: not painted, not met by a tap or the focus's walk, and none
-                  // of them told to a reader.
-                  child: Offstage(
-                    offstage: place != _tabs.index,
-                    // A hidden pane is paused in all of it, its animations included, as a
-                    // tab view keeps the pages it has built beside the looked-at one quiet.
-                    child: TickerMode(
-                      enabled: place == _tabs.index,
-                      child: panes[place],
+                  // all else's way, each wrapper giving its own promise: ExcludeFocus keeps what
+                  // is out of sight from the focus, by the walk of a keyboard or by any ask, so
+                  // no field of a hidden pane is ever answered to; Offstage takes it out of the
+                  // painting, out of a tap's reach and out of what a reader is told; and the
+                  // TickerMode within stills its animations while it is not the one seen.
+                  child: ExcludeFocus(
+                    excluding: place != _tabs.index,
+                    child: Offstage(
+                      offstage: place != _tabs.index,
+                      // A hidden pane is paused in all of it, its animations included, as a
+                      // tab view keeps the pages it has built beside the looked-at one quiet.
+                      child: TickerMode(
+                        enabled: place == _tabs.index,
+                        child: panes[place],
+                      ),
                     ),
                   ),
                 ),

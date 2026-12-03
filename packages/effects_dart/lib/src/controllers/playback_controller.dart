@@ -101,23 +101,24 @@ final class PlaybackController extends DocumentController {
   /// says it does.
   ValueListenable<bool> get isPlaying => _isPlaying;
 
-  /// Plays the composition on the preview's own clock, as [CompositionPreviews.playComp] does: from
-  /// [from] seconds, [rate] times as fast as its own time, backwards when that is below 0. A play
-  /// that is no [loop] stops at [until], and one that names none goes on past the composition's end
-  /// until it is stopped; a [loop] wraps from [until], or from the composition's duration when none
-  /// is named, back to [from], so one that plays backwards names its [until]. An app that keeps to
-  /// the work area gives the `start` and the `end` of the composition's `workArea` slice as [from]
-  /// and [until]. [reportShown] `false` has the preview report no frame of the play, which the
+  /// Plays the composition on the preview's own clock, as [CompositionPreviews.playComp] does: from [from] seconds,
+  /// [rate] times as fast as its own time, backwards when that is below 0, to [until] or its filled end, wrapping
+  /// back to [from] when it [loop]s — [CompositionPreviews.playComp] is where the filling of an end, and every rule
+  /// that goes with it, stands. An app that keeps to the work area gives the `start` and the `end` of the composition's `workArea`
+  /// slice as [from] and [until]. [reportShown] `false` has the preview report no frame of the play, which the
   /// playhead does not need.
   ///
   /// Completes when [from] is in the texture, with the play's clock. The composition's figures are
   /// read from the engine as the play is asked, with no round of the document's. While the play runs
   /// the document reads the composition's `settings` in each round, as it does for any listener.
   ///
-  /// Throws a [CancelledException] when the play was called off, by a later call or by what else
-  /// ends a play, before it was answered; an [InvalidParamsException] after [dispose]; and the
-  /// [CraftException] the composition's read or the preview refuses it with. Nothing plays then, the
-  /// play before it included.
+  /// Throws a [CancelledException] when the play was called off, by a later call or by what else ends a play,
+  /// before it was answered; an [InvalidParamsException] after [dispose], and a refusal of the caller's own
+  /// numbers that [CompositionPreviews.playComp] shares — refused here, before the call takes anything up, so a
+  /// play refused for them
+  /// leaves the play before it running; and the [CraftException] the composition's read or the preview refuses it
+  /// with. A refusal that comes after this one hands anything over leaves nothing playing, the play before it
+  /// included.
   Future<PreviewPlayback> play({
     double from = 0,
     double rate = 1,
@@ -126,6 +127,9 @@ final class PlaybackController extends DocumentController {
     bool reportShown = true,
   }) async {
     _refuseDisposed('play');
+    // From the caller's numbers alone, before anything is handed over — as a seek weighs its seconds before it
+    // changes anything — so that a play refused for its own numbers stops nothing that runs.
+    refusePlay(from: from, rate: rate, until: until, loop: loop);
     final _Play play = _Play();
     _turnTo(play);
     _tell();

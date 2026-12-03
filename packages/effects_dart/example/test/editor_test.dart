@@ -11,6 +11,7 @@ import 'package:effects_dart_example/editor/common/app_folders.dart';
 import 'package:effects_dart_example/editor/common/editor_environment.dart';
 import 'package:effects_dart_example/editor/common/editor_part.dart';
 import 'package:effects_dart_example/editor/common/last_name.dart';
+import 'package:effects_dart_example/editor/common/leave_finishes.dart';
 import 'package:effects_dart_example/editor/common/media_source.dart';
 import 'package:effects_dart_example/editor/common/project_session.dart';
 import 'package:effects_dart_example/editor/common/project_store.dart';
@@ -704,23 +705,24 @@ void main() {
 
     /// The part whose pane settles for the leave as [settle] answers, saying 'settled' as it
     /// does into [order], and 'gone' when the pane goes away.
-    EditorPart hookedPart(List<String> order, Future<bool> Function() settle) =>
-        EditorPart(
-          title: 'Hooked',
-          pane: EditorPane(
-            region: PaneRegion.details,
-            icon: Icons.link,
-            builder: (BuildContext context, ProjectSession session) =>
-                _HookedPane(
-                  session: session,
-                  settles: () async {
-                    order.add('settled');
-                    return await settle();
-                  },
-                  went: () => order.add('gone'),
-                ),
-          ),
-        );
+    EditorPart hookedPart(
+      List<String> order,
+      Future<FinishAnswer> Function() settle,
+    ) => EditorPart(
+      title: 'Hooked',
+      pane: EditorPane(
+        region: PaneRegion.details,
+        icon: Icons.link,
+        builder: (BuildContext context, ProjectSession session) => _HookedPane(
+          session: session,
+          settles: () async {
+            order.add('settled');
+            return await settle();
+          },
+          went: () => order.add('gone'),
+        ),
+      ),
+    );
 
     /// The screen of a made project whose engine says 'asked' into [order] for every call,
     /// built of [parts].
@@ -751,7 +753,7 @@ void main() {
       WidgetTester tester,
     ) async {
       final List<String> order = <String>[];
-      final Completer<bool> standsFinished = Completer<bool>();
+      final Completer<FinishAnswer> standsFinished = Completer<FinishAnswer>();
       await hookedScreen(
         tester,
         order: order,
@@ -770,7 +772,7 @@ void main() {
         'settled',
       ], reason: 'the engine is asked nothing while a part is settling');
       expect(await hasEnded(tester, started.single), isFalse);
-      standsFinished.complete(true);
+      standsFinished.complete(FinishAnswer.finished);
       // The asking of the project stands by its own words: it is the ask to save, and that
       // is standing now, after the part had finished.
       await until(tester, find.text('Unsaved changes'));
@@ -786,7 +788,7 @@ void main() {
     testWidgets('what a part cannot finish keeps the person in the project, '
         'and the next back asks again', (WidgetTester tester) async {
       final List<String> order = <String>[];
-      bool standsFinished = false;
+      FinishAnswer standsFinished = FinishAnswer.unfinished;
       await hookedScreen(
         tester,
         order: order,
@@ -805,7 +807,7 @@ void main() {
       expect(find.text('Unsaved changes'), findsNothing);
       expect(find.byType(WorkspaceScreen), findsOneWidget);
       expect(await hasEnded(tester, started.single), isFalse);
-      standsFinished = true;
+      standsFinished = FinishAnswer.finished;
       // The back that was stopped is none, not a lock: the next asks everything again.
       await tester.binding.handlePopRoute();
       await until(tester, find.text('Unsaved changes'));
@@ -828,7 +830,7 @@ void main() {
           ...editorParts,
           hookedPart(order, () async {
             if (trouble case final Exception failure) throw failure;
-            return true;
+            return FinishAnswer.finished;
           }),
         ],
       );
@@ -866,7 +868,7 @@ void main() {
                     session: session,
                     settles: () async {
                       order.add('settled from a gone pane');
-                      return true;
+                      return FinishAnswer.finished;
                     },
                     went: () => order.add('gone'),
                   )
@@ -907,7 +909,7 @@ void main() {
     testWidgets('a second back while the parts are settling is none, and '
         'settles them once', (WidgetTester tester) async {
       final List<String> order = <String>[];
-      final Completer<bool> standsFinished = Completer<bool>();
+      final Completer<FinishAnswer> standsFinished = Completer<FinishAnswer>();
       await hookedScreen(
         tester,
         order: order,
@@ -929,13 +931,161 @@ void main() {
         reason: 'the second back settles nothing a second time',
       );
       expect(find.text('Unsaved changes'), findsNothing);
-      standsFinished.complete(true);
+      standsFinished.complete(FinishAnswer.finished);
       await until(tester, find.text('Unsaved changes'));
       expect(order.where((String word) => word == 'settled'), hasLength(1));
       await tester.tap(find.text('Discard'));
       await waitFor(
         tester,
         () => find.byType(WorkspaceScreen).evaluate().isEmpty,
+      );
+    });
+
+    // The one list the session's asking of the parts and a pane's gathering of its fields both
+    // stand on, apart from any screen: how an asking runs its asking, and what it answers.
+
+    group('what a leave asks', () {
+      test(
+        'every finish that stands is asked, in the order they were added, and '
+        'none that wrote nothing asks the leave to wait',
+        () async {
+          final LeaveFinishes asks = LeaveFinishes();
+          final List<String> asked = <String>[];
+          asks.add(() async {
+            asked.add('first');
+            return FinishAnswer.finished;
+          });
+          asks.add(() async {
+            asked.add('second');
+            return FinishAnswer.finished;
+          });
+          expect(await asks.finishAll(), FinishAnswer.finished);
+          expect(asked, <String>['first', 'second']);
+        },
+      );
+
+      test('the asking stops at the first that answers unfinished, and what stands '
+          'after it is asked nothing', () async {
+        final LeaveFinishes asks = LeaveFinishes();
+        final List<String> asked = <String>[];
+        asks.add(() async {
+          asked.add('first');
+          return FinishAnswer.unfinished;
+        });
+        asks.add(() async {
+          asked.add('second');
+          return FinishAnswer.finished;
+        });
+        expect(await asks.finishAll(), FinishAnswer.unfinished);
+        expect(asked, <String>['first']);
+      });
+
+      test(
+        'a finish that ends in a failure is answered as one that cannot finish',
+        () async {
+          final LeaveFinishes asks = LeaveFinishes();
+          asks.add(() async {
+            throw FormatException('the field cannot be finished');
+          });
+          expect(await asks.finishAll(), FinishAnswer.unfinished);
+        },
+      );
+
+      test('a finish taken off while an earlier one is being asked is answered '
+          'nothing of', () async {
+        final LeaveFinishes asks = LeaveFinishes();
+        final List<String> asked = <String>[];
+        late VoidCallback offSecond;
+        asks.add(() async {
+          asked.add('first');
+          // The second's part goes away while the first is being answered: its place in
+          // the asking stands, but it no longer stands there to be asked.
+          offSecond();
+          return FinishAnswer.finished;
+        });
+        offSecond = asks.add(() async {
+          asked.add('second');
+          return FinishAnswer.finished;
+        });
+        expect(await asks.finishAll(), FinishAnswer.finished);
+        expect(asked, <String>[
+          'first',
+        ], reason: 'what had been taken off was asked anyway');
+      });
+
+      test('a finish taken off between two passes is not asked by the later one', () async {
+        final LeaveFinishes asks = LeaveFinishes();
+        final List<String> asked = <String>[];
+        late VoidCallback offSecond;
+        asks.add(() async {
+          asked.add('first');
+          if (asked.where((String word) => word == 'second').isEmpty) {
+            // The first wrote: the second, standing at the start of this pass, answers
+            // it written and is taken off before the asking comes round again.
+            return FinishAnswer.written;
+          }
+          return FinishAnswer.finished;
+        });
+        offSecond = asks.add(() async {
+          asked.add('second');
+          offSecond();
+          return FinishAnswer.written;
+        });
+        expect(await asks.finishAll(), FinishAnswer.written);
+        expect(asked, <String>['first', 'second', 'first']);
+      });
+
+      test(
+        'a finish that wrote is asked again, so what was left waiting beside '
+        'the write is none of it lost',
+        () async {
+          final LeaveFinishes asks = LeaveFinishes();
+          final List<String> asked = <String>[];
+          // The first stands finished while the second's write is on its way, and takes a
+          // draft in that very moment: only the asking again that follows a write finds it.
+          var firstHasADraft = false;
+          var secondStillHoldsOne = true;
+          asks.add(() async {
+            asked.add('first');
+            if (!firstHasADraft) return FinishAnswer.finished;
+            firstHasADraft = false;
+            return FinishAnswer.written;
+          });
+          asks.add(() async {
+            asked.add('second');
+            if (!secondStillHoldsOne) return FinishAnswer.finished;
+            secondStillHoldsOne = false;
+            firstHasADraft = true; // typed while this write was on its way
+            return FinishAnswer.written;
+          });
+          expect(await asks.finishAll(), FinishAnswer.written);
+          expect(asked, <String>[
+            'first',
+            'second',
+            'first',
+            'second',
+            'first',
+            'second',
+          ]);
+        },
+      );
+
+      test(
+        'a finish added while the asking is on its way is none of that asking',
+        () async {
+          final LeaveFinishes asks = LeaveFinishes();
+          final List<String> asked = <String>[];
+          asks.add(() async {
+            asked.add('first');
+            asks.add(() async {
+              asked.add('late');
+              return FinishAnswer.finished;
+            });
+            return FinishAnswer.finished;
+          });
+          expect(await asks.finishAll(), FinishAnswer.finished);
+          expect(asked, <String>['first']);
+        },
       );
     });
 
@@ -1378,6 +1528,87 @@ void main() {
       expect(find.text('Select a layer to see its properties'), findsNothing);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('a pane that stands behind the one looked at takes no focus, '
+        'on the walk or by ask', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final ProjectSession session =
+          await tester.runAsync(
+            () => sessionOver(
+              FakeComposition.named(<String>['A', 'B', 'C']).engine(),
+            ),
+          ) ??
+          (throw StateError('the project never opened'));
+      // Two parts one region deep, each with a field the focus could be given to:
+      // the one the tabs look at, and one standing behind it.
+      final FocusNode inSight = FocusNode();
+      final FocusNode behind = FocusNode();
+      addTearDown(inSight.dispose);
+      addTearDown(behind.dispose);
+      EditorPart fieldedPart(String title, FocusNode node) => EditorPart(
+        title: title,
+        pane: EditorPane(
+          region: PaneRegion.details,
+          icon: Icons.title,
+          builder: (_, _) => TextField(
+            focusNode: node,
+            decoration: InputDecoration(labelText: title),
+          ),
+        ),
+      );
+      await tester.pumpWidget(
+        EditorScope(
+          environment: EditorEnvironment(store: store),
+          child: MaterialApp(
+            home: Scaffold(
+              appBar: AppBar(),
+              body: WorkspaceLayout(
+                parts: <EditorPart>[
+                  fieldedPart('In sight', inSight),
+                  fieldedPart('Behind', behind),
+                ],
+                session: session,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.widgetWithText(Tab, 'In sight'));
+      await tester.pump(const Duration(seconds: 1));
+      inSight.requestFocus();
+      await tester.pump();
+      expect(
+        inSight.hasFocus,
+        isTrue,
+        reason: 'the field looked at took nothing',
+      );
+      // The walk of a keyboard, over every place the focus can be given from here.
+      for (int steps = 0; steps < 40; steps++) {
+        final FocusNode? here = FocusManager.instance.primaryFocus;
+        FocusScope.of(here!.context!).nextFocus();
+        await tester.pump();
+        expect(
+          behind.hasFocus,
+          isFalse,
+          reason:
+              'the walk landed in the pane standing behind the one looked at',
+        );
+        if (identical(FocusManager.instance.primaryFocus, here)) break;
+      }
+      // And a focus the hidden field itself asks for is none: what stands behind
+      // the tabs takes no focus at all, by the walk or by ask.
+      behind.requestFocus();
+      await tester.pump();
+      expect(
+        behind.hasFocus,
+        isFalse,
+        reason: 'the pane standing behind took the focus it asked for',
+      );
+      expect(tester.takeException(), isNull);
+    });
   });
 }
 
@@ -1392,7 +1623,7 @@ class _HookedPane extends StatefulWidget {
   });
 
   final ProjectSession session;
-  final Future<bool> Function() settles;
+  final Future<FinishAnswer> Function() settles;
   final VoidCallback went;
 
   @override

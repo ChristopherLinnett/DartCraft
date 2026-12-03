@@ -256,6 +256,9 @@ final class TimelineController extends DocumentController {
         final int frames = framesOf(seconds);
         await shift((frames - taken) / frameRate, undoStep);
         taken = frames;
+        // Moving a layer or its work area says nothing of itself: it is the keyframes' moves
+        // that can land outside the time the layer shows.
+        return null;
       },
     );
   }
