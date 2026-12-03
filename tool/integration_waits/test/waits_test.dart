@@ -196,17 +196,26 @@ void main() {
 
   test('nothing is asked of a condition once its bound is spent', () async {
     // A pause as long as a day is cut to what is left of the bound, so the bound is spent by the
-    // time the pause ends: the wait fails there, without a last ask.
+    // time the pause ends: the wait fails there, without a last ask. A timer may end a moment
+    // short of what it was asked for — one on a Linux runner wakes on the whole millisecond — so
+    // the clock cannot be what says the bound is spent. Every timer here ends at half of what it
+    // was asked for: short by more than any machine's late wake-up can hide.
     var asks = 0;
-    final failure = await _caught(
-      waitUntil(
-        () {
-          asks++;
-          return false;
-        },
-        'the condition asked once',
-        within: const Duration(milliseconds: 50),
-        every: const Duration(days: 1),
+    final failure = await runZoned(
+      () => _caught(
+        waitUntil(
+          () {
+            asks++;
+            return false;
+          },
+          'the condition asked once',
+          within: const Duration(milliseconds: 50),
+          every: const Duration(days: 1),
+        ),
+      ),
+      zoneSpecification: ZoneSpecification(
+        createTimer: (self, parent, zone, duration, callback) =>
+            parent.createTimer(zone, duration ~/ 2, callback),
       ),
     );
     expect(failure.message, contains('the condition asked once had not come'));
