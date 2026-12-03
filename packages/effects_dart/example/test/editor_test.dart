@@ -1012,6 +1012,7 @@ void main() {
       'Media': 'Import media',
       'Timeline': 'Split',
       'Inspector': 'Select a layer to see its properties',
+      'Preview': '0.00 s / 10.00 s',
     };
 
     final List<EditorPart> withPane = <EditorPart>[
