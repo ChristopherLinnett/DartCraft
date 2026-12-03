@@ -615,7 +615,15 @@ void main() {
       final DocumentGesture<double> warned = DocumentGesture<double>(
         rig.h.document,
         frames: rig.frames,
-        send: (double value) async => 'the engine warned of it',
+        send: (double value) async {
+          // As every gesture's send is: one call through the document's door, which the
+          // gesture counts itself among the calls the cancel gate weighs.
+          await rig.h.document.engine.exec(
+            command,
+            params: <String, Object?>{'value': value},
+          );
+          return 'the engine warned of it';
+        },
       )..update(1);
       await rig.frame();
       await settle();
@@ -628,7 +636,13 @@ void main() {
       final DocumentGesture<double> cleared = DocumentGesture<double>(
         rig.h.document,
         frames: rig.frames,
-        send: (double value) async => said.removeAt(0),
+        send: (double value) async {
+          await rig.h.document.engine.exec(
+            command,
+            params: <String, Object?>{'value': value},
+          );
+          return said.removeAt(0);
+        },
       )..update(1);
       await rig.frame();
       await settle();
@@ -933,21 +947,40 @@ void main() {
     });
 
     test('of a gesture another call was made beside before its first call '
-        'undoes nothing and says so', () async {
+        'sends nothing, answers that the document may not be as it was, and '
+        'undoes nothing', () async {
       final Rig rig = Rig();
       await rig.h
           .edit(); // made after the gesture was made, before its first call
       rig.gesture.update(1);
       await rig.frame();
       expect(
+        rig.commands,
+        <String>[command],
+        reason:
+            'the call beside it, and nothing of the gesture\'s: the document '
+            'being the gesture\'s, its first send is not made',
+      );
+      expect(
+        rig.gesture.error.value,
+        isA<InvalidParamsException>(),
+        reason:
+            'the gesture ends, as it stops, saying another change was made '
+            'beside it',
+      );
+      expect(
         await rig.gesture.cancel(),
         isFalse,
         reason: 'the call beside it is not the gesture\'s to take back',
       );
-      expect(rig.commands, <String>[
-        command,
-        command,
-      ], reason: 'the call beside it and the gesture\'s own, and no undo');
+      expect(
+        rig.commands,
+        <String>[command],
+        reason:
+            'such an ending is what a cancel answers false for, and nothing '
+            'is undone',
+      );
+      expect(rig.door.isBurstOpen, isFalse);
     });
 
     test(
@@ -1056,23 +1089,24 @@ void main() {
     });
 
     test('of a gesture another call was made beside while the history was '
-        'read before its first call keeps the step of that call', () async {
+        'read before its first call keeps the step of that call and sends '
+        'nothing itself', () async {
       final Rig rig = Rig()..gesture.update(1);
       rig.h.transport.holdLines = true;
       rig.frames.frame();
       await settle();
       expect(historyReadsAlone(rig), 1);
-      // The other call is handed on after the read, so the engine makes its step on the state the
-      // gesture began from, and the gesture's own call changes nothing.
+      // The other call is handed on after the read, so the engine makes its step on the state
+      // the gesture began from. The gesture's own call now finds that change beside it and is
+      // not made: the gesture keeps the step, where once it wrote over it.
       await rig.h.document.engine.exec('another.command');
       while (rig.h.transport.held.isNotEmpty) {
         rig.h.transport.answerHeld();
         await settle();
       }
       rig.h.transport.holdLines = false;
-      rig.stepOnTop('sAnother');
       expect(await rig.gesture.cancel(), isFalse);
-      expect(rig.commands, <String>['another.command', command]);
+      expect(rig.commands, <String>['another.command']);
     });
 
     test('of a gesture cancelled while it reads the history before its first '
@@ -1137,6 +1171,54 @@ void main() {
       expect(rig.commands, <String>[command, EngineCommandIds.editUndo]);
       expect(rig.gesture.hasEnded, isTrue);
       expect(rig.door.isBurstOpen, isFalse);
+    });
+  });
+
+  group('a change made in the document beside a live gesture', () {
+    test('is not written over: the gesture sends nothing more, and ends '
+        'saying another change was made beside it', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      await rig.frame();
+      expect(rig.sent, <Object?>[1.0], reason: 'the first send stands');
+      await rig.h.document.engine.exec('another.command');
+      // The change stands beside the live gesture. What the gesture would send next was weighed
+      // from what the document held before it, and would stand over a change the gesture did
+      // not make: its next send is not made.
+      rig.gesture.update(2);
+      await rig.frame();
+      expect(
+        rig.commands,
+        <String>[command, 'another.command'],
+        reason:
+            'the fake engine is sent the gesture\'s command no second time: '
+            'the send is not made',
+      );
+      expect(
+        rig.gesture.error.value,
+        isA<InvalidParamsException>().having(
+          (InvalidParamsException failure) => failure.message,
+          'message',
+          contains(
+            'another change was made in the document beside the gesture',
+          ),
+        ),
+        reason:
+            'the gesture ends with a typed failure that says what stopped it',
+      );
+      expect(rig.gesture.hasEnded, isTrue);
+      expect(rig.door.isBurstOpen, isFalse);
+      expect(rig.gesture.pending.value, isNull);
+      expect(
+        await rig.gesture.cancel(),
+        isFalse,
+        reason:
+            'a cancel answers such an ending as it answers a change beside '
+            'a live gesture, and there is nothing to take back',
+      );
+      expect(rig.commands, <String>[
+        command,
+        'another.command',
+      ], reason: 'and the undo of the cancel is not sent either');
     });
   });
 

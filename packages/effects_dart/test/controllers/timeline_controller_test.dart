@@ -398,20 +398,22 @@ void main() {
       for (int drag = 0; drag < 2; drag++) {
         await move(timeline).end();
       }
+      // From its making to its end the document is the gesture's: a second live gesture of
+      // the same document sends nothing beside the first. Two at once, then, is two documents.
       final List<DocumentGesture<Object>> atOnce = <DocumentGesture<Object>>[
         move(timeline),
-        InspectorController(h.document, frames: frames).beginValue(
+        InspectorController(another.document, frames: frames).beginValue(
           composition: main_,
           layer: a,
           path: 'transform/opacity',
         )..update(50),
-        move(TimelineController(another.document, frames: frames)),
       ];
       frames.frame();
       await settle();
       for (final DocumentGesture<Object> gesture in atOnce) {
         await gesture.end();
       }
+      await move(TimelineController(another.document, frames: frames)).end();
       final List<Object?> keys = <Object?>[
         for (final RecordingTransport transport in <RecordingTransport>[
           h.transport,

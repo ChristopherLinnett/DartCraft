@@ -1213,55 +1213,67 @@ void main() {
       );
     });
 
-    testWidgets(
-      'of an end, with another call at that same end beside it, writes '
-      'over it and says what its cancel will not take back',
-      (WidgetTester tester) async {
-        await show(tester);
-        final double second = pixelsPerSecond(tester);
-        final Rect start = barOf(tester, 'A');
-        final TestGesture finger = await holdFinger(
-          tester,
-          Offset(start.right - 4, start.center.dy),
-          Offset(-second * 2, 0),
-        );
-        await settle(tester);
-        expect(span(4), <double>[0, 8]);
+    testWidgets('of an end, with another call at that same end beside it, sends nothing '
+        'more and says why', (WidgetTester tester) async {
+      await show(tester);
+      final double second = pixelsPerSecond(tester);
+      final Rect start = barOf(tester, 'A');
+      final TestGesture finger = await holdFinger(
+        tester,
+        Offset(start.right - 4, start.center.dy),
+        Offset(-second * 2, 0),
+      );
+      await settle(tester);
+      expect(span(4), <double>[0, 8]);
 
-        // Another client of the same engine puts its own value at the end the drag is trimming
-        // while the drag holds it: a trim of one layer sends that layer's point itself, weighed
-        // from where it stood when the drag began, so the drag's next call writes over the value
-        // beside it, and the cancel gate, which counts every call made beside the drag, leaves
-        // both standing rather than undo what it cannot tell apart. No path of the app can ask
-        // for this beside a drag: whatever changes the project holds its turn, as the drag does.
-        await tester.runAsync(
-          () => document.engine.layer.timing(layers: <int>[4], out: 6),
-        );
-        await settle(tester);
-        expect(span(4), <double>[0, 6]);
+      // Another client of the same engine puts its own value at the end the drag is trimming
+      // while the drag holds it. From its making to its end the document is the gesture's, and
+      // a change made beside it stops the gesture: its next call is not made, the value beside
+      // it stands, and the drag says, as it ends, that another change was made beside it. Its
+      // cancel answers that the document may not be as it was, and undoes nothing: the gesture
+      // had nothing of its own above the change to take back.
+      await tester.runAsync(
+        () => document.engine.layer.timing(layers: <int>[4], out: 6),
+      );
+      await settle(tester);
+      expect(span(4), <double>[0, 6]);
 
-        await finger.moveBy(Offset(second, 0));
-        await settle(tester);
-        expect(span(4), <double>[
-          0,
-          9,
-        ], reason: 'the drag writes over the value put at its end beside it');
-        await finger.cancel();
-        await settle(tester);
-        expect(
-          span(4),
-          <double>[0, 9],
-          reason:
-              'the cancel takes back neither the drag nor the call beside it',
-        );
-        expect(
-          find.text(
-            'The drag was taken away, and what it had moved could not be undone.',
-          ),
-          findsOneWidget,
-        );
-      },
-    );
+      await finger.moveBy(Offset(second, 0));
+      await settle(tester);
+      expect(
+        span(4),
+        <double>[0, 6],
+        reason: 'the value beside the drag stands: the drag sends nothing more',
+      );
+      expect(
+        find.text(
+          'another change was made in the document beside the gesture: '
+          'it sent nothing more',
+        ),
+        findsOneWidget,
+      );
+      await finger.cancel();
+      await settle(tester);
+      expect(
+        span(4),
+        <double>[0, 6],
+        reason: 'the cancel takes back neither the drag nor the call beside it',
+      );
+      expect(
+        fake.steps,
+        2,
+        reason: 'the drag\'s step before the change, and the change\'s own',
+      );
+      expect(
+        find.text(
+          'The drag was taken away, and what it had moved could not be undone.',
+        ),
+        findsNothing,
+        reason:
+            'the drag had ended at the change before the finger left: no take-away is '
+            'asked of it',
+      );
+    });
 
     testWidgets('is the only one: another finger drags no other layer until it '
         'has ended', (WidgetTester tester) async {

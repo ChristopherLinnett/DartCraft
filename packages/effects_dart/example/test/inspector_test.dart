@@ -34,6 +34,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'inspector_finding.dart';
 import 'inspector_scene.dart';
 import 'stand_in_engine.dart';
 
@@ -435,13 +436,7 @@ void main() {
         await settle(tester);
         // The name is counted in the inspector's pane alone: the workspace beside it shows the
         // same layer in its timeline, which is that pane's own business.
-        expect(
-          find.descendant(
-            of: find.byType(InspectorPane),
-            matching: find.text('Fill'),
-          ),
-          findsOneWidget,
-        );
+        expect(inInspector(find.text('Fill')), findsOneWidget);
         expect(cell('100'), findsOneWidget);
       });
     }
@@ -1489,12 +1484,18 @@ void main() {
         await tester.pump(const Duration(milliseconds: 20));
       }
       await settle(tester);
-      // A call that takes no turn, as the undo of the bar does.
+      // A call that takes no turn, as the undo of the bar does: it stands beside the live drag.
       await rig.document.undo();
       await settle(tester);
       await finger.moveBy(const Offset(-8, 0));
       await settle(tester);
-      expect(rig.scene.steps, <String>['Change Property']);
+      expect(
+        rig.scene.steps,
+        isEmpty,
+        reason:
+            'the undo of the bar undid the drag\'s step, and the drag\'s next send is not made '
+            'beside a change it did not make: it writes nothing over the undo',
+      );
       await finger.cancel();
       await settle(tester);
       expect(
@@ -1506,7 +1507,7 @@ void main() {
         hasLength(1),
         reason: 'the bar\'s, and none of the drag\'s',
       );
-      expect(rig.scene.steps, <String>['Change Property']);
+      expect(rig.scene.steps, isEmpty);
       await tester.tap(
         find.descendant(
           of: view(opacityPath),

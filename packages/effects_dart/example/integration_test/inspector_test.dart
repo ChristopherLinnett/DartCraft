@@ -18,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../test/inspector_finding.dart';
 import 'editor_steps.dart';
 import 'support.dart' show patience, Pixel, pixelOf;
 
@@ -87,9 +88,11 @@ final class Inspected {
   ItemReference get _comp => ItemReference.id(comp);
   ItemReference get _layer => ItemReference.id(layer);
 
-  /// The view of the property at [path].
-  Finder view(String path) => find.byWidgetPredicate(
-    (Widget widget) => widget is PropertyView && widget.node.path == path,
+  /// The view of the property at [path], counted in the inspector's pane alone.
+  Finder view(String path) => inInspector(
+    find.byWidgetPredicate(
+      (Widget widget) => widget is PropertyView && widget.node.path == path,
+    ),
   );
 
   /// What [finder] finds in the view of the property at [path].
@@ -282,16 +285,9 @@ void main() {
       start: layerStart,
     );
     final Finder cell = inspected.inView(opacityPath, find.byType(NumberCell));
-    // The inspector is shown of its one layer. A wide screen shows another pane
-    // of the same project beside it, which labels the layer too, so this holds
-    // the inspector's own pane, which is what the test is of, not the screen.
-    expect(
-      find.descendant(
-        of: find.byType(InspectorPane),
-        matching: find.text('Fill'),
-      ),
-      findsOneWidget,
-    );
+    // The layer's name is counted in the inspector's pane alone: the wide layout shows the
+    // same layer in the timeline beside it, which is that pane's own business.
+    expect(inInspector(find.text('Fill')), findsOneWidget);
     await inspected.shows(opacityPath, '100');
     await inspected.draws(0.5, 100);
 
@@ -400,7 +396,7 @@ void main() {
     await inspected.oneStep(
       () => inspected.keyTimes(opacityPath),
       change: () async => (await inspected.press(
-        find.text('1 s: 60'),
+        inInspector(find.text('1 s: 60')),
         const Offset(29, 0),
         steps: 3,
       )).up(),
@@ -420,7 +416,7 @@ void main() {
     // Dragged before the layer's start, the keyframe is kept there and the engine says, in its
     // own words, what it makes of it: the pane shows the words the drag's end answered with.
     await (await inspected.press(
-      find.text('${shortNumber(moved.first)} s: 60'),
+      inInspector(find.text('${shortNumber(moved.first)} s: 60')),
       const Offset(-300, 0),
       steps: 3,
     )).up();
@@ -453,7 +449,7 @@ void main() {
       extra: <String, Object?>{'comp': inspected.comp},
     );
     await (await inspected.press(
-      find.text('${shortNumber(moved.first)} s: 60'),
+      inInspector(find.text('${shortNumber(moved.first)} s: 60')),
       const Offset(150, 0),
     )).up();
     await inspected.settled();
@@ -468,9 +464,12 @@ void main() {
     // A keyframe removed leaves the other.
     await inspected.oneStep(
       () => inspected.keyTimes(opacityPath),
-      change: () => inspected.tapIt(find.byTooltip('Remove keyframe').first),
-      shown: () async =>
-          expect(find.byTooltip('Remove keyframe'), findsOneWidget),
+      change: () =>
+          inspected.tapIt(inInspector(find.byTooltip('Remove keyframe')).first),
+      shown: () async => expect(
+        inInspector(find.byTooltip('Remove keyframe')),
+        findsOneWidget,
+      ),
       after: () => inspected.draws(1.5, 20),
     );
     expect(await inspected.keyTimes(opacityPath), <double>[2]);
@@ -480,7 +479,7 @@ void main() {
         inspected.oneStep(
           inspected.effectNames,
           change: () async {
-            await inspected.tapIt(find.byTooltip('Add effect'));
+            await inspected.tapIt(inInspector(find.byTooltip('Add effect')));
             await until(tester, find.byType(TextField));
             await tester.enterText(find.byType(TextField), name);
             await until(tester, find.widgetWithText(ListTile, name));
@@ -491,8 +490,10 @@ void main() {
               'the sheet that closes',
             );
           },
-          shown: () async =>
-              expect(find.widgetWithText(ExpansionTile, name), findsOneWidget),
+          shown: () async => expect(
+            inInspector(find.widgetWithText(ExpansionTile, name)),
+            findsOneWidget,
+          ),
           after: after,
         );
 
@@ -509,12 +510,13 @@ void main() {
     // Ordered, as the engine's own list says: the frame would be the same either way.
     await inspected.oneStep(
       inspected.effectNames,
-      change: () => inspected.tapIt(find.byTooltip('Move Gaussian Blur up')),
+      change: () =>
+          inspected.tapIt(inInspector(find.byTooltip('Move Gaussian Blur up'))),
       shown: () async => expect(
         tester
             .widget<IconButton>(
               find.ancestor(
-                of: find.byTooltip('Move Gaussian Blur up'),
+                of: inInspector(find.byTooltip('Move Gaussian Blur up')),
                 matching: find.byType(IconButton),
               ),
             )
@@ -527,7 +529,9 @@ void main() {
 
     // The blur's own property is changed in the inspector, by the path it has now.
     const String blurriness = 'effects/#1/blurriness';
-    await inspected.tapIt(find.widgetWithText(ExpansionTile, 'Gaussian Blur'));
+    await inspected.tapIt(
+      inInspector(find.widgetWithText(ExpansionTile, 'Gaussian Blur')),
+    );
     await until(tester, inspected.inView(blurriness, find.byType(NumberCell)));
     await inspected.typeInto(
       inspected.inView(blurriness, find.byType(NumberCell)),
@@ -540,15 +544,18 @@ void main() {
     // Removed, one by one.
     await inspected.oneStep(
       inspected.effectNames,
-      change: () => inspected.tapIt(find.byTooltip('Remove Invert')),
-      shown: () async =>
-          expect(find.widgetWithText(ExpansionTile, 'Invert'), findsNothing),
+      change: () =>
+          inspected.tapIt(inInspector(find.byTooltip('Remove Invert'))),
+      shown: () async => expect(
+        inInspector(find.widgetWithText(ExpansionTile, 'Invert')),
+        findsNothing,
+      ),
       after: () => inspected.draws(0.5, 20),
     );
     expect(await inspected.effectNames(), <String>['Gaussian Blur']);
-    await inspected.tapIt(find.byTooltip('Remove Gaussian Blur'));
+    await inspected.tapIt(inInspector(find.byTooltip('Remove Gaussian Blur')));
     await inspected.settled();
-    expect(find.text('No effects'), findsOneWidget);
+    expect(inInspector(find.text('No effects')), findsOneWidget);
     expect(await inspected.effectNames(), isEmpty);
 
     // A purge of the history closes every slice that holds an id. The pane reads on, and what is
@@ -590,14 +597,19 @@ void main() {
 
     /// Opens the tile called [title].
     Future<void> openTile(String title) async {
-      await until(tester, find.widgetWithText(ExpansionTile, title));
+      await until(
+        tester,
+        inInspector(find.widgetWithText(ExpansionTile, title)),
+      );
       await inspected.tapIt(
-        find
-            .descendant(
-              of: find.widgetWithText(ExpansionTile, title).last,
-              matching: find.text(title),
-            )
-            .first,
+        inInspector(
+          find
+              .descendant(
+                of: find.widgetWithText(ExpansionTile, title).last,
+                matching: find.text(title),
+              )
+              .first,
+        ),
       );
       await tester.pumpAndSettle();
     }
@@ -620,6 +632,12 @@ void main() {
 
     // A layer, by its name.
     const String named = 'effects/#1/layer';
+
+    /// Opens the menu of the dropdown of the property at [path] and taps [choice] of
+    /// its options. The options are a route opened above the workspace, not rows of
+    /// the inspector's, so [choice] is counted across the whole screen; `.last` is
+    /// the menu's own option, since the button and, on the wide layout, the
+    /// timeline beside the pane can show the same word.
     Future<void> pick(String path, String choice) async {
       await inspected.tapIt(
         inspected.inView(path, find.byType(DropdownButton<PropertyOption>)),

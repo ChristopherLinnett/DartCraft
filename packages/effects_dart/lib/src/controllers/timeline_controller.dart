@@ -214,13 +214,12 @@ final class TimelineController extends DocumentController {
   /// its stops itself and sends only what the engine will hold.
   ///
   /// A drag of one layer sends its point itself, weighed from where that layer stood when the
-  /// drag began, so an edit of that same point through the same engine made meanwhile is
-  /// overwritten by the drag's next call. An app must see to it that none of its own edits
-  /// reaches a point a drag is trimming while the drag runs: the example editor makes every
-  /// change of its project hold one turn, which its gestures take before they begin and give
-  /// back once the document has read what they did, so every other edit is refused or waits
-  /// while a drag holds it. What no app can reach is a change made by another client of the
-  /// same engine: its effect on a point a drag is trimming is outside what any app can order.
+  /// drag began. A change made to that same point through this document meanwhile is not written
+  /// over: a gesture sends nothing more once a change is made beside it, the rule said once in
+  /// [DocumentGesture]'s class doc. The example editor also makes every change of its project
+  /// hold one turn, which its gestures take before they begin and give back once the document
+  /// has read what they did, so every other of its own edits is refused or waits while a drag
+  /// holds it; what no app can order is a change made by another holder of the same engine.
   ///
   /// Throws an [InvalidParamsException] that names [frameRate] when it is no number above 0, and
   /// one that names the composition when either slice holds nothing or [layers] names a layer its
