@@ -225,50 +225,62 @@ Pixel pixelOf(FrameData frame, int x, int y) {
 /// The pixels of [image] as the frame's own layout, read back after drawing it once: an image
 /// reaches the GPU when it is first drawn, and a read before that fails.
 Future<FrameData> readBack(ui.Image image) async {
-  final ui.PictureRecorder recorder = ui.PictureRecorder();
-  ui.Canvas(recorder).drawImage(image, ui.Offset.zero, ui.Paint());
-  final ui.Image drawn = await answered(
-    recorder.endRecording().toImage(image.width, image.height),
-    'the drawn picture becoming an image',
-    endLate: (ui.Image late) => late.dispose(),
+  final ByteData rgba = await _rasterBytes(
+    image.width,
+    image.height,
+    (ui.Canvas canvas) => canvas.drawImage(image, ui.Offset.zero, ui.Paint()),
+    ui.ImageByteFormat.rawStraightRgba,
   );
-  try {
-    final ByteData rgba = (await answered(
-      drawn.toByteData(format: ui.ImageByteFormat.rawStraightRgba),
-      'the image\'s pixels read back',
-    ))!;
-    // The pixels are premultiplied in the frame, and straight in the read back: a pixel whose alpha
-    // is 0 or 255 is the same in both.
-    final Uint8List bgra = Uint8List(rgba.lengthInBytes);
-    for (int at = 0; at < bgra.length; at += FrameData.bytesPerPixel) {
-      bgra[at] = rgba.getUint8(at + 2);
-      bgra[at + 1] = rgba.getUint8(at + 1);
-      bgra[at + 2] = rgba.getUint8(at);
-      bgra[at + 3] = rgba.getUint8(at + 3);
-    }
-    return FrameData(width: image.width, height: image.height, bytes: bgra);
-  } finally {
-    drawn.dispose();
+  // The pixels are premultiplied in the frame, and straight in the read back: a pixel whose alpha
+  // is 0 or 255 is the same in both.
+  final Uint8List bgra = Uint8List(rgba.lengthInBytes);
+  for (int at = 0; at < bgra.length; at += FrameData.bytesPerPixel) {
+    bgra[at] = rgba.getUint8(at + 2);
+    bgra[at + 1] = rgba.getUint8(at + 1);
+    bgra[at + 2] = rgba.getUint8(at);
+    bgra[at + 3] = rgba.getUint8(at + 3);
   }
+  return FrameData(width: image.width, height: image.height, bytes: bgra);
 }
 
 /// The bytes of a PNG of [color], 64 pixels square: a picture an engine imports.
-Future<Uint8List> pngOf(ui.Color color) async {
+Future<Uint8List> pngOf(ui.Color color) async => Uint8List.sublistView(
+  await _rasterBytes(
+    64,
+    64,
+    (ui.Canvas canvas) => canvas.drawRect(
+      const ui.Rect.fromLTWH(0, 0, 64, 64),
+      ui.Paint()..color = color,
+    ),
+    ui.ImageByteFormat.png,
+  ),
+);
+
+/// The bytes in [format] of what [paint] draws on a canvas, rasterized to an image of [width] by
+/// [height]. The recording is let go as soon as the image is asked of it, since the raster task
+/// holds what it draws from; the image is let go once it is read, or as it comes after its wait
+/// gave up.
+Future<ByteData> _rasterBytes(
+  int width,
+  int height,
+  void Function(ui.Canvas canvas) paint,
+  ui.ImageByteFormat format,
+) async {
   final ui.PictureRecorder recorder = ui.PictureRecorder();
-  ui.Canvas(
-    recorder,
-  ).drawRect(const ui.Rect.fromLTWH(0, 0, 64, 64), ui.Paint()..color = color);
+  paint(ui.Canvas(recorder));
+  final ui.Picture picture = recorder.endRecording();
+  final Future<ui.Image> rasterizing = picture.toImage(width, height);
+  picture.dispose();
   final ui.Image image = await answered(
-    recorder.endRecording().toImage(64, 64),
-    'a test picture becoming an image',
+    rasterizing,
+    'the picture rasterized to an image',
     endLate: (ui.Image late) => late.dispose(),
   );
   try {
-    final ByteData png = (await answered(
-      image.toByteData(format: ui.ImageByteFormat.png),
-      'the picture read back as PNG bytes',
+    return (await answered<ByteData?>(
+      image.toByteData(format: format),
+      'the image read back as ${format.name}',
     ))!;
-    return Uint8List.sublistView(png);
   } finally {
     image.dispose();
   }

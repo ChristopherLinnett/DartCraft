@@ -15,6 +15,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
+import 'package:flutter_test/flutter_test.dart' show TestFailure;
 import 'package:integration_waits/waits.dart';
 
 import '../pixels.dart';
@@ -420,7 +421,13 @@ final class ScenarioRunner {
         rendersOn: null,
       );
     } on RunnerFailure catch (failure) {
-      await _end(index, ended, engine, failures);
+      try {
+        await _end(index, ended, engine, failures);
+      } on TestFailure {
+        // An end that did not answer in the step's time is the tear-down's to wait through,
+        // under a bound of its own, through the same guard: the step's own failure is what the
+        // scenario is judged by.
+      }
       throw RunnerFailure('step $index: ${failure.message}');
     }
     await _end(index, ended, engine, failures);
@@ -593,6 +600,8 @@ final class ScenarioRunner {
     final ui.Image picture;
     try {
       picture = await decoded(frame);
+    } on TestFailure {
+      rethrow;
     } on Exception catch (error) {
       throw RunnerFailure('cannot read the ${frame.layout.name}: $error');
     }

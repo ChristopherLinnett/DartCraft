@@ -739,21 +739,27 @@ void expectEverySliceEquals(
 const Duration roundPatience = Duration(seconds: 10);
 
 /// Runs [check] until it stops failing, and fails with its last failure once [roundPatience] is up:
-/// the document's own round follows a call a moment later, and nothing here asks for one.
+/// the document's own round follows a call a moment later, and nothing here asks for one. A test
+/// whose own time runs out under the pause between two asks fails with that last failure too,
+/// which names the wait that was running, and not with the pause's.
 Future<void> eventually(Future<void> Function() check) async {
   final DateTime end = DateTime.now().add(roundPatience);
   while (true) {
     try {
       await check();
       return;
-    } on TestFailure {
+    } on TestFailure catch (failed, stack) {
       if (DateTime.now().isAfter(end)) {
         rethrow;
       }
-      await spend(
-        const Duration(milliseconds: 20),
-        'another ask of the round that did not pass',
-      );
+      try {
+        await spend(
+          const Duration(milliseconds: 20),
+          'another ask of the round that did not pass',
+        );
+      } on TestFailure {
+        Error.throwWithStackTrace(failed, stack);
+      }
     }
   }
 }

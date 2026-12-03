@@ -223,6 +223,21 @@ void main() {
       'Duration(seconds: 89)',
       waitsProblems,
     );
+    // A patience of none, and a margin of none, each leave a wait no time of its own.
+    await refused(
+      _waitsFile,
+      'Duration(seconds: 30)',
+      'Duration.zero',
+      'patience and tearMargin must each be longer than none',
+      waitsProblems,
+    );
+    await refused(
+      _waitsFile,
+      'const Duration tearMargin = patience;',
+      'const Duration tearMargin = Duration.zero;',
+      'patience and tearMargin must each be longer than none',
+      waitsProblems,
+    );
 
     // A test declared plain, a declaration the runner times by its default, a bounded limit
     // shorter than the suite's, a limit of none, and a future timed in the folder — on
@@ -530,19 +545,32 @@ Future<void> plantedForward(Future<void> Function() step) => plantedCall(step);
       'a call of a parameter that is handed a function nothing bounds',
       tail: callTail,
     );
-    // A default is handed where it is written, and weighed there.
+    // A default is handed to its parameter where it is written, and weighed with what else is
+    // handed to it: a package method as a default is refused where the parameter is called bare,
+    // and allowed where its call is bounded.
     await refusedTest(
       '''
   boundedTest('planted', () async {
     await plantedDefault();
   });''',
-      'a function handed over whose future nothing bounds',
+      'a call of a parameter that is handed a function nothing bounds',
       tail: '''
 Future<void> plantedDefault({
   Future<void> Function() step = CraftEngine.running,
 }) async {
   await step();
 }
+''',
+    );
+    await allowedTest(
+      '''
+  boundedTest('planted', () async {
+    await plantedDefault();
+  });''',
+      tail: '''
+Future<void> plantedDefault({
+  Future<void> Function() step = CraftEngine.running,
+}) => answered(step(), 'the step');
 ''',
     );
     // A wait around a wait: a shared one, a function of these folders the rule bounds, and a
@@ -1202,6 +1230,10 @@ Future<List<String>> waitsProblems(Directory repo) async {
     ];
   }
   return [
+    if (patience <= 0 || margin <= 0)
+      '$_waitsFile: patience and tearMargin must each be longer than none: a patience of none '
+          'leaves a wait no time to wait, and a margin of none lets a body run to the limit, so '
+          'the limit, not a wait, would end the test',
     if (patience + margin >= limit)
       '$_waitsFile: patience and tearMargin together reach the limit a test holds itself to: '
           'a bounded body keeps tearMargin back, and what is left must still hold one whole '
@@ -1363,8 +1395,8 @@ class _Hold extends RecursiveAstVisitor<void> {
   }
 
   /// Marks each parameter of [function] that takes a function answering a future as one whose
-  /// functions are weighed where they are handed, and weighs a default of one, written among
-  /// [written], where it is written.
+  /// functions are weighed where they are handed, and hands it a default written among [written]
+  /// as a function handed to it, weighed with the others where the parameter is called.
   void _weighParameters(
     ExecutableElement? function,
     FormalParameterList? written,
@@ -1378,7 +1410,12 @@ class _Hold extends RecursiveAstVisitor<void> {
     for (final parameter in written?.parameters ?? const <FormalParameter>[]) {
       final given = parameter.defaultClause?.value;
       if (given != null && _answersWait(given.staticType)) {
-        _onWait(given, function, handed: true);
+        _onWait(
+          given,
+          function,
+          handed: true,
+          into: parameter.declaredFragment?.element,
+        );
       }
     }
   }

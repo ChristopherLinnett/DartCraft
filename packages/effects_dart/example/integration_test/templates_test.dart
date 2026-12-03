@@ -1245,13 +1245,13 @@ void main() {
         isNot(contains(deleted.comp.toJson())),
       );
       await expectLater(
-        answered(deleted.set('Name', 'Gone'), 'the undone template being set'),
+        answered(deleted.set('Name', 'Gone'), 'the deleted template being set'),
         throwsA(noComposition(deleted)),
       );
       await expectLater(
         answered(
           deleted.controls(),
-          'the controls asked of the undone template',
+          'the controls asked of the deleted template',
         ),
         throwsA(noComposition(deleted)),
       );

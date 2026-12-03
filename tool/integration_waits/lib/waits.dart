@@ -5,7 +5,7 @@
 // settle — and a wait holds everything it awaits inside itself to what is left of its one bound:
 // the condition's own answer, a frame asked of the app, the clock it spends. A wait that ends
 // leaves nothing of its own behind: its listener is taken off, its timer cancelled, and a frame
-// it asked of the app drawn rather than left standing, or the failure says that it still stands.
+// it asked of the app drawn rather than left standing, or the failure says the binding is lost.
 // What it cannot take back — an answer still on its way — it lets go, and a thing that must be
 // ended is ended whichever way its wait went: one that comes after the wait gave up is ended as
 // it comes (`answered`'s `endLate`); one made in time for a test to hold is ended by the test's
@@ -34,11 +34,11 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// How long one wait may wait before it fails by the name of what it waited for.
 ///
-/// Measured on the suite's slowest device — an API 29 emulator — over a full run of both folders
-/// of integration tests: of the 1,302 waits that run made, the slowest single one took 1.04
-/// seconds. patience is near thirty times that, so a wait that runs the whole of patience is not
-/// a device being slow but an answer that is never coming. No wait here was lengthened to make a
-/// test pass.
+/// Measured on an API 29 emulator, the slowest device of the run that measured it, over a full
+/// run of both folders of integration tests: of the 1,302 waits that run made, the slowest single
+/// one took 1.04 seconds. patience is near thirty times that, so on that device a wait that runs
+/// the whole of patience is not the device being slow but an answer that is never coming. The
+/// acceptance phones were not measured. No wait here was lengthened to make a test pass.
 const Duration patience = Duration(seconds: 30);
 
 /// The limit a test stands under when it names none of its own: the one definition of it.
@@ -123,19 +123,20 @@ class _Bound {
   Never fails(String did, String what, [String more = '']) =>
       fail('${ended(did, what)}$more');
 
-  /// Awaits [inside] for what is left of this bound, and fails with [what]'s words, and [more]'s
-  /// after them, when it has not answered by then: an answer that comes later counts for nothing
-  /// and is let go — handed to [endLate] as it comes, where it is a thing that must be ended. A
-  /// failure [inside] ends with in time is handed on to the waiter, which is what an [endsOnce]
-  /// guard counts as its ending's failure told.
+  /// Awaits [inside] for what is left of this bound but [keep], and fails with [what]'s words, and
+  /// [more]'s after them, when it has not answered by then: an answer that comes later counts for
+  /// nothing and is let go — handed to [endLate] as it comes, where it is a thing that must be
+  /// ended. A failure [inside] ends with in time is handed on to the waiter, which is what an
+  /// [endsOnce] guard counts as its ending's failure told.
   Future<T> hold<T>(
     Future<T> inside,
     String did,
     String what, {
     String Function()? more,
     FutureOr<void> Function(T late)? endLate,
+    Duration keep = Duration.zero,
   }) async {
-    final Duration rest = remaining;
+    final Duration rest = remaining - keep;
     try {
       if (rest <= Duration.zero) throw const _Out();
       return await inside.timeout(rest, onTimeout: () => throw const _Out());
@@ -323,17 +324,19 @@ Future<void> _until(
 /// Lets [pause] pass on [tester]'s own clock and then asks the app for one frame, held to what is
 /// left of [bound]. A widget test's clock is its binding's — the fake one of a test on the host,
 /// the real one on a device — and a controller over an app's own binding stands in real time. A
-/// pause that does not fit in what is left of the bound runs to the bound and fails there with no
-/// frame asked, so the pause needs no hold of its own; and the frame is asked with no pause of its
-/// own, so it stands asked from the moment the wait waits on it.
+/// frame is asked only with [_warmUp] of the bound still to spare after it, kept for the recovery
+/// below: a pause that does not leave that runs to it and fails there with no frame asked, so the
+/// pause needs no hold of its own; and the frame is asked with no pause of its own, so it stands
+/// asked from the moment the wait waits on it.
 ///
 /// A frame the app never draws is not left standing when the wait fails. The live binding a
 /// device runs keeps the one frame asked and not yet drawn, refuses to ask another, and fails the
-/// tear-down of a test that ends with one standing, leaving every test after it unable to begin.
-/// So the frame is drawn out of turn, by Flutter's warm-up frame, which needs no vsync — the
-/// vsync an app off the screen is never given — before the wait fails by its words. Where even
-/// the warm-up does not draw it within what is left of the bound, the failure says so, since the
-/// binding is then not left as the next test needs it.
+/// end of a test that ends with one standing, leaving every test after it unable to begin. So
+/// the frame is drawn out of turn, by Flutter's warm-up frame, which needs no vsync — the vsync
+/// an app off the screen is never given — in the time the wait kept for it, before the wait
+/// fails by its words. Where even the warm-up does not draw it, the binding is lost: the failure
+/// says so, and every frame asked of that binding after it fails at once with the same words,
+/// rather than meeting the frame still standing there.
 Future<void> _frameAfter(
   Duration pause,
   WidgetController tester,
@@ -344,62 +347,89 @@ Future<void> _frameAfter(
   String Function() said,
 ) async {
   final WidgetsBinding binding = tester.binding;
-  final Duration rest = bound.remaining;
-  final bool cut = pause >= rest;
+  if (_lost[binding] case final String lost?) {
+    fail('$what was not asked of the app, whose binding is lost: $lost');
+  }
+  final Duration room = bound.remaining - _warmUp;
+  final bool cut = pause >= room;
   final Duration passes = !cut
       ? pause
-      : rest > Duration.zero
-      ? rest
+      : room > Duration.zero
+      ? room
       : Duration.zero;
   await (binding is TestWidgetsFlutterBinding
       ? binding.delayed(passes)
       : Future<void>.delayed(passes));
-  if (cut || bound.remaining <= Duration.zero) bound.fails(did, what, said());
+  if (cut || bound.remaining <= _warmUp) bound.fails(did, what, said());
   bool drawn = false;
-  final Future<void> frame = ask()..then((_) => drawn = true).ignore();
+  Object? broke;
+  final Future<void> frame = ask();
+  frame
+      .then<void>(
+        (_) => drawn = true,
+        onError: (Object error) {
+          broke = error;
+        },
+      )
+      .ignore();
   try {
-    await bound.hold(frame, did, what, more: () => '${said()}$_noFrame');
+    await bound.hold(
+      frame,
+      did,
+      what,
+      more: () => '${said()}$_noFrame',
+      keep: _warmUp,
+    );
   } on TestFailure catch (failure, stack) {
-    if (!drawn) {
-      // The warm-up frame is drawn on the event loop's next turns, the binding's own work and no
-      // device's: the wait for it is held to what is left of this wait's own bound — or, when the
-      // failure spent the last of it, to one short breath of the loop for the warm-up to land —
-      // never a patience of its own, which would run past the bound the wait stood under and into
-      // the time the test keeps back for what runs around its body, and rethrow with the pump
-      // still standing when the frame is not coming. The failure goes out on whatever the frame
-      // answers by then; a frame the warm-up drew is off the binding's books either way.
-      binding.scheduleWarmUpFrame();
-      final Duration left = bound.remaining;
-      await frame.timeout(
-        left > Duration.zero ? left : const Duration(milliseconds: 100),
-        onTimeout: () {},
+    if (drawn) rethrow;
+    // The warm-up frame is drawn on the event loop's next turns, the binding's own work and no
+    // device's, in the time this wait kept back for it: never a patience of its own, which would
+    // run past the bound the wait stood under and into the time the test keeps for what runs
+    // around its body. The frame's own end is only watched here, so a frame that fails now adds
+    // to the failure that named the wait rather than taking its place.
+    binding.scheduleWarmUpFrame();
+    await frame
+        .then<void>((_) {}, onError: (Object _) {})
+        .timeout(_warmUp, onTimeout: () {});
+    if (drawn) rethrow;
+    if (broke case final Object error?) {
+      Error.throwWithStackTrace(
+        TestFailure('${failure.message}; the frame then ended with $error'),
+        stack,
       );
-      if (!drawn) {
-        Error.throwWithStackTrace(
-          TestFailure('${failure.message}$_stillStanding'),
-          stack,
-        );
-      }
     }
-    rethrow;
+    final String lost = '${failure.message}$_lostBinding';
+    _lost[binding] = lost;
+    Error.throwWithStackTrace(TestFailure(lost), stack);
   }
 }
 
+/// The time a frame wait keeps at the end of its bound for the warm-up frame to land.
+const Duration _warmUp = Duration(milliseconds: 100);
+
+/// The bindings a frame wait left holding a frame that neither the app nor the warm-up frame
+/// drew, with that wait's words.
+final Expando<String> _lost = Expando<String>(
+  'the bindings left holding a frame',
+);
+
 /// What a failed frame wait adds when the warm-up frame did not draw the frame either.
-const String _stillStanding =
-    '; nor did the warm-up frame draw it: it still stands asked in the binding, which asks no '
-    'other frame while it stands';
+const String _lostBinding =
+    '; nor did the warm-up frame draw it: it still stands asked, and the binding is lost — every '
+    'frame asked of it after this fails at once with these words, and the binding fails the end '
+    'of this test and the tests after it as they begin';
 
 /// Asks [tester]'s app for the one frame it is next to draw — after [after] of its clock, where
 /// a step of time is what the frame is to show — and waits for it drawn, held to [within] or the
 /// running test's remaining time, whichever is sooner, and failing with [what]'s own words when
 /// it never comes. [after] passes before the frame is asked, as a part of the same bound, and a
-/// step that does not fit in what is left of it ends the wait at the bound with no frame asked:
-/// on the live binding a pump handed the step stands pending from the moment it is asked, and
-/// only a frame drawn after the step has passed completes it, so a bound that ended inside the
-/// step would leave it standing where no warm-up frame can complete it. Like every frame asked
-/// here, one the app never draws is drawn out of turn by the warm-up frame before the wait
-/// fails, so the binding is left as the next test can use it. A pump of a test of these folders
+/// step that does not fit in what is left of it ends the wait with no frame asked: on the live
+/// binding a pump handed the step stands pending from the moment it is asked, and only a frame
+/// drawn after the step has passed completes it, so a bound that ended inside the step would
+/// leave it standing where no warm-up frame can complete it. Like every frame asked here, one the
+/// app never draws is drawn out of turn by the warm-up frame before the wait fails, so the
+/// binding is left as the next test can use it, or the failure says it is lost. A pump of a test
+/// of these folders
 /// is this and never [WidgetController.pump] handed to another wait: the plain pump that times
 /// out leaves the frame standing in the binding, and every test after it in the file pays for
 /// one test's missed frame.

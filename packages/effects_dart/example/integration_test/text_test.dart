@@ -285,16 +285,18 @@ void main() {
 
     // A screen tall enough for the whole card at once, so that every control the engine answers is
     // there to be filled in its turn, wherever a phone would have had to scroll for it.
-    await answered(
-      tester.binding.setSurfaceSize(const Size(1000, 4200)),
-      'the screen made tall enough for the whole card',
-    );
+    // The size is put back by a tear-down registered before the change is asked: the change is
+    // made as it is asked, and a wait for it that fails must not leave it to the tests after.
     addTearDown(() async {
       await answered(
         tester.binding.setSurfaceSize(null),
         'the screen put back to its own size',
       );
     });
+    await answered(
+      tester.binding.setSurfaceSize(const Size(1000, 4200)),
+      'the screen made tall enough for the whole card',
+    );
 
     final EffectsDocument document = await openTextPane(tester, 'Birthday');
     await openCarriedCard(tester);

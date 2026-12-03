@@ -314,7 +314,16 @@ void main() {
         lessThan(reported.length - 1),
         reason: 'it does not stand at the end as a play that never ended',
       );
-      expect(reported.last, greaterThan(2), reason: 'the start shows again');
+      // The start shows again after the wrap: a frame past halfway follows the lowest one. The
+      // last frame reported is not held to it, since the play goes on down from the start until
+      // the stop below reaches it.
+      expect(
+        reported
+            .sublist(reported.lastIndexOf(lowest))
+            .any((double seconds) => seconds > 2),
+        isTrue,
+        reason: 'the start shows again',
+      );
       expect(
         last?.seconds,
         reported.last,

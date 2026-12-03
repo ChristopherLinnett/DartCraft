@@ -104,12 +104,14 @@ void main() {
       final defaults = await appDefault();
       final engine = await start();
       final note =
-          (await answered(
+          (await made(
                 engine.request('makeFile', {'name': 'note.txt'}),
                 'the file the engine made of a name',
+                end: (made) =>
+                    File((made! as Map<String, Object?>)['path']! as String)
+                        .deleteSync(),
               ))!
               as Map<String, Object?>;
-      addTearDown(() => File(note['path']! as String).deleteSync());
       // iOS answers its folders with a trailing separator, Android without: the folder is the same.
       final config = defaults.config.endsWith(Platform.pathSeparator)
           ? defaults.config.substring(

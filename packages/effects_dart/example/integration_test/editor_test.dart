@@ -320,11 +320,11 @@ void main() {
         'the editor environment',
       );
       expect(environment.store.root.path, app.projects);
-      final ProjectFolder folder = await answered(
+      final ProjectFolder folder = await made(
         environment.store.create('On device'),
         'the created project',
+        end: (made) => made.directory.deleteSync(recursive: true),
       );
-      addTearDown(() => folder.directory.deleteSync(recursive: true));
       final disposeDocument = endsOnce(
         (EffectsDocument late) => late.dispose(),
       );

@@ -1153,16 +1153,17 @@ void main() {
 
     setUp(() async {
       scratch = Directory.systemTemp.createTempSync('calls-');
-      // The scratch goes with the test that made it, whatever the rest of the
-      // test, or its engine, goes on to do or fail at.
-      addTearDown(() => scratch.deleteSync(recursive: true));
-      // The engine this test acquired is ended by a teardown of its own,
-      // registered the moment it is held, beside the scratch and not after it;
-      // one that starts only after its wait gave up is ended as it comes.
+      // The scratch, which the engine's exports write into, is removed by the engine's own end
+      // once the engine has stopped, and never apart from it: an end that does not answer in its
+      // bound leaves the scratch where it is, as its failure says, rather than removing it under
+      // an engine still writing there. One that starts only after its wait gave up is ended, and
+      // its scratch removed, as it comes.
       engine = await made(
         EffectsEngine.start(gpu: GpuChoice.cpuOnly),
-        'the started engine',
-        end: (held) => held.shutDown(),
+        'the started engine, whose scratch folder stays until it has ended',
+        end: (held) => held.shutDown().then<void>(
+          (_) => scratch.deleteSync(recursive: true),
+        ),
       );
       // The newest engine the core holds is the one just started.
       core = (await answered(

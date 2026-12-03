@@ -239,7 +239,7 @@ void main() {
         pumping,
         () => false,
         'the screen that waits on a frame',
-        within: const Duration(milliseconds: 200),
+        within: const Duration(milliseconds: 400),
       ),
     );
     expect(
@@ -256,7 +256,7 @@ void main() {
       settleFrames(
         settling,
         'the settle after a step',
-        within: const Duration(milliseconds: 200),
+        within: const Duration(milliseconds: 400),
       ),
     );
     expect(
@@ -558,6 +558,35 @@ void main() {
   });
 
   test(
+    'a frame is asked only with the warm-up\'s time still to spare in its bound, so the '
+    'recovery of a frame that does not come stays inside the bound',
+    () async {
+      final _Screen screen = _Screen(draws: false, scheduled: true);
+      final TestFailure failure = await _caught(
+        pumpFrame(
+          screen,
+          'the frame with no time left for its warm-up',
+          within: const Duration(milliseconds: 80),
+        ),
+      );
+      expect(
+        failure.message,
+        allOf(
+          contains(
+            'the frame with no time left for its warm-up did not come within',
+          ),
+          isNot(contains('the app had not drawn the frame asked of it')),
+        ),
+      );
+      expect(
+        screen.pumps,
+        0,
+        reason: 'no frame was asked that the bound had no time to recover',
+      );
+    },
+  );
+
+  test(
     'a frame whose step passed within the bound is asked after it and drawn',
     () async {
       final _Screen screen = _Screen(draws: true, scheduled: false);
@@ -585,6 +614,28 @@ void main() {
     expect(said, isNot(contains('guarded function')));
   }, timeout: const Timeout(Duration(minutes: 5)));
 
+  test('on the live binding, a frame neither the app nor the warm-up draws loses the binding: '
+      'the failure says so, a frame asked after it fails at once with the same words, and the '
+      'binding refuses the next test at once', () async {
+    final started = Stopwatch()..start();
+    final said = (await _plantRun('binding_lost.dart'))
+        .replaceAll(RegExp(r'\s+'), ' ');
+    expect(
+      said,
+      contains('first: the frame held in the binding did not come within'),
+    );
+    expect(said, contains('it still stands asked, and the binding is lost'));
+    expect(
+      said,
+      contains(
+        'the frame asked after the binding was lost was not asked of the app, whose binding is lost',
+      ),
+    );
+    expect(said, contains('+0 -2: Some tests failed'));
+    expect(said, isNot(contains('did not complete')));
+    expect(started.elapsed, lessThan(const Duration(minutes: 2)));
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   test('the frame drawn out of turn after a failed wait is waited for to the end of that '
       'wait\'s own bound, never a patience of its own', () async {
     final _Screen screen = _Screen(
@@ -607,7 +658,7 @@ void main() {
       allOf(
         contains('the frame that never came, nor out of turn had not come'),
         contains(
-          'nor did the warm-up frame draw it: it still stands asked in the binding',
+          'nor did the warm-up frame draw it: it still stands asked, and the binding is lost',
         ),
       ),
     );
@@ -618,12 +669,58 @@ void main() {
     );
     expect(
       gone.elapsed,
-      lessThan(const Duration(seconds: 5)),
+      lessThan(const Duration(seconds: 1)),
       reason:
-          'a fresh patience spent on the out-of-turn frame runs past the bound the wait '
-          'stood under, into the time the test keeps back for what runs around its body',
+          'the out-of-turn frame is waited for in the time the wait kept back for it, inside '
+          'its 300 ms bound, never on a patience of its own',
     );
+    // Every frame asked of that binding after it fails at once, with the same words, and asks
+    // nothing of it.
+    final int pumps = screen.pumps;
+    final TestFailure after = await _caught(
+      pumpFrame(screen, 'the frame asked after the binding was lost'),
+    );
+    expect(
+      after.message,
+      allOf(
+        contains(
+          'the frame asked after the binding was lost was not asked of the app',
+        ),
+        contains(failure.message),
+      ),
+    );
+    expect(screen.pumps, pumps);
   }, timeout: const Timeout(Duration(seconds: 20)));
+
+  test(
+    'a frame that ends with an error while the warm-up is waited for adds that error to the '
+    'failure that named the wait, which it does not take the place of',
+    () async {
+      final _Screen screen = _Screen(
+        draws: false,
+        scheduled: true,
+        warmUpBreaks: true,
+      );
+      final TestFailure failure = await _caught(
+        pumpFrame(
+          screen,
+          'the frame that broke as it was drawn out of turn',
+          within: const Duration(milliseconds: 300),
+        ),
+      );
+      expect(
+        failure.message,
+        allOf(
+          contains(
+            'the frame that broke as it was drawn out of turn did not come within',
+          ),
+          contains('; the frame then ended with Bad state: the frame broke'),
+          isNot(contains('the binding is lost')),
+        ),
+      );
+    },
+    timeout: const Timeout(Duration(seconds: 20)),
+  );
 }
 
 /// The failure [awaiting] ends with, caught the moment it is thrown so one test can read what
@@ -705,10 +802,12 @@ class _Screen implements WidgetTester {
     required bool draws,
     required bool scheduled,
     bool warmUpDraws = true,
+    bool warmUpBreaks = false,
   }) : binding = _Binding(
          draws: draws,
          hasScheduledFrame: scheduled,
          warmUpDraws: warmUpDraws,
+         warmUpBreaks: warmUpBreaks,
        );
 
   @override
@@ -734,17 +833,21 @@ class _Screen implements WidgetTester {
 /// a second while it stands, until Flutter's warm-up frame draws it out of turn.
 /// [hasScheduledFrame] says whether the screen has a frame to come. Where [warmUpDraws] is false
 /// the warm-up is asked and draws nothing either, the case of a frame that nothing will draw;
-/// the failed wait is then weighed on how long it waits for a warm-up that answers nothing.
+/// the failed wait is then weighed on how long it waits for a warm-up that answers nothing. Where
+/// [warmUpBreaks], the frame ends with an error as the warm-up draws it.
 class _Binding implements TestWidgetsFlutterBinding {
   _Binding({
     required this.draws,
     required this.hasScheduledFrame,
     this.warmUpDraws = true,
+    this.warmUpBreaks = false,
   });
 
   final bool draws;
 
   final bool warmUpDraws;
+
+  final bool warmUpBreaks;
 
   @override
   final bool hasScheduledFrame;
@@ -763,7 +866,11 @@ class _Binding implements TestWidgetsFlutterBinding {
   @override
   void scheduleWarmUpFrame() {
     if (!warmUpDraws) return;
-    standing?.complete();
+    if (warmUpBreaks) {
+      standing?.completeError(StateError('the frame broke'));
+    } else {
+      standing?.complete();
+    }
     standing = null;
   }
 

@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
+import 'package:flutter_test/flutter_test.dart' show TestFailure;
 import 'package:integration_waits/waits.dart';
 
 import 'conformance/corpus.dart' show Tolerance;
@@ -134,6 +135,8 @@ Future<Raster?> straightPng(File file) async {
       'the file\'s bytes becoming a buffer',
       endLate: (ui.ImmutableBuffer late) => late.dispose(),
     );
+  } on TestFailure {
+    rethrow;
   } on Exception {
     return null;
   }
@@ -172,6 +175,8 @@ Future<Raster?> straightPng(File file) async {
     } finally {
       picture.dispose();
     }
+  } on TestFailure {
+    rethrow;
   } on Exception {
     return null;
   } finally {
