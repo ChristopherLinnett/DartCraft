@@ -141,12 +141,32 @@ class _Bound {
       if (rest <= Duration.zero) throw const _Out();
       return await inside.timeout(rest, onTimeout: () => throw const _Out());
     } on _Out {
-      inside.then<void>((T late) => endLate?.call(late)).ignore();
+      inside.then<void>((T late) => _endLate(what, late, endLate)).ignore();
       fails(did, what, more?.call() ?? '');
     } catch (_) {
       _receipts[inside]?.call();
       rethrow;
     }
+  }
+}
+
+/// Ends [late], what the wait for [what] gave up on and that came after, through [end] where there
+/// is one, and says once in the test's log how that end went. No one waits on it: the test was
+/// told of the wait as it gave up, and a late end that ran on into the next test would make that
+/// test pay for this one.
+Future<void> _endLate<T>(
+  String what,
+  T late,
+  FutureOr<void> Function(T late)? end,
+) async {
+  if (end == null) return;
+  try {
+    await end(late);
+    debugPrint('$what came after its wait gave up, and its late end finished');
+  } on Object catch (error) {
+    debugPrint(
+      '$what came after its wait gave up, and its late end failed: $error',
+    );
   }
 }
 

@@ -1152,18 +1152,19 @@ void main() {
     late int comp;
 
     setUp(() async {
-      scratch = Directory.systemTemp.createTempSync('calls-');
-      // The scratch, which the engine's exports write into, is removed by the engine's own end
-      // once the engine has stopped, and never apart from it: an end that does not answer in its
-      // bound leaves the scratch where it is, as its failure says, rather than removing it under
-      // an engine still writing there. One that starts only after its wait gave up is ended, and
-      // its scratch removed, as it comes.
+      // The scratch made here, which this engine's exports write into, is removed by this
+      // engine's own end once it has stopped, and never apart from it: an end that does not answer
+      // in its bound leaves the scratch where it is, as its failure says, rather than removing it
+      // under an engine still writing there, and an end that comes late removes this scratch and
+      // never the one the next test made. One that starts only after its wait gave up is ended,
+      // and its scratch removed, as it comes.
+      final Directory own = Directory.systemTemp.createTempSync('calls-');
+      scratch = own;
       engine = await made(
         EffectsEngine.start(gpu: GpuChoice.cpuOnly),
         'the started engine, whose scratch folder stays until it has ended',
-        end: (held) => held.shutDown().then<void>(
-          (_) => scratch.deleteSync(recursive: true),
-        ),
+        end: (held) =>
+            held.shutDown().then<void>((_) => own.deleteSync(recursive: true)),
       );
       // The newest engine the core holds is the one just started.
       core = (await answered(

@@ -532,6 +532,42 @@ void main() {
     ], reason: 'the caller holds what came in time');
   });
 
+  test('the late end of an answer that came after its wait gave up says once in the log how it '
+      'went: finished, or failed with its words', () async {
+    final lines = <String>[];
+    final DebugPrintCallback kept = debugPrint;
+    debugPrint = (String? line, {int? wrapWidth}) => lines.add('$line');
+    addTearDown(() => debugPrint = kept);
+    await _caught(
+      answered<String>(
+        Future<String>.delayed(
+          const Duration(milliseconds: 200),
+          () => 'ended',
+        ),
+        'the late thing that ends',
+        within: const Duration(milliseconds: 50),
+        endLate: (String late) {},
+      ),
+    );
+    await _caught(
+      answered<String>(
+        Future<String>.delayed(
+          const Duration(milliseconds: 250),
+          () => 'broken',
+        ),
+        'the late thing whose end fails',
+        within: const Duration(milliseconds: 50),
+        endLate: (String late) => throw StateError('the late end broke'),
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    expect(lines, <String>[
+      'the late thing that ends came after its wait gave up, and its late end finished',
+      'the late thing whose end fails came after its wait gave up, and its late end failed: '
+          'Bad state: the late end broke',
+    ]);
+  });
+
   test('a step longer than what is left of the bound asks no frame at all, so none is '
       'left standing, and the wait fails by its words', () async {
     final _Screen screen = _Screen(draws: false, scheduled: true);
