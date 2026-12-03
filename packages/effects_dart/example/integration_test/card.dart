@@ -4,6 +4,7 @@
 import 'dart:io';
 
 import 'package:effects_dart/effects_dart.dart';
+import 'package:integration_waits/waits.dart';
 
 /// Opens the Birthday Card [template], a file in one of the folders [engine] was started in,
 /// puts [name] in its Name control as it opens, and the picture at the path [photo] in its Photo
@@ -14,11 +15,14 @@ Future<TemplateInstance> openCard(
   required String name,
   required String photo,
 }) async {
-  final TemplateInstance card = await engine.templates.open(
-    template.path,
-    values: <String, Object?>{'Name': name},
+  final TemplateInstance card = await answered(
+    engine.templates.open(
+      template.path,
+      values: <String, Object?>{'Name': name},
+    ),
+    'the opened template',
   );
-  await card.setMedia('Photo', photo);
+  await answered(card.setMedia('Photo', photo), 'the media set');
   return card;
 }
 
@@ -32,10 +36,13 @@ Future<EngineJob> renderCard(
   required String photo,
   required Map<String, Object?> output,
 }) async {
-  final EngineJob job = await engine.templates.render(
-    template.path,
-    values: <String, Object?>{'Name': name, 'Photo': photo},
-    output: output,
+  final EngineJob job = await answered(
+    engine.templates.render(
+      template.path,
+      values: <String, Object?>{'Name': name, 'Photo': photo},
+      output: output,
+    ),
+    'the render',
   );
   return job;
 }

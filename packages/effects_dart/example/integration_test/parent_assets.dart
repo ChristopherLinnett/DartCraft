@@ -4,6 +4,7 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:integration_waits/waits.dart';
 
 import 'generated/recorded_reads.dart' show pinnedParent;
 
@@ -32,8 +33,8 @@ Future<Uint8List> parentAsset(
   final ByteData held;
   final String parent;
   try {
-    held = await rootBundle.load(asset);
-    parent = await rootBundle.loadString(stamp);
+    held = await answered(rootBundle.load(asset), 'the loaded asset');
+    parent = await answered(rootBundle.loadString(stamp), 'the parent stamp');
   } on FlutterError {
     throw ParentAssetRefusal('the app holds no $asset and $stamp: $command');
   }

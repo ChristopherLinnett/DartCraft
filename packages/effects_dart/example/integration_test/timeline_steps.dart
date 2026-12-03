@@ -5,6 +5,7 @@ import 'package:effects_dart_example/editor/timeline/layer_row.dart';
 import 'package:effects_dart_example/editor/timeline/time_ruler.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_waits/waits.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The box of the bar of the [row]th row from the top.
@@ -43,7 +44,7 @@ Future<TestGesture> holdFinger(
 ) async {
   final TestGesture finger = await screen.startGesture(from);
   await finger.moveBy(by);
-  await screen.pump();
+  await pumpFrame(screen, 'the frame that shows the finger moved by $by');
   return finger;
 }
 
@@ -57,14 +58,22 @@ Future<void> reorderBy(WidgetController screen, int row, int rows) async {
   final TestGesture finger = await screen.startGesture(
     screen.getCenter(handleOf(row)),
   );
-  await screen.pump(kLongPressTimeout + const Duration(milliseconds: 100));
+  await pumpFrame(
+    screen,
+    'the frame after the press that lifts row $row',
+    after: kLongPressTimeout + const Duration(milliseconds: 100),
+  );
   const int steps = 6;
   for (int step = 0; step < steps; step++) {
     await finger.moveBy(Offset(0, rows * rowHeight / steps));
-    await screen.pump(const Duration(milliseconds: 50));
+    await pumpFrame(
+      screen,
+      'the frame of step $step of carrying row $row',
+      after: const Duration(milliseconds: 50),
+    );
   }
   await finger.up();
-  await screen.pumpAndSettle();
+  await settleFrames(screen, 'the rest after row $row was let go');
 }
 
 /// Presses Zoom in once, and lets what that changes settle by [settled].

@@ -48,18 +48,25 @@ void main() {
   late CraftEngine core;
 
   Future<void> start(GpuChoice gpu) async {
-    engine = await EffectsEngine.start(gpu: gpu);
-    addTearDown(engine.shutDown);
-    core = (await CraftEngine.running(noun: effectsNoun)).single;
+    engine = await made(
+      EffectsEngine.start(gpu: gpu),
+      'the started engine',
+      end: (held) => held.shutDown(),
+    );
+    core = (await answered(
+      CraftEngine.running(noun: effectsNoun),
+      'the running engines',
+    )).single;
   }
 
   Future<PreviewController> previewing([
     Size pixels = const Size(320, 180),
   ]) async {
-    final PreviewController controller = await engine.startPreview(
-      pixelSize: pixels,
+    final PreviewController controller = await made(
+      engine.startPreview(pixelSize: pixels),
+      'the started preview',
+      end: (held) => held.dispose(),
     );
-    addTearDown(controller.dispose);
     return controller;
   }
 
@@ -80,15 +87,23 @@ void main() {
     WidgetTester tester,
     PreviewController controller,
   ) async {
-    await tester.pumpWidget(
+    await mountFrame(
+      tester,
       Texture(
         textureId: controller.handle.textureId,
         filterQuality: FilterQuality.none,
       ),
+      'the texture laid out on the screen',
     );
-    await tester.pump(const Duration(milliseconds: 150));
-    final ui.Image screen = await captureImage(
-      tester.element(find.byType(Texture)),
+    await pumpFrame(
+      tester,
+      'the frame that takes the texture up onto the screen',
+      after: const Duration(milliseconds: 150),
+    );
+    final ui.Image screen = await answered(
+      captureImage(tester.element(find.byType(Texture))),
+      'the screen, captured',
+      endLate: (ui.Image late) => late.dispose(),
     );
     try {
       final FrameData read = await readBack(screen);
@@ -112,7 +127,7 @@ void main() {
   }
 
   for (final GpuChoice gpu in GpuChoice.values) {
-    testWidgets(
+    boundedTestWidgets(
       'a composition of a known colour is that colour, with nothing '
       'around it, in the texture and in a transparent frame at the texture\'s '
       'size, with the engine\'s GPU ${gpu.name}',
@@ -120,9 +135,9 @@ void main() {
         await start(gpu);
         final ItemReference comp = await compositionOf();
         final PreviewController controller = await previewing();
-        final PreviewShown? shown = await controller.showComp(
-          comp: comp,
-          seconds: 0.5,
+        final PreviewShown? shown = await answered(
+          controller.showComp(comp: comp, seconds: 0.5),
+          'the shown frame',
         );
         expect(shown?.seconds, 0.5);
         final Size pixels = controller.handle.pixelSize.value;
@@ -135,11 +150,14 @@ void main() {
         expectPixel(texture.middle, solidPixel, 'the texture\'s middle');
         expectPixel(texture.corner, nothing, 'the texture\'s corner');
 
-        final FrameData frame = await engine.frameBytes(
-          comp: comp,
-          time: 0.5,
-          maxSide: pixels.width.round(),
-          transparent: true,
+        final FrameData frame = await answered(
+          engine.frameBytes(
+            comp: comp,
+            time: 0.5,
+            maxSide: pixels.width.round(),
+            transparent: true,
+          ),
+          'the rendered frame',
         );
         expect((frame.width, frame.height), (width, height));
         final Pixel middle = pixelOf(frame, width ~/ 2, height ~/ 2);
@@ -147,29 +165,32 @@ void main() {
         expectPixel(pixelOf(frame, 2, 2), nothing, 'the frame\'s corner');
         expectPixel(texture.middle, middle, 'the texture beside the frame');
       },
+      timeout: testLimit,
     );
   }
 
-  testWidgets('the active composition is previewed when none is named, by a '
-      'controller the core made of the same engine too', (
-    WidgetTester tester,
-  ) async {
-    await start(GpuChoice.cpuOnly);
-    await compositionOf();
-    final PreviewController controller = await PreviewController.create(
-      core,
-      pixelSize: const Size(320, 180),
-    );
-    addTearDown(controller.dispose);
-    await controller.showComp(seconds: 0);
-    expectPixel(
-      (await textureOf(tester, controller)).middle,
-      solidPixel,
-      'the texture\'s middle',
-    );
-  });
+  boundedTestWidgets(
+    'the active composition is previewed when none is named, by a '
+    'controller the core made of the same engine too',
+    (WidgetTester tester) async {
+      await start(GpuChoice.cpuOnly);
+      await compositionOf();
+      final PreviewController controller = await made(
+        PreviewController.create(core, pixelSize: const Size(320, 180)),
+        'the created preview',
+        end: (held) => held.dispose(),
+      );
+      await answered(controller.showComp(seconds: 0), 'the shown frame');
+      expectPixel(
+        (await textureOf(tester, controller)).middle,
+        solidPixel,
+        'the texture\'s middle',
+      );
+    },
+    timeout: testLimit,
+  );
 
-  testWidgets('a play takes its frame rate and, for a loop, its end from the '
+  boundedTestWidgets('a play takes its frame rate and, for a loop, its end from the '
       'composition, as the engine answers them', (WidgetTester tester) async {
     await start(GpuChoice.cpuOnly);
     // The engine's 23.976 is 24000 / 1001, whose frames start on a whole tick.
@@ -178,406 +199,501 @@ void main() {
       (23.976, 24000 / 1001),
     ]) {
       final ItemReference comp = await compositionOf(seconds: 4);
-      await engine.comp.settings(comp: comp, frameRate: rate);
+      await answered(
+        engine.comp.settings(comp: comp, frameRate: rate),
+        'the frame rate set',
+      );
       final CompositionState figures = await figuresOf(comp);
       expect(figures.frameRate, expected);
       final PreviewController controller = await previewing();
-      final PreviewPlayback playback = await controller.playComp(
-        figures,
-        comp: comp,
-        loop: true,
+      final PreviewPlayback playback = await answered(
+        controller.playComp(figures, comp: comp, loop: true),
+        'the play started',
       );
       expect(playback.framesPerSecond, figures.frameRate);
       expect(playback.until, figures.duration);
       expect(playback.until, 4);
       expect(playback.loop, isTrue);
       expect((playback.from, playback.rate), (0, 1));
-      await controller.stop();
-      await controller.dispose();
+      await answered(controller.stop(), 'the stopped preview');
+      await answered(controller.dispose(), 'the deallocation');
     }
-  });
+  }, timeout: testLimit);
 
-  testWidgets('a loop that plays backwards and names no end fills 0, and shows '
-      'the start again once it has reached it', (WidgetTester tester) async {
-    await start(GpuChoice.cpuOnly);
-    final ItemReference comp = await compositionOf();
-    // The solid fades up through the composition's first two seconds, so a drawn picture says what
-    // time it was drawn at: a picture left stale from another time fails a pixel comparison, and
-    // nothing that only reads the reported times could hide behind a picture that never changed.
-    for (final (double at, int opacity) in <(double, int)>[(0, 0), (2, 100)]) {
-      await engine.set(
-        path: 'transform/opacity',
-        layer: const ItemReference.index(1),
-        comp: comp,
-        value: opacity,
-        time: at,
-      );
-    }
-    final CompositionState figures = await figuresOf(comp);
-    final PreviewController controller = await previewing();
-
-    // The engine's own frame of this composition at [seconds], at the preview's size.
-    Future<FrameData> frameAt(double seconds) => engine.frameBytes(
-      comp: comp,
-      time: seconds,
-      maxSide: width,
-      transparent: true,
-    );
-
-    // The start first: the very second the loop plays from, drawn at rest and read back from the
-    // texture against the engine's frame of that same second.
-    final PreviewShown? atStart = await controller.showComp(
-      comp: comp,
-      seconds: figures.duration,
-    );
-    expect(atStart?.seconds, figures.duration);
-    final Pixel drawnAtStart = (await textureOf(tester, controller)).middle;
-    expectPixel(
-      drawnAtStart,
-      pixelOf(await frameAt(figures.duration), width ~/ 2, height ~/ 2),
-      'the picture drawn at the start',
-    );
-
-    final List<double> reported = <double>[];
-    controller.handle.shown.addListener(() {
-      if (controller.handle.shown.value case final PreviewShown shown) {
-        reported.add(shown.seconds);
+  boundedTestWidgets(
+    'a loop that plays backwards and names no end fills 0, and shows '
+    'the start again once it has reached it',
+    (WidgetTester tester) async {
+      await start(GpuChoice.cpuOnly);
+      final ItemReference comp = await compositionOf();
+      // The solid fades up through the composition's first two seconds, so a drawn picture says
+      // what time it was drawn at: a picture left stale from another time fails a pixel
+      // comparison, and nothing that only reads the reported times could hide behind a picture
+      // that never changed.
+      for (final (double at, int opacity) in <(double, int)>[
+        (0, 0),
+        (2, 100),
+      ]) {
+        await answered(
+          engine.set(
+            path: 'transform/opacity',
+            layer: const ItemReference.index(1),
+            comp: comp,
+            value: opacity,
+            time: at,
+          ),
+          'the opacity keyframe at $at seconds',
+        );
       }
-    });
-    final PreviewPlayback loop = await controller.playComp(
-      figures,
-      comp: comp,
-      from: 3,
-      rate: -1,
-      loop: true,
-    );
-    expect(loop.until, 0, reason: 'the filled end of a backwards loop');
-    // Three seconds down to the filled end and back past the halfway mark,
-    // with a little room for the frames either side of them.
-    await Future<void>.delayed(const Duration(milliseconds: 6500));
-    final PreviewShown? last = await controller.stop();
-    expect(reported.first, 3, reason: 'the start is shown first');
-    // The wrap turns back at the filled end, so the lowest frame drawn is 0
-    // or the one just after it: however near, the play reached the end.
-    final double lowest = reported.reduce(
-      (double a, double b) => a < b ? a : b,
-    );
-    expect(lowest, lessThan(1 / 15), reason: 'it reaches the filled end of 0');
-    expect(
-      reported.lastIndexOf(lowest),
-      lessThan(reported.length - 1),
-      reason: 'it does not stand at the end as a play that never ended',
-    );
-    expect(reported.last, greaterThan(2), reason: 'the start shows again');
-    expect(
-      last?.seconds,
-      reported.last,
-      reason: 'what it stopped on was drawn',
-    );
+      final CompositionState figures = await figuresOf(comp);
+      final PreviewController controller = await previewing();
 
-    // And the second it stopped on, pinned by stopping, is read back the same way: the texture now
-    // holds, to the pixel, what the engine draws at the second the play says it showed — not a
-    // picture some frame before the wrap left there.
-    final Pixel drawnAfterWrap = (await textureOf(tester, controller)).middle;
-    expectPixel(
-      drawnAfterWrap,
-      pixelOf(await frameAt(last!.seconds), width ~/ 2, height ~/ 2),
-      'the picture drawn after the wrap',
-    );
-  });
-
-  testWidgets('a play is of the composition, the start, the speed and the end '
-      'it names, and reports what it shows only when it is asked to', (
-    WidgetTester tester,
-  ) async {
-    await start(GpuChoice.cpuOnly);
-    final ItemReference named = await compositionOf();
-    final CompositionState figures = await figuresOf(named);
-    // The active composition holds nothing, so a play of it would show nothing.
-    await engine.comp.new_(
-      name: 'Active',
-      width: width,
-      height: height,
-      frameRate: 30,
-      duration: 3,
-    );
-    final PreviewController controller = await previewing();
-    final List<double> reported = <double>[];
-    controller.handle.shown.addListener(() {
-      if (controller.handle.shown.value case final PreviewShown shown) {
-        reported.add(shown.seconds);
-      }
-    });
-
-    final PreviewPlayback quiet = await controller.playComp(
-      figures,
-      comp: named,
-      from: 1.5,
-      rate: 2,
-      until: 2,
-      reportShown: false,
-    );
-    expect(
-      (quiet.from, quiet.rate, quiet.until, quiet.loop),
-      (1.5, 2, 2, false),
-    );
-    await Future<void>.delayed(const Duration(seconds: 1));
-    expect(reported, isEmpty);
-    expect(
-      (await controller.stop())?.seconds,
-      2,
-      reason: 'it stays at its end',
-    );
-    expectPixel(
-      (await textureOf(tester, controller)).middle,
-      solidPixel,
-      'the texture\'s middle',
-    );
-
-    reported.clear();
-    final Stopwatch playing = Stopwatch()..start();
-    final PreviewPlayback told = await controller.playComp(
-      figures,
-      comp: named,
-      from: 2.5,
-      rate: 0.5,
-    );
-    expect((told.from, told.rate, told.until), (2.5, 0.5, null));
-    await Future<void>.delayed(const Duration(seconds: 1));
-    final double last = (await controller.stop())!.seconds;
-    final double longest = playing.elapsedMicroseconds / 1000000;
-    expect(reported.first, 2.5);
-    expect(reported, isNot(contains(1)), reason: 'the play before is over');
-    // A second at half the speed is half a second of the composition, with no end to stay at.
-    expect(last, inInclusiveRange(2.8, 2.5 + longest / 2));
-  });
-
-  testWidgets('a frame before a composition\'s start or at its end is drawn '
-      'and holds nothing, as the engine\'s own frame there', (
-    WidgetTester tester,
-  ) async {
-    await start(GpuChoice.cpuOnly);
-    final ItemReference comp = await compositionOf();
-    final CompositionState figures = await figuresOf(comp);
-    final PreviewController controller = await previewing();
-    for (final (double seconds, Pixel holds) in <(double, Pixel)>[
-      (-0.5, nothing),
-      (0, solidPixel),
-      (figures.duration - 1 / figures.frameRate, solidPixel),
-      (figures.duration, nothing),
-      (figures.duration + 60, nothing),
-    ]) {
-      final PreviewShown? shown = await controller.showComp(
-        comp: comp,
-        seconds: seconds,
+      // The engine's own frame of this composition at [seconds], at the preview's size.
+      Future<FrameData> frameAt(double seconds) => answered(
+        engine.frameBytes(
+          comp: comp,
+          time: seconds,
+          maxSide: width,
+          transparent: true,
+        ),
+        'the engine frame at $seconds seconds',
       );
-      expect(shown?.seconds, seconds);
+
+      // The start first: the very second the loop plays from, drawn at rest and read back from
+      // the texture against the engine's frame of that same second.
+      final PreviewShown? atStart = await answered(
+        controller.showComp(comp: comp, seconds: figures.duration),
+        'the start shown before the play',
+      );
+      expect(atStart?.seconds, figures.duration);
+      final Pixel drawnAtStart = (await textureOf(tester, controller)).middle;
+      expectPixel(
+        drawnAtStart,
+        pixelOf(await frameAt(figures.duration), width ~/ 2, height ~/ 2),
+        'the picture drawn at the start',
+      );
+
+      final List<double> reported = <double>[];
+      controller.handle.shown.addListener(() {
+        if (controller.handle.shown.value case final PreviewShown shown) {
+          reported.add(shown.seconds);
+        }
+      });
+      final PreviewPlayback loop = await answered(
+        controller.playComp(figures, comp: comp, from: 3, rate: -1, loop: true),
+        'the backwards loop started',
+      );
+      expect(loop.until, 0, reason: 'the filled end of a backwards loop');
+      // The play is let run until it has reported down to the filled end and back past the
+      // halfway mark, with a little room for the frames either side of them — the evidence the
+      // loop leaves, asked for rather than slept through, whatever the device's pace.
+      await waitUntil(
+        () =>
+            reported.isNotEmpty &&
+            reported.reduce((double a, double b) => a < b ? a : b) < 1 / 15 &&
+            reported.last > 2,
+        'the backwards loop to its filled end of 0 and back past halfway',
+      );
+      final PreviewShown? last = await answered(
+        controller.stop(),
+        'the preview stopped after the wrap',
+      );
+      expect(reported.first, 3, reason: 'the start is shown first');
+      // The wrap turns back at the filled end, so the lowest frame drawn is 0 or the one just
+      // after it: however near, the play reached the end.
+      final double lowest = reported.reduce(
+        (double a, double b) => a < b ? a : b,
+      );
+      expect(
+        lowest,
+        lessThan(1 / 15),
+        reason: 'it reaches the filled end of 0',
+      );
+      expect(
+        reported.lastIndexOf(lowest),
+        lessThan(reported.length - 1),
+        reason: 'it does not stand at the end as a play that never ended',
+      );
+      // The start shows again after the wrap: a frame past halfway follows the lowest one. The
+      // last frame reported is not held to it, since the play goes on down from the start until
+      // the stop below reaches it.
+      expect(
+        reported
+            .sublist(reported.lastIndexOf(lowest))
+            .any((double seconds) => seconds > 2),
+        isTrue,
+        reason: 'the start shows again',
+      );
+      expect(
+        last?.seconds,
+        reported.last,
+        reason: 'what it stopped on was drawn',
+      );
+
+      // And the second it stopped on, pinned by stopping, is read back the same way: the texture
+      // now holds, to the pixel, what the engine draws at the second the play says it showed —
+      // not a picture some frame before the wrap left there.
+      final Pixel drawnAfterWrap = (await textureOf(tester, controller)).middle;
+      expectPixel(
+        drawnAfterWrap,
+        pixelOf(await frameAt(last!.seconds), width ~/ 2, height ~/ 2),
+        'the picture drawn after the wrap',
+      );
+    },
+    timeout: testLimit,
+  );
+
+  boundedTestWidgets(
+    'a play is of the composition, the start, the speed and the end '
+    'it names, and reports what it shows only when it is asked to',
+    (WidgetTester tester) async {
+      await start(GpuChoice.cpuOnly);
+      final ItemReference named = await compositionOf();
+      final CompositionState figures = await figuresOf(named);
+      // The active composition holds nothing, so a play of it would show nothing.
+      await answered(
+        engine.comp.new_(
+          name: 'Active',
+          width: width,
+          height: height,
+          frameRate: 30,
+          duration: 3,
+        ),
+        'the made composition',
+      );
+      final PreviewController controller = await previewing();
+      final List<double> reported = <double>[];
+      controller.handle.shown.addListener(() {
+        if (controller.handle.shown.value case final PreviewShown shown) {
+          reported.add(shown.seconds);
+        }
+      });
+
+      final PreviewPlayback quiet = await answered(
+        controller.playComp(
+          figures,
+          comp: named,
+          from: 1.5,
+          rate: 2,
+          until: 2,
+          reportShown: false,
+        ),
+        'the play from 1.5 seconds at twice the rate, started',
+      );
+      expect(
+        (quiet.from, quiet.rate, quiet.until, quiet.loop),
+        (1.5, 2, 2, false),
+      );
+      await spend(
+        const Duration(seconds: 1),
+        'a preview at its end to report no frames',
+      );
+      expect(reported, isEmpty);
+      expect(
+        (await answered(
+          controller.stop(),
+          'the preview stopped after the play at twice the rate',
+        ))?.seconds,
+        2,
+        reason: 'it stays at its end',
+      );
       expectPixel(
         (await textureOf(tester, controller)).middle,
-        holds,
-        'the texture\'s middle at $seconds s',
+        solidPixel,
+        'the texture\'s middle',
       );
-      final FrameData frame = await engine.frameBytes(
-        comp: comp,
-        time: seconds,
-        transparent: true,
+
+      reported.clear();
+      final Stopwatch playing = Stopwatch()..start();
+      final PreviewPlayback told = await answered(
+        controller.playComp(figures, comp: named, from: 2.5, rate: 0.5),
+        'the play from 2.5 seconds at half the rate, started',
+      );
+      expect((told.from, told.rate, told.until), (2.5, 0.5, null));
+      // The play is let run until a frame it presents stands at 2.8 seconds or past, a little way
+      // at half the speed, whatever the device's pace of presenting.
+      await waitUntil(
+        () => reported.isNotEmpty && reported.last >= 2.8,
+        'the half-speed play presenting a frame at 2.8 seconds or past',
+        standsAt: () => reported.isEmpty ? 'no frame' : reported.last,
+      );
+      final double last = (await answered(
+        controller.stop(),
+        'the preview stopped after the play at half the rate',
+      ))!.seconds;
+      final double longest = playing.elapsedMicroseconds / 1000000;
+      expect(reported.first, 2.5);
+      expect(reported, isNot(contains(1)), reason: 'the play before is over');
+      // The play went no faster than half the speed over all the time it was let run, and stopped
+      // where it had come to, with no end to stay at.
+      expect(last, inInclusiveRange(2.8, 2.5 + longest / 2));
+    },
+    timeout: testLimit,
+  );
+
+  boundedTestWidgets(
+    'a frame before a composition\'s start or at its end is drawn '
+    'and holds nothing, as the engine\'s own frame there',
+    (WidgetTester tester) async {
+      await start(GpuChoice.cpuOnly);
+      final ItemReference comp = await compositionOf();
+      final CompositionState figures = await figuresOf(comp);
+      final PreviewController controller = await previewing();
+      for (final (double seconds, Pixel holds) in <(double, Pixel)>[
+        (-0.5, nothing),
+        (0, solidPixel),
+        (figures.duration - 1 / figures.frameRate, solidPixel),
+        (figures.duration, nothing),
+        (figures.duration + 60, nothing),
+      ]) {
+        final PreviewShown? shown = await answered(
+          controller.showComp(comp: comp, seconds: seconds),
+          'the shown frame',
+        );
+        expect(shown?.seconds, seconds);
+        expectPixel(
+          (await textureOf(tester, controller)).middle,
+          holds,
+          'the texture\'s middle at $seconds s',
+        );
+        final FrameData frame = await answered(
+          engine.frameBytes(comp: comp, time: seconds, transparent: true),
+          'the rendered frame',
+        );
+        expectPixel(
+          pixelOf(frame, width ~/ 2, height ~/ 2),
+          holds,
+          'the frame\'s middle at $seconds s',
+        );
+      }
+    },
+    timeout: testLimit,
+  );
+
+  boundedTestWidgets(
+    'what names no composition, and a source or a time that is no '
+    'request, is the typed failure of its call, and the preview draws on',
+    (WidgetTester tester) async {
+      await start(GpuChoice.cpuOnly);
+      final ItemReference comp = await compositionOf();
+      final CompositionState figures = await figuresOf(comp);
+      // Every item of the project that is no composition, the solid's own among them.
+      final Object? project = await askTool(core.mcp, EngineTools.getProject);
+      final List<int> others = <int>[
+        for (final Object? item
+            in ((project! as Map<String, Object?>)['items']! as List<Object?>))
+          if (item case {'id': final num id} when id != comp.toJson())
+            id.toInt(),
+      ];
+      expect(others, isNotEmpty);
+      final PreviewController controller = await previewing();
+      Future<void> refuses<T extends CraftException>(
+        Future<Object?> Function() call,
+        String message,
+      ) async {
+        final PreviewStatus before = controller.handle.status.value;
+        await expectLater(
+          call(),
+          throwsA(
+            isA<T>().having(
+              (T refused) => refused.message,
+              'message',
+              contains(message),
+            ),
+          ),
+          reason: message,
+        );
+        expect(controller.handle.status.value, before, reason: message);
+      }
+
+      await answered(
+        controller.showComp(comp: comp, seconds: 0),
+        'the frame shown at 0 seconds',
+      );
+      // A show answers as it starts: the first frame's ready is told when it is told. Let it arrive
+      // before the refusals — its own change of state landing among them could otherwise be read
+      // as a refusal having changed the preview.
+      await pumpUntil(
+        tester,
+        () => controller.handle.status.value.state == PreviewState.ready,
+        'the shown composition drawing, its preview ready',
+        standsAt: () => controller.handle.status.value,
+        every: const Duration(milliseconds: 50),
+      );
+      for (final ItemReference none in <ItemReference>[
+        const ItemReference.id(9999),
+        const ItemReference.name('no such composition'),
+        for (final int id in others) ItemReference.id(id),
+      ]) {
+        await refuses<NotFoundException>(
+          () => answered(
+            controller.showComp(comp: none, seconds: 0),
+            'a preview of no composition',
+          ),
+          'no composition',
+        );
+        await refuses<NotFoundException>(
+          () => answered(
+            controller.playComp(figures, comp: none),
+            'a play of no composition',
+          ),
+          'no composition',
+        );
+      }
+      for (final double seconds in <double>[
+        double.nan,
+        double.infinity,
+        double.negativeInfinity,
+      ]) {
+        await refuses<InvalidParamsException>(
+          () => answered(
+            controller.showComp(comp: comp, seconds: seconds),
+            'a preview at a time that is no finite number',
+          ),
+          'a preview\'s time is no finite number',
+        );
+      }
+      PreviewSource text(String source) =>
+          PreviewSource(Uint8List.fromList(utf8.encode(source)));
+      // What has no braces for the frame's fields to be written between, in the core's one sentence.
+      for (final PreviewSource source in <PreviewSource>[
+        for (final String words in <String>[
+          '',
+          '[1]',
+          '5',
+          'null',
+          '{',
+          '"comp"',
+          '{}\u0000',
+          '\u0000{}',
+          '\uFEFF{}',
+        ])
+          text(words),
+        PreviewSource(
+          Uint8List.view(Uint16List.fromList('{"comp":1}'.codeUnits).buffer),
+        ),
+        PreviewSource(
+          Uint8List.fromList(<int>[0x7B, 0x22, 0xFF, 0x22, 0x3A, 0x31, 0x7D]),
+        ),
+      ]) {
+        await refuses<InvalidParamsException>(
+          () => answered(
+            controller.show(source, seconds: 0),
+            'a preview whose source is no JSON object',
+          ),
+          'a preview\'s source is no JSON object',
+        );
+      }
+      // Everything else is read by the engine's one reader, so none of what a platform's own reader would let through,
+      // or the app end at, is drawn: what an app writes by hand, as a map's `toString`, is refused on both.
+      final String id = '${comp.toJson()}';
+      String nested(int depth) =>
+          '{"more":${'[' * (depth - 1)}${']' * (depth - 1)}}';
+      for (final String source in <String>[
+        '${<String, Object?>{'comp': comp.toJson()}}',
+        "{'comp':$id}",
+        '{"comp":$id,}',
+        '{"comp"=$id}',
+        '{"comp":$id;"comp":$id}',
+        '{"comp":0x$id}',
+        '{"comp":0$id}',
+        '{"comp":$id}{}',
+        '{"comp":$id},{"comp":$id}',
+        '{"comp":$id}}',
+        '{"comp":{}',
+        '{"comp":"A}',
+        r'{"comp":"A\}',
+        '{/**/"comp":$id}',
+        '{"comp":NaN}',
+        '{"comp":-1e999}',
+        '{"comp":1e309}',
+        '{"more":[-1e999]}',
+        r'{"comp":"\ud800"}',
+        r'{"\udc00":1}',
+        nested(20000),
+      ]) {
+        await refuses<InvalidParamsException>(
+          () => answered(
+            controller.show(text(source), seconds: 0),
+            'a preview whose source is plain text',
+          ),
+          '',
+        );
+      }
+      // And what the core's own writer writes reaches the engine, however deep, which answers for what it holds.
+      await refuses<InvalidParamsException>(
+        () => answered(
+          controller.show(
+            PreviewSource(
+              encodeJson(jsonDecode(nested(100)) as Map<String, Object?>),
+            ),
+            seconds: 0,
+          ),
+          'a preview whose source nests too deep',
+        ),
+        'unknown parameter(s) `more`',
+      );
+      await refuses<NotFoundException>(
+        () => answered(
+          controller.show(text(r'{"comp":"\ud83d\ude00"}'), seconds: 0),
+          'a preview of a composition named with an emoji',
+        ),
+        'no composition "\u{1F600}"',
+      );
+      await refuses<NotFoundException>(
+        () => answered(
+          controller.show(text('{"comp":12345678901234567890}'), seconds: 0),
+          'a preview of a composition named with out-of-range digits',
+        ),
+        'no composition 12345678901234567890',
+      );
+      // The last of a key written twice is the engine's, and so the frame's own three are the core's.
+      for (final String source in <String>[
+        '{}',
+        ' { }\r\n',
+        '{"comp":9999,"comp":$id}',
+        '{"comp":$id,"time":"x","width":0,"height":-1}',
+      ]) {
+        expect(
+          (await answered(
+            controller.show(text(source), seconds: 0.5),
+            'the frame of the text shown at half a second',
+          ))?.seconds,
+          0.5,
+          reason: source,
+        );
+        expect(controller.handle.pixelSize.value, const Size(320, 180));
+      }
+      await refuses<InvalidParamsException>(
+        () => answered(
+          controller.show(
+            PreviewSource(
+              encodeJson(<String, Object?>{'comp': comp, 'zoom': 2}),
+            ),
+            seconds: 0,
+          ),
+          'a preview asked with a zoom among its keys',
+        ),
+        'zoom',
+      );
+      expect(
+        (await answered(
+          controller.showComp(comp: comp, seconds: 1),
+          'the frame shown at 1 second',
+        ))?.seconds,
+        1,
+        reason: 'the preview draws on',
       );
       expectPixel(
-        pixelOf(frame, width ~/ 2, height ~/ 2),
-        holds,
-        'the frame\'s middle at $seconds s',
+        (await textureOf(tester, controller)).middle,
+        solidPixel,
+        'the texture\'s middle',
       );
-    }
-  });
+    },
+    timeout: testLimit,
+  );
 
-  testWidgets('what names no composition, and a source or a time that is no '
-      'request, is the typed failure of its call, and the preview draws on', (
-    WidgetTester tester,
-  ) async {
-    await start(GpuChoice.cpuOnly);
-    final ItemReference comp = await compositionOf();
-    final CompositionState figures = await figuresOf(comp);
-    // Every item of the project that is no composition, the solid's own among them.
-    final Object? project = await askTool(core.mcp, EngineTools.getProject);
-    final List<int> others = <int>[
-      for (final Object? item
-          in ((project! as Map<String, Object?>)['items']! as List<Object?>))
-        if (item case {'id': final num id} when id != comp.toJson()) id.toInt(),
-    ];
-    expect(others, isNotEmpty);
-    final PreviewController controller = await previewing();
-    Future<void> refuses<T extends CraftException>(
-      Future<Object?> Function() call,
-      String message,
-    ) async {
-      final PreviewStatus before = controller.handle.status.value;
-      await expectLater(
-        call(),
-        throwsA(
-          isA<T>().having(
-            (T refused) => refused.message,
-            'message',
-            contains(message),
-          ),
-        ),
-        reason: message,
-      );
-      expect(controller.handle.status.value, before, reason: message);
-    }
-
-    await controller.showComp(comp: comp, seconds: 0);
-    // A show answers as it starts: the first frame's ready is told when it is told. Let it arrive
-    // before the refusals — its own change of state landing among them could otherwise be read
-    // as a refusal having changed the preview.
-    for (
-      int wait = 0;
-      controller.handle.status.value.state != PreviewState.ready && wait < 100;
-      wait++
-    ) {
-      await tester.pump(const Duration(milliseconds: 50));
-    }
-    expect(
-      controller.handle.status.value.state,
-      PreviewState.ready,
-      reason: 'the shown composition draws',
-    );
-    for (final ItemReference none in <ItemReference>[
-      const ItemReference.id(9999),
-      const ItemReference.name('no such composition'),
-      for (final int id in others) ItemReference.id(id),
-    ]) {
-      await refuses<NotFoundException>(
-        () => controller.showComp(comp: none, seconds: 0),
-        'no composition',
-      );
-      await refuses<NotFoundException>(
-        () => controller.playComp(figures, comp: none),
-        'no composition',
-      );
-    }
-    for (final double seconds in <double>[
-      double.nan,
-      double.infinity,
-      double.negativeInfinity,
-    ]) {
-      await refuses<InvalidParamsException>(
-        () => controller.showComp(comp: comp, seconds: seconds),
-        'a preview\'s time is no finite number',
-      );
-    }
-    PreviewSource text(String source) =>
-        PreviewSource(Uint8List.fromList(utf8.encode(source)));
-    // What has no braces for the frame's fields to be written between, in the core's one sentence.
-    for (final PreviewSource source in <PreviewSource>[
-      for (final String words in <String>[
-        '',
-        '[1]',
-        '5',
-        'null',
-        '{',
-        '"comp"',
-        '{}\u0000',
-        '\u0000{}',
-        '\uFEFF{}',
-      ])
-        text(words),
-      PreviewSource(
-        Uint8List.view(Uint16List.fromList('{"comp":1}'.codeUnits).buffer),
-      ),
-      PreviewSource(
-        Uint8List.fromList(<int>[0x7B, 0x22, 0xFF, 0x22, 0x3A, 0x31, 0x7D]),
-      ),
-    ]) {
-      await refuses<InvalidParamsException>(
-        () => controller.show(source, seconds: 0),
-        'a preview\'s source is no JSON object',
-      );
-    }
-    // Everything else is read by the engine's one reader, so none of what a platform's own reader would let through,
-    // or the app end at, is drawn: what an app writes by hand, as a map's `toString`, is refused on both.
-    final String id = '${comp.toJson()}';
-    String nested(int depth) =>
-        '{"more":${'[' * (depth - 1)}${']' * (depth - 1)}}';
-    for (final String source in <String>[
-      '${<String, Object?>{'comp': comp.toJson()}}',
-      "{'comp':$id}",
-      '{"comp":$id,}',
-      '{"comp"=$id}',
-      '{"comp":$id;"comp":$id}',
-      '{"comp":0x$id}',
-      '{"comp":0$id}',
-      '{"comp":$id}{}',
-      '{"comp":$id},{"comp":$id}',
-      '{"comp":$id}}',
-      '{"comp":{}',
-      '{"comp":"A}',
-      r'{"comp":"A\}',
-      '{/**/"comp":$id}',
-      '{"comp":NaN}',
-      '{"comp":-1e999}',
-      '{"comp":1e309}',
-      '{"more":[-1e999]}',
-      r'{"comp":"\ud800"}',
-      r'{"\udc00":1}',
-      nested(20000),
-    ]) {
-      await refuses<InvalidParamsException>(
-        () => controller.show(text(source), seconds: 0),
-        '',
-      );
-    }
-    // And what the core's own writer writes reaches the engine, however deep, which answers for what it holds.
-    await refuses<InvalidParamsException>(
-      () => controller.show(
-        PreviewSource(
-          encodeJson(jsonDecode(nested(100)) as Map<String, Object?>),
-        ),
-        seconds: 0,
-      ),
-      'unknown parameter(s) `more`',
-    );
-    await refuses<NotFoundException>(
-      () => controller.show(text(r'{"comp":"\ud83d\ude00"}'), seconds: 0),
-      'no composition "\u{1F600}"',
-    );
-    await refuses<NotFoundException>(
-      () => controller.show(text('{"comp":12345678901234567890}'), seconds: 0),
-      'no composition 12345678901234567890',
-    );
-    // The last of a key written twice is the engine's, and so the frame's own three are the core's.
-    for (final String source in <String>[
-      '{}',
-      ' { }\r\n',
-      '{"comp":9999,"comp":$id}',
-      '{"comp":$id,"time":"x","width":0,"height":-1}',
-    ]) {
-      expect(
-        (await controller.show(text(source), seconds: 0.5))?.seconds,
-        0.5,
-        reason: source,
-      );
-      expect(controller.handle.pixelSize.value, const Size(320, 180));
-    }
-    await refuses<InvalidParamsException>(
-      () => controller.show(
-        PreviewSource(encodeJson(<String, Object?>{'comp': comp, 'zoom': 2})),
-        seconds: 0,
-      ),
-      'zoom',
-    );
-    expect(
-      (await controller.showComp(comp: comp, seconds: 1))?.seconds,
-      1,
-      reason: 'the preview draws on',
-    );
-    expectPixel(
-      (await textureOf(tester, controller)).middle,
-      solidPixel,
-      'the texture\'s middle',
-    );
-  });
-
-  testWidgets(
+  boundedTestWidgets(
     'a composition resized while it is previewed is drawn at its new '
     'size by the next frame, of a show and of a play, behind the same texture',
     (WidgetTester tester) async {
@@ -587,20 +703,42 @@ void main() {
         const Size(1280, 720),
       );
       final int texture = controller.handle.textureId;
-      await controller.showComp(comp: comp, seconds: 0);
+      await answered(
+        controller.showComp(comp: comp, seconds: 0),
+        'the frame shown before the resize',
+      );
       expect(controller.handle.pixelSize.value, const Size(320, 180));
-      await engine.comp.settings(comp: comp, width: 640, height: 360);
-      await controller.showComp(comp: comp, seconds: 0);
+      await answered(
+        engine.comp.settings(comp: comp, width: 640, height: 360),
+        'the composition resized to 640 by 360',
+      );
+      await answered(
+        controller.showComp(comp: comp, seconds: 0),
+        'the frame shown after the resize',
+      );
       expect(controller.handle.pixelSize.value, const Size(640, 360));
 
-      await controller.playComp(await figuresOf(comp), comp: comp, loop: true);
-      final Future<void> resized = nextChangeOf(controller.handle.pixelSize);
-      await engine.comp.settings(comp: comp, width: 160, height: 90);
-      await resized;
+      await answered(
+        controller.playComp(await figuresOf(comp), comp: comp, loop: true),
+        'the play started',
+      );
+      // The listener is on before the resize is asked, and the two are waited for together, so
+      // a failure of either reaches the test.
+      await Future.wait(<Future<void>>[
+        nextChangeOf(
+          controller.handle.pixelSize,
+          what: 'the preview\'s pixel size, told next',
+        ),
+        answered(
+          engine.comp.settings(comp: comp, width: 160, height: 90),
+          'the composition resized to 160 by 90',
+        ),
+      ]);
       expect(controller.handle.pixelSize.value, const Size(160, 90));
       expect(controller.handle.status.value.error, isNull);
       expect(controller.handle.textureId, texture);
-      await controller.stop();
+      await answered(controller.stop(), 'the stopped preview');
     },
+    timeout: testLimit,
   );
 }

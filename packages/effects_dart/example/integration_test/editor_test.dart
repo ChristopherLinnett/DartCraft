@@ -14,6 +14,7 @@ import 'package:effects_dart_example/editor/editor_app.dart';
 import 'package:effects_dart_example/editor/media/bundled_samples.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:integration_waits/waits.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'editor_samples.dart';
@@ -32,8 +33,13 @@ void main() {
 
   /// Starts the editor over [projects], as the app does when nothing is left of one before.
   Future<void> start(WidgetTester tester) async {
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpWidget(
+    await mountFrame(
+      tester,
+      const SizedBox(),
+      'the frame that clears what an earlier test drew',
+    );
+    await mountFrame(
+      tester,
       EditorApp(
         environment: Future<EditorEnvironment>.value(
           EditorEnvironment(
@@ -42,13 +48,15 @@ void main() {
           ),
         ),
       ),
+      'the editor laid out on the screen, its first frame drawn',
     );
     await until(tester, find.text('New project'));
   }
 
   Future<ProjectFolder> folderOf(WidgetTester tester, String name) async {
-    final ProjectListing? listing = await tester.runAsync(
-      () => ProjectStore(projects).list(),
+    final ProjectListing? listing = await answered(
+      ProjectStore(projects).list(),
+      'the projects, listed',
     );
     return listing!.projects.singleWhere(
       (ProjectFolder project) => project.name == name,
@@ -81,20 +89,22 @@ void main() {
     expect(await missingMedia(), isEmpty);
   }
 
-  testWidgets('a project is made, takes video, an image and audio, is saved, '
-      'and after a restart opens with its media present', (
-    WidgetTester tester,
-  ) async {
-    await start(tester);
-    expect(find.text('No projects yet'), findsOneWidget);
-    await makeWhole(tester, 'Holiday');
+  boundedTestWidgets(
+    'a project is made, takes video, an image and audio, is saved, '
+    'and after a restart opens with its media present',
+    (WidgetTester tester) async {
+      await start(tester);
+      expect(find.text('No projects yet'), findsOneWidget);
+      await makeWhole(tester, 'Holiday');
 
-    await start(tester);
-    await openProject(tester, 'Holiday');
-    await expectWhole(tester);
-  });
+      await start(tester);
+      await openProject(tester, 'Holiday');
+      await expectWhole(tester);
+    },
+    timeout: testLimit,
+  );
 
-  testWidgets('a project whose folder has moved opens with its media '
+  boundedTestWidgets('a project whose folder has moved opens with its media '
       'present, as after an update of the app gives it another container', (
     WidgetTester tester,
   ) async {
@@ -115,9 +125,9 @@ void main() {
       (await folderOf(tester, 'Moved')).projectFile.readAsStringSync(),
       isNot(contains('${scratch.path}/projects')),
     );
-  });
+  }, timeout: testLimit);
 
-  testWidgets('a media file that is gone shows as missing, and the others as '
+  boundedTestWidgets('a media file that is gone shows as missing, and the others as '
       'present', (WidgetTester tester) async {
     await start(tester);
     await makeWhole(tester, 'Lost');
@@ -137,50 +147,83 @@ void main() {
     ]) {
       expect(mediaDetail(tester, there), samples[there]);
     }
-  });
+  }, timeout: testLimit);
 
-  testWidgets('leaving with changes asks, and discarding leaves the saved '
-      'project as it was', (WidgetTester tester) async {
-    await start(tester);
-    await makeProject(tester, 'Draft');
-    // Left at once, before anything has drawn what the import made of the project.
-    await takeSample(tester, 'sample_image.png');
-    await waitFor(
-      tester,
-      () => find.byType(BottomSheet).evaluate().isEmpty,
-      'the sheet\'s end',
-    );
-    await goBack(tester);
-    await until(tester, find.text('Unsaved changes'));
-    await tester.tap(find.text('Discard'));
-    await openProject(tester, 'Draft');
-    expect(find.text('No media in this project yet'), findsOneWidget);
-  });
+  boundedTestWidgets(
+    'leaving with changes asks, and discarding leaves the saved '
+    'project as it was',
+    (WidgetTester tester) async {
+      await start(tester);
+      await makeProject(tester, 'Draft');
+      // Left at once, before anything has drawn what the import made of the project.
+      await takeSample(tester, 'sample_image.png');
+      await waitFor(
+        tester,
+        () => find.byType(BottomSheet).evaluate().isEmpty,
+        'the sheet\'s end',
+      );
+      await goBack(tester);
+      await until(tester, find.text('Unsaved changes'));
+      await tester.tap(find.text('Discard'));
+      await openProject(tester, 'Draft');
+      expect(find.text('No media in this project yet'), findsOneWidget);
+    },
+    timeout: testLimit,
+  );
 
-  testWidgets('whether a project has changes to save is what the engine says '
-      'now, not what was last read of it', (WidgetTester tester) async {
-    final ProjectFolder folder = await ProjectStore(projects).create('Asked');
-    final ProjectSession session = await ProjectSession.begin(
-      folder,
-      startOnlyDocument,
-    );
-    addTearDown(session.close);
-    void listener() {}
-    session.document.project.addListener(listener);
-    expect(await session.hasUnsavedChanges(), isFalse);
-    await session.document.engine.comp.new_(name: 'A change');
-    expect(
-      session.document.project.value?.dirty,
-      isFalse,
-      reason: 'the read that follows the call has not been answered',
-    );
-    expect(await session.hasUnsavedChanges(), isTrue);
-    await session.save();
-    expect(await session.hasUnsavedChanges(), isFalse);
-    session.document.project.removeListener(listener);
-  });
+  boundedTestWidgets(
+    'whether a project has changes to save is what the engine says '
+    'now, not what was last read of it',
+    (WidgetTester tester) async {
+      final ProjectFolder folder = await answered(
+        ProjectStore(projects).create('Asked'),
+        'the created project',
+      );
+      final disposeDocument = endsOnce(
+        (EffectsDocument late) => late.dispose(),
+      );
+      final ProjectSession session = await made(
+        ProjectSession.begin(
+          folder,
+          () => made(
+            startOnlyDocument(),
+            'the session\'s document start',
+            end: disposeDocument,
+          ),
+        ),
+        'the opened project',
+        end: (ProjectSession held) => held.close(),
+      );
+      void listener() {}
+      session.document.project.addListener(listener);
+      expect(
+        await answered(session.hasUnsavedChanges(), 'the unsaved changes'),
+        isFalse,
+      );
+      await answered(
+        session.document.engine.comp.new_(name: 'A change'),
+        'the made composition',
+      );
+      expect(
+        session.document.project.value?.dirty,
+        isFalse,
+        reason: 'the read that follows the call has not been answered',
+      );
+      expect(
+        await answered(session.hasUnsavedChanges(), 'the unsaved changes'),
+        isTrue,
+      );
+      await answered(session.save(), 'the saved project');
+      expect(
+        await answered(session.hasUnsavedChanges(), 'the unsaved changes'),
+        isFalse,
+      );
+      session.document.project.removeListener(listener);
+    },
+    timeout: testLimit,
+  );
 
-  testWidgets('a file the engine takes for no media is refused in the '
+  boundedTestWidgets('a file the engine takes for no media is refused in the '
       'engine\'s words and leaves no copy in the project', (
     WidgetTester tester,
   ) async {
@@ -195,65 +238,112 @@ void main() {
       (await folderOf(tester, 'Refusal')).mediaDirectory.listSync(),
       isEmpty,
     );
-  });
+  }, timeout: testLimit);
 
-  testWidgets('a project imported into another brings its media, beside media '
-      'of the same names, and a kind the editor does not know shows too', (
-    WidgetTester tester,
-  ) async {
-    await start(tester);
-    await makeWhole(tester, 'Source');
-    final File data = File('${scratch.path}/numbers.json')
-      ..writeAsStringSync('{"a": 1}');
-    final String source = (await folderOf(tester, 'Source')).projectFile.path;
+  boundedTestWidgets(
+    'a project imported into another brings its media, beside media '
+    'of the same names, and a kind the editor does not know shows too',
+    (WidgetTester tester) async {
+      await start(tester);
+      await makeWhole(tester, 'Source');
+      final File data = File('${scratch.path}/numbers.json')
+        ..writeAsStringSync('{"a": 1}');
+      final String source = (await folderOf(tester, 'Source')).projectFile.path;
 
-    await makeProject(tester, 'Target');
-    await importSample(tester, 'sample_audio.wav');
-    await importPath(tester, data.path);
-    await until(tester, mediaRow('numbers.json'));
-    await importPath(tester, source);
-    await waitFor(
-      tester,
-      () => find.text('Imported project.ecproj').evaluate().isNotEmpty,
-      'the import of the project',
-    );
-    await waitFor(
-      tester,
-      () =>
-          find
-              .text('sample_audio.wav', skipOffstage: false)
-              .evaluate()
-              .length ==
-          2,
-      'the media of the project imported',
-    );
-    expect(tester.takeException(), isNull);
-  });
+      await makeProject(tester, 'Target');
+      await importSample(tester, 'sample_audio.wav');
+      await importPath(tester, data.path);
+      await until(tester, mediaRow('numbers.json'));
+      await importPath(tester, source);
+      await waitFor(
+        tester,
+        () => find.text('Imported project.ecproj').evaluate().isNotEmpty,
+        'the import of the project',
+      );
+      await waitFor(
+        tester,
+        () =>
+            find
+                .text('sample_audio.wav', skipOffstage: false)
+                .evaluate()
+                .length ==
+            2,
+        'the media of the project imported',
+      );
+      expect(tester.takeException(), isNull);
+    },
+    timeout: testLimit,
+  );
 
-  testWidgets('the editor starts its document as the only one: what runs '
-      'already is ended first', (WidgetTester tester) async {
-    final EffectsDocument left = await EffectsDocument.start();
-    final EffectsDocument document = await startOnlyDocument();
-    expect(await left.refresh(), RefreshOutcome.disposed);
-    expect(await EffectsDocument.running(), <EffectsDocument>[document]);
-    await document.dispose();
-  });
+  boundedTestWidgets(
+    'the editor starts its document as the only one: what runs '
+    'already is ended first',
+    (WidgetTester tester) async {
+      final disposeLeft = endsOnce((EffectsDocument late) => late.dispose());
+      final EffectsDocument left = await made(
+        EffectsDocument.start(),
+        'the started document',
+        end: disposeLeft,
+      );
+      final dispose = endsOnce((EffectsDocument late) => late.dispose());
+      final EffectsDocument document = await made(
+        startOnlyDocument(),
+        'the only document started',
+        end: dispose,
+      );
+      expect(
+        await answered(left.refresh(), 'the refreshed document'),
+        RefreshOutcome.disposed,
+      );
+      expect(
+        await answered(EffectsDocument.running(), 'the running documents'),
+        <EffectsDocument>[document],
+      );
+      await answered(dispose(document), 'the deallocation');
+    },
+    timeout: testLimit,
+  );
 
-  testWidgets('the app tells its own folders, and an engine started in them '
-      'writes and reads the projects there', (WidgetTester tester) async {
-    final AppFolders app = await AppFolders.ask();
-    for (final String folder in <String>[app.kept, app.cache]) {
-      expect(folder, startsWith('${app.container}/'));
-    }
-    final EditorEnvironment environment = await EditorEnvironment.onDevice();
-    expect(environment.store.root.path, app.projects);
-    final ProjectFolder folder = await environment.store.create('On device');
-    addTearDown(() => folder.directory.deleteSync(recursive: true));
-    final ProjectSession session = await ProjectSession.begin(
-      folder,
-      environment.startDocument,
-    );
-    await session.close();
-    expect(folder.projectFile.existsSync(), isTrue);
-  });
+  boundedTestWidgets(
+    'the app tells its own folders, and an engine started in them '
+    'writes and reads the projects there',
+    (WidgetTester tester) async {
+      final AppFolders app = await answered(
+        AppFolders.ask(),
+        'the app folders',
+      );
+      for (final String folder in <String>[app.kept, app.cache]) {
+        expect(folder, startsWith('${app.container}/'));
+      }
+      final EditorEnvironment environment = await answered(
+        EditorEnvironment.onDevice(),
+        'the editor environment',
+      );
+      expect(environment.store.root.path, app.projects);
+      final ProjectFolder folder = await made(
+        environment.store.create('On device'),
+        'the created project',
+        end: (made) => made.directory.deleteSync(recursive: true),
+      );
+      final disposeDocument = endsOnce(
+        (EffectsDocument late) => late.dispose(),
+      );
+      final close = endsOnce((ProjectSession late) => late.close());
+      final ProjectSession session = await made(
+        ProjectSession.begin(
+          folder,
+          () => made(
+            environment.startDocument(),
+            'the session\'s document start, as the app starts one',
+            end: disposeDocument,
+          ),
+        ),
+        'the opened project',
+        end: close,
+      );
+      await answered(close(session), 'the closed session');
+      expect(folder.projectFile.existsSync(), isTrue);
+    },
+    timeout: testLimit,
+  );
 }
