@@ -196,21 +196,51 @@ void main() {
 
   test('nothing is asked of a condition once its bound is spent', () async {
     // A pause as long as a day is cut to what is left of the bound, so the bound is spent by the
-    // time the pause ends: the wait fails there, without a last ask.
-    var asks = 0;
-    final failure = await _caught(
-      waitUntil(
-        () {
-          asks++;
-          return false;
-        },
-        'the condition asked once',
-        within: const Duration(milliseconds: 50),
-        every: const Duration(days: 1),
-      ),
-    );
-    expect(failure.message, contains('the condition asked once had not come'));
-    expect(asks, 1);
+    // time the pause ends: the wait fails there, without a last ask. A timer may end a moment
+    // short of what it was asked for — one on a Linux runner wakes on the whole millisecond — so
+    // the clock cannot be what says the bound is spent. Every timer here ends at half of what it
+    // was asked for: short by more than any machine's late wake-up can hide. A busy machine can
+    // still resume the pause after the bound has gone, where a loop that asks the clock asks
+    // nothing more either, so an attempt counts only when its pause resumed with time left.
+    const within = Duration(milliseconds: 50);
+    for (var attempt = 1; ; attempt++) {
+      var asks = 0;
+      Duration? resumed;
+      final clock = Stopwatch()..start();
+      final failure = await runZoned(
+        () => _caught(
+          waitUntil(
+            () {
+              asks++;
+              return false;
+            },
+            'the condition asked once',
+            within: within,
+            every: const Duration(days: 1),
+          ),
+        ),
+        zoneSpecification: ZoneSpecification(
+          createTimer: (self, parent, zone, duration, callback) =>
+              parent.createTimer(zone, duration ~/ 2, () {
+                resumed ??= clock.elapsed;
+                callback();
+              }),
+        ),
+      );
+      expect(
+        failure.message,
+        contains('the condition asked once had not come'),
+      );
+      expect(asks, 1);
+      if (resumed != null && resumed! < within) return;
+      expect(
+        attempt,
+        lessThan(5),
+        reason:
+            'no attempt resumed its pause while its bound had time left, '
+            'so none held the loop to asking nothing after it',
+      );
+    }
   });
 
   test('a condition that comes true only after the bound counts for '

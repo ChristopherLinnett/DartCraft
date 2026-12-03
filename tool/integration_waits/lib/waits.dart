@@ -349,7 +349,14 @@ Future<void> _until(
     }
     final Duration rest = bound.remaining;
     if (rest <= Duration.zero) bound.fails('had not come', what, said());
-    await between(every < rest ? every : rest);
+    if (every < rest) {
+      await between(every);
+    } else {
+      // A pause cut to the bound spends it, though its timer may end a moment short of it, so the
+      // clock is not asked whether there is time for one more ask.
+      await between(rest);
+      bound.fails('had not come', what, said());
+    }
   }
 }
 
