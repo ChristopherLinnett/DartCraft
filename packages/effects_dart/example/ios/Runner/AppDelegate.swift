@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import dart_craft
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -24,6 +25,15 @@ import UIKit
                         "kept": URL.applicationSupportDirectory.path,
                         "cache": URL.cachesDirectory.path,
                     ])
+                }
+        }
+        // What the example's measuring program asks the platform itself: how many copies the core's native frame host
+        // has timed, and how long its last one took. A frame carries no time of its own across the bridge.
+        if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "CopyClock") {
+            FlutterMethodChannel(name: "effects_dart_example/copy_clock", binaryMessenger: registrar.messenger())
+                .setMethodCallHandler { call, result in
+                    guard call.method == "last" else { return result(FlutterMethodNotImplemented) }
+                    result(["copies": FrameCopyClock.copies, "nanos": FrameCopyClock.lastNanos])
                 }
         }
         // The export's own channel, to its system task where the system has one.
