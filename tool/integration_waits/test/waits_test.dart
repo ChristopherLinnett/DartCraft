@@ -786,6 +786,9 @@ Future<String> _plantRun(
     Uri.file('$flutterRoot/bin/flutter').toFilePath(),
     [
       'test',
+      // The callers weigh the compact reporter's words; left to choose, a run on a GitHub
+      // runner reports in GitHub's own form, and none of those words appear.
+      '--reporter=compact',
       '--dart-define=integration_waits.patience_seconds=$_plantPatienceSeconds',
       'test/plants/$plant',
     ],
