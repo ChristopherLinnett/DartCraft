@@ -3,11 +3,11 @@
 // the calls an inspector sends.
 
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math';
 
 import 'package:effects_dart/effects_dart.dart';
 
+import 'inspector_session.dart';
 import 'stand_in_engine.dart';
 
 /// The composition of the scene.
@@ -39,38 +39,28 @@ const int _frames = 300;
 /// An object as the engine writes it: a reply, a node of a property tree, a property, a keyframe.
 typedef EngineJson = Map<String, Object?>;
 
-/// The scene: `test/fixtures/inspector_scene.json` holds the commands that made it, the reads the
-/// engine was asked and what it answered, and the two effects of its list that the scene offers.
+/// The scene: the recorded session `test/fixtures/ed.inspector.*` holds the commands that made it,
+/// the reads the engine was asked and what it answered, and the effects the engine offers.
 ///
 /// What the engine makes of a call was learned from the engine itself, its command line at the pin:
 /// what each call answers and is refused with, the name of its step, where a keyframe lands and
-/// what a property with keyframes holds. The fixture holds the calls it was learned from, and
+/// what a property with keyframes holds. The session holds the calls it was learned from, and
 /// `inspector_scene_test.dart` holds the scene to them. Of what the engine keeps a value within, only
 /// an opacity's range is here.
 final class InspectorScene {
-  /// The scene as the engine answered it, with its history as a purge leaves one: what the document
-  /// was before the scene stood was never read.
+  /// The scene as the engine answered it, with its history as the session's purge leaves one: what
+  /// the document was before the scene stood was never read.
   InspectorScene() {
-    final EngineJson fixture =
-        jsonDecode(
-              File('test/fixtures/inspector_scene.json').readAsStringSync(),
-            )!
-            as EngineJson;
-    for (final Object? read in fixture['reads']! as List<Object?>) {
-      if (read case {
-        'tool': final String tool,
-        'arguments': final EngineJson arguments,
-        'text': final String text,
-      }) {
-        final EngineJson reply = jsonDecode(text)! as EngineJson;
-        if (tool == EngineTools.getState) {
-          _editor = reply;
-        } else {
-          _document[_key(tool, arguments)] = reply;
-        }
+    for (final SessionLine read in InspectorSession().reads) {
+      if (read.tool == EngineTools.getState) {
+        _editor = jsonDecode(read.text)! as EngineJson;
+      } else if (read.command == EngineCommandIds.effectList) {
+        _catalog = (jsonDecode(read.text)! as List<Object?>).cast<EngineJson>();
+      } else {
+        _document[_key(read.tool, read.arguments)] =
+            jsonDecode(read.text)! as EngineJson;
       }
     }
-    _catalog = (fixture['effects']! as List<Object?>).cast<EngineJson>();
     _document[_ids] = <String, Object?>{'last': _highestId()};
     _states = <String>[jsonEncode(_document)];
   }

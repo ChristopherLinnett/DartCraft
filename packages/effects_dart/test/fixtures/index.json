@@ -773,6 +773,41 @@
     "crc32": 1347053307,
     "sha256": "3ab97b463fd1d8051da25bbfc0dac9312cf1de6c21eea67faf2dfff01b72f44f"
    }
+  },
+  {
+   "name": "ed.inspector",
+   "about": "The inspector's scene: the reads of a round, then every call an inspector sends, each followed by the history and the reads that show what it made; of the calls, fifteen are ones the engine refuses.",
+   "steps": {
+    "file": "ed.inspector.steps.jsonl",
+    "lines": 368,
+    "bytes": 51431,
+    "crc32": 3878700999,
+    "sha256": "c66ab067bf719e3c3b3356a19f29777186f6fe1b6ac64469ec95f43f2aaa74ac"
+   },
+   "replies": {
+    "file": "ed.inspector.replies.jsonl",
+    "lines": 368,
+    "bytes": 523151,
+    "crc32": 3715148079,
+    "sha256": "bda10ed9a842910fb18e849cb28e99c12c6d184f9d9504e7ba74bbee2b7361b6"
+   },
+   "refused": [
+    114,
+    119,
+    129,
+    139,
+    170,
+    172,
+    174,
+    176,
+    222,
+    249,
+    264,
+    272,
+    294,
+    299,
+    301
+   ]
   }
  ],
  "recipes": [
