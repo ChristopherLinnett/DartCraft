@@ -79,10 +79,6 @@ Future<EffectsEngine> startedIn(CardFolders folders) async {
   return engine;
 }
 
-/// The control of [controls] named [name].
-TemplateControl controlNamed(List<TemplateControl> controls, String name) =>
-    controls.singleWhere((TemplateControl control) => control.name == name);
-
 /// The id of the item of [engine]'s project that is called [name], which is how a media control
 /// names what it shows.
 Future<num> itemNamed(EffectsEngine engine, String name) async {

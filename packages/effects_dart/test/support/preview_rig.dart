@@ -40,6 +40,17 @@ final class PreviewRig {
   /// How many steps of history the project has, which is what says whether it is dirty.
   int steps = 0;
 
+  /// How many calls that change the project the engine has taken, those that were folded into the
+  /// step before among them.
+  int writes = 0;
+
+  /// Whether the engine folds each call that changes the project into the step before, as it does a
+  /// gesture's calls after its first: the project changes, and the history does not.
+  bool folds = false;
+
+  /// The path the project was last saved at, or `null` for one never saved.
+  String? path;
+
   /// Every call of the preview, in the words a test weighs: what was asked of it, in order.
   final List<String> asked = <String>[];
 
@@ -53,6 +64,10 @@ final class PreviewRig {
   /// once it is drawn, and a play's as [drew] tells it. The last is the frame the texture shows.
   final List<double> presented = <double>[];
 
+  /// For each frame of [presented], how many [writes] the engine had taken as it was drawn: which
+  /// state of the project the picture is of.
+  final List<int> drawnAt = <int>[];
+
   /// Commands the document's door sent that this rig answers with nothing, counted by their name.
   final Map<String, int> commands = <String, int>{};
 
@@ -65,6 +80,12 @@ final class PreviewRig {
 
   /// Held to keep the making of a preview on its way.
   Completer<void>? creating;
+
+  /// Held to keep the answer of a stop of the preview on its way.
+  Completer<void>? stopping;
+
+  /// Held to keep the answer of every command on its way, once the command is counted.
+  Completer<void>? commanding;
 
   /// What the next size asked of the preview is refused with, once.
   CraftException? refuseSize;
@@ -100,7 +121,7 @@ final class PreviewRig {
         shows.add(show);
         asked.add('show ${show.seconds}');
         await drawing?.future;
-        presented.add(show.seconds);
+        _present(show.seconds);
         return (seconds: show.seconds, presentedMicros: Timeline.now);
       })
       ..onPreviewPlay((PreviewPlayCall play) {
@@ -108,7 +129,10 @@ final class PreviewRig {
         asked.add('play ${play.from}');
         return (startMicros: Timeline.now);
       })
-      ..onPreviewStop((_) => asked.add('stop'))
+      ..onPreviewStop((_) async {
+        asked.add('stop');
+        await stopping?.future;
+      })
       ..onPreviewSize((PreviewSizeCall size) {
         asked.add('size ${size.width}x${size.height}');
         if (refuseSize case final CraftException refusal?) {
@@ -145,7 +169,7 @@ final class PreviewRig {
 
   /// Has the preview draw the frame at [seconds], as its own report would.
   Future<void> drew(double seconds) {
-    presented.add(seconds);
+    _present(seconds);
     return host.reportPreview(
       PreviewReport(
         preview: 1,
@@ -154,11 +178,18 @@ final class PreviewRig {
     );
   }
 
+  /// Puts the frame at [seconds] into the texture, drawn of the project as the engine holds it.
+  void _present(double seconds) {
+    presented.add(seconds);
+    drawnAt.add(writes);
+  }
+
   /// A call of the engine's door: the typed commands the panes make. Each is answered with
   /// nothing, and what it changes is remembered, so the next round tells what the engine would
   /// hold: `time.set` moves the playhead and makes no step of the history, as the engine makes
-  /// none, and every other command but a project's opening and saving is a step.
-  String _command(RequestCall call) {
+  /// none; every other command but a project's opening and saving is a write, and a step unless
+  /// the engine [folds] it into the step before.
+  Future<String> _command(RequestCall call) async {
     // The door's calls cross as one `exec` request whose parameters name the command.
     final Map<String, Object?> whole =
         jsonDecode(call.params) as Map<String, Object?>;
@@ -174,9 +205,11 @@ final class PreviewRig {
         // Reading a project in, saving it, or starting one clean: no change to weigh.
         break;
       default:
-        steps++;
+        writes++;
+        if (!folds) steps++;
     }
     commands[name] = (commands[name] ?? 0) + 1;
+    await commanding?.future;
     return '{}';
   }
 
@@ -254,7 +287,7 @@ final class PreviewRig {
     'activeComp': hasComp ? comp : null,
     'bitDepth': '8 bpc',
     'dirty': steps > 0,
-    'path': null,
+    'path': path,
     'items': <Object?>[
       if (hasComp)
         <String, Object?>{

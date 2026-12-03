@@ -9,14 +9,18 @@ import 'dart:io';
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart_example/editor/common/edit_turn.dart';
+import 'package:effects_dart_example/editor/common/editor_part.dart';
 import 'package:effects_dart_example/editor/common/project_session.dart';
 import 'package:effects_dart_example/editor/common/project_store.dart';
 import 'package:effects_dart_example/editor/preview/preview_pane.dart';
+import 'package:effects_dart_example/editor/preview/preview_part.dart';
+import 'package:effects_dart_example/editor/shell/workspace_layout.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../test/support/preview_rig.dart';
 import 'drawing.dart';
+import 'inspector_scene.dart' show opacityPath;
 
 /// The composition the rig answers: 640 x 360, 30 frames a second, five seconds whole.
 const double duration = 5;
@@ -64,28 +68,36 @@ void main() {
       ) ??
       (throw StateError('the project $name never opened'));
 
-  /// Shows the pane of [session] alone.
-  Future<void> show(WidgetTester tester, ProjectSession session) =>
-      tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: PreviewPane(session: session)),
-        ),
-      );
+  /// Shows the pane of [session] alone, or [workspace] where one is given.
+  Future<void> show(
+    WidgetTester tester,
+    ProjectSession session, [
+    Widget? workspace,
+  ]) => tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(body: workspace ?? PreviewPane(session: session)),
+    ),
+  );
 
-  /// Opens the project over the rig's document and shows the pane alone.
-  Future<ProjectSession> open(WidgetTester tester) async {
+  /// The preview ends with the pane, and ends it must before the engine does: every test's own
+  /// ending therefore goes first, while the host still answers, and gives the end its turns.
+  void endPaneFirst(WidgetTester tester) => addTearDown(() async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 30)),
+    );
+    await tester.pump();
+  });
+
+  /// Opens the project over the rig's document and shows the pane alone, or [workspace].
+  Future<ProjectSession> open(
+    WidgetTester tester, [
+    Widget Function(ProjectSession session)? workspace,
+  ]) async {
     await rig.start();
     final ProjectSession session = await begin(tester, 'Stage');
-    await show(tester, session);
-    // The preview ends with the pane, and ends it must before the engine does: every test's own
-    // ending therefore goes first, while the host still answers, and gives the end its turns.
-    addTearDown(() async {
-      await tester.pumpWidget(const SizedBox());
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 30)),
-      );
-      await tester.pump();
-    });
+    await show(tester, session, workspace?.call(session));
+    endPaneFirst(tester);
     return session;
   }
 
@@ -211,6 +223,51 @@ void main() {
       );
       await tester.pump();
       expect(textureShape(tester), closeTo(320 / 240, 0.01));
+    });
+
+    testWidgets('a composition whose figures the document closes while it '
+        'stays the active one is followed still', (WidgetTester tester) async {
+      await openAndShow(tester);
+      final DocumentSlice<CompositionState> held = rig.document
+          .composition(rig.comp)
+          .settings;
+      // The project found at another path, as a save under another name finds it: the document
+      // closes every slice that holds an id, and the composition keeps its id and stays active.
+      rig.path = '/elsewhere/Stage.ecp';
+      await tester.runAsync(() => rig.document.refresh());
+      expect(held.isClosed, isTrue);
+      expect(rig.document.activeComposition.value?.active, rig.comp);
+      rig.width = 320;
+      rig.height = 240;
+      await tester.runAsync(() => rig.document.refresh());
+      await drawUntil(tester, () => rig.asked.contains('size 320x240'));
+      await tester.pump();
+      expect(textureShape(tester), closeTo(320 / 240, 0.01));
+      expect(playPress(tester), isNotNull);
+    });
+
+    testWidgets('a composition asked for between a save elsewhere and the '
+        'round that reads it there is followed at the new path', (
+      WidgetTester tester,
+    ) async {
+      await rig.start();
+      final ProjectSession session = await begin(tester, 'Stage');
+      // Something reads the project where it stands before the save.
+      void heard() {}
+      rig.document.project.addListener(heard);
+      addTearDown(() => rig.document.project.removeListener(heard));
+      await tester.runAsync(rig.document.refresh);
+      // The pane asks for the figures after the save, and the round that reads them is the one
+      // that finds the new path, which closes them before they are read.
+      rig.path = '/elsewhere/Stage.ecp';
+      await show(tester, session);
+      endPaneFirst(tester);
+      await drawUntil(tester, () => find.byType(Texture).evaluate().isNotEmpty);
+      expect(rig.asked.first, 'create 640x360');
+      rig.width = 320;
+      rig.height = 240;
+      await tester.runAsync(() => rig.document.refresh());
+      await drawUntil(tester, () => rig.asked.contains('size 320x240'));
     });
 
     testWidgets('where no composition is open there is no preview to make', (
@@ -398,6 +455,55 @@ void main() {
       await drawUntil(tester, () => rig.shows.length > askedBefore);
       expect(rig.lastShow, closeTo(rig.playheadSeconds, tick));
     });
+
+    testWidgets('the picture after another part\'s drag is of its last write, '
+        'though its writes after the first make no step of their own', (
+      WidgetTester tester,
+    ) async {
+      final ProjectSession session = await openAndShow(tester);
+      // What the inspector's finger does: it takes the turn, and its drag writes each value under
+      // one undo step, which the engine folds every write after the first into.
+      final EditHold hold = session.edits.take()!;
+      final InspectorController inspector = InspectorController(rig.document);
+      addTearDown(inspector.dispose);
+      final DocumentGesture<Object> drag = inspector.beginValue(
+        composition: rig.comp,
+        layer: 2,
+        path: opacityPath,
+        from: 100.0,
+      );
+      drag.update(80.0);
+      // The first write's step is a change of the history, and the picture it asks for is drawn
+      // before the next write, which the engine folds into that step as it does every later one.
+      await drawUntil(
+        tester,
+        () => rig.drawnAt.isNotEmpty && rig.drawnAt.last == 1,
+      );
+      rig.folds = true;
+      for (final (int write, double value) in <(int, double)>[
+        (2, 60.0),
+        (3, 40.0),
+      ]) {
+        drag.update(value);
+        await drawUntil(tester, () => rig.writes == write);
+      }
+      bool ended = false;
+      unawaited(drag.end().then((_) => ended = true));
+      await drawUntil(tester, () => ended);
+      hold.giveBack();
+      await drawUntil(
+        tester,
+        () =>
+            rig.drawnAt.last == rig.writes &&
+            rig.presented.length == rig.shows.length,
+      );
+      expect(
+        rig.drawnAt.last,
+        3,
+        reason: 'the picture shown is of the drag\'s last write',
+      );
+      expect(rig.lastShow, closeTo(rig.playheadSeconds, tick));
+    });
   });
 
   group('playing', () {
@@ -503,6 +609,69 @@ void main() {
       hold.giveBack();
       await tester.pump();
       expect(playPress(tester), isNotNull);
+    });
+
+    testWidgets('a stage built anew while its pause is answered sends nothing '
+        'after it has gone, and the new one takes the turn once the old one '
+        'has settled', (WidgetTester tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(wideLayoutFrom + 300, 800);
+      addTearDown(tester.view.reset);
+      final ProjectSession session = await open(
+        tester,
+        (ProjectSession session) => WorkspaceLayout(
+          parts: const <EditorPart>[previewPart],
+          session: session,
+        ),
+      );
+      await drawUntil(tester, () => find.byType(Texture).evaluate().isNotEmpty);
+      // From here on the engine answers no command, and the preview no stop, until the test lets
+      // it.
+      rig
+        ..commanding = Completer<void>()
+        ..stopping = Completer<void>();
+      await play(tester);
+      // The play's first place is with the engine, unanswered, and its clock has gone past it, as
+      // the bar says: the place after it waits to be sent.
+      await drawUntil(tester, () => rig.playhead != null);
+      final double sent = rig.playhead!;
+      double barSays() => double.parse(
+        tester
+            .widget<Text>(find.byKey(const Key('preview-time')))
+            .data!
+            .split(' ')[0],
+      );
+      await drawUntil(tester, () => barSays() > sent + 0.02);
+      await tester.tap(find.byKey(const Key('preview-play')));
+      await drawUntil(tester, () => rig.asked.contains('stop'));
+      // The layout of a narrow screen builds the stage under another branch, so the stage whose
+      // pause is being answered goes, and another is made over the same project.
+      tester.view.physicalSize = const Size(wideLayoutFrom - 300, 800);
+      await tester.pump();
+      final int placed = rig.commands[EngineCommandIds.timeSet]!;
+      await drawUntil(
+        tester,
+        () =>
+            rig.creates.length == 2 &&
+            find.byType(Texture).evaluate().isNotEmpty,
+      );
+      expect(rig.asked, contains('end'), reason: 'the first stage\'s preview');
+      // What the first stage sent is with the engine still: the turn is the first stage's.
+      expect(session.edits.value, isFalse);
+      expect(playPress(tester), isNull);
+      rig.commanding!.complete();
+      rig.stopping!.complete();
+      await drawUntil(tester, () => playPress(tester) != null);
+      expect(
+        rig.commands[EngineCommandIds.timeSet],
+        placed,
+        reason: 'the stage that went away sent nothing after it went',
+      );
+      await play(tester);
+      expect(rig.plays, hasLength(2));
+      await tester.tap(find.byKey(const Key('preview-play')));
+      await drawUntil(tester, () => session.edits.value);
     });
 
     testWidgets('a drag that finds the turn held asks for nothing', (

@@ -8,8 +8,10 @@
 //
 // The frame shown is the one at the document's playhead. It is shown again when the playhead
 // moves — wherever it was moved, by this pane's own drag, by the timeline's ruler, by a play
-// standing at its end — and when the project changes, so that an edit in another pane is in the
-// picture without anyone asking the preview again. The newest ask always outranks the one before
+// standing at its end — when the project changes, and when an edit gives the project's turn back,
+// since a drag's writes after its first fold into its first step and change no step the history
+// shows: so an edit in another pane is in the picture as its last write left it, without anyone
+// asking the preview again. The newest ask always outranks the one before
 // it: an ask for a place the finger has left never becomes the frame last shown.
 //
 // Playing and pausing go through the library's `PlaybackController`, and the play's clock moves

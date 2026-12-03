@@ -12,7 +12,8 @@
 // answered to a state that has gone finds nothing of the project after it to change. Within one
 // project, the preview is made and sized one step at a time, each step asked of the figures that
 // stand as it begins and the figures looked at again once it is answered; and an edit of the
-// playhead is ended by whichever of its ends comes first, which alone gives its turn back.
+// playhead is ended by whichever of its ends comes first, and sends nothing more once its pane has
+// gone, even while it ends.
 
 import 'dart:async';
 
@@ -21,6 +22,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../common/edit_turn.dart';
 import '../common/failure_words.dart';
+import '../common/held_slice.dart';
 import '../common/playhead_gesture.dart';
 import '../common/project_session.dart';
 import 'preview_bar.dart';
@@ -61,9 +63,9 @@ class _StageState extends State<_Stage> {
   /// The composition the picture is of, as the document says is active.
   int? _comp;
 
-  /// The slice of that composition's figures, listened to while it is the active one: its size is
-  /// the texture's, its frame rate and whole are the bar's and a play's.
-  DocumentSlice<CompositionState>? _settings;
+  /// That composition's figures, held while it is the active one: its size is the texture's, its
+  /// frame rate and whole are the bar's and a play's.
+  HeldSlice<CompositionState>? _settings;
 
   /// The size the preview was last made or resized to, as its answer said.
   Size? _sized;
@@ -100,19 +102,20 @@ class _StageState extends State<_Stage> {
     _document.activeComposition.addListener(_onCompositions);
     _document.playhead.addListener(_onPlayhead);
     _document.history.addListener(_showWhereThePlayheadStands);
-    widget.session.edits.addListener(_redraw);
+    widget.session.edits.addListener(_onTurn);
     _onCompositions();
   }
 
-  /// Ends the preview and its play, and lets go of every slice and every edit: an edit that has not
-  /// ended sends nothing more, and gives its turn back once what it sent has been answered.
+  /// Ends the preview and its play, and lets go of every slice and every edit: an edit sends
+  /// nothing more, one that is ending among them, and gives its turn back once what it sent has
+  /// been answered.
   @override
   void dispose() {
     _document.activeComposition.removeListener(_onCompositions);
     _document.playhead.removeListener(_onPlayhead);
     _document.history.removeListener(_showWhereThePlayheadStands);
-    widget.session.edits.removeListener(_redraw);
-    _settings?.removeListener(_onSettings);
+    widget.session.edits.removeListener(_onTurn);
+    _settings?.dispose();
     _scrub?.drop();
     _played?.drop();
     if (_playback case final PlaybackController playback?) {
@@ -133,11 +136,13 @@ class _StageState extends State<_Stage> {
   void _onCompositions() {
     final int? active = _document.activeComposition.value?.active;
     if (active == _comp) return;
-    _settings?.removeListener(_onSettings);
+    _settings?.dispose();
     _comp = active;
     _settings = active == null
         ? null
-        : (_document.composition(active).settings..addListener(_onSettings));
+        : (HeldSlice<CompositionState>(
+            () => _document.composition(active).settings,
+          )..addListener(_onSettings));
     _onSettings();
   }
 
@@ -151,6 +156,15 @@ class _StageState extends State<_Stage> {
 
   void _onPlayhead() {
     _showWhereThePlayheadStands();
+    _redraw();
+  }
+
+  /// The project's turn changed hands. An edit that gives it back has settled, this pane's own
+  /// among them, and the frame where it left the playhead is asked for: the writes of a drag after
+  /// its first fold into its first step, so the history, which changed with that first write, shows
+  /// nothing of the last.
+  void _onTurn() {
+    if (widget.session.edits.value) _showWhereThePlayheadStands();
     _redraw();
   }
 
@@ -315,9 +329,10 @@ class _StageState extends State<_Stage> {
 
   // ---- How an edit of the playhead ends.
 
-  /// Ends [edit], a scrub or a play, once [after] has completed, and then shows the frame where the
-  /// playhead has come to stand: the one place such an edit ends. An edit that is ending already,
-  /// or has ended, is left to the end that has it.
+  /// Ends [edit], a scrub or a play, once [after] has completed: the one place such an edit ends.
+  /// The frame where the playhead has come to stand is asked for as the turn's listeners are told
+  /// it is free, which is once this has let the edit go. An edit that is ending already, or has
+  /// ended, is left to the end that has it.
   Future<void> _settle(_PlayheadEdit? edit, {Future<Object?>? after}) async {
     final Future<void>? ending = edit?.end(after: after, failed: _failed);
     if (ending == null) return;
@@ -325,7 +340,6 @@ class _StageState extends State<_Stage> {
     if (!mounted) return;
     if (identical(_scrub, edit)) _scrub = null;
     if (identical(_played, edit)) _played = null;
-    _showWhereThePlayheadStands();
     _redraw();
   }
 
@@ -482,10 +496,9 @@ final class _PlayheadEdit {
     }
   }
 
-  /// Lets the edit go with the pane: an edit that has not ended sends nothing more, and gives the
-  /// turn back once what it sent has been answered.
+  /// Lets the edit go with the pane: it sends nothing more, though it was ending, and gives the turn
+  /// back once what it sent has been answered.
   void drop() {
-    if (_over) return;
     _over = true;
     gesture.dispose();
     unawaited(gesture.callsAnswered.whenComplete(_hold.giveBack));

@@ -18,18 +18,21 @@ import 'package:effects_dart_example/editor/text/apply_field.dart'
     show ApplyField;
 import 'package:effects_dart_example/editor/text/template_card.dart'
     show TemplateInstanceCard;
+import 'package:effects_dart_example/editor/text/text_calls.dart'
+    show textOfTree, treeOf;
 import 'package:effects_dart_example/editor/text/text_layers.dart' show TextRow;
 import 'package:effects_dart_example/editor/text/template_offers.dart'
     show cardName;
 import 'package:effects_dart_example/editor/timeline/playhead.dart'
     show PlayheadLine;
+import 'package:flutter/rendering.dart' show OffsetLayer;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:integration_waits/waits.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'editor_steps.dart';
-import 'support.dart' show Pixel, pixelOf, readBack;
+import 'support.dart' show Pixel, controlNamed, pixelOf, readBack;
 
 /// The figures of the composition this file makes.
 const int width = 640;
@@ -58,6 +61,13 @@ const int tolerance = 2;
 
 /// The places along the texture's middle row a read of a play's picture takes.
 const int rowPlaces = 16;
+
+/// About how many places across the texture a read of where two frames differ takes, and as many
+/// apart down it.
+const int gridPlaces = 160;
+
+/// A place of a frame or of a capture of the texture, in its own pixels.
+typedef Place = ({int x, int y});
 
 /// How far the document's playhead may be from a place the bar put it: under half a frame, so
 /// the place is the frame it names and no other.
@@ -180,16 +190,20 @@ void main() {
       'the engine\'s frame at $seconds s',
     );
 
-    /// The middle pixel of the engine's frame of [comp] at [seconds].
-    Future<Pixel> engineMiddle(double seconds, {int? comp}) async {
-      final FrameData frame = await engineFrame(seconds, comp: comp);
-      return pixelOf(frame, frame.width ~/ 2, frame.height ~/ 2);
-    }
-
-    /// What [look] reads of the preview's texture as it shows now, read back off the screen.
-    Future<T> onScreen<T>(T Function(FrameData read) look) async {
+    /// What [look] reads of the preview's texture as it shows now, read back as Flutter composites
+    /// it, with [pixelRatio] pixels to each point of the screen.
+    Future<T> onScreen<T>(
+      T Function(FrameData read) look, {
+      double pixelRatio = 1,
+    }) async {
+      // Flutter's `captureImage` reads one pixel to a point, which takes no ratio. The texture's box
+      // is a repaint boundary of its own, so its layer holds the texture alone.
+      final RenderObject box = tester.renderObject(texture);
       final ui.Image screen = await answered(
-        captureImage(tester.element(texture)),
+        (box.debugLayer! as OffsetLayer).toImage(
+          box.paintBounds,
+          pixelRatio: pixelRatio,
+        ),
         'the screen, captured',
         endLate: (ui.Image late) => late.dispose(),
       );
@@ -226,12 +240,12 @@ void main() {
 
     bool alike(Pixel one, Pixel other) => within(one, other, other);
 
-    /// The least and the most of each channel [frame] holds within [reach] pixels of its middle.
-    (Pixel, Pixel) aroundMiddle(FrameData frame, int reach) {
+    /// The least and the most of each channel [frame] holds within [reach] pixels of [place].
+    (Pixel, Pixel) around(FrameData frame, Place place, int reach) {
       final List<Pixel> near = <Pixel>[
         for (int down = -reach; down <= reach; down++)
           for (int across = -reach; across <= reach; across++)
-            pixelOf(frame, frame.width ~/ 2 + across, frame.height ~/ 2 + down),
+            pixelOf(frame, place.x + across, place.y + down),
       ];
       Pixel each(int Function(int, int) pick) => (
         b: near.map((Pixel pixel) => pixel.b).reduce(pick),
@@ -242,32 +256,126 @@ void main() {
       return (each(min), each(max));
     }
 
-    /// Waits until the texture shows the frame the engine draws of [comp] at [seconds], at the
-    /// composition's own size: the middle of the screen's capture of the texture is within what
-    /// the frame holds about its middle. A pixel of the capture blends what the screen drew across
-    /// its breadth, which blended the texture across as much again, so it is read against the
-    /// frame two such breadths either way: where the frame is flat that is its one colour, and by
-    /// an edge, as a card's text beside its middle, it is any blend of the two sides.
-    Future<void> textureShows(double seconds, {int? comp}) {
+    /// The place of [frame] under the pixel [place] of [read], a capture of the texture showing it,
+    /// and how far about that place the pixel draws on. A pixel of the capture blends what the
+    /// screen drew across its breadth, which blended the texture across as much again, so it is
+    /// read against the frame two such breadths either way: where the frame is flat that is its
+    /// one colour, and by an edge, as a card's text beside it, it is any blend of the two sides.
+    (Place, int) under(FrameData frame, FrameData read, Place place) => (
+      (
+        x: ((place.x + 0.5) * frame.width / read.width).floor(),
+        y: ((place.y + 0.5) * frame.height / read.height).floor(),
+      ),
+      2 * (frame.width / read.width).ceil(),
+    );
+
+    /// How many pixels to a point a read of the texture showing [frame] takes, so that it holds at
+    /// least one pixel for each of the frame's: one coarser blends away what tells two frames apart,
+    /// as a card's text does at one pixel a point.
+    double ratioFor(FrameData frame) =>
+        max(1, (frame.width / tester.getSize(texture).width).ceil()).toDouble();
+
+    /// Waits until the texture shows [frame] at every place [at] picks of the screen's capture of
+    /// it: each pixel there is within what the frame holds about the place under it.
+    Future<void> textureHolds(
+      FrameData frame,
+      List<Place> Function(FrameData read) at,
+      String what,
+    ) {
       String last = 'nothing seen yet';
       return pumpUntil(
         tester,
-        () async {
-          final (Pixel shown, int breadth) = await onScreen(
-            (FrameData read) =>
-                (pixelOf(read, read.width ~/ 2, read.height ~/ 2), read.width),
-          );
-          final FrameData frame = await engineFrame(seconds, comp: comp);
-          final (Pixel least, Pixel most) = aroundMiddle(
-            frame,
-            2 * (frame.width / breadth).ceil(),
-          );
-          last = 'the texture $shown against the engine from $least to $most';
-          return within(shown, least, most);
-        },
-        'the texture showing $seconds s',
+        () => onScreen((FrameData read) {
+          final List<String> off = <String>[];
+          for (final Place place in at(read)) {
+            final Pixel shown = pixelOf(read, place.x, place.y);
+            final (Place below, int reach) = under(frame, read, place);
+            final (Pixel least, Pixel most) = around(frame, below, reach);
+            if (!within(shown, least, most)) {
+              off.add(
+                'the texture $shown at $place against the engine from $least '
+                'to $most',
+              );
+            }
+          }
+          last = off.isEmpty
+              ? 'all shown'
+              : '${off.length} places off, the first ${off.first}';
+          return off.isEmpty;
+        }, pixelRatio: ratioFor(frame)),
+        what,
         standsAt: () => last,
       );
+    }
+
+    /// Waits until the texture shows the frame the engine draws of [comp] at [seconds], at the
+    /// composition's own size, at the middle of the screen's capture of it.
+    Future<void> textureShows(double seconds, {int? comp}) async =>
+        textureHolds(
+          await engineFrame(seconds, comp: comp),
+          (FrameData read) => <Place>[
+            (x: read.width ~/ 2, y: read.height ~/ 2),
+          ],
+          'the texture showing $seconds s',
+        );
+
+    /// Whether no pixel is within both [one] and [other], each the least and the most of every
+    /// channel, give or take the [tolerance]: the two lie apart in some channel.
+    bool apart((Pixel, Pixel) one, (Pixel, Pixel) other) {
+      bool channel(int Function(Pixel pixel) of) =>
+          of(one.$2) + 2 * tolerance < of(other.$1) ||
+          of(other.$2) + 2 * tolerance < of(one.$1);
+      return channel((Pixel pixel) => pixel.r) ||
+          channel((Pixel pixel) => pixel.g) ||
+          channel((Pixel pixel) => pixel.b) ||
+          channel((Pixel pixel) => pixel.a);
+    }
+
+    /// The places of [read], a capture of the texture, on a grid of about [gridPlaces] across, where
+    /// what [was] and [now] hold about the place under each lie apart: a pixel there is one frame's
+    /// or the other's, never both. Places whose reach runs off the frame are left out.
+    List<Place> telling(FrameData was, FrameData now, FrameData read) {
+      final int step = max(1, read.width ~/ gridPlaces);
+      final List<Place> places = <Place>[];
+      for (int y = 0; y < read.height; y += step) {
+        for (int x = 0; x < read.width; x += step) {
+          final (Place below, int reach) = under(now, read, (x: x, y: y));
+          final bool inside =
+              below.x >= reach &&
+              below.y >= reach &&
+              below.x < now.width - reach &&
+              below.y < now.height - reach;
+          if (inside &&
+              apart(around(was, below, reach), around(now, below, reach))) {
+            places.add((x: x, y: y));
+          }
+        }
+      }
+      return places;
+    }
+
+    /// Waits until the texture shows the frame the engine draws of [comp] at [seconds], read where
+    /// that frame and [was], the one the engine drew before [what], tell apart, and answers that
+    /// frame. That there are such places is held first, so a texture still showing [was] cannot
+    /// pass.
+    Future<FrameData> pictureFollows(
+      String what,
+      FrameData was,
+      double seconds, {
+      int? comp,
+    }) async {
+      final FrameData now = await engineFrame(seconds, comp: comp);
+      final List<Place> places = await onScreen(
+        (FrameData read) => telling(was, now, read),
+        pixelRatio: ratioFor(now),
+      );
+      expect(
+        places,
+        isNotEmpty,
+        reason: '$what changes the engine\'s frame where the texture is read',
+      );
+      await textureHolds(now, (_) => places, 'the texture showing $what');
+      return now;
     }
 
     /// The seconds the bar's text says the playhead stands at.
@@ -352,19 +460,16 @@ void main() {
     );
     expect(playIcon(Icons.play_arrow), findsOneWidget);
 
-    // The two times these tests scrub to draw different pictures: the bar walks across the
-    // middle between them, so what changes is what the texture will be seen to change to.
-    expect(
-      alike(await engineMiddle(1.2), await engineMiddle(2)),
-      isFalse,
-      reason: 'the composition the preview shows changes over its length',
-    );
-
     // A scrub of the bar: the picture moves where the finger puts it and the time of it says
     // so, and however fast the finger goes over the places between, the newest is what stands
     // there in the end.
+    final FrameData atStart = await engineFrame(0);
     await scrubTo(1.2, duration);
-    await textureShows(1.2);
+    final FrameData atOneTwo = await pictureFollows(
+      'the scrub to 1.2 s',
+      atStart,
+      1.2,
+    );
     await waitFor(
       tester,
       () => find
@@ -374,7 +479,11 @@ void main() {
       'the bar reading 1.2 s',
     );
     await scrubTo(2, duration);
-    await textureShows(2);
+    final FrameData atTwo = await pictureFollows(
+      'the scrub from 1.2 s to 2 s',
+      atOneTwo,
+      2,
+    );
     await turnFree();
     final TestGesture fast = await tester.startGesture(
       alongBar(duration * 0.05, duration),
@@ -393,9 +502,9 @@ void main() {
       );
     }
     await fast.up();
-    // The picture's middle is the walking bar's at 2 s and at 2.1 s alike, so where the scrub left
-    // the playhead is read where the editor holds it: the bar's words and the document's playhead,
-    // which a place the finger passed on its way would not be.
+    // Where the scrub left the playhead is read where the editor holds it, the bar's words and the
+    // document's playhead, which a place the finger passed on its way would not be; and the picture
+    // where the frames at 2 s and at 2.1 s differ, by the walking bar's edges.
     await waitFor(
       tester,
       () => find
@@ -409,7 +518,7 @@ void main() {
       () => (documentAt() - 2.1).abs() < placeTolerance,
       'the document\'s playhead at 2.1 s',
     );
-    await textureShows(2.1);
+    await pictureFollows('the scrub from 2 s to 2.1 s', atTwo, 2.1);
 
     // A play: the playhead of the timeline moves with it, a pause stops the picture there,
     // and a play again runs to the last frame and stands aside there by itself.
@@ -504,19 +613,14 @@ void main() {
       () => find.byType(BottomSheet).evaluate().isEmpty,
       'the sheet that closes',
     );
-    final FrameData after = await engineFrame(lastFrame);
-    expect(
-      alike(
-        pixelOf(before, before.width ~/ 2, before.height ~/ 2),
-        pixelOf(after, after.width ~/ 2, after.height ~/ 2),
-      ),
-      isFalse,
-      reason: 'the property the inspector changed moved the engine\'s frame',
+    final FrameData set = await pictureFollows(
+      'the opacity the inspector set',
+      before,
+      lastFrame,
     );
-    await textureShows(lastFrame);
 
     await scrubTo(1.2, duration);
-    await textureShows(1.2);
+    await pictureFollows('the scrub back to 1.2 s', set, 1.2);
     final Finder addKey = find.descendant(
       of: opacityRow,
       matching: find.byTooltip('Add keyframe at the playhead'),
@@ -544,6 +648,8 @@ void main() {
             1 / frameRate,
       );
     }, 'the keyframe at the playhead');
+    // The key holds the value the property has at the playhead, so the picture is the one before
+    // it: what is read back is that the preview still stands there.
     await textureShows(1.2);
 
     // The text pane: a text added and written, and the carried card's control filled, each
@@ -557,6 +663,7 @@ void main() {
       matching: find.byType(TextField),
     );
     await until(tester, words);
+    final FrameData unwritten = await engineFrame(1.2);
     tester.widget<TextField>(words).controller!.text = 'Curtis';
     final Finder check = find.widgetWithIcon(IconButton, Icons.check);
     await waitFor(
@@ -570,7 +677,17 @@ void main() {
     await settleFrames(tester, 'the check, scrolled into view');
     await tester.tap(check);
     await pumpFrame(tester, 'the frame after the writing');
-    await textureShows(1.2);
+    final TextRow row = tester.widget<TextRow>(find.byType(TextRow));
+    final DocumentSlice<LayerPropertiesState> written = treeOf(
+      document,
+      comp: row.comp,
+      layer: row.layer,
+    );
+    await pumpUntil(tester, () async {
+      await answered(document.refresh(), 'the refreshed document');
+      return textOfTree(written.value) == 'Curtis';
+    }, 'the engine holding the written text');
+    await pictureFollows('the written text', unwritten, 1.2);
 
     await until(tester, find.text(cardName));
     final Finder openCard = find.widgetWithText(TextButton, 'Open');
@@ -604,6 +721,7 @@ void main() {
     await scrubTo(cardLength * 0.3, cardLength);
     final double cardAt = shownTime();
     await textureShows(cardAt, comp: cardComp);
+    final FrameData unnamed = await engineFrame(cardAt, comp: cardComp);
 
     final Finder nameField = find.descendant(
       of: find.byKey(const ValueKey<String>('Name')),
@@ -625,6 +743,25 @@ void main() {
     );
     await tester.tap(writeName);
     await pumpFrame(tester, 'the frame after the name was written');
-    await textureShows(shownTime(), comp: cardComp);
+    final TemplateInstance card = tester
+        .widget<TemplateInstanceCard>(find.byType(TemplateInstanceCard))
+        .opened
+        .instance!;
+    await pumpUntil(
+      tester,
+      () async =>
+          controlNamed(
+            await answered(card.controls(), 'the card\'s controls'),
+            'Name',
+          ).value ==
+          'Curtis',
+      'the engine holding the card\'s written name',
+    );
+    await pictureFollows(
+      'the card\'s written name',
+      unnamed,
+      cardAt,
+      comp: cardComp,
+    );
   });
 }
