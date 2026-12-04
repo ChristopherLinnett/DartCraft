@@ -15,6 +15,12 @@ dev_dependencies:
     sdk: flutter
   integration_test:
     sdk: flutter
+  # The bounded waits, held once for both examples' integration tests.
+  integration_waits:
+    path: ../../../tool/integration_waits
+  # The trip off the screen, held once for both examples' integration tests.
+  app_trip:
+    path: ../../../tool/app_trip
 
 flutter:
   uses-material-design: true

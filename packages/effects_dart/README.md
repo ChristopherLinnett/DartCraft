@@ -112,23 +112,29 @@ try {
 
 A start where the package registers no engine, on macOS say, is such a failure too: an `UnsupportedException` that names the platform. So is a call through a document that has ended, which never waits, but for the two the parent's own engine answers after its end: `recovery` tells back what the start did, and a second `shutDown` succeeds and ends nothing. An app's own tests run the same calls with no engine, over a transport of their own: `EffectsDocument(transport)` and `EffectsEngine(transport)`; such a document's `dispose` leaves the transport's engine to the test. The package ships no widget and no platform view.
 
-A template is a Craft document that names its editable controls. `engine.templates.open` makes a live instance of one in the engine, from a file in one of the folders the engine was started in (an app that ships a template among its assets copies it out first), and answers a `TemplateInstance`: `comp`, the composition it plays in, which everything downstream names, and `warnings`, the fonts the device lacks. A text, number or colour control is set with `set`, as the engine sets a control, and a media control with `setMedia`, which takes the path of the file to put in it; `controls()` reads each control back with its value and the path of its property, which `engine.get` and `engine.set` take with the instance's `layer` and `comp` to read it whole or animate it. The example opens the parent's Birthday Card and fills both of its controls (`openCard`, in `example/integration_test/card.dart`):
+A template is a Craft document that names its editable controls. `engine.templates.open` makes a live instance of one in the engine, from a file in one of the folders the engine was started in (an app that ships a template among its assets copies it out first), and answers a `TemplateInstance`: `comp`, the composition it plays in, which everything downstream names, and `warnings`, the fonts the device lacks. A text, number or colour control is set with `set`, as the engine sets a control, and a media control with `setMedia`, which takes the path of the file to put in it; `controls()` reads each control back with its value and the path of its property, which `engine.get` and `engine.set` take with the instance's `layer` and `comp` to read it whole or animate it. The example opens the parent's Birthday Card and fills both of its controls, each call through a wait that names what it waits for (`openCard`, in `example/integration_test/card.dart`):
 
 ```dart
-final TemplateInstance card = await engine.templates.open(
-  template.path,
-  values: <String, Object?>{'Name': name},
+final TemplateInstance card = await answered(
+  engine.templates.open(
+    template.path,
+    values: <String, Object?>{'Name': name},
+  ),
+  'the opened template',
 );
-await card.setMedia('Photo', photo);
+await answered(card.setMedia('Photo', photo), 'the media set');
 ```
 
 `engine.templates.render` renders a template to files and answers a job, as `export` does: its `progress`, its `result` and its `cancel`. It makes a fresh instance of its own, so it names no composition (`renderCard`, in the same file):
 
 ```dart
-final EngineJob job = await engine.templates.render(
-  template.path,
-  values: <String, Object?>{'Name': name, 'Photo': photo},
-  output: output,
+final EngineJob job = await answered(
+  engine.templates.render(
+    template.path,
+    values: <String, Object?>{'Name': name, 'Photo': photo},
+    output: output,
+  ),
+  'the render',
 );
 ```
 

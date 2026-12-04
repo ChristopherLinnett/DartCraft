@@ -159,6 +159,16 @@ class _ApplyFieldState extends State<ApplyField> {
   /// first sent the writing — it is the leave that stands waiting on the answer now.
   bool _leaveAsked = false;
 
+  /// Whether it was the layout's switch, and no person, that last ended this field's focus.
+  /// The workspace stands a pane it does not show off the face of the screen, and a field of
+  /// that pane which held a focus walks behind with it still holding one: the exclusion of the
+  /// hidden pane refuses focus coming, none already standing there when the pane went behind.
+  /// A keyboard left answering a field nobody sees could change its draft from no one's doing,
+  /// and the next fair finish would send what no one typed. So the field lays its own focus
+  /// down with the pane — a switch is no leaving, no finish, nothing written — and this says
+  /// the laying down to the telling of the focus, so no finish counts it as anyone's leaving.
+  bool _switchedAway = false;
+
   @override
   void initState() {
     super.initState();
@@ -192,6 +202,15 @@ class _ApplyFieldState extends State<ApplyField> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (_focus.hasFocus && !TickerMode.valuesOf(context).enabled) {
+      // The layout laid this field's pane off the face of the screen while the keyboard still
+      // stood on the field — the stopped tickers say where a pane stands unseen. It lays its
+      // focus down with the pane, before awoke dependencies or anything else of the new
+      // standing: the keyboard goes down, nothing is written, and the draft stands for the
+      // person's own finish when they show the pane again.
+      _switchedAway = true;
+      _focus.unfocus();
+    }
     final LeaveFinishes? pane = UnfinishedFieldsScope.maybeOf(context);
     final ValueListenable<bool>? way = UnfinishedFieldsScope.leavingOf(context);
     if (identical(pane, _pane) && identical(way, _leaveOnItsWay)) return;
@@ -259,7 +278,16 @@ class _ApplyFieldState extends State<ApplyField> {
   void _leftTheField() {
     final bool left = _focused && !_focus.hasFocus;
     _focused = _focus.hasFocus;
-    if (!left) return;
+    if (!left) {
+      if (_focus.hasFocus) _switchedAway = false;
+      return;
+    }
+    if (_switchedAway) {
+      // The field laid its own focus down as the layout laid the pane aside: nobody left the
+      // field, so nobody finishes in it. What it holds stays the person's draft, untouched.
+      _switchedAway = false;
+      return;
+    }
     _outside.focusLost();
     unawaited(_finish());
   }

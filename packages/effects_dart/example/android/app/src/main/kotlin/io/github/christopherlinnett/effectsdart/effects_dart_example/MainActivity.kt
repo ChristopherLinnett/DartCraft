@@ -3,6 +3,7 @@ package io.github.christopherlinnett.effectsdart.effects_dart_example
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import io.github.christopherlinnett.dartcraft.FrameCopyClock
 
 class MainActivity : FlutterActivity() {
     private var export: ExportChannel? = null
@@ -16,6 +17,16 @@ class MainActivity : FlutterActivity() {
                     result.success(
                         mapOf("container" to dataDir.path, "kept" to filesDir.path, "cache" to cacheDir.path),
                     )
+                } else {
+                    result.notImplemented()
+                }
+            }
+        // What the example's measuring program asks the platform itself: how many copies the core's native frame host
+        // has timed, and how long its last one took. A frame carries no time of its own across the bridge.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "effects_dart_example/copy_clock")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "last") {
+                    result.success(mapOf("copies" to FrameCopyClock.copies, "nanos" to FrameCopyClock.lastNanos))
                 } else {
                     result.notImplemented()
                 }

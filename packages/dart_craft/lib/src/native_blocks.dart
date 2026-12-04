@@ -170,8 +170,9 @@ R Function() _holdingWhileRun<R>(
   SendPort heard,
   R Function() work,
 ) => () {
-  final holder = NativeBlocks(free: findFree)
-      .hold(Pointer<Void>.fromAddress(address));
+  final holder = NativeBlocks(
+    free: findFree,
+  ).hold(Pointer<Void>.fromAddress(address));
   heard.send(true);
   try {
     return work();

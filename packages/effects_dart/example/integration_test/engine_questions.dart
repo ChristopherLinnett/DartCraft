@@ -7,6 +7,7 @@ import 'dart:convert';
 
 import 'package:effects_dart/src/state/document_reads.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_waits/waits.dart';
 
 /// What the tool [tool] answers when called with [arguments] over [send], one line of an engine's
 /// MCP transport, as the JSON it wrote: the text inside the envelope of the transport, parsed. This
@@ -48,13 +49,16 @@ Future<String> _call(
   Future<String?> Function(String line) send,
   String tool,
   Map<String, Object?> arguments,
-) async => (await send(
-  jsonEncode(<String, Object?>{
-    'jsonrpc': '2.0',
-    'id': 1,
-    'method': 'tools/call',
-    'params': <String, Object?>{'name': tool, 'arguments': arguments},
-  }),
+) async => (await answered<String?>(
+  send(
+    jsonEncode(<String, Object?>{
+      'jsonrpc': '2.0',
+      'id': 1,
+      'method': 'tools/call',
+      'params': <String, Object?>{'name': tool, 'arguments': arguments},
+    }),
+  ),
+  'the engine\'s answer to the tool $tool',
 ))!;
 
 /// Runs each of [reads] in turn, and fails, naming the read, when it left the history or the
@@ -71,7 +75,7 @@ Future<void> expectReadsChangeNothing({
   final Object? historyBefore = await history();
   final Object? stateBefore = await state();
   for (final MapEntry<String, Future<void> Function()> read in reads.entries) {
-    await read.value();
+    await answered(read.value(), 'the read `${read.key}`, run in full');
     expect(
       await history(),
       equals(historyBefore),

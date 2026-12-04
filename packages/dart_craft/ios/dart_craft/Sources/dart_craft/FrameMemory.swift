@@ -44,6 +44,40 @@ public struct CLibraryMemory: FrameMemory {
     }
 }
 
+/// The host's copy of a frame into native memory, timed by the host that makes it, for a program that measures.
+///
+/// Only the copy is timed: where the block came from, and what was answered with it, are outside the span. The two
+/// numbers live here, where they lived before any frame was copied, so a frame costs two reads of the monotonic
+/// clock and two stores into what the process already held: nothing is allocated, nothing is logged and nothing is
+/// sent, whether anyone is reading or not. A program that measures asks for them when it wants them, which is the
+/// only way either ever crosses to Dart, and a frame nobody measures crosses the one message it always did.
+///
+/// `copies` is what makes `lastNanos` one frame's own: a program that has one frame in flight reads the count, waits
+/// for its frame and reads again, and the time beside the second count is of the copy of the frame it waited for,
+/// and of no other, when the count has moved by one.
+public struct FrameCopyClock {
+    private struct Held: Sendable {
+        var copies = 0
+        var lastNanos = 0
+    }
+
+    private static let held = OSAllocatedUnfairLock(initialState: Held())
+
+    /// How many of the host's copies of a frame have been timed since the process started.
+    public static var copies: Int { held.withLock { $0.copies } }
+
+    /// The nanoseconds the host's last copy of a frame took, or 0 when it has timed none.
+    public static var lastNanos: Int { held.withLock { $0.lastNanos } }
+
+    /// Says that one copy of a frame took `nanos`. Only the host's own copy of a frame is ever timed.
+    static func copied(_ nanos: Int) {
+        held.withLock {
+            $0.lastNanos = nanos
+            $0.copies += 1
+        }
+    }
+}
+
 extension EngineFrameFormat {
     /// What the format is called in a refusal. No `default`: a format added to the core's own does not compile until
     /// it has a word.
@@ -73,6 +107,8 @@ extension EngineFrame {
     /// here, once: a copy that fails, a cancel that lands after it, and a Flutter engine that went while the frame
     /// was rendered, which `attached` then denies, and which leaves no Dart to take the block over.
     ///
+    /// The copy is the one step that is timed, and its time is left with `FrameCopyClock`.
+    ///
     /// Throws the bridge's own `bad-frame` for a frame that is not what was asked for, or whose bytes are not its
     /// size, before anything is allocated, `no-memory` when the C library has none, and `not-started` for a Flutter
     /// engine that has detached.
@@ -90,7 +126,9 @@ extension EngineFrame {
                 code: "no-memory", message: "there is no memory for a frame of \(data.count) bytes", details: nil)
         }
         do {
+            let startedAt = DispatchTime.now().uptimeNanoseconds
             try memory.copy(data, to: block)
+            FrameCopyClock.copied(Int(DispatchTime.now().uptimeNanoseconds - startedAt))
             try Task.checkCancellation()
             guard attached() else {
                 throw PigeonError(

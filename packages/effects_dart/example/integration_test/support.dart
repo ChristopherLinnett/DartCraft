@@ -1,33 +1,18 @@
-// What the integration tests of the example share: how long a test waits, how it waits for a
-// listenable, the folders an engine is started in, the files an export left in a folder, the
-// composition of one solid that a test renders, exports, previews or measures, a picture an engine
-// imports, and the pixels a test reads back.
+// What the integration tests of the example share: the folders an engine is started in, the files an
+// export left in a folder, the composition of one solid that a test renders, exports, previews or
+// measures, a picture an engine imports, and the pixels a test reads back. The waits themselves —
+// how long one may wait, and the one helper of each kind of wait — stand in
+// `package:integration_waits`, which this file hands on with its own.
 
-import 'dart:async';
+export 'package:integration_waits/waits.dart';
+
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show ByteData, Uint8List;
 import 'package:flutter_test/flutter_test.dart';
-
-/// How long a test waits for what an engine is sure to answer before it fails
-/// instead: nothing here is allowed to wait for good.
-const Duration patience = Duration(seconds: 30);
-
-/// Completes when [listenable] next tells its listeners, and fails rather than
-/// waits for good when it does not, within [within].
-Future<void> nextChangeOf(Listenable listenable, {Duration within = patience}) {
-  final Completer<void> told = Completer<void>();
-  void listener() {
-    if (!told.isCompleted) told.complete();
-  }
-
-  listenable.addListener(listener);
-  return told.future
-      .timeout(within)
-      .whenComplete(() => listenable.removeListener(listener));
-}
+import 'package:integration_waits/waits.dart';
 
 /// Folders inside [container], laid out as an app that names its own does.
 Folders foldersIn(String container, {String? config}) => Folders(
@@ -57,13 +42,14 @@ int framesOf(int seconds) => seconds * 30;
 
 /// Whether the job that answers [result] ended done, and `false` when it ended cancelled: the two
 /// ends a job asked to end may have. Any other end is thrown as it is, and so is a wait that
-/// outlasts [within].
+/// outlasts [within], in [what]'s words.
 Future<bool> endsDone(
   Future<Object?> result, {
+  String what = 'the ended export',
   Duration within = patience,
 }) async {
   try {
-    await result.timeout(within);
+    await answered(result, what, within: within);
     return true;
   } on CancelledException {
     return false;
@@ -156,12 +142,18 @@ Future<void> expectFinishedMovie(
   required int height,
   required int frames,
 }) async {
-  final Object? imported = await engine.file.import_(paths: <String>[path]);
+  final Object? imported = await answered(
+    engine.file.import_(paths: <String>[path]),
+    'the imported file',
+  );
   final Object? item =
       ((imported! as Map<String, Object?>)['items']! as List<Object?>).single;
   final Map<String, Object?> probed =
-      (await engine.item.metadata(
-            item: ItemReference.id((item! as num).toInt()),
+      (await answered(
+            engine.item.metadata(
+              item: ItemReference.id((item! as num).toInt()),
+            ),
+            'the metadata',
           ))!
           as Map<String, Object?>;
   final Map<String, Object?> footage = probed['item']! as Map<String, Object?>;
@@ -192,23 +184,33 @@ Future<ItemReference> makeSolidComposition(
   int? solidWidth,
   int? solidHeight,
 }) async {
-  final Object? made = await engine.comp.new_(
-    name: name,
-    width: width,
-    height: height,
-    frameRate: 30,
-    duration: seconds,
+  final Object? made = await answered(
+    engine.comp.new_(
+      name: name,
+      width: width,
+      height: height,
+      frameRate: 30,
+      duration: seconds,
+    ),
+    'the made composition',
   );
-  await engine.layer.newSolid(
-    name: 'Fill',
-    color: color,
-    width: solidWidth,
-    height: solidHeight,
+  await answered(
+    engine.layer.newSolid(
+      name: 'Fill',
+      color: color,
+      width: solidWidth,
+      height: solidHeight,
+    ),
+    'the added solid layer',
   );
   return ItemReference.id(
     ((made! as Map<String, Object?>)['comp']! as num).toInt(),
   );
 }
+
+/// The control of [controls] named [name].
+TemplateControl controlNamed(List<TemplateControl> controls, String name) =>
+    controls.singleWhere((TemplateControl control) => control.name == name);
 
 /// One pixel as the frame answers it: blue, green, red and alpha, each colour multiplied by its alpha.
 typedef Pixel = ({int b, int g, int r, int a});
@@ -227,40 +229,63 @@ Pixel pixelOf(FrameData frame, int x, int y) {
 /// The pixels of [image] as the frame's own layout, read back after drawing it once: an image
 /// reaches the GPU when it is first drawn, and a read before that fails.
 Future<FrameData> readBack(ui.Image image) async {
-  final ui.PictureRecorder recorder = ui.PictureRecorder();
-  ui.Canvas(recorder).drawImage(image, ui.Offset.zero, ui.Paint());
-  final ui.Image drawn = await recorder.endRecording().toImage(
+  final ByteData rgba = await _rasterBytes(
     image.width,
     image.height,
+    (ui.Canvas canvas) => canvas.drawImage(image, ui.Offset.zero, ui.Paint()),
+    ui.ImageByteFormat.rawStraightRgba,
   );
-  try {
-    final ByteData rgba = (await drawn.toByteData(
-      format: ui.ImageByteFormat.rawStraightRgba,
-    ))!;
-    // The pixels are premultiplied in the frame, and straight in the read back: a pixel whose alpha
-    // is 0 or 255 is the same in both.
-    final Uint8List bgra = Uint8List(rgba.lengthInBytes);
-    for (int at = 0; at < bgra.length; at += FrameData.bytesPerPixel) {
-      bgra[at] = rgba.getUint8(at + 2);
-      bgra[at + 1] = rgba.getUint8(at + 1);
-      bgra[at + 2] = rgba.getUint8(at);
-      bgra[at + 3] = rgba.getUint8(at + 3);
-    }
-    return FrameData(width: image.width, height: image.height, bytes: bgra);
-  } finally {
-    drawn.dispose();
+  // The pixels are premultiplied in the frame, and straight in the read back: a pixel whose alpha
+  // is 0 or 255 is the same in both.
+  final Uint8List bgra = Uint8List(rgba.lengthInBytes);
+  for (int at = 0; at < bgra.length; at += FrameData.bytesPerPixel) {
+    bgra[at] = rgba.getUint8(at + 2);
+    bgra[at + 1] = rgba.getUint8(at + 1);
+    bgra[at + 2] = rgba.getUint8(at);
+    bgra[at + 3] = rgba.getUint8(at + 3);
   }
+  return FrameData(width: image.width, height: image.height, bytes: bgra);
 }
 
 /// The bytes of a PNG of [color], 64 pixels square: a picture an engine imports.
-Future<Uint8List> pngOf(ui.Color color) async {
+Future<Uint8List> pngOf(ui.Color color) async => Uint8List.sublistView(
+  await _rasterBytes(
+    64,
+    64,
+    (ui.Canvas canvas) => canvas.drawRect(
+      const ui.Rect.fromLTWH(0, 0, 64, 64),
+      ui.Paint()..color = color,
+    ),
+    ui.ImageByteFormat.png,
+  ),
+);
+
+/// The bytes in [format] of what [paint] draws on a canvas, rasterized to an image of [width] by
+/// [height]. The recording is let go as soon as the image is asked of it, since the raster task
+/// holds what it draws from; the image is let go once it is read, or as it comes after its wait
+/// gave up.
+Future<ByteData> _rasterBytes(
+  int width,
+  int height,
+  void Function(ui.Canvas canvas) paint,
+  ui.ImageByteFormat format,
+) async {
   final ui.PictureRecorder recorder = ui.PictureRecorder();
-  ui.Canvas(
-    recorder,
-  ).drawRect(const ui.Rect.fromLTWH(0, 0, 64, 64), ui.Paint()..color = color);
-  final ui.Image image = await recorder.endRecording().toImage(64, 64);
-  final ByteData png = (await image.toByteData(
-    format: ui.ImageByteFormat.png,
-  ))!;
-  return Uint8List.sublistView(png);
+  paint(ui.Canvas(recorder));
+  final ui.Picture picture = recorder.endRecording();
+  final Future<ui.Image> rasterizing = picture.toImage(width, height);
+  picture.dispose();
+  final ui.Image image = await answered(
+    rasterizing,
+    'the picture rasterized to an image',
+    endLate: (ui.Image late) => late.dispose(),
+  );
+  try {
+    return (await answered<ByteData?>(
+      image.toByteData(format: format),
+      'the image read back as ${format.name}',
+    ))!;
+  } finally {
+    image.dispose();
+  }
 }

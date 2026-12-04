@@ -4,7 +4,9 @@ import io.github.christopherlinnett.craftbridge.ffi.core.FrameBytes
 import io.github.christopherlinnett.craftbridge.ffi.core.PixelFormat
 import io.github.christopherlinnett.dartcraft.BridgeEngine
 import io.github.christopherlinnett.dartcraft.EngineRegistry
+import io.github.christopherlinnett.dartcraft.FrameCopyClock
 import io.github.christopherlinnett.dartcraft.FrameFormatMessage
+import io.github.christopherlinnett.dartcraft.FrameMemory
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
@@ -111,6 +113,38 @@ class FramesTest : HostTesting() {
         // Held by how an IO worker's name begins: the engine's thread and the caller's are none.
         val on = memory.copiedOn.single()
         assertTrue("the copy ran on $on, which is no IO worker", on.startsWith(ioWorkerName))
+    }
+
+    // ---- the copy's time, for a program that measures
+
+    @Test fun `the time the host holds is of the copy alone`() {
+        val timed = WaitingMemory()
+        val host = host(memory = timed)
+        val before = FrameCopyClock.copies
+        val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
+        val frame = pigeon { host.frame(SESSION, handle, json("""{"width":5,"height":3}"""), pixels) }
+        assertEquals(60L, frame.byteLength)
+        assertEquals(1, timed.counted.copiedOn.size)
+        assertEquals(before + 1, FrameCopyClock.copies)
+        // The copy waits COPY_MILLIS and the allocation four times as long, so a span that left the copy out is
+        // under COPY_MILLIS and one that took the allocation in with the copy is over both together: what is left
+        // between the two bounds is a span that is the copy and nothing beside it.
+        val nanos = FrameCopyClock.lastNanos
+        assertTrue("the span is $nanos ns, which is less than the copy's own wait", nanos >= COPY_MILLIS * NANOS_IN_A_MILLI)
+        assertTrue("the span is $nanos ns, which reaches into the allocation's wait beside the copy's", nanos < ALLOCATE_MILLIS * NANOS_IN_A_MILLI)
+    }
+
+    @Test fun `a frame that was never copied times nothing, whether the copy failed or there was no memory for it`() {
+        val before = FrameCopyClock.copies
+        val broken = WaitingMemory(CountingMemory().apply { copyFails = true })
+        val host = host(memory = broken)
+        val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
+        assertEquals("internal", failure { host.frame(SESSION, handle, json("""{"width":5,"height":3}"""), pixels) }.code)
+        val without = WaitingMemory(CountingMemory().apply { full = true })
+        val other = host(memory = without)
+        val otherHandle = pigeon { other.startEngine(STAND_IN_NOUN, options) }
+        assertEquals("no-memory", failure { other.frame(SESSION, otherHandle, json("""{"width":5,"height":3}"""), pixels) }.code)
+        assertEquals(before, FrameCopyClock.copies)
     }
 
     // ---- every path that sends no answer frees the block itself, once
@@ -282,5 +316,36 @@ class FramesTest : HostTesting() {
         assertEquals("notFound: no comp called main", error.message)
         assertEquals("not-started", failure { host.frame(SESSION, 404, json("{}"), pixels) }.code)
         assertEquals(0, memory.blocks.size)
+    }
+}
+
+/** How long the waiting memory waits in its copy, in milliseconds. */
+private const val COPY_MILLIS = 60L
+
+/** How long it waits in its allocation: four times the copy's own wait. */
+private const val ALLOCATE_MILLIS = 4 * COPY_MILLIS
+
+private const val NANOS_IN_A_MILLI = 1_000_000L
+
+/**
+ * A memory that waits a known time in its copy, and a longer known time in its allocation, so that a timed span can
+ * be told from a wider one. The waits are all it adds: what it copies it copies as [CountingMemory] does.
+ */
+private class WaitingMemory(
+    /** The memory the blocks are held by, and what it counts. */
+    val counted: CountingMemory = CountingMemory(),
+) : FrameMemory by counted {
+    override fun allocate(size: Long): Long {
+        Thread.sleep(ALLOCATE_MILLIS)
+        return counted.allocate(size)
+    }
+
+    override fun copy(
+        bytes: ByteArray,
+        address: Long,
+        offset: Long,
+    ) {
+        Thread.sleep(COPY_MILLIS)
+        counted.copy(bytes, address, offset)
     }
 }

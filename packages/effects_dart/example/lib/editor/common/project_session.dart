@@ -61,7 +61,20 @@ final class ProjectSession {
   /// kept in the project, where they can finish it, and the answer carries the identity that
   /// part's asking stood under, where it had one: that is the pane to bring to the front,
   /// where what held the leave stands in the refusal's own words.
-  Future<LeaveAnswer> settleForLeave() => _leaving.finishAll();
+  ///
+  /// An asking that finished waits for the project's own turn as well, and only then answers.
+  /// The preview may still be playing, or a scrub of it still settling: its last write stands
+  /// for the engine to answer and the document to read, and the turn is what gives that back.
+  /// What the leave asks of the engine after this — whether the project has changed, and the
+  /// end — must not be asked beside a live edit of the same project, so it is asked once the
+  /// turn comes back, which is where the last place a play or a drag left the playhead has
+  /// been read along with everything else.
+  Future<LeaveAnswer> settleForLeave() async {
+    final LeaveAnswer stood = await _leaving.finishAll();
+    if (stood.how != FinishAnswer.finished) return stood;
+    await edits.free;
+    return stood;
+  }
 
   /// Opens the project of [folder] in a document that [start] gives. A project that has no saved
   /// document yet, as one just made, is made in it and saved, which names the file the later saves

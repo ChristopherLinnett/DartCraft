@@ -1,0 +1,16 @@
+name: integration_waits
+description: The bounded waits of both examples' integration tests, held once for both.
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  # A wait is bounded against Flutter's listenables, and a bounded test is declared with the
+  # test framework's own words — the two things every integration-test folder of the repository
+  # already stands on, and nothing else.
+  flutter:
+    sdk: flutter
+  flutter_test:
+    sdk: flutter

@@ -34,6 +34,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'inspector_finding.dart';
 import 'inspector_scene.dart';
 import 'stand_in_engine.dart';
 
@@ -435,13 +436,7 @@ void main() {
         await settle(tester);
         // The name is counted in the inspector's pane alone: the workspace beside it shows the
         // same layer in its timeline, which is that pane's own business.
-        expect(
-          find.descendant(
-            of: find.byType(InspectorPane),
-            matching: find.text('Fill'),
-          ),
-          findsOneWidget,
-        );
+        expect(inInspector(find.text('Fill')), findsOneWidget);
         expect(cell('100'), findsOneWidget);
       });
     }
@@ -2478,8 +2473,8 @@ void main() {
       expect(cell('50'), findsOneWidget);
     });
 
-    testWidgets('before it was read names nothing: it is not asked for again, '
-        'and nothing is shown as being read', (WidgetTester tester) async {
+    testWidgets('before it was read names nothing, and the rounds rest: '
+        'nothing is shown as being read', (WidgetTester tester) async {
       final InspectorScene scene = InspectorScene()
         ..select(<int>[sceneLayer, 999]);
       final Rig rig = await open(tester, scene: scene);

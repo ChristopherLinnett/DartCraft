@@ -785,27 +785,24 @@ void main() {
   });
 
   group('stop and the newest report', () {
-    test(
-      'stop answers the last frame drawn, which becomes the report',
-      () async {
-        final controller = await created();
-        host.onPreviewPlay((_) => (startMicros: 1));
-        await controller.play(source, from: 0, framesPerSecond: 30);
-        final token = host.callsOf('playPreview').single[1]! as int;
-        await host.reportPreview(
-          PreviewReport(preview: 1, shown: (seconds: 3, presentedMicros: 77)),
-        );
-        host.onPreviewStop((_) {});
-        final last = await controller.stop();
-        final [preview, stopped] = host.callsOf('stopPreview').single;
-        expect(preview, 1);
-        // Higher than the play's own: the native side reads which was asked first from the two.
-        expect(stopped, greaterThan(token));
-        expect(last!.source, same(source));
-        expect(last.seconds, 3);
-        expect(controller.handle.shown.value, last);
-      },
-    );
+    test('stop answers the last frame drawn, which becomes the report', () async {
+      final controller = await created();
+      host.onPreviewPlay((_) => (startMicros: 1));
+      await controller.play(source, from: 0, framesPerSecond: 30);
+      final token = host.callsOf('playPreview').single[1]! as int;
+      await host.reportPreview(
+        PreviewReport(preview: 1, shown: (seconds: 3, presentedMicros: 77)),
+      );
+      host.onPreviewStop((_) {});
+      final last = await controller.stop();
+      final [preview, stopped] = host.callsOf('stopPreview').single;
+      expect(preview, 1);
+      // Higher than the play's own: the native side reads which was asked first from the two.
+      expect(stopped, greaterThan(token));
+      expect(last!.source, same(source));
+      expect(last.seconds, 3);
+      expect(controller.handle.shown.value, last);
+    });
 
     test('a stop answered after a play asked after it leaves that play\'s '
         'reports their source', () async {
@@ -872,26 +869,23 @@ void main() {
       expect(tokens.toSet(), hasLength(4));
     });
 
-    test(
-      'sizes are asked one at a time, in the order they were asked',
-      () async {
-        final controller = await created();
-        final first = Completer<Size>();
-        host.onPreviewSize((_) => first.future);
-        final one = controller.setPixelSize(const Size(100, 100));
-        final two = controller.setPixelSize(const Size(200, 200));
-        await pumpEventQueue();
-        // The second waits for the first to be answered, so the native side cannot take them the other way round.
-        expect(host.previewSizes, hasLength(1));
-        host.onPreviewSize(
-          (size) => Size(size.width.toDouble(), size.height.toDouble()),
-        );
-        first.complete(const Size(100, 100));
-        await Future.wait([one, two]);
-        expect([for (final size in host.previewSizes) size.width], [100, 200]);
-        expect(controller.handle.pixelSize.value, const Size(200, 200));
-      },
-    );
+    test('sizes are asked one at a time, in the order they were asked', () async {
+      final controller = await created();
+      final first = Completer<Size>();
+      host.onPreviewSize((_) => first.future);
+      final one = controller.setPixelSize(const Size(100, 100));
+      final two = controller.setPixelSize(const Size(200, 200));
+      await pumpEventQueue();
+      // The second waits for the first to be answered, so the native side cannot take them the other way round.
+      expect(host.previewSizes, hasLength(1));
+      host.onPreviewSize(
+        (size) => Size(size.width.toDouble(), size.height.toDouble()),
+      );
+      first.complete(const Size(100, 100));
+      await Future.wait([one, two]);
+      expect([for (final size in host.previewSizes) size.width], [100, 200]);
+      expect(controller.handle.pixelSize.value, const Size(200, 200));
+    });
 
     test('a size that fails does not hold the next one up', () async {
       final controller = await created();

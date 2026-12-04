@@ -29,8 +29,14 @@ String mediaDetail(WidgetController editor, String name) {
 /// media pane says is what the engine last noted, and a project that was opened is noted as it was
 /// saved until the editor has its files looked for.
 Future<List<Object?>> missingMedia() async {
-  final EffectsDocument open = (await EffectsDocument.running()).single;
-  return switch (await open.engine.footage.missing()) {
+  final EffectsDocument open = (await answered(
+    EffectsDocument.running(),
+    'the running documents',
+  )).single;
+  return switch (await answered(
+    open.engine.footage.missing(),
+    'the missing footage',
+  )) {
     {'missing': final List<Object?> missing} => missing,
     final Object? other => throw StateError('footage.missing answered $other'),
   };
@@ -42,25 +48,21 @@ Future<void> waitFor(
   WidgetController editor,
   bool Function() done,
   String what,
-) async {
-  final Stopwatch waited = Stopwatch()..start();
-  while (!done()) {
-    if (waited.elapsed > patience) {
-      final List<String?> said = <String?>[
-        for (final Text text in editor.widgetList<Text>(find.byType(Text)))
-          text.data,
-      ];
-      throw TestFailure('$what never came; the screen says: $said');
-    }
-    await editor.pump(const Duration(milliseconds: 100));
-  }
-}
+) => pumpUntil(
+  editor,
+  done,
+  what,
+  standsAt: () => <String?>[
+    for (final Text text in editor.widgetList<Text>(find.byType(Text)))
+      text.data,
+  ],
+);
 
 /// Draws until [finder] finds something and what moves has come to rest: a page that slides in
 /// would move from under a tap, and a sheet that slides away would take it.
 Future<void> until(WidgetController editor, Finder finder) async {
   await waitFor(editor, () => finder.evaluate().isNotEmpty, '$finder');
-  await editor.pumpAndSettle();
+  await settleFrames(editor, 'the rest after $finder came');
 }
 
 /// Writes [text] into the one field the screen shows.
@@ -126,7 +128,7 @@ Future<void> importPath(WidgetController editor, String path) async {
   write(editor, path);
   // The sheet scrolls, as it must where a keyboard takes the room.
   await editor.ensureVisible(find.text('Import file'));
-  await editor.pumpAndSettle();
+  await settleFrames(editor, 'the sheet, scrolled for the keyboard');
   await editor.tap(find.text('Import file'));
 }
 

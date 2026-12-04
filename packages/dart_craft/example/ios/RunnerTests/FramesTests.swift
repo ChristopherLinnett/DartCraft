@@ -89,6 +89,51 @@ import Testing
         #expect(memory.copiedOnMain == [false])
     }
 
+    // MARK: the copy's time, for a program that measures
+
+    @Test func theTimeTheHostHoldsIsOfTheCopyAlone() async throws {
+        let timed = WaitingMemory()
+        let host = host(memory: timed)
+        let before = FrameCopyClock.copies
+        let handle = try await host.startEngine(noun: standInNoun, options: options)
+        let frame = try await host.frame(
+            session: theSession, handle: handle, params: json(#"{"width":5,"height":3}"#), format: .bgra8Premultiplied)
+        #expect(frame.byteLength == 60)
+        #expect(timed.counted.copiedOnMain.count == 1)
+        #expect(FrameCopyClock.copies == before + 1)
+        // The copy waits `copyNanos` and the allocation four times as long, so a span that left the copy out is under
+        // the copy's own wait, and one that took the allocation in with the copy is over both together: what is left
+        // between the two bounds is a span that is the copy and nothing beside it.
+        let nanos = FrameCopyClock.lastNanos
+        #expect(nanos >= copyNanos, "the span is \(nanos) ns, below the copy's own wait")
+        #expect(nanos < allocateNanos, "the span is \(nanos) ns, reaching into the allocation's wait beside the copy's")
+    }
+
+    @Test func aFrameThatWasNeverCopiedTimesNothingWhetherTheCopyFailedOrThereWasNoMemoryForIt() async throws {
+        let before = FrameCopyClock.copies
+        let failing = CountingMemory()
+        failing.copyFails = true
+        let broken = host(memory: WaitingMemory(counted: failing))
+        let brokenHandle = try await broken.startEngine(noun: standInNoun, options: options)
+        let copy = await failure {
+            _ = try await broken.frame(
+                session: theSession, handle: brokenHandle, params: json(#"{"width":5,"height":3}"#),
+                format: .bgra8Premultiplied)
+        }
+        #expect(copy?.code == "internal")
+        let empty = CountingMemory()
+        empty.full = true
+        let without = host(memory: WaitingMemory(counted: empty))
+        let withoutHandle = try await without.startEngine(noun: standInNoun, options: options)
+        let none = await failure {
+            _ = try await without.frame(
+                session: theSession, handle: withoutHandle, params: json(#"{"width":5,"height":3}"#),
+                format: .bgra8Premultiplied)
+        }
+        #expect(none?.code == "no-memory")
+        #expect(FrameCopyClock.copies == before)
+    }
+
     // MARK: every path that sends no answer frees the block itself, once
 
     @Test func aCopyThatFailsAfterTheAllocationFreesTheBlockOnce() async throws {
@@ -394,4 +439,33 @@ private final class WatchedFrames: BridgeEngine {
         asked.add(format)
         return try await inner.frame(params: params, format: format)
     }
+}
+
+/// How long the waiting memory waits in its copy, and the same wait in seconds, which is what it sleeps for.
+private let copyNanos = 60 * 1_000 * 1_000
+private let copySeconds = Double(copyNanos) / 1_000_000_000
+
+/// How long it waits in its allocation: four times the copy's own wait.
+private let allocateNanos = 4 * copyNanos
+private let allocateSeconds = Double(allocateNanos) / 1_000_000_000
+
+/// A memory that waits a known time in its copy, and a longer known time in its allocation, so that a timed span can
+/// be told from a wider one. The waits are all it adds: what it copies it copies as `CountingMemory` does.
+private final class WaitingMemory: FrameMemory, @unchecked Sendable {
+    /// The memory the blocks are held by, and what it counts.
+    let counted: CountingMemory
+
+    init(counted: CountingMemory = CountingMemory()) { self.counted = counted }
+
+    func allocate(_ size: Int) -> UnsafeMutableRawPointer? {
+        Thread.sleep(forTimeInterval: allocateSeconds)
+        return counted.allocate(size)
+    }
+
+    func copy(_ bytes: Data, to block: UnsafeMutableRawPointer) throws {
+        Thread.sleep(forTimeInterval: copySeconds)
+        try counted.copy(bytes, to: block)
+    }
+
+    func free(_ block: UnsafeMutableRawPointer) { counted.free(block) }
 }

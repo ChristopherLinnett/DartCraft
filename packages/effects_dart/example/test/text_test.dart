@@ -5013,6 +5013,152 @@ void main() {
       expect(tester.takeException(), isNull);
       await session.document.dispose();
     });
+
+    testWidgets(
+      'text delivered to the dark finds no field: the switch hides the pane, '
+      'its field lays its focus down, and the draft stands as it was typed',
+      (WidgetTester tester) async {
+        final StandInEngine engine = cardEngine();
+        final ProjectSession session = (await tester.runAsync(
+          () => sessionOver(engine),
+        ))!;
+        tester.view.physicalSize = const Size(1180, 820);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          EditorScope(
+            environment: EditorEnvironment(store: store),
+            child: MaterialApp(
+              home: Scaffold(
+                body: WorkspaceLayout(parts: editorParts, session: session),
+              ),
+            ),
+          ),
+        );
+        await drawUntil(
+          tester,
+          () => find.widgetWithText(Tab, 'Text').evaluate().isNotEmpty,
+        );
+        await tester.tap(find.widgetWithText(Tab, 'Text'));
+        await settle(tester);
+        await openByPath(tester, '/cards/Birthday Card.ectemplate');
+        await drawUntil(
+          tester,
+          () => find.byType(TemplateInstanceCard).evaluate().isNotEmpty,
+        );
+        await settle(tester);
+        final File typed = File('${root.path}/typed.png')
+          ..writeAsBytesSync(<int>[1, 2, 3]);
+        final File sneaky = File('${root.path}/sneaky.png')
+          ..writeAsBytesSync(<int>[4, 5, 6]);
+        await type(tester, 'Photo', typed.path);
+        // The narrow way, where the text pane stands behind the tabs.
+        tester.view.physicalSize = const Size(820, 1180);
+        await tester.pump(const Duration(milliseconds: 20));
+        await settle(tester);
+        final Finder hidden = find.descendant(
+          of: find.byKey(const ValueKey<String>('Photo'), skipOffstage: false),
+          matching: find.byType(TextField, skipOffstage: false),
+        );
+        final FocusNode field = tester.widget<TextField>(hidden).focusNode!;
+        expect(
+          field.hasFocus,
+          isFalse,
+          reason:
+              'the switch left the keyboard standing over a field no one sees',
+        );
+        // Where the focus stood, the dark has somewhere to send to: send, and let what the
+        // draft becomes weigh it. Where none stands, as it must not, nothing answers the key.
+        if (field.hasFocus) {
+          tester.testTextInput.enterText(sneaky.path);
+          await tester.pump();
+        }
+        expect(
+          shownIn(tester, hidden),
+          typed.path,
+          reason: 'the hidden draft stood as it was typed',
+        );
+        expect(
+          sentOf(engine, EngineCommandIds.fileImport),
+          isEmpty,
+          reason: 'nothing of a hidden field reaches the importer',
+        );
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets(
+      "the draft a hidden pane stands behind waits whole for the person's own "
+      'finish, and the finish imports the path they typed',
+      (WidgetTester tester) async {
+        final StandInEngine engine = cardEngine();
+        final ProjectSession session = (await tester.runAsync(
+          () => sessionOver(engine),
+        ))!;
+        tester.view.physicalSize = const Size(1180, 820);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          EditorScope(
+            environment: EditorEnvironment(store: store),
+            child: MaterialApp(
+              home: Scaffold(
+                body: WorkspaceLayout(parts: editorParts, session: session),
+              ),
+            ),
+          ),
+        );
+        await drawUntil(
+          tester,
+          () => find.widgetWithText(Tab, 'Text').evaluate().isNotEmpty,
+        );
+        await tester.tap(find.widgetWithText(Tab, 'Text'));
+        await settle(tester);
+        await openByPath(tester, '/cards/Birthday Card.ectemplate');
+        await drawUntil(
+          tester,
+          () => find.byType(TemplateInstanceCard).evaluate().isNotEmpty,
+        );
+        await settle(tester);
+        final File typed = File('${root.path}/typed.png')
+          ..writeAsBytesSync(<int>[1, 2, 3]);
+        final File sneaky = File('${root.path}/sneaky.png')
+          ..writeAsBytesSync(<int>[4, 5, 6]);
+        await type(tester, 'Photo', typed.path);
+        tester.view.physicalSize = const Size(820, 1180);
+        await tester.pump(const Duration(milliseconds: 20));
+        await settle(tester);
+        final Finder hidden = find.descendant(
+          of: find.byKey(const ValueKey<String>('Photo'), skipOffstage: false),
+          matching: find.byType(TextField, skipOffstage: false),
+        );
+        final FocusNode field = tester.widget<TextField>(hidden).focusNode!;
+        if (field.hasFocus) {
+          tester.testTextInput.enterText(sneaky.path);
+          await tester.pump();
+        }
+        // The person shows the pane again. What they typed stands there, whole: no dark text,
+        // and no finish of the field from the laying of it aside.
+        await tester.ensureVisible(find.widgetWithText(Tab, 'Text'));
+        await tester.tap(find.widgetWithText(Tab, 'Text'));
+        await settle(tester);
+        expect(
+          shownIn(tester, fieldNamed('Photo')),
+          typed.path,
+          reason: 'the draft stood whole across the pane standing unseen',
+        );
+        // Their own finish, their own path: the copy the project keeps is of what they typed.
+        checkOf(tester, const ValueKey<String>('Photo'))();
+        await settle(tester);
+        expect(sentOf(engine, EngineCommandIds.fileImport), hasLength(1));
+        expect(
+          sentOf(engine, EngineCommandIds.fileImport).single,
+          contains('typed.png'),
+          reason: 'the finish imported what the person typed, and only that',
+        );
+        await session.document.dispose();
+      },
+    );
   });
 }
 

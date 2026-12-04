@@ -1,5 +1,6 @@
-// How every stand-in transport of the tests answers a message handed over as JSON: written once,
-// so that no stand-in has a reading of `EngineTransport.mcpJson` of its own.
+// How every stand-in transport of the tests answers a message handed over as JSON, and writes a
+// tool's answer in a line: written once, so that no stand-in has a reading of
+// `EngineTransport.mcpJson`, or a writing of the engine's envelope, of its own.
 
 import 'dart:async';
 import 'dart:convert';
@@ -27,6 +28,23 @@ Future<Object?> answerMcpJson(
   final String? line = await mcp(jsonEncode(message));
   return line == null ? null : decode(line, thenParse);
 }
+
+/// One tool's answer in a line, as the engine writes it to the request [id]: [text] is what the
+/// tool answers, its JSON as text, or the words it refuses with where [isError].
+Map<String, Object?> toolAnswer(
+  Object? id,
+  String text, {
+  bool isError = false,
+}) => <String, Object?>{
+  'jsonrpc': '2.0',
+  'id': id,
+  'result': <String, Object?>{
+    'content': <Object?>[
+      <String, Object?>{'type': 'text', 'text': text},
+    ],
+    'isError': isError,
+  },
+};
 
 /// Decodes [line] where it is called, both parses in place, as `dart_craft`'s engine decodes a
 /// short reply. It is that engine's own decoder of an `mcp` line, told to stay where it is
