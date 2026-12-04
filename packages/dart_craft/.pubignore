@@ -1,0 +1,37 @@
+# The archive holds only what an app that depends on this package, and its
+# example, need to build and run. What exists only for working on the
+# repository stands below, each line with its reason.
+
+# A machine's build folder: git ignores it, so no checkout ships it, but a
+# copy without git reads no gitignore rule and would ship a whole second
+# copy of the package.
+build/
+# This machine's Android SDK path: machine-local, gitignored, and read by no
+# app that depends on this package; a copy without git would ship it whole.
+local.properties
+
+# The one Pigeon definition of the bridge: the repository's generators read
+# it, and nothing in an app does.
+/pigeons/
+# The package's own tests, and the fixtures under test/support that they
+# read.
+/test/
+
+# The example's own Dart test suite: the example compiles without it.
+/example/test/
+# The example's device tests: nothing of an app's build runs them.
+/example/integration_test/
+# The example's device-measuring programs: measuring a phone is the
+# repository's work, not an app's.
+/example/tool/
+# The example's JVM unit tests: an app's Gradle build runs none of them.
+/example/android/app/src/test/
+# The example's instrumented tests: they wait on a device no build asks for.
+/example/android/app/src/androidTest/
+# The example's XCTest suite: Xcode builds it only to test, and Flutter
+# builds the app target alone.
+/example/ios/RunnerTests/
+
+# The example's lifecycle probes are kept on purpose: the shipped
+# MainActivity.kt and AppDelegate.swift call them, and without them the
+# published example would stop compiling.

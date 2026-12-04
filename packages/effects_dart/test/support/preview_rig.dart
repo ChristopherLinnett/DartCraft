@@ -1,8 +1,8 @@
 // One host rigged for tests of an editor's preview pane over a document: a host that answers
-// every read of the document's state from tables a test can change, records every call of the
-// preview, and lets a test hold an answer back the way the engine does. A test starts a document
-// over it and shows its own widget over that document, so nothing between the pane and the
-// bridge is stood in for twice.
+// each read of the document's state with a recorded reply of the engine, holding only the
+// test's own values changed, records every call of the preview, and lets a test hold an answer
+// back the way the engine does. A test starts a document over it and shows its own widget over
+// that document, so nothing between the pane and the bridge is stood in for twice.
 
 import 'dart:async';
 import 'dart:convert';
@@ -14,7 +14,8 @@ import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/core_transport.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'mcp_json.dart';
+import 'recorded_engine.dart';
+import 'reply_changes.dart';
 
 /// A host with an engine started over it and a document over that engine, whose answers of the
 /// document's reads a test may change between the reads.
@@ -162,7 +163,7 @@ final class PreviewRig {
   }
 
   /// Another document over the same engine, as a second project an editor opens is: it reads
-  /// the same tables, and the test ends it.
+  /// the same recorded replies, and the test ends it.
   EffectsDocument anotherDocument() => EffectsDocument(CoreTransport(craft));
 
   /// What the last `show` of the preview asked for, in seconds, or `null` where none yet.
@@ -248,93 +249,80 @@ final class PreviewRig {
         EngineTools.commandRun => _said(id, jobs),
         _ => () {
           commands[name] = (commands[name] ?? 0) + 1;
-          return _said(id, '{}');
+          return _said(id, asToolResult('{}'));
         }(),
       };
     }
     throw TestFailure('the preview rig was sent what is no tool call: $call');
   }
 
-  // The reads, as the engine writes them: a composition is only in the project that lists it,
-  // and the playhead is the composition's time on the engine's own tick.
+  // The reads. Each is a recorded reply of the engine — a composition is only in the project
+  // that lists it, and the playhead is the composition's time on the engine's own tick — changed
+  // only by what the test's own project holds: which composition, its figures, where the engine
+  // stands the playhead, how many steps it has taken and where it was saved. Those changes are
+  // the named ones of reply_changes.dart; no key of the engine is written here.
 
-  Map<String, Object?> get state => <String, Object?>{
-    'state': <String, Object?>{
-      'active_comp': hasComp ? comp : null,
-      'open_comps': <Object?>[if (hasComp) comp],
-      'recent_comps': <Object?>[],
-      'selected_layers': <Object?>[],
-      'selected_props': <Object?>[],
-      'selected_keys': <Object?>[],
-      'selected_vertices': <Object?>[],
-      'comp_selections': <String, Object?>{},
-      'project_selection': <Object?>[],
-      'times': <String, Object?>{
-        if (hasComp && playhead != null)
-          '$comp': (playhead! * EngineTicks.perSecond).round(),
-      },
-    },
-  };
+  /// The state the engine stands at: a recorded round of a project with nothing open, holding
+  /// open the composition the test holds, and standing the playhead where the test put it.
+  String get state {
+    String line = recorded('facts.reopen.7.get_state');
+    if (hasComp) {
+      line = withActiveComposition(line, comp);
+      if (playhead case final double at) {
+        line = withPlayhead(
+          line,
+          comp: comp,
+          ticks: (at * EngineTicks.perSecond).round(),
+        );
+      }
+    }
+    return line;
+  }
 
-  Map<String, Object?> get history => <String, Object?>{
-    'branches': 0,
-    'current': steps,
-    'states': <Object?>[
-      for (int at = 0; at <= steps; at++)
-        <String, Object?>{
-          'current': at == steps,
-          'depth': 0,
-          'future': false,
-          'id': 's$at',
-          'index': at,
-          'label': at == 0 ? 'Start' : 'Change $at',
-          'line': true,
-          'parent': at == 0 ? null : at - 1,
-        },
-    ],
-  };
+  /// The history of the project: a recorded history of its one state, with one recorded step
+  /// added on top for every step the engine has taken on the test's calls.
+  String get history {
+    String line = recorded('facts.reopen.4.history');
+    for (int at = 1; at <= steps; at++) {
+      line = withStepOnTop(line, id: 's$at');
+    }
+    return line;
+  }
 
-  Map<String, Object?> get project => <String, Object?>{
-    'activeComp': hasComp ? comp : null,
-    'bitDepth': '8 bpc',
-    'dirty': steps > 0,
-    'path': path,
-    'items': <Object?>[
-      if (hasComp)
-        <String, Object?>{
-          'id': comp,
-          'label': 'Sandstone',
-          'missing': false,
-          'name': 'Composition 1',
-          'parent': null,
-          'type': 'Composition',
-          'size': <int>[width, height],
-          'duration': duration,
-          'frameRate': frameRate,
-          'layers': 0,
-        },
-    ],
-  };
+  /// The project itself: a recorded project holding open the one composition the test holds,
+  /// dirty of its steps and saved where the test saved it — or, where the test holds nothing
+  /// open, a recorded project that holds nothing.
+  String get project {
+    String line = hasComp
+        ? asProjectWithOneOpen(
+            recorded('facts.fields.1.get_project'),
+            comp: comp,
+            width: width,
+            height: height,
+            frameRate: frameRate,
+            duration: duration,
+          )
+        : recorded('facts.reopen.8.get_project');
+    if (path case final String where) {
+      line = savedAt(line, where);
+    }
+    return withStepsTaken(line, steps);
+  }
 
-  Map<String, Object?> get composition => <String, Object?>{
-    'id': comp,
-    'name': 'Composition 1',
-    'width': width,
-    'height': height,
-    'frameRate': frameRate,
-    'duration': duration,
-    'background': <Object?>[0.0, 0.0, 0.0],
-    'resolution': 'Full',
-    'workArea': <Object?>[0.0, duration],
-    'layers': <Object?>[],
-  };
+  /// The open composition: a recorded composition, under the id and at the figures the test's
+  /// composition stands at.
+  String get composition => withFigures(
+    asComposition(recorded('facts.fields.2.get_comp'), comp),
+    width: width,
+    height: height,
+    frameRate: frameRate,
+    duration: duration,
+  );
 
-  Map<String, Object?> get jobs => <String, Object?>{
-    'running': <Object?>[],
-    'finished': <Object?>[],
-  };
+  /// The jobs of the engine: a recorded answer of one with no task running and none finished.
+  String get jobs => recorded('facts.job_list.0.exec-jobs.list');
 }
 
-/// One entry's answer, of [id], holding [json] as the text the engine writes it in.
-String _said(int id, Object? json) =>
-    jsonEncode(toolAnswer(id, json is String ? json : jsonEncode(json)));
+/// The reply to the call of [id], holding [line], a reply line the engine wrote for one read:
+/// its same bytes, after the id, which is this call's.
+String _said(int id, String line) => reIdentified(line, id);
