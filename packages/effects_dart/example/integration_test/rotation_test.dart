@@ -3,7 +3,10 @@
 // frames keep advancing to the end the play itself names; and with a composition resized before the
 // turn, drawn at its new size after it. Every turn is watched by the view's own physical size, so a
 // turn that does not reach the app as a new size ends its test by that name rather than pass on a
-// window that never turned. Every test gives the window back to portrait when it ends, so a test
+// window that never turned. Every check after a turn is held to a drawing put into the texture
+// after it, on the clock the preview stamps its reports with, so a preview whose frames stop at
+// the turn ends its test by that wait's name too, rather than pass on what stood there before.
+// Every test gives the window back to portrait when it ends, so a test
 // after a turned one finds the window as it started. Nothing in this file asks which platform it
 // runs on.
 
@@ -161,7 +164,11 @@ void main() {
             'tear-down of the test before',
       );
       final PreviewScene scene = await PreviewScene.start(GpuChoice.cpuOnly);
-      final ItemReference comp = await scene.compositionOf();
+      // Five seconds, not the scene's three: measured turns of these devices' windows take a
+      // quarter of a second, and the play must outlast the turn by a wide margin, so the
+      // frames the checks after the turn hold are of a play still crossing, never of one
+      // whose end the turn itself reached.
+      final ItemReference comp = await scene.compositionOf(seconds: 5);
       final CompositionState figures = await scene.figuresOf(comp);
       final PreviewController controller = await scene.previewing();
       final int texture = controller.handle.textureId;
@@ -190,7 +197,6 @@ void main() {
         () => reported.isNotEmpty && reported.last >= 1,
         'the play to be a second in, with its end still ahead',
       );
-      final int beforeTurn = reported.length;
       final double startedAt = reported.last;
       expect(
         startedAt,
@@ -202,12 +208,31 @@ void main() {
 
       await turn(tester, landscape: true);
 
-      // The shown frames go on advancing beyond where the turn found them, all the way to the
-      // play's own end, and in order: a play whose frames stop at the turn fails the first wait,
+      // The play is only crossed by the turn if there was play left for the turn to cross:
+      // a turn that outlasted the play ends the test here, by name, where no later check
+      // could tell a play crossed by the turn from a play the turn left behind finished.
+      expect(
+        reported.last,
+        lessThan(end),
+        reason: 'the play was still under way when the turn came back',
+      );
+
+      // The turn's own crossing: a frame put into the texture after the window stood
+      // landscape, on the clock the preview stamps its reports — the frames the loop drew
+      // while the window was turning are none of its witness. It goes beyond where the turn
+      // found the play, and from it the shown frames go on advancing all the way to the
+      // play's own end, and in order: a play whose frames stop at the turn fails this wait,
       // and one that jumps or goes back anywhere, turn or no turn, fails the order.
-      await waitUntil(
-        () => reported.length > beforeTurn + 2 && reported.last > startedAt,
+      final PreviewShown afterTurn = await presentedAfter(
+        controller,
         'the shown frames advancing beyond the turn',
+      );
+      expect(
+        afterTurn.seconds,
+        greaterThan(startedAt),
+        reason:
+            'the frame after the turn goes beyond where the turn found '
+            'the play',
       );
       await waitUntil(
         () => reported.last >= end - 1 / (2 * figures.frameRate),
@@ -287,18 +312,25 @@ void main() {
             'the turn changes the texture only through a new size: the '
             'id stands through it',
       );
-      // The frames go on coming across the turn, and one of them brings the new size: the resized
-      // composition is drawn at it by a frame drawn after the window turned.
+      // The turn's own proof, from the loop: a frame put into the texture after the window
+      // stood landscape, on the clock the preview stamps its reports. The size the loop was
+      // already given while the window turned cannot stand in for that frame, nor the texture
+      // for the picture it is holding from before.
+      final PreviewShown afterTurn = await presentedAfter(
+        controller,
+        'a frame of the loop put into the texture after the turn',
+      );
+      // The frames keep coming across the turn, and the one the turn's moment answers for is
+      // drawn at the new size: the resized composition stands drawn at it.
       await waitUntil(
         () => controller.handle.pixelSize.value == const Size(640, 360),
         'the frame after the turn drawn at the new size',
         standsAt: () => controller.handle.pixelSize.value.toString(),
       );
       holdsReady(controller, 'after the turn across the resize');
-      final PreviewShown? lastShown = controller.handle.shown.value;
       expectPixel(
         (await textureOf(tester, controller)).middle,
-        await scene.frameMiddle(comp, lastShown?.seconds ?? 0, 640),
+        await scene.frameMiddle(comp, afterTurn.seconds, 640),
         'the composition at its new size, after the turn',
       );
       await answered(controller.stop(), 'the loop stopped after the turn');

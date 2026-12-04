@@ -1,11 +1,13 @@
 // The scene `preview_test.dart` and `rotation_test.dart` run in, written once: an engine and its
 // core handle started together, one solid composition of a known colour at one size, the preview
 // that keeps it to its own size, and the readings the two files hold the picture by — the middle
-// of the engine's own frame of a composition at a second, and what the texture shows in its
-// middle. Every test of both files set all of this up the same way, and a test of one file must
-// find the scene as the other would make it, so the scene stands here as one definition and each
-// test file keeps only what is its own.
+// of the engine's own frame of a composition at a second, what the texture shows in its
+// middle, and the wait for a drawing put into the texture only after a moment the preview's own
+// clock tells. Every test of both files set all of this up the same way, and a test of one file
+// must find the scene as the other would make it, so the scene stands here as one definition and
+// each test file keeps only what is its own.
 
+import 'dart:developer' show Timeline;
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
@@ -156,4 +158,32 @@ Future<({Pixel middle, Pixel corner})> textureOf(
   } finally {
     screen.dispose();
   }
+}
+
+/// The first drawing [controller]'s preview puts into its texture after this moment. The wait
+/// reads, as it is asked, the clock the preview stamps its shown reports on — Dart's
+/// `Timeline.now`, the clock of `PreviewShown.presentedMicros` — and answers the first report
+/// stamped later than that moment, so a drawing the texture has been holding since before the
+/// moment cannot answer it, however it came to stand there. Returns that report; [what] names
+/// what the wait waits for.
+Future<PreviewShown> presentedAfter(
+  PreviewController controller,
+  String what,
+) async {
+  final int moment = Timeline.now;
+  PreviewShown? drawing;
+  await waitUntil(
+    () {
+      final PreviewShown? shown = controller.handle.shown.value;
+      if (shown == null || shown.presentedMicros <= moment) {
+        return false;
+      }
+      drawing = shown;
+      return true;
+    },
+    what,
+    standsAt: () =>
+        controller.handle.shown.value?.toString() ?? 'nothing presented yet',
+  );
+  return drawing!;
 }
