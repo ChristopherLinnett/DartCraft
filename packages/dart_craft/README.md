@@ -55,9 +55,8 @@ allocation runs out first decides what an app meets: on an API 29 emulator's 48 
 failed in the stand-in engine's own allocation of the reply, a typed `InternalErrorException` with the app going on. A failure's
 words cross too, so each of its texts is cut to `maxFailureTextBytes` (64 KiB), ending with a note that says so, and
 the failure keeps its kind. A frame is no reply: its pixels are memory Dart is handed, and only its address crosses,
-so a frame of any size the engine can make comes back. `example/tool/measure_replies.dart` walks the sizes on a device
-and prints one line for each. After a hot restart, `CraftEngine.running()` finds the engines the native side still holds. The package ships no widget and no
-platform view.
+so a frame of any size the engine can make comes back. After a hot restart, `CraftEngine.running()` finds the engines
+the native side still holds. The package ships no widget and no platform view.
 
 A call that runs for a while, such as an export, is a job:
 
@@ -211,6 +210,9 @@ is the plugin author's choice:
 
 On Android a previewed engine has the GPU feed, and a wrapper of it written with Kotlin's `by` keeps it. Nothing else is
 registered.
+
+**The example** is `example/`: the smallest app that starts an engine, calls it and shows a preview of it.
+`example/README.md` is where a developer starts from.
 
 ## Testing on a host, with no engine
 

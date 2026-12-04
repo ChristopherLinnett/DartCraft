@@ -1,0 +1,230 @@
+import 'package:craft_gate/craft_gate.dart';
+import 'package:path/path.dart' as p;
+import 'package:test/test.dart';
+
+import 'packed_tree.dart';
+import 'test_tree.dart';
+
+/// What one published package's archive withholds, and what it must ship,
+/// and what only the machine writes beside them. All are paths from the
+/// package's own root: a path ending in `/` names a folder and every file
+/// under it, and any other path names that exact file — except on
+/// [excluded], where a bare name with no `/` before its last character
+/// names whatever answers to that name wherever it lies, which is how
+/// `local.properties` stands withheld from every `android/` folder at
+/// once and `build/` from every `build` folder at once, as gitignore and
+/// pub read a rule of no slash.
+final class ArchiveContents {
+  const ArchiveContents({
+    required this.excluded,
+    required this.required,
+    required this.machineLocal,
+  });
+
+  /// The paths the archive may not hold: what exists only for working on the
+  /// repository, held out by the package's own `.pubignore`.
+  final List<String> excluded;
+
+  /// The paths the archive must hold: what an app that depends on the
+  /// package, and the example it ships, read or build.
+  final List<String> required;
+
+  /// Files the machine writes into the package while one works on the
+  /// repository and no commit lists — build output, a `local.properties`.
+  /// One stands in the copy at each path before it is listed, so the lines
+  /// that withhold such files are weighed rather than assumed: withhold one
+  /// less and the listing names the file and the check fails.
+  final List<String> machineLocal;
+}
+
+/// Every published package whose archive is held here, each with its own
+/// lists. A package joins this data and nothing of the check changes: the
+/// lists are the finding, the check stands the same for all.
+const archiveContents = <String, ArchiveContents>{
+  'dart_craft': ArchiveContents(
+    excluded: [
+      'pigeons/',
+      'test/',
+      'build/',
+      'local.properties',
+      'example/test/',
+      'example/integration_test/',
+      'example/tool/',
+      'example/android/app/src/test/',
+      'example/android/app/src/androidTest/',
+      'example/ios/RunnerTests/',
+    ],
+    required: [
+      'pubspec.yaml',
+      'README.md',
+      'CHANGELOG.md',
+      'LICENSE',
+      'NOTICE',
+      'lib/',
+      'android/',
+      'ios/',
+      'android/generated/craftbridge.properties',
+      'android/parent.gradle.kts',
+      'ios/dart_craft/Package.swift',
+      'example/',
+      'example/README.md',
+      'example/lib/main.dart',
+      'example/android/',
+      'example/ios/Runner/',
+      'example/android/app/src/main/kotlin/io/github/christopherlinnett/'
+          'dartcraft/dart_craft_example/SurfaceProbe.kt',
+      'example/ios/Runner/ExampleProbe.swift',
+    ],
+    machineLocal: [
+      'build/made-by-the-machine.txt',
+      'android/build/made-by-the-machine.txt',
+      'example/build/made-by-the-machine.txt',
+      'example/android/local.properties',
+    ],
+  ),
+};
+
+/// Each path beginning `example/` that a README names: a word starting at
+/// `example/` and holding nothing a path of this repository holds nowhere,
+/// whether a backquote, a space or punctuation ends it.
+final RegExp examplePaths = RegExp(r'example/[A-Za-z0-9_./-]*');
+
+/// The two contexts pub packs in: where it reads the repository it lies in,
+/// and where it reads no repository at all, as the gate's clean copy is one.
+const packingContexts = ['from a checkout', 'from a copy without git'];
+
+void main() {
+  final shell = SystemShell();
+  late Packing packing;
+  late Map<String, String> folders;
+
+  setUpAll(() async {
+    final root = coreRepository();
+    packing = await Packing.of(root, shell);
+    folders = {
+      for (final package in await packagesOf(root, shell))
+        package.name: p.posix.joinAll(
+          p.split(p.relative(package.directory.path, from: root.path)),
+        ),
+    };
+    // The machine writes these while one works, and no commit lists them;
+    // they stand in the copy before either listing, as they stand in a real
+    // checkout and a real export, so the lines that withhold them bite.
+    for (final entry in archiveContents.entries) {
+      for (final file in entry.value.machineLocal) {
+        packing.copy.write(
+          '${folders[entry.key]!}/$file',
+          'made by the machine, listed by no commit\n',
+        );
+      }
+    }
+  });
+
+  tearDownAll(() => packing.delete());
+
+  for (final entry in archiveContents.entries) {
+    final name = entry.key;
+    final contents = entry.value;
+    for (final context in packingContexts) {
+      test(
+        '$name ships, $context, only what its app and its example need',
+        () async {
+          final folder = folders[name]!;
+          final listing = context == packingContexts.first
+              ? await packing.listed()
+              : await packing.listedWithoutRepoRules(folder);
+          final packed = [
+            for (final file in listing)
+              if (file.startsWith('$folder/'))
+                file.substring(folder.length + 1),
+          ];
+          expect(
+            packed,
+            isNotEmpty,
+            reason: '$name: the listing holds nothing of it',
+          );
+
+          // A listing weighs a link as the link it is; pub weighs it by what
+          // it leads to — a folder link as every file of that folder — and
+          // that walk is more than any listing of a copy can show. A
+          // published package therefore ships no link of its own.
+          final links = [
+            for (final file in packed)
+              if (isLink(packing.copy.root, '$folder/$file')) file,
+          ];
+          expect(
+            links,
+            isEmpty,
+            reason:
+                '$name: the archive would ship a link, whose bytes '
+                'and walk stand where its own words point',
+          );
+
+          final withheld = [
+            for (final path in contents.excluded)
+              for (final file in packed)
+                if (_names(path, file, bareNameAnywhere: true))
+                  '$path holds $file',
+          ];
+          expect(
+            withheld,
+            isEmpty,
+            reason: 'the archive ships paths the package withholds',
+          );
+
+          final missing = [
+            for (final path in contents.required)
+              if (!packed.any(
+                (file) => _names(path, file, bareNameAnywhere: false),
+              ))
+                path,
+          ];
+          expect(
+            missing,
+            isEmpty,
+            reason: 'the archive lacks paths the app and the example need',
+          );
+
+          final readme = packing.copy.textOf('$folder/README.md');
+          final unshipped = [
+            for (final cited
+                in examplePaths.allMatches(readme).map((match) => match[0]!))
+              if (!packed.any(
+                (file) => _names(cited, file, bareNameAnywhere: false),
+              ))
+                cited,
+          ];
+          expect(
+            unshipped,
+            isEmpty,
+            reason: 'the README names paths the archive does not ship',
+          );
+        },
+      );
+    }
+  }
+}
+
+/// Whether the packed path [file], from the package's own root, is one
+/// [path] names. A [path] ending in `/` names that folder and every file
+/// under it. Only an excluded [path] whose last `/` is its only one, a
+/// folder named bare, may when [bareNameAnywhere] also name that folder
+/// wherever it lies, which is how gitignore and pub read a rule of no
+/// slash: withheld so, `build/` stands out of every `build` folder at
+/// once, and narrowing the rule to the package root alone lets a nested
+/// one through to the archive. Any other [path] names that exact file of
+/// the archive — only a bare [path], one holding no `/`, may when
+/// [bareNameAnywhere] also name any file of that name wherever it lies,
+/// which is how one withheld entry covers `local.properties` in every
+/// `android/` folder at once, while a required bare name must stand where
+/// the archive root names it.
+bool _names(String path, String file, {required bool bareNameAnywhere}) {
+  if (path.endsWith('/')) {
+    return bareNameAnywhere && !path.substring(0, path.length - 1).contains('/')
+        ? file.startsWith(path) || file.contains('/$path')
+        : file.startsWith(path);
+  }
+  return bareNameAnywhere && !path.contains('/')
+      ? p.posix.basename(file) == path
+      : file == path;
+}
