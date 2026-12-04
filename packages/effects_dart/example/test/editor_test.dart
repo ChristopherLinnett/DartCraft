@@ -1580,6 +1580,125 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     });
+
+    // Two parts of one place, so the tabs of that place have a pane to bring forward and
+    // a pane of the person's own standing behind it. Each says in its own words who it is.
+    final EditorPart firstPart = EditorPart(
+      title: 'First',
+      pane: EditorPane(
+        region: PaneRegion.library,
+        icon: Icons.title,
+        builder: (_, _, _) => const Text('where the person put themselves'),
+      ),
+    );
+    final EditorPart keptPart = EditorPart(
+      title: 'Kept',
+      pane: EditorPane(
+        region: PaneRegion.library,
+        icon: Icons.notes,
+        builder: (_, _, _) => const Text('what the refusal had to say'),
+      ),
+    );
+
+    /// The layout, wide or narrow as the screen stands, over the two parts, with [reveal]
+    /// as its saying of a refused leave.
+    Future<void> twoPanesOnScreen(
+      WidgetTester tester,
+      ProjectSession session,
+      LeaveReveal? reveal,
+    ) => tester.pumpWidget(
+      EditorScope(
+        environment: EditorEnvironment(store: store),
+        child: MaterialApp(
+          home: Scaffold(
+            appBar: AppBar(),
+            body: WorkspaceLayout(
+              parts: <EditorPart>[firstPart, keptPart],
+              session: session,
+              revealing: reveal,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    testWidgets('a refusal built in the same frame as a switch to the narrow way '
+        'brings its pane to the front', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1180, 820);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final ProjectSession session =
+          await tester.runAsync(
+            () => sessionOver(
+              FakeComposition.named(<String>['A', 'B', 'C']).engine(),
+            ),
+          ) ??
+          (throw StateError('the project never opened'));
+      await twoPanesOnScreen(tester, session, null);
+      await settle(tester);
+      expect(find.text('where the person put themselves'), findsOneWidget);
+      // The refusal and the change of the way are made together, in one frame: the
+      // narrow way builds its tabs there, and a refusal built in that frame is shown by
+      // the tabs built with it — not only by tabs that happened to be standing when it
+      // came.
+      tester.view.physicalSize = const Size(360, 640);
+      await twoPanesOnScreen(tester, session, LeaveReveal(keptPart, 1));
+      await settle(tester);
+      expect(
+        find.text('what the refusal had to say'),
+        findsOneWidget,
+        reason:
+            'the tabs built at the switch opened on the pane the refusal named',
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a width change with no new refusal leaves the tabs where the '
+        'person put them', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1180, 820);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final ProjectSession session =
+          await tester.runAsync(
+            () => sessionOver(
+              FakeComposition.named(<String>['A', 'B', 'C']).engine(),
+            ),
+          ) ??
+          (throw StateError('the project never opened'));
+      await twoPanesOnScreen(tester, session, null);
+      await settle(tester);
+      // The refusal comes with the change to the narrow way, and is shown.
+      tester.view.physicalSize = const Size(360, 640);
+      await twoPanesOnScreen(tester, session, LeaveReveal(keptPart, 1));
+      await settle(tester);
+      expect(find.text('what the refusal had to say'), findsOneWidget);
+      // The person puts the tabs where they want them.
+      await tester.tap(find.widgetWithText(Tab, 'First'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('where the person put themselves'), findsOneWidget);
+      // The same saying, unchanged, stands there as the width changes again. It has
+      // been shown already; a refusal already shown drags nobody back from where they
+      // put themselves, whoever is building panes at the change.
+      tester.view.physicalSize = const Size(1180, 820);
+      await twoPanesOnScreen(tester, session, LeaveReveal(keptPart, 1));
+      await settle(tester);
+      expect(
+        find.text('where the person put themselves'),
+        findsOneWidget,
+        reason: 'the wide way replayed a refusal it had already shown',
+      );
+      // And back to the narrow way: the same unchanged saying, still moving nothing.
+      tester.view.physicalSize = const Size(360, 640);
+      await twoPanesOnScreen(tester, session, LeaveReveal(keptPart, 1));
+      await settle(tester);
+      expect(
+        find.text('where the person put themselves'),
+        findsOneWidget,
+        reason: 'the narrow way replayed a refusal it had already shown',
+      );
+      expect(tester.takeException(), isNull);
+    });
   });
 }
 

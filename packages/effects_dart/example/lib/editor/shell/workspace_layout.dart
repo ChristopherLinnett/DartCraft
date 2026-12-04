@@ -32,7 +32,9 @@ class WorkspaceLayout extends StatefulWidget {
   /// The saying of a refused leave: which part's pane to show rather than whatever place is
   /// looked at, in that part's keeping. Every new saying shows its pane — one the layout has
   /// already heard of, standing unchanged beside a rebuild, moves it nothing, and a place with
-  /// one pane of its own has nothing to bring front.
+  /// one pane of its own has nothing to bring front. Which sayings this layout has shown it
+  /// keeps to itself, over a switch of its way: a place built at such a switch opens on a
+  /// saying not shown yet, and on none already shown.
   final LeaveReveal? revealing;
 
   @override
@@ -43,6 +45,12 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
   /// The one identity of each part's pane, held while the layout stands so that it outlives a
   /// switch between the two ways of laying it out, and stands under no one of them.
   final Map<EditorPart, GlobalKey> _identities = <EditorPart, GlobalKey>{};
+
+  /// Which sayings of refused leaves this layout has shown. It stands here, with the identities,
+  /// because a switch of the way builds every place again, and the showing of a refusal belongs
+  /// to the layout that was asked, not to the tabs that happened to be standing when it was
+  /// shown: a place built beside an old saying must be able to tell it from a fresh one.
+  final _ShownRefusal _shown = _ShownRefusal();
 
   /// The parts whose pane is in one of [regions], in the order of the parts.
   List<EditorPart> _in(Set<PaneRegion> regions) => <EditorPart>[
@@ -62,6 +70,7 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
     session: widget.session,
     identity: _identityOf,
     revealing: widget.revealing,
+    shown: _shown,
   );
 
   @override
@@ -112,6 +121,7 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
               session: widget.session,
               identity: _identityOf,
               revealing: widget.revealing,
+              shown: _shown,
             ),
           ),
         ],
@@ -132,6 +142,7 @@ class _Panes extends StatefulWidget {
     required this.session,
     required this.identity,
     required this.revealing,
+    required this.shown,
   });
 
   final List<EditorPart> parts;
@@ -144,15 +155,51 @@ class _Panes extends StatefulWidget {
   /// See [WorkspaceLayout.revealing].
   final LeaveReveal? revealing;
 
+  /// Which sayings the layout has shown, so that a place built at a switch of the way can tell
+  /// a fresh saying from an old one. See [WorkspaceLayout.revealing].
+  final _ShownRefusal shown;
+
   @override
   State<_Panes> createState() => _PanesState();
 }
 
+/// The one record of the sayings of refused leaves a layout has shown. The sayings are numbered
+/// from the project's first refusal, so the number it has last shown, 0 for none, tells every
+/// saying either way: a number it holds again is the old one, and a later one is fresh.
+final class _ShownRefusal {
+  /// Which refusal's saying has been shown, 0 where none has been.
+  int refusal = 0;
+}
+
 class _PanesState extends State<_Panes> with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(
-    length: widget.parts.length,
-    vsync: this,
-  )..addListener(_toldOfTab);
+  late final TabController _tabs;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabs = TabController(
+      length: widget.parts.length,
+      vsync: this,
+      initialIndex: _openOn(),
+    )..addListener(_toldOfTab);
+  }
+
+  /// Where the tabs are built standing: a saying of a refused leave this layout has not shown
+  /// yet, and whose part is among these, is shown from the first frame and told the layout —
+  /// the switch of the way builds a place and brings its saying in the one frame, and the tabs
+  /// built there show it or no one does. A saying already shown moves nobody back to a pane
+  /// the person has left, and the place opens where places open.
+  int _openOn() {
+    final LeaveReveal? reveal = widget.revealing;
+    if (reveal == null || reveal.refusal == widget.shown.refusal) return 0;
+    for (int place = 0; place < widget.parts.length; place++) {
+      if (identical(widget.parts[place], reveal.part)) {
+        widget.shown.refusal = reveal.refusal;
+        return place;
+      }
+    }
+    return 0;
+  }
 
   void _toldOfTab() => setState(() {});
 
@@ -160,13 +207,19 @@ class _PanesState extends State<_Panes> with SingleTickerProviderStateMixin {
   void didUpdateWidget(_Panes oldWidget) {
     super.didUpdateWidget(oldWidget);
     final LeaveReveal? reveal = widget.revealing;
-    if (reveal == null || identical(reveal, oldWidget.revealing)) return;
+    if (reveal == null ||
+        identical(reveal, oldWidget.revealing) ||
+        reveal.refusal == widget.shown.refusal) {
+      return;
+    }
     // The look of the place turns to the pane that kept the leave, wherever among these it is;
     // a place that holds it alone has nothing to turn, and one that does not hold it leaves the
-    // showing to the place that does.
+    // showing to the place that does. The turning is the showing: the layout is told, and no
+    // rebuild beside this saying, here or at a switch of the way, is moved by it again.
     for (int place = 0; place < widget.parts.length; place++) {
       if (identical(widget.parts[place], reveal.part)) {
         _tabs.index = place;
+        widget.shown.refusal = reveal.refusal;
         break;
       }
     }

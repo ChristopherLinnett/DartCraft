@@ -69,7 +69,9 @@ final class EditorPart {
 /// refusal's own words stand to be seen, numbered by which [refusal] of the project's this
 /// saying is. The number is what makes every refusal a fresh saying: one part keeping two
 /// backs with no more than a frame between them must be heard both times, and a layout simply
-/// rebuilt beside a refusal it has already heard of must not be moved again.
+/// rebuilt beside a refusal it has already heard shows it no more — as shows it no more a
+/// place built at a change of how the layout lays itself out, which keeps which refusals it
+/// has shown to the person, and not the tabs built that frame.
 final class LeaveReveal {
   /// The saying: show [part]'s pane, of the [refusal]th refused leave.
   const LeaveReveal(this.part, this.refusal);

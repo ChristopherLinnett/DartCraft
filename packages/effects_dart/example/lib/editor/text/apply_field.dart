@@ -16,6 +16,13 @@ import 'outside_tap.dart';
 import 'slice_view.dart';
 import 'unfinished_fields.dart';
 
+/// What is told under a field that takes a file while a path stands written in it that a leaving
+/// will not write: a file is what the person's own finish of the field imports, never what a
+/// leaving copies behind it, and these words ask which way the person means to take the path.
+const String unwrittenFileWords =
+    'The file is yours to write, not the leave\'s: press Write it to import the '
+    'file and fill the control, or type the path back to let it go.';
+
 /// A field whose text belongs to the project and is written to it once per finished edit.
 ///
 /// The field keeps one base — the text last heard from the engine, or last taken by a write — and
@@ -32,6 +39,7 @@ import 'unfinished_fields.dart';
 /// | [finish] thrown | nothing of the write stands, and the refusal is told under the field: the base stays what it was and is shown — asked by a leave, what was typed stands the person's draft under the refusal, so the next back asks the field again |
 /// | finished while another edit has the project's turn | nothing is sent: the text stays the person's, with why told under the field |
 /// | the project left while it holds a draft | the same finish, asked of it by the pane: whether the pane's fields all stand finished is what the leave is told; the asking runs once through, because while the leave is on its way the workspace takes no typing at all, so what that asking did not weigh is nothing the person could still be sending |
+/// | the project left while a field that takes a file ([writesOnLeave] false) holds a draft | the asking writes nothing: the field answers unfinished, with [unwrittenFileWords] told under it, and the engine is asked for neither a copy nor an import — the leave that copies a file behind the person leaves it there whatever they next answer |
 ///
 /// Finishing is the check or leaving the field, which the keyboard's done of a field of one line
 /// does, and a tap elsewhere ([OutsideTap]): what the field holds is sent once, by [finish], and the
@@ -55,6 +63,7 @@ class ApplyField extends StatefulWidget {
     required this.edits,
     this.busy = false,
     this.multiline = false,
+    this.writesOnLeave = true,
   });
 
   /// What the field is called.
@@ -85,6 +94,15 @@ class ApplyField extends StatefulWidget {
   /// Whether the text may take more than one line, which makes the keyboard's action a new line
   /// rather than a done.
   final bool multiline;
+
+  /// Whether the leaving of the project finishes this field by writing what it holds, as it does
+  /// every field but one that takes a file. What such a field holds is a file's path, and a file
+  /// is only ever written by the person's own finish of the field: the copy into the project and
+  /// the engine's import of it belong to no leaving, which has no way back from what the engine
+  /// makes of a file. Asked by a leave while such a field holds a draft, the field answers
+  /// unfinished and asks the engine for nothing, and [unwrittenFileWords] is told under it — the
+  /// person writes it, or types it back and lets it go, as for any other draft.
+  final bool writesOnLeave;
 
   @override
   State<ApplyField> createState() => _ApplyFieldState();
@@ -253,7 +271,22 @@ class _ApplyFieldState extends State<ApplyField> {
   }
 
   Future<FinishAnswer> _finishNow() async {
-    if (_sending || !_person) return FinishAnswer.finished;
+    if (_sending || !_person) {
+      // A path typed back is nobody's to write, and the asking it stood under goes with it: the
+      // field has let it go, so nothing stands to be written or told again.
+      if (_refusal == unwrittenFileWords && mounted) {
+        setState(() => _refusal = null);
+      }
+      return FinishAnswer.finished;
+    }
+    if (_leaveAsked && !widget.writesOnLeave) {
+      // The file is the person's to write, not the leaving's to send off: neither the copy nor
+      // the import is asked — the leave would leave them in the project whatever the person
+      // answered the save with — and the field answers unfinished, the words under it asking
+      // which way the person means to take the path.
+      if (mounted) setState(() => _refusal = unwrittenFileWords);
+      return FinishAnswer.unfinished;
+    }
     final String written = _field.text;
     if (!await widget.edits.run(() => _write(written))) {
       if (mounted) setState(() => _refusal = anotherEdit);

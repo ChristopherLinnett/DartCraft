@@ -3405,6 +3405,186 @@ void main() {
       },
     );
 
+    /// The whole screen — with a back to press — holding the template at [path] opened
+    /// on its text pane.
+    Future<(ProjectFolder, StandInEngine)> openedOnScreen(
+      WidgetTester tester, {
+      String path = '/cards/Birthday Card.ectemplate',
+    }) async {
+      final StandInEngine engine = cardEngine();
+      final ProjectFolder folder = (await tester.runAsync(
+        () => store.create('Cards'),
+      ))!;
+      await tester.pumpWidget(
+        EditorScope(
+          environment: EditorEnvironment(
+            store: store,
+            startDocument: () async => EffectsDocument(engine),
+          ),
+          child: MaterialApp(home: WorkspaceScreen(folder: folder)),
+        ),
+      );
+      await drawUntil(
+        tester,
+        () => find.widgetWithText(Tab, 'Text').evaluate().isNotEmpty,
+      );
+      await tester.tap(find.widgetWithText(Tab, 'Text'));
+      await settle(tester);
+      await openByPath(tester, path);
+      await settle(tester);
+      return (folder, engine);
+    }
+
+    /// Whether the project's media folder holds nothing at all.
+    bool mediaUnwritten(ProjectFolder folder) =>
+        !folder.mediaDirectory.existsSync() ||
+        folder.mediaDirectory.listSync().isEmpty;
+
+    testWidgets('back on a control that takes a file writes nothing of it: the copy and the '
+        'import wait for the person, and the field asks them to write the path or let '
+        'it go', (WidgetTester tester) async {
+      final (ProjectFolder folder, StandInEngine engine) = await openedOnScreen(
+        tester,
+      );
+      // Where a leaving did write the pick, this is the refusal it would meet: the
+      // engine takes the file but the control will not hold it — and a copy made by
+      // the leaving would stand in the project whatever the person then answered.
+      mediaSetRefused = true;
+      final File original = File('${root.path}/photo.png')
+        ..writeAsBytesSync(<int>[1, 2, 3]);
+      await type(tester, 'Photo', original.path);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(find.byType(WorkspaceScreen), findsOneWidget);
+      expect(
+        saidUnder(tester, 'Photo'),
+        unwrittenFileWords,
+        reason:
+            'the person is asked, as for any draft, to write it or let it go',
+      );
+      expect(
+        sentOf(engine, EngineCommandIds.fileImport),
+        isEmpty,
+        reason:
+            'the leaving copied nothing and asked the engine to import nothing',
+      );
+      expect(
+        sentOf(engine, EngineCommandIds.essentialSet),
+        isEmpty,
+        reason: 'the leaving set nothing the control would refuse',
+      );
+      expect(
+        mediaUnwritten(folder),
+        isTrue,
+        reason: 'nothing stands in the project to be left behind',
+      );
+      expect(
+        shownIn(tester, fieldNamed('Photo')),
+        original.path,
+        reason: 'what was typed stands as the person typed it',
+      );
+      // Letting the path go is typing it back, as for any draft. The next back then
+      // finds the field finished, and the project — to which nothing has been told
+      // of the file — lets the person go.
+      await type(tester, 'Photo', '162');
+      await tester.binding.handlePopRoute();
+      await drawUntil(
+        tester,
+        () => find.byType(WorkspaceScreen).evaluate().isEmpty,
+      );
+      expect(sentOf(engine, EngineCommandIds.fileImport), isEmpty);
+      expect(mediaUnwritten(folder), isTrue);
+    });
+
+    testWidgets('what the leaving left unwritten the person can write, and a back after that '
+        'asks nothing of the file again', (WidgetTester tester) async {
+      final (ProjectFolder folder, StandInEngine engine) = await openedOnScreen(
+        tester,
+      );
+      final File original = File('${root.path}/photo.png')
+        ..writeAsBytesSync(<int>[1, 2, 3]);
+      await type(tester, 'Photo', original.path);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(
+        sentOf(engine, EngineCommandIds.fileImport),
+        isEmpty,
+        reason: 'the leaving asked the engine for nothing',
+      );
+      // The person writes it themselves: the file is copied into the project, the
+      // engine imports the copy, and the control holds the item it made of it.
+      await tapIt(tester, find.byTooltip('Write it'));
+      await settle(tester);
+      expect(sentOf(engine, EngineCommandIds.fileImport), hasLength(1));
+      expect(sentOf(engine, EngineCommandIds.essentialSet), hasLength(1));
+      expect(shownIn(tester, fieldNamed('Photo')), '5');
+      expect(
+        File('${folder.mediaDirectory.path}/photo.png').existsSync(),
+        isTrue,
+        reason: 'the project keeps a copy of its own of what it imported',
+      );
+      // The back after that finds the field finished: what the person wrote stands
+      // written, and the leaving neither imports nor sets it a second time.
+      await tester.binding.handlePopRoute();
+      await drawUntil(
+        tester,
+        () => find.byType(WorkspaceScreen).evaluate().isEmpty,
+      );
+      expect(
+        sentOf(engine, EngineCommandIds.fileImport),
+        hasLength(1),
+        reason: 'the import stands from the person\'s own write, asked once',
+      );
+      expect(sentOf(engine, EngineCommandIds.essentialSet), hasLength(1));
+    });
+
+    testWidgets(
+      'back on a whole project standing in the field asks the engine for nothing, '
+      'and no copies pile however often back is pressed',
+      (WidgetTester tester) async {
+        final (ProjectFolder folder, StandInEngine engine) =
+            await openedOnScreen(tester);
+        final File other = File('${root.path}/Other.ecproj')
+          ..writeAsBytesSync(<int>[1, 2, 3]);
+        await type(tester, 'Photo', other.path);
+        // The engine answers this file as a whole project it merges, which is no item
+        // for the control. A leaving that asked the engine would hear that refusal
+        // again at every back, submitting the merge again and piling a copy each time.
+        // This one never reaches the engine at all.
+        for (int backs = 1; backs <= 3; backs++) {
+          await tester.binding.handlePopRoute();
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
+          expect(
+            sentOf(engine, EngineCommandIds.fileImport),
+            isEmpty,
+            reason: 'back number $backs asked the engine to import nothing',
+          );
+          expect(
+            mediaUnwritten(folder),
+            isTrue,
+            reason: 'back number $backs copied nothing to pile up',
+          );
+          expect(find.byType(WorkspaceScreen), findsOneWidget);
+        }
+        expect(
+          saidUnder(tester, 'Photo'),
+          unwrittenFileWords,
+          reason:
+              'what is said under the field is the asking, not a merge refusal',
+        );
+        // Letting the path go ends it: the project, told nothing of the whole project
+        // standing in the field, lets the person go.
+        await type(tester, 'Photo', '162');
+        await tester.binding.handlePopRoute();
+        await drawUntil(
+          tester,
+          () => find.byType(WorkspaceScreen).evaluate().isEmpty,
+        );
+        expect(sentOf(engine, EngineCommandIds.fileImport), isEmpty);
+      },
+    );
+
     testWidgets(
       'the path written is given to the engine exactly as it stands, '
       'and what it refuses the open with is told in its words, with the cards '
