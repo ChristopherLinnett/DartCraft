@@ -218,3 +218,63 @@ String withStepOnTop(
   });
   json['current'] = index;
 });
+
+/// The reply line of a state, [line], as the state of an editor with the composition [comp]
+/// open: it stands active, and it is the only composition open.
+String withActiveComposition(String line, int comp) =>
+    changed(line, (Map<String, Object?> json) {
+      final Map<String, Object?> state = json['state']! as Map<String, Object?>;
+      state['active_comp'] = comp;
+      state['open_comps'] = <Object?>[comp];
+    });
+
+/// The reply line of a state, [line], as the state with the playhead of the composition [comp]
+/// standing at [ticks] engine ticks.
+String withPlayhead(String line, {required int comp, required int ticks}) =>
+    withField(line, <Object>['state', 'times', '$comp'], ticks);
+
+/// The reply line of a project, [line], as one that holds one composition and holds it open:
+/// the composition it records first is its only item, under the id [comp], [width] by [height]
+/// pixels, [frameRate] frames a second and [duration] seconds long, and the active composition.
+String asProjectWithOneOpen(
+  String line, {
+  required int comp,
+  required int width,
+  required int height,
+  required double frameRate,
+  required double duration,
+}) => changed(line, (Map<String, Object?> json) {
+  final Map<String, Object?> recorded = (json['items']! as List<Object?>)
+      .cast<Map<String, Object?>>()
+      .firstWhere((Map<String, Object?> item) => item['type'] == 'Composition');
+  json['items'] = <Object?>[
+    <String, Object?>{
+      ...recorded,
+      'id': comp,
+      'size': <int>[width, height],
+      'frameRate': frameRate,
+      'duration': duration,
+    },
+  ];
+  json['activeComp'] = comp;
+});
+
+/// The reply line of a project, [line], as one the engine has taken [steps] steps on: dirty
+/// when it stands any steps from where it opened, clean at none.
+String withStepsTaken(String line, int steps) =>
+    withField(line, <Object>['dirty'], steps > 0);
+
+/// The reply line of a composition, [line], as the composition of [width] by [height] pixels,
+/// [frameRate] frames a second and [duration] seconds long.
+String withFigures(
+  String line, {
+  required int width,
+  required int height,
+  required double frameRate,
+  required double duration,
+}) => changed(line, (Map<String, Object?> json) {
+  json['width'] = width;
+  json['height'] = height;
+  json['frameRate'] = frameRate;
+  json['duration'] = duration;
+});
