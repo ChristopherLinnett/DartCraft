@@ -5,12 +5,19 @@ import 'package:test/test.dart';
 import 'packed_tree.dart';
 import 'test_tree.dart';
 
-/// What one published package's archive withholds, and what it must ship.
-/// Both are paths from the package's own root. A path ending in `/` names a
-/// folder and every file under it; a path holding a `/` names that exact
-/// file; a bare name names any file of that name, wherever it lies.
+/// What one published package's archive withholds, and what it must ship,
+/// and what only the machine writes beside them. All are paths from the
+/// package's own root: a path ending in `/` names a folder and every file
+/// under it, and any other path names that exact file — except on
+/// [excluded], where a bare name with no `/` names any file of that name
+/// wherever it lies, which is how `local.properties` stands withheld from
+/// every `android/` folder at once.
 final class ArchiveContents {
-  const ArchiveContents({required this.excluded, required this.required});
+  const ArchiveContents({
+    required this.excluded,
+    required this.required,
+    required this.machineLocal,
+  });
 
   /// The paths the archive may not hold: what exists only for working on the
   /// repository, held out by the package's own `.pubignore`.
@@ -19,6 +26,13 @@ final class ArchiveContents {
   /// The paths the archive must hold: what an app that depends on the
   /// package, and the example it ships, read or build.
   final List<String> required;
+
+  /// Files the machine writes into the package while one works on the
+  /// repository and no commit lists — build output, a `local.properties`.
+  /// One stands in the copy at each path before it is listed, so the lines
+  /// that withhold such files are weighed rather than assumed: withhold one
+  /// less and the listing names the file and the check fails.
+  final List<String> machineLocal;
 }
 
 /// Every published package whose archive is held here, each with its own
@@ -59,6 +73,11 @@ const archiveContents = <String, ArchiveContents>{
           'dartcraft/dart_craft_example/SurfaceProbe.kt',
       'example/ios/Runner/ExampleProbe.swift',
     ],
+    machineLocal: [
+      'build/made-by-the-machine.txt',
+      'example/build/made-by-the-machine.txt',
+      'example/android/local.properties',
+    ],
   ),
 };
 
@@ -85,6 +104,17 @@ void main() {
           p.split(p.relative(package.directory.path, from: root.path)),
         ),
     };
+    // The machine writes these while one works, and no commit lists them;
+    // they stand in the copy before either listing, as they stand in a real
+    // checkout and a real export, so the lines that withhold them bite.
+    for (final entry in archiveContents.entries) {
+      for (final file in entry.value.machineLocal) {
+        packing.copy.write(
+          '${folders[entry.key]!}/$file',
+          'made by the machine, listed by no commit\n',
+        );
+      }
+    }
   });
 
   tearDownAll(() => packing.delete());
@@ -111,10 +141,27 @@ void main() {
             reason: '$name: the listing holds nothing of it',
           );
 
+          // A listing weighs a link as the link it is; pub weighs it by what
+          // it leads to — a folder link as every file of that folder — and
+          // that walk is more than any listing of a copy can show. A
+          // published package therefore ships no link of its own.
+          final links = [
+            for (final file in packed)
+              if (isLink(packing.copy.root, '$folder/$file')) file,
+          ];
+          expect(
+            links,
+            isEmpty,
+            reason:
+                '$name: the archive would ship a link, whose bytes '
+                'and walk stand where its own words point',
+          );
+
           final withheld = [
             for (final path in contents.excluded)
               for (final file in packed)
-                if (_namedBy(path, file)) '$path holds $file',
+                if (_names(path, file, bareNameAnywhere: true))
+                  '$path holds $file',
           ];
           expect(
             withheld,
@@ -124,7 +171,10 @@ void main() {
 
           final missing = [
             for (final path in contents.required)
-              if (!packed.any((file) => _namedBy(path, file))) path,
+              if (!packed.any(
+                (file) => _names(path, file, bareNameAnywhere: false),
+              ))
+                path,
           ];
           expect(
             missing,
@@ -136,7 +186,10 @@ void main() {
           final unshipped = [
             for (final cited
                 in examplePaths.allMatches(readme).map((match) => match[0]!))
-              if (!packed.any((file) => _namedBy(cited, file))) cited,
+              if (!packed.any(
+                (file) => _names(cited, file, bareNameAnywhere: false),
+              ))
+                cited,
           ];
           expect(
             unshipped,
@@ -150,11 +203,15 @@ void main() {
 }
 
 /// Whether the packed path [file], from the package's own root, is one
-/// [path] names: a folder and all under it when [path] ends in `/`, that
-/// exact file when it holds a `/`, and any file of that name when it is a
-/// bare name.
-bool _namedBy(String path, String file) => path.endsWith('/')
+/// [path] names. A [path] ending in `/` names that folder and every file
+/// under it. Any other [path] names that exact file of the archive — only a
+/// bare [path], one holding no `/`, may when [bareNameAnywhere] also name
+/// any file of that name wherever it lies, which is how one withheld entry
+/// covers `local.properties` in every `android/` folder at once, while a
+/// required bare name must stand where the archive root names it.
+bool _names(String path, String file, {required bool bareNameAnywhere}) =>
+    path.endsWith('/')
     ? file.startsWith(path)
-    : path.contains('/')
-    ? file == path || file.startsWith('$path/')
-    : p.posix.basename(file) == path;
+    : bareNameAnywhere && !path.contains('/')
+    ? p.posix.basename(file) == path
+    : file == path;

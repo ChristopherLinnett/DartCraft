@@ -21,43 +21,70 @@ import 'test_tree.dart';
 /// rule above it. The `.gitignore` files of the tree outside that folder
 /// hold no rule while that listing runs, and stand as they were after it;
 /// the rules inside it stay, as they do in pub's own walk, and so do the
-/// `.pubignore` ones written beside each. What only the machine holds and
-/// no commit lists — a build folder, a `local.properties` — is no file of
-/// the tree and in no listing of it; the `.pubignore` lines that hold
-/// those out of a copy hold them out of an export alike, and the dry run
-/// asked of such a copy shows each.
+/// `.pubignore` ones written beside each. What only the machine writes into
+/// a package while one works on the repository — a build folder, a
+/// `local.properties` — is no file of the tree and in no listing until a
+/// test writes one into the copy; the archive check writes the
+/// representatives its data names, so the lines that hold such files back
+/// are weighed rather than assumed.
+///
+/// A link of the tree stands in the copy as the same link, with its own
+/// words, since a commit holds the link and never what lies beyond it, and
+/// a listing of the copy weighs it as git lists it. Pub weighs a link by
+/// what it leads to: a link to a file as the file's bytes, a link to a
+/// folder as every file of that folder, and a link to nothing as a
+/// refusal of its own. The last two are more than this listing can show,
+/// because git names a link and never walks into one, so a test that
+/// weighs a package's archive fails by name on any link in that package's
+/// folder.
 ///
 /// Pub holds a few rules of its own above every ignore file — no dot-file,
 /// no `pubspec.lock` — so its listings drop some inert files of the copy
 /// that these listings keep; no path a test of the archive names is one.
 final class Packing {
-  /// The tree at [root], copied whole into a repository of its own.
-  static Future<Packing> of(Directory root, Shell shell) async {
-    final packing = Packing._(shell);
-    final files = await filesOf(root, shell);
-    for (final file in files) {
-      if (isLink(root, file)) continue;
-      final held = File(p.join(root.path, file));
-      File(p.join(packing.copy.root.path, file))
-        ..parent.createSync(recursive: true)
-        ..writeAsBytesSync(held.readAsBytesSync());
-    }
-    for (final file in files) {
-      if (p.basename(file) == '.gitignore') {
-        packing._treeGitignores[file] = packing.copy.textOf(file);
+  /// The tree at [root], copied whole into a repository of its own. The
+  /// copy stands in the empty folder [at] when a test needs to know where
+  /// it stood: whatever throws after the copy's making takes the copy down
+  /// with it, so a caller may register its removal only once the making has
+  /// answered.
+  static Future<Packing> of(
+    Directory root,
+    Shell shell, {
+    Directory? at,
+  }) async {
+    final packing = Packing._(shell, at);
+    try {
+      final files = await filesOf(root, shell);
+      for (final file in files) {
+        if (isLink(root, file)) {
+          packing.copy.link(file, Link(p.join(root.path, file)).targetSync());
+          continue;
+        }
+        final held = File(p.join(root.path, file));
+        File(p.join(packing.copy.root.path, file))
+          ..parent.createSync(recursive: true)
+          ..writeAsBytesSync(held.readAsBytesSync());
       }
-    }
-    for (final file in files) {
-      if (p.basename(file) != '.pubignore') continue;
-      packing.copy.write(
-        p.posix.join(p.posix.dirname(file), '.gitignore'),
-        packing.copy.textOf(file),
-      );
+      for (final file in files) {
+        if (p.basename(file) == '.gitignore') {
+          packing._treeGitignores[file] = packing.copy.textOf(file);
+        }
+      }
+      for (final file in files) {
+        if (p.basename(file) != '.pubignore') continue;
+        packing.copy.write(
+          p.posix.join(p.posix.dirname(file), '.gitignore'),
+          packing.copy.textOf(file),
+        );
+      }
+    } catch (_) {
+      packing.delete();
+      rethrow;
     }
     return packing;
   }
 
-  Packing._(this.shell) : copy = TestTree.bare() {
+  Packing._(this.shell, Directory? at) : copy = TestTree.bare(at: at) {
     copy.git(['config', 'core.excludesFile', '/dev/null']);
   }
 
