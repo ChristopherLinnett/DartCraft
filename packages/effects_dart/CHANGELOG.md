@@ -2,6 +2,7 @@
 
 ## 0.6.0
 
+- The example sets `UIRequiresFullScreen`: on iPad iOS respects an orientation an app asks for at run only while its window is not resizable, and without the key the system leaves the example's window resizable on iPad and `SystemChrome.setPreferredOrientations` turns nothing there, where on iPhone and Android the same call turns the window as it always did.
 - A loop that plays a composition backwards and names no end fills `until` with 0, the end its direction moves towards, and shows its start again once it has reached it, where it was given the composition's duration and stood at 0 as a play that never ended; a backwards loop that begins at 0 or below, where the filled 0 leaves nothing to wrap back from, is refused as invalid parameters, and `playComp`, which fills every loop's end, is where the one rule stands.
 - A `PlaybackController.play` that its own numbers refuse — a time that is no finite number, a `rate` past the limit, such a backwards loop — is refused before the call takes anything up, as `seek` refuses seconds that are no number, so a play refused for its numbers leaves the play before it running.
 - Built against CraftBridge `11d2396c18b8`, moved from `9c2801979dac`. The API surface is unchanged.
