@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:craft_gate/craft_gate.dart';
@@ -38,9 +39,19 @@ import 'test_tree.dart';
 /// weighs a package's archive fails by name on any link in that package's
 /// folder.
 ///
-/// Pub holds a few rules of its own above every ignore file — no dot-file,
-/// no `pubspec.lock` — so its listings drop some inert files of the copy
-/// that these listings keep; no path a test of the archive names is one.
+/// Pub holds its own rules above every ignore file: no path with a segment
+/// starting in `.` reaches an archive, and no `pubspec.lock` does, whether
+/// git lists the path or not — a dry run shows no dot-file of a package,
+/// tracked or written beside itself, in a checkout or in a copy without
+/// git. The listings here apply the dot-file rule in one place, so the
+/// README check and the exclusion check weigh exactly what pub would
+/// pack; the other rule names no path under a published package of this
+/// repository, so nothing else stands kept that pub drops.
+///
+/// Every write the making of the copy does goes through one method, which
+/// refuses a path that climbs out of the copy or that stands on or runs
+/// through a link: a link would carry such a write to wherever its words
+/// point, outside the copy, while the listing still weighs only the link.
 final class Packing {
   /// The tree at [root], copied whole into a repository of its own. The
   /// copy stands in the empty folder [at] when a test needs to know where
@@ -61,9 +72,7 @@ final class Packing {
           continue;
         }
         final held = File(p.join(root.path, file));
-        File(p.join(packing.copy.root.path, file))
-          ..parent.createSync(recursive: true)
-          ..writeAsBytesSync(held.readAsBytesSync());
+        packing.writeBytes(file, held.readAsBytesSync());
       }
       for (final file in files) {
         if (p.basename(file) == '.gitignore') {
@@ -72,7 +81,7 @@ final class Packing {
       }
       for (final file in files) {
         if (p.basename(file) != '.pubignore') continue;
-        packing.copy.write(
+        packing.write(
           p.posix.join(p.posix.dirname(file), '.gitignore'),
           packing.copy.textOf(file),
         );
@@ -96,11 +105,41 @@ final class Packing {
 
   final Map<String, String> _treeGitignores = {};
 
+  /// Writes [bytes] at [file] inside the copy. Every write the making of
+  /// the copy does goes through this one method, which refuses a path that
+  /// climbs out of the copy and a path that stands on or runs through a
+  /// link: following a link would send the write wherever its words point,
+  /// outside the copy, while the listing weighs only the link.
+  void writeBytes(String file, List<int> bytes) {
+    final parts = p.posix.split(p.posix.normalize(file));
+    if (p.posix.isAbsolute(file) || parts.contains('..')) {
+      throw StateError('a making of the copy would write outside it: $file');
+    }
+    var stands = '';
+    for (final part in parts) {
+      stands = stands.isEmpty ? part : '$stands/$part';
+      if (isLink(copy.root, stands)) {
+        throw StateError(
+          'a making of the copy would write through a link: $file',
+        );
+      }
+    }
+    File(p.join(copy.root.path, file))
+      ..parent.createSync(recursive: true)
+      ..writeAsBytesSync(bytes);
+  }
+
+  /// Writes [text] at [file] inside the copy, under the one rule of
+  /// [writeBytes].
+  void write(String file, String text) => writeBytes(file, utf8.encode(text));
+
   /// What pub packs from a checkout: every file the copy lists under its
   /// own rules, the `.gitignore` files and the `.pubignore` ones both
   /// held, read from the copy's root down as pub reads them from a
-  /// repository's root down.
-  Future<List<String>> listed() => filesOf(copy.root, shell);
+  /// repository's root down, and the dot-paths among them left out, as
+  /// pub leaves them out of every archive.
+  Future<List<String>> listed() async =>
+      _asPubPacks(await filesOf(copy.root, shell));
 
   /// What pub packs of the package at [package] — a path from the copy's
   /// root — from a copy without git: pub reads that folder alone, so every
@@ -113,14 +152,23 @@ final class Packing {
         if (!p.posix.isWithin(package, entry.key)) entry.key: entry.value,
     };
     for (final file in held.keys) {
-      copy.write(file, '');
+      write(file, '');
     }
     final listedNow = await listed();
     for (final entry in held.entries) {
-      copy.write(entry.key, entry.value);
+      write(entry.key, entry.value);
     }
     return listedNow;
   }
+
+  /// Pub packs no dot-path: a path with a segment beginning in `.` reaches
+  /// no archive, git having listed it or not — a dry run shows none of
+  /// either context, tracked files among them — so the listings here give
+  /// it no more place than pub does.
+  static List<String> _asPubPacks(List<String> files) => [
+    for (final file in files)
+      if (!file.split('/').any((segment) => segment.startsWith('.'))) file,
+  ];
 
   /// Takes the copy away.
   void delete() => copy.root.deleteSync(recursive: true);

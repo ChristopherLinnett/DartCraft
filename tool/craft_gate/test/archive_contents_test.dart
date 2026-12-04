@@ -9,9 +9,11 @@ import 'test_tree.dart';
 /// and what only the machine writes beside them. All are paths from the
 /// package's own root: a path ending in `/` names a folder and every file
 /// under it, and any other path names that exact file — except on
-/// [excluded], where a bare name with no `/` names any file of that name
-/// wherever it lies, which is how `local.properties` stands withheld from
-/// every `android/` folder at once.
+/// [excluded], where a bare name with no `/` before its last character
+/// names whatever answers to that name wherever it lies, which is how
+/// `local.properties` stands withheld from every `android/` folder at
+/// once and `build/` from every `build` folder at once, as gitignore and
+/// pub read a rule of no slash.
 final class ArchiveContents {
   const ArchiveContents({
     required this.excluded,
@@ -75,6 +77,7 @@ const archiveContents = <String, ArchiveContents>{
     ],
     machineLocal: [
       'build/made-by-the-machine.txt',
+      'android/build/made-by-the-machine.txt',
       'example/build/made-by-the-machine.txt',
       'example/android/local.properties',
     ],
@@ -204,14 +207,24 @@ void main() {
 
 /// Whether the packed path [file], from the package's own root, is one
 /// [path] names. A [path] ending in `/` names that folder and every file
-/// under it. Any other [path] names that exact file of the archive — only a
-/// bare [path], one holding no `/`, may when [bareNameAnywhere] also name
-/// any file of that name wherever it lies, which is how one withheld entry
-/// covers `local.properties` in every `android/` folder at once, while a
-/// required bare name must stand where the archive root names it.
-bool _names(String path, String file, {required bool bareNameAnywhere}) =>
-    path.endsWith('/')
-    ? file.startsWith(path)
-    : bareNameAnywhere && !path.contains('/')
-    ? p.posix.basename(file) == path
-    : file == path;
+/// under it. Only an excluded [path] whose last `/` is its only one, a
+/// folder named bare, may when [bareNameAnywhere] also name that folder
+/// wherever it lies, which is how gitignore and pub read a rule of no
+/// slash: withheld so, `build/` stands out of every `build` folder at
+/// once, and narrowing the rule to the package root alone lets a nested
+/// one through to the archive. Any other [path] names that exact file of
+/// the archive — only a bare [path], one holding no `/`, may when
+/// [bareNameAnywhere] also name any file of that name wherever it lies,
+/// which is how one withheld entry covers `local.properties` in every
+/// `android/` folder at once, while a required bare name must stand where
+/// the archive root names it.
+bool _names(String path, String file, {required bool bareNameAnywhere}) {
+  if (path.endsWith('/')) {
+    return bareNameAnywhere && !path.substring(0, path.length - 1).contains('/')
+        ? file.startsWith(path) || file.contains('/$path')
+        : file.startsWith(path);
+  }
+  return bareNameAnywhere && !path.contains('/')
+      ? p.posix.basename(file) == path
+      : file == path;
+}

@@ -14,6 +14,13 @@ void main() {
     addTearDown(() {
       if (tree.root.existsSync()) tree.root.deleteSync(recursive: true);
     });
+    // A package folder with a .pubignore, and so a mirrored .gitignore to
+    // write beside it once the files are across: that read is where the
+    // blind below takes the making down, files of the copy already in
+    // place. Its path sorts after everything else of the tree.
+    tree.write('pkg/lib/pkg.dart', 'void main() {}\n');
+    tree.write('zzz/.pubignore', 'build/\n');
+    tree.commit();
     final at = Directory.systemTemp.createTempSync('craft-gate-packing-');
     await expectLater(
       Packing.of(tree.root, BlindsTheLastFile(SystemShell()), at: at),
@@ -25,12 +32,40 @@ void main() {
       reason: 'the half-made copy stands where the failed Packing.of left it',
     );
   });
+
+  test('Packing gives its own writes no way out of the copy through a '
+      'tracked link', () async {
+    final tree = TestTree();
+    addTearDown(() {
+      if (tree.root.existsSync()) tree.root.deleteSync(recursive: true);
+    });
+    final outside = Directory.systemTemp.createTempSync('craft-gate-outside-');
+    addTearDown(() => outside.deleteSync(recursive: true));
+    final victim = File(p.join(outside.path, 'written-through-a-link.txt'))
+      ..writeAsStringSync('untouched\n');
+    // A package folder with a .pubignore: the making of the copy writes the
+    // mirrored .gitignore beside it. A tracked link stands at exactly that
+    // destination, its words pointing at the file outside the copy; a
+    // listing of the copy weighs the link alone, so the write must be the
+    // one to refuse it.
+    tree.write('pkg/.pubignore', 'build/\n');
+    tree.write('pkg/lib/pkg.dart', 'void main() {}\n');
+    tree.link('pkg/.gitignore', victim.path);
+    tree.commit();
+    await expectLater(Packing.of(tree.root, SystemShell()), throwsStateError);
+    expect(
+      victim.readAsStringSync(),
+      'untouched\n',
+      reason: 'a write of the making of the copy went out through the link',
+    );
+  });
 }
 
 /// The machine's tools, except that the last file a listing has just
-/// answered turns unreadable where it stands: it stays listed, so the copy
-/// being made from that listing fails reading it part way through, files of
-/// it already in place.
+/// answered turns into a link to itself where it stood: a commit holds
+/// the link and the listing still names it, so the copy is made around
+/// it and only its read fails part way through the making — a loop is a
+/// shape of paths, no permission a run may be privileged over.
 final class BlindsTheLastFile implements Shell {
   /// Wrapping the real tools: only [read] differs, and only for a listing.
   BlindsTheLastFile(this._inner);
@@ -49,13 +84,12 @@ final class BlindsTheLastFile implements Shell {
       directory: directory,
     );
     if (listing != null && arguments.contains('ls-files')) {
-      Process.runSync('chmod', [
-        '000',
-        p.join(
-          directory.path,
-          listing.split('\x00').where((file) => file.isNotEmpty).last,
-        ),
-      ]);
+      final blind = p.join(
+        directory.path,
+        listing.split('\x00').where((file) => file.isNotEmpty).last,
+      );
+      File(blind).deleteSync();
+      Link(blind).createSync(p.basename(blind));
     }
     return listing;
   }
