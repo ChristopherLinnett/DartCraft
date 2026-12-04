@@ -6,8 +6,8 @@
 // from Dart, on the same texture; during a play, the play is over after the return, the return
 // draws once, and no frame follows for a second of pumps; a show asked while the app is off the
 // screen is answered only after the return, with the frame it asked for; memory running short
-// off the screen leaves one loss and tells Dart nothing more, and the return draws; and the
-// engine lives through the trip whole, answering afterwards the composition made before it.
+// off the screen adds no loss and no error, and the return draws once; and the engine lives
+// through the trip whole, answering afterwards the composition made before it.
 // Every test sets its own window upright before it starts, so it runs from the window it sets
 // rather than one an earlier run left the device standing in. Everything is the scene of
 // `preview_scene.dart` — the same engine, composition and readings the preview and rotation
@@ -291,8 +291,8 @@ void main() {
       timeout: testLimit,
     );
 
-    boundedTestWidgets('memory running short while the app is off the screen leaves one loss, tells '
-        'Dart nothing more, and the return draws once, with the engine\'s GPU '
+    boundedTestWidgets('memory running short while the app is off the screen adds no loss and no '
+        'error, and the return draws once, with the engine\'s GPU '
         '${gpu.name}', (WidgetTester tester) async {
       final PreviewScene scene = await PreviewScene.start(gpu);
       await windowUpright(tester);
@@ -305,9 +305,13 @@ void main() {
       await textureOf(tester, controller);
       await leave(handle);
 
-      // Two tells of memory running short, one level apart: on the platform that takes its
-      // surface again for each, the preview has already lost it and has nothing new to say;
-      // on the other, the tell is only heard. Neither may reach Dart as a second loss.
+      // Two tells of memory running short, one level apart: the levels Android tells a
+      // covered app at, and on iOS the system's own memory warning. Each reaches the app's
+      // memory path and no surface: the trip took the surface, once, and a memory tell
+      // takes no more, while the platform's preview tell says only what has changed — so
+      // no second loss is even sent. Repeats are absorbed at that tell upstream, where 'a
+      // cleanup gives a write up after its limit, and may come again and again' holds
+      // repeated cleanups to the one `lost` Dart is told.
       await answered(
         runShortOfMemory(androidLevel: 40),
         'the device being asked to run short of memory, at the first level',
