@@ -1270,16 +1270,26 @@ void main() {
             'the gesture weighs what the callback handed on at its '
             'sending, and refuses the breach the moment it sees it',
       );
-      expect(broken.hasEnded, isTrue);
-      expect(DocumentDoor.of(h.document).isBurstOpen, isFalse);
+      expect(
+        broken.hasEnded,
+        isFalse,
+        reason:
+            'the breach is refused at once, and the callback is still '
+            'awaited: the gesture ends only when it has run',
+      );
+      expect(
+        DocumentDoor.of(h.document).isBurstOpen,
+        isTrue,
+        reason: 'the burst ends with the callback, not before it',
+      );
       expect(
         commandParams(h.transport),
         isEmpty,
         reason: 'nothing of the gesture was made',
       );
-      // The change beside it lands in the stretch the callback waited through. The
-      // gesture is ended and said so before it — the change stands over no silent
-      // writing of the gesture's.
+      // The change beside it lands in the stretch the callback waited through, while
+      // the gesture is still ending: the change stands, and nothing of the gesture's
+      // writes over it.
       await h.document.engine.exec('another.command');
       await settle();
       expect(
@@ -1292,21 +1302,244 @@ void main() {
       held.complete();
       await settle();
       expect(
+        broken.error.value,
+        isA<InvalidParamsException>().having(
+          (InvalidParamsException failure) => failure.message,
+          'message',
+          contains('handed on a change after the refusal'),
+        ),
+        reason:
+            'the callback wrote after its refusal; the refusal the '
+            'gesture ends with names that late write',
+      );
+      expect(
         await broken.cancel(),
         isFalse,
         reason:
             'a cancel that meets such an ending answers false and '
-            'undoes nothing: the change beside it stands',
+            'undoes nothing: the late write stands beside the change '
+            'that came before it, and one undo could take that one '
+            'instead',
       );
       expect(
         commands(),
         <String>['another.command', command],
         reason:
-            'what a refused callback hands on after its refusal is the '
-            'callback\'s own, outside the ended gesture: no undo is sent, '
-            'for the gesture has nothing of its own above the change beside '
-            'it to take back',
+            'the refusal named the late write; it stands made, and '
+            'nothing is undone, for a change was made beside it and a '
+            'single undo cannot take the gesture\'s own back without '
+            'touching it',
       );
+    });
+
+    test('is still awaited: what callsAnswered lets go admits its next edit '
+        'only after the late write, and the ending is told when the '
+        'callback has run', () async {
+      final Harness h = Harness();
+      final ManualFrames frames = ManualFrames();
+      final Completer<void> held = Completer<void>();
+      List<String> commands() => <String>[
+        for (final Sent request in h.transport.requests)
+          (jsonDecode(request.json) as Map<String, Object?>)['command']!
+              as String,
+      ];
+      final DocumentGesture<double> broken = DocumentGesture<double>(
+        h.document,
+        frames: frames,
+        send: (double value) async {
+          await held.future;
+          await h.document.engine.exec(
+            command,
+            params: <String, Object?>{'value': value},
+          );
+          return null;
+        },
+      )..update(1);
+      frames.frame();
+      await settle();
+      expect(
+        broken.error.value,
+        isA<InvalidParamsException>().having(
+          (InvalidParamsException failure) => failure.message,
+          'message',
+          contains(
+            'a send callback hands the document\'s engine exactly one '
+            'command before its first await',
+          ),
+        ),
+        reason: 'refused by name at its sending, as ever',
+      );
+      expect(
+        broken.hasEnded,
+        isFalse,
+        reason:
+            'nothing waiting on the gesture\'s end is told it has ended '
+            'while its callback can still write',
+      );
+      // What an app keeps behind the gesture's calls: the next edit of its
+      // edit turn, let go the moment callsAnswered completes.
+      unawaited(
+        broken.callsAnswered.then((_) => h.document.engine.exec('next.edit')),
+      );
+      await settle();
+      expect(
+        commands(),
+        isEmpty,
+        reason:
+            'callsAnswered waits for the refused callback: what it frees '
+            'admits nothing beside the gesture before the gesture has '
+            'written',
+      );
+      held.complete();
+      await settle();
+      expect(
+        commands(),
+        <String>[command, 'next.edit'],
+        reason:
+            'the callback is awaited: its late write stands, and what its '
+            'being answered frees is handed on after it',
+      );
+      expect(
+        broken.error.value,
+        isA<InvalidParamsException>().having(
+          (InvalidParamsException failure) => failure.message,
+          'message',
+          contains('handed on a change after the refusal'),
+        ),
+        reason: 'the refusal the gesture ends with names the late write',
+      );
+      expect(broken.hasEnded, isTrue);
+      expect(DocumentDoor.of(h.document).isBurstOpen, isFalse);
+    });
+
+    test('when it breaks a call after the first is awaited too: the settling '
+        'waits on the call made through it, not on the answered call before '
+        'it', () async {
+      final Harness h = Harness();
+      final ManualFrames frames = ManualFrames();
+      final Completer<void> held = Completer<void>();
+      int sends = 0;
+      List<String> commands() => <String>[
+        for (final Sent request in h.transport.requests)
+          (jsonDecode(request.json) as Map<String, Object?>)['command']!
+              as String,
+      ];
+      final DocumentGesture<double> broken = DocumentGesture<double>(
+        h.document,
+        frames: frames,
+        send: (double value) async {
+          sends++;
+          if (sends == 1) {
+            // The first call keeps the contract: its command stands handed
+            // on before the callback lets go.
+            await h.document.engine.exec(
+              command,
+              params: <String, Object?>{'value': value},
+            );
+            return null;
+          }
+          await held.future;
+          await h.document.engine.exec(
+            command,
+            params: <String, Object?>{'value': value},
+          );
+          return null;
+        },
+      )..update(1);
+      frames.frame();
+      await settle();
+      expect(
+        broken.error.value,
+        isNull,
+        reason: 'the first call kept the contract',
+      );
+      broken.update(2);
+      frames.frame();
+      await settle();
+      expect(
+        broken.error.value,
+        isA<InvalidParamsException>(),
+        reason: 'the second call breaks it, and is refused at its sending',
+      );
+      expect(
+        broken.hasEnded,
+        isFalse,
+        reason:
+            'the settling waits on the call the breach was made '
+            'through — this one, made since the last frame — and not on '
+            'the answered call before it',
+      );
+      held.complete();
+      await settle();
+      expect(broken.hasEnded, isTrue);
+      expect(commands(), <String>[
+        command,
+        command,
+      ], reason: 'the first call, and the refused callback\'s late write');
+    });
+
+    test('whose late write stands alone has it taken back, as the gesture\'s '
+        'own step, by a cancel that reaches the ending', () async {
+      final Harness h = Harness();
+      final ManualFrames frames = ManualFrames();
+      final Completer<void> held = Completer<void>();
+      List<String> commands() => <String>[
+        for (final Sent request in h.transport.requests)
+          (jsonDecode(request.json) as Map<String, Object?>)['command']!
+              as String,
+      ];
+      final DocumentGesture<double> broken = DocumentGesture<double>(
+        h.document,
+        frames: frames,
+        send: (double value) async {
+          await held.future;
+          await h.document.engine.exec(
+            command,
+            params: <String, Object?>{'value': value},
+          );
+          return null;
+        },
+      )..update(1);
+      frames.frame();
+      await settle();
+      expect(
+        broken.error.value,
+        isA<InvalidParamsException>(),
+        reason: 'the breach is refused at its sending',
+      );
+      // The drag is cancelled while the refused callback still runs.
+      final Future<bool> restored = broken.cancel();
+      await settle();
+      // That one `edit.undo` takes a lone late write back on its own was run
+      // of the engine at the pin: the late write makes its step, and stands
+      // one step above the state the gesture began from.
+      h.engine.history(withStepOnTop(recorded(harnessHistory), id: 'sLate'));
+      held.complete();
+      await settle();
+      expect(
+        await restored,
+        isTrue,
+        reason:
+            'one undo step takes the late write back alone, touching no '
+            'change beside it: it is undone as the gesture\'s own step',
+      );
+      expect(commands(), <String>[
+        command,
+        EngineCommandIds.editUndo,
+      ], reason: 'the taking-back is sent, and it is the gesture\'s undo');
+      expect(
+        broken.error.value,
+        isA<InvalidParamsException>().having(
+          (InvalidParamsException failure) => failure.message,
+          'message',
+          contains('handed on a change after the refusal'),
+        ),
+        reason:
+            'the refusal names the late write whoever ends the gesture '
+            'with',
+      );
+      expect(broken.hasEnded, isTrue);
+      expect(DocumentDoor.of(h.document).isBurstOpen, isFalse);
     });
   });
 
