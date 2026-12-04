@@ -1,0 +1,18 @@
+# Flutter's own repository at the release a run names: written once, and used by every run of this workflow,
+# so a run's own steps hold only what is its own. A run names its Flutter release in the workflow's env, the
+# one place either is written. The checkout stays in each run, before this action: the runner reads a local
+# action from the checked-out tree, so the action cannot be the one to check it out.
+name: gate toolchain
+description: Flutter's own repository at the release a run names.
+inputs:
+  flutter-version:
+    description: The Flutter release to clone.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Flutter
+      shell: bash
+      run: |
+        git clone --quiet --depth 1 --branch "${{ inputs.flutter-version }}" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+        echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"

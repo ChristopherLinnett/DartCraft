@@ -210,7 +210,8 @@ class HoldingItself { HoldingItself? next; HoldingOne? one; }
       expect(
         problemsOf(
           '$_queue\nNothingOfIt ask(int handle);',
-          types: 'class NothingOfIt { int? length; NothingOfIt? next; List<int?>? all; }',
+          types:
+              'class NothingOfIt { int? length; NothingOfIt? next; List<int?>? all; }',
         ),
         isEmpty,
       );

@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- An opaque screen of the plugin's own, which `cover` puts over the app's main activity: the platform
+             then stops that activity, as it does when another app covers it, and the previews' surfaces are
+             taken. -->
+        <activity
+            android:name="io.github.christopherlinnett.apptrip.CoverActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Black.NoTitleBar" />
+    </application>
+</manifest>

@@ -424,8 +424,9 @@ void main() {
       await engine.shutDown();
       expect((await engine.recovery()).removed, ['a']);
       expect(
-        [for (final call in host.calls) call.$1]
-            .where((name) => name != 'startEngine' && name != 'beginSession'),
+        [
+          for (final call in host.calls) call.$1,
+        ].where((name) => name != 'startEngine' && name != 'beginSession'),
         ['shutDown', 'shutDown', 'recovery'],
       );
     });
@@ -535,18 +536,15 @@ void main() {
       );
     });
 
-    test(
-      'an engine list answered where the list goes, from a finding',
-      () async {
-        host.handlers['runningEngines'] = (arguments) => ['text'];
-        await expectLater(
-          bridge.runningEngines(),
-          refusedIn(
-            'the bridge answered which engines run in a way this version cannot read',
-          ),
-        );
-      },
-    );
+    test('an engine list answered where the list goes, from a finding', () async {
+      host.handlers['runningEngines'] = (arguments) => ['text'];
+      await expectLater(
+        bridge.runningEngines(),
+        refusedIn(
+          'the bridge answered which engines run in a way this version cannot read',
+        ),
+      );
+    });
 
     test('an engine list whose list is of its shape and one element is not, '
         'from a finding', () async {
@@ -597,32 +595,29 @@ void main() {
       );
     });
 
-    test(
-      'default folders answered a message short of its last field',
-      () async {
-        // Seven fields under the folders message's tag: what crosses is a tagged folders message,
-        // and the decode of it reads past the list that crossed. That is the reply's own wrong
-        // shape, and it is refused in the reply's words like any other.
-        host.handlers['appDefaultFolders'] = (arguments) => [
-          crossedMessage(foldersKind, <Object?>[
-            '/c',
-            null,
-            '/c/config',
-            '/c/cache',
-            '/c/models',
-            '/c/staged',
-            null,
-          ]),
-        ];
-        await expectLater(
-          bridge.appDefaultFolders(),
-          refusedIn(
-            'the bridge answered the default folders in a way this version cannot '
-            'read',
-          ),
-        );
-      },
-    );
+    test('default folders answered a message short of its last field', () async {
+      // Seven fields under the folders message's tag: what crosses is a tagged folders message,
+      // and the decode of it reads past the list that crossed. That is the reply's own wrong
+      // shape, and it is refused in the reply's words like any other.
+      host.handlers['appDefaultFolders'] = (arguments) => [
+        crossedMessage(foldersKind, <Object?>[
+          '/c',
+          null,
+          '/c/config',
+          '/c/cache',
+          '/c/models',
+          '/c/staged',
+          null,
+        ]),
+      ];
+      await expectLater(
+        bridge.appDefaultFolders(),
+        refusedIn(
+          'the bridge answered the default folders in a way this version cannot '
+          'read',
+        ),
+      );
+    });
 
     test('default folders whose font list holds what is no path', () async {
       // The message crosses under its own codec tag, so nothing refuses it before the font list

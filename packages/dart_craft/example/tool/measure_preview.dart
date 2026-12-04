@@ -56,8 +56,8 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:app_trip/app_trip.dart';
 import 'package:dart_craft/dart_craft.dart';
-import 'package:dart_craft_example/app_trip.dart';
 import 'package:dart_craft_example/main.dart' show standInNoun;
 import 'package:dart_craft_example/preview_box.dart';
 import 'package:dart_craft_example/stand_in.dart';

@@ -1,0 +1,7 @@
+# The trip is held to the same analysis as everything else in the repository.
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+    - ios/**
+include: package:craft_gate/analysis_options.yaml

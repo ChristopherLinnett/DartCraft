@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../common/playhead_gesture.dart';
 import 'time_scale.dart';
 
 /// Where a composition's playhead is, in seconds: where it was put, while the engine has not
@@ -31,14 +32,7 @@ final class Playhead extends ValueNotifier<double> {
   /// there meanwhile.
   DocumentGesture<double> begin() {
     _last?.pending.removeListener(_show);
-    return _last = DocumentGesture<double>(
-      _document,
-      send: (double seconds) async {
-        await _document.engine.time.set_(time: seconds);
-        // The engine has nothing to say of putting the playhead anywhere it is asked.
-        return null;
-      },
-    )..pending.addListener(_show);
+    return _last = playheadGesture(_document)..pending.addListener(_show);
   }
 
   /// Puts the playhead at [seconds], and completes once the document has read where the engine has

@@ -1,7 +1,6 @@
 package io.github.christopherlinnett.dartcraft.dart_craft_example
 
 import android.app.Activity
-import android.content.Intent
 import android.graphics.Color
 import android.os.Debug
 import android.os.Handler
@@ -20,10 +19,8 @@ import io.github.christopherlinnett.dartcraft.PACER_THREAD_NAME
  * never makes such a write, since its previews stop writing before a cleanup returns; this is how the failure it
  * guards against is seen at all.
  *
- * `cover` puts an opaque activity of the app's own over the main one, which the platform answers as it answers another
- * app covering it, and `uncover` takes it away again. `trim` (the level) tells the activity what the platform tells it
- * when memory runs short, and `memory` answers what the app holds, in kilobytes, as the system counts it: `totalPss`,
- * `graphics`, `javaHeap` and `nativeHeap`.
+ * `memory` answers what the app holds, in kilobytes, as the system counts it: `totalPss`, `graphics`, `javaHeap`
+ * and `nativeHeap`.
  *
  * `pacerThreads` answers how many preview pacer threads are alive. `keepScreenOn` keeps the screen on for as long
  * as the activity shows. `closedReader` makes the producer and writes it once. Each time the platform takes the
@@ -76,18 +73,6 @@ class SurfaceProbe(
                 producer = null
                 held = null
                 result.success(seen.toList())
-            }
-            "cover" -> {
-                activity.startActivity(Intent(activity, CoverActivity::class.java))
-                result.success(true)
-            }
-            "uncover" -> {
-                CoverActivity.current?.finish()
-                result.success(true)
-            }
-            "trim" -> {
-                activity.onTrimMemory(call.argument<Int>("level") ?: 0)
-                result.success(true)
             }
             "memory" -> {
                 val info = Debug.MemoryInfo()

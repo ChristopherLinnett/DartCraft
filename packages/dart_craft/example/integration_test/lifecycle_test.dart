@@ -1,7 +1,7 @@
 import 'dart:async';
 
+import 'package:app_trip/app_trip.dart';
 import 'package:dart_craft/dart_craft.dart';
-import 'package:dart_craft_example/app_trip.dart';
 import 'package:dart_craft_example/stand_in.dart';
 import 'package:dart_craft_example/texture_check.dart';
 import 'package:flutter_test/flutter_test.dart';

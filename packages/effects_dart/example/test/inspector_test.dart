@@ -2479,8 +2479,8 @@ void main() {
       expect(cell('50'), findsOneWidget);
     });
 
-    testWidgets('before it was read names nothing: it is not asked for again, '
-        'and nothing is shown as being read', (WidgetTester tester) async {
+    testWidgets('before it was read names nothing, and the rounds rest: '
+        'nothing is shown as being read', (WidgetTester tester) async {
       final InspectorScene scene = InspectorScene()
         ..select(<int>[sceneLayer, 999]);
       final Rig rig = await open(tester, scene: scene);

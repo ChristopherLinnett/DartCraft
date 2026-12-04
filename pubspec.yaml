@@ -1,8 +1,8 @@
 name: dart_craft_workspace
 description: >-
   The workspace of the DartCraft repository: the core package, the effects
-  plugin, the gate, the waits both examples' integration tests share, and the
-  two example apps, in one resolution.
+  plugin, the gate, the waits and the trip off the screen both examples'
+  integration tests share, and the two example apps, in one resolution.
 publish_to: none
 
 workspace:
@@ -12,6 +12,7 @@ workspace:
   - packages/effects_dart/example
   - tool/craft_gate
   - tool/integration_waits
+  - tool/app_trip
 
 environment:
   sdk: ^3.14.0

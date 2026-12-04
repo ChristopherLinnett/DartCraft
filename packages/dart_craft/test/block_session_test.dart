@@ -233,41 +233,38 @@ void main() {
       expect(blocks.counts, {1});
     });
 
-    test(
-      'a joined answer is taken as it arrives and freed once, and heard once '
-      'by however many listen',
-      () async {
-        final ours = await engine();
-        final answer = blockOf('{"a":2}');
-        final held = [HeldJobMessage(job: 9, handle: 7, method: 'export')];
-        host.handlers['listJobs'] = (arguments) => [
-          [...held],
-        ];
-        host.handlers['awaitJob'] = (arguments) => [answer];
-        host.handlers['forgetJob'] = (arguments) {
-          held.clear();
-          return [null];
-        };
-        final job = (await ours.jobs()).single;
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-        // Its block is taken, read and given back before anything listens: a hearing is no part of who owns it.
-        expect(host.taken, [(host.session, answer.address)]);
-        expect(freesWhenTaken.values, [0]);
-        expect(blocks.counts, {1});
-        expect(host.callsOf('forgetJob'), isEmpty);
-        expect(await job.result, {'a': 2});
-        expect(await job.result, {'a': 2});
-        expect(await job.result.timeout(const Duration(seconds: 5)), {'a': 2});
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-        expect(host.callsOf('forgetJob'), [
-          [9],
-        ]);
-        expect(host.taken, hasLength(1));
-        expect(blocks.counts, {1});
-        expect(await ours.jobs(), isEmpty);
-        expect(host.callsOf('awaitJob'), hasLength(1));
-      },
-    );
+    test('a joined answer is taken as it arrives and freed once, and heard once '
+        'by however many listen', () async {
+      final ours = await engine();
+      final answer = blockOf('{"a":2}');
+      final held = [HeldJobMessage(job: 9, handle: 7, method: 'export')];
+      host.handlers['listJobs'] = (arguments) => [
+        [...held],
+      ];
+      host.handlers['awaitJob'] = (arguments) => [answer];
+      host.handlers['forgetJob'] = (arguments) {
+        held.clear();
+        return [null];
+      };
+      final job = (await ours.jobs()).single;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      // Its block is taken, read and given back before anything listens: a hearing is no part of who owns it.
+      expect(host.taken, [(host.session, answer.address)]);
+      expect(freesWhenTaken.values, [0]);
+      expect(blocks.counts, {1});
+      expect(host.callsOf('forgetJob'), isEmpty);
+      expect(await job.result, {'a': 2});
+      expect(await job.result, {'a': 2});
+      expect(await job.result.timeout(const Duration(seconds: 5)), {'a': 2});
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(host.callsOf('forgetJob'), [
+        [9],
+      ]);
+      expect(host.taken, hasLength(1));
+      expect(blocks.counts, {1});
+      expect(await ours.jobs(), isEmpty);
+      expect(host.callsOf('awaitJob'), hasLength(1));
+    });
 
     test('a recovery report', () async {
       final block = blockOf(

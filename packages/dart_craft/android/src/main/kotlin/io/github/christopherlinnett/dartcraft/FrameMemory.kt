@@ -54,6 +54,36 @@ object CLibraryMemory : FrameMemory {
     }
 }
 
+/**
+ * The host's copy of a frame into native memory, timed by the host that makes it, for a program that measures.
+ *
+ * Only the copy is timed: where the block came from, and what was answered with it, are outside the span. The two
+ * numbers live here, where they lived before any frame was copied, so a frame costs two reads of the monotonic clock
+ * and two stores into what the process already held: nothing is allocated, nothing is logged and nothing is sent,
+ * whether anyone is reading or not. A program that measures asks for them when it wants them, which is the only way
+ * either ever crosses to Dart, and a frame nobody measures crosses the one message it always did.
+ *
+ * [copies] is what makes [lastNanos] one frame's own: a program that has one frame in flight reads the count, waits
+ * for its frame and reads again, and the time beside the second count is of the copy of the frame it waited for,
+ * and of no other, when the count has moved by one.
+ */
+object FrameCopyClock {
+    private val counted = AtomicLong()
+    private val last = AtomicLong()
+
+    /** How many of the host's copies of a frame have been timed since the process started. */
+    val copies: Long get() = counted.get()
+
+    /** The nanoseconds the host's last copy of a frame took, or 0 when it has timed none. */
+    val lastNanos: Long get() = last.get()
+
+    /** Says that one copy of a frame took [nanos]. Only the host's own copy of a frame is ever timed. */
+    internal fun copied(nanos: Long) {
+        last.set(nanos)
+        counted.incrementAndGet()
+    }
+}
+
 private const val BYTES_PER_PIXEL = 4
 
 /**
@@ -84,6 +114,8 @@ private val PixelFormat.words: String
  * The block's address is put in [block] the moment it exists, so that whoever makes this call can give the block
  * back if the call ends any other way than by answering: the block is the call's until its answer is sent.
  *
+ * The copy is the one step that is timed, and its time is left with [FrameCopyClock].
+ *
  * Throws the bridge's own `bad-frame` for a frame that is not what was asked for, or whose bytes are not its size,
  * before anything is allocated, and `no-memory` when the C library has none.
  */
@@ -107,6 +139,8 @@ internal fun FrameBytes.copiedTo(
     val address = memory.allocate(size)
     if (address == 0L) throw FlutterError("no-memory", "there is no memory for a frame of $size bytes", null)
     block.set(address)
+    val startedAt = System.nanoTime()
     memory.copy(data, address)
+    FrameCopyClock.copied(System.nanoTime() - startedAt)
     return FrameMessage(address = address, byteLength = size, width = wide, height = high)
 }

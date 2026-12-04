@@ -1,14 +1,14 @@
 // The scene that stands in for the engine under the inspector, held to the engine: each call the
-// engine was sent is made again, and has to be answered, refused, kept in the history and read as
-// the engine did.
+// session recorded is made again, and has to be answered, refused, kept in the history and read as
+// the engine answered it.
 
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'inspector_scene.dart';
+import 'inspector_session.dart';
 
 /// [value] as the engine writes it in its JSON: unchanged, to the last figure, except for the
 /// value a property gives with the playhead between two of its keyframes — the one value the
@@ -64,30 +64,14 @@ int _ticks(Object? seconds) =>
     ((seconds! as num).toDouble() * EngineTicks.perSecond).round();
 
 void main() {
-  final EngineJson fixture =
-      jsonDecode(File('test/fixtures/inspector_scene.json').readAsStringSync())!
-          as EngineJson;
-  final List<EngineJson> calls = (fixture['calls']! as List<Object?>)
-      .cast<EngineJson>();
+  final List<RecordedCall> calls = InspectorSession().calls;
 
   test('the scene makes of each call what the engine made of it', () {
     final InspectorScene scene = InspectorScene();
-    EngineJson property(String path) =>
-        scene.read(EngineTools.getProperty, <String, Object?>{
-              'comp': sceneComposition,
-              'layer': sceneLayer,
-              'path': path,
-            })!
-            as EngineJson;
-    // Each effect's uid and path, and its properties' uids, paths and values.
-    List<Object?> effects() {
-      final EngineJson layer =
-          scene.read(EngineTools.getLayer, <String, Object?>{
-                'comp': sceneComposition,
-                'layer': sceneLayer,
-                'depth': 3,
-              })!
-              as EngineJson;
+    // Each effect's uid and path, and its properties' uids, paths and values, of a reply that
+    // answers a read of the layer.
+    List<Object?> effectsOf(Object? layerReply) {
+      final EngineJson layer = layerReply! as EngineJson;
       List<EngineJson> under(Object? node) =>
           ((node! as EngineJson)['children']! as List<Object?>)
               .cast<EngineJson>();
@@ -111,21 +95,21 @@ void main() {
     }
 
     for (int at = 0; at < calls.length; at++) {
-      final EngineJson call = calls[at];
-      final String command = call['command']! as String;
-      final EngineJson params = call['params']! as EngineJson;
+      final RecordedCall recorded = calls[at];
+      final String command = recorded.call.command!;
+      final EngineJson params = recorded.call.commandParams;
       final String named = 'call $at: $command ${jsonEncode(params)}';
       if (command == EngineCommandIds.timeSet) {
         // The playhead is the editor's own state, which a test sets with no call.
         scene.setPlayhead((params['time']! as num).toDouble());
-      } else if (call case {'refused': final String words}) {
+      } else if (recorded.call.refused) {
         expect(
           () => scene.command(command, params),
           throwsA(
             isA<CraftException>().having(
               (CraftException refused) => refused.message,
               'its words',
-              endsWith(words),
+              endsWith(recorded.call.text),
             ),
           ),
           reason: named,
@@ -133,15 +117,31 @@ void main() {
       } else {
         expect(
           scene.command(command, params),
-          asTheEngineHolds(call['answer']),
+          asTheEngineHolds(jsonDecode(recorded.call.text)),
           reason: named,
         );
       }
-      expect(scene.steps, call['steps'], reason: named);
-      for (final MapEntry<String, Object?>(key: String path, :Object? value)
-          in (call['reads']! as EngineJson).entries) {
-        final Object told = path == 'effects' ? effects() : property(path);
-        expect(told, asTheEngineHolds(value), reason: '$named, then $path');
+      // The steps the engine's history held after the call, its first state aside.
+      final EngineJson history =
+          jsonDecode(recorded.reads.first.text)! as EngineJson;
+      final int current = history['current']! as int;
+      expect(scene.steps, <String>[
+        for (final EngineJson state
+            in (history['states']! as List<Object?>).cast<EngineJson>())
+          if ((state['index']! as int) > 0 &&
+              (state['index']! as int) <= current)
+            state['label']! as String,
+      ], reason: named);
+      for (final SessionLine read in recorded.reads.skip(1)) {
+        final bool ofTheLayer = read.tool == EngineTools.getLayer;
+        final Object? told = ofTheLayer
+            ? effectsOf(scene.read(read.tool, read.arguments))
+            : scene.read(read.tool, read.arguments);
+        final Object? holds = ofTheLayer
+            ? effectsOf(jsonDecode(read.text))
+            : jsonDecode(read.text);
+        final String path = (read.arguments['path'] as String?) ?? 'effects';
+        expect(told, asTheEngineHolds(holds), reason: '$named, then $path');
         if (told case {'keys': final List<Object?> keys}) {
           // The engine never keeps two keyframes of one property at one time; what one holds
           // at next stands at a later tick than the tick before it holds at.

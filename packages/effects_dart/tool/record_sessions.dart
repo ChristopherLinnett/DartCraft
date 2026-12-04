@@ -1,4 +1,4 @@
-// The command of the recordings `tool/gate.yaml` registers: it makes the replies of the seven
+// The command of the recordings `tool/gate.yaml` registers: it makes the replies of the eight
 // recorded sessions of `test/fixtures` again, and the single replies of its `index.json`, by
 // sending each session's and each recipe's lines to the engine's own command line,
 // `effectcraft-cli mcp --empty`, the one the built parent holds, and writes the replies with the

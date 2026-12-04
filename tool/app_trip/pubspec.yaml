@@ -1,0 +1,22 @@
+name: app_trip
+description: The trip off the screen of both examples' integration tests, held once for both.
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  # The trip is a Flutter plugin of its own: its Dart hands the asks to its native side on a channel,
+  # and each example's integration tests take the plugin as they take any other.
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: io.github.christopherlinnett.apptrip
+        pluginClass: AppTripPlugin
+      ios:
+        pluginClass: AppTripPlugin
