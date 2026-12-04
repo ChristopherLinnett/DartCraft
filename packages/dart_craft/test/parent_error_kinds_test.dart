@@ -31,8 +31,9 @@ void main() {
   test('every kind the parent can refuse with has a type in Dart', () {
     // The pin sits at the workspace root above this package; the run that
     // is skipped has no built parent, and looking for one refuses.
-    final built = Parent.read(pinRepositoryFrom(Directory.current)!)
-        .built(Platform.environment);
+    final built = Parent.read(
+      pinRepositoryFrom(Directory.current)!,
+    ).built(Platform.environment);
     final file = File(p.join(built.path, _boundary));
     expect(
       file.existsSync(),

@@ -14,6 +14,9 @@
 #
 # Every package of the repository resolves from this checkout and from pub.dev, so the run needs no key or
 # secret, and it neither calls another repository's workflow nor is called by one.
+#
+# Beside the gate runs `floor`: the lowest Dart `dart_craft` declares itself built at, weighed on the Flutter
+# release paired to it. It holds the one other toolchain this repository names, and nothing else.
 name: gate
 
 on:
@@ -27,6 +30,10 @@ permissions:
 env:
   # The Flutter release the hosted gate runs on: the one place that names it.
   FLUTTER_VERSION: "3.50.0"
+  # The Flutter release whose Dart is the floor `dart_craft` declares, and the floor job's toolchain: the one
+  # place that names it. Point it at a release whose Dart sits under the declared floor and the floor job's
+  # own resolution refuses.
+  FLUTTER_VERSION_FLOOR: "3.44.0"
   # The one setting by which a run says it has no built parent. The gate reads it from the environment alone,
   # never from a file of the repository it runs over, and no run but this one sets it. It leaves nothing out of a
   # job that names a folder of built parents (CRAFTBRIDGE_PARENTS), should one ever run here.
@@ -44,10 +51,51 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Flutter's own repository at the release above.
-      - name: Flutter
-        run: |
-          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
-          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/gate-toolchain
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
       - run: flutter pub get --enforce-lockfile
       - run: dart run craft_gate:gate
+  # The floor `dart_craft` declares, weighed at its own toolchain beside the gate. The workspace resolves as one,
+  # at one toolchain, and the other members' bounds sit above this floor, so this job weighs the package alone:
+  # its own copy outside the workspace, resolved there, analysed under the gate's rules file read beside it, and
+  # tested whole but for the two test files that reach into the repository and its gate — those live with the
+  # workspace run above, and their refusal of a floor under their own bounds is this job's proof all the same.
+  floor:
+    runs-on: ubuntu-24.04
+    # The package's own resolution, analysis and tests: about twice what they take on this runner.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/gate-toolchain
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION_FLOOR }}
+      - name: The floor copy of dart_craft
+        run: |
+          # The copy drops only what belongs to the workspace rather than to the package: the line that resolves
+          # it as a member, the gate it takes as a dev tool, and the Flutter bound, which speaks of the iOS build
+          # and is the README's platform paragraph's to weigh, not this job's — its paired Flutter predates the
+          # Swift Package Manager default that bound holds. The rules stay the gate's one file, read beside it:
+          # that file asks for Flutter's own lints, which the gate used to bring, so the copy takes them itself.
+          floor_copy="$RUNNER_TEMP/floor/dart_craft"
+          mkdir -p "$(dirname "$floor_copy")"
+          cp -R packages/dart_craft "$floor_copy"
+          rm -rf "$floor_copy/build" "$floor_copy/example" "$floor_copy/.dart_tool"
+          cp tool/craft_gate/lib/analysis_options.yaml "$floor_copy/gate_options.yaml"
+          cd "$floor_copy"
+          sed -i \
+            -e '/^resolution: workspace$/d' \
+            -e '/^  craft_gate: any$/d' \
+            -e '/^  flutter: /d' \
+            pubspec.yaml
+          sed -i 's|^include: package:craft_gate/analysis_options.yaml$|include: ./gate_options.yaml|' analysis_options.yaml
+          # The two files that import the repository's gate: one skips whole without a built parent, the other
+          # lists the repository's own tree from git. The workspace run holds both, at the release above.
+          rm test/parent_error_kinds_test.dart test/testing_library_test.dart
+          flutter pub add --dev "flutter_lints:^6.0.0"
+      - name: Analyze at the floor
+        working-directory: ${{ runner.temp }}/floor/dart_craft
+        run: dart analyze --fatal-infos
+      - name: Test at the floor
+        working-directory: ${{ runner.temp }}/floor/dart_craft
+        run: flutter test

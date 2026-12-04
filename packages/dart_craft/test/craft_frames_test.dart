@@ -43,9 +43,9 @@ Uint8List _asRgba(Uint8List bgra) {
   return rgba;
 }
 
-Future<Uint8List> _readBack(ui.Image image) async =>
-    (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!.buffer
-        .asUint8List();
+Future<Uint8List> _readBack(ui.Image image) async => (await image.toByteData(
+  format: ui.ImageByteFormat.rawRgba,
+))!.buffer.asUint8List();
 
 /// An image of Flutter's own, for a decoder of a test's own to answer.
 Future<ui.Image> _anImage() {
