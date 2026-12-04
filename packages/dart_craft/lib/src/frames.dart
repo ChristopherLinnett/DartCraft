@@ -124,22 +124,24 @@ final class FrameData {
 }
 
 /// How a frame's pixels become an image without waiting: `dart:ui`'s `decodeImageFromPixelsSync`.
-typedef SyncFrameDecoder = ui.Image Function(
-  Uint8List pixels,
-  int width,
-  int height,
-  ui.PixelFormat format,
-);
+typedef SyncFrameDecoder =
+    ui.Image Function(
+      Uint8List pixels,
+      int width,
+      int height,
+      ui.PixelFormat format,
+    );
 
 /// How a frame's pixels become an image where the first way does not exist: `dart:ui`'s `decodeImageFromPixels`,
 /// which hands the image to [callback] later.
-typedef AsyncFrameDecoder = void Function(
-  Uint8List pixels,
-  int width,
-  int height,
-  ui.PixelFormat format,
-  ui.ImageDecoderCallback callback,
-);
+typedef AsyncFrameDecoder =
+    void Function(
+      Uint8List pixels,
+      int width,
+      int height,
+      ui.PixelFormat format,
+      ui.ImageDecoderCallback callback,
+    );
 
 void _decodeLater(
   Uint8List pixels,

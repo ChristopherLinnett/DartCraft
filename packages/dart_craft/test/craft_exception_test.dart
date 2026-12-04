@@ -89,7 +89,8 @@ const List<ReportRow> rows = <ReportRow>[
     'io',
     'cannot write /home/app/output.txt: No space left on device (os error 28)',
     <String, Object?>{
-      'detail': 'cannot write /home/app/output.txt: No space left on device (os error 28)',
+      'detail':
+          'cannot write /home/app/output.txt: No space left on device (os error 28)',
     },
     IoException,
     'io | cannot write /home/app/output.txt: No space left on device (os error 28)',
@@ -281,27 +282,22 @@ void main() {
   });
 
   group('a kind this version does not know', () {
-    test(
-      'becomes the internal kind, keeping the kind word and the message',
-      () {
-        final CraftException failure = CraftException.fromReport(
-          kind: 'memoryRefused',
-          message: 'the render needs more memory than this device has',
-          details: <String, Object?>{
-            'detail': 'a shape this version never saw',
-          },
-        );
-        expect(failure, isA<InternalErrorException>());
-        expect(
-          failure.toString(),
-          'memoryRefused: the render needs more memory than this device has',
-        );
-        expect(
-          partsOf(failure),
-          'internal | memoryRefused: the render needs more memory than this device has',
-        );
-      },
-    );
+    test('becomes the internal kind, keeping the kind word and the message', () {
+      final CraftException failure = CraftException.fromReport(
+        kind: 'memoryRefused',
+        message: 'the render needs more memory than this device has',
+        details: <String, Object?>{'detail': 'a shape this version never saw'},
+      );
+      expect(failure, isA<InternalErrorException>());
+      expect(
+        failure.toString(),
+        'memoryRefused: the render needs more memory than this device has',
+      );
+      expect(
+        partsOf(failure),
+        'internal | memoryRefused: the render needs more memory than this device has',
+      );
+    });
 
     test('a native failure reported by its type name keeps both', () {
       final CraftException failure = CraftException.fromReport(

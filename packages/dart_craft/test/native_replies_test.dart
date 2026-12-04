@@ -686,9 +686,12 @@ void main() {
       'not an object': '[]',
       'a list missing':
           '{"removed":[],"untouched":[],"refused":[],"failed":[]}',
-      'a text that is no text': '{"removed":[1],"untouched":[],"refused":[],"failed":[],"journal":[]}',
-      'a note with no reason': '{"removed":[],"untouched":[],"refused":[{"path":"a"}],"failed":[],"journal":[]}',
-      'a note that is no object': '{"removed":[],"untouched":[],"refused":[1],"failed":[],"journal":[]}',
+      'a text that is no text':
+          '{"removed":[1],"untouched":[],"refused":[],"failed":[],"journal":[]}',
+      'a note with no reason':
+          '{"removed":[],"untouched":[],"refused":[{"path":"a"}],"failed":[],"journal":[]}',
+      'a note that is no object':
+          '{"removed":[],"untouched":[],"refused":[1],"failed":[],"journal":[]}',
     };
     for (final MapEntry(key: name, value: text) in shapes.entries) {
       test('$name is refused, and its block freed once', () async {

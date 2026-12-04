@@ -8,7 +8,13 @@ repository: https://github.com/ChristopherLinnett/DartCraft
 resolution: workspace
 
 environment:
-  sdk: ^3.14.0
+  # The lowest Dart the package is built and tested at: the hosted floor run passes there, named by
+  # the Flutter release paired to it. One minor below, the analyzer refuses the private named
+  # parameters of `lib/src/jobs.dart`.
+  sdk: ^3.12.0
+  # The iOS side is Swift Package Manager only, with no podspec, and Swift Package Manager is Flutter
+  # 3.50's default: an app on an older Flutter cannot build it. The floor run cannot weigh this bound,
+  # since its paired Flutter predates the default; the README's platform paragraph is its proof.
   flutter: ">=3.50.0"
 
 dependencies:
@@ -17,7 +23,10 @@ dependencies:
   meta: ^1.17.0
 
 dev_dependencies:
-  analyzer: ^14.7.0
+  # Wide enough that the floor run resolves on Dart 3.12, where the newest 14.x wants Dart 3.13 and
+  # Flutter's own `meta` pin lets down only to 13.0; the workspace's lock still names 14.7, which is
+  # what every other run analyses with.
+  analyzer: ">=13.0.0 <15.0.0"
   craft_gate: any
   flutter_test:
     sdk: flutter

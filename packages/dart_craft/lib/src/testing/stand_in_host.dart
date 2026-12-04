@@ -73,10 +73,8 @@ const replyMethods = {'request', 'mcp', 'runJob', 'awaitJob'};
 
 /// How a test binding's messenger is told what answers a channel: `setMockMessageHandler` of `flutter_test`'s
 /// `TestDefaultBinaryMessenger`, handed over as it is.
-typedef SetMockMessageHandler = void Function(
-  String channel,
-  MessageHandler? handler,
-);
+typedef SetMockMessageHandler =
+    void Function(String channel, MessageHandler? handler);
 
 /// A start: the `noun` it names, the `folders` the engine is to start in, or `null` for the platform's own, and the
 /// `gpu` it asks for.
@@ -725,8 +723,9 @@ final class StandInHost {
     FutureOr<PreviewStarted> Function(PreviewPlayCall play) answer,
   ) => _on('playPreview', (arguments) {
     final play = _previewPlay(arguments);
-    return _preview(play.preview)
-        .play(_token(arguments), play, () => answer(play));
+    return _preview(
+      play.preview,
+    ).play(_token(arguments), play, () => answer(play));
   });
 
   /// Says when a stop of the preview it is handed is answered, or what it is refused with. The play is over as it is
