@@ -218,7 +218,9 @@ void main() {
       final before = await showAndSettle(controller, standInSource(), 1);
       await rig.mount(tester, controller);
       await leave(handle);
-      // Android takes the surface again for each trim, with no return between.
+      // A memory tell reaches the app's own memory path and touches no surface, on
+      // either platform: the surface is taken on leaving and handed back on return,
+      // and nothing in between.
       await answered(
         runShortOfMemory(),
         'the device being asked to run short of memory, the first time',

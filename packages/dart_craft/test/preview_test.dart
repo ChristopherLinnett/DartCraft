@@ -509,6 +509,62 @@ void main() {
       expect(heard, <PreviewState>[PreviewState.lost, PreviewState.ready]);
     });
 
+    test('a status told again while the preview stands at it is heard by no '
+        'listener, and the next status that differs is heard once', () async {
+      // A status equal to the one the preview stands at is no change, and the
+      // status's listenable tells changes alone: that is what absorbs a second
+      // native loss of a preview already lost, and its like for every other
+      // status, before any listener of an app can see it. Neither repeat is
+      // heard, of `ready` or of `lost`; the differing status after each is.
+      final controller = await created();
+      final heard = <PreviewState>[];
+      controller.handle.status.addListener(() {
+        heard.add(controller.handle.status.value.state);
+      });
+      // Standing ready, as after the surface's return: told the ready it stands
+      // at, the listener hears nothing; the loss that comes after is heard, once.
+      await host.reportPreview(
+        const PreviewReport(
+          preview: 1,
+          status: PreviewStatus(PreviewState.ready),
+        ),
+      );
+      expect(heard, <PreviewState>[PreviewState.ready]);
+      heard.clear();
+      await host.reportPreview(
+        const PreviewReport(
+          preview: 1,
+          status: PreviewStatus(PreviewState.ready),
+        ),
+      );
+      expect(heard, isEmpty);
+      await host.reportPreview(
+        const PreviewReport(
+          preview: 1,
+          status: PreviewStatus(PreviewState.lost),
+        ),
+      );
+      expect(heard, <PreviewState>[PreviewState.lost]);
+      heard.clear();
+      // Standing lost: told the same loss again, as the platform tells a repeat
+      // of its own while it holds the surface gone, the listener hears nothing;
+      // the ready of the surface's return is heard, once.
+      await host.reportPreview(
+        const PreviewReport(
+          preview: 1,
+          status: PreviewStatus(PreviewState.lost),
+        ),
+      );
+      expect(heard, isEmpty);
+      await host.reportPreview(
+        const PreviewReport(
+          preview: 1,
+          status: PreviewStatus(PreviewState.ready),
+        ),
+      );
+      expect(heard, <PreviewState>[PreviewState.ready]);
+    });
+
     test('the statistics and the size in use are the newest told', () async {
       final controller = await created();
       await host.reportPreview(

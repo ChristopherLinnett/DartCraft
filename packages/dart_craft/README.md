@@ -165,8 +165,9 @@ await preview.dispose();
   never falls back to the frame feed. What an app is told is the newest of each kind and cannot reach Dart while the
   app is suspended, so on its return an app may hear `lost` and `ready` together. A request made while the app is off
   the screen waits, and is drawn and answered once it is back.
-- **Android** takes the surface when the activity stops, and again for every memory trim while the app is in the
-  background, with no return between: the answer is the same each time, and is made before Dart hears `lost`.
+- **Android** takes the surface when the activity stops, and nothing takes it again while the app is in the
+  background: a memory trim reaches the app's own memory path and touches no surface, so a trip's surface is
+  handed back once, with the app's return.
   **iOS** goes `lost` at `didEnterBackground` and redraws at `willEnterForeground`; the display link of a play is
   stopped when the play ends. The frame feed needs no GPU, so the parent's own `BackgroundController`, which gives
   the GPU up and takes it back for an engine, is neither used nor fought. A rotation fires no callback of the
