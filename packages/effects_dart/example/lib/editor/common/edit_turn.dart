@@ -52,6 +52,22 @@ final class EditTurn extends ChangeNotifier implements ValueListenable<bool> {
     return true;
   }
 
+  /// Completes once the turn is free: now, if it is, or when the edit holding it gives it back.
+  /// Whoever waits on it waits for that edit's last write to have been answered and read too,
+  /// since that is what an edit holds the turn for.
+  Future<void> get free {
+    if (value) return Future<void>.value();
+    final Completer<void> freed = Completer<void>();
+    late void Function() told;
+    told = () {
+      if (!value) return;
+      removeListener(told);
+      freed.complete();
+    };
+    addListener(told);
+    return freed.future;
+  }
+
   void _tell() {
     if (_toTell) return;
     _toTell = true;

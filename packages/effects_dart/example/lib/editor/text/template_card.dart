@@ -303,6 +303,10 @@ class _ControlRow extends StatelessWidget {
             edits: edits,
             multiline: field.multiline,
             busy: busy,
+            // A control that takes a file is filled by an import, and an import is what the
+            // person's own finish of the field does — a leaving asks for no file: it has no way
+            // back from what the engine makes of one.
+            writesOnLeave: !field.takesFile,
             finish: (String written) => fill(field, written),
           )
         else ...<Widget>[

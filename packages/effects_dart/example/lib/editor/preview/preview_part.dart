@@ -40,5 +40,8 @@ const EditorPart previewPart = EditorPart(
   ),
 );
 
-Widget _previewPane(BuildContext context, ProjectSession session) =>
-    PreviewPane(session: session);
+Widget _previewPane(
+  BuildContext context,
+  ProjectSession session,
+  EditorPart part,
+) => PreviewPane(session: session);

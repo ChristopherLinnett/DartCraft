@@ -192,8 +192,8 @@ final class PreviewRig {
   /// A call of the engine's door: the typed commands the panes make. Each is answered with
   /// nothing, and what it changes is remembered, so the next round tells what the engine would
   /// hold: `time.set` moves the playhead and makes no step of the history, as the engine makes
-  /// none; every other command but a project's opening and saving is a write, and a step unless
-  /// the engine [folds] it into the step before.
+  /// none; a project's opening, saving, and the formats read of the export pane change nothing;
+  /// every other command is a write, and a step unless the engine [folds] it into the step before.
   Future<String> _command(RequestCall call) async {
     // The door's calls cross as one `exec` request whose parameters name the command.
     final Map<String, Object?> whole =
@@ -210,8 +210,11 @@ final class PreviewRig {
         playhead = (arguments['time']! as num).toDouble();
       case EngineCommandIds.fileOpen ||
           EngineCommandIds.fileSaveAs ||
-          EngineCommandIds.fileNewProject:
-        // Reading a project in, saving it, or starting one clean: no change to weigh.
+          EngineCommandIds.fileNewProject ||
+          EngineCommandIds.renderQueueFormats:
+        // Reading a project in, saving it, starting one clean, or asking the engine's export
+        // formats: no change to weigh. The formats ride a command because the engine answers
+        // commands, not because it changes anything.
         break;
       default:
         writes++;

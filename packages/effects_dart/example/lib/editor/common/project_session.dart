@@ -1,6 +1,8 @@
 import 'package:effects_dart/effects_dart.dart';
+import 'package:flutter/foundation.dart';
 
 import 'edit_turn.dart';
+import 'leave_finishes.dart';
 import 'project_store.dart';
 
 /// Starts the document an editor works in, which holds its own engine.
@@ -26,6 +28,53 @@ final class ProjectSession {
   /// project adds its ending here, and every one of them is run by [close], before the engine is
   /// asked to end.
   final List<Future<void> Function()> endings = <Future<void> Function()>[];
+
+  /// The finishes a leave asks: the parts that can hold an edit of the person's that is not
+  /// finished yet add to it through [onLeaving], and [settleForLeave] asks it before the engine
+  /// is asked anything of the project.
+  final LeaveFinishes _leaving = LeaveFinishes();
+
+  /// Whether a leaving of the project is on its way: the asking of the parts has begun and has
+  /// neither ended nor been refused. From its first line the fields of this project take no
+  /// typing — one handed a key while the asking stands puts it back, which is how a field of
+  /// the panes honours it — for the asking is told what the fields held when it weighed them,
+  /// and a text that stood through the weighing would be dropped when the leaving went on: no
+  /// verdict of anyone's. The shell of the workspace sets it as it takes the back, a frame
+  /// before any build can carry it, and lifts it when the leaving is refused; a leaving that
+  /// goes through ends the fields along with the project.
+  final ValueNotifier<bool> leaveOnItsWay = ValueNotifier<bool>(false);
+
+  /// Says to [finish] that the project is about to be left, and answers the call that takes that
+  /// saying off again. A part whose pane can hold an unfinished edit — a field typed and not
+  /// written — registers while its pane stands and takes itself off as the pane goes, so that no
+  /// part is asked of a place it no longer stands in. [finish] finishes what its part holds, in
+  /// the part's own way of finishing it, and answers how it stands when it is done. Where the
+  /// asking belongs to a whole part, it stands under the identity [part]: [settleForLeave] answers
+  /// that identity when this asking is what keeps the person in the project.
+  VoidCallback onLeaving(
+    Future<FinishAnswer> Function() finish, {
+    Object? part,
+  }) => _leaving.add(finish, part: part);
+
+  /// Finishes what the parts hold unfinished before the project is left, and answers how the
+  /// one asking ended: where a finish answered unfinished or ended in a failure the person is
+  /// kept in the project, where they can finish it, and the answer carries the identity that
+  /// part's asking stood under, where it had one: that is the pane to bring to the front,
+  /// where what held the leave stands in the refusal's own words.
+  ///
+  /// An asking that finished waits for the project's own turn as well, and only then answers.
+  /// The preview may still be playing, or a scrub of it still settling: its last write stands
+  /// for the engine to answer and the document to read, and the turn is what gives that back.
+  /// What the leave asks of the engine after this — whether the project has changed, and the
+  /// end — must not be asked beside a live edit of the same project, so it is asked once the
+  /// turn comes back, which is where the last place a play or a drag left the playhead has
+  /// been read along with everything else.
+  Future<LeaveAnswer> settleForLeave() async {
+    final LeaveAnswer stood = await _leaving.finishAll();
+    if (stood.how != FinishAnswer.finished) return stood;
+    await edits.free;
+    return stood;
+  }
 
   /// Opens the project of [folder] in a document that [start] gives. A project that has no saved
   /// document yet, as one just made, is made in it and saved, which names the file the later saves
@@ -86,6 +135,7 @@ final class ProjectSession {
       await end();
     }
     await document.dispose();
+    leaveOnItsWay.dispose();
   }
 
   bool _ended = false;
