@@ -398,16 +398,20 @@ void main() {
           .split(' ')[0],
     );
 
-    final Rect barRect = tester.getRect(scrubBar);
+    /// The bar's rect as it stands: the seconds the bar tells beside it change their width as the
+    /// playhead moves, the bar takes the room that leaves, and so the bar itself moves and shifts
+    /// width under a drag, between one place of the finger and the next.
+    Rect barRect() => tester.getRect(scrubBar);
 
     /// The point along the bar that says [seconds] of a composition [within] seconds long: the
-    /// bar's own arithmetic.
-    Offset alongBar(double seconds, double within) => Offset(
-      barRect.left +
-          barEdge +
-          (barRect.width - 2 * barEdge) * (seconds / within),
-      barRect.center.dy,
-    );
+    /// bar's own arithmetic, of the bar as it stands now.
+    Offset alongBar(double seconds, double within) {
+      final Rect bar = barRect();
+      return Offset(
+        bar.left + barEdge + (bar.width - 2 * barEdge) * (seconds / within),
+        bar.center.dy,
+      );
+    }
 
     /// The seconds the document's playhead stands at in the composition this file makes.
     double documentAt() => document.playhead.value?.secondsOf(main) ?? -1;
@@ -425,6 +429,16 @@ void main() {
       () => offered(Icons.play_arrow),
       'the project\'s turn, free again',
     );
+
+    /// Puts the pane named [title] in front, where the layout keeps it under a tab: where the
+    /// room stands the regions side by side, a region holding but this one pane shows it in the
+    /// open, and there is no tab to tap.
+    Future<void> openPane(String title) async {
+      final Finder tab = find.widgetWithText(Tab, title);
+      if (tab.evaluate().isEmpty) return;
+      await tester.tap(tab);
+      await settleFrames(tester, 'the ${title.toLowerCase()}, opened');
+    }
 
     /// Drags the bar from its start to [seconds], pausing [pause] between the moves: nothing
     /// settles in between, so every place the finger passes is asked as it passes.
@@ -525,8 +539,7 @@ void main() {
 
     // A play: the playhead of the timeline moves with it, a pause stops the picture there,
     // and a play again runs to the last frame and stands aside there by itself.
-    await tester.tap(find.widgetWithText(Tab, 'Timeline'));
-    await settleFrames(tester, 'the timeline, opened');
+    await openPane('Timeline');
     await until(tester, find.byType(PlayheadLine));
     final double playheadAt = tester.getCenter(find.byType(PlayheadLine)).dx;
 
@@ -591,8 +604,7 @@ void main() {
 
     // The inspector: a property changed and a keyframe added, each read back from the
     // preview's own texture, at the playhead, without anyone asking the preview to look.
-    await tester.tap(find.widgetWithText(Tab, 'Inspector'));
-    await settleFrames(tester, 'the inspector, opened');
+    await openPane('Inspector');
     await answered(
       engine.layer.select(layers: <int>[background]),
       'the background, selected',
@@ -676,8 +688,7 @@ void main() {
 
     // The text pane: a text added and written, and the carried card's control filled, each
     // read back the same way, and the preview following the composition the card makes active.
-    await tester.tap(find.widgetWithText(Tab, 'Text'));
-    await settleFrames(tester, 'the text pane, opened');
+    await openPane('Text');
     await until(tester, find.text('Add text'));
     await tester.tap(find.text('Add text'));
     final Finder words = find.descendant(
