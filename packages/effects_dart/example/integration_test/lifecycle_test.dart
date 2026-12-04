@@ -3,11 +3,12 @@
 // preview's own words — its status, its shown reports, its texture id — never on the clock, so
 // a trip that never happened ends its test by the name of the wait that never saw its loss or
 // its return rather than pass. At rest, the return draws the last request again with no call
-// from Dart, on the same texture; during a play, the play is over after the return, the return
-// draws once, and no frame follows for a second of pumps; a show asked while the app is off the
-// screen is answered only after the return, with the frame it asked for; memory running short
-// off the screen adds no loss and no error, and the return draws once; and the engine lives
-// through the trip whole, answering afterwards the composition made before it.
+// from Dart, on the same texture; during a play, the play is still drawing when the app leaves
+// the screen, is over after the return, the return draws once, and no frame follows for a
+// second of pumps; a show asked while the app is off the screen is answered only after the
+// return, with the frame it asked for; memory running short off the screen adds no loss and no
+// error, and the return draws once; and the engine lives through the trip whole, answering
+// afterwards the composition made before it.
 // Every test sets its own window upright before it starts, so it runs from the window it sets
 // rather than one an earlier run left the device standing in. Everything is the scene of
 // `preview_scene.dart` — the same engine, composition and readings the preview and rotation
@@ -183,8 +184,18 @@ void main() {
         final ItemReference comp = await scene.compositionOf();
         final PreviewController controller = await scene.previewing();
         final PreviewHandle handle = controller.handle;
-        final PreviewPlayback playback = await answered(
-          controller.playComp(await scene.figuresOf(comp), comp: comp, from: 0),
+        // The composition is three seconds long, and everything asked of the preview and pumped
+        // before the app leaves takes part of those three seconds — about half a second on the
+        // devices this runs on, more on a slower one. The play loops the composition, so it is
+        // drawing at the leave however long the waits before it take, and it is a play that would
+        // otherwise go on: the trip has a live play to end.
+        await answered(
+          controller.playComp(
+            await scene.figuresOf(comp),
+            comp: comp,
+            from: 0,
+            loop: true,
+          ),
           'the play running while the app trips off the screen',
         );
         await textureOf(tester, controller);
@@ -193,7 +204,16 @@ void main() {
           'the frames of the play before the app trips off the screen',
           after: const Duration(milliseconds: 300),
         );
-        expect(playback.startMicros, greaterThan(0));
+        // The preview's own word, just before the leave, that the play is running: the next
+        // drawing it puts into its texture after this moment, which nothing but the play puts. A
+        // play that had ended draws no more, and ends this test by these words rather than
+        // letting the trip off the screen leave a play already over behind it. No clock is
+        // asked: the clock a play answers with names the composition time a moment stands at,
+        // which a play that stopped answers as readily as one still drawing.
+        await presentedAfter(
+          controller,
+          'a frame of the play, just before the app trips off the screen',
+        );
 
         await leave(handle);
         final PreviewShown atLost = handle.shown.value!;
