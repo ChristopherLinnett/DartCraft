@@ -69,6 +69,7 @@ class _TextPaneState extends State<TextPane>
     super.build(context);
     return UnfinishedFieldsScope(
       fields: _unfinished,
+      leaving: widget.session.leaveOnItsWay,
       child: SingleChildScrollView(
         // Nothing of one document's is another's: what was opened and typed in it, and whatever is
         // still awaited of it, goes with it.

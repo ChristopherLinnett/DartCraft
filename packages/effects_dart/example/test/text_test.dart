@@ -562,6 +562,9 @@ void main() {
 
     /// Where a test holds the answer of a written text until it lets it go.
     late Future<Object?>? writeHeld;
+
+    /// Where a test holds the answer of a read of the project until it lets it go.
+    late Future<Object?>? projectHeld;
     late bool failState;
     late bool failComp;
     late bool failLayer;
@@ -592,6 +595,7 @@ void main() {
       width = 320;
       addHeld = null;
       writeHeld = null;
+      projectHeld = null;
       failState = false;
       failComp = false;
       failLayer = false;
@@ -601,6 +605,13 @@ void main() {
     /// What a tool answers when its read is made to fail: the refusal of that read, after
     /// which the slice keeps the answer it last had.
     Never refusing(String words) => throw StandInRefusal(words);
+
+    /// What the news engine answers of the project now that it is heard.
+    Object? newsProject({required int? active, required int layerCount}) =>
+        projectAnswer(
+          compName: active == null ? null : 'Composition 1',
+          layerCount: layerCount,
+        );
 
     /// The engine's answers of one composition open, its text layers named [textNames], the text of
     /// every one held in [engineText], the composition [width] across, and a write refused with
@@ -656,10 +667,18 @@ void main() {
         EngineTools.getProject =>
           projectGone
               ? refusing('the project is gone')
-              : projectAnswer(
-                  compName: active == null ? null : 'Composition 1',
-                  layerCount: textNames.length + 1,
-                ),
+              : switch (projectHeld) {
+                  final Future<Object?> held => held.then(
+                    (_) => newsProject(
+                      active: active,
+                      layerCount: textNames.length + 1,
+                    ),
+                  ),
+                  null => newsProject(
+                    active: active,
+                    layerCount: textNames.length + 1,
+                  ),
+                },
         EngineTools.getComp =>
           failComp
               ? refusing('no composition $openComp')
@@ -2553,6 +2572,53 @@ void main() {
       );
     });
 
+    testWidgets('a key that reaches a settled field after the leave has '
+        'started its asking is refused at the field: the asking weighed all '
+        'the person could still send, and the project closes on the read it '
+        'weighed', (WidgetTester tester) async {
+      final StandInEngine engine = newsEngine();
+      await onTheScreen(tester, engine);
+      final Finder settled = fieldOf(textLayer);
+      await tester.tap(settled);
+      await settle(tester);
+      // The leave's read of the project stands held on its way, and so would
+      // any write that somehow arrived after the asking had weighed: the
+      // leave now stands between the asking and the closing.
+      final Completer<Object?> readHeld = Completer<Object?>();
+      final Completer<Object?> lateWrite = Completer<Object?>();
+      projectHeld = readHeld.future;
+      writeHeld = lateWrite.future;
+      await tester.binding.handlePopRoute();
+      // The first rebuild, which takes the workspace out of the keyboard's
+      // reach, has not come. A key sent in this moment can be neither weighed
+      // nor lost: the field refuses it at its source, so what arrives after
+      // the weighing neither stands dropped over a closing project nor
+      // writes from behind the read that weighed the drafts.
+      tester.testTextInput.enterText('Big news late');
+      await tester.idle();
+      expect(
+        shownIn(tester, settled),
+        'Big news',
+        reason: 'the leave closed the project beside a draft its asking never weighed',
+      );
+      readHeld.complete();
+      await drawUntil(
+        tester,
+        () => find.byType(WorkspaceScreen).evaluate().isEmpty,
+      );
+      expect(
+        find.text('Unsaved changes'),
+        findsNothing,
+        reason: 'nothing stood unwritten when the clean read was weighed',
+      );
+      expect(
+        sentOf(engine, EngineCommandIds.layerSetText),
+        isEmpty,
+        reason: 'what arrived after the weighing wrote from under the read',
+      );
+      lateWrite.complete();
+    });
+
     testWidgets('a leave refused by a pane standing behind the tabs brings '
         'that pane to the front, with the refusal\'s own words shown', (
       WidgetTester tester,
@@ -3494,6 +3560,72 @@ void main() {
       );
       expect(sentOf(engine, EngineCommandIds.fileImport), isEmpty);
       expect(mediaUnwritten(folder), isTrue);
+    });
+
+    testWidgets('a layout switch that hides the pane a file draft was typed '
+        'in copies nothing and imports nothing: the draft stands where it was '
+        'typed, for the person to write or let go', (
+      WidgetTester tester,
+    ) async {
+      tester.view.physicalSize = const Size(1180, 820);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final (ProjectFolder folder, StandInEngine engine) = await openedOnScreen(
+        tester,
+      );
+      final File original = File('${root.path}/photo.png')
+        ..writeAsBytesSync(<int>[1, 2, 3]);
+      await type(tester, 'Photo', original.path);
+      // The workspace turns itself narrow: the pane with the draft goes behind
+      // a tab. The field keeps the focus it holds — an excluded pane takes
+      // focus away from no one, it only lets none in — and no finish runs: the
+      // person left nothing. Nothing may be copied into the project, nothing
+      // asked of the engine, and the draft stands for when the pane is next
+      // looked at.
+      tester.view.physicalSize = const Size(820, 1180);
+      await tester.pump(const Duration(milliseconds: 20));
+      await settle(tester);
+      expect(
+        sentOf(engine, EngineCommandIds.fileImport),
+        isEmpty,
+        reason: 'the switch imported the person\'s file from behind them',
+      );
+      expect(
+        mediaUnwritten(folder),
+        isTrue,
+        reason: 'the switch copied the file into the project from behind them',
+      );
+      // What the hidden field still shows says the switch started no write: a
+      // write of the draft takes the 'Write it' affordance off the field from
+      // its first moment, and the draft stands or goes with it.
+      TextField? typed;
+      IconButton? writeIt;
+      void lookAt(Element element) {
+        if (typed != null && writeIt != null) return;
+        switch (element.widget) {
+          case final TextField field:
+            typed ??= field;
+          case final IconButton button when button.tooltip == 'Write it':
+            writeIt = button;
+        }
+        element.visitChildren(lookAt);
+      }
+
+      lookAt(
+        tester.element(
+          find.byKey(const ValueKey<String>('Photo'), skipOffstage: false),
+        ),
+      );
+      expect(
+        writeIt,
+        isNotNull,
+        reason: 'the switch began to write the draft the person never left',
+      );
+      expect(
+        typed!.controller!.text,
+        original.path,
+        reason: 'the switch that hid the pane took the draft off the person',
+      );
     });
 
     testWidgets('what the leaving left unwritten the person can write, and a back after that '
@@ -4858,6 +4990,11 @@ void main() {
         tester.element(find.byType(TemplateInstanceCard, skipOffstage: false)),
         same(card),
         reason: 'the open card stands in that same pane',
+      );
+      expect(
+        sentOf(engine, EngineCommandIds.essentialSet),
+        isEmpty,
+        reason: 'the switch wrote the draft the person never left',
       );
       await tester.ensureVisible(find.widgetWithText(Tab, 'Text'));
       await tester.tap(find.widgetWithText(Tab, 'Text'));

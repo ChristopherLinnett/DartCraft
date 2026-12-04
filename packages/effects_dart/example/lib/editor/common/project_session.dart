@@ -34,6 +34,16 @@ final class ProjectSession {
   /// is asked anything of the project.
   final LeaveFinishes _leaving = LeaveFinishes();
 
+  /// Whether a leaving of the project is on its way: the asking of the parts has begun and has
+  /// neither ended nor been refused. From its first line the fields of this project take no
+  /// typing — one handed a key while the asking stands puts it back, which is how a field of
+  /// the panes honours it — for the asking is told what the fields held when it weighed them,
+  /// and a text that stood through the weighing would be dropped when the leaving went on: no
+  /// verdict of anyone's. The shell of the workspace sets it as it takes the back, a frame
+  /// before any build can carry it, and lifts it when the leaving is refused; a leaving that
+  /// goes through ends the fields along with the project.
+  final ValueNotifier<bool> leaveOnItsWay = ValueNotifier<bool>(false);
+
   /// Says to [finish] that the project is about to be left, and answers the call that takes that
   /// saying off again. A part whose pane can hold an unfinished edit — a field typed and not
   /// written — registers while its pane stands and takes itself off as the pane goes, so that no
@@ -112,6 +122,7 @@ final class ProjectSession {
       await end();
     }
     await document.dispose();
+    leaveOnItsWay.dispose();
   }
 
   bool _ended = false;

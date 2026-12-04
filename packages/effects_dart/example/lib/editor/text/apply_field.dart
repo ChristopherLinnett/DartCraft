@@ -38,7 +38,8 @@ const String unwrittenFileWords =
 /// | [finish] answered with nothing, the write taken but its text not heard | the base becomes what was written, which the field shows already, until a read is told |
 /// | [finish] thrown | nothing of the write stands, and the refusal is told under the field: the base stays what it was and is shown — asked by a leave, what was typed stands the person's draft under the refusal, so the next back asks the field again |
 /// | finished while another edit has the project's turn | nothing is sent: the text stays the person's, with why told under the field |
-/// | the project left while it holds a draft | the same finish, asked of it by the pane: whether the pane's fields all stand finished is what the leave is told; the asking runs once through, because while the leave is on its way the workspace takes no typing at all, so what that asking did not weigh is nothing the person could still be sending |
+/// | a key handed to the field while a leaving of the project is on its way | the field puts it back to what that leaving is weighing: what arrived after the weighing would stand dropped when the leaving went on, and standing dropped is nobody's verdict — the workspace's exclusion keeps no keyboard away from a field that already held one, so it is the field that refuses, from the leaving's first line |
+/// | the project left while it holds a draft | the same finish, asked of it by the pane: whether the pane's fields all stand finished is what the leave is told; the asking runs once through, because from its first line the fields refuse what the keyboard hands them, as the row above says, so what that asking did not weigh is nothing the person could still be sending |
 /// | the project left while a field that takes a file ([writesOnLeave] false) holds a draft | the asking writes nothing: the field answers unfinished, with [unwrittenFileWords] told under it, and the engine is asked for neither a copy nor an import — the leave that copies a file behind the person leaves it there whatever they next answer |
 ///
 /// Finishing is the check or leaving the field, which the keyboard's done of a field of one line
@@ -141,10 +142,13 @@ class _ApplyFieldState extends State<ApplyField> {
   /// A tap elsewhere leaves the field.
   late final OutsideTap _outside = OutsideTap(_focus.unfocus);
 
-  /// The pane gathering this field for the leaving of the project, while it stands in one, and the
-  /// call that takes it off the gathering again.
+  /// The pane gathering this field for the leaving of the project, while it stands in one, and
+  /// the call that takes it off the gathering again. Beside them the saying of whether a
+  /// leaving is on its way, which the field refuses typing by; a field under no gathering pane
+  /// has none and refuses nothing, as it finishes on its own alone.
   LeaveFinishes? _pane;
   VoidCallback? _offThePane;
+  ValueListenable<bool>? _leaveOnItsWay;
 
   /// The finish of this field that is on its way, if one is: a second ask waits for it and answers
   /// what it answers, asking the engine for nothing beside.
@@ -189,10 +193,12 @@ class _ApplyFieldState extends State<ApplyField> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final LeaveFinishes? pane = UnfinishedFieldsScope.maybeOf(context);
-    if (identical(pane, _pane)) return;
+    final ValueListenable<bool>? way = UnfinishedFieldsScope.leavingOf(context);
+    if (identical(pane, _pane) && identical(way, _leaveOnItsWay)) return;
     _offThePane?.call();
     _pane = pane;
     _offThePane = pane?.add(_finishForLeave);
+    _leaveOnItsWay = way;
   }
 
   @override
@@ -230,6 +236,21 @@ class _ApplyFieldState extends State<ApplyField> {
   void _typed() {
     final String text = _field.text;
     if (text == _lastText) return;
+    if (_leaveOnItsWay?.value ?? false) {
+      // A leaving of the project has asked and is weighing what the fields held. What it
+      // weighs is all the person had to say: a text that stood through the weighing would
+      // be dropped when the leaving went on, and standing dropped is no verdict of anyone's.
+      // So the key is refused at the field, which keeps what was weighed; the exclusion of
+      // the workspace holds no keyboard away from a field that already held one, and holds
+      // only from its build, while this refusal stands from the leaving's first line. The
+      // telling of the field back to itself wakes this listener as no typing: what comes
+      // back is the very text it weighs against.
+      _field.value = TextEditingValue(
+        text: _lastText,
+        selection: TextSelection.collapsed(offset: _lastText.length),
+      );
+      return;
+    }
     _lastText = text;
     final bool person = text != _base;
     if (person != _person) setState(() => _person = person);

@@ -65,6 +65,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     // A second back, while the first is asking or ending and while the page slides away, would pop
     // the page below too.
     if (_leaving) return;
+    // The fields of the project hear of the leaving from this line, one frame ahead of any
+    // build that could carry it: what the asking weighs is all the person has to say, and a
+    // key must find the fields refusing before the first of the asking is under way.
+    _session?.leaveOnItsWay.value = true;
     setState(() => _leaving = true);
     // One that is still opening, or did not open, has nothing to ask of.
     final ProjectSession? session = _session;
@@ -77,6 +81,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       final LeaveAnswer stood = await session.settleForLeave();
       if (stood.how == FinishAnswer.unfinished) {
         if (mounted) {
+          session.leaveOnItsWay.value = false;
           setState(() {
             _leaving = false;
             switch (stood.heldBy) {
@@ -90,7 +95,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         return;
       }
       if (!await _mayLeave(session)) {
-        if (mounted) setState(() => _leaving = false);
+        if (mounted) {
+          session.leaveOnItsWay.value = false;
+          setState(() => _leaving = false);
+        }
         return;
       }
       await _close(session);
@@ -169,10 +177,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           // What is asked of a project while it is left would be asked of an engine that ends.
           absorbing: _leaving,
           child: ExcludeFocus(
-            // The whole workspace takes no typing while the leave is on its way: no field takes
-            // a key and none asks for the keyboard, from the first ask of the parts to the end
-            // of the leave or its refusal. What the asking weighed is all the person had to say;
-            // nothing may arrive after it was weighed and stand dropped when the leave goes on.
+            // The whole workspace takes no typing while the leave is on its way: no tap
+            // reaches a control and no field asks for the keyboard, from the first ask of
+            // the parts to the end of the leave or its refusal. A field already typing is
+            // kept in none's reach this way — an excluded pane takes the keyboard from no
+            // one — so it refuses what it is handed itself, as every field of the panes
+            // does; and it hears of the leaving from its first line, before this build.
+            // What the asking weighed is all the person had to say; nothing may arrive
+            // after it was weighed and stand dropped when the leave goes on.
             excluding: _leaving,
             child: Scaffold(
               // The keyboard covers the panes, which have no room to give it on a phone held sideways;
