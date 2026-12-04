@@ -691,7 +691,10 @@ void main() {
       final DocumentGesture<double> warned = DocumentGesture<double>(
         rig.h.document,
         frames: rig.frames,
-        send: (double value) async => 'the engine warned of it',
+        send: (double value) async {
+          await rig.h.document.engine.exec(command);
+          return 'the engine warned of it';
+        },
       )..update(1);
       await rig.frame();
       await settle();
@@ -710,7 +713,10 @@ void main() {
       final DocumentGesture<double> warned = DocumentGesture<double>(
         rig.h.document,
         frames: rig.frames,
-        send: (double value) => answer.future,
+        send: (double value) async {
+          await rig.h.document.engine.exec(command);
+          return answer.future;
+        },
       )..update(1);
       await rig.frame();
       await settle();
@@ -1219,6 +1225,88 @@ void main() {
         command,
         'another.command',
       ], reason: 'and the undo of the cancel is not sent either');
+    });
+  });
+
+  group('a send callback that breaks its contract', () {
+    test('is refused by name at its sending, and the change made beside it '
+        'during the await it broke the contract in stands', () async {
+      final Harness h = Harness();
+      final ManualFrames frames = ManualFrames();
+      final Completer<void> held = Completer<void>();
+      List<String> commands() => <String>[
+        for (final Sent request in h.transport.requests)
+          (jsonDecode(request.json) as Map<String, Object?>)['command']!
+              as String,
+      ];
+      final DocumentGesture<double> broken = DocumentGesture<double>(
+        h.document,
+        frames: frames,
+        send: (double value) async {
+          await held.future;
+          // The contract is broken above: the callback's one command must stand handed
+          // on before it first lets go, so that the gesture can weigh it with its
+          // sending, in one step with nothing able to land in between.
+          await h.document.engine.exec(
+            command,
+            params: <String, Object?>{'value': value},
+          );
+          return null;
+        },
+      )..update(1);
+      frames.frame();
+      await settle();
+      expect(
+        broken.error.value,
+        isA<InvalidParamsException>().having(
+          (InvalidParamsException failure) => failure.message,
+          'message',
+          contains(
+            'a send callback hands the document\'s engine exactly one '
+            'command before its first await',
+          ),
+        ),
+        reason:
+            'the gesture weighs what the callback handed on at its '
+            'sending, and refuses the breach the moment it sees it',
+      );
+      expect(broken.hasEnded, isTrue);
+      expect(DocumentDoor.of(h.document).isBurstOpen, isFalse);
+      expect(
+        commandParams(h.transport),
+        isEmpty,
+        reason: 'nothing of the gesture was made',
+      );
+      // The change beside it lands in the stretch the callback waited through. The
+      // gesture is ended and said so before it — the change stands over no silent
+      // writing of the gesture's.
+      await h.document.engine.exec('another.command');
+      await settle();
+      expect(
+        commands(),
+        <String>['another.command'],
+        reason:
+            'the change beside it stands, and nothing of the gesture '
+            'was sent even as it ended',
+      );
+      held.complete();
+      await settle();
+      expect(
+        await broken.cancel(),
+        isFalse,
+        reason:
+            'a cancel that meets such an ending answers false and '
+            'undoes nothing: the change beside it stands',
+      );
+      expect(
+        commands(),
+        <String>['another.command', command],
+        reason:
+            'what a refused callback hands on after its refusal is the '
+            'callback\'s own, outside the ended gesture: no undo is sent, '
+            'for the gesture has nothing of its own above the change beside '
+            'it to take back',
+      );
     });
   });
 

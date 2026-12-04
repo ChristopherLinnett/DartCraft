@@ -24,6 +24,14 @@ final CraftException _changeBesideIt = argumentRefusal(
   'another change was made in the document beside the gesture: it sent nothing more',
 );
 
+/// What a gesture ends with when its send callback breaks its contract: a refusal of the same
+/// kind as the one beside it — this package's own, of a check its weighing no longer takes —
+/// naming the contract and how this call missed it.
+final CraftException _brokenSend = argumentRefusal(
+  'a send callback hands the document\'s engine exactly one command before its '
+  'first await: this call did not',
+);
+
 /// Where a gesture stands.
 enum _Phase {
   /// It takes values and sends them.
@@ -89,6 +97,14 @@ enum _Phase {
 /// longer takes, not an answer of an engine that was sent nothing. A [cancel] that meets such an
 /// ending answers `false` and undoes nothing, as it answers a change it finds beside a live
 /// gesture: the change stands, and the gesture has nothing of its own above it to take back.
+/// This weighing is one step with the sending it weighs: Dart runs a send callback to its first
+/// await, the door counts a change as it is handed on, and the gesture weighs what the document
+/// holds the moment the callback has been called — nothing can land beside the gesture between a
+/// hand and a weigh that have no await between them. A send callback therefore hands its one
+/// command to the document's engine before its first await; one that awaits first breaks that
+/// contract, and the gesture ends of it at once with a refusal of the same kind naming the
+/// contract, rather than leaving its await open for a change beside it to land in and be written
+/// over. What such a callback hands on after its await is its own, outside the ended gesture.
 ///
 /// **One undo step.** A gesture's calls carry one key, from [undoStepKey], which the engine folds
 /// into one undo step: see there for what the engine keeps to it.
@@ -96,7 +112,10 @@ final class DocumentGesture<T extends Object> {
   /// A gesture over [document] that sends each value with [send], paced by [frames].
   ///
   /// [send] makes one call to the engine through [document]'s engine and completes when it is
-  /// answered. It is called with the latest value, never while a call of this gesture is
+  /// answered. It hands that call to the engine before its first await — Dart runs it to that
+  /// await, and the gesture weighs its sending as one step with its handing on — a callback that
+  /// awaits first breaks this contract, and is ended with a typed error naming it.
+  /// It is called with the latest value, never while a call of this gesture is
   /// unanswered, and it is handed nothing after a change is made in [document] beside the gesture:
   /// see the class doc's rule. It answers what the call was answered with to say: the engine's own
   /// words of a warning, or `null` when the call said nothing; what the gesture answers with at
@@ -334,12 +353,15 @@ final class DocumentGesture<T extends Object> {
     try {
       await _close(sendLast: false);
     } on CraftException catch (failure) {
-      if (!identical(failure, _changeBesideIt)) {
+      if (!identical(failure, _changeBesideIt) &&
+          !identical(failure, _brokenSend)) {
         rethrow;
       }
-      // The gesture stopped at a change made beside it. That is what a cancel weighs when it is
-      // there in time to answer for itself, and answers `false`: the change stands, the gesture
-      // has nothing of its own above it to take back, and its `error` has said why. Such an end
+      // The gesture stopped at a change made beside it, or at a send callback that awaited
+      // before handing its one command on. Both are refusals this package makes of what its
+      // weighing no longer takes, and such an ending is what a cancel weighs when it is there
+      // in time to answer for itself, and answers `false`: the change stands, the gesture has
+      // nothing of its own above it to take back, and its `error` has said why. Such an end
       // is answered, not thrown back at the ending.
     }
     return _restored;
@@ -552,7 +574,24 @@ final class DocumentGesture<T extends Object> {
         return;
       }
       _sends++;
-      final String? said = await _send(value);
+      // A send callback hands its one command to the document's engine before its first
+      // await; Dart runs a callback synchronously to that await, and the door counts a change
+      // the moment it is handed on. So the same weighing stands here, where the call has been
+      // made and returns: it is one step with the handing, since nothing can land between a
+      // hand and a weigh with no await in between, and what the document holds is exactly what
+      // this call has made of it. A callback that awaited before it handed anything on has
+      // broken its contract — that await is the stretch a change beside the gesture could
+      // otherwise be written over unseen, which is what the class doc's rule is for. The
+      // gesture ends here and now saying so. What such a callback hands on after its await is
+      // its own, outside the gesture: its answer is no one's to say, its failure no one's to
+      // hear, and neither counts among the gesture's calls.
+      final Future<String?> saying = _send(value);
+      if (DocumentLife.changesMade(_document) != _changesAtStart + _sends) {
+        _refused(_brokenSend);
+        unawaited(saying.then((String? _) {}, onError: (Object _) {}));
+        return;
+      }
+      final String? said = await saying;
       if (_phase != _Phase.ended) {
         // An ending has already said what the gesture answers with at its end; an
         // answer that lands after one belongs to no ending of this gesture.
