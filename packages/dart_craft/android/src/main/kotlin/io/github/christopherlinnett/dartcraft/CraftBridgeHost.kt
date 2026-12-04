@@ -224,19 +224,19 @@ class CraftBridgeHost(
         token: Long,
         source: ByteArray,
         seconds: Double,
-    ): PreviewShownMessage? = onIo { previews.preview(preview).show(token, source, seconds) }
+    ): PreviewShownMessage? = onIo { previews.answered(preview) { it.show(token, source, seconds) } }
 
     override suspend fun playPreview(
         preview: Long,
         token: Long,
         source: ByteArray,
         play: PreviewPlayMessage,
-    ): Long = onIo { previews.preview(preview).play(token, source, play) }
+    ): Long = onIo { previews.answered(preview) { it.play(token, source, play) } }
 
     override suspend fun stopPreview(
         preview: Long,
         token: Long,
-    ): PreviewShownMessage? = onIo { previews.preview(preview).stop(token) }
+    ): PreviewShownMessage? = onIo { previews.answered(preview) { it.stop(token) } }
 
     override suspend fun shownPreview(preview: Long): PreviewShownMessage? = onIo { previews.preview(preview).shown() }
 

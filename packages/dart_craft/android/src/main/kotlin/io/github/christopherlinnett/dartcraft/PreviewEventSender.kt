@@ -1,5 +1,9 @@
 package io.github.christopherlinnett.dartcraft
 
+import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+
 /**
  * The one place a preview's reports are sent to Dart: its status, the frame it put into its texture, its
  * statistics and its size in use.
@@ -12,7 +16,9 @@ package io.github.christopherlinnett.dartcraft
  * the first says why a play ended, the second that the platform took the surface, and a frame drawn a moment
  * later undoes neither, so each is sent as it was and the newer status after it.
  *
- * A call's own answer is never sent here: it is the reply of the call.
+ * A call's own answer is never sent here: it is the reply of the call. What the preview had told before that answer
+ * was completed is, and it waits on this sender: [awaitSent] holds the answer until every send posted before it has
+ * gone, so Dart hears the answer of a drawn frame never before the news that frame brought.
  */
 class PreviewEventSender(
     private val main: MainThread = MainLooper,
@@ -28,6 +34,13 @@ class PreviewEventSender(
 
     /** Whether a send is on its way to the main thread. Guarded by [waiting]. */
     private var posted = false
+
+    /** How many sends the main thread has been asked for, and how many it has finished. Guarded by [waiting]. */
+    private var asked = 0L
+    private var sent = 0L
+
+    /** Answers held for a send, with the send count each of them waits for. Guarded by [waiting]. */
+    private var awaitingSent = ArrayList<Pair<Long, CancellableContinuation<Unit>>>()
 
     override fun onListen(
         p0: Any?,
@@ -60,9 +73,27 @@ class PreviewEventSender(
             // A send is already on its way to the main thread: it takes this event with the rest.
             if (posted) return
             posted = true
+            asked += 1
         }
         main.post(0) { send() }
     }
+
+    /**
+     * Waits until every event posted so far has been sent, or dropped for having nobody to tell: the answer of a
+     * call comes through this before it is given, so that whatever the preview had told before that answer was
+     * completed reaches Dart before the answer, never after it. The wait is for everything on its way, not only
+     * what the caller's own preview posted: one preview's send never goes behind an earlier one either.
+     */
+    suspend fun awaitSent() =
+        suspendCancellableCoroutine { waiter ->
+            val waits =
+                synchronized(waiting) {
+                    if (sent >= asked) return@synchronized false
+                    awaitingSent.add(asked to waiter)
+                    true
+                }
+            if (!waits) waiter.resume(Unit)
+        }
 
     /** Drops what [preview] has still to send: it has ended, and Dart has nobody left to tell. */
     fun forget(preview: Long) {
@@ -84,8 +115,19 @@ class PreviewEventSender(
                 posted = false
                 waiting.values.flatten().also { waiting.clear() }
             }
-        // Nobody listens between a restart of Dart and its next listen: the events are dropped.
-        val listener = sink ?: return
-        events.forEach(listener::success)
+        try {
+            // Nobody listens between a restart of Dart and its next listen: the events are dropped, sent all the same.
+            val listener = sink
+            if (listener != null) events.forEach(listener::success)
+        } finally {
+            val due =
+                synchronized(waiting) {
+                    sent += 1
+                    val ready = awaitingSent.filter { it.first <= sent }.map { it.second }
+                    if (ready.isNotEmpty()) awaitingSent.removeAll { it.first <= sent }
+                    ready
+                }
+            due.forEach { it.resume(Unit) }
+        }
     }
 }

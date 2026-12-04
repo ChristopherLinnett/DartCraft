@@ -9,6 +9,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -120,6 +121,25 @@ class PreviewHost(
 
     /** The preview held under [id], or the refusal that names it. */
     internal fun preview(id: Long): Preview = previews[id] ?: throw unknownPreview(id)
+
+    /**
+     * The answer of one call of a preview: runs [ask] and hands its answer over only once every event the preview
+     * had posted before that answer was completed has reached Dart — the ready a drawn frame told is heard there
+     * before the frame's answer, as it was told. The calls a preview answers itself go through here; none answers
+     * another way.
+     */
+    internal suspend fun <T> answered(
+        id: Long,
+        ask: suspend (Preview) -> T,
+    ): T =
+        try {
+            ask(preview(id)).also { events.awaitSent() }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (@Suppress("TooGenericExceptionCaught") refusal: Throwable) {
+            events.awaitSent()
+            throw refusal
+        }
 
     /** Ends the preview under [id] and lets its texture go. */
     internal suspend fun end(id: Long) {

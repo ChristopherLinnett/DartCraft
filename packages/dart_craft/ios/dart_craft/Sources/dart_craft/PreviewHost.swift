@@ -133,6 +133,21 @@ final class PreviewHost: @unchecked Sendable {
         return found
     }
 
+    /// The answer of one call of a preview: runs `ask` and hands its answer over only once every event the preview
+    /// had posted before that answer was completed has reached Dart — the ready a drawn frame told is heard there
+    /// before the frame's answer, as it was told. The calls a preview answers itself go through here; none answers
+    /// another way.
+    func answered<T>(_ id: Int64, _ ask: (Preview) async throws -> T) async throws -> T {
+        do {
+            let answer = try await ask(preview(id))
+            await events.awaitSent()
+            return answer
+        } catch {
+            await events.awaitSent()
+            throw error
+        }
+    }
+
     /// Ends the preview under `id` and lets its texture go.
     func end(_ id: Int64) async throws {
         guard let ending = state.withLock({ $0.previews.removeValue(forKey: id) }) else { throw unknownPreview(id) }

@@ -12,7 +12,9 @@ import Foundation
 /// the platform took the surface, and a frame drawn a moment later undoes neither, so each is sent as it was and
 /// the newer status after it.
 ///
-/// A call's own answer is never sent here: it is the reply of the call.
+/// A call's own answer is never sent here: it is the reply of the call. What the preview had told before that answer
+/// was completed is, and it waits on this sender: `awaitSent` holds the answer until every send posted before it has
+/// gone, so Dart hears the answer of a drawn frame never before the news that frame brought.
 final class PreviewEventSender: PreviewEventsStreamHandler, @unchecked Sendable {
     private let main: MainThread
     private let lock = NSLock()
@@ -24,6 +26,11 @@ final class PreviewEventSender: PreviewEventsStreamHandler, @unchecked Sendable 
     private var order: [Int64] = []
     /// Whether a send is on its way to the main thread.
     private var posted = false
+    /// How many sends the main thread has been asked for, and how many it has finished.
+    private var asked = 0
+    private var sent = 0
+    /// Answers held for a send, with the send count each of them waits for.
+    private var awaitingSent: [(Int, CheckedContinuation<Void, Never>)] = []
 
     /// A sender that sends on `main`, the app's main queue unless a test names another.
     init(main: @escaping MainThread = mainQueue) {
@@ -57,9 +64,25 @@ final class PreviewEventSender: PreviewEventsStreamHandler, @unchecked Sendable 
             // A send is already on its way to the main thread: it takes this event with the rest.
             if posted { return false }
             posted = true
+            asked += 1
             return true
         }
         if send { main(0) { self.send() } }
+    }
+
+    /// Waits until every event posted so far has been sent, or dropped for having nobody to tell: the answer of a
+    /// call comes through this before it is given, so that whatever the preview had told before that answer was
+    /// completed reaches Dart before the answer, never after it. The wait is for everything on its way, not only
+    /// what the caller's own preview posted: one preview's send never goes behind an earlier one either.
+    func awaitSent() async {
+        await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+            let waits = lock.withLock { () -> Bool in
+                if sent >= asked { return false }
+                awaitingSent.append((asked, waiter))
+                return true
+            }
+            if !waits { waiter.resume() }
+        }
     }
 
     /// Drops what `preview` has still to send: it has ended, and Dart has nobody left to tell.
@@ -86,7 +109,16 @@ final class PreviewEventSender: PreviewEventsStreamHandler, @unchecked Sendable 
             order.removeAll()
             return (events, self.sink)
         }
-        // Nobody listens between a restart of Dart and its next listen: the events are dropped.
+        defer {
+            let due = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+                sent += 1
+                let ready = awaitingSent.filter { $0.0 <= sent }.map { $0.1 }
+                awaitingSent.removeAll { $0.0 <= sent }
+                return ready
+            }
+            for waiter in due { waiter.resume() }
+        }
+        // Nobody listens between a restart of Dart and its next listen: the events are dropped, sent all the same.
         guard let sink else { return }
         for event in events { sink.success(event) }
     }

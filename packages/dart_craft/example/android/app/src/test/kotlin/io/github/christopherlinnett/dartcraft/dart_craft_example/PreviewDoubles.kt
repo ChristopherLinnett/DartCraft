@@ -311,12 +311,19 @@ class PreviewEvents {
     val events = CopyOnWriteArrayList<PreviewEventMessage>()
     val threads = CopyOnWriteArrayList<String>()
 
+    /**
+     * Set by a test that weighs an order: each event is named in it here, and the answer of a call the test names
+     * in the same list where it heard it, so the order they reached Dart's side in reads off that one list.
+     */
+    @Volatile var heard: MutableList<String>? = null
+
     val sink =
         PigeonEventSink<PreviewEventMessage>(
             object : EventChannel.EventSink {
                 override fun success(event: Any?) {
                     threads.add(Thread.currentThread().name)
                     events.add(event as PreviewEventMessage)
+                    heard?.add("event")
                 }
 
                 override fun error(

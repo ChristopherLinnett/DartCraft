@@ -265,7 +265,9 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
     {
         let bytes = source.data
         return try await bridged {
-            try await self.previews.preview(preview).show(token: token, source: bytes, seconds: seconds)
+            try await self.previews.answered(preview) {
+                try await $0.show(token: token, source: bytes, seconds: seconds)
+            }
         }
     }
 
@@ -274,12 +276,12 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
     {
         let bytes = source.data
         return try await bridged {
-            try await self.previews.preview(preview).play(token: token, source: bytes, how: play)
+            try await self.previews.answered(preview) { try await $0.play(token: token, source: bytes, how: play) }
         }
     }
 
     func stopPreview(preview: Int64, token: Int64) async throws -> PreviewShownMessage? {
-        try await bridged { try await self.previews.preview(preview).stop(token: token) }
+        try await bridged { try await self.previews.answered(preview) { try await $0.stop(token: token) } }
     }
 
     func shownPreview(preview: Int64) async throws -> PreviewShownMessage? {

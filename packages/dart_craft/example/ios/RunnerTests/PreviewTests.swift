@@ -20,6 +20,11 @@ import UIKit
     private let clock = Shared<Int64>(1_000_000)
     private let notes = Shared<[String]>([])
     private let told = Shared<[PreviewEventMessage]>([])
+    /// Where a test weighs the order across what Dart's side hears: the sink writes `event` as each one arrives,
+    /// and `answeredHeard` writes `answer` where a call's answer arrives. Only while a test holds it does the
+    /// sink write at all: what was heard before the hold is no part of what the held send is weighed against.
+    private let heard = Shared<[String]>([])
+    private let weighing = Shared(false)
     private let sendsOffMain = Shared(0)
     private let tokens = Shared<Int64>(0)
     private let newest = Shared<Int64>(-1)
@@ -33,13 +38,17 @@ import UIKit
     private static let t0: Int64 = 5_000_000
 
     init() async throws {
-        let (clock, notes, told, sendsOffMain, engine, draws) = (clock, notes, told, sendsOffMain, engine, draws)
+        let (clock, notes, told, heard, weighing, sendsOffMain, engine, draws) =
+            (clock, notes, told, heard, weighing, sendsOffMain, engine, draws)
         sender = PreviewEventSender(main: main.post)
         sender.onListen(
             withArguments: nil,
             sink: PigeonEventSink<PreviewEventMessage>({ event in
                 if !Thread.isMainThread { sendsOffMain.change { $0 += 1 } }
-                if let event = event as? PreviewEventMessage { told.change { $0.append(event) } }
+                if let event = event as? PreviewEventMessage {
+                    told.change { $0.append(event) }
+                    if weighing.value { heard.change { $0.append("event") } }
+                }
             }))
         previews = PreviewHost(
             textures: textures, events: sender, main: main.post, pacers: pacers, now: { clock.value },
@@ -149,6 +158,60 @@ import UIKit
     private func failure(_ body: () async throws -> Void) async -> PigeonError? {
         do { try await body() } catch { return error as? PigeonError }
         return nil
+    }
+
+    /// Parks the main thread: nothing it had been told to send runs until the test gives the semaphore back.
+    /// A throw from here on leaves the main queue parked no more than the test's own scope does: a queued
+    /// callback waiting on a signal the test never gets would hold every test that runs after this one.
+    private func holdMain() async throws -> DispatchSemaphore {
+        let free = DispatchSemaphore(value: 0)
+        let busy = Shared(false)
+        // From here the sink writes what it hears, from nothing: only what the held send carries is weighed.
+        heard.value = []
+        weighing.value = true
+        DispatchQueue.main.async {
+            busy.value = true
+            free.wait()
+        }
+        try await eventually("the main thread is busy") { busy.value }
+        return free
+    }
+
+    /// The call on a task of its own, with the word `answer` written into `heard` where the answer arrives:
+    /// where Dart's side hears it, which is what the order of a call is weighed against.
+    private func answeredHeard<T>(
+        _ heard: Shared<[String]>, _ call: @escaping @Sendable () async throws -> T
+    ) -> Task<T, any Error> {
+        Task {
+            let answer = try await call()
+            heard.change { $0.append("answer") }
+            return answer
+        }
+    }
+
+    /// Waits until the preview under `id`, the newest one where none is named, has put more frames into its
+    /// texture than `were` had: the frame a call was waiting for has been drawn, told and all.
+    private func moreFrames(than were: Int64, on id: Int64? = nil) async throws {
+        let preview = id ?? newest.value
+        var asks = 4000
+        while (((try? await host.shownPreview(preview: preview)) ?? nil).map(\.drawn) ?? 0) <= were {
+            asks -= 1
+            if asks == 0 { throw Never_("a frame beyond \(were) is drawn on preview \(preview)") }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+    }
+
+    /// Waits until the preview under `id`, the newest one where none is named, has seconds `seconds` shown: the
+    /// report of its newest drawn frame, written under the same lock that keeps that frame's news, so the report
+    /// standing there says every post of the draw has been made.
+    private func shownTold(_ seconds: Double, on id: Int64? = nil) async throws {
+        let preview = id ?? newest.value
+        var asks = 4000
+        while ((try? await host.shownPreview(preview: preview)) ?? nil)?.seconds != seconds {
+            asks -= 1
+            if asks == 0 { throw Never_("\(seconds) seconds are shown on preview \(preview)") }
+            try await Task.sleep(for: .milliseconds(2))
+        }
     }
 
     /// Ticks the play's pacer at `micros` and waits for the frame it chose to be put into the texture.
@@ -1148,13 +1211,18 @@ import UIKit
             free.wait()
         }
         try await eventually("the main thread is busy") { busy.value }
+        let drawn = try await taken()
         pacers.vsync(Self.t0 + 33_334)
         try await eventually("the play ends") { pacers.started.value[0].stopped.value }
-        _ = try await show(preview, 9)
+        let redrawn = showing(preview, 9)
+        // The redrawn frame is drawn, and told, while the main thread still holds; its answer waits on the send.
+        try await moreFrames(than: drawn)
         free.signal()
         let told = await events().compactMap(\.status)
         #expect(told.map { $0.failure?.kind } == [nil, "gpu", nil])
         #expect(told.map(\.state) == [.ready, .ready, .ready])
+        // The answer waits for the send like everything else: it comes with what the frame had to tell.
+        #expect(try await redrawn.value?.seconds == 9)
     }
 
     @Test func aStopThatReachesThePreviewAfterAPlayAskedAfterItLeavesThatPlayPlaying() async throws {
@@ -1238,16 +1306,26 @@ import UIKit
             free.wait()
         }
         try await eventually("the main thread is busy") { busy.value }
-        _ = try await show(first, 1)
-        _ = try await show(first, 2)
-        _ = try await show(second, 5)
-        _ = try await show(first, 3)
+        // Each call waits on the send the way every answer does now, so they are asked in the order their
+        // frames are drawn and weighed once the held main thread is given back.
+        let firstShow = showing(first, 1)
+        try await moreFrames(than: 0, on: first.preview)
+        let secondShow = showing(first, 2)
+        try await moreFrames(than: 1, on: first.preview)
+        let otherShow = showing(second, 5)
+        try await moreFrames(than: 0, on: second.preview)
+        let lastShow = showing(first, 3)
+        try await moreFrames(than: 2, on: first.preview)
         free.signal()
         let events = await events()
         #expect(events.map(\.preview) == [first.preview, second.preview])
         #expect(events.map { $0.shown?.seconds } == [3, 5])
         #expect(events.map { $0.status?.state } == [.ready, .ready])
         #expect(sendsOffMain.value == 0)
+        // The answers come with the one send, in the order they were asked.
+        var answered: [Double] = []
+        for ask in [firstShow, secondShow, otherShow, lastShow] { answered.append(try await ask.value!.seconds) }
+        #expect(answered == [1, 2, 5, 3])
         // What is told while nobody listens is dropped.
         sender.onCancel(withArguments: nil)
         _ = try await show(first, 4)
@@ -1287,14 +1365,87 @@ import UIKit
             // the return, and the preview is ready again — all of it unheard, because nothing can send.
             let redrawn = showing(preview, 5)
             previews.backOnScreen()
-            _ = try await redrawn.value
+            // The redrawn frame's own report is what proves its news told: a drawn frame writes what it has to
+            // say and its report under one lock, so the report standing there says every post went by.
+            try await shownTold(5)
             free.signal()
+            // The answer waits for the send like everything else: it comes with what the preview had told.
+            _ = try await redrawn.value
             let heard = await states()
             #expect(heard[seen...].elementsEqual([.lost, .ready]))
             #expect((await events()).last?.shown?.seconds == 5.0)
             // A host takes every preview of it off the screen at once: end this one before the next is made.
             try await host.endPreview(preview: preview.preview)
         }
+    }
+
+    // What a drawn frame tells waits on the main thread to send, and the call it answers is completed where the
+    // frame is drawn — on a task of the pool, ahead of that send. The answer of such a call waits on the send
+    // too: Dart is never to hear that a show returned before it heard the frame say it was on the screen.
+
+    @Test func aShowsAnswerReachesDartsSideAfterTheReadyItsFrameToldTheMainThreadHeldBackUntilItIsGiven()
+        async throws
+    {
+        let preview = try await created()
+        let free = try await holdMain()
+        defer { free.signal() }
+        let answering = answeredHeard(heard) { try await self.show(preview, 1) }
+        // The first frame is drawn, and has told its news, while the main thread still holds: the answer waits.
+        try await moreFrames(than: 0)
+        free.signal()
+        let shown = try await answering.value
+        await main.settle()
+        #expect(shown?.seconds == 1)
+        #expect(heard.value == ["event", "answer"])
+        let told = await events()
+        #expect(told.last?.status?.state == .ready)
+        #expect(told.last?.shown != nil)
+    }
+
+    @Test func aPlaysAnswerReachesDartsSideAfterTheReadyItsFirstFrameToldTheMainThreadHeldBackUntilItIsGiven()
+        async throws
+    {
+        let preview = try await created()
+        let free = try await holdMain()
+        defer { free.signal() }
+        let (token, how, bytes) = (nextToken(), play(), source())
+        let answering = answeredHeard(heard) {
+            try await self.host.playPreview(preview: preview.preview, token: token, source: bytes, play: how)
+        }
+        try await eventually("the play's pacer starts") { self.pacers.started.value.count == 1 }
+        pacers.vsync(Self.t0)
+        // The first frame is drawn, and has told its news, while the main thread still holds: the answer waits.
+        try await moreFrames(than: 0)
+        free.signal()
+        let started = try await answering.value
+        await main.settle()
+        #expect(started == Self.t0)
+        #expect(heard.value == ["event", "answer"])
+        #expect((await events()).last?.status?.state == .ready)
+    }
+
+    @Test func aStopsAnswerReachesDartsSideAfterTheFrameItStoppedToldTheMainThreadHeldBackUntilItIsGiven()
+        async throws
+    {
+        let preview = try await created()
+        let started = try await played(preview)
+        _ = try await vsync(Self.t0)
+        _ = try await started.value
+        _ = try await vsync(Self.t0 + 33_334)
+        let free = try await holdMain()
+        defer { free.signal() }
+        let drawn = try await taken()
+        pacers.vsync(Self.t0 + 66_668)
+        // A further frame is drawn, and has told its news, while the main thread holds: the stop's answer waits.
+        try await moreFrames(than: drawn)
+        let stopping = answeredHeard(heard) {
+            try await self.host.stopPreview(preview: preview.preview, token: self.nextToken())
+        }
+        free.signal()
+        let stopped = try await stopping.value
+        await main.settle()
+        #expect(stopped?.drawn == drawn + 1)
+        #expect(heard.value == ["event", "answer"])
     }
 
     // MARK: sessions, engines and the end
