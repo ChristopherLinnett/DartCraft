@@ -208,6 +208,10 @@ Future<ItemReference> makeSolidComposition(
   );
 }
 
+/// The control of [controls] named [name].
+TemplateControl controlNamed(List<TemplateControl> controls, String name) =>
+    controls.singleWhere((TemplateControl control) => control.name == name);
+
 /// One pixel as the frame answers it: blue, green, red and alpha, each colour multiplied by its alpha.
 typedef Pixel = ({int b, int g, int r, int a});
 

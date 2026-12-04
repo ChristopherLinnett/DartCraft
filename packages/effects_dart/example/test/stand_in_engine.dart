@@ -113,31 +113,20 @@ final class StandInEngine implements EngineTransport {
       final Map<String, Object?> request = call! as Map<String, Object?>;
       final Map<String, Object?> params =
           request['params']! as Map<String, Object?>;
-      Map<String, Object?> result(String text, {required bool isError}) =>
-          <String, Object?>{
-            'jsonrpc': '2.0',
-            'id': request['id'],
-            'result': <String, Object?>{
-              'content': <Object?>[
-                <String, Object?>{'type': 'text', 'text': text},
-              ],
-              'isError': isError,
-            },
-          };
       try {
         reply.add(
-          result(
+          toolAnswer(
+            request['id'],
             jsonEncode(
               await answering(
                 params['name']! as String,
                 params['arguments']! as Map<String, Object?>,
               ),
             ),
-            isError: false,
           ),
         );
       } on StandInRefusal catch (refusal) {
-        reply.add(result(refusal.words, isError: true));
+        reply.add(toolAnswer(request['id'], refusal.words, isError: true));
       }
     }
     return jsonEncode(reply);
