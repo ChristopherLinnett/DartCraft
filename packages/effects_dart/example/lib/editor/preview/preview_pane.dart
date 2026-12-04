@@ -473,7 +473,7 @@ class _StageState extends State<_Stage> {
 
 /// An edit of the playhead that holds the project's turn: a scrub, which the finger moves, or a
 /// play, which its clock moves. It ends once, by whichever end comes first, and gives the turn
-/// back only once it has settled.
+/// back only once every call it sent has been answered.
 final class _PlayheadEdit {
   _PlayheadEdit(EffectsDocument document, this._hold, {required double from})
     : gesture = playheadGesture(document, from: from);
@@ -513,9 +513,18 @@ final class _PlayheadEdit {
       await gesture.end();
     } on Object catch (failure) {
       failed(failure);
-    } finally {
-      _hold.giveBack();
     }
+    await _giveBackWhenAnswered();
+  }
+
+  /// The one place this edit gives the turn back, however it ended: once every call it sent has
+  /// been answered. An end that ran to its own close has had them all answered already; a drop of
+  /// a stage going away lets the end it was holding go with a write still with the engine, and
+  /// waits it out here. Both roads come here, and the turn is given by the first and kept by the
+  /// other, which finds it gone.
+  Future<void> _giveBackWhenAnswered() async {
+    await gesture.callsAnswered;
+    _hold.giveBack();
   }
 
   /// Lets the edit go with the pane: it sends nothing more, though it was ending, and gives the turn
@@ -523,7 +532,7 @@ final class _PlayheadEdit {
   void drop() {
     _over = true;
     gesture.dispose();
-    unawaited(gesture.callsAnswered.whenComplete(_hold.giveBack));
+    unawaited(_giveBackWhenAnswered());
   }
 }
 

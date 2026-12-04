@@ -736,6 +736,68 @@ void main() {
       await drawUntil(tester, () => session.edits.value);
     });
 
+    testWidgets('a scrub whose last write is with the engine when its stage '
+        'goes gives the turn back only once that write is answered', (
+      WidgetTester tester,
+    ) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(wideLayoutFrom + 300, 800);
+      addTearDown(tester.view.reset);
+      final ProjectSession session = await open(
+        tester,
+        (ProjectSession session) => WorkspaceLayout(
+          parts: const <EditorPart>[previewPart],
+          session: session,
+        ),
+      );
+      await drawUntil(tester, () => find.byType(Texture).evaluate().isNotEmpty);
+      final Rect strip = tester.getRect(find.byKey(const Key('preview-scrub')));
+      Offset at(double fraction) =>
+          Offset(strip.left + strip.width * fraction, strip.center.dy);
+      final TestGesture finger = await tester.startGesture(at(0.2));
+      await finger.moveTo(at(0.3));
+      // The places the finger has passed are answered; from here on the engine answers no
+      // command until the test lets it.
+      await drawUntil(
+        tester,
+        () => (rig.playheadSeconds - barSeconds(tester, 0.3)).abs() < tick,
+      );
+      rig.commanding = Completer<void>();
+      final int armed = rig.commands[EngineCommandIds.timeSet] ?? 0;
+      final double lastPlace = barSeconds(tester, 0.4);
+      await finger.moveTo(at(0.4));
+      // The drag ends with its last place still with the engine: its end waits on that answer.
+      await drawUntil(
+        tester,
+        () => rig.commands[EngineCommandIds.timeSet] == armed + 1,
+      );
+      await finger.up();
+      // The layout of a narrow screen builds the stage under another branch, so the stage whose
+      // scrub is ending goes, and another is made over the same project.
+      tester.view.physicalSize = const Size(wideLayoutFrom - 300, 800);
+      await tester.pump();
+      await drawUntil(tester, () => rig.creates.length == 2);
+      // What the scrub sent is with the engine still: the turn is the first stage's, and giving
+      // back gives it nothing early — only the write's answer does.
+      for (int turn = 0; turn < 5; turn++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(session.edits.value, isFalse);
+      expect(playPress(tester), isNull);
+      rig.commanding!.complete();
+      await drawUntil(tester, () => session.edits.value);
+      expect(rig.playheadSeconds, closeTo(lastPlace, tick));
+      expect(
+        rig.commands[EngineCommandIds.timeSet],
+        armed + 1,
+        reason: 'the stage that went away sent nothing after it went',
+      );
+    });
+
     testWidgets('a drag that finds the turn held asks for nothing', (
       WidgetTester tester,
     ) async {

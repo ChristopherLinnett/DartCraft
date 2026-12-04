@@ -5,6 +5,7 @@
 //
 // Nothing in this file asks which platform it runs on.
 
+import 'dart:developer' show Timeline;
 import 'dart:io';
 import 'dart:math' show max, min;
 import 'dart:ui' as ui;
@@ -615,15 +616,18 @@ void main() {
     await turnFree();
     // The key the button adds holds the value the property has at the playhead, so no pixel
     // of the picture at 1.2 s moves when it goes in: the texture alone would pass on the
-    // frame the scrub had already drawn. The preview's own report of what was put into its
-    // texture, and when, tells a drawing newer than the scrub's, and of the place the
-    // playhead stands: that is what the insertion must bring, and not a fresh pixel.
-    final PreviewShown stood = tester
-        .widget<PreviewPicture>(find.byType(PreviewPicture))
-        .preview
-        .handle
-        .shown
-        .value!;
+    // frame the scrub had already drawn. The preview's own reports say which frame went into
+    // its texture and when it was put there, on the clock of Dart's `Timeline.now`. Read that
+    // clock here, once the scrub's picture has shown and the turn is free, and let nothing
+    // stamped before this reading stand for the insertion's drawing, of the place the
+    // playhead stands: that is what the insertion must bring, and not a fresh pixel. A report
+    // may still be on its way when this is read, but it is stamped with the moment its drawing
+    // was put into the texture, not with the moment Dart hears of it — and every drawing the
+    // scrub asked for was already put before this reading: the last one was in the texture
+    // when `pictureFollows` saw it, a preview puts no older ask behind a newer one, and the
+    // turn, and with it every write of the scrub, was free before it. So only a drawing this
+    // tap has yet to cause can carry a stamp after it.
+    final int tappedAt = Timeline.now;
     await tester.tap(addKey);
     await pumpUntil(tester, () async {
       final List<Object?> keys =
@@ -651,7 +655,7 @@ void main() {
           .handle
           .shown
           .value!;
-      return now.presentedMicros > stood.presentedMicros &&
+      return now.presentedMicros > tappedAt &&
           (now.seconds - 1.2).abs() < barRounding;
     }, 'the preview drawing the playhead again after the keyframe');
     // The picture the new drawing holds is the one at the playhead, compared as ever
