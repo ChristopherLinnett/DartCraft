@@ -13,8 +13,7 @@ import 'package:path/path.dart' as p;
 
 import '../example/integration_test/reply_shapes.dart';
 import '../tool/record_sessions.dart';
-
-const String fixturesFolder = 'test/fixtures';
+import 'support/recorded_engine.dart' show fixtures;
 
 /// A stand-in for the engine's command line: it answers each line it is sent with a reply that
 /// holds the line's id and, in a result, an address that differs in every run, and it ends when
@@ -68,7 +67,7 @@ Directory scratchFixtures({int sessions = 2}) {
   );
   addTearDown(() => scratch.deleteSync(recursive: true));
   final Map<String, Object?> index =
-      jsonDecode(File('$fixturesFolder/$indexFile').readAsStringSync())!
+      jsonDecode(File('$fixtures/$indexFile').readAsStringSync())!
           as Map<String, Object?>;
   final List<Object?> kept = (index['sessions']! as List<Object?>)
       .take(sessions)
@@ -84,7 +83,7 @@ Directory scratchFixtures({int sessions = 2}) {
           ((session! as Map<String, Object?>)[part]!
                   as Map<String, Object?>)['file']!
               as String;
-      File('$fixturesFolder/$name').copySync(p.join(scratch.path, name));
+      File('$fixtures/$name').copySync(p.join(scratch.path, name));
     }
   }
   final File steps = File(p.join(scratch.path, 'scene.steps.jsonl'))
@@ -231,12 +230,12 @@ List<Object?> numbersOf(File file) {
 void main() {
   group('the index', () {
     test('is written as the file holds it, so a recording changes only what it records', () {
-      final String text = File('$fixturesFolder/$indexFile').readAsStringSync();
+      final String text = File('$fixtures/$indexFile').readAsStringSync();
       expect(indexText(jsonDecode(text)! as Map<String, Object?>), text);
     });
 
     test('lists every session and recipe file, and every single reply, by the numbers entryOf reads of it', () {
-      final Map<String, Object?> index = readIndex(Directory(fixturesFolder));
+      final Map<String, Object?> index = readIndex(Directory(fixtures));
       for (final (String list, List<String> parts) in <(String, List<String>)>[
         ('sessions', <String>['steps', 'replies']),
         ('recipes', <String>['steps']),
@@ -247,7 +246,7 @@ void main() {
                 (listed! as Map<String, Object?>)[part]!
                     as Map<String, Object?>;
             expect(
-              entryOf(File('$fixturesFolder/${entry['file']}')),
+              entryOf(File('$fixtures/${entry['file']}')),
               entry,
               reason: '${entry['file']}',
             );
@@ -257,7 +256,7 @@ void main() {
       for (final Object? listed in index['replies']! as List<Object?>) {
         final Map<String, Object?> entry = listed! as Map<String, Object?>;
         final Map<String, Object?> numbers = entryOf(
-          File('$fixturesFolder/${entry['file']}'),
+          File('$fixtures/${entry['file']}'),
         );
         for (final String key in <String>['bytes', 'crc32', 'sha256']) {
           expect(entry[key], numbers[key], reason: '${entry['file']} $key');
