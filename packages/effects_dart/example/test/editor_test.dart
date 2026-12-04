@@ -8,6 +8,7 @@ import 'dart:io';
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart_example/editor/common/app_folders.dart';
+import 'package:effects_dart_example/editor/common/edit_turn.dart';
 import 'package:effects_dart_example/editor/common/editor_environment.dart';
 import 'package:effects_dart_example/editor/common/editor_part.dart';
 import 'package:effects_dart_example/editor/common/last_name.dart';
@@ -25,6 +26,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../integration_test/timeline_steps.dart';
 import 'stand_in_engine.dart';
 import 'timeline_fake.dart';
 
@@ -1119,6 +1121,208 @@ void main() {
       await until(tester, find.text('Not saved: disk full'));
       expect(find.text('Import media'), findsOneWidget);
       expect(await hasEnded(tester, started.single), isFalse);
+    });
+
+    testWidgets('the bar\'s Save reads shut while a timeline drag holds the '
+        'turn, sends nothing while it does, and saves what the drag made once '
+        'the turn is free', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1180, 820);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final FakeComposition fake = FakeComposition.named(<String>[
+        'A',
+        'B',
+        'C',
+      ]);
+      // The fake the timeline's own tests drive, stood in an engine beside it:
+      // file.save, which it stands in for none of, is answered here and noted
+      // with where it finds the dragged layer; and a hand holds a reply — the
+      // save's among them — while the test wants one call still out.
+      Future<void>? waits;
+      Future<void>? saveWaits;
+      final List<List<double>> savedSpans = <List<double>>[];
+      final StandInEngine engine = StandInEngine((
+        String method,
+        Map<String, Object?> params,
+      ) {
+        final String command = params['command']! as String;
+        if (command == EngineCommandIds.fileSave) {
+          final FakeLayer dragged = fake.layer(28);
+          savedSpans.add(<double>[dragged.inPoint, dragged.outPoint]);
+          return saveWaits?.then((_) => null);
+        }
+        final Map<String, Object?> arguments =
+            params['params']! as Map<String, Object?>;
+        return waits != null && command == EngineCommandIds.layerTiming
+            ? waits.then((_) => fake.run(command, arguments))
+            : fake.run(command, arguments);
+      }, tools: fake.read);
+      final EffectsDocument document = EffectsDocument(engine);
+      final ProjectFolder folder = await made(tester, 'Held drag');
+      await tester.pumpWidget(
+        EditorScope(
+          environment: environment(start: () async => document),
+          child: MaterialApp(home: WorkspaceScreen(folder: folder)),
+        ),
+      );
+      await until(tester, find.text('Split'));
+      final Finder save = find.widgetWithIcon(IconButton, Icons.save);
+      // One answered step first: the project has a change to save, so the
+      // bar's Save stands open before the drag and the asking means something.
+      fake.run(EngineCommandIds.layerTiming, <String, Object?>{
+        'layers': <int>[4],
+        'start': 1.0,
+      });
+      await tester.runAsync(document.refresh);
+      await settle(tester);
+      expect(
+        tester.widget<IconButton>(save).onPressed,
+        isNotNull,
+        reason: 'the project has a change to save',
+      );
+      // The drag, its one call still out: it holds the turn from finger-down.
+      final Completer<void> answered = Completer<void>();
+      waits = answered.future;
+      final TestGesture finger = await holdFinger(
+        tester,
+        barOf(tester, 'B').center,
+        Offset(pixelsPerSecond(tester), 0),
+      );
+      expect(
+        <double>[fake.layer(28).inPoint, fake.layer(28).outPoint],
+        <double>[0, 10],
+        reason: 'the drag\'s call is still out',
+      );
+      expect(
+        tester.widget<IconButton>(save).onPressed,
+        isNull,
+        reason: 'the Save reads shut while the drag has the turn',
+      );
+      await tester.tap(save, warnIfMissed: false);
+      for (int frames = 0; frames < 20; frames++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(
+        savedSpans,
+        isEmpty,
+        reason:
+            'a Save asked while the drag holds the turn sends no file.save, '
+            'and is not kept for later',
+      );
+      // The call answered and the finger up: the drag's last value stands in
+      // the engine, and nothing came late of the ask that was shut out.
+      answered.complete();
+      waits = null;
+      await finger.up();
+      await settle(tester);
+      expect(
+        <double>[fake.layer(28).inPoint, fake.layer(28).outPoint],
+        <double>[1, 11],
+        reason: 'the drag made its last value',
+      );
+      expect(
+        tester.widget<IconButton>(save).onPressed,
+        isNotNull,
+        reason: 'the turn is free again',
+      );
+      // The save itself, its answer held back: a save takes the turn as every
+      // edit does, so it reads shut while on its way, and a second ask beside
+      // it sends nothing and is not kept for later.
+      final Completer<void> saveAnswered = Completer<void>();
+      saveWaits = saveAnswered.future;
+      await tester.tap(save);
+      await tester.pump();
+      await tester.pump();
+      expect(savedSpans, <List<double>>[
+        <double>[1, 11],
+      ], reason: 'the Save saved the last value the drag made');
+      expect(
+        tester.widget<IconButton>(save).onPressed,
+        isNull,
+        reason: 'the save holds the turn while it is on its way',
+      );
+      await tester.tap(save, warnIfMissed: false);
+      for (int frames = 0; frames < 20; frames++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      saveAnswered.complete();
+      saveWaits = null;
+      await settle(tester);
+      expect(
+        savedSpans,
+        hasLength(1),
+        reason: 'the ask beside the save sent nothing, and none came late',
+      );
+    });
+
+    testWidgets('the leave\'s Save asked while an edit holds the turn waits '
+        'for the turn, then saves once, never beside the edit', (
+      WidgetTester tester,
+    ) async {
+      final StandInEngine engine = StandInEngine(
+        (String method, Map<String, Object?> params) => null,
+      );
+      // The session the screen opens, told to the test by a pane of its own:
+      // the test takes the project's turn with it, as any part's edit would,
+      // and holds it across the asking.
+      ProjectSession? open;
+      final EditorPart turnPart = EditorPart(
+        title: 'Turn',
+        pane: EditorPane(
+          region: PaneRegion.details,
+          icon: Icons.timelapse,
+          builder: (BuildContext context, ProjectSession session, _) {
+            open = session;
+            return const SizedBox();
+          },
+        ),
+      );
+      final ProjectFolder folder = await made(tester, 'Waiting save');
+      await tester.pumpWidget(
+        EditorScope(
+          environment: environment(start: () async => EffectsDocument(engine)),
+          child: MaterialApp(
+            home: WorkspaceScreen(
+              folder: folder,
+              parts: <EditorPart>[...editorParts, turnPart],
+            ),
+          ),
+        ),
+      );
+      await until(tester, find.text('Import media'));
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
+      await until(tester, find.text('Unsaved changes'));
+      // An edit takes the turn while the dialog stands, and the person's Save
+      // is asked before it lets go.
+      final EditHold held = open!.edits.take()!;
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      for (int frames = 0; frames < 20; frames++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      List<Object?> saveAsks() => <Object?>[
+        for (final Object? request in sentTo(engine))
+          if (request case {'command': EngineCommandIds.fileSave}) request,
+      ];
+      expect(
+        saveAsks(),
+        isEmpty,
+        reason:
+            'the Save waits for the turn it was asked into, and sends nothing '
+            'beside the edit that has it',
+      );
+      held.giveBack();
+      await waitFor(
+        tester,
+        () => find.byType(WorkspaceScreen).evaluate().isEmpty,
+      );
+      expect(
+        saveAsks(),
+        hasLength(1),
+        reason:
+            'it saves once the turn is free, once only, and the leave goes on',
+      );
     });
 
     testWidgets('on a phone held sideways the keyboard covers the panes, and '

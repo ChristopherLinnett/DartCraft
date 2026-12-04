@@ -8,6 +8,7 @@ import '../common/editor_part.dart';
 import '../common/leave_finishes.dart';
 import '../common/project_session.dart';
 import '../common/project_store.dart';
+import '../common/when_free.dart';
 import 'parts.dart';
 import 'workspace_layout.dart';
 
@@ -143,16 +144,26 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     );
     return switch (choice) {
       _Leave.discard => true,
-      _Leave.save => await _save(session),
+      _Leave.save => await _saveWhenFree(session),
       _Leave.stay || null => false,
     };
   }
 
-  /// Saves, and answers whether it was saved; a refusal is shown in the words the engine gave.
+  /// Saves as the leave's choice, once the project's turn is free: what a save saves is what the
+  /// project holds by the time every edit on it has ended and been read, so a choice of save that
+  /// meets an edit is waited for, never made beside it.
+  Future<bool> _saveWhenFree(ProjectSession session) async {
+    await session.edits.free;
+    return _save(session);
+  }
+
+  /// Saves in the project's turn, as every edit is taken in it, and answers whether it was saved;
+  /// a refusal is shown in the words the engine gave. A save asked while an edit — a drag among
+  /// them — or another save has the turn sends the engine nothing and is not kept for later: what
+  /// it would save now may be half of what that edit is making.
   Future<bool> _save(ProjectSession session) async {
     try {
-      await session.save();
-      return true;
+      return await session.edits.run(session.save);
     } on CraftException catch (refusal) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -198,12 +209,19 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       ...?part.actions?.call(context, session),
                     ValueListenableBuilder<ProjectState?>(
                       valueListenable: session.document.project,
-                      builder: (_, ProjectState? project, _) => IconButton(
-                        tooltip: 'Save',
-                        icon: const Icon(Icons.save),
-                        onPressed: project?.dirty == true
-                            ? () => unawaited(_save(session))
-                            : null,
+                      builder: (_, ProjectState? project, _) => WhenFree(
+                        edits: session.edits,
+                        builder: (BuildContext context, bool mayPress, _) =>
+                            IconButton(
+                              tooltip: 'Save',
+                              icon: const Icon(Icons.save),
+                              // The save reads the turn as the history's buttons do: shut
+                              // while a drag or another save holds it, open beside a free
+                              // turn when the project has changes to write.
+                              onPressed: project?.dirty == true && mayPress
+                                  ? () => unawaited(_save(session))
+                                  : null,
+                            ),
                       ),
                     ),
                   ],
