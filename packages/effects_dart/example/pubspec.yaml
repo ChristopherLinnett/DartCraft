@@ -19,6 +19,9 @@ dev_dependencies:
   # The bounded waits, held once for both examples' integration tests.
   integration_waits:
     path: ../../../tool/integration_waits
+  # The trip off the screen, held once for both examples' integration tests.
+  app_trip:
+    path: ../../../tool/app_trip
   # Reads the notification's screen, which the proof of a cancel from the notification taps.
   xml: ^7.1.0
   toml: ^0.18.0
