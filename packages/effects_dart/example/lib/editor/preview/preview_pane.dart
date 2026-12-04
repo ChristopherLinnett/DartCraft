@@ -73,6 +73,11 @@ class _StageState extends State<_Stage> {
   /// Whether a step of the preview's making or sizing is on its way.
   bool _keeping = false;
 
+  /// Whether an edit of this pane's own is ending: the frame of the place its playhead comes to
+  /// stand at is asked when the end lets it go, if it is to be asked at all, so the telling that
+  /// the turn has been given back finds this pane nothing to ask for its own edit.
+  bool _ownEditEnding = false;
+
   /// This pane's own drag of the playhead, and a play, each from its beginning until it has
   /// settled.
   _PlayheadEdit? _scrub;
@@ -159,12 +164,15 @@ class _StageState extends State<_Stage> {
     _redraw();
   }
 
-  /// The project's turn changed hands. An edit that gives it back has settled, this pane's own
-  /// among them, and the frame where it left the playhead is asked for: the writes of a drag after
-  /// its first fold into its first step, so the history, which changed with that first write, shows
-  /// nothing of the last.
+  /// The project's turn changed hands. An edit of another pane that gives it back has settled,
+  /// and the frame where it left the playhead is asked for: the writes of a drag after its first
+  /// fold into its first step, so the history, which changed with that first write, shows nothing
+  /// of the last. An edit of this pane's own gives its end to `_settle` to ask after, if its
+  /// settled frame is to be asked at all; the telling is held off asking it a second time.
   void _onTurn() {
-    if (widget.session.edits.value) _showWhereThePlayheadStands();
+    final bool ownEnds = _ownEditEnding;
+    _ownEditEnding = false;
+    if (widget.session.edits.value && !ownEnds) _showWhereThePlayheadStands();
     _redraw();
   }
 
@@ -329,17 +337,31 @@ class _StageState extends State<_Stage> {
 
   // ---- How an edit of the playhead ends.
 
-  /// Ends [edit], a scrub or a play, once [after] has completed: the one place such an edit ends.
-  /// The frame where the playhead has come to stand is asked for as the turn's listeners are told
-  /// it is free, which is once this has let the edit go. An edit that is ending already, or has
-  /// ended, is left to the end that has it.
+  /// Ends [edit], a scrub or a play, once [after] has completed: the one place such an edit ends,
+  /// and the one place that asks what its end leaves the picture showing. An edit the engine
+  /// refused at its last write of the playhead asks here, once the slot is clear, for the frame
+  /// where the playhead has come to stand: that last place was never taken, and nothing else will
+  /// ask — the edit stood in the slot across every telling, and its own giving back tells nothing
+  /// — so the picture must not stand where the finger left it while the playhead stands where the
+  /// last write the engine took left it. An edit the engine took needs no asking here: the frame
+  /// at its settled place is the one its last place already stood for, and was asked when it was
+  /// put. An edit that is ending already, or has ended, is left to the end that has it.
   Future<void> _settle(_PlayheadEdit? edit, {Future<Object?>? after}) async {
-    final Future<void>? ending = edit?.end(after: after, failed: _failed);
+    bool refused = false;
+    final Future<void>? ending = edit?.end(
+      after: after,
+      failed: (Object failure) {
+        refused = true;
+        _failed(failure);
+      },
+    );
     if (ending == null) return;
+    _ownEditEnding = true;
     await ending;
     if (!mounted) return;
     if (identical(_scrub, edit)) _scrub = null;
     if (identical(_played, edit)) _played = null;
+    if (refused) _showWhereThePlayheadStands();
     _redraw();
   }
 
@@ -384,7 +406,7 @@ class _StageState extends State<_Stage> {
                           style: Theme.of(context).textTheme.bodyMedium,
                         ),
                 )
-              : _Picture(preview: preview),
+              : PreviewPicture(preview: preview),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 0, 12, 4),
@@ -506,10 +528,14 @@ final class _PlayheadEdit {
 }
 
 /// The picture: Flutter's texture over the preview's own, at the composition's shape, over the
-/// background the composition shows through.
-class _Picture extends StatelessWidget {
-  const _Picture({required this.preview});
+/// background the composition shows through. It is the pane's one hold of its preview's handle,
+/// so what the preview reports of its texture — the frame standing there, and when it was put —
+/// is read from here.
+class PreviewPicture extends StatelessWidget {
+  /// A picture of what [preview]'s texture holds.
+  const PreviewPicture({super.key, required this.preview});
 
+  /// The preview whose texture this is.
   final PreviewController preview;
 
   @override

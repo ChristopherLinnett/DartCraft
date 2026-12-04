@@ -12,6 +12,8 @@ import 'package:effects_dart_example/editor/common/edit_turn.dart';
 import 'package:effects_dart_example/editor/common/editor_part.dart';
 import 'package:effects_dart_example/editor/common/project_session.dart';
 import 'package:effects_dart_example/editor/common/project_store.dart';
+import 'package:effects_dart_example/editor/preview/preview_bar.dart'
+    show PreviewBar;
 import 'package:effects_dart_example/editor/preview/preview_pane.dart';
 import 'package:effects_dart_example/editor/preview/preview_part.dart';
 import 'package:effects_dart_example/editor/shell/workspace_layout.dart';
@@ -410,6 +412,66 @@ void main() {
       // finger came down and the newest that waited were drawn, and then the place it stands at.
       expect(rig.shows.length - drawnBefore, lessThanOrEqualTo(3));
     });
+
+    testWidgets(
+      'a drag whose last write the engine refuses shows the place the '
+      'playhead came to stand at, not the place the finger left',
+      (WidgetTester tester) async {
+        final ProjectSession session = await openAndShow(tester);
+        // The finger coming down on the bar is a write the engine takes: the playhead
+        // stands at that place, and its frame was the last one asked.
+        final TestGesture finger = await fingerOnBar(tester, 0.1, <double>[
+          0.3,
+        ]);
+        final double stood = barSeconds(tester, 0.3);
+        await drawUntil(
+          tester,
+          () =>
+              (rig.playheadSeconds - stood).abs() < tick &&
+              (rig.presented.last - stood).abs() < tick,
+        );
+        // The engine refuses the next write of the playhead, once, as an engine with no
+        // room for what a write asks refuses it. The picture runs to where the finger
+        // went and stays there: the refused write moved nothing.
+        rig.refuseTime = const InvalidParamsException(
+          'no room',
+          message: 'no room for the place',
+        );
+        final Rect strip = tester.getRect(
+          find.byKey(const Key('preview-scrub')),
+        );
+        final double refused = barSeconds(tester, 0.6);
+        await finger.moveTo(
+          Offset(strip.left + strip.width * 0.6, strip.center.dy),
+        );
+        await drawUntil(
+          tester,
+          () => (rig.presented.last - refused).abs() < tick,
+        );
+        // The refusal ended the drag's burst, and the document reads the playhead to the
+        // place it stands at while the finger is still down: the bar's own reading says
+        // the place has come to stand. Nothing is asked of the preview then: the pane
+        // has its own edit in its slot.
+        await drawUntil(
+          tester,
+          () => tester
+              .widget<Text>(find.byKey(const Key('preview-time')))
+              .data!
+              .startsWith(PreviewBar.seconds(stood)),
+        );
+        final int askedAtEnd = rig.shows.length;
+        await finger.up();
+        await drawUntil(tester, () => session.edits.value);
+        // The end of the drag asks for the frame where the playhead stands: once, and
+        // no second asking when the turn's telling comes through.
+        expect(rig.shows.length - askedAtEnd, 1);
+        await drawUntil(
+          tester,
+          () => (rig.presented.last - stood).abs() < tick,
+        );
+        expect(rig.playheadSeconds, closeTo(stood, tick));
+      },
+    );
 
     testWidgets('a drag the system takes away leaves the playhead where the '
         'last move put it', (WidgetTester tester) async {

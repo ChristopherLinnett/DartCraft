@@ -14,6 +14,8 @@ import 'package:effects_dart_example/editor/common/project_store.dart';
 import 'package:effects_dart_example/editor/editor_app.dart';
 import 'package:effects_dart_example/editor/inspector/property_row.dart'
     show PropertyView;
+import 'package:effects_dart_example/editor/preview/preview_pane.dart'
+    show PreviewPicture;
 import 'package:effects_dart_example/editor/text/apply_field.dart'
     show ApplyField;
 import 'package:effects_dart_example/editor/text/template_card.dart'
@@ -601,26 +603,9 @@ void main() {
     );
     await until(tester, opacityRow);
 
-    final FrameData before = await engineFrame(lastFrame);
-    await tester.ensureVisible(opacityRow);
-    await settleFrames(tester, 'the opacity row, scrolled into view');
-    await tester.tap(opacityRow);
-    await until(tester, find.text('Set'));
-    write(tester, '35');
-    await tester.tap(find.text('Set'));
-    await waitFor(
-      tester,
-      () => find.byType(BottomSheet).evaluate().isEmpty,
-      'the sheet that closes',
-    );
-    final FrameData set = await pictureFollows(
-      'the opacity the inspector set',
-      before,
-      lastFrame,
-    );
-
+    final FrameData atEnd = await engineFrame(lastFrame);
     await scrubTo(1.2, duration);
-    await pictureFollows('the scrub back to 1.2 s', set, 1.2);
+    await pictureFollows('the scrub back to 1.2 s', atEnd, 1.2);
     final Finder addKey = find.descendant(
       of: opacityRow,
       matching: find.byTooltip('Add keyframe at the playhead'),
@@ -628,6 +613,17 @@ void main() {
     await tester.ensureVisible(addKey);
     await settleFrames(tester, 'the keyframe button, scrolled into view');
     await turnFree();
+    // The key the button adds holds the value the property has at the playhead, so no pixel
+    // of the picture at 1.2 s moves when it goes in: the texture alone would pass on the
+    // frame the scrub had already drawn. The preview's own report of what was put into its
+    // texture, and when, tells a drawing newer than the scrub's, and of the place the
+    // playhead stands: that is what the insertion must bring, and not a fresh pixel.
+    final PreviewShown stood = tester
+        .widget<PreviewPicture>(find.byType(PreviewPicture))
+        .preview
+        .handle
+        .shown
+        .value!;
     await tester.tap(addKey);
     await pumpUntil(tester, () async {
       final List<Object?> keys =
@@ -648,9 +644,31 @@ void main() {
             1 / frameRate,
       );
     }, 'the keyframe at the playhead');
-    // The key holds the value the property has at the playhead, so the picture is the one before
-    // it: what is read back is that the preview still stands there.
+    await pumpUntil(tester, () {
+      final PreviewShown now = tester
+          .widget<PreviewPicture>(find.byType(PreviewPicture))
+          .preview
+          .handle
+          .shown
+          .value!;
+      return now.presentedMicros > stood.presentedMicros &&
+          (now.seconds - 1.2).abs() < barRounding;
+    }, 'the preview drawing the playhead again after the keyframe');
+    // The picture the new drawing holds is the one at the playhead, compared as ever
+    // against the frame the engine draws there.
     await textureShows(1.2);
+
+    final FrameData before = await engineFrame(1.2);
+    await tester.tap(opacityRow);
+    await until(tester, find.text('Set'));
+    write(tester, '35');
+    await tester.tap(find.text('Set'));
+    await waitFor(
+      tester,
+      () => find.byType(BottomSheet).evaluate().isEmpty,
+      'the sheet that closes',
+    );
+    await pictureFollows('the opacity the inspector set', before, 1.2);
 
     // The text pane: a text added and written, and the carried card's control filled, each
     // read back the same way, and the preview following the composition the card makes active.

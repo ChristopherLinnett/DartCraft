@@ -90,6 +90,10 @@ final class PreviewRig {
   /// What the next size asked of the preview is refused with, once.
   CraftException? refuseSize;
 
+  /// What the next write of the playhead is refused with, once: the engine keeps the
+  /// playhead where the last write it took put it, as a real refusal does.
+  CraftException? refuseTime;
+
   /// Whether the host answers and an engine runs over it. A widget test's messenger belongs to
   /// the test's own zone, so a rig must be started there, not beside it: [start] is what a test
   /// calls when its own body has begun.
@@ -198,6 +202,10 @@ final class PreviewRig {
         (whole['params'] ?? const <String, Object?>{}) as Map<String, Object?>;
     switch (name) {
       case EngineCommandIds.timeSet:
+        if (refuseTime case final CraftException refusal?) {
+          refuseTime = null;
+          throw refusal;
+        }
         playhead = (arguments['time']! as num).toDouble();
       case EngineCommandIds.fileOpen ||
           EngineCommandIds.fileSaveAs ||
