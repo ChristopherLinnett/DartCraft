@@ -135,11 +135,14 @@ final class PreviewHost: @unchecked Sendable {
 
     /// The answer of one call of a preview: runs `ask` and hands its answer over only once every event the preview
     /// had posted before that answer was completed has reached Dart — the ready a drawn frame told is heard there
-    /// before the frame's answer, as it was told. The calls a preview answers itself go through here; none answers
-    /// another way.
+    /// before the frame's answer, as it was told. The preview is resolved before anything waits: a preview that is
+    /// not there ran no call of its own, has no news to stand before it, and waits on nothing — whatever another
+    /// preview has on its way is no business of its refusal. The calls a preview answers itself go through here;
+    /// none answers another way.
     func answered<T>(_ id: Int64, _ ask: (Preview) async throws -> T) async throws -> T {
+        let preview = try preview(id)
         do {
-            let answer = try await ask(preview(id))
+            let answer = try await ask(preview)
             await events.awaitSent()
             return answer
         } catch {

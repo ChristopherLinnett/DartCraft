@@ -198,10 +198,13 @@ class PreviewTest : HostTesting() {
      * of a call's answer there where it hears the answer, and the order across the two is what the call has to keep.
      */
     private fun holdMain(heard: MutableList<String>): Gate {
-        told.heard = heard
         val held = Gate()
         main.begin { held.pass() }
         held.awaitArrival()
+        // Armed only once the main thread stands at the gate: a send queued before the gate has run by now and
+        // is no part of what the held send is weighed against, while every send posted from here waits behind
+        // the gate and is heard where the test weighs it.
+        told.heard = heard
         return held
     }
 
@@ -1501,6 +1504,24 @@ class PreviewTest : HostTesting() {
             val stopped = releaseAndWeigh(held, heard, stopping)
             assertEquals(lastFrame, stopped!!.drawn)
             assertNotNull(told.events.last().shown)
+        } finally {
+            held.open()
+        }
+    }
+
+    @Test fun `a preview that is not there is refused while the main thread is held back, waiting on no send`() {
+        val preview = created()
+        played(preview)
+        vsync(T0)
+        val held = holdMain(mutableListOf())
+        try {
+            vsync(T0 + FRAME_MICROS)
+            // The frame's news waits behind the gate: anything that waits on a send now would wait forever.
+            // The unknown preview ran no call and has no news of its own: its refusal comes at once, whatever
+            // another preview has on its way.
+            val error = failure { host.showPreview(GONE, tokens.incrementAndGet(), source(), 0.0) }
+            assertEquals("unknown-preview", error.code)
+            assertEquals("no preview is held under id $GONE", error.message)
         } finally {
             held.open()
         }

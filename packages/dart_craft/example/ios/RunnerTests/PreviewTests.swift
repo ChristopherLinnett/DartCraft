@@ -173,7 +173,14 @@ import UIKit
             busy.value = true
             free.wait()
         }
-        try await eventually("the main thread is busy") { busy.value }
+        do {
+            try await eventually("the main thread is busy") { busy.value }
+        } catch {
+            // The hold never arrived to hand back: let go of the queued callback on the way out. Left parked on a
+            // signal no test will ever send, it holds the main queue from every test that runs after this one.
+            free.signal()
+            throw error
+        }
         return free
     }
 
@@ -1446,6 +1453,40 @@ import UIKit
         await main.settle()
         #expect(stopped?.drawn == drawn + 1)
         #expect(heard.value == ["event", "answer"])
+    }
+
+    @Test func anUnknownPreviewIsRefusedWhileTheMainThreadIsHeldWaitingOnNoSend() async throws {
+        let preview = try await created()
+        let started = try await played(preview)
+        _ = try await vsync(Self.t0)
+        _ = try await started.value
+        let free = try await holdMain()
+        defer { free.signal() }
+        let drawn = try await taken()
+        pacers.vsync(Self.t0 + 33_334)
+        // A further frame is drawn, and has told its news, while the main thread holds: anything waiting on
+        // a send now would wait forever.
+        try await moreFrames(than: drawn)
+        // The unknown preview ran no call of its own and has no news to stand before: its refusal comes while
+        // the main thread still holds, waiting on nothing another preview has on its way.
+        let refused = Shared(false)
+        let code = Shared<String?>(nil)
+        let refusing = Task {
+            let error = await failure {
+                _ = try await self.host.showPreview(
+                    preview: 999, token: self.nextToken(), source: self.source(), seconds: 1)
+            }
+            code.value = error?.code
+            refused.value = true
+        }
+        var waited = 0
+        while !refused.value && waited < 5_000 {
+            try await Task.sleep(for: .milliseconds(2))
+            waited += 2
+        }
+        #expect(refused.value, "the unknown preview was refused while the main thread held")
+        #expect(code.value == "unknown-preview")
+        _ = await refusing.value
     }
 
     // MARK: sessions, engines and the end
