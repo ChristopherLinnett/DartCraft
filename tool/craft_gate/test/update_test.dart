@@ -964,6 +964,47 @@ void main() {
       }
     });
 
+    test('a stop that comes while a step is at work ends the tool that is '
+        'running, says so once, and turns even a step that passed into a '
+        'failed run', () async {
+      core();
+      final stops = StreamController<void>.broadcast();
+      addTearDown(stops.close);
+      world.stages = [
+        Stage('probe', 'a stand-in stage', (gate) async {
+          // The stop comes while this stage's tool is at work — and the stage
+          // then answers that it passed, which a stopped run may not keep.
+          stops.add(null);
+          await Future<void>.delayed(Duration.zero);
+          return true;
+        }),
+      ];
+      expect(await world.update([world.next], interrupts: stops.stream), 1);
+      expect(
+        world.said,
+        contains('update: stopped: ending the tool that is running.'),
+      );
+      expect(
+        world.said.where(
+          (line) =>
+              line ==
+              'update: stopped: ending the tool that is '
+                  'running.',
+        ),
+        hasLength(1),
+        reason: 'one stop is said once, whatever else hears it too',
+      );
+      expect(
+        world.said,
+        contains(
+          'gate: stopped: ending the tool that is '
+          'running.',
+        ),
+      );
+      expect(world.said, contains('gate: probe: FAILED'));
+      expect(world.said, isNot(contains('gate: passed')));
+    });
+
     test('a second release, which takes the places from the pin\'s block, '
         'changes nothing and says so', () async {
       core();

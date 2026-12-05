@@ -186,17 +186,47 @@ final class SystemShell implements Shell {
   Future<ToolEnding>? _lateEnding;
 
   /// The machine's own tools. [endingWait] is the one bound on every wait a
-  /// stopped run makes for a tool, and [starter] is what starts each tool.
+  /// stopped run makes for a tool, except the wait between asking a tool to
+  /// end and killing it, which [endGrace] bounds by itself. [starter] is what
+  /// starts each tool.
   SystemShell({
     this.endingWait = const Duration(seconds: 5),
+    this.endGrace = defaultEndGrace,
     this.starter = Process.start,
   });
+
+  /// The grace [endGrace] gives by default, asked for and kept here so every
+  /// program of the gate stops with the same one.
+  ///
+  /// A tool asked to end is given [endGrace], not [endingWait], because a
+  /// tool that ends its own children needs longer than a signalled process
+  /// needs to drop dead: `flutter test` runs each test file in its own
+  /// tester, and its own handler for the ask ends every tester and waits
+  /// before the tool itself exits. Three measured rounds of a real
+  /// `flutter test -j 4` over eight test files that each hold an exclusive
+  /// lock on their own scratch file and wait ended their live testers and
+  /// exited 16, 18 and 24 ms after the ask, and freed every held lock at
+  /// once after that. `xcodebuild test` is the tool that must end the most
+  /// of a simulator's session besides its own run, and no proof of its end
+  /// is had without a simulator to end in. Ten seconds is hundreds of times
+  /// what the one tool whose end was measured took, so a tool slower than
+  /// that on a loaded machine still goes by asking; and a run stopped at a
+  /// tool that never ends waits fifteen seconds at it in all — this grace
+  /// and [endingWait] after each signal — which is bounded and named, and
+  /// less than the gate's own tools may outlive their deadlines by.
+  static const defaultEndGrace = Duration(seconds: 10);
 
   /// How long a stopped run waits for a tool: after each signal, for a start
   /// that has not answered, and for the output it or a helper of it holds
   /// open. A signalled process goes at once unless the system is holding it
   /// in a call that cannot be interrupted.
   final Duration endingWait;
+
+  /// How long a stopped run waits after asking a tool to end before it kills
+  /// the tool: long enough for a tool that ends what it started to be done
+  /// with that before force follows the ask. The wait after the kill is
+  /// [endingWait], as every other wait is.
+  final Duration endGrace;
 
   /// What starts each tool: [Process.start], but in a test of a tool that
   /// will not end.
@@ -393,7 +423,7 @@ final class SystemShell implements Shell {
 
   /// Ends [tool], noting when it could not be ended.
   Future<ToolEnding> _ended(_Tool tool) async {
-    final left = await tool.end(endingWait);
+    final left = await tool.end(grace: endGrace, kill: endingWait);
     if (left is! ToolGone) _heldOpen = true;
     return left;
   }
@@ -469,17 +499,25 @@ final class _Tool {
   /// its exit code may never come.
   Future<int> get ended => Future.any([process.exitCode, _givenUp.future]);
 
-  /// Asks the tool to end, then kills it when it does not, waiting [wait]
-  /// after each. Answers [ToolGone] once it has gone, and [ToolNotEnded] when
+  /// Asks the tool to end, then kills it when it does not, waiting [grace]
+  /// after the ask for a tool that ends what it started, and [kill] after
+  /// the kill. Answers [ToolGone] once it has gone, and [ToolNotEnded] when
   /// it has not, so a lock is kept for it.
-  Future<ToolEnding> end(Duration wait) => _ending ??= _signalled(wait);
+  Future<ToolEnding> end({required Duration grace, required Duration kill}) =>
+      _ending ??= _signalled(grace: grace, kill: kill);
 
-  Future<ToolEnding> _signalled(Duration wait) async {
-    for (final signal in [ProcessSignal.sigterm, ProcessSignal.sigkill]) {
-      process.kill(signal);
+  Future<ToolEnding> _signalled({
+    required Duration grace,
+    required Duration kill,
+  }) async {
+    for (final ask in {
+      ProcessSignal.sigterm: grace,
+      ProcessSignal.sigkill: kill,
+    }.entries) {
+      process.kill(ask.key);
       final gone = await process.exitCode
           .then((_) => true)
-          .timeout(wait, onTimeout: () => false);
+          .timeout(ask.value, onTimeout: () => false);
       if (gone) return const ToolGone();
     }
     _givenUp.complete(_notEnded);

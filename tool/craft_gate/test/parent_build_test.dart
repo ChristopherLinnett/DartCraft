@@ -2491,7 +2491,10 @@ Future<void> main() async {
 
     test('a tool that ignores the request to end is killed after it, and '
         'the run is told it has gone', () async {
-      final system = SystemShell(endingWait: const Duration(seconds: 1));
+      final system = SystemShell(
+        endingWait: const Duration(seconds: 1),
+        endGrace: const Duration(seconds: 1),
+      );
       final writes = File(p.join(sandbox.path, 'writes'));
       final ended = system.run(
         tool('stubborn.sh', toolAtWork(writes.path, ignoreTerm: true)).path,
@@ -2507,7 +2510,10 @@ Future<void> main() async {
 
     test('a tool not seen to have gone within the wait is named by its '
         'number, so a lock is kept for it', () async {
-      final system = SystemShell(endingWait: Duration.zero);
+      final system = SystemShell(
+        endingWait: Duration.zero,
+        endGrace: Duration.zero,
+      );
       final writes = File(p.join(sandbox.path, 'writes'));
       final ended = system.run(
         tool('slow.sh', toolAtWork(writes.path, seconds: 3)).path,
@@ -2542,6 +2548,7 @@ Future<void> main() async {
       final stuck = StuckProcess();
       final system = SystemShell(
         endingWait: const Duration(milliseconds: 20),
+        endGrace: const Duration(milliseconds: 20),
         starter: startsAs((_) async => stuck),
       );
       final captured = system.capture('tool', const [], directory: sandbox);
@@ -2707,6 +2714,7 @@ Future<void> main(List<String> words) async {
   final writes = File(words[1]);
   final shell = SystemShell(
     endingWait: const Duration(milliseconds: 300),
+    endGrace: const Duration(milliseconds: 300),
     starter: (
       executable,
       arguments, {
@@ -2810,6 +2818,7 @@ Future<void> main() async {
         final stuck = StuckProcess();
         final system = SystemShell(
           endingWait: const Duration(milliseconds: 20),
+          endGrace: const Duration(milliseconds: 20),
           starter: startsAs((_) async => stuck),
         );
         final running = system.run('tool', const [], directory: sandbox);
@@ -2855,6 +2864,7 @@ final class Deaf implements Process {
 Future<void> main() async {
   final shell = SystemShell(
     endingWait: const Duration(milliseconds: 50),
+    endGrace: const Duration(milliseconds: 50),
     starter: (
       executable,
       arguments, {

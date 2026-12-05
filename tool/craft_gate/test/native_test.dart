@@ -2117,6 +2117,8 @@ void main() {
         'gate: failed: ios',
       ];
 
+      const stoppedBy = 'gate: stopped: ending the tool that is running.';
+
       const stopping =
           'gate: ios: interrupted: stopping as soon as the tool that is '
           'running has ended, and shutting down the simulator if the stage '
@@ -2124,6 +2126,7 @@ void main() {
 
       const stopped = [
         _ios,
+        stoppedBy,
         stopping,
         'gate: ios: FAILED',
         'gate: failed: ios',
@@ -2669,12 +2672,12 @@ void main() {
         expect(launches(), [boot, bootstatus, 'xcodebuild test']);
       });
 
-      group('on Ctrl-C,', () {
+      group('when the run is stopped,', () {
         late StreamController<void> interrupts;
         setUp(() => interrupts = StreamController<void>.broadcast(sync: true));
         tearDown(() => unawaited(interrupts.close()));
 
-        /// A run in which Ctrl-C comes while a command runs that starts with
+        /// A run in which a stop comes while a command runs that starts with
         /// [during], at its [call]th. The tool ends with [code], null being
         /// what it would have ended with, and [does] is what it did before.
         Future<int> interrupted(
@@ -2887,10 +2890,10 @@ void main() {
           machine.airState = 'Shutdown';
           expect(await typing(asked: false, always: true), 1);
           expect(said, [
-            ...stopped.take(2),
+            ...stopped.take(3),
             'gate: ios: $shutdown ended with exit -2: the stage booted that '
                 'simulator, which may still be running',
-            ...stopped.skip(2),
+            ...stopped.skip(3),
           ]);
           expect(launches(), [...test, shutdown, shutdown]);
         });
@@ -2911,8 +2914,8 @@ void main() {
           expect(interrupts.hasListener, isFalse);
         });
 
-        test('is not watched by a run that does not reach the stage\'s '
-            'simulator, nor before it boots it', () async {
+        test('is watched by the run whole, from before its first command to '
+            'after its last, and ended when the run ends', () async {
           repo.build();
           await run(
             ['ios'],
@@ -2934,16 +2937,20 @@ void main() {
               return 0;
             },
           );
+          // The run itself hears its stops from its first command to its
+          // last: none of the stage needs a watch of its own open for the
+          // stop to be heard, and none holds the run open after it.
           expect(watched, {
-            'swift-format': false,
+            'swift-format': true,
             'boot': true,
             'bootstatus': true,
             'pub': true,
             'build': true,
             'test': true,
             'shutdown': true,
-            'tool/package.dart': false,
+            'tool/package.dart': true,
           });
+          expect(interrupts.hasListener, isFalse);
         });
       });
 
@@ -4575,6 +4582,7 @@ void main() {
           _ios,
           'gate: ios: the simulator UDID-AIR is held by another run of the '
               'gate, so this one waits for it to be given back',
+          'gate: stopped: ending the tool that is running.',
           'gate: ios: interrupted: stopping as soon as the tool that is '
               'running has ended, and shutting down the simulator if the '
               'stage booted it',
@@ -4641,6 +4649,7 @@ void main() {
           _ios,
           'gate: ios: the simulator UDID-AIR is held by another run of the '
               'gate, so this one waits for it to be given back',
+          'gate: stopped: ending the tool that is running.',
           'gate: ios: interrupted: stopping as soon as the tool that is '
               'running has ended, and shutting down the simulator if the '
               'stage booted it',
@@ -4750,6 +4759,7 @@ void main() {
         expect(code, 1);
         expect(said, [
           _ios,
+          'gate: stopped: ending the tool that is running.',
           'gate: ios: interrupted: stopping as soon as the tool that is '
               'running has ended, and shutting down the simulator if the '
               'stage booted it',

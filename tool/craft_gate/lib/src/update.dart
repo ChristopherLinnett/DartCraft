@@ -439,8 +439,52 @@ bool _sameRelease(Parent a, Parent b) =>
 ///
 /// The stages the gate runs are [stages], every stage by default, on
 /// [operatingSystem], the process's own by default, and [interrupts] is what
-/// a stage listens to for Ctrl-C.
+/// stops the run: its first event ends the tool that is running, every step
+/// asked after it fails, and the run answers a failure.
 Future<int> runUpdate(
+  List<String> arguments, {
+  required Directory root,
+  required Shell shell,
+  required void Function(String line) say,
+  Map<String, String>? environment,
+  String? operatingSystem,
+  List<Stage> stages = allStages,
+  Stream<void>? interrupts,
+}) async {
+  // The whole run listens for its stop: the first event ends the tool that
+  // is running, and every step asked after it finds the shell already
+  // ending, fails, and is named like any other failed step. The move stands
+  // in the tree as the stop left it, for whoever stopped it to finish or
+  // undo; the exit answers a failure whatever the last step made of itself.
+  var stopped = false;
+  Future<void>? ending;
+  final stopWatch = interrupts?.listen((_) {
+    if (stopped) return;
+    stopped = true;
+    say('update: stopped: ending the tool that is running.');
+    ending = shell.endRunning();
+  });
+  try {
+    final code = await _runUpdate(
+      arguments,
+      root: root,
+      shell: shell,
+      say: say,
+      environment: environment,
+      operatingSystem: operatingSystem,
+      stages: stages,
+      interrupts: interrupts,
+    );
+    return stopped && code == 0 ? 1 : code;
+  } finally {
+    await stopWatch?.cancel();
+    await ending;
+  }
+}
+
+/// Every step of a move or a release, from the command line to the gate's
+/// last verdict: [runUpdate] is this, behind the hearing of a stop.
+Future<int> _runUpdate(
   List<String> arguments, {
   required Directory root,
   required Shell shell,

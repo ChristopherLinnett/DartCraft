@@ -160,15 +160,15 @@ void main() {
     ('gate.dart', 'runGate'),
     ('update.dart', 'runUpdate'),
   ]) {
-    test('bin/$program hands the gate Ctrl-C, for the stage that has a '
-        'simulator to give back', () {
+    test('bin/$program hands the run every signal that stops it, watched '
+        'for its whole run', () {
       final unit = parseFile(
         path: File(p.join('bin', program)).absolute.path,
         featureSet: FeatureSet.latestLanguageVersion(),
       ).unit;
       final watched = <String>[];
       unit.accept(_Arguments(command, 'interrupts', watched));
-      expect(watched, ['ProcessSignal.sigint.watch()']);
+      expect(watched, ['stopSignals()']);
     });
   }
 

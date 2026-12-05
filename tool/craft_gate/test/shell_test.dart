@@ -180,6 +180,7 @@ void main() {
         SystemShell(
           starter: recorded.start,
           endingWait: const Duration(seconds: 1),
+          endGrace: const Duration(seconds: 1),
         ).run(
           'sh',
           ['-c', 'trap "" TERM; sleep 4; sleep 4'],
@@ -191,11 +192,45 @@ void main() {
       expect(await recorded.processes.single.exitCode, -9);
     });
 
+    test('waits its own grace, not the ending wait, for a tool that ends '
+        'what it started after the ask', () async {
+      // The gap between the ask and the kill is a bound of its own beside
+      // the ending wait, and the longer one: a tool that ends what it
+      // started is given that whole gap to finish the ending in, and is
+      // killed only when the gap itself runs out at it. This tool ends
+      // itself well past the ending wait and within the grace, so it goes
+      // by asking and the kill never follows.
+      final recorded = _Recorded();
+      await expectLater(
+        SystemShell(
+          starter: recorded.start,
+          endingWait: const Duration(milliseconds: 200),
+          endGrace: const Duration(seconds: 5),
+        ).run(
+          'sh',
+          [
+            '-c',
+            'trap "sleep 1.5; exit 143" TERM; i=0; '
+                'while [ \$i -lt 150 ]; do i=\$((i+1)); sleep 0.1; done',
+          ],
+          directory: folder,
+          timeout: const Duration(seconds: 1),
+        ),
+        throwsA(_endedAtTheLimit('sh', const Duration(seconds: 1))),
+      );
+      expect(
+        await recorded.processes.single.exitCode,
+        143,
+        reason: 'the ask ended it; a kill would leave -9, and none came',
+      );
+    });
+
     test('names a process that will not end, and goes no further', () async {
       final stuck = StuckProcess();
       await expectLater(
         SystemShell(
           endingWait: const Duration(milliseconds: 200),
+          endGrace: const Duration(milliseconds: 200),
           starter: startsAs((_) async => stuck),
         ).run(
           'tool',
@@ -371,6 +406,7 @@ void main() {
         final stuck = StuckProcess();
         final shell = SystemShell(
           endingWait: const Duration(milliseconds: 200),
+          endGrace: const Duration(milliseconds: 200),
           starter: startsAs((_) async => stuck),
         );
         final talking = expectLater(

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -506,6 +507,41 @@ void main() {
         expect(said.last, 'gate: failed: one three');
       },
     );
+
+    test('fails the stage a stop reaches while the stage is asked what it '
+        'misses, starts nothing after it, and answers a failure', () async {
+      final stops = StreamController<void>.broadcast();
+      said.clear();
+      order = [];
+      final code = await runGate(
+        [],
+        root: root,
+        shell: RecordingShell(),
+        say: said.add,
+        interrupts: stops.stream,
+        stages: [
+          Stage(
+            'one',
+            'the stage one',
+            (gate) async {
+              order.add('one');
+              return true;
+            },
+            missing: (gate) async {
+              stops.add(null);
+              await Future<void>.delayed(Duration.zero);
+              return 'no tool: install the tool';
+            },
+          ),
+          _stage('two', order),
+        ],
+      );
+      await stops.close();
+      expect(code, 1);
+      expect(order, isEmpty);
+      expect(said, contains('gate: one: FAILED'));
+      expect(said.last, 'gate: failed: one');
+    });
 
     test('skips by name a stage that is missing what it needs: it is not '
         'run, it neither passes nor fails, and the run names it once more '
@@ -1183,8 +1219,13 @@ void main() {
       expect(
         shell.ran
             .map((each) => each.command)
-            .where((command) => command.endsWith(' test')),
-        ['flutter test', 'dart test'],
+            .where(
+              (command) =>
+                  command.startsWith('flutter test') || command == 'dart test',
+            ),
+        // Flutter's test runs held to four testers; a Dart package's own
+        // test starts as it ever did.
+        ['flutter test -j 4', 'dart test'],
       );
     });
 

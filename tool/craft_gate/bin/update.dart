@@ -11,7 +11,11 @@ import 'package:craft_gate/craft_gate.dart';
 /// ended at it is named and ends the program without waiting for it, since
 /// its process would otherwise hold the program open for as long as it lives.
 ///
-/// Ctrl-C is handed to the gate, as `bin/gate.dart` hands it.
+/// A run is stopped the way `bin/gate.dart` stops one: watched for the whole
+/// of it by Ctrl-C, the ask a timeout or a supervising program sends, and
+/// the ask of a closed terminal, ending the tool it has running through that
+/// tool's own handle and then ending itself with a failure. Windows keeps
+/// what Dart can watch there: only the terminal's Ctrl-C.
 Future<void> main(List<String> arguments) async {
   final shell = SystemShell();
   exitCode = await runUpdate(
@@ -19,7 +23,7 @@ Future<void> main(List<String> arguments) async {
     root: Directory.current,
     shell: shell,
     say: stdout.writeln,
-    interrupts: ProcessSignal.sigint.watch(),
+    interrupts: stopSignals(),
   );
   await shell.exitIfHeldOpen();
 }

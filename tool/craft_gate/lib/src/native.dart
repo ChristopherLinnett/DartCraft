@@ -1148,7 +1148,8 @@ void _readCompiles(
 /// The simulator is booted once before the first app's tests and shut down
 /// after the last, where the stage booted it ([_TestSimulator]). A run that
 /// failed because the simulator was too busy to launch the app, and for
-/// nothing else, is made once more ([_testsRun]). No other is. Ctrl-C ends the
+/// nothing else, is made once more ([_testsRun]). No other is. A stopped run —
+/// the terminal's Ctrl-C, a supervisor's ask, a closed terminal — ends the
 /// run once the tool that is running has, and gives the simulator back.
 ///
 /// The stage holds the simulator to its own run, from before it is booted to
@@ -1203,7 +1204,7 @@ Future<bool> iosStage(
   final pinned = Parent.read(gate.root).shortCommit;
   var builtAll = true;
   final simulator = _TestSimulator(gate, udid);
-  // Ctrl-C is heard from before the hold is tried: a run that has to wait
+  // A stop is heard from before the hold is tried: a run that has to wait
   // for a simulator another run has is stoppable while it waits, as one
   // that holds it is. Nothing of the simulator is asked before it is held.
   simulator.listen();
@@ -1338,9 +1339,9 @@ Future<void> _waitToTryAgain(Duration again) => Future<void>.delayed(again);
 /// last read of a bundle. A run that finds the lock held says the simulator
 /// it waits for by name, and repeats itself each minute it goes on waiting;
 /// a run that has waited [atMost] fails the simulator by name, having
-/// installed and run nothing. Where [stoppingWhen] answers true — Ctrl-C has
+/// installed and run nothing. Where [stoppingWhen] answers true — a stop has
 /// come, and the stage is stopping — the wait gives up too, and says nothing
-/// of its own: whatever hears the Ctrl-C has said what stopping means, and
+/// of its own: whatever hears the stop has said what stopping means, and
 /// the run ends as a failure having installed and run nothing. A lock won
 /// after a wait is looked at once more before it is handed over: a stop that
 /// came, or the bound that came due, while the run slept gives the hold
@@ -1458,7 +1459,8 @@ final class _SimulatorHeld {
 /// Runs `xcrun simctl` with [arguments], for [_simctlWait] at most. Answers
 /// why it did not do what it was asked, or null where it did, and its exit
 /// code, which is null where it had not ended by then and negative where a
-/// signal ended it, as Ctrl-C does: in neither case has it said what became
+/// signal ended it, as a stop reaches it directly where nothing watches: in
+/// neither case has it said what became
 /// of what it asked.
 Future<({int? code, String? fault})> _simctl(
   Gate gate,
@@ -1494,10 +1496,11 @@ Future<({int? code, String? fault})> _simctl(
 /// nevertheless, as the machine's load can make it, finds the simulator booted
 /// again by the stage before its tests run again.
 ///
-/// From [listen] to [putBack] or [hush] Ctrl-C is heard here: it no longer
-/// ends the program by itself, so the stage stops and the simulator is given
-/// back. A run that is still waiting to hold the simulator hears it too, and
-/// gives up the wait.
+/// From [listen] to [putBack] or [hush] the run's stop is heard here: the
+/// signals that stop a run are watched for the run's whole length, so this no
+/// longer ends the program by itself, and the stage stops and the simulator is
+/// given back. A run that is still waiting to hold the simulator hears it too,
+/// and gives up the wait.
 final class _TestSimulator {
   _TestSimulator(this._gate, this.udid);
 
@@ -1506,10 +1509,10 @@ final class _TestSimulator {
   /// What names the simulator to Xcode.
   final String udid;
 
-  /// Whether Ctrl-C has come. The stage then starts nothing more than it takes
+  /// Whether a stop has come. The stage then starts nothing more than it takes
   /// to give the simulator back, and a wait to hold it ends. The tool that is
-  /// running is not ended from here: a Ctrl-C typed at the terminal reaches
-  /// it as well.
+  /// running is not ended from here: the run that watches the signals ends it,
+  /// and a stop that nothing watches reaches the tool as well.
   bool get interrupted => _interrupted;
   var _interrupted = false;
   StreamSubscription<void>? _watch;
@@ -1523,7 +1526,7 @@ final class _TestSimulator {
   /// not: the stage waits for that once, however many apps it has.
   String? _fault;
 
-  /// Starts listening for Ctrl-C, from before the simulator is tried as a
+  /// Starts listening for the run's stop, from before the simulator is tried as a
   /// hold to after it is given back: a run that waits to hold it stops
   /// waiting when the signal comes, as a run that holds it stops starting
   /// anything new.
@@ -1539,7 +1542,7 @@ final class _TestSimulator {
     });
   }
 
-  /// Ends the listening for Ctrl-C. It is idempotent: [putBack] ends it as it
+  /// Ends the listening for the run's stop. It is idempotent: [putBack] ends it as it
   /// gives the simulator back, and the stage ends it once more on its way out
   /// however the run ended, including one that never held the simulator.
   Future<void> hush() async {
@@ -1621,9 +1624,9 @@ final class _TestSimulator {
   /// Shuts the simulator down where it was the stage that booted it, and says
   /// so where that failed: a simulator is left as it was found, as
   /// `xcodebuild` leaves it, and one that was running is left running. A
-  /// second Ctrl-C ends the command too, perhaps before it has asked, so it is
-  /// made once more where the simulator is still up. From here on Ctrl-C ends
-  /// the program again.
+  /// second stop ends the command too, perhaps before it has asked, so it is
+  /// made once more where the simulator is still up. From here on the
+  /// listening for stops is ended.
   Future<void> putBack() async {
     try {
       for (var last = false; await _stands(); last = true) {
