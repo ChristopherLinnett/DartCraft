@@ -627,17 +627,17 @@
    "about": "The timeline controller's operations, each followed by what a round reads and by the undo that takes it back.",
    "steps": {
     "file": "ct.timeline.steps.jsonl",
-    "lines": 390,
-    "bytes": 41932,
-    "crc32": 2255317623,
-    "sha256": "810b1493c19a9995c4c8726eb662007d672aef4c521b7c787436608a8e472a43"
+    "lines": 518,
+    "bytes": 55850,
+    "crc32": 2869390954,
+    "sha256": "3d135404b4aa85d4612219c481df4d6abc0805dabb35394ea5e16920141c2f7c"
    },
    "replies": {
     "file": "ct.timeline.replies.jsonl",
-    "lines": 390,
-    "bytes": 581981,
-    "crc32": 845052055,
-    "sha256": "742a3f8fc77ec3b672805e9b0778e30f31cd527adbbfa408aae612898c8dbc60"
+    "lines": 518,
+    "bytes": 809903,
+    "crc32": 963112291,
+    "sha256": "ab92a8d3b810a35bf0590feff0c65d5de05102e2689d32e8693dfe245b5b7b62"
    },
    "refused": [
     255,

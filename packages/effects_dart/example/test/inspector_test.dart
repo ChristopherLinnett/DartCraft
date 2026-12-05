@@ -1484,12 +1484,18 @@ void main() {
         await tester.pump(const Duration(milliseconds: 20));
       }
       await settle(tester);
-      // A call that takes no turn, as the undo of the bar does.
+      // A call that takes no turn, as the undo of the bar does: it stands beside the live drag.
       await rig.document.undo();
       await settle(tester);
       await finger.moveBy(const Offset(-8, 0));
       await settle(tester);
-      expect(rig.scene.steps, <String>['Change Property']);
+      expect(
+        rig.scene.steps,
+        isEmpty,
+        reason:
+            'the undo of the bar undid the drag\'s step, and the drag\'s next send is not made '
+            'beside a change it did not make: it writes nothing over the undo',
+      );
       await finger.cancel();
       await settle(tester);
       expect(
@@ -1501,7 +1507,7 @@ void main() {
         hasLength(1),
         reason: 'the bar\'s, and none of the drag\'s',
       );
-      expect(rig.scene.steps, <String>['Change Property']);
+      expect(rig.scene.steps, isEmpty);
       await tester.tap(
         find.descendant(
           of: view(opacityPath),

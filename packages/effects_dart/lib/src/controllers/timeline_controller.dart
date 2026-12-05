@@ -1,11 +1,15 @@
 // The calls and the gestures a timeline is built from: moving, trimming, splitting and
 // reordering layers.
 
+import 'dart:math';
+
 import '../generated/engine_command_ids.dart';
 import '../generated/engine_commands.dart';
 import '../generated/layer_commands.dart';
 import '../own_words.dart';
 import '../run_step.dart';
+import '../state/composition_values.dart';
+import '../state/effects_document.dart';
 import '../state/reply_value.dart';
 import 'controller_replies.dart';
 import 'document_controller.dart';
@@ -182,53 +186,197 @@ final class TimelineController extends DocumentController {
     required int composition,
     required List<int> layers,
     required double frameRate,
-  }) => _beginRetiming(
-    frameRate,
-    (double seconds, String undoStep) => engine.layer.timing(
-      layers: layers,
-      delta: seconds,
-      merge: undoStep,
-      extra: inComposition(composition),
-    ),
-  );
+  }) {
+    // The layers the drag moves are the ones it was named with at the begin: whoever changes
+    // the list afterwards is not changing them.
+    final List<int> moved = List<int>.of(layers);
+    return _beginRetiming(
+      frameRate,
+      (double seconds, String undoStep) => engine.layer.timing(
+        layers: moved,
+        delta: seconds,
+        merge: undoStep,
+        extra: inComposition(composition),
+      ),
+    );
+  }
 
   /// Begins a drag of where [layers] of [composition] start to show, each from its own point by
-  /// the same amount: see [beginMove] for the gesture's value and [frameRate], and [trim] for
-  /// where the engine stops a point, which `pending` does not say: it is the amount asked for.
+  /// the same amount: see [beginMove] for the gesture's value and [frameRate], and [trim] for the
+  /// places a point stops. `pending` is what the engine holds: a drag that would go past a stop
+  /// stays at the stop, and with several layers one amount moves all of them and stops where the
+  /// first of them meets a stop, so `pending` is then true of every layer and one call goes a
+  /// frame.
   ///
-  /// Throws an [InvalidParamsException] that names [frameRate] when it is no number above 0.
+  /// The places the points may go are weighed from the composition's `layers` and `settings`
+  /// slices as they stand when the drag begins: the engine takes a point set past the
+  /// composition's start or end, and answers an amount it stopped with nothing, so the drag says
+  /// its stops itself and sends only what the engine will hold.
+  ///
+  /// A drag of one layer sends its point itself, weighed from where that layer stood when the
+  /// drag began. A change made to that same point through this document meanwhile is not written
+  /// over: a gesture sends nothing more once a change is made beside it, the rule said once in
+  /// [DocumentGesture]'s class doc. The example editor also makes every change of its project
+  /// hold one turn, which its gestures take before they begin and give back once the document
+  /// has read what they did, so every other of its own edits is refused or waits while a drag
+  /// holds it; what no app can order is a change made by another holder of the same engine.
+  /// A change made through this document before a drag begins, which its document had not read
+  /// when the drag weighed its point, is not ordered either: the drag sends what it weighed,
+  /// and one who writes a point and then drags it through the same document waits until the
+  /// document has read that write first — which the turn the example holds gives its own edits.
+  ///
+  /// Throws an [InvalidParamsException] that names [frameRate] when it is no number above 0, and
+  /// one that names the composition when either slice holds nothing or [layers] names a layer its
+  /// `layers` slice does not hold: a drag that cannot say its stops does not begin.
   DocumentGesture<double> beginTrimIn({
     required int composition,
     required List<int> layers,
     required double frameRate,
-  }) => _beginRetiming(
-    frameRate,
-    (double seconds, String undoStep) => engine.layer.timing(
-      layers: layers,
-      inDelta: seconds,
-      merge: undoStep,
-      extra: inComposition(composition),
-    ),
-  );
+  }) => _beginTrim(composition, layers, frameRate, trimmingIn: true);
 
   /// Begins a drag of where [layers] of [composition] stop showing, each from its own point by
-  /// the same amount: see [beginMove] for the gesture's value and [frameRate], and [trim] for
-  /// where the engine stops a point, which `pending` does not say: it is the amount asked for.
+  /// the same amount: see [beginTrimIn] for how a trim drag goes, and [beginMove] for the
+  /// gesture's value and [frameRate].
   ///
-  /// Throws an [InvalidParamsException] that names [frameRate] when it is no number above 0.
+  /// Throws an [InvalidParamsException] as [beginTrimIn] does.
   DocumentGesture<double> beginTrimOut({
     required int composition,
     required List<int> layers,
     required double frameRate,
-  }) => _beginRetiming(
-    frameRate,
-    (double seconds, String undoStep) => engine.layer.timing(
-      layers: layers,
-      outDelta: seconds,
-      merge: undoStep,
-      extra: inComposition(composition),
-    ),
-  );
+  }) => _beginTrim(composition, layers, frameRate, trimmingIn: false);
+
+  /// A trim drag, as [beginTrimIn] and [beginTrimOut] begin one.
+  ///
+  /// Where the point of a layer may go is weighed as whole frames of [frameRate] from where that
+  /// layer has it, and the drag is given the frames every layer may go with, so it stops where the
+  /// first of them meets a stop. A drag of one layer sends its point itself, which is the place
+  /// the engine reads and holds; a drag of several sends one amount from where the drag began,
+  /// which is what every layer goes by.
+  DocumentGesture<double> _beginTrim(
+    int composition,
+    List<int> layers,
+    double frameRate, {
+    required bool trimmingIn,
+  }) {
+    if (!(frameRate > 0 && frameRate.isFinite)) {
+      throw argumentRefusal(
+        'frameRate is $frameRate: a frame rate is a number above 0',
+      );
+    }
+    final CompositionSlices slices = document.composition(composition);
+    // The layers the drag trims are the ones it was named with at the begin: whoever changes
+    // the list afterwards is not changing them.
+    final List<int> trimmed = List<int>.of(layers);
+    final CompositionLayers? held = slices.layers.value;
+    if (held == null) {
+      throw argumentRefusal(
+        'a trim drag of composition $composition cannot begin: its `layers` slice holds nothing',
+      );
+    }
+    final Map<int, LayerState> each = <int, LayerState>{
+      for (final LayerState layer in held.layers) layer.id: layer,
+    };
+    final List<LayerState> dragged = <LayerState>[];
+    for (final int id in trimmed) {
+      final LayerState? layer = each[id];
+      if (layer == null) {
+        throw argumentRefusal(
+          'a trim drag of composition $composition cannot begin: its `layers` slice '
+          'holds no layer $id',
+        );
+      }
+      dragged.add(layer);
+    }
+    final CompositionState? figures = slices.settings.value;
+    if (figures == null) {
+      throw argumentRefusal(
+        'a trim drag of composition $composition cannot begin: its `settings` slice '
+        'holds nothing',
+      );
+    }
+    // The frames the point can go from where it has it, for [trim]'s stops as the engine takes
+    // them: the other point one frame short of it always, and the composition's start or end —
+    // a point that stands past one already takes no amount further past it at all, which is how
+    // the engine has it, and none crosses back over the other point either. Every layer keeps to
+    // the frames they all have, so the drag stops where the first of them meets a stop and the
+    // engine never swallows a call. Seconds become frames the one way the engine keeps times,
+    // the duration's among them: a point already standing at the end has no room outward, and an
+    // outward drag sends it nothing rather than a frame inward, wherever the seconds round to.
+    int framesOf(double seconds) => _wholeFrames(seconds, frameRate);
+    int low = -1 << 62;
+    int high = 1 << 62;
+    for (final LayerState layer in dragged) {
+      final int inFrames = framesOf(layer.inPoint);
+      final int outFrames = framesOf(layer.outPoint);
+      if (trimmingIn) {
+        low = max(low, layer.inPoint >= 0 ? -inFrames : 0);
+        high = min(high, outFrames - 1 - inFrames);
+      } else {
+        low = max(low, inFrames + 1 - outFrames);
+        high = min(
+          high,
+          layer.outPoint > figures.duration
+              ? 0
+              : framesOf(figures.duration) - outFrames,
+        );
+      }
+    }
+    final String undoStep = DocumentGesture.undoStepKey();
+    if (dragged.length == 1) {
+      // The point is put together in frames so that what is sent is exactly what the engine
+      // keeps: its times are whole frames of its own rate, counted from the composition's start.
+      final double from = trimmingIn
+          ? dragged.single.inPoint
+          : dragged.single.outPoint;
+      final int fromFrames = framesOf(from);
+      return beginGesture<double>(
+        from: 0,
+        fit: (double seconds) =>
+            min(max(framesOf(seconds), low), high) / frameRate,
+        send: (double seconds) async {
+          await engine.layer.timing(
+            layers: trimmed,
+            in_: trimmingIn
+                ? (fromFrames + framesOf(seconds)) / frameRate
+                : null,
+            out: trimmingIn
+                ? null
+                : (fromFrames + framesOf(seconds)) / frameRate,
+            merge: undoStep,
+            extra: inComposition(composition),
+          );
+          // Trimming the ends answers nothing of itself, even of keyframes it
+          // leaves outside the time the layer shows: the engine's words of a
+          // warning are of a keyframe's own move.
+          return null;
+        },
+      );
+    }
+    // The frames the engine has taken so far, which only a call it answered adds to. No call
+    // crosses a stop, so every frame between the last answer and this one is taken, and none is
+    // asked a second time.
+    int taken = 0;
+    return beginGesture<double>(
+      from: 0,
+      fit: (double seconds) =>
+          min(max(framesOf(seconds), low), high) / frameRate,
+      send: (double seconds) async {
+        final int frames = framesOf(seconds);
+        final double amount = (frames - taken) / frameRate;
+        await engine.layer.timing(
+          layers: trimmed,
+          inDelta: trimmingIn ? amount : null,
+          outDelta: trimmingIn ? null : amount,
+          merge: undoStep,
+          extra: inComposition(composition),
+        );
+        taken = frames;
+        // A trim answers nothing of itself, keyframes left outside the layer's
+        // time among them: those words belong to a keyframe's own move.
+        return null;
+      },
+    );
+  }
 
   /// A drag whose value is seconds since it began, sent as the whole frames it has gone further
   /// than the engine has taken: [shift] moves the layers' times by that many seconds more, as
@@ -248,7 +396,7 @@ final class TimelineController extends DocumentController {
     final String undoStep = DocumentGesture.undoStepKey();
     // The frames the engine has taken so far, which only a call it answered adds to.
     int taken = 0;
-    int framesOf(double seconds) => (seconds * frameRate).round();
+    int framesOf(double seconds) => _wholeFrames(seconds, frameRate);
     return beginGesture<double>(
       from: 0,
       fit: (double seconds) => framesOf(seconds) / frameRate,
@@ -262,4 +410,13 @@ final class TimelineController extends DocumentController {
       },
     );
   }
+
+  /// The frames of [frameRate] that [seconds] makes: the nearer whole frame, which is what the
+  /// engine keeps of every time it is told, a layer's point and a composition's duration alike.
+  /// A bound weighed from the duration and a point taken from a layer only agree when both are
+  /// weighed this one way, so every conversion of seconds into frames in a drag goes through
+  /// here: a layer standing at the end of a composition whose duration ends between frames has
+  /// no room outward, and an outward drag sends it nothing rather than a frame inward.
+  static int _wholeFrames(double seconds, double frameRate) =>
+      (seconds * frameRate).round();
 }

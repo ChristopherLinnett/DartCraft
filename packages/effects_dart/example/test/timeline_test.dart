@@ -3,12 +3,18 @@
 // it over a real engine.
 
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart_example/editor/common/edit_turn.dart';
+import 'package:effects_dart_example/editor/common/project_session.dart';
+import 'package:effects_dart_example/editor/common/project_store.dart';
+import 'package:effects_dart_example/editor/history/history_calls.dart';
+import 'package:effects_dart_example/editor/history/history_pane.dart';
+import 'package:effects_dart_example/editor/history/history_part.dart';
 import 'package:effects_dart_example/editor/timeline/bar_places.dart';
 import 'package:effects_dart_example/editor/timeline/layer_row.dart';
 import 'package:effects_dart_example/editor/timeline/playhead.dart';
@@ -212,6 +218,56 @@ void main() {
     await settle(tester);
     expect(find.byType(LayerRow), findsWidgets);
     return (document, fake);
+  }
+
+  /// Shows the timeline of [show] beside the history part's own paths of the
+  /// same project: undo and redo in the bar, and the steps under them. The
+  /// project opened for the files it needs is what both are shown of, and its
+  /// turn is the one the timeline edits are made in, as it is in the app.
+  Future<ProjectSession> showWithHistory(WidgetTester tester) async {
+    tester.view
+      ..physicalSize = const Size(390, 844)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    fake = FakeComposition.named(<String>['A', 'B', 'C']);
+    final Directory root = Directory.systemTemp.createTempSync('timeline-');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final ProjectStore store = ProjectStore(Directory('${root.path}/projects'));
+    final ProjectSession session =
+        await tester.runAsync(() async {
+          final ProjectFolder folder = await store.create('Trim');
+          return ProjectSession.begin(
+            folder,
+            () async => document = EffectsDocument(fake.engine()),
+          );
+        }) ??
+        (throw StateError('the project never opened'));
+    // Told to let go of the document this show made, as [show] is for its own.
+    addTearDown(() => tester.runAsync(session.document.dispose));
+    edits = session.edits;
+    built = <int>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: <Widget>[
+              Expanded(
+                child: TimelinePane(
+                  document: document,
+                  edits: edits,
+                  onRowBuilt: built.add,
+                ),
+              ),
+              HistoryButtons(session: session),
+              Expanded(child: HistoryPane(session: session)),
+            ],
+          ),
+        ),
+      ),
+    );
+    await settle(tester);
+    expect(find.byType(LayerRow), findsWidgets);
+    return session;
   }
 
   /// Makes [change] in what the engine holds, as another part of the app or the engine's own work
@@ -1157,6 +1213,68 @@ void main() {
       );
     });
 
+    testWidgets('of an end, with another call at that same end beside it, sends nothing '
+        'more and says why', (WidgetTester tester) async {
+      await show(tester);
+      final double second = pixelsPerSecond(tester);
+      final Rect start = barOf(tester, 'A');
+      final TestGesture finger = await holdFinger(
+        tester,
+        Offset(start.right - 4, start.center.dy),
+        Offset(-second * 2, 0),
+      );
+      await settle(tester);
+      expect(span(4), <double>[0, 8]);
+
+      // Another client of the same engine puts its own value at the end the drag is trimming
+      // while the drag holds it. From its making to its end the document is the gesture's, and
+      // a change made beside it stops the gesture: its next call is not made, the value beside
+      // it stands, and the drag says, as it ends, that another change was made beside it. Its
+      // cancel answers that the document may not be as it was, and undoes nothing: the gesture
+      // had nothing of its own above the change to take back.
+      await tester.runAsync(
+        () => document.engine.layer.timing(layers: <int>[4], out: 6),
+      );
+      await settle(tester);
+      expect(span(4), <double>[0, 6]);
+
+      await finger.moveBy(Offset(second, 0));
+      await settle(tester);
+      expect(
+        span(4),
+        <double>[0, 6],
+        reason: 'the value beside the drag stands: the drag sends nothing more',
+      );
+      expect(
+        find.text(
+          'another change was made in the document beside the gesture: '
+          'it sent nothing more',
+        ),
+        findsOneWidget,
+      );
+      await finger.cancel();
+      await settle(tester);
+      expect(
+        span(4),
+        <double>[0, 6],
+        reason: 'the cancel takes back neither the drag nor the call beside it',
+      );
+      expect(
+        fake.steps,
+        2,
+        reason: 'the drag\'s step before the change, and the change\'s own',
+      );
+      expect(
+        find.text(
+          'The drag was taken away, and what it had moved could not be undone.',
+        ),
+        findsNothing,
+        reason:
+            'the drag had ended at the change before the finger left: no take-away is '
+            'asked of it',
+      );
+    });
+
     testWidgets('is the only one: another finger drags no other layer until it '
         'has ended', (WidgetTester tester) async {
       await show(tester);
@@ -1238,7 +1356,11 @@ void main() {
         Offset(start.left + 4, start.center.dy),
         Offset(pixelsPerSecond(tester) * 8, 0),
       );
-      expect(barOf(tester, 'A').left, closeTo(start.right, 0.01));
+      expect(
+        barOf(tester, 'A').left,
+        closeTo(start.right - pixelsPerSecond(tester) / 30, 0.01),
+        reason: 'a frame short of the other end, where the engine stops it',
+      );
       await letGo(tester, finger);
       expect(span(4), <Matcher>[closeTo(5 - 1 / 30, 1e-9), equals(5)]);
 
@@ -1749,6 +1871,182 @@ void main() {
       expect(built, isEmpty);
       expect(inRows, isEmpty);
       handle.dispose();
+    });
+
+    testWidgets('a trim drag holds the turn, what would move its end meanwhile '
+        'is refused, and the trim and its cancel end where they say', (
+      WidgetTester tester,
+    ) async {
+      final ProjectSession session = await showWithHistory(tester);
+      final double second = pixelsPerSecond(tester);
+      await tester.tapAt(barOf(tester, 'A').center);
+      await tester.tapAt(rulerAt(tester, 5));
+      await settle(tester);
+      expect(
+        tester
+            .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.undo))
+            .onPressed,
+        isNotNull,
+        reason: 'the undo of the bar stands ready while nothing holds the turn',
+      );
+      final Rect start = barOf(tester, 'A');
+      final TestGesture finger = await holdFinger(
+        tester,
+        Offset(start.right - 4, start.center.dy),
+        Offset(second * 3, 0),
+      );
+      await settle(tester);
+      expect(
+        span(4),
+        <double>[0, 10],
+        reason: 'the end stands at the composition end, where the drag has no room out',
+      );
+      expect(
+        edits.value,
+        isFalse,
+        reason: 'the drag holds the project\'s turn',
+      );
+      await finger.moveBy(Offset(-second * 4, 0));
+      await settle(tester);
+      expect(
+        span(4),
+        <double>[0, 9],
+        reason: 'back off the stop and past where it began, the end follows the finger',
+      );
+
+      // The app's own paths of changing this very end, asked while the drag holds the turn,
+      // reach nothing: Split cuts what the finger has trimmed, and a second finger on the
+      // same end would trim it again.
+      fake.commands.clear();
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Split'))
+            .onPressed,
+        isNull,
+        reason:
+            'Split is shown to be out of reach while the trim holds the turn',
+      );
+      await tester.tap(find.text('Split'));
+      await settle(tester);
+      expect(
+        fake.commands,
+        isEmpty,
+        reason: 'Split is refused while the drag holds the turn',
+      );
+      expect(span(4), <double>[0, 9]);
+
+      // The history part's own paths ask to move what this drag is about to
+      // write: the undo and the redo of the bar, and a jump back to an earlier
+      // step. While the trim holds the turn they show out of reach, and asked
+      // anyway they send the engine nothing and say it is another edit's turn.
+      expect(
+        tester
+            .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.undo))
+            .onPressed,
+        isNull,
+        reason:
+            'the undo of the bar is shown out of reach while the trim holds '
+            'the turn',
+      );
+      expect(
+        tester
+            .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.redo))
+            .onPressed,
+        isNull,
+        reason:
+            'the redo of the bar is shown out of reach while the trim holds '
+            'the turn',
+      );
+      final HistoryRow backRow = tester.widget<HistoryRow>(
+        find.widgetWithText(HistoryRow, 'Original'),
+      );
+      expect(
+        backRow.onGo,
+        isNull,
+        reason:
+            'the row of an earlier step is shown out of reach while the trim '
+            'holds the turn',
+      );
+      final HistoryCalls calls = HistoryCalls(session);
+      expect(
+        await calls.undo(),
+        anotherEdit,
+        reason:
+            'the undo asked anyway is refused with the words for another edit',
+      );
+      expect(
+        await calls.redo(),
+        anotherEdit,
+        reason:
+            'the redo asked anyway is refused with the words for another edit',
+      );
+      expect(
+        await calls.goTo(backRow.step),
+        anotherEdit,
+        reason:
+            'the jump asked anyway is refused with the words for another edit',
+      );
+      expect(
+        fake.commands,
+        isEmpty,
+        reason: 'nothing of what the history asked reached the engine',
+      );
+      expect(span(4), <double>[
+        0,
+        9,
+      ], reason: 'the end the drag writes stays where the finger is');
+
+      // The end follows the finger, so the second finger takes it where it now
+      // stands: a finger at where the end was before the drag brought it here
+      // stands past the bar and comes to nothing on its own.
+      final Rect current = barOf(tester, 'A');
+      final TestGesture beside = await tester.startGesture(
+        Offset(current.right - 4, current.center.dy),
+      );
+      await beside.moveBy(Offset(second, 0));
+      await settle(tester);
+      expect(
+        span(4),
+        <double>[0, 9],
+        reason: 'a finger on the end the drag trims begins nothing of its own',
+      );
+      await beside.up();
+      await settle(tester);
+
+      // The drag ends where it says, either way: taken away by the system, its cancel stands
+      // the end back where the drag found it, since nothing ran beside it to tell apart; let
+      // go, it stays under the finger, at the stop wherever it passed it.
+      await finger.cancel();
+      await settle(tester);
+      expect(span(4), <double>[
+        0,
+        10,
+      ], reason: 'the cancel ends where the drag began');
+      expect(
+        find.byType(SnackBar),
+        findsNothing,
+        reason: 'nothing was made beside the drag, so its own step gave itself back',
+      );
+      expect(
+        edits.value,
+        isTrue,
+        reason: 'the turn is given back once the document has read what the cancel did',
+      );
+
+      final TestGesture again = await holdFinger(
+        tester,
+        Offset(start.right - 4, start.center.dy),
+        Offset(second * 3, 0),
+      );
+      await settle(tester);
+      await again.moveBy(Offset(-second * 5, 0));
+      await letGo(tester, again);
+      expect(
+        span(4),
+        <double>[0, 8],
+        reason: 'the trim ends where the finger stands, at the stop wherever it went past it',
+      );
+      expect(find.byType(SnackBar), findsNothing);
     });
 
     testWidgets(

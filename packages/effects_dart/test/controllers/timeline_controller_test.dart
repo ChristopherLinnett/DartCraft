@@ -45,6 +45,8 @@ final class Rig {
     timeline = TimelineController(document, frames: frames);
     layers = document.composition(main_).layers;
     told = Calls(layers);
+    settings = document.composition(main_).settings;
+    toldSettings = Calls(settings);
   }
 
   /// The recorded session.
@@ -64,6 +66,12 @@ final class Rig {
 
   /// How often the slice told its listener.
   late final Calls told;
+
+  /// The slice a trim drag weighs its stops from.
+  late final DocumentSlice<CompositionState> settings;
+
+  /// How often the settings slice told its listener.
+  late final Calls toldSettings;
 
   /// What the engine answers for the composition's layers at the point the session has reached.
   CompositionLayers get engine =>
@@ -103,6 +111,32 @@ final class Rig {
     for (final Answered one in session.answered)
       one.params! as Map<String, Object?>,
   ];
+}
+
+/// The first layer of the recordings' composition, which the drags of a stand-in below stand
+/// at its end.
+const int atEnd = 345;
+
+/// A stand-in answering the recordings' first composition as one of [duration] seconds with
+/// the layer [atEnd] standing at it: its in at the start, its out at the duration. The
+/// recordings' compositions all end on a whole number of frames; these end wherever [duration]
+/// rounds to, which is what an outward trim drag has to weigh its end by.
+Harness standInEndingAt(double duration) => Harness()
+  ..engine.composition(
+    withField(
+      withField(recorded('facts.fields.2.get_comp'), <Object>[
+        'duration',
+      ], duration),
+      <Object>['layers', 0, 'out'],
+      duration,
+    ),
+  );
+
+/// Listens to the two slices a trim drag weighs its stops from, so that the first round reads
+/// them.
+void listenToStops(EffectsDocument document) {
+  document.composition(main_).layers.addListener(() {});
+  document.composition(main_).settings.addListener(() {});
 }
 
 void main() {
@@ -321,8 +355,9 @@ void main() {
       await rig.read();
       expect(spans(rig.layers.value).last, (a, 2.0, 10.0, 0.0));
       expect(
-        rig.sent.map((Map<String, Object?> params) => params['inDelta']),
-        <double>[1, 1],
+        rig.sent.map((Map<String, Object?> params) => params['in']),
+        <double>[1.0, 2.0],
+        reason: 'the drag sends the point itself, where the finger is',
       );
       await rig.undoRestores(before);
     });
@@ -341,8 +376,9 @@ void main() {
       await rig.read();
       expect(spans(rig.layers.value).last, (a, 0.0, 7.0, 0.0));
       expect(
-        rig.sent.map((Map<String, Object?> params) => params['outDelta']),
-        <double>[-1, -2],
+        rig.sent.map((Map<String, Object?> params) => params['out']),
+        <double>[9.0, 7.0],
+        reason: 'the drag sends the point itself, where the finger is',
       );
       await rig.undoRestores(before);
     });
@@ -362,20 +398,22 @@ void main() {
       for (int drag = 0; drag < 2; drag++) {
         await move(timeline).end();
       }
+      // From its making to its end the document is the gesture's: a second live gesture of
+      // the same document sends nothing beside the first. Two at once, then, is two documents.
       final List<DocumentGesture<Object>> atOnce = <DocumentGesture<Object>>[
         move(timeline),
-        InspectorController(h.document, frames: frames).beginValue(
+        InspectorController(another.document, frames: frames).beginValue(
           composition: main_,
           layer: a,
           path: 'transform/opacity',
         )..update(50),
-        move(TimelineController(another.document, frames: frames)),
       ];
       frames.frame();
       await settle();
       for (final DocumentGesture<Object> gesture in atOnce) {
         await gesture.end();
       }
+      await move(TimelineController(another.document, frames: frames)).end();
       final List<Object?> keys = <Object?>[
         for (final RecordingTransport transport in <RecordingTransport>[
           h.transport,
@@ -447,15 +485,25 @@ void main() {
         layers: <int>[a],
         frameRate: 30,
       )..update(-1);
-      await rig.frame();
-      expect(drag.answered, 1);
+      expect(
+        drag.pending.value,
+        0.0,
+        reason: 'the start stops it, and it shows stopped',
+      );
+      expect(
+        rig.frames.isAsked,
+        isFalse,
+        reason: 'a stopped drag sends nothing',
+      );
       expect(await drag.cancel(), isTrue);
-      await rig.read();
+      expect(drag.answered, 0);
       expect(rig.layers.value, before);
       rig.session.expectDone();
-      expect(rig.session.answered.map((Answered one) => one.command), <String>[
-        EngineCommandIds.layerTiming,
-      ], reason: 'an undo would take back the step before the drag');
+      expect(
+        rig.session.answered,
+        isEmpty,
+        reason: 'an undo would take back the step before the drag',
+      );
     });
 
     test('unless another change was made beside it, which it keeps with its '
@@ -494,7 +542,6 @@ void main() {
         layers: <int>[a],
         frameRate: 30,
       )..update(-1);
-      await rig.frame();
       await rig.timeline.reorder(
         composition: main_,
         layers: <int>[c],
@@ -505,6 +552,175 @@ void main() {
       expect(order(rig.layers.value), <int>[b, a, c]);
       rig.session.expectDone();
     });
+  });
+
+  group('a trim drag stops where the engine stops, and pending is then what '
+      'the engine holds', () {
+    test(
+      'a trim in dragged past the other point stops short and comes back',
+      () async {
+        final Rig rig = Rig('drag in past the other point and back');
+        final CompositionLayers before = await rig.before();
+        final DocumentGesture<double> drag = rig.timeline.beginTrimIn(
+          composition: main_,
+          layers: <int>[a],
+          frameRate: 30,
+        )..update(20);
+        await rig.frame();
+        expect(drag.pending.value, 299 / 30, reason: 'one frame short of out');
+        expect(spans(rig.layers.value).last, (
+          a,
+          299 / 30,
+          10.0,
+          0.0,
+        ), reason: 'the engine holds what pending says');
+        drag.update(5);
+        await rig.frame();
+        await drag.end();
+        await rig.read();
+        expect(spans(rig.layers.value).last, (a, 5.0, 10.0, 0.0));
+        await rig.undoRestores(before);
+      },
+    );
+
+    test(
+      'a trim in dragged past the start stays at it and comes back whole',
+      () async {
+        final Rig rig = Rig('drag in past the start and back');
+        final CompositionLayers before = await rig.before();
+        final DocumentGesture<double> drag = rig.timeline.beginTrimIn(
+          composition: main_,
+          layers: <int>[a],
+          frameRate: 30,
+        )..update(-3);
+        expect(drag.pending.value, 0.0, reason: 'the start stops it');
+        expect(
+          rig.frames.isAsked,
+          isFalse,
+          reason: 'a stopped drag sends none',
+        );
+        drag.update(2);
+        await rig.frame();
+        await drag.end();
+        await rig.read();
+        expect(spans(rig.layers.value).last, (a, 2.0, 10.0, 0.0));
+        await rig.undoRestores(before);
+      },
+    );
+
+    test(
+      'a trim out dragged past the in point stops one frame short of it',
+      () async {
+        final Rig rig = Rig('drag out past the other point and back');
+        final CompositionLayers before = await rig.before();
+        final DocumentGesture<double> drag = rig.timeline.beginTrimOut(
+          composition: main_,
+          layers: <int>[a],
+          frameRate: 30,
+        )..update(-20);
+        await rig.frame();
+        expect(drag.pending.value, -299 / 30, reason: 'one frame after in');
+        expect(spans(rig.layers.value).last, (
+          a,
+          0.0,
+          1 / 30,
+          0.0,
+        ), reason: 'the engine holds what pending says');
+        drag.update(-3);
+        await rig.frame();
+        await drag.end();
+        await rig.read();
+        expect(spans(rig.layers.value).last, (a, 0.0, 7.0, 0.0));
+        await rig.undoRestores(before);
+      },
+    );
+
+    test(
+      'a trim out dragged past the end stays at it and comes back whole',
+      () async {
+        final Rig rig = Rig('drag out past the end and back');
+        final CompositionLayers before = await rig.before();
+        final DocumentGesture<double> drag = rig.timeline.beginTrimOut(
+          composition: main_,
+          layers: <int>[a],
+          frameRate: 30,
+        )..update(3);
+        expect(drag.pending.value, 0.0, reason: 'the end stops it');
+        expect(
+          rig.frames.isAsked,
+          isFalse,
+          reason: 'a stopped drag sends none',
+        );
+        drag.update(-2);
+        await rig.frame();
+        await drag.end();
+        await rig.read();
+        expect(spans(rig.layers.value).last, (a, 0.0, 8.0, 0.0));
+        await rig.undoRestores(before);
+      },
+    );
+
+    test('a cancel takes the engine back from where it stopped', () async {
+      final Rig rig = Rig('cancel a trim past a stop');
+      final CompositionLayers before = await rig.before();
+      final DocumentGesture<double> drag = rig.timeline.beginTrimIn(
+        composition: main_,
+        layers: <int>[a],
+        frameRate: 30,
+      )..update(20);
+      await rig.frame();
+      expect(drag.pending.value, 299 / 30);
+      expect(spans(rig.layers.value).last, (a, 299 / 30, 10.0, 0.0));
+      expect(await drag.cancel(), isTrue);
+      await rig.read();
+      expect(rig.layers.value, before);
+      rig.session.expectDone();
+      expect(rig.session.answered.map((Answered one) => one.command), <String>[
+        EngineCommandIds.layerTiming,
+        EngineCommandIds.editUndo,
+      ]);
+    });
+
+    test(
+      'several layers stop where the first of them meets its stop',
+      () async {
+        final Rig rig = Rig('drag two layers where one meets its stop first');
+        final CompositionLayers before = await rig.before();
+        expect(spans(before).sublist(1), <Span>[
+          (b, 1.0, 10.0, 0.0),
+          (a, 2.0, 10.0, 0.0),
+        ]);
+        final DocumentGesture<double> drag = rig.timeline.beginTrimIn(
+          composition: main_,
+          layers: <int>[a, b],
+          frameRate: 30,
+        )..update(-3);
+        await rig.frame();
+        expect(
+          drag.pending.value,
+          -1.0,
+          reason: 'B reaches the start after one second, and A stops with it',
+        );
+        expect(spans(rig.layers.value).sublist(1), <Span>[
+          (b, 0.0, 10.0, 0.0),
+          (a, 1.0, 10.0, 0.0),
+        ], reason: 'every layer holds to what pending says');
+        drag.update(4);
+        await rig.frame();
+        await drag.end();
+        await rig.read();
+        expect(spans(rig.layers.value).sublist(1), <Span>[
+          (b, 5.0, 10.0, 0.0),
+          (a, 6.0, 10.0, 0.0),
+        ], reason: 'the drag carries them on from the stop, whole');
+        expect(
+          rig.sent.map((Map<String, Object?> params) => params['inDelta']),
+          <double>[-1.0, 5.0],
+          reason: 'one call a frame, each layer from its own point',
+        );
+        await rig.undoRestores(before);
+      },
+    );
   });
 
   group('an operation the engine refuses surfaces its typed error and leaves '
@@ -796,6 +1012,51 @@ void main() {
       }
       expect(DocumentDoor.of(h.document).isBurstOpen, isFalse);
     });
+
+    test(
+      'a trim drag the slices cannot say yet is refused before it begins',
+      () async {
+        for (final DocumentGesture<double> Function() begin
+            in <DocumentGesture<double> Function()>[
+              () => timeline.beginTrimIn(
+                composition: 1,
+                layers: <int>[a],
+                frameRate: 30,
+              ),
+              () => timeline.beginTrimOut(
+                composition: 1,
+                layers: <int>[a],
+                frameRate: 30,
+              ),
+            ]) {
+          expect(
+            begin,
+            throwsA(
+              refusedArgument(
+                'a trim drag of composition 1 cannot begin: its `layers` '
+                'slice holds nothing',
+              ),
+            ),
+          );
+        }
+        Calls(h.document.composition(1).layers);
+        Calls(h.document.composition(1).settings);
+        await settle();
+        expect(
+          () => timeline.beginTrimOut(
+            composition: 1,
+            layers: <int>[a],
+            frameRate: 30,
+          ),
+          throwsA(
+            refusedArgument(
+              'a trim drag of composition 1 cannot begin: its `layers` '
+              'slice holds no layer $a',
+            ),
+          ),
+        );
+      },
+    );
   });
 
   group('a drag over a stand-in engine', () {
@@ -854,7 +1115,7 @@ void main() {
     test('whose controller is disposed of ends its burst, and a drag begun '
         'after that is born ended', () async {
       final DocumentGesture<double> first = begin()..update(1);
-      final DocumentGesture<double> second = timeline.beginTrimIn(
+      final DocumentGesture<double> second = timeline.beginMove(
         composition: 1,
         layers: <int>[a],
         frameRate: 30,
@@ -883,6 +1144,191 @@ void main() {
       expect(drag.hasEnded, isTrue);
       expect(DocumentDoor.of(h.document).isBurstOpen, isFalse);
       expect(frames.isAsked, isFalse);
+    });
+  });
+
+  group('a trim drag weighs a composition that ends between whole frames by '
+      'the one rule that turns its seconds into frames', () {
+    test(
+      'a layer standing at that end is left alone by a drag outward',
+      () async {
+        final Harness h = standInEndingAt(4.1);
+        final ManualFrames frames = ManualFrames();
+        final TimelineController timeline = TimelineController(
+          h.document,
+          frames: frames,
+        );
+        listenToStops(h.document);
+        await settle();
+        // 4.1 s at 30 fps is not a whole number of frames: the engine rounds the composition's
+        // duration and the layer's point one way, and what it keeps of the duration is where the
+        // point already stands. Weighing the one by rounding and the other by cutting off would
+        // leave the drag a frame to take inward, and an outward drag would move the layer in.
+        final DocumentGesture<double> outward = timeline.beginTrimOut(
+          composition: main_,
+          layers: <int>[atEnd],
+          frameRate: 30,
+        )..update(1);
+        expect(
+          outward.pending.value,
+          0.0,
+          reason: 'the end stops the drag at the point itself',
+        );
+        expect(
+          frames.isAsked,
+          isFalse,
+          reason: 'a drag the end stops asks nothing of a frame',
+        );
+        expect(h.transport.requests, isEmpty, reason: 'and sends nothing');
+        expect(
+          await outward.cancel(),
+          isTrue,
+          reason: 'the layer was never moved',
+        );
+      },
+    );
+
+    test('the same layer can still be trimmed in from that end, to whole '
+        'frames', () async {
+      final Harness h = standInEndingAt(4.1);
+      final ManualFrames frames = ManualFrames();
+      final TimelineController timeline = TimelineController(
+        h.document,
+        frames: frames,
+      );
+      listenToStops(h.document);
+      await settle();
+      final DocumentGesture<double> inward = timeline.beginTrimOut(
+        composition: main_,
+        layers: <int>[atEnd],
+        frameRate: 30,
+      )..update(-1);
+      frames.frame();
+      await settle();
+      expect(
+        commandParams(h.transport).single,
+        {
+          'comp': main_,
+          'layers': <int>[atEnd],
+          'out': 93 / 30,
+          'merge': isA<String>(),
+        },
+        reason: 'one second off the frame the duration rounds to: 123 frames less 30',
+      );
+      await inward.end();
+    });
+
+    test('a composition whose seconds end on half a frame stops an outward '
+        'drag at both its points, and neither moves the layer', () async {
+      final Harness h = standInEndingAt(
+        3.875,
+      ); // 15 and a half frames of 4 a second
+      final ManualFrames frames = ManualFrames();
+      final TimelineController timeline = TimelineController(
+        h.document,
+        frames: frames,
+      );
+      listenToStops(h.document);
+      await settle();
+      final DocumentGesture<double> out = timeline.beginTrimOut(
+        composition: main_,
+        layers: <int>[atEnd],
+        frameRate: 4,
+      )..update(1);
+      expect(
+        out.pending.value,
+        0.0,
+        reason: 'the end is the frame the half rounds up to',
+      );
+      expect(frames.isAsked, isFalse);
+      expect(await out.cancel(), isTrue);
+      final DocumentGesture<double> in_ = timeline.beginTrimIn(
+        composition: main_,
+        layers: <int>[atEnd],
+        frameRate: 4,
+      )..update(-1);
+      expect(
+        in_.pending.value,
+        0.0,
+        reason: 'the start stops the in where it stands',
+      );
+      expect(frames.isAsked, isFalse);
+      expect(await in_.cancel(), isTrue);
+      expect(
+        h.transport.requests,
+        isEmpty,
+        reason: 'neither drag moves the layer',
+      );
+    });
+  });
+
+  group('a drag trims and moves the layers it was begun with, whoever changes '
+      'the list it was given', () {
+    test('a trim whose caller list changed after the begin trims the layer '
+        'it began with', () async {
+      final Rig rig = Rig('drag an in point');
+      final CompositionLayers before = await rig.before();
+      final List<int> chosen = <int>[a];
+      final DocumentGesture<double> drag = rig.timeline.beginTrimIn(
+        composition: main_,
+        layers: chosen,
+        frameRate: 30,
+      );
+      chosen[0] = b; // the caller hands its own list on to a new selection
+      drag.update(1);
+      await rig.frame();
+      drag.update(2);
+      await drag.end();
+      await rig.read();
+      expect(
+        spans(rig.layers.value).last,
+        (a, 2.0, 10.0, 0.0),
+        reason:
+            'the layer the drag was begun with, not the one the list holds now',
+      );
+      expect(
+        rig.sent.map((Map<String, Object?> params) => params['layers']),
+        <Object?>[
+          <int>[a],
+          <int>[a],
+        ],
+      );
+      await rig.undoRestores(before);
+    });
+
+    test('a move whose caller list shortened after the begin moves the layers '
+        'it began with', () async {
+      final Rig rig = Rig('drag a move');
+      final CompositionLayers before = await rig.before();
+      final List<int> chosen = <int>[a, b];
+      final DocumentGesture<double> drag = rig.timeline.beginMove(
+        composition: main_,
+        layers: chosen,
+        frameRate: 30,
+      );
+      chosen.removeAt(1); // the caller reuses its own list for fewer layers
+      drag
+        ..update(0.1)
+        ..update(0.2);
+      await rig.frame();
+      drag.update(0.5);
+      await rig.frame();
+      drag.update(0.74);
+      await drag.end();
+      await rig.read();
+      expect(
+        rig.sent.map((Map<String, Object?> params) => params['layers']),
+        <Object?>[
+          <int>[a, b],
+          <int>[a, b],
+          <int>[a, b],
+        ],
+      );
+      expect(
+        rig.sent.map((Map<String, Object?> params) => params['delta']),
+        <double>[6 / 30, 9 / 30, 7 / 30],
+      );
+      await rig.undoRestores(before);
     });
   });
 
