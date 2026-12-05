@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/document_harness.dart';
 import '../support/expectations.dart';
+import '../support/expected_requests.dart';
 import '../support/manual_frames.dart';
 import '../support/recorded_engine.dart';
 import '../support/recorded_session.dart';
@@ -111,6 +112,51 @@ final class Rig {
     for (final Answered one in session.answered)
       one.params! as Map<String, Object?>,
   ];
+}
+
+/// What a drag of layers changes, and so which amount each of its calls carries.
+enum Dragged {
+  /// The layers move in time, both points and their start together.
+  layers,
+
+  /// Where the layers start to show.
+  inPoint,
+
+  /// Where the layers stop showing.
+  outPoint,
+}
+
+/// Fails unless [sent] is, whole and in order, one request for each of [amounts], each moving
+/// what [dragged] names of [layers] by that amount, made through the generated call itself with
+/// the undo step the first of [sent] carries and the recordings' composition named as a
+/// controller names it: what one drag sends, with no key of the engine's written here.
+Future<void> expectDragSent(
+  List<Map<String, Object?>> sent,
+  Dragged dragged, {
+  required List<int> layers,
+  required List<double> amounts,
+  String? reason,
+}) async {
+  final String undoStep = await undoStepOf(sent.first);
+  expect(
+    sent,
+    await requestsMadeBy((
+      EffectsEngine engine,
+      Map<String, Object?> Function(int composition) inComposition,
+    ) async {
+      for (final double amount in amounts) {
+        await engine.layer.timing(
+          layers: layers,
+          delta: dragged == Dragged.layers ? amount : null,
+          inDelta: dragged == Dragged.inPoint ? amount : null,
+          outDelta: dragged == Dragged.outPoint ? amount : null,
+          merge: undoStep,
+          extra: inComposition(main_),
+        );
+      }
+    }),
+    reason: reason,
+  );
 }
 
 /// The first layer of the recordings' composition, which the drags of a stand-in below stand
@@ -354,45 +400,15 @@ void main() {
       await drag.end();
       await rig.read();
       expect(spans(rig.layers.value).last, (a, 2.0, 10.0, 0.0));
-      expect(
-        rig.sent.map((Map<String, Object?> params) => params['inDelta']),
-        <double>[1.0, 1.0],
+      await expectDragSent(
+        rig.sent,
+        Dragged.inPoint,
+        layers: <int>[a],
+        amounts: <double>[1.0, 1.0],
         reason:
             'each call carries the change from where the engine has got to, '
-            'not the place the finger was weighed',
-      );
-      await rig.undoRestores(before);
-    });
-
-    test('a drag of one layer sends amounts too, so a change made to the point '
-        'by another hand of the engine meanwhile is not written over', () async {
-      final Rig rig = Rig('drag an in point');
-      final CompositionLayers before = await rig.before();
-      final DocumentGesture<double> drag = rig.timeline.beginTrimIn(
-        composition: main_,
-        layers: <int>[a],
-        frameRate: 30,
-      )..update(1);
-      await rig.frame();
-      drag.update(2);
-      await drag.end();
-      await rig.read();
-      expect(
-        rig.sent.map((Map<String, Object?> params) => params['inDelta']),
-        <double>[1.0, 1.0],
-        reason:
-            'the drag hands on the change from where its answered calls left '
-            'the point, as a drag of several layers does',
-      );
-      expect(
-        rig.sent.where(
-          (Map<String, Object?> params) => params.containsKey('in'),
-        ),
-        isEmpty,
-        reason:
-            'no call names the point itself: one that did would put the layer '
-            'back where the opening snapshot stood and erase whatever another '
-            'hand of the same engine wrote to it in the meantime',
+            'not the place the finger was weighed, and nothing else: no call '
+            'names the point itself',
       );
       await rig.undoRestores(before);
     });
@@ -410,9 +426,11 @@ void main() {
       await drag.end();
       await rig.read();
       expect(spans(rig.layers.value).last, (a, 0.0, 7.0, 0.0));
-      expect(
-        rig.sent.map((Map<String, Object?> params) => params['outDelta']),
-        <double>[-1.0, -2.0],
+      await expectDragSent(
+        rig.sent,
+        Dragged.outPoint,
+        layers: <int>[a],
+        amounts: <double>[-1.0, -2.0],
         reason:
             'each call carries the change from where the engine has got to, '
             'not the place the finger was weighed',
@@ -750,9 +768,11 @@ void main() {
           (b, 5.0, 10.0, 0.0),
           (a, 6.0, 10.0, 0.0),
         ], reason: 'the drag carries them on from the stop, whole');
-        expect(
-          rig.sent.map((Map<String, Object?> params) => params['inDelta']),
-          <double>[-1.0, 5.0],
+        await expectDragSent(
+          rig.sent,
+          Dragged.inPoint,
+          layers: <int>[a, b],
+          amounts: <double>[-1.0, 5.0],
           reason: 'one call a frame, each layer from its own point',
         );
         await rig.undoRestores(before);
@@ -1242,14 +1262,11 @@ void main() {
       )..update(-1);
       frames.frame();
       await settle();
-      expect(
-        commandParams(h.transport).single,
-        {
-          'comp': main_,
-          'layers': <int>[atEnd],
-          'outDelta': -1.0,
-          'merge': isA<String>(),
-        },
+      await expectDragSent(
+        commandParams(h.transport),
+        Dragged.outPoint,
+        layers: <int>[atEnd],
+        amounts: <double>[-1.0],
         reason:
             'one second off the frame the duration rounds to: an amount of '
             '30 frames, none of the drag taken yet',
@@ -1325,12 +1342,11 @@ void main() {
         reason:
             'the layer the drag was begun with, not the one the list holds now',
       );
-      expect(
-        rig.sent.map((Map<String, Object?> params) => params['layers']),
-        <Object?>[
-          <int>[a],
-          <int>[a],
-        ],
+      await expectDragSent(
+        rig.sent,
+        Dragged.inPoint,
+        layers: <int>[a],
+        amounts: <double>[1.0, 1.0],
       );
       await rig.undoRestores(before);
     });
@@ -1355,17 +1371,11 @@ void main() {
       drag.update(0.74);
       await drag.end();
       await rig.read();
-      expect(
-        rig.sent.map((Map<String, Object?> params) => params['layers']),
-        <Object?>[
-          <int>[a, b],
-          <int>[a, b],
-          <int>[a, b],
-        ],
-      );
-      expect(
-        rig.sent.map((Map<String, Object?> params) => params['delta']),
-        <double>[6 / 30, 9 / 30, 7 / 30],
+      await expectDragSent(
+        rig.sent,
+        Dragged.layers,
+        layers: <int>[a, b],
+        amounts: <double>[6 / 30, 9 / 30, 7 / 30],
       );
       await rig.undoRestores(before);
     });

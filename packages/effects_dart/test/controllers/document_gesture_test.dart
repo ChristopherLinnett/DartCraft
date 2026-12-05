@@ -33,12 +33,16 @@ Future<String?> sendCommand(EffectsDocument document, double value) async {
   return null;
 }
 
-/// What a gesture is refused with when its send callback breaks its contract, in its own words.
-final Matcher brokenSend = isA<InvalidParamsException>().having(
-  (InvalidParamsException failure) => failure.message,
-  'message',
-  'a send callback hands the document\'s engine exactly one command before its first await: '
-      'this call did not',
+/// What a gesture is refused with when its send callback hands nothing on before its first
+/// await, in its own words.
+final Matcher brokenSend = refusedArgument(
+  'a send callback hands its one command to the document\'s engine before its first await: '
+  'this call had handed none on by then',
+);
+
+/// What a gesture ends with when a change was made in its document beside it, in its own words.
+final Matcher changeBeside = refusedArgument(
+  'another change was made in the document beside the gesture: it sent nothing more',
 );
 
 /// A gesture over a stand-in document, with frames a test begins by hand.
@@ -1247,6 +1251,65 @@ void main() {
         'another.command',
       ], reason: 'and the undo of the cancel is not sent either');
     });
+
+    // The door counts calls, not callers: a call handed on in the very step the callback hands
+    // its own on is one more than the gesture makes, and the count cannot say which is whose.
+    for (final (
+          String how,
+          void Function(double value) Function(Rig rig) beside,
+        )
+        in <(String, void Function(double value) Function(Rig rig))>[
+          (
+            'by a listener the callback tells',
+            (Rig rig) {
+              final ValueNotifier<double> shown = ValueNotifier<double>(0)
+                ..addListener(
+                  () =>
+                      unawaited(rig.h.document.engine.exec('another.command')),
+                );
+              return (double value) => shown.value = value;
+            },
+          ),
+          (
+            'by a second command of the callback',
+            (Rig rig) =>
+                (double value) =>
+                    unawaited(rig.h.document.engine.exec('another.command')),
+          ),
+        ]) {
+      test('made as the callback hands its call on, $how, ends the gesture '
+          'saying another change was made beside it, and its cancel undoes '
+          'nothing', () async {
+        late final void Function(double value) besideIt;
+        final Rig rig = Rig(
+          send: (Rig rig, double value) {
+            besideIt(value);
+            return sendCommand(rig.h.document, value);
+          },
+        );
+        besideIt = beside(rig);
+        rig.gesture.update(1);
+        await rig.frame();
+        expect(
+          rig.gesture.error.value,
+          changeBeside,
+          reason:
+              'two calls were handed on where the gesture makes one: one of '
+              'them stands beside it, and it is no broken contract',
+        );
+        expect(rig.gesture.hasEnded, isTrue);
+        expect(await rig.gesture.cancel(), isFalse);
+        expect(rig.commands, <String>[
+          'another.command',
+          command,
+        ], reason: 'both stand, and no undo is sent');
+        expect(
+          historyReadsAlone(rig),
+          1,
+          reason: 'the read before the first call alone: nothing is undone',
+        );
+      });
+    }
   });
 
   group('a send callback that breaks its contract', () {
@@ -1268,65 +1331,71 @@ void main() {
       );
     }
 
-    test('is refused by name at its sending and still waited for: the gesture '
-        'ends, and a change made beside it in that wait stands', () async {
-      final Completer<void> held = Completer<void>();
-      final Rig rig = breaking(held)..gesture.update(1);
-      await rig.frame();
-      expect(
-        rig.gesture.error.value,
-        brokenSend,
-        reason:
-            'the gesture weighs what the callback handed on at its '
-            'sending, and refuses the breach the moment it sees it',
-      );
-      expect(
-        rig.gesture.hasEnded,
-        isFalse,
-        reason: 'the callback is still waited for: the gesture ends only when it has run',
-      );
-      expect(
-        rig.door.isBurstOpen,
-        isTrue,
-        reason: 'the burst ends with the callback, not before it',
-      );
-      expect(rig.commands, isEmpty, reason: 'nothing of the gesture was made');
-      await rig.h.document.engine.exec('another.command');
-      await settle();
-      expect(
-        rig.commands,
-        <String>['another.command'],
-        reason: 'the change beside it, in the stretch the callback waits through, stands',
-      );
-      held.complete();
-      await settle();
-      expect(rig.gesture.hasEnded, isTrue);
-      expect(rig.door.isBurstOpen, isFalse);
-      expect(
-        rig.gesture.error.value,
-        brokenSend,
-        reason:
-            'the gesture ends with the refusal of the contract, whatever '
-            'the callback did after it',
-      );
-      expect(
-        await rig.gesture.cancel(),
-        isFalse,
-        reason: 'such an ending is answered as one beside a change, and nothing is taken back',
-      );
-      expect(
-        rig.commands,
-        <String>['another.command', command],
-        reason: 'the callback\'s late write stands as it was made, and nothing is undone',
-      );
-    });
+    test(
+      'is refused by name once it has run, and waited for till then: the '
+      'gesture ends, and a change made beside it in that wait stands',
+      () async {
+        final Completer<void> held = Completer<void>();
+        final Rig rig = breaking(held)..gesture.update(1);
+        await rig.frame();
+        expect(
+          rig.gesture.error.value,
+          isNull,
+          reason:
+              'what the callback handed on in its first step is named once its '
+              'future has completed: only then is it known whether it failed',
+        );
+        expect(
+          rig.gesture.hasEnded,
+          isFalse,
+          reason: 'the callback is the call in flight: the gesture ends only when it has run',
+        );
+        expect(
+          rig.door.isBurstOpen,
+          isTrue,
+          reason: 'the burst ends with the callback, not before it',
+        );
+        expect(
+          rig.commands,
+          isEmpty,
+          reason: 'nothing of the gesture was made',
+        );
+        await rig.h.document.engine.exec('another.command');
+        await settle();
+        expect(
+          rig.commands,
+          <String>['another.command'],
+          reason: 'the change beside it, in the stretch the callback waits through, stands',
+        );
+        held.complete();
+        await settle();
+        expect(rig.gesture.hasEnded, isTrue);
+        expect(rig.door.isBurstOpen, isFalse);
+        expect(
+          rig.gesture.error.value,
+          brokenSend,
+          reason:
+              'the gesture ends with the refusal of the contract, whatever '
+              'the callback did after it',
+        );
+        expect(
+          await rig.gesture.cancel(),
+          isFalse,
+          reason: 'such an ending is answered as one beside a change, and nothing is taken back',
+        );
+        expect(
+          rig.commands,
+          <String>['another.command', command],
+          reason: 'the callback\'s late write stands as it was made, and nothing is undone',
+        );
+      },
+    );
 
     test('is still waited for: what callsAnswered lets go is admitted only '
         'after its late write', () async {
       final Completer<void> held = Completer<void>();
       final Rig rig = breaking(held)..gesture.update(1);
       await rig.frame();
-      expect(rig.gesture.error.value, brokenSend);
       // What an app keeps behind the gesture's calls: the next edit of its edit turn, let go
       // the moment callsAnswered completes.
       unawaited(
@@ -1339,8 +1408,8 @@ void main() {
         rig.commands,
         isEmpty,
         reason:
-            'callsAnswered waits for the refused callback: what it frees '
-            'admits nothing while the callback can still write',
+            'callsAnswered waits for the callback: what it frees admits '
+            'nothing while the callback can still write',
       );
       held.complete();
       await settle();
@@ -1349,6 +1418,7 @@ void main() {
         <String>[command, 'next.edit'],
         reason: 'the late write stands, and what callsAnswered frees comes after it',
       );
+      expect(rig.gesture.error.value, brokenSend);
       expect(rig.gesture.hasEnded, isTrue);
       expect(rig.door.isBurstOpen, isFalse);
     });
@@ -1367,8 +1437,9 @@ void main() {
       await rig.frame();
       expect(
         rig.gesture.error.value,
-        brokenSend,
-        reason: 'the second call breaks it, and is refused at its sending',
+        isNull,
+        reason:
+            'the second call breaks it, and is named once its callback has run',
       );
       expect(
         rig.gesture.hasEnded,
@@ -1378,6 +1449,7 @@ void main() {
       );
       held.complete();
       await settle();
+      expect(rig.gesture.error.value, brokenSend);
       expect(rig.gesture.hasEnded, isTrue);
       expect(rig.commands, <String>[
         command,
@@ -1385,17 +1457,19 @@ void main() {
       ], reason: 'the first call, and the refused callback\'s late write');
     });
 
-    test('is the call in flight as its refusal is told: a listener of the '
-        'refusal that ends the gesture, or waits for its calls, waits for the '
-        'callback', () async {
+    test('is told once its callback has run, while it is still the call in '
+        'flight: a listener of the refusal that ends the gesture, or waits for '
+        'its calls, is answered after it', () async {
       final Completer<void> held = Completer<void>();
       final Rig rig = breaking(held, kept: 1)..gesture.update(1);
       await rig.frame();
       Future<void>? ending;
+      List<String>? commandsWhenTold;
       void toldOfRefusal() {
         if (rig.gesture.error.value == null || ending != null) {
           return;
         }
+        commandsWhenTold = rig.commands;
         // What an app does as it is told the gesture failed: it ends the gesture, and gives
         // its edit turn back once the gesture's calls are answered.
         ending = expectLater(rig.gesture.end(), throwsA(brokenSend));
@@ -1409,24 +1483,24 @@ void main() {
       rig.gesture.error.addListener(toldOfRefusal);
       rig.gesture.update(2);
       await rig.frame();
-      expect(ending, isNotNull, reason: 'the listener was told of the refusal');
       expect(
-        rig.gesture.hasEnded,
-        isFalse,
-        reason:
-            'the end the listener asked for waits for the call the refusal '
-            'was told in, not for the answered call before it',
-      );
-      expect(
-        rig.commands,
-        <String>[command],
-        reason:
-            'the callsAnswered the listener read is that of the refused call: '
-            'it admits nothing while the callback can still write',
+        ending,
+        isNull,
+        reason: 'nothing is told while the callback can still write',
       );
       held.complete();
       await settle();
-      expect(rig.commands, <String>[command, command, 'next.edit']);
+      expect(commandsWhenTold, <String>[
+        command,
+        command,
+      ], reason: 'the listener was told once the callback had written');
+      expect(
+        rig.commands,
+        <String>[command, command, 'next.edit'],
+        reason:
+            'the callsAnswered the listener read is that of the refused call, '
+            'and what it frees comes after it',
+      );
       expect(rig.gesture.hasEnded, isTrue);
       await ending;
     });
@@ -1435,7 +1509,7 @@ void main() {
     // from its `error` listener, where it stands. That ends the gesture at once, for that is who
     // a dispose is for — but an end or a cancel awaited beside it must not be answered while the
     // refused callback can still write. The callback hands its one command on only when [held]
-    // completes, which no step but the test's own lets through.
+    // completes, which no step but the test's own lets through, and the refusal is told after.
     for (final (
           String how,
           Future<Object?> Function(Rig rig) refusedBy,
@@ -1482,16 +1556,20 @@ void main() {
             );
         await settle();
         expect(
-          rig.gesture.hasEnded,
-          isTrue,
-          reason:
-              'the dispose ended the gesture at once: that is what it is for',
+          rig.gesture.error.value,
+          isNull,
+          reason: 'nothing is told while the callback can still write',
         );
         expect(rig.commands, <String>[
           command,
         ], reason: 'the refused callback has not written: the test holds it');
         held.complete();
         await settle();
+        expect(
+          rig.gesture.hasEnded,
+          isTrue,
+          reason: 'the listener\'s dispose ended the gesture',
+        );
         final (Object? answered, List<String> commandsWhenTold) = await told;
         expect(answered, answersWith);
         expect(
@@ -1522,7 +1600,6 @@ void main() {
         final Completer<void> held = Completer<void>();
         final Rig rig = breaking(held, writes: writes)..gesture.update(1);
         await rig.frame();
-        expect(rig.gesture.error.value, brokenSend);
         final Future<bool> cancelled = rig.gesture.cancel();
         if (beside != null) {
           await rig.h.document.engine.exec(beside);
@@ -1533,6 +1610,7 @@ void main() {
         rig.stepOnTop('sInTheWait');
         held.complete();
         await settle();
+        expect(rig.gesture.error.value, brokenSend);
         expect(
           await cancelled,
           isFalse,
@@ -1636,6 +1714,84 @@ void main() {
       expect(DocumentDoor.of(h.document).isBurstOpen, isFalse);
       expect(frames.isAsked, isFalse);
     });
+
+    test('by its own check of the parameters, before the call is handed on, '
+        'ends the gesture with that refusal, which names the parameter: its '
+        'end and its cancel throw it', () async {
+      final Rig rig = Rig(
+        send: (Rig rig, double value) =>
+            sendCommand(rig.h.document, double.nan),
+      )..gesture.update(1);
+      await rig.frame();
+      final Matcher notJson = refusedArgument('params.value is not JSON: NaN');
+      expect(
+        rig.gesture.error.value,
+        notJson,
+        reason:
+            'the callback handed its one call to the engine before its first '
+            'await, and the engine refused it: no broken contract',
+      );
+      expect(rig.gesture.hasEnded, isTrue);
+      expect(rig.commands, isEmpty, reason: 'nothing reached the transport');
+      await expectLater(rig.gesture.end(), throwsA(notJson));
+      await expectLater(rig.gesture.cancel(), throwsA(notJson));
+    });
+  });
+
+  group('a refusal', () {
+    const NotFoundException refusal = NotFoundException(
+      'no layer 9',
+      message: 'no layer 9',
+    );
+
+    for (final (
+          String what,
+          Future<void> Function(Rig rig) refuse,
+          Matcher endsWith,
+        )
+        in <(String, Future<void> Function(Rig rig), Matcher)>[
+          (
+            'of a call by the engine',
+            (Rig rig) async {
+              rig.h.transport.failure = refusal;
+              await rig.frame();
+              rig.h.transport.failure = null;
+            },
+            same(refusal),
+          ),
+          (
+            'at a change made beside the gesture',
+            (Rig rig) async {
+              await rig.h.document.engine.exec('another.command');
+              await rig.frame();
+            },
+            changeBeside,
+          ),
+        ]) {
+      test('$what is told once the gesture has stopped: a listener of it '
+          'finds the gesture no longer live, and a value it gives is not '
+          'taken', () async {
+        final Rig rig = Rig()..gesture.update(1);
+        await rig.frame();
+        rig.gesture.update(2);
+        ({bool live, double? shown})? told;
+        rig.gesture.error.addListener(() {
+          final bool live = rig.gesture.isLive;
+          rig.gesture.update(9);
+          told ??= (live: live, shown: rig.gesture.pending.value);
+        });
+        await refuse(rig);
+        expect(rig.gesture.error.value, endsWith);
+        expect(
+          told,
+          (live: false, shown: 2.0),
+          reason:
+              'the gesture had stopped taking values when its listeners were '
+              'told: the value given then is ignored, as any late one is',
+        );
+        expect(rig.gesture.hasEnded, isTrue);
+      });
+    }
   });
 
   group('the key of a gesture\'s undo step', () {
