@@ -121,6 +121,25 @@ class PreviewHost(
     /** The preview held under [id], or the refusal that names it. */
     internal fun preview(id: Long): Preview = previews[id] ?: throw unknownPreview(id)
 
+    /**
+     * The one place a preview call's answer, or its refusal, passes through, held to one rule: it waits for every
+     * report the preview posted for the call's own request until the call was completed, and for nothing else. A
+     * show's request is its frame; a play's start is the play's frames up to its first one drawn; a stop that ended a
+     * play has that play's frames, up to the one it waited for. What the platform tells by itself, statistics a timer
+     * sends, and every other call's reports serve no request of this one, and so a call that posted nothing (a stop
+     * that matched no play, a refusal that told nothing) answers at once. The preview is resolved before anything
+     * waits, so a call naming one that is not there is refused at once too. Dart hears each report the call waited
+     * for before its answer, never after.
+     */
+    internal suspend fun <T> answered(
+        id: Long,
+        ask: suspend (Preview) -> Replied<T>,
+    ): T {
+        val told = ask(preview(id))
+        events.awaitSent(told.ticket)
+        return told.outcome.getOrThrow()
+    }
+
     /** Ends the preview under [id] and lets its texture go. */
     internal suspend fun end(id: Long) {
         val ending = previews.remove(id) ?: throw unknownPreview(id)

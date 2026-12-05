@@ -133,6 +133,20 @@ final class PreviewHost: @unchecked Sendable {
         return found
     }
 
+    /// The one place a preview call's answer, or its refusal, passes through, held to one rule: it waits for every
+    /// report the preview posted for the call's own request until the call was given its answer, and for nothing else.
+    /// A show's request is its frame; a play's start is the play's frames up to its first one drawn; a stop that ended
+    /// a play has that play's frames, up to the one it waited for. What the platform tells by itself, statistics a
+    /// timer sends, and every other call's reports serve no request of this one, and so a call that posted nothing (a
+    /// stop that matched no play, a refusal that told nothing) answers at once. The preview is resolved before
+    /// anything waits, so a call naming one that is not there is refused at once too. Dart hears each report the call
+    /// waited for before its answer, never after.
+    func answered<T: Sendable>(_ id: Int64, _ ask: (Preview) async throws -> Replied<T>) async throws -> T {
+        let told = try await ask(try preview(id))
+        await events.awaitSent(told.ticket)
+        return try told.result.get()
+    }
+
     /// Ends the preview under `id` and lets its texture go.
     func end(_ id: Int64) async throws {
         guard let ending = state.withLock({ $0.previews.removeValue(forKey: id) }) else { throw unknownPreview(id) }
