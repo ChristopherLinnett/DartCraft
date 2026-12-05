@@ -460,10 +460,15 @@ internal class Preview(
         }
 
     /** [ask] is in the texture no more: its frame never landed, or the surface it landed on was given up through
-     * it. It waits to be drawn again — at a new size, or when the surface is back — unless a newer request waits. */
+     * it. It waits to be drawn again — at a new size, or when the surface is back — unless the preview or its
+     * engine has ended, or a newer request waits. */
     private fun undrawn(ask: Ask) {
         when {
             ended -> leave(ask, null)
+            // The engine has ended while this ask was under way: nothing will draw it again, so it is refused
+            // as the end refuses the asks it finds waiting. Nothing else settles it, and a parked one waits
+            // for a draw that can never come.
+            engineGone -> leave(ask, notStarted(engineHandle))
             // Its `stop` is waiting for it, and the surface it would be drawn on may never come back.
             ask.play?.over == true -> leave(ask, null)
             // Drawn again at the new size, or when the surface is back, unless a newer request waits.

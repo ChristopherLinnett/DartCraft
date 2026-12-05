@@ -588,6 +588,65 @@ class PreviewTest : HostTesting() {
         assertEquals(PreviewStateMessage.READY, states().last())
     }
 
+    @Test fun `a frame that lands as the surface is given up is refused when its engine has ended`() {
+        val preview = created()
+        val writing = Gate().also { surface.postGate = it }
+        val asked = showing(preview, 1.0)
+        writing.awaitArrival()
+        // The platform takes the surface through the write: the write's guard passed before the take moved the
+        // generation, and the take gives the write up at its own limit.
+        main.call { surface.watching!!.onSurfaceCleanup() }
+        // The engine ends while the given-up write is still under way. The end answers the requests that wait
+        // for a draw: this one does not wait yet, and nothing answers it at the end itself.
+        pigeon { host.shutDown(engine) }
+        assertFalse(asked.isDone)
+        // The write lands on the surface the platform has given up. Nothing can draw this frame again, so the
+        // ask is refused as the end refuses the requests it finds waiting, and not left waiting for nothing.
+        surface.postGate = null
+        writing.open()
+        eventually("the write that was given up lands on the surface") { surface.posts.size == 1 }
+        val refused = runCatching { asked.answer() }.exceptionOrNull()!!.cause as FlutterError
+        assertEquals("not-started", refused.code)
+        assertEquals("no engine is running under handle $engine", refused.message)
+        // The frame that went with the surface is told to nobody, and the preview counts it as nothing.
+        assertTrue(trace.notes.any { it.startsWith("a frame landed as the surface was taken") })
+        assertTrue(events().none { it.shown != null })
+        assertEquals(0L, taken())
+        // The surface coming back draws nothing again, and a newer show meets the end's own refusal at once.
+        main.call { surface.watching!!.onSurfaceAvailable() }
+        assertEquals(listOf(1.0), surface.posts.map { it.seconds })
+        assertEquals("not-started", failure { host.showPreview(preview.preview, tokens.incrementAndGet(), source(), 2.0) }.code)
+        // A second end says nothing more: the ask left its waiting at the first.
+        pigeon { host.shutDown(engine) }
+        assertEquals(listOf(PreviewStateMessage.LOST, PreviewStateMessage.UNAVAILABLE), states())
+    }
+
+    @Test fun `a frame that never lands because the surface was taken is refused when its engine has ended`() {
+        val preview = created()
+        val rendering = Gate().also { surface.loadGate = it }
+        val asked = showing(preview, 1.0)
+        rendering.awaitArrival()
+        // The platform takes the surface while the frame is rendered and not yet written: a write that has not
+        // reached the surface holds nothing back. The engine ends while that frame is still on its way.
+        main.call { surface.watching!!.onSurfaceCleanup() }
+        pigeon { host.shutDown(engine) }
+        assertFalse(asked.isDone)
+        // The frame finds the generation moved and writes nothing. Nothing can draw it again, so the ask is
+        // refused as the end refuses the requests it finds waiting, and not left waiting for nothing.
+        surface.loadGate = null
+        rendering.open()
+        eventually("the frame is given up") { trace.notes.any { it.startsWith("a frame was not written") } }
+        val refused = runCatching { asked.answer() }.exceptionOrNull()!!.cause as FlutterError
+        assertEquals("not-started", refused.code)
+        assertEquals("no engine is running under handle $engine", refused.message)
+        assertTrue(surface.posts.isEmpty())
+        assertEquals(0L, taken())
+        // The surface coming back draws nothing again: its engine is gone.
+        main.call { surface.watching!!.onSurfaceAvailable() }
+        assertTrue(surface.posts.isEmpty())
+        assertEquals(listOf(PreviewStateMessage.LOST, PreviewStateMessage.UNAVAILABLE), states())
+    }
+
     @Test fun `a draw that begins once the surface is gone again writes nothing, and the next return draws it and tells Dart`() {
         val draws = heldDraws()
         val preview = created()
