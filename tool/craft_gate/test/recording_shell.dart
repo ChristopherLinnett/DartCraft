@@ -242,16 +242,14 @@ final class RecordingShell implements Shell {
     String executable,
     List<String> arguments, {
     required Directory directory,
-    Duration? timeout,
+    required Duration timeout,
   }) async {
     ran.add((
       command: '$executable ${arguments.join(' ')}',
       directory: directory,
       environment: null,
     ));
-    if (timeout != null) {
-      timeouts['$executable ${arguments.join(' ')}'] = timeout;
-    }
+    timeouts['$executable ${arguments.join(' ')}'] = timeout;
     if (_isMachines(executable, arguments)) {
       return _machine.giveBack(
         executable,

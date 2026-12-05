@@ -175,15 +175,3 @@ mixin PinnedParent on TestTree {
     parents.deleteSync(recursive: true);
   }
 }
-
-/// Expects [folder] and everything in it to carry no write bit: 0x92 is the
-/// three of them, octal 222.
-void expectReadOnly(Directory folder) {
-  for (final entity in [folder, ...folder.listSync(recursive: true)]) {
-    expect(
-      entity.statSync().mode & 0x92,
-      0,
-      reason: '${entity.path} is read-only',
-    );
-  }
-}

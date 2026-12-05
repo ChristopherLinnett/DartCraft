@@ -598,7 +598,12 @@ void main() {
       );
       expect(await shell.read('sh', words, directory: folder), isNull);
       expect(recorded.processes, isEmpty, reason: 'no tool was started');
-      final given = await shell.giveBack('sh', words, directory: folder);
+      final given = await shell.giveBack(
+        'sh',
+        words,
+        directory: folder,
+        timeout: limit,
+      );
       expect(given.stdout, 'started\n');
       expect(recorded.processes, hasLength(1));
     });
@@ -701,10 +706,12 @@ void main() {
         'and answers its exit code and what it printed', () async {
       final shell = SystemShell();
       expect(await shell.endRunning(), isA<ToolGone>());
-      final given = await shell.giveBack('sh', [
-        '-c',
-        'pwd; echo warned >&2; exit 3',
-      ], directory: folder);
+      final given = await shell.giveBack(
+        'sh',
+        ['-c', 'pwd; echo warned >&2; exit 3'],
+        directory: folder,
+        timeout: const Duration(seconds: 20),
+      );
       expect(given.exitCode, 3);
       expect(given.stdout.trim(), folder.resolveSymbolicLinksSync());
       expect(given.stderr, 'warned\n');
@@ -713,10 +720,12 @@ void main() {
     test('is never the tool a stop ends', () async {
       final recorded = _Recorded();
       final shell = SystemShell(starter: recorded.start);
-      final giving = shell.giveBack('sh', [
-        '-c',
-        _waitsForGo,
-      ], directory: folder);
+      final giving = shell.giveBack(
+        'sh',
+        ['-c', _waitsForGo],
+        directory: folder,
+        timeout: const Duration(seconds: 20),
+      );
       expect(await _eventually(() => recorded.processes.isNotEmpty), isTrue);
       expect(
         await shell.endRunning(),
@@ -749,58 +758,9 @@ void main() {
       );
     });
 
-    test('is given up at its limit when its start never answers, answers '
-        'that the start did not answer and never that it was refused, and '
-        'ends a handle that answers late through it', () async {
-      final belatedStart = Completer<Process>();
-      final shell = SystemShell(
-        starter: startsAs(
-          (executable) => executable == 'slow' ? belatedStart.future : null,
-        ),
-      );
-      const limit = Duration(milliseconds: 500);
-      final outcome = await shell
-          .giveBack('slow', const [], directory: folder, timeout: limit)
-          .then<Object>((given) => 'answered ${given.exitCode}')
-          .catchError((Object error) => error)
-          .timeout(
-            const Duration(seconds: 10),
-            onTimeout: () =>
-                'is still waiting for a start that never '
-                'answers',
-          );
-      expect(
-        outcome,
-        isA<ToolTimedOut>(),
-        reason:
-            'the limit bounds the start as it bounds the run, and does '
-            'not leave the give-back waiting past it',
-      );
-      final timed = outcome as ToolTimedOut;
-      expect(
-        timed.left,
-        isA<ToolStartUnanswered>(),
-        reason: 'a given-up start answers itself, never a refusal',
-      );
-      expect(timed.duration, limit);
-      // A start that answers after the giving up is ended through the
-      // handle it gives, as endRunning ends the tool of a start it gave up
-      // on: nothing of it is left running, which is what the program would
-      // have left had the start answered at once.
-      final belated = await Process.start('sh', [
-        '-c',
-        'exec sleep 30',
-      ], workingDirectory: folder.path);
-      belatedStart.complete(belated);
-      expect(
-        await belated.exitCode,
-        -ProcessSignal.sigterm.signalNumber,
-        reason: 'the late handle was ended through it',
-      );
-    });
-
-    test('waits for its start as long as it takes, past the wait a stop '
-        'gives the start of the work', () async {
+    test('waits for its start as long as it takes, past its own limit and '
+        'past the wait a stop gives the start of the work, as a run with a '
+        'limit waits for its own', () async {
       final stands = Completer<void>();
       final shell = SystemShell(
         endingWait: const Duration(milliseconds: 20),
@@ -814,7 +774,14 @@ void main() {
           },
         ),
       );
-      final giving = shell.giveBack('sh', const [], directory: folder);
+      // The limit bounds the tool once it stands, never its start.
+      const limit = Duration(milliseconds: 200);
+      final giving = shell.giveBack(
+        'sh',
+        const [],
+        directory: folder,
+        timeout: limit,
+      );
       final refused = expectLater(
         shell.run('tool', const [], directory: folder),
         throwsA(isA<ProcessException>()),
@@ -823,6 +790,7 @@ void main() {
       // the give-back's start, asked before it, has not answered either.
       expect(await shell.endRunning(), isA<ToolStartUnanswered>());
       await refused;
+      await Future<void>.delayed(limit * 2);
       stands.complete();
       final given = await giving;
       expect(given.exitCode, 0);
@@ -847,10 +815,12 @@ void main() {
         );
         expect(await shell.endRunning(), isA<ToolStartUnanswered>());
         await refused;
-        final given = await shell.giveBack('sh', [
-          '-c',
-          'echo given',
-        ], directory: folder);
+        final given = await shell.giveBack(
+          'sh',
+          ['-c', 'echo given'],
+          directory: folder,
+          timeout: const Duration(seconds: 20),
+        );
         expect(given.exitCode, 0);
         expect(given.stdout, 'given\n');
       },

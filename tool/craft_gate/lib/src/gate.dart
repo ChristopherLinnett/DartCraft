@@ -303,10 +303,10 @@ void echoRun(Gate gate, RunResult result) {
 /// gate says in one line that it is skipped and why, and names every stage it
 /// skipped once more before its verdict. A skipped stage neither passes nor
 /// fails. The stages read [environment] and [operatingSystem], each the
-/// process's own when none is given, and [interrupts] is what stops the run
-/// ([runStoppable]): heard from the run's first step to its last, its first
-/// event ends the tool that is running, no stage starts after it, the stage
-/// it stopped stands failed, and the run ends with a failure.
+/// process's own when none is given, and [interrupts] is what stops the run:
+/// heard from the run's first step to its last ([hearStops]), its first event
+/// ends the tool that is running, no stage starts after it, the stage it
+/// stopped stands failed, and the run ends with a failure.
 Future<int> runGate(
   List<String> arguments, {
   required Directory root,
@@ -316,22 +316,16 @@ Future<int> runGate(
   Map<String, String>? environment,
   String? operatingSystem,
   Stream<void>? interrupts,
-}) => runStoppable(
-  interrupts,
-  command: 'gate',
+}) async => (await runGateStages(
+  arguments,
+  root: root,
   shell: shell,
   say: say,
-  run: (stop) async => (await runGateStages(
-    arguments,
-    root: root,
-    shell: shell,
-    say: say,
-    stages: stages,
-    environment: environment,
-    operatingSystem: operatingSystem,
-    stop: stop,
-  )).code,
-);
+  stages: stages,
+  environment: environment,
+  operatingSystem: operatingSystem,
+  interrupts: interrupts,
+)).code;
 
 /// What a run of the gate came to: its exit code, as [runGate] answers it,
 /// and the name of each stage that failed, in the order they ran, for a
@@ -339,8 +333,8 @@ Future<int> runGate(
 typedef GateOutcome = ({int code, List<String> failed});
 
 /// The run [runGate] is, answering the stages that failed beside the exit
-/// code. [stop] is the stop of the run this is, or of the run it is part of,
-/// as an update's last step is: it is read here, and never listened for.
+/// code: a move or a release runs it last, and hands it its [interrupts] for
+/// that step. A run the stop reached before any stage failed names none.
 Future<GateOutcome> runGateStages(
   List<String> arguments, {
   required Directory root,
@@ -349,7 +343,7 @@ Future<GateOutcome> runGateStages(
   List<Stage> stages = allStages,
   Map<String, String>? environment,
   String? operatingSystem,
-  RunStop? stop,
+  Stream<void>? interrupts,
 }) async {
   final unknown = arguments.where(
     (argument) => stages.every((stage) => stage.name != argument),
@@ -362,16 +356,49 @@ Future<GateOutcome> runGateStages(
     }
     return (code: usageError, failed: <String>[]);
   }
-  final gate = Gate(
-    root: root,
-    packages: await packagesOf(root, shell),
+  final (stop, heard) = hearStops(
+    interrupts,
     shell: shell,
-    say: say,
-    environment: environment,
-    operatingSystem: operatingSystem,
-    stop: stop,
+    said: () => say('gate: stopped: ending the tool that is running.'),
   );
+  try {
+    return await _stagesRun(
+      arguments,
+      Gate(
+        root: root,
+        packages: await packagesOf(root, shell),
+        shell: shell,
+        say: say,
+        environment: environment,
+        operatingSystem: operatingSystem,
+        stop: stop,
+      ),
+      stages,
+    );
+  } catch (error) {
+    // A step whose tool the stop ended, or whose next tool the shell then
+    // refused, may throw for what it did not get: that is the stop's doing,
+    // and the run ends as a stopped one, not as a fault of the tree.
+    if (!stop.stopped) rethrow;
+    say('gate: stopped: the step at work then threw: $error');
+    return (code: 1, failed: <String>[]);
+  } finally {
+    // The run answers only once the tool the stop ended has gone as far as
+    // it will, within the shell's own bounds.
+    await heard?.cancel();
+    await stop.ended;
+  }
+}
+
+/// The stages [arguments] name, or every one, run over [gate] as
+/// [runGateStages] says, with the run's stop read before and after each.
+Future<GateOutcome> _stagesRun(
+  List<String> arguments,
+  Gate gate,
+  List<Stage> stages,
+) async {
   await _sayMovedLocks(gate);
+  final say = gate.say;
   final failed = <String>[];
   final skipped = <String>[];
   // No stage starts once the run is stopped. The stage the stop found stands

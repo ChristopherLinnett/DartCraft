@@ -14,7 +14,6 @@ import 'parent_build.dart';
 import 'pin_files.dart';
 import 'pins.dart';
 import 'recordings.dart';
-import 'run_stop.dart';
 import 'shell.dart';
 import 'stages.dart';
 
@@ -423,16 +422,14 @@ bool _sameRelease(Parent a, Parent b) =>
 ///
 /// A failure before step 4 leaves the tree untouched. From step 4 on every
 /// step runs, so the move stands whole whatever fails, and each failed step
-/// is named at the end; only a stop ends a move sooner, and says what it
-/// left. The core's version is the last file a move edits, so a move that
-/// stopped before its end (a process killed, a machine that went down, a
-/// stop that came before the version was raised) leaves a pin the last
-/// commit does not hold beside the version the last commit gives: a run on
-/// that pin finishes the move from the last commit's pin, raising no package
-/// the stopped run had raised and writing no entry twice, and a run to any
-/// other commit, or a release, is refused while a move stands in the tree
-/// uncommitted, as a move is while a release does, so that every move and
-/// every release is a commit of its own.
+/// is named at the end. The core's version is the last file a move edits, so
+/// a move that stopped before its end (a process killed, a machine that went
+/// down) leaves a pin the last commit does not hold beside the version the
+/// last commit gives: a run on that pin finishes the move from the last
+/// commit's pin, raising no package the stopped run had raised and writing
+/// no entry twice, and a run to any other commit, or a release, is refused
+/// while a move stands in the tree uncommitted, as a move is while a release
+/// does, so that every move and every release is a commit of its own.
 ///
 /// Answers 0 for an update that stands, and for one that changed nothing;
 /// [breakingExit] for a surface change that breaks an app, where the next
@@ -442,15 +439,10 @@ bool _sameRelease(Parent a, Parent b) =>
 ///
 /// The stages the gate runs are [stages], every stage by default, on
 /// [operatingSystem], the process's own by default, and [interrupts] is what
-/// stops the run ([runStoppable]): its first event ends the tool that is
-/// running, a move starts no step after it from the parent's build on, and a
-/// release none from the pin's write on; a parent's build it comes to stops as
-/// a terminated one does ([runParentBuild]); the run says what the stop left,
-/// and answers a failure. A move stopped before its version is raised stands
-/// as a move stopped before its end, for a run on its pin to finish; one
-/// stopped after stands whole and not gated. A release stopped once its pin
-/// is written names both steps it still owes: the same release again, and
-/// the gate.
+/// stops that gate, handed to it for that step alone ([runGateStages]): the
+/// step a stop fails is named `gate` with the stage it reached, or alone
+/// where the gate names none, and a stop that comes before that step ends
+/// the command at once, as it ends any program that watches no signal.
 Future<int> runUpdate(
   List<String> arguments, {
   required Directory root,
@@ -460,44 +452,6 @@ Future<int> runUpdate(
   String? operatingSystem,
   List<Stage> stages = allStages,
   Stream<void>? interrupts,
-}) => runStoppable(
-  interrupts,
-  command: 'update',
-  shell: shell,
-  say: say,
-  run: (stop) => _runUpdate(
-    arguments,
-    root: root,
-    shell: shell,
-    say: say,
-    environment: environment,
-    operatingSystem: operatingSystem,
-    stages: stages,
-    stop: stop,
-  ),
-);
-
-/// Whether the run is stopped, saying so, with what the stop [left], where it
-/// is: each step of an update from the parent's build or the pin's write on
-/// asks it before it starts.
-bool _stoppedLeaving(Gate gate, String left) {
-  if (!gate.stop.stopped) return false;
-  gate.say('update: stopped: $left');
-  return true;
-}
-
-/// Every step of a move or a release, from the command line to the gate's
-/// last verdict, with [stop] read between steps: [runUpdate] is this, behind
-/// the hearing of a stop.
-Future<int> _runUpdate(
-  List<String> arguments, {
-  required Directory root,
-  required Shell shell,
-  required void Function(String line) say,
-  required RunStop stop,
-  Map<String, String>? environment,
-  String? operatingSystem,
-  List<Stage> stages = allStages,
 }) async {
   String? named;
   String? release;
@@ -632,7 +586,6 @@ Future<int> _runUpdate(
     say: say,
     environment: surroundings,
     operatingSystem: operatingSystem,
-    stop: stop,
   );
 
   // A pin the last commit does not hold is a move that stands in the tree
@@ -704,6 +657,7 @@ Future<int> _runUpdate(
       surroundings: surroundings,
       operatingSystem: operatingSystem,
       stages: stages,
+      interrupts: interrupts,
     );
   }
   if (named == null) {
@@ -738,21 +692,15 @@ Future<int> _runUpdate(
       one.committedVersion = committed.versions[one.package.name];
     }
   }
-  // What a move that stands written, but may stand unresolved and not gated,
-  // asks of a person before it is committed.
-  final resolveAndGate =
-      'resolve it with `${core.tool} pub get` in ${core.directory.path} and '
-      'gate it: $gateCommand';
   // A run on the pin changes nothing. A move to it that stands uncommitted
-  // may have stopped once written, before pub resolved it or the gate judged
-  // it, so both are named.
+  // may have stopped while the gate judged it, so the gate is named.
   void unchanged() {
     say('update: ${pin.commit} is the pin already: nothing changed.');
     if (standing != null) {
       say(
         'update: the move to it from ${standing.shortCommit} is not '
-        'committed, and a move stopped after it was written may be neither '
-        'resolved nor gated: before it is committed, $resolveAndGate',
+        'committed: gate it before it is, as a move that stopped while the '
+        'gate ran was not: $gateCommand',
       );
     }
   }
@@ -768,7 +716,6 @@ Future<int> _runUpdate(
     shell: shell,
     say: say,
     environment: surroundings,
-    stop: stop,
   );
   if (resolved == null) return 1;
   if (resolved.commit == pin.commit) {
@@ -833,15 +780,12 @@ Future<int> _runUpdate(
   // for before a build, so a refusal comes before anything is built.
   final oldSurface = _surfaceOf(from, surroundings, say);
   if (oldSurface == null) return 1;
-  if (_stoppedLeaving(gate, 'nothing changed.')) return 1;
   if (await runParentBuild(
         ['build', to.commit],
         root: root,
         shell: shell,
         say: say,
         environment: surroundings,
-        // The build is a step of the move, so the move's stop ends it.
-        stop: stop,
         // A parent built before it held every part is moved to as it stands:
         // a move asks for a part only where it uses one.
         addMissingParts: false,
@@ -852,7 +796,6 @@ Future<int> _runUpdate(
   }
   final newSurface = _surfaceOf(moved, surroundings, say);
   if (newSurface == null) return 1;
-  if (_stoppedLeaving(gate, 'nothing changed.')) return 1;
   final surface = await _surfaceChange(
     old: oldSurface,
     new_: newSurface,
@@ -861,9 +804,7 @@ Future<int> _runUpdate(
     shell: shell,
     say: say,
     environment: surroundings,
-    stop: stop,
   );
-  if (_stoppedLeaving(gate, 'nothing changed.')) return 1;
   if (surface == null) {
     say('update: the API surface could not be compared: nothing changed.');
     return 1;
@@ -888,7 +829,6 @@ Future<int> _runUpdate(
     }
   }
 
-  if (_stoppedLeaving(gate, 'nothing changed.')) return 1;
   say(
     finishing
         ? 'update: the move from ${from.shortCommit} to ${moved.shortCommit} '
@@ -914,20 +854,12 @@ Future<int> _runUpdate(
   }
   say('update: wrote ${pin.file.path}');
   final failed = <String>[];
-  // Stopped before the version is raised, the move stands as one stopped
-  // before its end, which a run on its pin finishes.
-  bool stoppedBeforeItsEnd() => _stoppedLeaving(
-    gate,
-    'the pin of the move is written, and its version is not raised yet: '
-    '$updateCommand ${moved.shortCommit} finishes it.',
-  );
 
   // Step 5. The recordings are made before the generators run, since a
   // generator may read them, as one that hands a device what the recordings
   // hold does, and a recording is made from the new parent alone.
   if (recordWith != null) {
     for (final recording in recordings.recordings) {
-      if (stoppedBeforeItsEnd()) return 1;
       say('update: making ${recording.name} again from the new engine');
       final failure = await recording.record(
         root: root,
@@ -940,7 +872,6 @@ Future<int> _runUpdate(
       }
     }
   }
-  if (stoppedBeforeItsEnd()) return 1;
   if (await runGenerate(
         arguments: const [],
         root: root,
@@ -954,7 +885,6 @@ Future<int> _runUpdate(
 
   // Step 6, whatever failed before: a move left without its entry and its
   // version would be found unfinished by the next run, and finished then.
-  if (stoppedBeforeItsEnd()) return 1;
   try {
     edits.writeRelease(
       from: from,
@@ -972,12 +902,6 @@ Future<int> _runUpdate(
     return 1;
   }
   say('update: wrote ${edits.release.join(', ')}');
-  // Stopped from here on, the move stands whole, with no gate's word on it.
-  final whole =
-      'the move stands whole in the tree, and is not gated: before it is '
-      'committed, $resolveAndGate';
-  bool stoppedWhole() => _stoppedLeaving(gate, whole);
-  if (stoppedWhole()) return 1;
   // A manifest edited after its lock was written reads to pub as one not yet
   // resolved, and the first `dart run` of the gate would resolve it again
   // under a generator, which the generated stage fails for the lock it
@@ -993,7 +917,6 @@ Future<int> _runUpdate(
   final pigeonAfter = _lockPigeon(
     _textOrNull(File(p.join(root.path, _lockFile))),
   );
-  if (stoppedWhole()) return 1;
   if (pigeonBefore != null &&
       pigeonAfter != null &&
       pigeonAfter != pigeonBefore) {
@@ -1009,7 +932,6 @@ Future<int> _runUpdate(
 
   // Step 7, last: the gate judges the tree the move leaves, the entry and the
   // version among it, which stages such as publish and pana read.
-  if (stoppedWhole()) return 1;
   final outcome = await runGateStages(
     const [],
     root: root,
@@ -1018,19 +940,9 @@ Future<int> _runUpdate(
     stages: stages,
     environment: surroundings,
     operatingSystem: operatingSystem,
-    stop: gate.stop,
+    interrupts: interrupts,
   );
-  // The gate's verdict itself, not its names: a run the stop ended before it
-  // failed any stage says a failure with nothing to name, and stands the
-  // stop's own words, as any stop does — never that the move finished. Its
-  // status is the stop's, and outranks a breaking change's.
-  if (outcome.code != 0) {
-    if (outcome.failed.isEmpty) {
-      say('update: stopped: $whole');
-      return 1;
-    }
-    failed.addAll(outcome.failed.map((stage) => 'gate $stage'));
-  }
+  failed.addAll(_gateFailures(outcome));
 
   if (failed.isNotEmpty) {
     say(
@@ -1079,10 +991,10 @@ Future<int> _runUpdate(
 ///
 /// A refusal ends with the tree as it was. From the pin's write on every step
 /// runs whatever fails, so a release stands whole, and each failed step is
-/// named; only a stop ends it sooner, and says what it left. Nothing the
-/// command does publishes, tags or releases anything anywhere: it writes
-/// files of this repository and asks pub and the gate to judge them, `pub
-/// publish` only ever asked by the gate's `publish` stage, as a dry run.
+/// named. Nothing the command does publishes, tags or releases anything
+/// anywhere: it writes files of this repository and asks pub and the gate to
+/// judge them, `pub publish` only ever asked by the gate's `publish` stage, as
+/// a dry run.
 Future<int> _release({
   required Parent? committed,
   required String version,
@@ -1096,6 +1008,7 @@ Future<int> _release({
   required Map<String, String> surroundings,
   required String? operatingSystem,
   required List<Stage> stages,
+  required Stream<void>? interrupts,
 }) async {
   if (version != pin.version) {
     say(
@@ -1233,7 +1146,6 @@ Future<int> _release({
   )) {
     return 1;
   }
-  if (_stoppedLeaving(gate, 'nothing changed.')) return 1;
   try {
     _writeWhole(pin.file, newPinText);
   } on FileSystemException catch (error) {
@@ -1242,16 +1154,6 @@ Future<int> _release({
   }
   say('update: wrote ${pin.file.path}');
 
-  // The pin names the release from here on. A stop leaves what the
-  // generators wrote unknown, since one the stop reached may answer the ask
-  // with success having written only part: so both steps still owed are
-  // named, the same release again, which writes whatever files do not stand
-  // as it writes them, and the gate.
-  final owed =
-      'the pin names the release, and what its generators write may not stand '
-      'whole: $updateCommand --release $version writes it, and the release is '
-      'gated before it is committed: $gateCommand';
-  if (_stoppedLeaving(gate, owed)) return 1;
   final failed = <String>[];
   if (await runGenerate(
         arguments: const [],
@@ -1263,7 +1165,6 @@ Future<int> _release({
       0) {
     failed.add('generate');
   }
-  if (_stoppedLeaving(gate, owed)) return 1;
   final outcome = await runGateStages(
     const [],
     root: root,
@@ -1272,19 +1173,9 @@ Future<int> _release({
     stages: stages,
     environment: surroundings,
     operatingSystem: operatingSystem,
-    stop: gate.stop,
+    interrupts: interrupts,
   );
-  // The gate's verdict itself, not its names: a run the stop ended before it
-  // failed any stage says a failure with nothing to name, and owes the same
-  // words any stop past the pin's write owes — never that the release
-  // finished. Its status is the stop's.
-  if (outcome.code != 0) {
-    if (outcome.failed.isEmpty) {
-      say('update: stopped: $owed');
-      return 1;
-    }
-    failed.addAll(outcome.failed.map((stage) => 'gate $stage'));
-  }
+  failed.addAll(_gateFailures(outcome));
   if (failed.isNotEmpty) {
     say(
       'update: FAILED: ${failed.join(', ')}. The release stands in the tree '
@@ -1295,6 +1186,15 @@ Future<int> _release({
   say('update: released at $version.');
   return 0;
 }
+
+/// The steps a move or a release names failed for the gate it runs last:
+/// `gate <stage>` for each stage the gate failed, or `gate` alone for a gate
+/// that failed naming none, as a gate its stop reached between stages does.
+Iterable<String> _gateFailures(GateOutcome outcome) => outcome.code == 0
+    ? const []
+    : outcome.failed.isEmpty
+    ? const ['gate']
+    : outcome.failed.map((stage) => 'gate $stage');
 
 /// The text of a `parent.yaml` with the pin's `release` block naming [maven]
 /// and [swift]: the two values replaced where they stand when the block is
@@ -1544,8 +1444,7 @@ typedef _Surface = ({
 /// Runs [surfaceProgram] on [old] and [new_] and says what it printed,
 /// unchanged, or answers null after saying why it could not say. Its words
 /// are the report: a line for each change, then a line that begins with `#`
-/// and counts them, which is the summary. [stop] is the move's, which ends the
-/// program and its build ([runParentProgram]).
+/// and counts them, which is the summary.
 Future<_Surface?> _surfaceChange({
   required File old,
   required File new_,
@@ -1554,7 +1453,6 @@ Future<_Surface?> _surfaceChange({
   required Shell shell,
   required void Function(String line) say,
   required Map<String, String> environment,
-  required RunStop stop,
 }) async {
   final result = await runParentProgram(
     commit,
@@ -1564,7 +1462,6 @@ Future<_Surface?> _surfaceChange({
     shell: shell,
     say: say,
     environment: environment,
-    stop: stop,
   );
   if (result == null) return null;
   if (result.exitCode != 0 && result.exitCode != breakingExit) {

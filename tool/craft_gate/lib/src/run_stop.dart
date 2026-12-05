@@ -3,21 +3,18 @@ import 'dart:io';
 
 import 'shell.dart';
 
-/// Whether a run has been stopped, and when, and what became of the tool the
+/// Whether a run of the gate has been stopped, and what became of the tool the
 /// stop ended: the one answer every part of the run reads, made once by
 /// [hearStops] from the signals the run is handed.
 ///
-/// The gate reads [stopped] before each stage, an update before each step
-/// from the parent's build or the pin's write on, and the `ios` stage before
-/// each of its own, so none of them starts after the stop; a part that starts
-/// after it finds it come already, and a tool any part asks for after it is
-/// refused ([Shell.endRunning]), but for what is given back
-/// ([Shell.giveBack]). A part with something to say when the stop comes waits
-/// on [came], and one that removes what the tool wrote, or gives back a lock
-/// that would outlive the program, reads [ended] first, since a tool the stop
-/// did not end may still be at work. No part listens to the signals itself:
-/// a stream may take one listener, and one that is listened to late hands its
-/// listener nothing that came before.
+/// The gate reads [stopped] before and after each stage, and the `ios` stage
+/// before each step of its own, so none of them starts after the stop; a tool
+/// any part asks for after it is refused ([Shell.endRunning]), but for what
+/// is given back ([Shell.giveBack]). A part with something to say when the
+/// stop comes waits on [came], and one that would shut down or give back what
+/// the stopped tool may still be at work in reads [ended] first. No part
+/// listens to the signals itself: a stream may take one listener, and one
+/// that is listened to late hands its listener nothing that came before.
 final class RunStop {
   RunStop._();
 
@@ -63,47 +60,12 @@ final class RunStop {
   return (stop, heard);
 }
 
-/// Runs [run], stopped by the first event of [signals] ([hearStops]), heard
-/// from the run's first step to its last.
-///
-/// The stop is said once, as [command]'s, and every part of [run] reads the
-/// [RunStop] it is handed. Answers what [run] answers, but a failure in place
-/// of a pass once the stop has come, since a stopped run never answers a
-/// pass; and a failure, said, in place of what a step throws once the stop
-/// has come, since a step whose tool the stop ended may take what is missing
-/// for a fault of the tree. The listening ends with the run, which answers
-/// only once the tool the stop ended has gone, within the shell's own bounds.
-Future<int> runStoppable(
-  Stream<void>? signals, {
-  required String command,
-  required Shell shell,
-  required void Function(String line) say,
-  required Future<int> Function(RunStop stop) run,
-}) async {
-  final (stop, heard) = hearStops(
-    signals,
-    shell: shell,
-    said: () => say('$command: stopped: ending the tool that is running.'),
-  );
-  try {
-    final code = await run(stop);
-    return stop.stopped && code == 0 ? 1 : code;
-  } catch (error) {
-    if (!stop.stopped) rethrow;
-    say('$command: stopped: the step at work then threw: $error');
-    return 1;
-  } finally {
-    await heard?.cancel();
-    await stop.ended;
-  }
-}
-
-/// The signals a run of the gate or of an update is stopped by, as one stream
-/// for [runStoppable]: Ctrl-C, the ask of a terminal that closed, and the ask
-/// a timeout or a supervising program sends. Dart watches the first two on
-/// every system and SIGTERM on every one but Windows, where it keeps its
-/// default. How the stop then ends the tool that is running, Windows
-/// included, is [Shell.endRunning]'s.
+/// The signals a run of the gate is stopped by, as one stream for [hearStops]:
+/// Ctrl-C, the ask of a terminal that closed, and the ask a timeout or a
+/// supervising program sends. Dart watches the first two on every system and
+/// SIGTERM on every one but Windows, where it keeps its default. How the stop
+/// then ends the tool that is running, Windows included, is
+/// [Shell.endRunning]'s.
 Stream<void> stopSignals() => watchedSignals([
   ProcessSignal.sigint,
   ProcessSignal.sighup,

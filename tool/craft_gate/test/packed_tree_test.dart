@@ -146,7 +146,7 @@ final class BlindsTheLastFile implements Shell {
     String executable,
     List<String> arguments, {
     required Directory directory,
-    Duration? timeout,
+    required Duration timeout,
   }) => _inner.giveBack(
     executable,
     arguments,

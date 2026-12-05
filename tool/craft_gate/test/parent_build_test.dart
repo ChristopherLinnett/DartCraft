@@ -1350,9 +1350,8 @@ void main() {
     });
 
     test('starts no tool once interrupted, and leaves nothing', () async {
-      // The interrupt is waiting when the build begins: it is heard before
-      // git is asked anything of the checkout, and no question or tool of the
-      // build starts after it.
+      // The interrupt is waiting when the build begins: it is heard while
+      // git is asked about the checkout, before any tool of the build runs.
       final interrupts = StreamController<void>()..add(null);
       closeAfterTheTest(interrupts);
       expect(
@@ -1362,14 +1361,9 @@ void main() {
       expect(said, [
         'parent: interrupted: stopping as soon as the tool that is running '
             'has ended.',
-        'parent: interrupted as git rev-parse --show-toplevel was asked: '
-            'nothing was built.',
+        'parent: interrupted before tools/build-android.sh started: '
+            '$_nothingStands',
       ]);
-      expect(
-        shell.asked.where((each) => each.command.startsWith('git ')),
-        isEmpty,
-        reason: 'no question is asked once the build is stopped',
-      );
       expect(built(), isEmpty);
       expectNothingStands();
     });
@@ -1743,12 +1737,7 @@ void main() {
           'makes it read-only finishes first.',
         ),
       );
-      expect(shell.endings, 1, reason: 'a termination ends the tool at work');
-      expect(
-        shell.timeouts.keys.where((command) => command.startsWith('chmod')),
-        isEmpty,
-        reason: 'the seal runs to its end, as every step of the build does',
-      );
+      expect(shell.endings, 0);
       expectReadOnly(builtParentIn(parents.path, commit));
       expect(buildLockIn(parents.path).existsSync(), isFalse);
     });
@@ -3157,5 +3146,18 @@ void holdEveryPart(Directory built) {
     File(p.joinAll([built.path, ...made.part.split('/')]))
       ..parent.createSync(recursive: true)
       ..writeAsStringSync('the part');
+  }
+}
+
+/// Expects [folder] and everything in it to carry no write bit: 0x92 is the
+/// three of them, octal 222.
+
+void expectReadOnly(Directory folder) {
+  for (final entity in [folder, ...folder.listSync(recursive: true)]) {
+    expect(
+      entity.statSync().mode & 0x92,
+      0,
+      reason: '${entity.path} is read-only',
+    );
   }
 }

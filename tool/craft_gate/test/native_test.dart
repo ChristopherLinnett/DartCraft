@@ -600,12 +600,6 @@ final class _Machine {
   /// ended does not.
   int lostListings = 0;
 
-  /// How many of the next listings never answer their start within the
-  /// minute the stage has for giving the simulator back, as a simctl whose
-  /// start is given up at it: not a listing ended on the way, which the
-  /// stage may ask again, but the minute itself gone.
-  int gaveUpStarts = 0;
-
   /// The state of the simulator UDID-AIR, and how often it has been booted.
   String airState = 'Booted';
   int airBoots = 1;
@@ -730,27 +724,10 @@ final class _Machine {
         'xcrun --find swift-format' =>
           swiftFormat ? '/machine/swift-format\n' : null,
         'swiftlint version' => swiftLint ? '0.65.1\n' : null,
-        'xcrun simctl list --json' => _listAnswer(),
+        'xcrun simctl list --json' =>
+          !simctlAnswers || lostListings-- > 0 ? null : simctl ?? _simctl,
         final other => throw StateError('no test scripts a read of: $other'),
       };
-
-  /// The listing simctl prints, as [simctl] and [lostListings] answer it,
-  /// after giving up on its start at the minute the stage has for giving the
-  /// simulator back for as many listings as a test has simctl silent at its
-  /// start. A start given up is the listing answering nothing at its limit:
-  /// the minute is spent, and asking the same silent tool again would spend
-  /// a minute more on the same word.
-  String? _listAnswer() {
-    if (gaveUpStarts > 0) {
-      gaveUpStarts--;
-      throw ToolTimedOut(
-        'xcrun',
-        const Duration(minutes: 1),
-        const ToolStartUnanswered(),
-      );
-    }
-    return !simctlAnswers || lostListings-- > 0 ? null : simctl ?? _simctl;
-  }
 }
 
 /// The machine's three iOS simulators, as a refusal lists them: each with
@@ -1549,9 +1526,6 @@ void main() {
         [for (final each in shell.ran) (folderOf(each), each.command)],
         [
           ('.', swiftFormatLint()),
-          // Whether the simulator is up already: asked as what the stage
-          // gives back is, since it decides whether the stage shuts it down.
-          ('.', _listing),
           ('.', 'xcrun simctl bootstatus UDID-AIR'),
           ('example', 'flutter pub get --enforce-lockfile'),
           ('example', flutterBuild),
@@ -1638,10 +1612,9 @@ void main() {
         // The app's project, read before the build for what it references and
         // builds, and again for the suites its tests declare.
         '/usr/bin/plutil -convert json -o - $project',
-        // The simulator the run names. Whether it is running is asked as
-        // what the stage gives back is, since the answer decides whether a
-        // stopped run shuts it down.
-        _listing,
+        // The simulator the run names, and then whether it is running.
+        'xcrun simctl list --json',
+        'xcrun simctl list --json',
         'flutter config --machine',
         // What the tests' run counts, read of its result bundle.
         'xcrun xcresulttool get test-results summary --schema-version 0.1.0 '
@@ -2903,94 +2876,43 @@ void main() {
           expect(launches(), [boot, shutdown]);
         });
 
-        test('ends within its minute when the shutdown it gives back never '
-            'answers its start, and says the simulator the stage booted may '
-            'still be running', () async {
-          repo.build();
-          expect(
-            await run(
-              ['ios'],
-              repo.withSimulator('UDID-AIR'),
-              interrupts: interrupts.stream,
-              simctl: (command) {
-                if (!command.startsWith('shutdown')) return null;
-                throw ToolTimedOut(
-                  'xcrun',
-                  const Duration(minutes: 1),
-                  const ToolStartUnanswered(),
-                );
-              },
-              exitCodeOf: (executable, _) {
-                if (executable != 'xcodebuild') return 0;
-                interrupts.add(null);
-                return 75;
-              },
-            ),
-            1,
-          );
-          expect(
-            said.join('\n'),
-            contains(
-              '$shutdown did not end within 60 seconds, and its start did '
-              'not answer: the stage booted that simulator, which may still '
-              'be running',
-            ),
-          );
-        });
-
-        test('ends within its minute when the listing it gives back never '
-            'answers its start, asking it once and not a minute more, and '
-            'shuts the simulator down as it stands for', () async {
-          repo.build();
-          expect(
-            await interrupted(
-              'xcodebuild test',
-              code: 75,
-              does: () => machine.gaveUpStarts = 1,
-            ),
-            1,
-          );
-          expect(launches(), [boot, bootstatus, 'xcodebuild test', shutdown]);
-          expect(
-            after('xcodebuild test'),
-            [_listing, shutdown],
-            reason:
-                'the minute to give the simulator back is spent; the '
-                'same silent tool is not asked a minute more',
-          );
-          expect(said, stopped);
-        });
-
         for (final (leaving, unknown, words) in <(ToolEnding, String, String)>[
           (
             const ToolNotEnded(4242),
             'it would not end',
             'process 4242 of the stopped tool did not end, so it may still '
-                'be at work in it',
+                'be at work in the simulator',
           ),
           (
             const ToolStartUnanswered(),
             'its start never answered',
             'the start of the stopped tool did not answer, so what it '
-                'started may be at work in it unseen',
+                'started may be at work in the simulator unseen',
           ),
         ]) {
-          test('keeps the simulator lock while the end of the tool the stop '
-              'ended is not known, because $unknown, says so, and holds the '
-              'next run out of the simulator', () async {
+          test('leaves the simulator it booted as it stands, and keeps its '
+              'lock, while the end of the tool the stop ended is not known, '
+              'because $unknown, says so, and holds the next run out of the '
+              'simulator', () async {
             repo.build();
             expect(
               await interrupted('xcodebuild test', code: 75, leaving: leaving),
               1,
             );
             expect(
-              said.join('\n'),
+              said,
               contains(
-                'the simulator UDID-AIR stays held: $words: the hold '
-                'stands until this program ends, as a hold does with a '
-                'process killed outright',
+                'gate: ios: $words: the simulator UDID-AIR is left as it '
+                'stands, and stays held until this program ends, as a hold '
+                'does with a process killed outright',
               ),
             );
+            expect(
+              after('xcodebuild test'),
+              isEmpty,
+              reason: 'no simulator is shut down under a tool at work in it',
+            );
+            expect(machine.airState, 'Booted');
             expect(
               await lockFreeToAnother(
                 File(p.join(repo.parents.path, 'simulator-UDID-AIR.lock')),
@@ -3017,13 +2939,16 @@ void main() {
         });
 
         test('shuts down nothing where simctl ended before it had asked, or '
-            'does not say what became of it', () async {
+            'does not say what became of it, and says where it cannot '
+            'tell that the simulator may still be running', () async {
           repo.build();
           expect(await interrupted(boot, code: -2), 1);
           expect(launches(), [boot]);
+          expect(said, stopped);
           machine.airState = 'Booting';
           expect(await interrupted(boot, code: -2), 1);
           expect(launches(), [boot], reason: 'someone else was booting it');
+          expect(said, stopped);
           machine.airState = 'Shutdown';
           expect(
             await interrupted(
@@ -3036,7 +2961,18 @@ void main() {
             1,
           );
           expect(launches(), [boot], reason: 'simctl lists nothing');
-          expect(said, stopped);
+          expect(
+            after(boot).where((command) => command == _listing),
+            hasLength(2),
+            reason: 'the listing is asked twice, as any is, and no more',
+          );
+          expect(said, [
+            ...stopped.take(3),
+            'gate: ios: $boot ended with exit -2, and simctl did not list the '
+                'simulator on both sides of it: the stage may have booted '
+                'that simulator, which may still be running',
+            ...stopped.skip(3),
+          ]);
         });
 
         test('does not touch a simulator that was running', () async {
@@ -4872,53 +4808,62 @@ void main() {
         expect(await lockFree('UDID-AIR'), isTrue);
       });
 
-      test('Ctrl-C come while the boot asks how the simulator stands stops '
-          'the asking of it before any boot: the run holds the simulator and '
-          'boots nothing of it', () async {
-        repo.build();
-        machine.airState = 'Shutdown';
-        final interrupts = StreamController<void>.broadcast(sync: true);
-        addTearDown(() => unawaited(interrupts.close()));
-        var listings = 0;
-        final code = await run(
-          ['ios'],
-          repo.withSimulator('UDID-AIR'),
-          interrupts: interrupts.stream,
-          heard: (event) {
-            // Once the machine was named before the held run asked it; the
-            // second asking is the boot asking how the simulator stands,
-            // just before it would boot it. The stop comes while that one
-            // is being asked.
-            if (event.endsWith(_listing) && ++listings == 2) {
-              interrupts.add(null);
-            }
-          },
-        );
-        expect(code, 1);
-        expect(said, [
-          _ios,
-          'gate: stopped: ending the tool that is running.',
-          'gate: ios: interrupted: stopping as soon as the tool that is '
-              'running has ended, and shutting down the simulator if the '
-              'stage booted it',
-          'gate: ios: FAILED',
-          'gate: failed: ios',
-        ]);
-        // Nothing of the simulator was started: neither booted nor shut
-        // down, which is what only a boot the stage made would owe.
-        expect(
-          ran().where(
-            (command) =>
-                command.contains('simctl boot') ||
-                command.contains('bootstatus') ||
-                command.contains('shutdown') ||
-                command.contains('xcodebuild') ||
-                command.contains('flutter build ios'),
-          ),
-          isEmpty,
-        );
-        expect(machine.airState, 'Shutdown');
-      });
+      for (final ended in [false, true]) {
+        test('Ctrl-C come while the boot asks how the simulator stands stops '
+            'the asking of it before any boot${ended ? ', and asks no more of a '
+                      'listing it ended' : ''}: the run holds the simulator and boots '
+            'nothing of it', () async {
+          repo.build();
+          machine.airState = 'Shutdown';
+          final interrupts = StreamController<void>.broadcast(sync: true);
+          addTearDown(() => unawaited(interrupts.close()));
+          var listings = 0;
+          final code = await run(
+            ['ios'],
+            repo.withSimulator('UDID-AIR'),
+            interrupts: interrupts.stream,
+            heard: (event) {
+              // Once the machine was named before the held run asked it; the
+              // second asking is the boot asking how the simulator stands,
+              // just before it would boot it. The stop comes while that one
+              // is being asked, and may end it before it lists anything.
+              if (event.endsWith(_listing) && ++listings == 2) {
+                if (ended) machine.lostListings = 1;
+                interrupts.add(null);
+              }
+            },
+          );
+          expect(code, 1);
+          expect(
+            listings,
+            2,
+            reason: 'a stopped stage asks the listing before the boot no more',
+          );
+          expect(said, [
+            _ios,
+            'gate: stopped: ending the tool that is running.',
+            'gate: ios: interrupted: stopping as soon as the tool that is '
+                'running has ended, and shutting down the simulator if the '
+                'stage booted it',
+            'gate: ios: FAILED',
+            'gate: failed: ios',
+          ]);
+          // Nothing of the simulator was started: neither booted nor shut
+          // down, which is what only a boot the stage made would owe.
+          expect(
+            ran().where(
+              (command) =>
+                  command.contains('simctl boot') ||
+                  command.contains('bootstatus') ||
+                  command.contains('shutdown') ||
+                  command.contains('xcodebuild') ||
+                  command.contains('flutter build ios'),
+            ),
+            isEmpty,
+          );
+          expect(machine.airState, 'Shutdown');
+        });
+      }
 
       test('a run that cannot open the lock file says so, naming the '
           'simulator and the file, and fails having installed nothing and '

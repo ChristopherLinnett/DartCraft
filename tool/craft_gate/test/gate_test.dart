@@ -101,7 +101,7 @@ final class _Refusing implements Shell {
     String executable,
     List<String> arguments, {
     required Directory directory,
-    Duration? timeout,
+    required Duration timeout,
   }) => shell.giveBack(
     executable,
     arguments,

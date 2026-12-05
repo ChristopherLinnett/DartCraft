@@ -160,8 +160,8 @@ void main() {
     ('gate.dart', 'runGate'),
     ('update.dart', 'runUpdate'),
   ]) {
-    test('bin/$program hands the run every signal that stops it, watched '
-        'for its whole run', () {
+    test('bin/$program hands the gate every signal that stops it, watched '
+        'for the whole of the gate', () {
       final unit = parseFile(
         path: File(p.join('bin', program)).absolute.path,
         featureSet: FeatureSet.latestLanguageVersion(),
