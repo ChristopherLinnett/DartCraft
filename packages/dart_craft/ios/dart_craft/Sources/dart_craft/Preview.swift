@@ -63,8 +63,8 @@ let detachedDraws: PreviewDraws = { draw in Task.detached(priority: .userInitiat
 /// which it chose the first. It ends when the app leaves the screen, when it is stopped, when a frame of it cannot
 /// be drawn and when the preview ends, and never starts again by itself.
 ///
-/// Everything is told to Dart through the event sender, the newest of each kind, and each call's answer is its own
-/// reply.
+/// Everything is told to Dart through `post`, the newest of each kind, and each call's answer is its own reply, which
+/// `PreviewHost.answered` holds until what was told for its request has been sent.
 final class Preview: @unchecked Sendable {
     /// How long a picture waits for Flutter to let a buffer go before the pool is asked again.
     static let bufferWaitMillis: Int64 = 50
@@ -74,18 +74,20 @@ final class Preview: @unchecked Sendable {
         let token: Int64
         let source: Data
         let seconds: Double
-        /// Given what was drawn, or nil when it was replaced; a play's frames and a redraw have none.
-        let answer: Answer<PreviewShownMessage?>?
+        /// Given what was drawn, nil when it was replaced, or the refusal, each with the ticket it was given with; a
+        /// play's frames and a redraw have none.
+        let answer: Answer<Replied<PreviewShownMessage?>>?
         let play: Play?
         /// The vsync a play chose this frame at, in microseconds.
         let chosenAtMicros: Int64
         /// Given when the request has left the preview, drawn or not.
         let left = Answer<Void>()
-        /// The send the news of this ask's drawing rode on; nil until it has told, and when it tells nothing.
+        /// The ticket of the last report posted for this request; nil while it has posted none. Guarded by `state`.
         var told: Int?
 
         init(
-            token: Int64, source: Data, seconds: Double, answer: Answer<PreviewShownMessage?>? = nil, play: Play? = nil,
+            token: Int64, source: Data, seconds: Double, answer: Answer<Replied<PreviewShownMessage?>>? = nil,
+            play: Play? = nil,
             chosenAtMicros: Int64 = 0
         ) {
             self.token = token
@@ -108,15 +110,16 @@ final class Preview: @unchecked Sendable {
         let source: Data
         let clock: PlayClock
         let reportShown: Bool
-        /// Given the vsync the play started at, when its first frame is in the texture.
-        let started = Answer<Int64>()
+        /// Given the vsync the play started at, when its first frame is in the texture, or the refusal when the play
+        /// ends before; either with the ticket it was given with.
+        let started = Answer<Replied<Int64>>()
         var pacer: (any PreviewPacer)?
         var startMicros: Int64?
         var lastVsyncMicros: Int64?
         var vsyncPeriodMicros: Int64 = 0
         var lastFrame: Int64?
         var over = false
-        /// The send the newest of this play's frames told on; nil before the play tells anything.
+        /// The ticket of the last report posted for any frame of this play; nil while none has. Guarded by `state`.
         var told: Int?
         /// What the preview had drawn, and Flutter taken, when the play began, and the longest its pacer went between
         /// two vsyncs.
@@ -236,16 +239,9 @@ final class Preview: @unchecked Sendable {
 
     /// Draws `source` at `seconds`, and answers what was drawn, or nil when a newer request replaced it.
     func show(token: Int64, source: Data, seconds: Double) async throws -> Replied<PreviewShownMessage?> {
-        let answer = Answer<PreviewShownMessage?>()
-        let ask = Ask(token: token, source: source, seconds: seconds, answer: answer)
-        submit(ask)
-        do {
-            return Replied(value: try await answer.value(), ticket: ask.told)
-        } catch {
-            // A refusal that told something first — a frame the platform took, and its status with it — carries
-            // its ticket out, and the refusal waits on that send before it is thrown.
-            throw Refused(refusal: error, ticket: ask.told)
-        }
+        let answer = Answer<Replied<PreviewShownMessage?>>()
+        submit(Ask(token: token, source: source, seconds: seconds, answer: answer))
+        return try await answer.value()
     }
 
     /// Plays `source` as `how` says, and answers the vsync it started at once its first frame is in the texture.
@@ -279,11 +275,7 @@ final class Preview: @unchecked Sendable {
             // Started under the lock, so that whatever ends the play finds the pacer it has to stop.
             starting.pacer = pacers.start { [weak self] micros in self?.onVsync(starting, micros) ?? false }
         }
-        do {
-            return Replied(value: try await starting.started.value(), ticket: starting.told)
-        } catch {
-            throw Refused(refusal: error, ticket: starting.told)
-        }
+        return try await starting.started.value()
     }
 
     /// Stops the play asked before the stop, waits for the frame of it that is being drawn, and answers the last frame
@@ -301,9 +293,9 @@ final class Preview: @unchecked Sendable {
             return inFlight?.play === playing ? inFlight?.left : nil
         }
         try await drawing?.value()
-        // The stop rides the send its play last told on, when it ended one: its reply waits on that, as a frame's
-        // answer waits on the send its own frame told on. A stop that matched no play posted nothing and rides none.
-        return state.withLock { Replied(value: shown, ticket: stopped?.told) }
+        // A stop that ended a play answers with what that play's frames had told by the one it waited for; one that
+        // matched no play has told nothing.
+        return state.withLock { Replied(result: .success(shown), ticket: stopped?.told) }
     }
 
     /// The last frame drawn, or nil.
@@ -342,7 +334,7 @@ final class Preview: @unchecked Sendable {
             offScreen = true
             if let playing = play { end(playing, "the app left the screen") }
             // An engine that has ended is what the preview is told of, and leaving the screen has nothing to add to it.
-            if !engineGone { _ = tell(.lost, nil) }
+            if !engineGone { tell(.lost, nil) }
         }
         trace(id, "the app left the screen")
     }
@@ -353,7 +345,7 @@ final class Preview: @unchecked Sendable {
             if ended { return }
             offScreen = false
             // A preview that has drawn nothing has nothing to draw again: it is as it was made.
-            if last == nil && waiting == nil && inFlight == nil && !engineGone { _ = tell(.starting, nil) }
+            if last == nil && waiting == nil && inFlight == nil && !engineGone { tell(.starting, nil) }
         }
         trace(id, "the app is back on the screen")
         redrawIfStale()
@@ -369,7 +361,7 @@ final class Preview: @unchecked Sendable {
             if let playing = play { end(playing, "the engine has ended") }
             if let ask = waiting { leave(ask, notStarted(engineHandle)) }
             waiting = nil
-            _ = tell(.unavailable, nil)
+            tell(.unavailable, nil)
         }
     }
 
@@ -515,7 +507,7 @@ final class Preview: @unchecked Sendable {
             }
             if inUse != target {
                 inUse = target
-                if !ended { _ = events.post(event(size: target.message)) }
+                if !ended { post(event(size: target.message), serving: ask) }
             }
             return generation
         }
@@ -595,23 +587,17 @@ final class Preview: @unchecked Sendable {
         last = ask
         drawnGeneration = generation
         if !ended {
-            // The news this frame tells: its ticket is the send that carried it, which the answers that wait for
-            // this frame — a show's, a play's start, a stop that ended its play — will wait on.
-            var rides: Int?
             // A frame that landed just as the app left the screen does not make the preview ready.
-            if !offScreen && !engineGone { rides = tell(.ready, nil) }
+            if !offScreen && !engineGone { tell(.ready, nil, serving: ask) }
             // The answer of `stop` is final: a frame of a play that has ended is told to nobody.
-            if playing.map({ $0.reportShown && !$0.over }) ?? true {
-                rides = events.post(event(shown: report))
-            }
-            ask.told = rides ?? ask.told
-            if let playing { playing.told = rides ?? playing.told }
-            statsChanged()
+            if playing.map({ $0.reportShown && !$0.over }) ?? true { post(event(shown: report), serving: ask) }
+            statsChanged(serving: ask)
         }
         if let playing, !playing.started.isGiven {
-            playing.started.give(.success(playing.startMicros ?? ask.chosenAtMicros))
+            playing.started.give(
+                .success(Replied(result: .success(playing.startMicros ?? ask.chosenAtMicros), ticket: playing.told)))
         }
-        ask.answer?.give(.success(report))
+        ask.answer?.give(.success(Replied(result: .success(report), ticket: ask.told)))
         ask.left.give(.success(()))
     }
 
@@ -620,19 +606,12 @@ final class Preview: @unchecked Sendable {
         // A buffer that cannot be had changes the state. A request the engine refuses fails by itself, which is all a
         // `show` has to say; a play that was under way has no call left to fail, so the refusal that ended it is the
         // status's error, and the next frame drawn clears it.
-        // A status told here is told for the ask whose frame failed: its ticket is what that ask's answer — or a
-        // stop waiting on its play — will wait on, before the refusal or the stop's reply goes through.
-        if failure is PreviewBufferFailure && !ended && !engineGone {
-            if let rides = tell(.lost, error) {
-                ask.told = rides
-                ask.play?.told = rides
-            }
-        }
+        if failure is PreviewBufferFailure && !ended && !engineGone { tell(.lost, error, serving: ask) }
         if let playing = ask.play {
             let ongoing = playing.started.isGiven && !playing.over
             end(playing, "a frame of it could not be drawn: \(error.message ?? error.code)", error)
             if ongoing && !(failure is PreviewBufferFailure) && !ended && status.state == .ready {
-                _ = tell(.ready, error)
+                tell(.ready, error, serving: ask)
             }
         }
         if ask.isRedraw {
@@ -641,7 +620,9 @@ final class Preview: @unchecked Sendable {
             redrawFailedAt = seen
             // Nobody asked for this picture, so the status is the one place its refusal can be told, as a play's is:
             // the texture is there to draw into, and the next frame drawn clears it.
-            if !(failure is PreviewBufferFailure) && !ended && !engineGone && !offScreen { _ = tell(.ready, error) }
+            if !(failure is PreviewBufferFailure) && !ended && !engineGone && !offScreen {
+                tell(.ready, error, serving: ask)
+            }
             trace(id, "the texture's picture could not be drawn again: \(error.message ?? error.code)")
         }
         leave(ask, ended ? nil : error)
@@ -649,7 +630,8 @@ final class Preview: @unchecked Sendable {
 
     /// Completes `ask` as left undrawn: failed with `error`, or replaced when there is none.
     private func leave(_ ask: Ask, _ error: PigeonError?) {
-        if let error { ask.answer?.give(.failure(error)) } else { ask.answer?.give(.success(nil)) }
+        let outcome: Result<PreviewShownMessage?, any Error> = error.map { .failure($0) } ?? .success(nil)
+        ask.answer?.give(.success(Replied(result: outcome, ticket: ask.told)))
         ask.left.give(.success(()))
     }
 
@@ -657,7 +639,7 @@ final class Preview: @unchecked Sendable {
     private func replace(_ ask: Ask) {
         if ask.answer != nil || ask.play != nil {
             counts.replacedOne()
-            statsChanged()
+            statsChanged(serving: ask)
         }
         leave(ask, nil)
     }
@@ -704,13 +686,12 @@ final class Preview: @unchecked Sendable {
             leave(ask, nil)
         }
         if !playing.started.isGiven {
-            playing.started.give(
-                .failure(
-                    error
-                        ?? PigeonError(
-                            code: "preview-play-ended",
-                            message: "the play ended before its first frame was drawn: \(why)",
-                            details: nil)))
+            let refusal =
+                error
+                ?? PigeonError(
+                    code: "preview-play-ended", message: "the play ended before its first frame was drawn: \(why)",
+                    details: nil)
+            playing.started.give(.success(Replied(result: .failure(refusal), ticket: playing.told)))
         }
         trace(
             id,
@@ -728,36 +709,48 @@ final class Preview: @unchecked Sendable {
         PreviewEventMessage(preview: id, status: status, shown: shown, stats: stats, size: size)
     }
 
-    /// Sets the status and tells Dart, when it changed, handing back the send it rode on: nil when nothing was told.
-    private func tell(_ to: PreviewStateMessage, _ error: PigeonError?) -> Int? {
-        let next = PreviewStatusMessage(state: to, failure: error.map(previewFailure))
-        if next == status { return nil }
-        status = next
-        return events.post(event(status: next))
+    /// Hands `event` to the sender, the one way this preview tells Dart anything, and keeps the ticket of the send that
+    /// carries it on `serving`, the request whose draw told it, and on that request's play; which answers wait on it is
+    /// `PreviewHost.answered`'s rule. Called under `state`, where every answer is given too, so no report is posted
+    /// between an answer and the ticket it is given with; a later post never has a lower ticket, so the one kept last
+    /// is the highest.
+    private func post(_ event: PreviewEventMessage, serving: Ask?) {
+        let ticket = events.post(event)
+        serving?.told = ticket
+        serving?.play?.told = ticket
     }
 
-    /// Tells Dart the statistics at most once a second: at once when a second has passed since the last time, and
-    /// otherwise when it has, which is also what tells them once drawing has stopped. Called under `state`.
-    private func statsChanged() {
+    /// Sets the status and tells Dart when it changed, for `serving` where a request's draw is what changed it.
+    private func tell(_ to: PreviewStateMessage, _ error: PigeonError?, serving: Ask? = nil) {
+        let next = PreviewStatusMessage(state: to, failure: error.map(previewFailure))
+        if next == status { return }
+        status = next
+        post(event(status: next), serving: serving)
+    }
+
+    /// Tells Dart the statistics at most once a second: at once when a second has passed since the last time, for the
+    /// request `serving` whose draw changed them, and otherwise when it has, for no request, which is also what tells
+    /// them once drawing has stopped. Called under `state`.
+    private func statsChanged(serving: Ask?) {
         if statsWaiting { return }
         let wait = statsSentAtMicros.map { max(0, $0 + 1_000_000 - now()) } ?? 0
         if wait == 0 {
-            sendStats()
+            sendStats(serving: serving)
             return
         }
         statsWaiting = true
         main((wait + 999) / 1000) { [self] in
             state.withLock {
                 statsWaiting = false
-                if !ended { sendStats() }
+                if !ended { sendStats(serving: nil) }
             }
         }
     }
 
-    private func sendStats() {
+    private func sendStats(serving: Ask?) {
         let at = now()
         statsSentAtMicros = at
-        _ = events.post(event(stats: counts.message(nowMicros: at)))
+        post(event(stats: counts.message(nowMicros: at)), serving: serving)
     }
 
     private func refuseEnded() throws {
@@ -787,17 +780,11 @@ func unknownPreview(_ id: Int64) -> PigeonError {
     PigeonError(code: "unknown-preview", message: "no preview is held under id \(id)", details: nil)
 }
 
-/// A preview call's answer with its ticket: the send carrying what that call told, which its reply waits on —
-/// nil when the call told nothing, and so waits on nothing.
-struct Replied<Value> {
-    let value: Value
-    let ticket: Int?
-}
-
-/// The refusal of a call that had told something before it failed: the refusal waits on the send carrying that,
-/// through the same fence as an answer, before it is thrown. The refusal itself is carried whole, as the call gave it.
-struct Refused: Error {
-    let refusal: any Error
+/// What a preview call comes to, its answer or its refusal, with the ticket of the last report posted for its request
+/// by then, or nil where it had posted none: both are fixed as the call is given its answer, under the preview's lock,
+/// and `PreviewHost.answered` waits on the ticket before the outcome reaches Dart.
+struct Replied<Value: Sendable>: Sendable {
+    let result: Result<Value, any Error>
     let ticket: Int?
 }
 

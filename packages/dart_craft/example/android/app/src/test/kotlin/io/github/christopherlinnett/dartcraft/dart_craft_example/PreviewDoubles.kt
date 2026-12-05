@@ -50,11 +50,15 @@ class StandInMain : MainThread {
     /** The delay each post for later asked, in the order they were posted. */
     val delays = CopyOnWriteArrayList<Long>()
 
+    /** How many posts asked for no delay: while the thread is held, a send asked for shows here and nowhere else. */
+    val posted = AtomicInteger()
+
     override fun post(
         delayMillis: Long,
         work: Runnable,
     ) {
         if (delayMillis == 0L) {
+            posted.incrementAndGet()
             thread.execute(work)
         } else {
             synchronized(later) {

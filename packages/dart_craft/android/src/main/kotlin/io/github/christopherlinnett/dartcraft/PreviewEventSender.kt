@@ -16,11 +16,9 @@ import kotlin.coroutines.resume
  * the first says why a play ended, the second that the platform took the surface, and a frame drawn a moment
  * later undoes neither, so each is sent as it was and the newer status after it.
  *
- * A call's own answer is never sent here: it is the reply of the call. What the call had told before it answered
- * is, and it waits on this sender: [post] hands back the number of the send carrying what it posted — its ticket,
- * which [awaitSent] holds the answer to until that send has gone, so Dart hears the answer of a drawn frame never
- * before the news that frame brought. A call that posted nothing takes no ticket and waits on nothing, whatever
- * any call has on its way.
+ * A call's own answer is never sent here: it is the reply of the call. The sends are numbered and go one after
+ * another: [post] hands back the number of the send carrying the event, its ticket, and [awaitSent] waits until that
+ * send has gone, which is how [PreviewHost.answered] holds an answer until what its request told has reached Dart.
  */
 class PreviewEventSender(
     private val main: MainThread = MainLooper,
@@ -57,8 +55,8 @@ class PreviewEventSender(
 
     /**
      * Hands [event] over to be sent, from whatever thread the preview reports on, and hands back its ticket: the
-     * number of the send that will carry it — the one already on its way, or the one this post starts. The answer
-     * of the call that posted it waits on this, through [awaitSent], and on nothing any other call left behind.
+     * number of the send that will carry it, the one already on its way or the one this post starts. A later post
+     * never has a lower ticket.
      */
     fun post(event: PreviewEventMessage): Long {
         val rides: Long
@@ -95,11 +93,8 @@ class PreviewEventSender(
     }
 
     /**
-     * Waits until the send [ticket] has been sent, or dropped for having nobody to tell: the answer of a call
-     * comes through this before it is given, so that whatever that call had told before it answered reaches Dart
-     * before the answer, never after it. The wait is for the send carrying what the call itself posted, and for
-     * nothing any other call has on its way: a call that posted nothing carries no ticket, and a send already
-     * gone waits on nothing; both answer at once.
+     * Waits until the send [ticket], and so every send before it, has gone, sent or dropped for having nobody to
+     * tell. It waits on nothing for a null ticket or a send already gone, and never on a send after [ticket].
      */
     suspend fun awaitSent(ticket: Long?) =
         suspendCancellableCoroutine { waiter ->

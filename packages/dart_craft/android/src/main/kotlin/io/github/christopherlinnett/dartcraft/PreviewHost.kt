@@ -122,27 +122,22 @@ class PreviewHost(
     internal fun preview(id: Long): Preview = previews[id] ?: throw unknownPreview(id)
 
     /**
-     * The one place a preview call's answer passes through: the preview is resolved before anything waits, so a call
-     * naming one that is not there is refused at once, waiting on no send; then [ask] runs, and its answer is held
-     * until the send carrying what that call itself told has gone — the ready its frame told, the frame it put into
-     * the texture — so Dart hears those before the answer, never after. The wait is on what the call posted and on
-     * nothing any other call has on its way: a call that told nothing — a refusal that told no status, a stop that
-     * matched no play — carries no ticket and answers at once, and a refusal that told one waits the same way
-     * before it is thrown. The calls a preview answers itself go through here; none answers another way.
+     * The one place a preview call's answer, or its refusal, passes through, held to one rule: it waits for every
+     * report the preview posted for the call's own request until the call was completed, and for nothing else. A
+     * show's request is its frame; a play's start is the play's frames up to its first one drawn; a stop that ended a
+     * play has that play's frames, up to the one it waited for. What the platform tells by itself, statistics a timer
+     * sends, and every other call's reports serve no request of this one, and so a call that posted nothing (a stop
+     * that matched no play, a refusal that told nothing) answers at once. The preview is resolved before anything
+     * waits, so a call naming one that is not there is refused at once too. Dart hears each report the call waited
+     * for before its answer, never after.
      */
     internal suspend fun <T> answered(
         id: Long,
         ask: suspend (Preview) -> Replied<T>,
     ): T {
-        val preview = preview(id)
-        return try {
-            val told = ask(preview)
-            events.awaitSent(told.ticket)
-            told.value
-        } catch (refusal: Refused) {
-            events.awaitSent(refusal.ticket)
-            throw refusal.refusal
-        }
+        val told = ask(preview(id))
+        events.awaitSent(told.ticket)
+        return told.outcome.getOrThrow()
     }
 
     /** Ends the preview under [id] and lets its texture go. */

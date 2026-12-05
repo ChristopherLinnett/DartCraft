@@ -75,12 +75,43 @@ final class WatchedPools: @unchecked Sendable {
     }
 }
 
-/// Where the previews' draws begin in a test: on a task of no actor's, as on a device, or held back from beginning
-/// until the test lets them, as a busy device holds one back for a moment.
-final class HeldDraws: @unchecked Sendable {
+/// Work a test can hold back from beginning, as a busy device holds it back for a moment: each piece begins at once
+/// until the test holds, and from then on waits until the test lets it go.
+final class HeldBack<Work>: @unchecked Sendable {
     private let lock = NSLock()
     private var holding = false
-    private var held: [@Sendable () async -> Void] = []
+    private var held: [Work] = []
+
+    /// How many pieces wait for the test to let them go.
+    var waiting: Int { lock.withLock { held.count } }
+
+    /// Begins `work` through `begin` now, or keeps it until the test lets it go.
+    func hand(_ work: Work, _ begin: (Work) -> Void) {
+        let now = lock.withLock { () -> Bool in
+            if holding { held.append(work) }
+            return !holding
+        }
+        if now { begin(work) }
+    }
+
+    /// Holds back every piece that would begin from now on.
+    func hold() { lock.withLock { holding = true } }
+
+    /// Lets every piece held back begin through `begin`, and every later one at once.
+    func release(_ begin: (Work) -> Void) {
+        let due = lock.withLock { () -> [Work] in
+            holding = false
+            defer { held = [] }
+            return held
+        }
+        for work in due { begin(work) }
+    }
+}
+
+/// Where the previews' draws begin in a test: on a task of no actor's, as on a device, or held back from beginning
+/// until the test lets them.
+final class HeldDraws: @unchecked Sendable {
+    private let draws = HeldBack<@Sendable () async -> Void>()
 
     /// How many draws were begun, and how many of them ended: a test waits for the two counts to agree before it says
     /// a draw did nothing, so a draw that is merely slow cannot slip past a count check while it is still in flight.
@@ -97,25 +128,46 @@ final class HeldDraws: @unchecked Sendable {
                 await work()
                 ended.change { $0 += 1 }
             }
-            let now = lock.withLock { () -> Bool in
-                if holding { held.append(draw) }
-                return !holding
-            }
-            if now { detachedDraws(draw) }
+            draws.hand(draw, detachedDraws)
         }
     }
 
     /// Holds back every draw that would begin from now on.
-    func hold() { lock.withLock { holding = true } }
+    func hold() { draws.hold() }
 
     /// Lets every draw held back begin, and every later one at once.
-    func release() {
-        let due = lock.withLock { () -> [@Sendable () async -> Void] in
-            holding = false
-            defer { held = [] }
-            return held
+    func release() { draws.release(detachedDraws) }
+}
+
+/// The executor a call's task prefers in a test: each step of the task runs at once on a thread of the test's own
+/// until the test holds the executor, and from then on waits until the test lets it go, as a busy device holds a
+/// task back for a moment between the answer it was given and what it does with it.
+@available(iOS 18, *)
+final class HeldExecutor: TaskExecutor, @unchecked Sendable {
+    private let begun = Shared(0)
+    private let ended = Shared(0)
+    private let steps = HeldBack<UnownedJob>()
+
+    /// Whether no step of the task runs or waits here now: the task waits on something outside the executor.
+    var idle: Bool { waiting == 0 && begun.value == ended.value }
+
+    /// How many steps wait for the test to let them go.
+    var waiting: Int { steps.waiting }
+
+    func enqueue(_ job: consuming ExecutorJob) { steps.hand(UnownedJob(job), run) }
+
+    /// Holds back every step that would run from now on.
+    func hold() { steps.hold() }
+
+    /// Lets every step held back run, and every later one at once.
+    func release() { steps.release(run) }
+
+    private func run(_ job: UnownedJob) {
+        begun.change { $0 += 1 }
+        DispatchQueue.global().async { [self] in
+            job.runSynchronously(on: asUnownedTaskExecutor())
+            ended.change { $0 += 1 }
         }
-        for draw in due { detachedDraws(draw) }
     }
 }
 
@@ -166,10 +218,13 @@ final class HeldMain: @unchecked Sendable {
     private let later = Shared<[(due: Int64, work: @Sendable () -> Void)]>([])
     private let now = Shared<Int64>(0)
     let delays = Shared<[Int64]>([])
+    /// How many posts asked for no delay: while the main queue is held, a send asked for shows here and nowhere else.
+    let posted = Shared(0)
 
     var post: MainThread {
         { [self] delay, work in
             if delay == 0 {
+                posted.change { $0 += 1 }
                 DispatchQueue.main.async(execute: work)
             } else {
                 delays.change { $0.append(delay) }

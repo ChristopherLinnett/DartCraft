@@ -99,13 +99,15 @@ class PreviewTest : HostTesting() {
     /** The preview made last, and the host it is of. */
     private var newest: Pair<CraftBridgeHost, Long>? = null
 
-    /** How many frames the preview made last has taken as drawn, which a draw tells a moment after it writes. */
-    private fun taken(): Long = newest!!.let { (on, preview) -> pigeon { on.shownPreview(preview) }?.drawn ?: 0 }
+    /**
+     * The shown report of [of], or of the preview made last where none is named. A draw writes it a moment after it
+     * writes the surface, under the lock it posts that frame's news under, so a frame seen here has had its news posted.
+     */
+    private fun shownReport(of: PreviewMessage? = null): PreviewShownMessage? =
+        (of?.let { host to it.preview } ?: newest!!).let { (on, preview) -> pigeon { on.shownPreview(preview) } }
 
-    /** How many seconds the newest preview last had shown: the report of its newest drawn frame, written under
-     * the same lock that keeps that frame's news, so seeing it there says every post of the draw has been made. */
-    private fun shownSeconds(): Double? =
-        newest!!.let { (on, preview) -> pigeon { on.shownPreview(preview) }?.seconds }
+    /** How many frames [of], or the preview made last where none is named, has taken as drawn, by its shown report. */
+    private fun taken(of: PreviewMessage? = null): Long = shownReport(of)?.drawn ?: 0
 
     /** A stand-in source: what it draws is [width] by [height] pixels, and a frame holds the engine [cost] ms. */
     private fun source(
@@ -1338,24 +1340,23 @@ class PreviewTest : HostTesting() {
     @Test fun `what a preview tells is sent on the main thread, the newest of each kind, one send for whatever came meanwhile`() {
         val first = created()
         val second = created()
-        val firstSurface = surfaces.made.first()
-        val secondSurface = surfaces.made.last()
         val held = Gate()
         // A throw from here on lets the main thread through no less than the test ending does: it must not
         // stay waiting on the gate whatever the test found.
         try {
             main.begin { held.pass() }
             held.awaitArrival()
-            // No call answers while the main thread holds: each ask goes on its own thread and the frame it
-            // drew is what moves the test on, so the asks stay one after another with the answers waiting.
+            // No call answers while the main thread holds: each ask goes on its own thread, and the shown report
+            // of the frame it drew is what moves the test on, so the asks stay one after another, every frame's
+            // news is posted before the main thread is let go, and the answers wait.
             val a = showing(first, 1.0)
-            eventually("the first preview's first frame is drawn") { firstSurface.posts.isNotEmpty() }
+            eventually("the first preview's first frame is drawn and told") { taken(first) > 0 }
             val b = showing(first, 2.0)
-            eventually("the first preview's second frame is drawn") { firstSurface.posts.size > 1 }
+            eventually("the first preview's second frame is drawn and told") { taken(first) > 1 }
             val c = showing(second, 5.0)
-            eventually("the second preview's first frame is drawn") { secondSurface.posts.isNotEmpty() }
+            eventually("the second preview's first frame is drawn and told") { taken(second) > 0 }
             val d = showing(first, 3.0)
-            eventually("the first preview's third frame is drawn") { firstSurface.posts.size > 2 }
+            eventually("the first preview's third frame is drawn and told") { taken(first) > 2 }
             held.open()
             assertEquals(listOf(1.0, 2.0, 5.0, 3.0), listOf(a, b, c, d).map { it.answer()!!.seconds })
             val events = events()
@@ -1408,7 +1409,7 @@ class PreviewTest : HostTesting() {
                 surface.watching!!.onSurfaceAvailable()
                 // The redrawn frame's own report is what proves its news told: a drawn frame writes what it has
                 // to say and its report under one lock, so the report standing there says every post went by.
-                eventually("the redrawn frame has been drawn and told") { shownSeconds() == 5.0 }
+                eventually("the redrawn frame has been drawn and told") { shownReport()?.seconds == 5.0 }
                 held.open()
                 assertEquals(listOf(PreviewStateMessage.LOST, PreviewStateMessage.READY), states().drop(seen))
                 assertEquals(5.0, events().last().shown!!.seconds, 0.0)
@@ -1529,7 +1530,6 @@ class PreviewTest : HostTesting() {
 
     @Test fun `a reply that tells no event answers while another preview's send is held back, waiting on no other preview`() {
         val heldBack = created()
-        val heldBackSurface = surfaces.made.last()
         val other = created()
         val playedToken = tokens.incrementAndGet()
         val started = played(other, token = playedToken)
@@ -1540,7 +1540,7 @@ class PreviewTest : HostTesting() {
             // heldBack's newest news: it rides a send main cannot run, and that call's own answer comes only once
             // main is let go, so it runs on a thread of its own.
             val heldReply = showing(heldBack, 2.0)
-            eventually("heldBack's frame is drawn") { heldBackSurface.posts.isNotEmpty() }
+            eventually("heldBack's frame is drawn and told") { taken(heldBack) > 0 }
             // `other` tells nothing now: a play refused on a stale token and a stop no play answers to post no
             // report of their own, so both should answer while main is still held, waiting on nothing any other
             // preview has on its way. Each wait is bounded: a refusal that waited wrongly on the held send fails
@@ -1577,6 +1577,82 @@ class PreviewTest : HostTesting() {
                     .supplyAsync { pigeon { host.stopPreview(preview.preview, playedToken) } }
                     .answer()
             assertEquals(2L, stopped!!.drawn)
+        } finally {
+            held.open()
+        }
+    }
+
+    @Test fun `a show the engine refuses is refused after the size in use its draw told, the main thread held back until it is given`() {
+        val preview = created()
+        val heard = CopyOnWriteArrayList<String>()
+        val held = holdMain(heard)
+        try {
+            // Content of 270 by 480 sets the size in use to its own pixels before the engine is asked for the frame,
+            // and the engine then refuses the frame: the new size is all the call told.
+            val refusing =
+                answeredHeard(heard) {
+                    failure { host.showPreview(preview.preview, tokens.incrementAndGet(), source(270, 480, fail = "gpu"), 1.0) }
+                }
+            eventually("the refused frame sizes the surface") { surface.sizes.isNotEmpty() }
+            // A show asked while the refused one is being drawn is drawn only once that one has settled, and one asked
+            // later after it: its frame standing says the refusal has been decided.
+            val after = showing(preview, 2.0, source = source(270, 480))
+            eventually("the show asked after it is drawn") { taken() > 0 }
+            answerWaitsForMain(refusing)
+            assertEquals("gpu", releaseAndWeigh(held, heard, refusing).code)
+            assertEquals(size(270, 480), told.events.single().size)
+            assertEquals(2.0, after.answer()!!.seconds, 0.0)
+        } finally {
+            held.open()
+        }
+    }
+
+    @Test fun `a play's start whose first frame tells only its statistics reaches Dart's side after them, the main thread held back until it is given`() {
+        val preview = created()
+        show(preview, 1.0)
+        // A second after the last statistics the next go at once. The status is ready already and the play reports
+        // no frame, so the statistics are all its first frame tells.
+        clock.addAndGet(STATS_MILLIS * MICROS_IN_A_MILLI)
+        val heard = CopyOnWriteArrayList<String>()
+        val held = holdMain(heard)
+        try {
+            val starting =
+                answeredHeard(heard) {
+                    pigeon { host.playPreview(preview.preview, tokens.incrementAndGet(), source(), play(reportShown = false)) }
+                }
+            eventually("the play's pacer starts") { pacers.started.size == 1 }
+            vsync(T0)
+            answerWaitsForMain(starting)
+            assertEquals(T0, releaseAndWeigh(held, heard, starting))
+            val event = told.events.last()
+            assertEquals(2L, event.stats!!.drawn)
+            assertNull(event.status)
+            assertNull(event.shown)
+        } finally {
+            held.open()
+        }
+    }
+
+    @Test fun `a show a newer one replaced is answered after the statistics that count it, the main thread held back until it is given`() {
+        val preview = created()
+        val stale = tokens.incrementAndGet()
+        show(preview, 1.0)
+        // A second after the last statistics the next go at once.
+        clock.addAndGet(STATS_MILLIS * MICROS_IN_A_MILLI)
+        val heard = CopyOnWriteArrayList<String>()
+        val held = holdMain(heard)
+        try {
+            val posts = main.posted.get()
+            // Asked before the show already drawn, it reaches the preview after that one and is replaced at once: the
+            // statistics that count it as replaced are all it tells.
+            val replaced = answeredHeard(heard) { show(preview, 0.5, token = stale) }
+            eventually("the statistics that count it are posted") { main.posted.get() > posts }
+            // They are posted under the preview's lock, which the replace holds until it has answered the show: a
+            // report read under that lock comes only once it has.
+            shownReport()
+            answerWaitsForMain(replaced)
+            assertNull(releaseAndWeigh(held, heard, replaced))
+            assertEquals(1L, told.events.last().stats!!.replaced)
         } finally {
             held.open()
         }
