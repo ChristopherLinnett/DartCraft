@@ -2949,19 +2949,45 @@ void main() {
           expect(launches(), [...test, shutdown, shutdown]);
         });
 
-        test('is no longer watched when the stage ends in an error, even one '
-            'of the shutdown', () async {
+        test('is no longer watched when the stage ends in an error', () async {
           repo.build();
           await expectLater(
             refusing(
               {},
               interrupts: interrupts.stream,
+              onRun: (_) =>
+                  throw const ProcessException('xcodebuild', [], 'not started'),
+            ),
+            throwsA(isA<ProcessException>()),
+          );
+          expect(interrupts.hasListener, isFalse);
+        });
+
+        test('names the simulator the stage booted, as one that may still be '
+            'running, where its shutdown cannot start', () async {
+          // The simulator's lock goes with the run, as it goes with any run
+          // that ends, so this line is what tells whoever runs next that the
+          // simulator is up.
+          repo.build();
+          expect(
+            await refusing(
+              {},
+              interrupts: interrupts.stream,
+              onRun: (_) => interrupts.add(null),
               simctl: (command) => command == 'shutdown'
                   ? throw const ProcessException('xcrun', [], 'not started')
                   : null,
             ),
-            throwsA(isA<ProcessException>()),
+            1,
           );
+          expect(
+            said,
+            contains(
+              'gate: ios: $shutdown could not start: not started: the stage '
+              'booted that simulator, which may still be running',
+            ),
+          );
+          expect(said.last, 'gate: failed: ios');
           expect(interrupts.hasListener, isFalse);
         });
 

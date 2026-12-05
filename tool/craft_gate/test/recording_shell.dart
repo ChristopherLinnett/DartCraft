@@ -105,9 +105,16 @@ final class RecordingShell implements Shell {
   /// process that would not end.
   ToolEnding? endingLeaves;
 
-  /// Which runs of a tool in [real] answer as [exitCodeOf] scripts them all
-  /// the same: a command that would reach beyond the machine.
+  /// Which runs and give-backs of a tool in [real] answer as scripted all
+  /// the same: a command that would reach beyond the machine, or one a test
+  /// stops in.
   final bool Function(String executable, List<String> arguments)? scriptedToo;
+
+  /// Whether a run or a give-back of this command line is the machine's own:
+  /// a tool of [real] that [scriptedToo] does not script all the same.
+  bool _isMachines(String executable, List<String> arguments) =>
+      real.contains(executable) &&
+      !(scriptedToo?.call(executable, arguments) ?? false);
 
   /// Every command asked to run, in order, with the folder it was asked to
   /// run in and the variables it was handed.
@@ -145,8 +152,7 @@ final class RecordingShell implements Shell {
     if (timeout != null) {
       timeouts['$executable ${arguments.join(' ')}'] = timeout;
     }
-    if (real.contains(executable) &&
-        !(scriptedToo?.call(executable, arguments) ?? false)) {
+    if (_isMachines(executable, arguments)) {
       return _machine.run(
         executable,
         arguments,
@@ -242,7 +248,7 @@ final class RecordingShell implements Shell {
       environment: null,
     ));
     timeouts['$executable ${arguments.join(' ')}'] = within;
-    if (real.contains(executable)) {
+    if (_isMachines(executable, arguments)) {
       return _machine.giveBack(
         executable,
         arguments,

@@ -1464,10 +1464,10 @@ final class _SimulatorHeld {
 /// stage's work, which a stop ends, or, [givingBack], as what the stage gives
 /// back, which runs to its end after a stop as before one ([Shell.giveBack]).
 /// Answers why it did not do what it was asked, or null where it did, and its
-/// exit code, which is null where it had not ended by then and negative where
-/// a signal ended it: a stop ends the stage's work, and a second Ctrl-C at a
-/// terminal reaches the tool itself. In neither case has it said what became
-/// of what it asked.
+/// exit code, which is null where it could not start or had not ended by then
+/// and negative where a signal ended it: a stop ends the stage's work, and a
+/// second Ctrl-C at a terminal reaches the tool itself. In none of these has
+/// it said what became of what it asked.
 Future<({int? code, String? fault})> _simctl(
   Gate gate,
   List<String> arguments, {
@@ -1505,6 +1505,8 @@ Future<({int? code, String? fault})> _simctl(
           '$command did not end within ${error.duration?.inSeconds} seconds'
           '${error.atWork}',
     );
+  } on ProcessException catch (error) {
+    return (code: null, fault: '$command could not start: ${error.message}');
   }
 }
 

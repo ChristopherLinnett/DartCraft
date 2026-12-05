@@ -444,11 +444,12 @@ bool _sameRelease(Parent a, Parent b) =>
 /// [operatingSystem], the process's own by default, and [interrupts] is what
 /// stops the run ([runStoppable]): its first event ends the tool that is
 /// running, a move starts no step after it from the parent's build on, and a
-/// release none from the pin's write on; the run says what the stop left, and
-/// answers a failure. A move stopped before its version is raised stands as a
-/// move stopped before its end, for a run on its pin to finish; one stopped
-/// after stands whole and not gated. A release stopped before its generators
-/// have all run is written by the same release again.
+/// release none from the pin's write on; a parent's build it comes to stops as
+/// a terminated one does ([runParentBuild]); the run says what the stop left,
+/// and answers a failure. A move stopped before its version is raised stands
+/// as a move stopped before its end, for a run on its pin to finish; one
+/// stopped after stands whole and not gated. A release stopped before its
+/// generators have all run is written by the same release again.
 Future<int> runUpdate(
   List<String> arguments, {
   required Directory root,
@@ -736,15 +737,21 @@ Future<int> _runUpdate(
       one.committedVersion = committed.versions[one.package.name];
     }
   }
+  // What a move that stands written, but may stand unresolved and not gated,
+  // asks of a person before it is committed.
+  final resolveAndGate =
+      'resolve it with `${core.tool} pub get` in ${core.directory.path} and '
+      'gate it: $gateCommand';
   // A run on the pin changes nothing. A move to it that stands uncommitted
-  // may have stopped while the gate judged it, so the gate is named.
+  // may have stopped once written, before pub resolved it or the gate judged
+  // it, so both are named.
   void unchanged() {
     say('update: ${pin.commit} is the pin already: nothing changed.');
     if (standing != null) {
       say(
         'update: the move to it from ${standing.shortCommit} is not '
-        'committed: gate it before it is, as a move that stopped while the '
-        'gate ran was not: $gateCommand',
+        'committed, and a move stopped after it was written may be neither '
+        'resolved nor gated: before it is committed, $resolveAndGate',
       );
     }
   }
@@ -760,6 +767,7 @@ Future<int> _runUpdate(
     shell: shell,
     say: say,
     environment: surroundings,
+    stop: stop,
   );
   if (resolved == null) return 1;
   if (resolved.commit == pin.commit) {
@@ -831,6 +839,8 @@ Future<int> _runUpdate(
         shell: shell,
         say: say,
         environment: surroundings,
+        // The build is a step of the move, so the move's stop ends it.
+        stop: stop,
         // A parent built before it held every part is moved to as it stands:
         // a move asks for a part only where it uses one.
         addMissingParts: false,
@@ -850,7 +860,9 @@ Future<int> _runUpdate(
     shell: shell,
     say: say,
     environment: surroundings,
+    stop: stop,
   );
+  if (_stoppedLeaving(gate, 'nothing changed.')) return 1;
   if (surface == null) {
     say('update: the API surface could not be compared: nothing changed.');
     return 1;
@@ -962,8 +974,7 @@ Future<int> _runUpdate(
   // Stopped from here on, the move stands whole, with no gate's word on it.
   final whole =
       'the move stands whole in the tree, and is not gated: before it is '
-      'committed, resolve it with `${core.tool} pub get` in '
-      '${core.directory.path} and gate it: $gateCommand';
+      'committed, $resolveAndGate';
   bool stoppedWhole() => _stoppedLeaving(gate, whole);
   if (stoppedWhole()) return 1;
   // A manifest edited after its lock was written reads to pub as one not yet
@@ -1517,7 +1528,8 @@ typedef _Surface = ({
 /// Runs [surfaceProgram] on [old] and [new_] and says what it printed,
 /// unchanged, or answers null after saying why it could not say. Its words
 /// are the report: a line for each change, then a line that begins with `#`
-/// and counts them, which is the summary.
+/// and counts them, which is the summary. [stop] is the move's, which ends the
+/// program and its build ([runParentProgram]).
 Future<_Surface?> _surfaceChange({
   required File old,
   required File new_,
@@ -1526,6 +1538,7 @@ Future<_Surface?> _surfaceChange({
   required Shell shell,
   required void Function(String line) say,
   required Map<String, String> environment,
+  required RunStop stop,
 }) async {
   final result = await runParentProgram(
     commit,
@@ -1535,6 +1548,7 @@ Future<_Surface?> _surfaceChange({
     shell: shell,
     say: say,
     environment: environment,
+    stop: stop,
   );
   if (result == null) return null;
   if (result.exitCode != 0 && result.exitCode != breakingExit) {

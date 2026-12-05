@@ -7,7 +7,7 @@ import 'package:toml/toml.dart';
 
 import 'gate.dart' show usageError;
 import 'parent.dart';
-import 'run_stop.dart' show watchedSignals;
+import 'run_stop.dart';
 import 'shell.dart';
 import 'toolchain.dart';
 
@@ -136,12 +136,18 @@ String _partIn(Directory folder, String part) =>
 /// ends the tool the run had started, through that tool's own handle, and
 /// waits for it, so the tool goes on writing no longer than the lock is held;
 /// like an interrupt, it removes what was half written and gives the lock
-/// back. A tool that cannot be ended keeps the lock, and is named. What a tool
-/// started in turn is the tool's to end, and is not looked for. A build that
-/// is killed outright leaves its lock, which says which build held it and
-/// where it worked: the next build is refused, and told how to see whether that build
-/// or a tool of it is still at work and what to remove. No build takes a
-/// held lock over, since a tool a killed build started can outlive it.
+/// back. A tool that cannot be ended keeps the lock, and is named. [stop] is
+/// the stop of a run this build is a step of, a move's: given, it ends the
+/// build as a termination does, and [terminations] are not heard, the run
+/// hearing its own. The steps that finish a complete parent, which make it
+/// read-only or move parts into it, are given back ([Shell.giveBack]), so no
+/// stop ends them: what they would leave half done is a parent under its
+/// final name. What a tool started in turn is the tool's to end, and is not
+/// looked for. A build that is killed outright leaves its lock, which says
+/// which build held it and where it worked: the next build is refused, and
+/// told how to see whether that build or a tool of it is still at work and
+/// what to remove. No build takes a held lock over, since a tool a killed
+/// build started can outlive it.
 ///
 /// A built parent holds, beside its libraries and models, what its own scripts
 /// make and what its own corpus is: the Birthday Card by
@@ -168,6 +174,7 @@ Future<int> runParentBuild(
   Map<String, String>? environment,
   Stream<void>? interrupts,
   Stream<void>? terminations,
+  RunStop? stop,
   bool addMissingParts = true,
 }) async {
   if (arguments.isEmpty) {
@@ -296,8 +303,8 @@ Future<int> runParentBuild(
   final checkout = namedCheckout == null
       ? ownedCheckoutIn(parents, pin.repository)
       : Directory(p.normalize(Directory(namedCheckout).absolute.path));
+  final terminationWatch = build.hear(terminations, partOf: stop);
   final watch = interrupts?.listen((_) => build.interrupt());
-  final terminationWatch = terminations?.listen((_) => build.terminate());
   try {
     return await _underLock(
       parents,
@@ -320,7 +327,7 @@ Future<int> runParentBuild(
           return 1;
         }
       },
-      keptFor: () => build.lockHeldFor,
+      keptFor: build.lockKeptFor,
       failed: (error) {
         // A full disk, or a folder that cannot be written, reaches here from
         // any step that writes: what was half written goes, as after a failed
@@ -347,7 +354,7 @@ Future<int> runParentBuild(
 /// refusal said; and what [failed] answers for a file system that refuses
 /// meanwhile, which runs while the lock is still held, so what it removes no
 /// other build can have begun to write. Where [keptFor] answers words, a tool
-/// of the build is still at work: they are said, and the lock stays.
+/// of the build may still be at work: they are said, and the lock stays.
 Future<T> _underLock<T>(
   String parents,
   String commit,
@@ -356,7 +363,7 @@ Future<T> _underLock<T>(
   required T refused,
   required Future<T> Function() work,
   required T Function(FileSystemException error) failed,
-  String? Function()? keptFor,
+  Future<String?> Function()? keptFor,
 }) async {
   if (!await _takeLock(parents, say)) return refused;
   final lock = buildLockIn(parents);
@@ -366,7 +373,7 @@ Future<T> _underLock<T>(
   } on FileSystemException catch (error) {
     return failed(error);
   } finally {
-    final kept = keptFor?.call();
+    final kept = await keptFor?.call();
     if (kept == null) {
       _giveLockBack(lock, say);
     } else {
@@ -554,6 +561,14 @@ Stream<void> parentTerminations() => watchedSignals([
   if (!Platform.isWindows) ProcessSignal.sigterm,
 ]);
 
+/// How long a step that finishes a complete parent may run before it is ended
+/// ([_Build._finishing]): the copy of the parts into it, and the making of it
+/// writable and read-only. Measured, the copy of a real parent's three made
+/// parts, 97 MB, took 0.36 s, and making them read-only under 0.01 s. Five
+/// minutes is hundreds of times that, for a machine under load, and bounds
+/// the wait of a stopped run, which leaves these steps at work.
+const _finishingWait = Duration(minutes: 5);
+
 /// The end of a build that was stopped where it asks git about its checkout,
 /// before anything of it is written: [when] says where the stop came.
 final class _Stopped implements Exception {
@@ -595,32 +610,84 @@ final class _Build {
 
   var _interrupted = false;
 
-  /// Whether a termination has been heard: it ends its tool outright, which
-  /// an interrupt from the keyboard never does.
-  var _terminated = false;
+  /// The stop that ends the build at once ([hear]): a termination, or the
+  /// stop of the run the build is a step of. Unlike a Ctrl-C typed at the
+  /// terminal, it does not reach the tool that is running, so it ends that
+  /// tool itself, through its own handle: one left at work would keep writing
+  /// after the lock is free and its folder is gone. The build then stops as
+  /// an interrupted one does, removing what it half wrote and giving its lock
+  /// back once the tool has gone.
+  RunStop _stop = RunStop.never;
 
-  /// The ending of the running tool, once a termination has asked for it. The
-  /// build waits for it before it removes anything or gives its lock back.
-  Future<void>? _ending;
-
-  /// Whether the tool that runs is the one that seals a complete parent,
-  /// which a termination lets finish: what it would leave half done is a
-  /// parent that stands whole under its final name.
+  /// Whether the tool that runs is one of the steps that finish a complete
+  /// parent, which the stop leaves at work ([_finishing]): what it would leave
+  /// half done is a parent that stands whole under its final name.
   var _sealing = false;
 
   /// What became of the stopped tool. While it is anything but gone the lock
   /// is kept, and the refusal the next run meets says how to see it.
   ToolEnding _toolLeft = const ToolGone();
 
+  /// Whether the build was asked to stop, by an interrupt or by its stop.
+  bool get _stopping => _interrupted || _stop.stopped;
+
   /// The word for how the build was stopped.
-  String get _stopped => _terminated ? 'terminated' : 'interrupted';
+  String get _stopped => _stop.stopped ? 'terminated' : 'interrupted';
+
+  /// What the build says of a stop that comes while a step that finishes a
+  /// complete parent runs, which the stop leaves at work.
+  static const _finishesFirst =
+      'parent: terminated: the parent is complete, and the step that makes '
+      'it read-only finishes first.';
+
+  /// Hears the stop that ends the build at once, which is none until this is
+  /// asked: [partOf], the stop of a run the build is a step of, whose own
+  /// hearing says it and ends the tool, or else each event of [terminations],
+  /// heard here ([hearStops]). Either way the build says what the stop leaves
+  /// at work ([_finishesFirst]). Answers the listening to [terminations], for
+  /// the end of the build to cancel.
+  StreamSubscription<void>? hear(
+    Stream<void>? terminations, {
+    RunStop? partOf,
+  }) {
+    if (partOf != null) {
+      _stop = partOf;
+      // The run's own words say that it ends the tool at work, which is not
+      // so of a step that finishes the parent.
+      unawaited(
+        partOf.came.then((_) {
+          if (_sealing) say(_finishesFirst);
+        }),
+      );
+      return null;
+    }
+    final (stop, heard) = hearStops(
+      terminations,
+      shell: shell,
+      said: () => say(
+        _sealing
+            ? _finishesFirst
+            : 'parent: terminated: ending the tool that is running.',
+      ),
+    );
+    _stop = stop;
+    return heard;
+  }
+
+  /// Waits, once the stop has come, for the tool it ended to have gone as
+  /// far as it will, and keeps what became of it, so nothing is removed and
+  /// the lock is not given back while it may be at work.
+  Future<void> _toolSeen() async {
+    final left = await _stop.ended;
+    if (left != null && left is! ToolGone) _toolLeft = left;
+  }
 
   /// Asks the build to stop once the tool that is running has ended. That
   /// tool is not stopped from here: an interrupt from the keyboard reaches it
   /// too, and a build that went on while its tool still ran would give up a
   /// lock another build could then take.
   void interrupt() {
-    if (_interrupted) return;
+    if (_stopping) return;
     _interrupted = true;
     say(
       'parent: interrupted: stopping as soon as the tool that is running '
@@ -628,48 +695,32 @@ final class _Build {
     );
   }
 
-  /// Asks the build to stop at once. A termination, unlike a Ctrl-C typed
-  /// at the terminal, does not reach the tool that is running, so this
-  /// command ends that tool itself, through its own handle: one left at work
-  /// would keep writing after the lock is free and its folder is gone. The
-  /// build then stops as an interrupted one does, removing what it half wrote
-  /// and giving its lock back once the tool has gone.
-  void terminate() {
-    if (!_terminated) {
-      _terminated = true;
-      say(
-        _sealing
-            ? 'parent: terminated: the parent is complete, and the step that '
-                  'makes it read-only finishes first.'
-            : 'parent: terminated: ending the tool that is running.',
-      );
-    }
-    _interrupted = true;
-    if (_sealing) return;
-    _ending ??= shell.endRunning().then((left) => _toolLeft = left);
+  /// What keeps the lock past the end of the run, once the tool the stop
+  /// ended has gone as far as it will: that tool, if it may still be there,
+  /// said by its number when it has one. Null when there is none. The words
+  /// of a start hold whether or not it answers afterwards.
+  Future<String?> lockKeptFor() async {
+    await _toolSeen();
+    return switch (_toolLeft) {
+      ToolGone() => null,
+      ToolStartUnanswered() =>
+        'parent: the start of a tool of the stopped build did not answer in '
+            'time, so it may be at work: the lock stays, and the run it refuses '
+            'is told how to see whether one is',
+      ToolNotEnded(:final process) =>
+        'parent: process $process of the stopped tool did not end, so the lock '
+            'stays: see it with ps -p $process, and once it has gone, remove the '
+            'lock and run again',
+    };
   }
-
-  /// What keeps the lock past the end of the run: the stopped tool, if it may
-  /// still be there, said by its number when it has one. Null when there is
-  /// none. The words of a start hold whether or not it answers afterwards.
-  String? get lockHeldFor => switch (_toolLeft) {
-    ToolGone() => null,
-    ToolStartUnanswered() =>
-      'parent: the start of a tool of the stopped build did not answer in '
-          'time, so it may be at work: the lock stays, and the run it refuses '
-          'is told how to see whether one is',
-    ToolNotEnded(:final process) =>
-      'parent: process $process of the stopped tool did not end, so the lock '
-          'stays: see it with ps -p $process, and once it has gone, remove the '
-          'lock and run again',
-  };
 
   /// Says [saying], then runs [executable] with [arguments] in [directory],
   /// and answers nothing when it succeeded or the words that say how it did
   /// not, [what] naming it: it could not start, it failed, or the build was
   /// interrupted, in which case it is neither announced nor started.
-  /// [always] runs it whatever was asked meanwhile, for a step that only
-  /// finishes what is already complete.
+  /// [always] runs it whatever was asked meanwhile, and whatever comes while
+  /// it runs ([_finishing]), for a step that only finishes what is already
+  /// complete.
   Future<String?> _tool(
     String what,
     String executable,
@@ -679,26 +730,61 @@ final class _Build {
     Map<String, String>? environment,
     bool always = false,
   }) async {
-    if (_interrupted && !always) return '$_stopped before $what started';
+    if (_stopping && !always) return '$_stopped before $what started';
     say('parent: $saying');
     _sealing = always;
     final int code;
     try {
-      code = await shell.run(
-        executable,
-        arguments,
-        directory: directory,
-        environment: environment,
-      );
+      code = always
+          ? await _finishing(executable, arguments, directory)
+          : await shell.run(
+              executable,
+              arguments,
+              directory: directory,
+              environment: environment,
+            );
     } on ProcessException catch (error) {
-      await _ending;
+      await _toolSeen();
       return '$what could not start: ${error.message}';
+    } on ToolTimedOut catch (error) {
+      if (error.left is! ToolGone) _toolLeft = error.left;
+      return '$what did not end within ${_finishingWait.inMinutes} minutes'
+          '${error.atWork}';
     } finally {
       _sealing = false;
     }
-    await _ending;
-    if (_interrupted && !always) return '$_stopped while $what ran';
+    await _toolSeen();
+    if (_stopping && !always) return '$_stopped while $what ran';
     return code == 0 ? null : '$what failed with exit $code';
+  }
+
+  /// Runs a step that finishes a complete parent as what the build gives
+  /// back ([Shell.giveBack]), so neither a stop of the build nor one of the
+  /// run it is a step of ends it, and says what it printed. Answers its exit
+  /// code.
+  Future<int> _finishing(
+    String executable,
+    List<String> arguments,
+    Directory directory,
+  ) async {
+    final given = await shell.giveBack(
+      executable,
+      arguments,
+      directory: directory,
+      within: _finishingWait,
+    );
+    _echo(given.stdout);
+    _echo(given.stderr);
+    return given.exitCode;
+  }
+
+  /// Says each line a tool [printed], under the build's own words.
+  void _echo(String printed) {
+    final lines = printed.trim();
+    if (lines.isEmpty) return;
+    for (final line in lines.split('\n')) {
+      say('parent:   $line');
+    }
   }
 
   /// What git prints for [arguments] in [directory], or null when it fails.
@@ -709,13 +795,13 @@ final class _Build {
   /// tool the stop ended has gone.
   Future<String?> _git(Directory directory, List<String> arguments) async {
     Future<Never> stopped() async {
-      await _ending;
+      await _toolSeen();
       throw _Stopped('$_stopped as git ${arguments.join(' ')} was asked');
     }
 
-    if (_interrupted) return stopped();
+    if (_stopping) return stopped();
     final answer = await shell.read('git', arguments, directory: directory);
-    if (_interrupted) return stopped();
+    if (_stopping) return stopped();
     return answer?.trim();
   }
 
@@ -735,9 +821,7 @@ final class _Build {
       'parent: ${checkout.path} holds changes to tracked files: $fix. git '
       '${status.join(' ')} printed:',
     );
-    for (final line in changes.split('\n')) {
-      say('parent:   $line');
-    }
+    _echo(changes);
     return false;
   }
 
@@ -826,7 +910,7 @@ final class _Build {
         directory: checkout,
         environment: tools,
       );
-      if (failure != null) return stop(failure, _interrupted ? '' : doctor);
+      if (failure != null) return stop(failure, _stopping ? '' : doctor);
     }
 
     // The Maven repository, by the parent's own publish task, under the
@@ -850,7 +934,7 @@ final class _Build {
       environment: tools,
     );
     if (published != null) {
-      return stop(published, _interrupted ? '' : doctor);
+      return stop(published, _stopping ? '' : doctor);
     }
 
     // The Swift package with its built XCFramework, without build state:
@@ -895,7 +979,7 @@ final class _Build {
       for (final made in builtParentMadeParts) made.part,
     ]);
     if (madeFailure != null) {
-      return stop(madeFailure, _interrupted ? '' : doctor);
+      return stop(madeFailure, _stopping ? '' : doctor);
     }
 
     // Complete: the name it keeps, and nothing may change under it again.
@@ -959,7 +1043,7 @@ final class _Build {
                 'still write in it';
       say(
         'parent: $failure: $fate; ${built.path} is as it was.'
-        '${_interrupted ? '' : _doctorWords(checkout)}',
+        '${_stopping ? '' : _doctorWords(checkout)}',
       );
       return 1;
     }
@@ -1172,7 +1256,7 @@ final class _Build {
     required String saying,
     required Directory directory,
   }) async {
-    if (_interrupted) {
+    if (_stopping) {
       return (failure: '$_stopped before $what started', output: '');
     }
     say('parent: $saying');
@@ -1180,15 +1264,13 @@ final class _Build {
     try {
       result = await shell.capture(executable, const [], directory: directory);
     } on ProcessException catch (error) {
-      await _ending;
+      await _toolSeen();
       return (failure: '$what could not start: ${error.message}', output: '');
     }
-    await _ending;
-    if (_interrupted) return (failure: '$_stopped while $what ran', output: '');
+    await _toolSeen();
+    if (_stopping) return (failure: '$_stopped while $what ran', output: '');
     if (result.exitCode != 0) {
-      for (final line in result.stderr.trim().split('\n')) {
-        say('parent:   $line');
-      }
+      _echo(result.stderr);
       return (failure: '$what failed with exit ${result.exitCode}', output: '');
     }
     return (failure: null, output: result.stdout);
@@ -1312,17 +1394,17 @@ final class _Build {
         '--message-format=json-render-diagnostics',
       ], directory: rust);
     } on ProcessException catch (error) {
+      if (_stoppedWhile('cargo build of $name')) return null;
       say(
         'parent: cargo, the parent\'s Rust build, could not start: '
         '${error.message}.${_doctorWords(checkout)}',
       );
       return null;
     }
+    if (_stoppedWhile('cargo build of $name')) return null;
     if (built.exitCode != 0) {
       say('parent: cargo build of $name failed with exit ${built.exitCode}:');
-      for (final line in built.stderr.trim().split('\n')) {
-        say('parent:   $line');
-      }
+      _echo(built.stderr);
       say('parent:${_doctorWords(checkout)}');
       return null;
     }
@@ -1332,12 +1414,24 @@ final class _Build {
       return null;
     }
     say('parent: running $name ${arguments.join(' ')}');
+    final RunResult ran;
     try {
-      return await shell.capture(binary, arguments, directory: checkout);
+      ran = await shell.capture(binary, arguments, directory: checkout);
     } on ProcessException catch (error) {
+      if (_stoppedWhile(name)) return null;
       say('parent: $binary could not start: ${error.message}');
       return null;
     }
+    // A tool the stop ended may answer with success, having printed only
+    // part of what it would have, so nothing it printed is taken.
+    return _stoppedWhile(name) ? null : ran;
+  }
+
+  /// Whether the build was stopped while [what] ran, saying so where it was.
+  bool _stoppedWhile(String what) {
+    if (!_stopping) return false;
+    say('parent: $_stopped while $what ran: nothing was changed.');
+    return true;
   }
 
   /// Whether [checkout], the one the caller named, is the top folder of a
@@ -1556,7 +1650,9 @@ typedef ParentCommit = ({String commit, String version});
 /// of the folder [environment] names held, so that nothing else switches the
 /// clone meanwhile. Answers what [work] answers, or null after saying why it
 /// did not run: no folder of built parents, a held lock, or a file system
-/// that refuses.
+/// that refuses. [stop] is the stop of the run this is a step of, which ends
+/// the work as it ends a build ([runParentBuild]), the lock kept for a tool
+/// it did not end.
 Future<T?> _inOwnClone<T>(
   String commit, {
   required Parent pin,
@@ -1564,6 +1660,7 @@ Future<T?> _inOwnClone<T>(
   required void Function(String line) say,
   required Map<String, String> environment,
   required Future<T?> Function(_Build build, Directory checkout) work,
+  RunStop? stop,
 }) async {
   final named = parentsFolder(environment);
   if (named == null) {
@@ -1572,24 +1669,30 @@ Future<T?> _inOwnClone<T>(
   }
   final parents = p.normalize(Directory(named).absolute.path);
   final checkout = ownedCheckoutIn(parents, pin.repository);
+  final build = _Build(
+    shell: shell,
+    say: say,
+    pin: pin,
+    commit: commit,
+    pinned: false,
+    parents: parents,
+    tools: const {},
+  )..hear(null, partOf: stop);
   return _underLock(
     parents,
     commit,
     checkout,
     say,
     refused: null,
-    work: () => work(
-      _Build(
-        shell: shell,
-        say: say,
-        pin: pin,
-        commit: commit,
-        pinned: false,
-        parents: parents,
-        tools: const {},
-      ),
-      checkout,
-    ),
+    work: () async {
+      try {
+        return await work(build, checkout);
+      } on _Stopped catch (stopped) {
+        say('parent: ${stopped.when}: nothing was changed.');
+        return null;
+      }
+    },
+    keptFor: build.lockKeptFor,
     failed: (error) {
       say('parent: ${_wordsOf(error)}: nothing was changed.');
       return null;
@@ -1605,19 +1708,23 @@ Future<T?> _inOwnClone<T>(
 /// It is asked of the command's own clone, the one [runParentBuild] keeps,
 /// under the lock it takes, and of no other checkout. The clone is made when
 /// it is not there and fetched into when it cannot answer; it is never
-/// switched, so nothing is built and nothing but the clone changes.
+/// switched, so nothing is built and nothing but the clone changes. [stop]
+/// is the stop of the run the question is a step of, which ends it as it
+/// ends a build ([runParentBuild]).
 Future<ParentCommit?> resolveParentCommit(
   String name, {
   required Parent pin,
   required Shell shell,
   required void Function(String line) say,
   required Map<String, String> environment,
+  RunStop? stop,
 }) => _inOwnClone(
   name,
   pin: pin,
   shell: shell,
   say: say,
   environment: environment,
+  stop: stop,
   work: (build, checkout) => build.resolve(name, checkout),
 );
 
@@ -1626,7 +1733,9 @@ Future<ParentCommit?> resolveParentCommit(
 /// parent's own `cargo` in the command's own clone, switched to [commit]
 /// under the build lock, and run there. Answers what it printed and its exit
 /// code, or null after saying why it did not run. The parent decides what the
-/// program says, and this decides nothing about it.
+/// program says, and this decides nothing about it. [stop] is the stop of the
+/// run the program is a step of, which ends it as it ends a build
+/// ([runParentBuild]): a program it reaches answers null.
 Future<RunResult?> runParentProgram(
   String commit,
   String program,
@@ -1635,11 +1744,13 @@ Future<RunResult?> runParentProgram(
   required Shell shell,
   required void Function(String line) say,
   required Map<String, String> environment,
+  RunStop? stop,
 }) => _inOwnClone(
   commit,
   pin: pin,
   shell: shell,
   say: say,
   environment: environment,
+  stop: stop,
   work: (build, checkout) => build.program(checkout, program, arguments),
 );
