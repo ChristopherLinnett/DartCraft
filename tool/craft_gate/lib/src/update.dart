@@ -439,7 +439,10 @@ bool _sameRelease(Parent a, Parent b) =>
 ///
 /// The stages the gate runs are [stages], every stage by default, on
 /// [operatingSystem], the process's own by default, and [interrupts] is what
-/// a stage listens to for Ctrl-C.
+/// stops that gate, handed to it for that step alone ([runGateStages]): the
+/// step a stop fails is named `gate` with the stage it reached, or alone
+/// where the gate names none, and a stop that comes before that step ends
+/// the command at once, as it ends any program that watches no signal.
 Future<int> runUpdate(
   List<String> arguments, {
   required Directory root,
@@ -583,7 +586,6 @@ Future<int> runUpdate(
     say: say,
     environment: surroundings,
     operatingSystem: operatingSystem,
-    interrupts: interrupts,
   );
 
   // A pin the last commit does not hold is a move that stands in the tree
@@ -655,6 +657,7 @@ Future<int> runUpdate(
       surroundings: surroundings,
       operatingSystem: operatingSystem,
       stages: stages,
+      interrupts: interrupts,
     );
   }
   if (named == null) {
@@ -937,9 +940,9 @@ Future<int> runUpdate(
     stages: stages,
     environment: surroundings,
     operatingSystem: operatingSystem,
-    interrupts: gate.interrupts,
+    interrupts: interrupts,
   );
-  failed.addAll(outcome.failed.map((stage) => 'gate $stage'));
+  failed.addAll(_gateFailures(outcome));
 
   if (failed.isNotEmpty) {
     say(
@@ -1005,6 +1008,7 @@ Future<int> _release({
   required Map<String, String> surroundings,
   required String? operatingSystem,
   required List<Stage> stages,
+  required Stream<void>? interrupts,
 }) async {
   if (version != pin.version) {
     say(
@@ -1169,9 +1173,9 @@ Future<int> _release({
     stages: stages,
     environment: surroundings,
     operatingSystem: operatingSystem,
-    interrupts: gate.interrupts,
+    interrupts: interrupts,
   );
-  failed.addAll(outcome.failed.map((stage) => 'gate $stage'));
+  failed.addAll(_gateFailures(outcome));
   if (failed.isNotEmpty) {
     say(
       'update: FAILED: ${failed.join(', ')}. The release stands in the tree '
@@ -1182,6 +1186,15 @@ Future<int> _release({
   say('update: released at $version.');
   return 0;
 }
+
+/// The steps a move or a release names failed for the gate it runs last:
+/// `gate <stage>` for each stage the gate failed, or `gate` alone for a gate
+/// that failed naming none, as a gate its stop reached between stages does.
+Iterable<String> _gateFailures(GateOutcome outcome) => outcome.code == 0
+    ? const []
+    : outcome.failed.isEmpty
+    ? const ['gate']
+    : outcome.failed.map((stage) => 'gate $stage');
 
 /// The text of a `parent.yaml` with the pin's `release` block naming [maven]
 /// and [swift]: the two values replaced where they stand when the block is

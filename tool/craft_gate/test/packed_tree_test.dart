@@ -142,5 +142,18 @@ final class BlindsTheLastFile implements Shell {
   );
 
   @override
+  Future<RunResult> giveBack(
+    String executable,
+    List<String> arguments, {
+    required Directory directory,
+    required Duration timeout,
+  }) => _inner.giveBack(
+    executable,
+    arguments,
+    directory: directory,
+    timeout: timeout,
+  );
+
+  @override
   Future<ToolEnding> endRunning() => _inner.endRunning();
 }

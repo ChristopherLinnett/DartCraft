@@ -1383,14 +1383,66 @@ void main() {
       );
       expect(said, [
         _terminated,
-        'parent: terminated before tools/build-android.sh started: '
-            '$_nothingStands',
+        'parent: terminated as git rev-parse --show-toplevel was asked: '
+            'nothing was built.',
       ]);
+      expect(
+        shell.asked.where((each) => each.command.startsWith('git ')),
+        isEmpty,
+        reason: 'no question is asked once the build is stopped',
+      );
       expect(built(), isEmpty);
       expect(shell.endings, 1);
       expect(terminations.hasListener, isFalse, reason: 'the watch is ended');
       expectNothingStands();
     });
+
+    test(
+      'ends when a termination comes as git is asked about the checkout, '
+      'and takes no answer the termination ended for the checkout\'s',
+      () async {
+        final terminations = StreamController<void>(sync: true);
+        closeAfterTheTest(terminations);
+        // The termination comes as the second question starts, so the shell
+        // ends that question's git as it stands.
+        shell = machine(
+          system: SystemShell(
+            starter:
+                (
+                  executable,
+                  arguments, {
+                  workingDirectory,
+                  environment,
+                  mode = ProcessStartMode.normal,
+                }) {
+                  if ('$executable ${arguments.join(' ')}' ==
+                      'git rev-parse HEAD') {
+                    terminations.add(null);
+                  }
+                  return Process.start(
+                    executable,
+                    arguments,
+                    workingDirectory: workingDirectory,
+                    environment: environment,
+                    mode: mode,
+                  );
+                },
+          ),
+        );
+        expect(
+          await build(['--checkout', here], terminations: terminations.stream),
+          1,
+        );
+        expect(said, [
+          _terminated,
+          'parent: terminated as git rev-parse HEAD was asked: nothing was '
+              'built.',
+        ]);
+        expect(built(), isEmpty);
+        expect(shell.endings, 1);
+        expectNothingStands();
+      },
+    );
 
     test('ends mid-native-build when a termination comes, ending the tool '
         'with it and leaving nothing', () async {
@@ -1581,6 +1633,7 @@ void main() {
         real: {'git', 'rsync', 'chmod', script},
         system: SystemShell(
           endingWait: const Duration(milliseconds: 20),
+          endGrace: const Duration(milliseconds: 20),
           starter: startsAs((executable) {
             if (executable != script) return null;
             final stands = Completer<Process>();
@@ -2407,11 +2460,18 @@ Future<void> main() async {
 
     test('a tool whose start was under way when the run was stopped is '
         'ended as soon as it stands', () async {
-      final system = SystemShell();
-      expect(await system.endRunning(), isA<ToolGone>());
-      final code = await system
-          .run('sleep', ['30'], directory: sandbox)
-          .timeout(const Duration(seconds: 20));
+      final stands = Completer<void>();
+      final system = SystemShell(
+        starter: startsAs(
+          (executable) =>
+              stands.future.then((_) => Process.start(executable, ['30'])),
+        ),
+      );
+      final running = system.run('sleep', ['30'], directory: sandbox);
+      final ending = system.endRunning();
+      stands.complete();
+      expect(await ending, isA<ToolGone>());
+      final code = await running.timeout(const Duration(seconds: 20));
       expect(code, isNot(0));
     });
 
@@ -2491,7 +2551,10 @@ Future<void> main() async {
 
     test('a tool that ignores the request to end is killed after it, and '
         'the run is told it has gone', () async {
-      final system = SystemShell(endingWait: const Duration(seconds: 1));
+      final system = SystemShell(
+        endingWait: const Duration(seconds: 1),
+        endGrace: const Duration(seconds: 1),
+      );
       final writes = File(p.join(sandbox.path, 'writes'));
       final ended = system.run(
         tool('stubborn.sh', toolAtWork(writes.path, ignoreTerm: true)).path,
@@ -2507,7 +2570,10 @@ Future<void> main() async {
 
     test('a tool not seen to have gone within the wait is named by its '
         'number, so a lock is kept for it', () async {
-      final system = SystemShell(endingWait: Duration.zero);
+      final system = SystemShell(
+        endingWait: Duration.zero,
+        endGrace: Duration.zero,
+      );
       final writes = File(p.join(sandbox.path, 'writes'));
       final ended = system.run(
         tool('slow.sh', toolAtWork(writes.path, seconds: 3)).path,
@@ -2542,6 +2608,7 @@ Future<void> main() async {
       final stuck = StuckProcess();
       final system = SystemShell(
         endingWait: const Duration(milliseconds: 20),
+        endGrace: const Duration(milliseconds: 20),
         starter: startsAs((_) async => stuck),
       );
       final captured = system.capture('tool', const [], directory: sandbox);
@@ -2618,6 +2685,7 @@ Future<void> main() async {
     Future<SystemShell> gaveUpOn(Completer<Process> start) async {
       final system = SystemShell(
         endingWait: const Duration(milliseconds: 20),
+        endGrace: const Duration(milliseconds: 20),
         starter: startsAs((_) => start.future),
       );
       final refused = expectLater(
@@ -2676,8 +2744,7 @@ Future<void> main() async {
             isA<ProcessException>().having(
               (error) => error.message,
               'message',
-              'not started: the run was stopped and an earlier start never '
-                  'answered',
+              'not started: the run was stopped',
             ),
           ),
         );
@@ -2707,6 +2774,7 @@ Future<void> main(List<String> words) async {
   final writes = File(words[1]);
   final shell = SystemShell(
     endingWait: const Duration(milliseconds: 300),
+    endGrace: const Duration(milliseconds: 300),
     starter: (
       executable,
       arguments, {
@@ -2810,6 +2878,7 @@ Future<void> main() async {
         final stuck = StuckProcess();
         final system = SystemShell(
           endingWait: const Duration(milliseconds: 20),
+          endGrace: const Duration(milliseconds: 20),
           starter: startsAs((_) async => stuck),
         );
         final running = system.run('tool', const [], directory: sandbox);
@@ -2855,6 +2924,7 @@ final class Deaf implements Process {
 Future<void> main() async {
   final shell = SystemShell(
     endingWait: const Duration(milliseconds: 50),
+    endGrace: const Duration(milliseconds: 50),
     starter: (
       executable,
       arguments, {

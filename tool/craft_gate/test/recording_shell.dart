@@ -13,6 +13,12 @@ RunResult javaVersion(String major) =>
 /// tools from running. Git is left to the machine's own unless a test scripts
 /// its reads: the gate asks git which files a tree holds, and a stand-in for
 /// that would be the test agreeing with itself.
+///
+/// Once the run has asked it to end its tool ([endRunning]) it answers as the
+/// shell it stands in for does ([Shell.endRunning]): a run, capture or
+/// conversation it scripts is refused, as a start that fails is, and a read
+/// it scripts answers null; only a give-back ([giveBack]) still runs. Each
+/// ask is still recorded.
 final class RecordingShell implements Shell {
   /// A shell whose runs answer as [exitCodeOf] scripts them and whose
   /// captures answer as [captureOf] scripts them, each defaulting to a clean
@@ -25,6 +31,7 @@ final class RecordingShell implements Shell {
     this.captureOf,
     this.readOf,
     this.converseOf,
+    this.giveBackOf,
     this.real = const {},
     this.scriptedToo,
     SystemShell? system,
@@ -65,6 +72,16 @@ final class RecordingShell implements Shell {
   )?
   converseOf;
 
+  /// What a [Shell.giveBack] of this command line answers. Where a test gives
+  /// none, it answers as a run of it does: the exit code [exitCodeOf] scripts,
+  /// with nothing printed.
+  final RunResult Function(
+    String executable,
+    List<String> arguments,
+    Directory directory,
+  )?
+  giveBackOf;
+
   /// The executables that run as the machine's own.
   final Set<String> real;
 
@@ -75,13 +92,31 @@ final class RecordingShell implements Shell {
   /// How many times the run was asked to end the tool it had started.
   int endings = 0;
 
+  /// Whether the run has asked for its tool to be ended: from then on every
+  /// tool but a give-back is refused.
+  var _stopped = false;
+
+  /// What a start asked for after the stop throws, as the shell's own does.
+  static ProcessException _refused(String executable, List<String> arguments) =>
+      ProcessException(
+        executable,
+        arguments,
+        'not started: the run was stopped',
+      );
+
   /// What an ending answers in place of the machine's, for a test of a
   /// process that would not end.
   ToolEnding? endingLeaves;
 
-  /// Which runs of a tool in [real] answer as [exitCodeOf] scripts them all
-  /// the same: a command that would reach beyond the machine.
+  /// Which commands of a tool in [real] answer as scripted all the same: a
+  /// command that would reach beyond the machine, or one a test stops in.
   final bool Function(String executable, List<String> arguments)? scriptedToo;
+
+  /// Whether this command line is the machine's own: a tool of [real] that
+  /// [scriptedToo] does not script all the same.
+  bool _isMachines(String executable, List<String> arguments) =>
+      real.contains(executable) &&
+      !(scriptedToo?.call(executable, arguments) ?? false);
 
   /// Every command asked to run, in order, with the folder it was asked to
   /// run in and the variables it was handed.
@@ -119,8 +154,7 @@ final class RecordingShell implements Shell {
     if (timeout != null) {
       timeouts['$executable ${arguments.join(' ')}'] = timeout;
     }
-    if (real.contains(executable) &&
-        !(scriptedToo?.call(executable, arguments) ?? false)) {
+    if (_isMachines(executable, arguments)) {
       return _machine.run(
         executable,
         arguments,
@@ -129,6 +163,7 @@ final class RecordingShell implements Shell {
         timeout: timeout,
       );
     }
+    if (_stopped) throw _refused(executable, arguments);
     return exitCodeOf?.call(executable, arguments, directory) ?? 0;
   }
 
@@ -143,9 +178,10 @@ final class RecordingShell implements Shell {
       directory: directory,
     ));
     final scripted = readOf;
-    if (scripted == null || real.contains(executable)) {
+    if (scripted == null || _isMachines(executable, arguments)) {
       return _machine.read(executable, arguments, directory: directory);
     }
+    if (_stopped) return null;
     return scripted(executable, arguments, directory);
   }
 
@@ -161,6 +197,7 @@ final class RecordingShell implements Shell {
       directory: directory,
       environment: environment,
     ));
+    if (_stopped) throw _refused(executable, arguments);
     return captureOf?.call(executable, arguments, directory) ??
         const RunResult(0, '', '');
   }
@@ -191,6 +228,7 @@ final class RecordingShell implements Shell {
         talk: talk,
       );
     }
+    if (_stopped) throw _refused(executable, arguments);
     final said = StreamController<List<int>>();
     try {
       return await talk(scripted(executable, arguments, said.stream), said.add);
@@ -200,8 +238,38 @@ final class RecordingShell implements Shell {
   }
 
   @override
+  Future<RunResult> giveBack(
+    String executable,
+    List<String> arguments, {
+    required Directory directory,
+    required Duration timeout,
+  }) async {
+    ran.add((
+      command: '$executable ${arguments.join(' ')}',
+      directory: directory,
+      environment: null,
+    ));
+    timeouts['$executable ${arguments.join(' ')}'] = timeout;
+    if (_isMachines(executable, arguments)) {
+      return _machine.giveBack(
+        executable,
+        arguments,
+        directory: directory,
+        timeout: timeout,
+      );
+    }
+    return giveBackOf?.call(executable, arguments, directory) ??
+        RunResult(
+          exitCodeOf?.call(executable, arguments, directory) ?? 0,
+          '',
+          '',
+        );
+  }
+
+  @override
   Future<ToolEnding> endRunning() {
     endings++;
+    _stopped = true;
     final leaves = endingLeaves;
     return leaves == null ? _machine.endRunning() : Future.value(leaves);
   }
