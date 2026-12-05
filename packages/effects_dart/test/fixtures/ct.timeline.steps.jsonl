@@ -186,13 +186,13 @@
 {"jsonrpc":"2.0","id":186,"method":"tools/call","params":{"name":"history","arguments":{}}}
 {"jsonrpc":"2.0","id":187,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
 {"jsonrpc":"2.0","id":188,"method":"tools/call","params":{"name":"get_comp","arguments":{"comp":1}}}
-{"jsonrpc":"2.0","id":189,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":[4],"in":1.0,"merge":"drag an in point","comp":1}}}}
+{"jsonrpc":"2.0","id":189,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":[4],"inDelta":1.0,"merge":"drag an in point","comp":1}}}}
 {"jsonrpc":"2.0","id":190,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
 {"jsonrpc":"2.0","id":191,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
 {"jsonrpc":"2.0","id":192,"method":"tools/call","params":{"name":"history","arguments":{}}}
 {"jsonrpc":"2.0","id":193,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
 {"jsonrpc":"2.0","id":194,"method":"tools/call","params":{"name":"get_comp","arguments":{"comp":1}}}
-{"jsonrpc":"2.0","id":195,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":[4],"in":2.0,"merge":"drag an in point","comp":1}}}}
+{"jsonrpc":"2.0","id":195,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":[4],"inDelta":1.0,"merge":"drag an in point","comp":1}}}}
 {"jsonrpc":"2.0","id":196,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
 {"jsonrpc":"2.0","id":197,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
 {"jsonrpc":"2.0","id":198,"method":"tools/call","params":{"name":"history","arguments":{}}}
@@ -210,13 +210,13 @@
 {"jsonrpc":"2.0","id":210,"method":"tools/call","params":{"name":"history","arguments":{}}}
 {"jsonrpc":"2.0","id":211,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
 {"jsonrpc":"2.0","id":212,"method":"tools/call","params":{"name":"get_comp","arguments":{"comp":1}}}
-{"jsonrpc":"2.0","id":213,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":[4],"out":9.0,"merge":"drag an out point","comp":1}}}}
+{"jsonrpc":"2.0","id":213,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":[4],"outDelta":-1.0,"merge":"drag an out point","comp":1}}}}
 {"jsonrpc":"2.0","id":214,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
 {"jsonrpc":"2.0","id":215,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
 {"jsonrpc":"2.0","id":216,"method":"tools/call","params":{"name":"history","arguments":{}}}
 {"jsonrpc":"2.0","id":217,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
 {"jsonrpc":"2.0","id":218,"method":"tools/call","params":{"name":"get_comp","arguments":{"comp":1}}}
-{"jsonrpc":"2.0","id":219,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":[4],"out":7.0,"merge":"drag an out point","comp":1}}}}
+{"jsonrpc":"2.0","id":219,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":[4],"outDelta":-2.0,"merge":"drag an out point","comp":1}}}}
 {"jsonrpc":"2.0","id":220,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
 {"jsonrpc":"2.0","id":221,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
 {"jsonrpc":"2.0","id":222,"method":"tools/call","params":{"name":"history","arguments":{}}}
@@ -384,13 +384,13 @@
 {"jsonrpc":"2.0","id":384,"method":"tools/call","params":{"name":"history","arguments":{}}}
 {"jsonrpc":"2.0","id":385,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
 {"jsonrpc":"2.0","id":386,"method":"tools/call","params":{"name":"get_comp","arguments":{"comp":1}}}
-{"jsonrpc":"2.0","id":387,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":[4],"in":9.966666666666667,"comp":1,"merge":"drag in past the other point and back"}}}}
+{"jsonrpc":"2.0","id":387,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":[4],"inDelta":9.966666666666667,"comp":1,"merge":"drag in past the other point and back"}}}}
 {"jsonrpc":"2.0","id":388,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
 {"jsonrpc":"2.0","id":389,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
 {"jsonrpc":"2.0","id":390,"method":"tools/call","params":{"name":"history","arguments":{}}}
 {"jsonrpc":"2.0","id":391,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
 {"jsonrpc":"2.0","id":392,"method":"tools/call","params":{"name":"get_comp","arguments":{"comp":1}}}
-{"jsonrpc":"2.0","id":393,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":[4],"in":5.0,"comp":1,"merge":"drag in past the other point and back"}}}}
+{"jsonrpc":"2.0","id":393,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":[4],"inDelta":-4.966666666666667,"comp":1,"merge":"drag in past the other point and back"}}}}
 {"jsonrpc":"2.0","id":394,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
 {"jsonrpc":"2.0","id":395,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
 {"jsonrpc":"2.0","id":396,"method":"tools/call","params":{"name":"history","arguments":{}}}
@@ -408,7 +408,7 @@
 {"jsonrpc":"2.0","id":408,"method":"tools/call","params":{"name":"history","arguments":{}}}
 {"jsonrpc":"2.0","id":409,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
 {"jsonrpc":"2.0","id":410,"method":"tools/call","params":{"name":"get_comp","arguments":{"comp":1}}}
-{"jsonrpc":"2.0","id":411,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":[4],"in":2.0,"comp":1,"merge":"drag in past the start and back"}}}}
+{"jsonrpc":"2.0","id":411,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":[4],"inDelta":2.0,"comp":1,"merge":"drag in past the start and back"}}}}
 {"jsonrpc":"2.0","id":412,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
 {"jsonrpc":"2.0","id":413,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
 {"jsonrpc":"2.0","id":414,"method":"tools/call","params":{"name":"history","arguments":{}}}
@@ -426,13 +426,13 @@
 {"jsonrpc":"2.0","id":426,"method":"tools/call","params":{"name":"history","arguments":{}}}
 {"jsonrpc":"2.0","id":427,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
 {"jsonrpc":"2.0","id":428,"method":"tools/call","params":{"name":"get_comp","arguments":{"comp":1}}}
-{"jsonrpc":"2.0","id":429,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":[4],"out":0.03333333333333333,"comp":1,"merge":"drag out past the other point and back"}}}}
+{"jsonrpc":"2.0","id":429,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":[4],"outDelta":-9.966666666666667,"comp":1,"merge":"drag out past the other point and back"}}}}
 {"jsonrpc":"2.0","id":430,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
 {"jsonrpc":"2.0","id":431,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
 {"jsonrpc":"2.0","id":432,"method":"tools/call","params":{"name":"history","arguments":{}}}
 {"jsonrpc":"2.0","id":433,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
 {"jsonrpc":"2.0","id":434,"method":"tools/call","params":{"name":"get_comp","arguments":{"comp":1}}}
-{"jsonrpc":"2.0","id":435,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":[4],"out":7.0,"comp":1,"merge":"drag out past the other point and back"}}}}
+{"jsonrpc":"2.0","id":435,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":[4],"outDelta":6.966666666666667,"comp":1,"merge":"drag out past the other point and back"}}}}
 {"jsonrpc":"2.0","id":436,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
 {"jsonrpc":"2.0","id":437,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
 {"jsonrpc":"2.0","id":438,"method":"tools/call","params":{"name":"history","arguments":{}}}
@@ -450,7 +450,7 @@
 {"jsonrpc":"2.0","id":450,"method":"tools/call","params":{"name":"history","arguments":{}}}
 {"jsonrpc":"2.0","id":451,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
 {"jsonrpc":"2.0","id":452,"method":"tools/call","params":{"name":"get_comp","arguments":{"comp":1}}}
-{"jsonrpc":"2.0","id":453,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":[4],"out":8.0,"comp":1,"merge":"drag out past the end and back"}}}}
+{"jsonrpc":"2.0","id":453,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":[4],"outDelta":-2.0,"comp":1,"merge":"drag out past the end and back"}}}}
 {"jsonrpc":"2.0","id":454,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
 {"jsonrpc":"2.0","id":455,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
 {"jsonrpc":"2.0","id":456,"method":"tools/call","params":{"name":"history","arguments":{}}}
@@ -468,7 +468,7 @@
 {"jsonrpc":"2.0","id":468,"method":"tools/call","params":{"name":"history","arguments":{}}}
 {"jsonrpc":"2.0","id":469,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
 {"jsonrpc":"2.0","id":470,"method":"tools/call","params":{"name":"get_comp","arguments":{"comp":1}}}
-{"jsonrpc":"2.0","id":471,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":[4],"in":9.966666666666667,"comp":1,"merge":"cancel a trim past a stop"}}}}
+{"jsonrpc":"2.0","id":471,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":[4],"inDelta":9.966666666666667,"comp":1,"merge":"cancel a trim past a stop"}}}}
 {"jsonrpc":"2.0","id":472,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
 {"jsonrpc":"2.0","id":473,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
 {"jsonrpc":"2.0","id":474,"method":"tools/call","params":{"name":"history","arguments":{}}}

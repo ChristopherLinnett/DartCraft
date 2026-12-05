@@ -209,21 +209,27 @@ final class TimelineController extends DocumentController {
   /// frame.
   ///
   /// The places the points may go are weighed from the composition's `layers` and `settings`
-  /// slices as they stand when the drag begins: the engine takes a point set past the
-  /// composition's start or end, and answers an amount it stopped with nothing, so the drag says
-  /// its stops itself and sends only what the engine will hold.
+  /// slices as they stand when the drag begins: the engine answers an amount it stopped with
+  /// nothing, so the drag says its stops itself, from those slices, and sends only what the
+  /// engine will hold.
   ///
-  /// A drag of one layer sends its point itself, weighed from where that layer stood when the
-  /// drag began. A change made to that same point through this document meanwhile is not written
-  /// over: a gesture sends nothing more once a change is made beside it, the rule said once in
-  /// [DocumentGesture]'s class doc. The example editor also makes every change of its project
-  /// hold one turn, which its gestures take before they begin and give back once the document
-  /// has read what they did, so every other of its own edits is refused or waits while a drag
-  /// holds it; what no app can order is a change made by another holder of the same engine.
-  /// A change made through this document before a drag begins, which its document had not read
-  /// when the drag weighed its point, is not ordered either: the drag sends what it weighed,
-  /// and one who writes a point and then drags it through the same document waits until the
-  /// document has read that write first — which the turn the example holds gives its own edits.
+  /// A drag of one layer and a drag of several both send amounts, the next from where its own
+  /// answered calls left the points. This is what a writer outside the document can expect of
+  /// such a gesture, and it is the one place this is said: a drag never writes over their
+  /// change — a point it moves by an amount moves it from wherever it stands when the call
+  /// arrives, whatever moved it there — and no other expectation holds: the drag does not wait
+  /// for a change the document's own door cannot see, `pending` keeps telling where the drag
+  /// has reached from where it began rather than what the engine now holds, and the gesture's
+  /// undo takes back its own step alone, as [DocumentGesture]'s class doc tells. A change made
+  /// to that same point through this document meanwhile is a different matter: a gesture sends
+  /// nothing more once a change is made beside it, the rule said once in [DocumentGesture]'s
+  /// class doc. The example editor makes every change of its project hold one turn, which its
+  /// gestures take before they begin and give back once the document has read what they did, so
+  /// every other of its own edits is refused or waits while a drag holds it. A change made
+  /// through this document before a drag begins, which its document had not read when the drag
+  /// weighed its stops, is not ordered either: the drag weighs from the slices, and one who
+  /// writes a point and then drags it through the same document waits until the document has
+  /// read that write first — which the turn the example holds gives its own edits.
   ///
   /// Throws an [InvalidParamsException] that names [frameRate] when it is no number above 0, and
   /// one that names the composition when either slice holds nothing or [layers] names a layer its
@@ -249,9 +255,9 @@ final class TimelineController extends DocumentController {
   ///
   /// Where the point of a layer may go is weighed as whole frames of [frameRate] from where that
   /// layer has it, and the drag is given the frames every layer may go with, so it stops where the
-  /// first of them meets a stop. A drag of one layer sends its point itself, which is the place
-  /// the engine reads and holds; a drag of several sends one amount from where the drag began,
-  /// which is what every layer goes by.
+  /// first of them meets a stop. A drag sends one amount from where its own answered calls have
+  /// left the point, which is what every layer goes by, of one layer or many: a drag never names
+  /// a place, so it never puts a point back that something else moved while it ran.
   DocumentGesture<double> _beginTrim(
     int composition,
     List<int> layers,
@@ -322,36 +328,6 @@ final class TimelineController extends DocumentController {
       }
     }
     final String undoStep = DocumentGesture.undoStepKey();
-    if (dragged.length == 1) {
-      // The point is put together in frames so that what is sent is exactly what the engine
-      // keeps: its times are whole frames of its own rate, counted from the composition's start.
-      final double from = trimmingIn
-          ? dragged.single.inPoint
-          : dragged.single.outPoint;
-      final int fromFrames = framesOf(from);
-      return beginGesture<double>(
-        from: 0,
-        fit: (double seconds) =>
-            min(max(framesOf(seconds), low), high) / frameRate,
-        send: (double seconds) async {
-          await engine.layer.timing(
-            layers: trimmed,
-            in_: trimmingIn
-                ? (fromFrames + framesOf(seconds)) / frameRate
-                : null,
-            out: trimmingIn
-                ? null
-                : (fromFrames + framesOf(seconds)) / frameRate,
-            merge: undoStep,
-            extra: inComposition(composition),
-          );
-          // Trimming the ends answers nothing of itself, even of keyframes it
-          // leaves outside the time the layer shows: the engine's words of a
-          // warning are of a keyframe's own move.
-          return null;
-        },
-      );
-    }
     // The frames the engine has taken so far, which only a call it answered adds to. No call
     // crosses a stop, so every frame between the last answer and this one is taken, and none is
     // asked a second time.

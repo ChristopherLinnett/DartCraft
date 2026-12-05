@@ -355,9 +355,44 @@ void main() {
       await rig.read();
       expect(spans(rig.layers.value).last, (a, 2.0, 10.0, 0.0));
       expect(
-        rig.sent.map((Map<String, Object?> params) => params['in']),
-        <double>[1.0, 2.0],
-        reason: 'the drag sends the point itself, where the finger is',
+        rig.sent.map((Map<String, Object?> params) => params['inDelta']),
+        <double>[1.0, 1.0],
+        reason:
+            'each call carries the change from where the engine has got to, '
+            'not the place the finger was weighed',
+      );
+      await rig.undoRestores(before);
+    });
+
+    test('a drag of one layer sends amounts too, so a change made to the point '
+        'by another hand of the engine meanwhile is not written over', () async {
+      final Rig rig = Rig('drag an in point');
+      final CompositionLayers before = await rig.before();
+      final DocumentGesture<double> drag = rig.timeline.beginTrimIn(
+        composition: main_,
+        layers: <int>[a],
+        frameRate: 30,
+      )..update(1);
+      await rig.frame();
+      drag.update(2);
+      await drag.end();
+      await rig.read();
+      expect(
+        rig.sent.map((Map<String, Object?> params) => params['inDelta']),
+        <double>[1.0, 1.0],
+        reason:
+            'the drag hands on the change from where its answered calls left '
+            'the point, as a drag of several layers does',
+      );
+      expect(
+        rig.sent.where(
+          (Map<String, Object?> params) => params.containsKey('in'),
+        ),
+        isEmpty,
+        reason:
+            'no call names the point itself: one that did would put the layer '
+            'back where the opening snapshot stood and erase whatever another '
+            'hand of the same engine wrote to it in the meantime',
       );
       await rig.undoRestores(before);
     });
@@ -376,9 +411,11 @@ void main() {
       await rig.read();
       expect(spans(rig.layers.value).last, (a, 0.0, 7.0, 0.0));
       expect(
-        rig.sent.map((Map<String, Object?> params) => params['out']),
-        <double>[9.0, 7.0],
-        reason: 'the drag sends the point itself, where the finger is',
+        rig.sent.map((Map<String, Object?> params) => params['outDelta']),
+        <double>[-1.0, -2.0],
+        reason:
+            'each call carries the change from where the engine has got to, '
+            'not the place the finger was weighed',
       );
       await rig.undoRestores(before);
     });
@@ -1210,10 +1247,12 @@ void main() {
         {
           'comp': main_,
           'layers': <int>[atEnd],
-          'out': 93 / 30,
+          'outDelta': -1.0,
           'merge': isA<String>(),
         },
-        reason: 'one second off the frame the duration rounds to: 123 frames less 30',
+        reason:
+            'one second off the frame the duration rounds to: an amount of '
+            '30 frames, none of the drag taken yet',
       );
       await inward.end();
     });
