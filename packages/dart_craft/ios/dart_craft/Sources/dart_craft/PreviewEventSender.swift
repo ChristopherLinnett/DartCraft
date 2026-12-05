@@ -12,9 +12,11 @@ import Foundation
 /// the platform took the surface, and a frame drawn a moment later undoes neither, so each is sent as it was and
 /// the newer status after it.
 ///
-/// A call's own answer is never sent here: it is the reply of the call. What the preview had told before that answer
-/// was completed is, and it waits on this sender: `awaitSent` holds the answer until the sends that preview's news
-/// rode on have gone, so Dart hears the answer of a drawn frame never before the news that frame brought.
+/// A call's own answer is never sent here: it is the reply of the call. What the call had told before it answered
+/// is, and it waits on this sender: `post` hands back the number of the send carrying what it posted — its ticket,
+/// which `awaitSent` holds the answer to until that send has gone, so Dart hears the answer of a drawn frame never
+/// before the news that frame brought. A call that posted nothing takes no ticket and waits on nothing, whatever
+/// any call has on its way.
 final class PreviewEventSender: PreviewEventsStreamHandler, @unchecked Sendable {
     private let main: MainThread
     private let lock = NSLock()
@@ -32,10 +34,6 @@ final class PreviewEventSender: PreviewEventsStreamHandler, @unchecked Sendable 
     /// Answers held for a send, with the send count each of them waits for.
     private var awaitingSent: [(Int, CheckedContinuation<Void, Never>)] = []
 
-    /// The send each preview's newest news rode on — the ticket a preview takes for posting, and all `awaitSent`
-    /// holds it to. A preview that has posted nothing holds no ticket and waits on nothing. Guarded by `lock`.
-    private var tickets: [Int64: Int] = [:]
-
     /// A sender that sends on `main`, the app's main queue unless a test names another.
     init(main: @escaping MainThread = mainQueue) {
         self.main = main
@@ -49,9 +47,11 @@ final class PreviewEventSender: PreviewEventsStreamHandler, @unchecked Sendable 
         lock.withLock { sink = nil }
     }
 
-    /// Hands `event` over to be sent, from whatever thread the preview reports on.
-    func post(_ event: PreviewEventMessage) {
-        let send = lock.withLock { () -> Bool in
+    /// Hands `event` over to be sent, from whatever thread the preview reports on, and hands back its ticket: the
+    /// number of the send that will carry it — the one already on its way, or the one this post starts. The answer
+    /// of the call that posted it waits on this, through `awaitSent`, and on nothing any other call left behind.
+    func post(_ event: PreviewEventMessage) -> Int {
+        let (starts, ticket) = lock.withLock { () -> (Bool, Int) in
             if var held = waiting[event.preview], let last = held.last {
                 if standsUnsent(last, event) {
                     held.append(event)
@@ -65,41 +65,38 @@ final class PreviewEventSender: PreviewEventsStreamHandler, @unchecked Sendable 
                 waiting[event.preview] = [event]
                 order.append(event.preview)
             }
-            // The preview's newest news now rides the send that takes it: the numbered send already on its way,
-            // or the one this post starts. That number is the ticket a reply to the preview's own calls waits on.
-            tickets[event.preview] = asked
-            if posted { return false }
+            // The news now rides the send that takes it: the numbered send already on its way, or the one this
+            // post starts.
+            if posted { return (false, asked) }
             posted = true
             asked += 1
-            tickets[event.preview] = asked
-            return true
+            return (true, asked)
         }
-        if send { main(0) { self.send() } }
+        if starts { main(0) { self.send() } }
+        return ticket
     }
 
-    /// Waits until the sends `preview`'s news rode on have been sent, or dropped for having nobody to tell: the
-    /// answer of a call comes through this before it is given, so that whatever the preview had told before that
-    /// answer was completed reaches Dart before the answer, never after it. The wait is for what this preview
-    /// posted, and for nothing another preview has on its way: a call that told no event finds no ticket, or one
-    /// already gone, and answers at once.
-    func awaitSent(_ preview: Int64) async {
+    /// Waits until the send `ticket` has been sent, or dropped for having nobody to tell: the answer of a call
+    /// comes through this before it is given, so that whatever that call had told before it answered reaches Dart
+    /// before the answer, never after it. The wait is for the send carrying what the call itself posted, and for
+    /// nothing any other call has on its way: a call that posted nothing carries no ticket, and a send already
+    /// gone waits on nothing; both answer at once.
+    func awaitSent(_ ticket: Int?) async {
         await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
             let waits = lock.withLock { () -> Bool in
-                guard let rides = tickets[preview] else { return false }
-                if sent >= rides { return false }
-                awaitingSent.append((rides, waiter))
+                guard let ticket, sent < ticket else { return false }
+                awaitingSent.append((ticket, waiter))
                 return true
             }
             if !waits { waiter.resume() }
         }
     }
 
-    /// Drops what `preview` has still to send, and its ticket: it has ended, and Dart has nobody left to tell.
+    /// Drops what `preview` has still to send: it has ended, and Dart has nobody left to tell.
     func forget(_ preview: Int64) {
         lock.withLock {
             waiting[preview] = nil
             order.removeAll { $0 == preview }
-            tickets[preview] = nil
         }
     }
 

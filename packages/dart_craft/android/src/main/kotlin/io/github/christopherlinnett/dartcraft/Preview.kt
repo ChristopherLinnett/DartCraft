@@ -52,6 +52,9 @@ internal class Preview(
         /** Completed when the request has left the preview, drawn or not. */
         val left = CompletableDeferred<Unit>()
 
+        /** The send the news of this ask's drawing rode on; null until it has told, and when it tells nothing. */
+        var told: Long? = null
+
         /** The same picture, asked by nobody: what a new size and a surface handed back draw. */
         fun again() = Ask(token, source, seconds)
     }
@@ -70,6 +73,9 @@ internal class Preview(
         var vsyncPeriodMicros = 0L
         var lastFrame: Long? = null
         var over = false
+
+        /** The send the newest of this play's frames told on; null before the play tells anything. */
+        var told: Long? = null
 
         /** What the preview had drawn when the play began, and the longest its pacer went between two vsyncs. */
         var drawnBefore = 0L
@@ -145,10 +151,19 @@ internal class Preview(
         token: Long,
         source: ByteArray,
         seconds: Double,
-    ): PreviewShownMessage? {
+    ): Replied<PreviewShownMessage?> {
         val answer = CompletableDeferred<PreviewShownMessage?>()
-        submit(Ask(token, source, seconds, answer))
-        return answer.await()
+        val ask = Ask(token, source, seconds, answer)
+        submit(ask)
+        return try {
+            Replied(answer.await(), ask.told)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (@Suppress("TooGenericExceptionCaught") failure: Throwable) {
+            // A refusal that told something first — a frame the platform took, and its status with it — carries
+            // its ticket out, and the refusal waits on that send before it is thrown.
+            throw Refused(failure, ask.told)
+        }
     }
 
     /** Plays [source] as [how] says, and answers the vsync it started at once its first frame is in the texture. */
@@ -156,7 +171,7 @@ internal class Preview(
         token: Long,
         source: ByteArray,
         how: PreviewPlayMessage,
-    ): Long {
+    ): Replied<Long> {
         val starting = Play(token, source, PlayClock(how.from, how.framesPerSecond, how.rate, how.until, how.loop), how.reportShown)
         synchronized(state) {
             refuseGone()
@@ -176,7 +191,13 @@ internal class Preview(
             // Started under the lock, so that whatever ends the play finds the pacer it has to stop.
             starting.pacer = pacers.start { micros -> onVsync(starting, micros) }
         }
-        return starting.started.await()
+        return try {
+            Replied(starting.started.await(), starting.told)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (@Suppress("TooGenericExceptionCaught") failure: Throwable) {
+            throw Refused(failure, starting.told)
+        }
     }
 
     /**
@@ -184,18 +205,22 @@ internal class Preview(
      * drawn. [token] is higher than that of every request Dart made before the stop, and lower than that of every
      * request made after it.
      */
-    suspend fun stop(token: Long): PreviewShownMessage? {
+    suspend fun stop(token: Long): Replied<PreviewShownMessage?> {
+        var stopped: Play? = null
         val drawing =
             synchronized(state) {
                 refuseEnded()
                 stoppedBefore = maxOf(stoppedBefore, token)
                 // A play asked after the stop can reach the preview before it: that play is not the stop's to end.
-                val playing = play?.takeIf { it.token < token } ?: return shown
+                val playing = play?.takeIf { it.token < token } ?: return Replied(shown, null)
                 end(playing, "it was stopped")
+                stopped = playing
                 inFlight?.takeIf { it.play === playing }?.left
             }
         drawing?.await()
-        return synchronized(state) { shown }
+        // The stop rides the send its play last told on, when it ended one: its reply waits on that, as a frame's
+        // answer waits on the send its own frame told on. A stop that matched no play posted nothing and rides none.
+        return synchronized(state) { Replied(shown, stopped?.told) }
     }
 
     /** The last frame drawn, or null. */
@@ -453,10 +478,15 @@ internal class Preview(
         last = ask
         drawnGeneration = drawn.generation
         if (!ended) {
+            // The news this frame tells: its ticket is the send that carried it, which the answers that wait for
+            // this frame — a show's, a play's start, a stop that ended its play — will wait on.
+            var rides: Long? = null
             // A frame that landed just before the platform took the surface does not make the preview ready.
-            if (!surfaceGone && !engineGone) tell(PreviewStateMessage.READY, null)
+            if (!surfaceGone && !engineGone) rides = tell(PreviewStateMessage.READY, null)
             // The answer of `stop` is final: a frame of a play that has ended is told to nobody.
-            if (playing == null || (playing.reportShown && !playing.over)) events.post(event(shown = report))
+            if (playing == null || (playing.reportShown && !playing.over)) rides = events.post(event(shown = report))
+            ask.told = rides ?: ask.told
+            playing?.told = rides ?: playing.told
             statsChanged()
         }
         if (playing != null && !playing.started.isCompleted) playing.started.complete(playing.startMicros ?: ask.chosenAtMicros)
@@ -473,7 +503,15 @@ internal class Preview(
         // A surface that cannot be written changes the state. A request the engine refuses fails by itself, which is
         // all a `show` has to say; a play that was under way has no call left to fail, so the refusal that ended it
         // is the status's error, and the next frame drawn clears it.
-        if (failure is SurfaceLost && !ended && !engineGone) tell(PreviewStateMessage.LOST, error)
+        // A status told here is told for the ask whose frame failed: its ticket is what that ask's answer — or a
+        // stop waiting on its play — will wait on, before the refusal or the stop's reply goes through.
+        if (failure is SurfaceLost && !ended && !engineGone) {
+            val rides = tell(PreviewStateMessage.LOST, error)
+            if (rides != null) {
+                ask.told = rides
+                ask.play?.told = rides
+            }
+        }
         ask.play?.let {
             val ongoing = it.started.isCompleted && !it.over
             end(it, "a frame of it could not be drawn: ${error.message}", error)
@@ -577,15 +615,15 @@ internal class Preview(
         size: PreviewSizeMessage? = null,
     ) = PreviewEventMessage(id, status, shown, stats, size)
 
-    /** Sets the status and tells Dart, when it changed. Called under [state]. */
+    /** Sets the status and tells Dart, when it changed, handing back the send it rode on: null when nothing was told. */
     private fun tell(
         to: PreviewStateMessage,
         error: FlutterError?,
-    ) {
+    ): Long? {
         val next = PreviewStatusMessage(to, error?.toPreviewFailure())
-        if (next == status) return
+        if (next == status) return null
         status = next
-        events.post(event(status = next))
+        return events.post(event(status = next))
     }
 
     /**
@@ -650,3 +688,15 @@ internal fun FlutterError.toPreviewFailure(): PreviewFailureMessage {
 
 /** The refusal of a call that names a preview this host does not hold: one that ended, or was never made. */
 internal fun unknownPreview(id: Long) = FlutterError("unknown-preview", "no preview is held under id $id", null)
+
+/**
+ * A preview call's answer with its ticket: the send carrying what that call told, which its reply waits on —
+ * null when the call told nothing, and so waits on nothing.
+ */
+internal class Replied<T>(val value: T, val ticket: Long?)
+
+/**
+ * The refusal of a call that had told something before it failed: the refusal waits on the send carrying that,
+ * through the same fence as an answer, before it is thrown. The refusal itself is carried whole, as the call gave it.
+ */
+internal class Refused(val refusal: Throwable, val ticket: Long?) : Exception(refusal)

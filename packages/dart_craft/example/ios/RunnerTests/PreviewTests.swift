@@ -1448,6 +1448,18 @@ import UIKit
         let stopping = answeredHeard(heard) {
             try await self.host.stopPreview(preview: preview.preview, token: self.nextToken())
         }
+        // The test weighs the order itself, not the scheduler's: the stop has entered the preview — the play is
+        // ended there and its pacer stood still — before the main thread is let go, and its answer is not heard
+        // while the send that frame rode on is held back.
+        try await eventually("the stop entered the preview before the main thread was let go") {
+            self.pacers.started.value.last?.stopped.value == true
+        }
+        var waited = 0
+        while !heard.value.contains("answer") && waited < 200 {
+            try await Task.sleep(for: .milliseconds(2))
+            waited += 2
+        }
+        #expect(!heard.value.contains("answer"), "the stop answered while the frame's send was still held back")
         free.signal()
         let stopped = try await stopping.value
         await main.settle()
@@ -1532,6 +1544,41 @@ import UIKit
         free.signal()
         _ = await replying.value
         #expect(try await heldReply.value?.seconds == 2)
+    }
+
+    @Test func aStopThatMatchesNoPlayAnswersWhileItsOwnPreviewsSendIsHeldBack() async throws {
+        let preview = try await created()
+        let playedToken = nextToken()
+        let started = try await played(preview, token: playedToken)
+        _ = try await vsync(Self.t0)
+        _ = try await started.value
+        let free = try await holdMain()
+        defer { free.signal() }
+        // The play's newest news: a further frame is drawn and has told it while main holds back, and the
+        // call that started the play was answered with long ago.
+        let drawn = try await taken()
+        pacers.vsync(Self.t0 + 33_334)
+        try await moreFrames(than: drawn)
+        // The stop matches no play: its token does not outrank the play's, so it posts nothing. It should
+        // answer, with the frame last drawn, while the hold stands, waiting on nothing the play left on its
+        // way. The wait is bounded: a stop that waited wrongly on the held send fails this test by name
+        // without leaving main parked for later tests.
+        let replied = Shared(false)
+        let answers = Shared<[String]>([])
+        let stopping = Task {
+            let stopped = try? await self.host.stopPreview(preview: preview.preview, token: playedToken)
+            answers.change { $0.append(stopped.map { "\($0.drawn)" } ?? "no answer") }
+            replied.value = true
+        }
+        var waited = 0
+        while !replied.value && waited < 5_000 {
+            try await Task.sleep(for: .milliseconds(2))
+            waited += 2
+        }
+        #expect(replied.value, "the stop that matched no play answered while its own preview's send was held back")
+        #expect(answers.value == ["\(drawn + 1)"])
+        free.signal()
+        _ = await stopping.value
     }
 
     // MARK: sessions, engines and the end

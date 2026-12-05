@@ -1558,6 +1558,30 @@ class PreviewTest : HostTesting() {
         }
     }
 
+    @Test fun `a stop that matches no play answers while its own preview's send is held back, waiting on no report another call left`() {
+        val preview = created()
+        val playedToken = tokens.incrementAndGet()
+        val started = played(preview, token = playedToken)
+        vsync(T0)
+        started.answer()
+        val held = holdMain(mutableListOf())
+        try {
+            // The play's newest news: a further frame is drawn and has told it while main holds back, and the
+            // call that started the play was answered with long ago.
+            vsync(T0 + FRAME_MICROS)
+            // The stop matches no play: its token does not outrank the play's, so it posts nothing. It should
+            // answer, with the frame last drawn, while the hold stands, waiting on nothing the play left on
+            // its way. The wait is bounded: a stop that waited wrongly on the held send fails the test by name.
+            val stopped =
+                CompletableFuture
+                    .supplyAsync { pigeon { host.stopPreview(preview.preview, playedToken) } }
+                    .answer()
+            assertEquals(2L, stopped!!.drawn)
+        } finally {
+            held.open()
+        }
+    }
+
     // ---- sessions, engines and the end
 
     @Test fun `the first preview of a new session ends every preview of the one before, and a second ends nothing`() {

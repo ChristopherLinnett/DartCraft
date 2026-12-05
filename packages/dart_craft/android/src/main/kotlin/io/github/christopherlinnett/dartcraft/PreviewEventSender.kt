@@ -16,9 +16,11 @@ import kotlin.coroutines.resume
  * the first says why a play ended, the second that the platform took the surface, and a frame drawn a moment
  * later undoes neither, so each is sent as it was and the newer status after it.
  *
- * A call's own answer is never sent here: it is the reply of the call. What the preview had told before that answer
- * was completed is, and it waits on this sender: [awaitSent] holds the answer until the sends that preview's news
- * rode on have gone, so Dart hears the answer of a drawn frame never before the news that frame brought.
+ * A call's own answer is never sent here: it is the reply of the call. What the call had told before it answered
+ * is, and it waits on this sender: [post] hands back the number of the send carrying what it posted — its ticket,
+ * which [awaitSent] holds the answer to until that send has gone, so Dart hears the answer of a drawn frame never
+ * before the news that frame brought. A call that posted nothing takes no ticket and waits on nothing, whatever
+ * any call has on its way.
  */
 class PreviewEventSender(
     private val main: MainThread = MainLooper,
@@ -42,12 +44,6 @@ class PreviewEventSender(
     /** Answers held for a send, with the send count each of them waits for. Guarded by [waiting]. */
     private var awaitingSent = ArrayList<Pair<Long, CancellableContinuation<Unit>>>()
 
-    /**
-     * The send each preview's newest news rode on — the ticket a preview takes for posting, which is all [awaitSent]
-     * holds it to. A preview that has posted nothing holds no ticket and waits on nothing. Guarded by [waiting].
-     */
-    private val ticket = HashMap<Long, Long>()
-
     override fun onListen(
         p0: Any?,
         sink: PigeonEventSink<PreviewEventMessage>,
@@ -59,61 +55,66 @@ class PreviewEventSender(
         sink = null
     }
 
-    /** Hands [event] over to be sent, from whatever thread the preview reports on. */
-    fun post(event: PreviewEventMessage) {
-        synchronized(waiting) {
-            val held = waiting.getOrPut(event.preview) { ArrayList(1) }
-            val last = held.lastOrNull()
-            when {
-                last == null || standsUnsent(last, event) -> held.add(event)
-                else ->
-                    held[held.lastIndex] =
-                        PreviewEventMessage(
-                            preview = event.preview,
-                            status = event.status ?: last.status,
-                            shown = event.shown ?: last.shown,
-                            stats = event.stats ?: last.stats,
-                            size = event.size ?: last.size,
-                        )
+    /**
+     * Hands [event] over to be sent, from whatever thread the preview reports on, and hands back its ticket: the
+     * number of the send that will carry it — the one already on its way, or the one this post starts. The answer
+     * of the call that posted it waits on this, through [awaitSent], and on nothing any other call left behind.
+     */
+    fun post(event: PreviewEventMessage): Long {
+        val rides: Long
+        val starts =
+            synchronized(waiting) {
+                val held = waiting.getOrPut(event.preview) { ArrayList(1) }
+                val last = held.lastOrNull()
+                when {
+                    last == null || standsUnsent(last, event) -> held.add(event)
+                    else ->
+                        held[held.lastIndex] =
+                            PreviewEventMessage(
+                                preview = event.preview,
+                                status = event.status ?: last.status,
+                                shown = event.shown ?: last.shown,
+                                stats = event.stats ?: last.stats,
+                                size = event.size ?: last.size,
+                            )
+                }
+                // The news now rides the send that takes it: the numbered send already on its way, or the one
+                // this post starts.
+                if (posted) {
+                    rides = asked
+                    false
+                } else {
+                    posted = true
+                    asked += 1
+                    rides = asked
+                    true
+                }
             }
-            // The preview's newest news now rides the send that takes it: the numbered send already on its way,
-            // or the one this post starts. That number is the ticket a reply to the preview's own calls waits on.
-            if (posted) {
-                ticket[event.preview] = asked
-                return
-            }
-            posted = true
-            asked += 1
-            ticket[event.preview] = asked
-        }
-        main.post(0) { send() }
+        if (starts) main.post(0) { send() }
+        return rides
     }
 
     /**
-     * Waits until the sends [preview]'s news rode on have been sent, or dropped for having nobody to tell: the
-     * answer of a call comes through this before it is given, so that whatever the preview had told before that
-     * answer was completed reaches Dart before the answer, never after it. The wait is for what this preview
-     * posted, and for nothing another preview has on its way: a call that told no event finds no ticket, or one
-     * already gone, and answers at once.
+     * Waits until the send [ticket] has been sent, or dropped for having nobody to tell: the answer of a call
+     * comes through this before it is given, so that whatever that call had told before it answered reaches Dart
+     * before the answer, never after it. The wait is for the send carrying what the call itself posted, and for
+     * nothing any other call has on its way: a call that posted nothing carries no ticket, and a send already
+     * gone waits on nothing; both answer at once.
      */
-    suspend fun awaitSent(preview: Long) =
+    suspend fun awaitSent(ticket: Long?) =
         suspendCancellableCoroutine { waiter ->
             val waits =
                 synchronized(waiting) {
-                    val rides = ticket[preview] ?: return@synchronized false
-                    if (sent >= rides) return@synchronized false
-                    awaitingSent.add(rides to waiter)
+                    if (ticket == null || sent >= ticket) return@synchronized false
+                    awaitingSent.add(ticket to waiter)
                     true
                 }
             if (!waits) waiter.resume(Unit)
         }
 
-    /** Drops what [preview] has still to send, and its ticket: it has ended, and Dart has nobody left to tell. */
+    /** Drops what [preview] has still to send: it has ended, and Dart has nobody left to tell. */
     fun forget(preview: Long) {
-        synchronized(waiting) {
-            waiting.remove(preview)
-            ticket.remove(preview)
-        }
+        synchronized(waiting) { waiting.remove(preview) }
     }
 
     /**

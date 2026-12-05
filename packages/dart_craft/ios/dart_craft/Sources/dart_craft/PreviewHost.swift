@@ -133,22 +133,22 @@ final class PreviewHost: @unchecked Sendable {
         return found
     }
 
-    /// The answer of one call of a preview: runs `ask` and hands its answer over only once every event the preview
-    /// had posted before that answer was completed has reached Dart — the ready a drawn frame told is heard there
-    /// before the frame's answer, as it was told. The wait is on the sends this preview's news rode on, and on
-    /// nothing another preview has on its way: a preview that told no news of its own — refused call, or none
-    /// that told at all — waits on nothing, and the preview is resolved before anything waits so that one that is
-    /// not there waits on nothing either. The calls a preview answers itself go through here; none answers
-    /// another way.
-    func answered<T>(_ id: Int64, _ ask: (Preview) async throws -> T) async throws -> T {
+    /// The one place a preview call's answer passes through: the preview is resolved before anything waits, so a call
+    /// naming one that is not there is refused at once, waiting on no send; then `ask` runs, and its answer is held
+    /// until the send carrying what that call itself told has gone — the ready its frame told, the frame it put into
+    /// the texture — so Dart hears those before the answer, never after. The wait is on what the call posted and on
+    /// nothing any other call has on its way: a call that told nothing — a refusal that told no status, a stop that
+    /// matched no play — carries no ticket and answers at once, and a refusal that told one waits the same way
+    /// before it is thrown. The calls a preview answers itself go through here; none answers another way.
+    func answered<T>(_ id: Int64, _ ask: (Preview) async throws -> Replied<T>) async throws -> T {
         let preview = try preview(id)
         do {
-            let answer = try await ask(preview)
-            await events.awaitSent(id)
-            return answer
-        } catch {
-            await events.awaitSent(id)
-            throw error
+            let told = try await ask(preview)
+            await events.awaitSent(told.ticket)
+            return told.value
+        } catch let refused as Refused {
+            await events.awaitSent(refused.ticket)
+            throw refused.refusal
         }
     }
 
