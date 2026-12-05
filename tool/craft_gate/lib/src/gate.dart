@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import 'packages.dart';
+import 'run_stop.dart';
 import 'shell.dart';
 import 'stages.dart';
 import 'toolchain.dart';
@@ -19,9 +20,10 @@ final class Gate {
     required this.say,
     Map<String, String>? environment,
     String? operatingSystem,
-    this.interrupts,
+    RunStop? stop,
   }) : environment = environment ?? Platform.environment,
-       operatingSystem = operatingSystem ?? Platform.operatingSystem;
+       operatingSystem = operatingSystem ?? Platform.operatingSystem,
+       stop = stop ?? RunStop.never;
 
   /// The repository's top folder.
   final Directory root;
@@ -45,10 +47,10 @@ final class Gate {
   /// as only a Mac can have Xcode.
   final String operatingSystem;
 
-  /// Ctrl-C, for a stage that has something to give back before it ends: its
-  /// events come only while a stage listens, since a watched signal no longer
-  /// ends the program by itself. None where nothing asks for it.
-  final Stream<void>? interrupts;
+  /// Whether the run has been stopped ([RunStop]), for a stage that holds
+  /// back steps of its own once it has come, or has something to say then.
+  /// One that never comes where nothing stops the run.
+  final RunStop stop;
 
   /// The packages the repository publishes: the ones pub.dev would hold, and
   /// so the ones the stages that speak for pub.dev judge.
@@ -301,8 +303,10 @@ void echoRun(Gate gate, RunResult result) {
 /// gate says in one line that it is skipped and why, and names every stage it
 /// skipped once more before its verdict. A skipped stage neither passes nor
 /// fails. The stages read [environment] and [operatingSystem], each the
-/// process's own when none is given, and [interrupts] is what a stage listens
-/// to for Ctrl-C.
+/// process's own when none is given, and [interrupts] is what stops the run:
+/// heard from the run's first step to its last ([hearStops]), its first event
+/// ends the tool that is running, no stage starts after it, the stage it
+/// stopped stands failed, and the run ends with a failure.
 Future<int> runGate(
   List<String> arguments, {
   required Directory root,
@@ -329,7 +333,8 @@ Future<int> runGate(
 typedef GateOutcome = ({int code, List<String> failed});
 
 /// The run [runGate] is, answering the stages that failed beside the exit
-/// code.
+/// code: a move or a release runs it last, and hands it its [interrupts] for
+/// that step. A run the stop reached before any stage failed names none.
 Future<GateOutcome> runGateStages(
   List<String> arguments, {
   required Directory root,
@@ -351,40 +356,102 @@ Future<GateOutcome> runGateStages(
     }
     return (code: usageError, failed: <String>[]);
   }
-  final gate = Gate(
-    root: root,
-    packages: await packagesOf(root, shell),
+  final (stop, heard) = hearStops(
+    interrupts,
     shell: shell,
-    say: say,
-    environment: environment,
-    operatingSystem: operatingSystem,
-    interrupts: interrupts,
+    said: () => say('gate: stopped: ending the tool that is running.'),
+    askedAgain: () =>
+        say('gate: stopped again: the run has not ended, so it ends now.'),
   );
+  try {
+    return await _stagesRun(
+      arguments,
+      Gate(
+        root: root,
+        packages: await packagesOf(root, shell),
+        shell: shell,
+        say: say,
+        environment: environment,
+        operatingSystem: operatingSystem,
+        stop: stop,
+      ),
+      stages,
+    );
+  } catch (error) {
+    // What the run did before any stage stood to fail — the tree's packages,
+    // its moved locks — can throw for the stop too: that is the stop's
+    // doing, and the run ends as a stopped one, not as a fault of the tree.
+    // A stage that throws after the stop came is caught where it runs.
+    if (!stop.stopped) rethrow;
+    say('gate: stopped: the step at work then threw: $error');
+    return (code: 1, failed: <String>[]);
+  } finally {
+    // The run answers only once the tool the stop ended has gone as far as
+    // it will, within the shell's own bounds.
+    await heard?.cancel();
+    await stop.ended;
+  }
+}
+
+/// The stages [arguments] name, or every one, run over [gate] as
+/// [runGateStages] says, with the run's stop read before and after each.
+Future<GateOutcome> _stagesRun(
+  List<String> arguments,
+  Gate gate,
+  List<Stage> stages,
+) async {
   await _sayMovedLocks(gate);
+  final say = gate.say;
   final failed = <String>[];
   final skipped = <String>[];
+  // No stage starts once the run is stopped. The stage the stop found stands
+  // failed, since what it came to check did not finish, and a stopped run
+  // never answers a pass, even where every stage it ran had passed.
+  bool stopped() => gate.stop.stopped;
   for (final stage in stages) {
     if (arguments.isNotEmpty && !arguments.contains(stage.name)) continue;
-    final missing = await stage.missing?.call(gate);
-    if (missing != null) {
-      say('gate: ${stage.name}: skipped: $missing');
-      skipped.add(stage.name);
-      continue;
+    if (stopped()) break;
+    final bool passed;
+    try {
+      final missing = await stage.missing?.call(gate);
+      if (missing != null && !stopped()) {
+        say('gate: ${stage.name}: skipped: $missing');
+        skipped.add(stage.name);
+        continue;
+      }
+      // A stop that came while the stage was asked what it misses fails the
+      // stage before it starts, as one that comes while it runs fails it.
+      if (!stopped()) say('gate: ${stage.name}: ${stage.what}');
+      passed = !stopped() && await stage.run(gate);
+    } catch (error) {
+      // The stage the stop reached throws for the tool it did not get: its
+      // tool ended at the stop, or the shell then refused what it next
+      // asked. It stands failed beside the stages before it, which are no
+      // less failed for it, and nothing after it starts. What it threw is
+      // said as it is when a step throws before any stage stands.
+      if (!stopped()) rethrow;
+      say('gate: stopped: the step at work then threw: $error');
+      say('gate: ${stage.name}: FAILED');
+      failed.add(stage.name);
+      break;
     }
-    say('gate: ${stage.name}: ${stage.what}');
-    if (await stage.run(gate)) {
+    if (passed && !stopped()) {
       say('gate: ${stage.name}: passed');
     } else {
       say('gate: ${stage.name}: FAILED');
       failed.add(stage.name);
     }
+    if (stopped()) break;
   }
   if (skipped.isNotEmpty) say('gate: skipped: ${skipped.join(' ')}');
-  if (failed.isEmpty) {
+  if (failed.isEmpty && !stopped()) {
     say('gate: passed');
     return (code: 0, failed: failed);
   }
-  say('gate: failed: ${failed.join(' ')}');
+  say(
+    'gate: failed: '
+    '${failed.isEmpty ? 'the run was stopped' : failed.join(' ')}',
+  );
   return (code: 1, failed: failed);
 }
 
