@@ -448,8 +448,9 @@ bool _sameRelease(Parent a, Parent b) =>
 /// a terminated one does ([runParentBuild]); the run says what the stop left,
 /// and answers a failure. A move stopped before its version is raised stands
 /// as a move stopped before its end, for a run on its pin to finish; one
-/// stopped after stands whole and not gated. A release stopped before its
-/// generators have all run is written by the same release again.
+/// stopped after stands whole and not gated. A release stopped once its pin
+/// is written names both steps it still owes: the same release again, and
+/// the gate.
 Future<int> runUpdate(
   List<String> arguments, {
   required Directory root,
@@ -1231,13 +1232,16 @@ Future<int> _release({
   }
   say('update: wrote ${pin.file.path}');
 
-  // The pin names the release from here on, and the same release again
-  // writes whatever files its generators have not, as it does after a
-  // generator that failed.
-  final unwritten =
-      'the pin names the release, and the files its generators write do not '
-      'yet: $updateCommand --release $version writes them.';
-  if (_stoppedLeaving(gate, unwritten)) return 1;
+  // The pin names the release from here on. A stop leaves what the
+  // generators wrote unknown, since one the stop reached may answer the ask
+  // with success having written only part: so both steps still owed are
+  // named, the same release again, which writes whatever files do not stand
+  // as it writes them, and the gate.
+  final owed =
+      'the pin names the release, and what its generators write may not stand '
+      'whole: $updateCommand --release $version writes it, and the release is '
+      'gated before it is committed: $gateCommand';
+  if (_stoppedLeaving(gate, owed)) return 1;
   final failed = <String>[];
   if (await runGenerate(
         arguments: const [],
@@ -1249,15 +1253,7 @@ Future<int> _release({
       0) {
     failed.add('generate');
   }
-  if (_stoppedLeaving(
-    gate,
-    failed.isEmpty
-        ? 'the release stands in the tree as written, and is not gated: gate '
-              'it before it is committed: $gateCommand'
-        : unwritten,
-  )) {
-    return 1;
-  }
+  if (_stoppedLeaving(gate, owed)) return 1;
   final outcome = await runGateStages(
     const [],
     root: root,

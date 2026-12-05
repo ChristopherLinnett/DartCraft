@@ -561,14 +561,6 @@ Stream<void> parentTerminations() => watchedSignals([
   if (!Platform.isWindows) ProcessSignal.sigterm,
 ]);
 
-/// How long a step that finishes a complete parent may run before it is ended
-/// ([_Build._finishing]): the copy of the parts into it, and the making of it
-/// writable and read-only. Measured, the copy of a real parent's three made
-/// parts, 97 MB, took 0.36 s, and making them read-only under 0.01 s. Five
-/// minutes is hundreds of times that, for a machine under load, and bounds
-/// the wait of a stopped run, which leaves these steps at work.
-const _finishingWait = Duration(minutes: 5);
-
 /// The end of a build that was stopped where it asks git about its checkout,
 /// before anything of it is written: [when] says where the stop came.
 final class _Stopped implements Exception {
@@ -746,10 +738,6 @@ final class _Build {
     } on ProcessException catch (error) {
       await _toolSeen();
       return '$what could not start: ${error.message}';
-    } on ToolTimedOut catch (error) {
-      if (error.left is! ToolGone) _toolLeft = error.left;
-      return '$what did not end within ${_finishingWait.inMinutes} minutes'
-          '${error.atWork}';
     } finally {
       _sealing = false;
     }
@@ -760,8 +748,8 @@ final class _Build {
 
   /// Runs a step that finishes a complete parent as what the build gives
   /// back ([Shell.giveBack]), so neither a stop of the build nor one of the
-  /// run it is a step of ends it, and says what it printed. Answers its exit
-  /// code.
+  /// run it is a step of ends it, and it runs to its end as any step of the
+  /// build does; then says what it printed. Answers its exit code.
   Future<int> _finishing(
     String executable,
     List<String> arguments,
@@ -771,7 +759,6 @@ final class _Build {
       executable,
       arguments,
       directory: directory,
-      within: _finishingWait,
     );
     _echo(given.stdout);
     _echo(given.stderr);

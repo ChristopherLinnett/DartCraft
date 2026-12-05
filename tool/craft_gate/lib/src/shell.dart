@@ -89,35 +89,32 @@ abstract interface class Shell {
   /// back once its work is over, a simulator it booted among it, or as a
   /// step that finishes what is complete, a built parent made read-only, and
   /// answers its exit code beside what it printed. It is the one tool
-  /// [endRunning] never ends: it is not ended as it starts after a stop, nor
-  /// refused after a start the stop gave up on, so a stopped run still gives
-  /// back what its stage took. Its start is waited for [within], and one that
-  /// has not answered by then is given up on, as [endRunning] gives up on
-  /// one, and throws a [ProcessException] that says so. Its input is closed
-  /// as soon as it stands, and one that has not ended within [within] from
-  /// then is ended through its own handle, as [endRunning] ends a tool, and
-  /// throws a [ToolTimedOut] that says what became of it.
+  /// [endRunning] neither ends nor refuses, so a stopped run still gives back
+  /// what its stage took, and it is waited for as [run] waits: as long as it
+  /// takes, or, with a [timeout], ended at it through its own handle, as
+  /// [endRunning] ends a tool, throwing a [ToolTimedOut] that says what
+  /// became of it.
   Future<RunResult> giveBack(
     String executable,
     List<String> arguments, {
     required Directory directory,
-    required Duration within,
+    Duration? timeout,
   });
 
   /// Ends the tool this shell started with [run], [read], [capture] or
   /// [converse] that has not ended, through its own handle: asked to end, then
-  /// killed, and a tool started from here on, but with [giveBack], goes the
-  /// same way. A tool whose start is under way is waited for and ended as soon
-  /// as it stands. A run stopped by a signal ends its tool with itself, so it
-  /// goes on writing no longer than the lock is held. Answers what became of
-  /// it; the [run] or [capture] of a tool that is not [ToolGone] stops waiting
+  /// killed. A tool whose start is under way is waited for and ended as soon
+  /// as it stands. From here on every one of those four calls is refused, as
+  /// a start that fails is, and starts nothing: only [giveBack] still starts
+  /// a tool. A run stopped by a signal ends its tool with itself, so it goes
+  /// on writing no longer than the lock is held. Answers what became of it;
+  /// the [run] or [capture] of a tool that is not [ToolGone] stops waiting
   /// for it and answers a failure, and the [converse] of one throws. A start
   /// that answers after it was given up on is ended through the handle it
-  /// gives, and nothing more is started but a give-back. Nothing the tool
-  /// started in turn is looked for or signalled: that is the tool's to end.
-  /// On Windows the ask is itself the end: Dart's kill terminates a process
-  /// outright there, so a tool has no grace to end what it started. A shell
-  /// that stands in for tools ends nothing.
+  /// gives. Nothing the tool started in turn is looked for or signalled: that
+  /// is the tool's to end. On Windows the ask is itself the end: Dart's kill
+  /// terminates a process outright there, so a tool has no grace to end what
+  /// it started. A shell that stands in for tools ends nothing.
   Future<ToolEnding> endRunning();
 }
 
@@ -152,9 +149,9 @@ final class ToolStartUnanswered extends ToolEnding {
   const ToolStartUnanswered();
 }
 
-/// What a [Shell.run] with a limit, or a [Shell.converse], throws when its tool
-/// was still running at the limit, once the tool has been ended as
-/// [Shell.endRunning] ends one.
+/// What a [Shell.run] or a [Shell.giveBack] with a limit, or a
+/// [Shell.converse], throws when its tool was still running at the limit, once
+/// the tool has been ended as [Shell.endRunning] ends one.
 final class ToolTimedOut extends TimeoutException {
   /// The run of [executable] that outlived [limit] and left [left].
   ToolTimedOut(String executable, Duration limit, this.left)
@@ -196,9 +193,13 @@ final class SystemShell implements Shell {
   /// on writing after its run has gone. What a stage gives back is never it.
   Future<_Tool>? _running;
 
-  /// Whether the run has been stopped: a tool started from then on is ended
-  /// as soon as it stands, but what a stage gives back.
-  var _ending = false;
+  /// Completed once the run has been stopped ([endRunning]): no tool starts
+  /// from then on but what a stage gives back, and a wait for a tool's pipes
+  /// lasts no longer than [endingWait] from then.
+  final _stopped = Completer<void>();
+
+  /// Whether the run has been stopped.
+  bool get _ending => _stopped.isCompleted;
 
   /// Whether a tool this shell could not end may still be running.
   var _heldOpen = false;
@@ -207,15 +208,15 @@ final class SystemShell implements Shell {
   /// the run that asked for it stops waiting as well.
   final _startGivenUp = Completer<void>();
 
-  /// The endings of the tools whose starts answered after they were given up
-  /// on, which the program stays for: leaving sooner would leave them
-  /// unkilled.
-  final _lateEndings = <Future<ToolEnding>>[];
+  /// The ending of a tool whose start answered after it was given up on, which
+  /// the program stays for: leaving sooner would leave it unkilled.
+  Future<ToolEnding>? _lateEnding;
 
   /// The machine's own tools. [endingWait] is the one bound on every wait a
-  /// stopped run makes for a tool, except the wait between asking a tool to
-  /// end and killing it, which [endGrace] bounds by itself. [starter] is what
-  /// starts each tool.
+  /// stopped run makes for the tool its stop reached, except the wait between
+  /// asking that tool to end and killing it, which [endGrace] bounds by
+  /// itself; what a stage gives back is waited for as [giveBack] says.
+  /// [starter] is what starts each tool.
   SystemShell({
     this.endingWait = const Duration(seconds: 5),
     this.endGrace = defaultEndGrace,
@@ -239,8 +240,7 @@ final class SystemShell implements Shell {
   /// what the one tool whose end was measured took, so a tool slower than
   /// that on a loaded machine still goes by asking; and a run stopped at a
   /// tool that never ends waits fifteen seconds at it in all — this grace
-  /// and [endingWait] after each signal — which is bounded and named, and
-  /// less than the gate's own tools may outlive their deadlines by. On
+  /// and [endingWait] after each signal — which is bounded and named. On
   /// Windows the ask ends a tool outright ([Shell.endRunning]), so no tool
   /// there has the grace to use.
   static const defaultEndGrace = Duration(seconds: 10);
@@ -278,29 +278,45 @@ final class SystemShell implements Shell {
         : ProcessStartMode.normal,
     until: timeout == null
         ? (tool) => tool.ended
-        : (tool) => _within(tool, timeout, executable),
+        : (tool) => _awaited(
+            tool,
+            executable,
+            timeout,
+            _Reading(tool, findings: stdout.add, warnings: stderr.add),
+          ),
   );
 
-  /// [run] with a limit. The tool writes into pipes of this one, which hands
-  /// the words on, and never into the streams this process inherited: a helper
-  /// that outlives its tool would hold those open, and whoever reads the gate's
-  /// output would wait on it after the gate had ended. At the deadline the tool
-  /// is ended the one way every tool is, through its own handle, and what it
-  /// started in turn is left alone: the wait for its words is bounded instead.
-  Future<int> _within(_Tool tool, Duration timeout, String executable) async {
+  /// Waits for [tool], its input closed and its pipes read by [reading], and
+  /// answers its exit code: [run] with a limit, and [giveBack]. The tool
+  /// writes into pipes of this one and never into the streams this process
+  /// inherited: a helper that outlives its tool would hold those open, and
+  /// whoever reads the gate's output would wait on it after the gate had
+  /// ended. A tool still running at [timeout], where one is given, is ended
+  /// the one way every tool is, through its own handle, and a [ToolTimedOut]
+  /// says what became of it. What it started in turn is left alone, so the
+  /// wait for its last words is bounded instead.
+  Future<int> _awaited(
+    _Tool tool,
+    String executable,
+    Duration? timeout,
+    _Reading reading,
+  ) async {
     unawaited(tool.process.stdin.close().then<void>((_) {}, onError: (_) {}));
-    final reading = _Reading(tool, findings: stdout.add, warnings: stderr.add);
     final int code;
-    try {
-      code = await tool.ended.timeout(timeout);
-    } on TimeoutException {
-      final left = await _ended(tool);
-      await reading.end(within: Duration.zero);
-      throw ToolTimedOut(executable, timeout, left);
+    if (timeout == null) {
+      code = await tool.ended;
+    } else {
+      try {
+        code = await tool.ended.timeout(timeout);
+      } on TimeoutException {
+        final left = await _ended(tool);
+        await reading.end((_) async {});
+        throw ToolTimedOut(executable, timeout, left);
+      }
     }
-    // Its last words may still be in the pipes; what it left running may
-    // hold them open for as long as it lives, so this wait has its own end.
-    await reading.end(within: _lastWordsGrace);
+    await reading.end(
+      (closed) => closed.timeout(_lastWordsGrace, onTimeout: () {}),
+    );
     return code;
   }
 
@@ -336,51 +352,41 @@ final class SystemShell implements Shell {
     until: (tool) async {
       final printed = _Printed(tool);
       final exitCode = await tool.ended;
-      // A stopped run is owed no more of what was printed than comes within
-      // its wait: a tool that would not end, or a helper it left, holds its
-      // pipes open while it lives.
-      final (findings, warnings) = await printed.read(
-        within: _ending ? endingWait : null,
-      );
+      // A tool that would not end, or a helper it left, holds its pipes open
+      // while it lives, so a stopped run is owed no more of what was printed
+      // than comes within its wait, whenever the stop comes.
+      await printed.reading.end(_untilStopped);
+      final (findings, warnings) = printed.taken;
       return RunResult(exitCode, findings, warnings);
     },
   );
+
+  /// Waits for [closed] as long as it takes, but no longer than [endingWait]
+  /// from the stop of the run, whether the stop came before this wait or
+  /// comes during it.
+  Future<void> _untilStopped(Future<void> closed) => Future.any([
+    closed,
+    _stopped.future.then((_) => closed.timeout(endingWait, onTimeout: () {})),
+  ]);
 
   @override
   Future<RunResult> giveBack(
     String executable,
     List<String> arguments, {
     required Directory directory,
-    required Duration within,
+    Duration? timeout,
   }) async {
-    // Never held for [endRunning], so a stop leaves it at work, and its start
-    // has a bound of its own: a stopped run gives back what its stage took
-    // even after a start the stop gave up on.
-    final tool = await _stood(
-      _started(executable, arguments, directory, null, ProcessStartMode.normal),
-      within,
+    // Never held for [endRunning], so a stop neither refuses nor ends it.
+    final tool = await _started(
+      executable,
+      arguments,
+      directory,
+      null,
+      ProcessStartMode.normal,
     );
-    if (tool == null) {
-      throw ProcessException(
-        executable,
-        arguments,
-        'its start did not answer within ${within.inMilliseconds} ms, and is '
-        'no longer waited for',
-      );
-    }
-    unawaited(tool.process.stdin.close().then<void>((_) {}, onError: (_) {}));
     final printed = _Printed(tool);
-    final int exitCode;
-    try {
-      exitCode = await tool.ended.timeout(within);
-    } on TimeoutException {
-      final left = await _ended(tool);
-      await printed.read(within: Duration.zero);
-      throw ToolTimedOut(executable, within, left);
-    }
-    // What it left running may hold its pipes open for as long as it lives,
-    // so its last words are waited for as a timed run's are.
-    final (findings, warnings) = await printed.read(within: _lastWordsGrace);
+    final exitCode = await _awaited(tool, executable, timeout, printed.reading);
+    final (findings, warnings) = printed.taken;
     return RunResult(exitCode, findings, warnings);
   }
 
@@ -438,43 +444,30 @@ final class SystemShell implements Shell {
 
   @override
   Future<ToolEnding> endRunning() async {
-    _ending = true;
+    if (!_stopped.isCompleted) _stopped.complete();
     final starting = _running;
     if (starting == null) return const ToolGone();
-    final _Tool? tool;
+    final _Tool tool;
     try {
-      tool = await _stood(starting, endingWait);
+      tool = await starting.timeout(endingWait);
     } on ProcessException {
       // It never stood, so there is nothing to end.
       return const ToolGone();
-    }
-    if (tool == null) {
-      // Without a handle nothing can be ended yet, and the run no longer
-      // waits: nothing more is started, since a system that left one start
-      // unanswered may leave the next one too.
+    } on TimeoutException {
+      // Without a handle nothing can be ended yet, and a tool may stand after
+      // this: the lock is kept for it, and the run no longer waits. Should the
+      // handle come while the program is still here, it is ended through it;
+      // a start that fails by then has left nothing to end.
+      _heldOpen = true;
       if (!_startGivenUp.isCompleted) _startGivenUp.complete();
+      unawaited(
+        starting.then<void>((late) {
+          _lateEnding = _ended(late);
+        }, onError: (Object _) {}),
+      );
       return const ToolStartUnanswered();
     }
     return _ended(tool);
-  }
-
-  /// The tool [starting] stands as, or null once [bound] has passed with no
-  /// handle: the program no longer waits for it, and a tool may stand after
-  /// this, so the lock is kept for it. Should the handle come while the
-  /// program is still here, the tool is ended through it; a start that fails
-  /// by then has left nothing to end.
-  Future<_Tool?> _stood(Future<_Tool> starting, Duration bound) async {
-    try {
-      return await starting.timeout(bound);
-    } on TimeoutException {
-      _heldOpen = true;
-      unawaited(
-        starting.then<void>((late) {
-          _lateEndings.add(_ended(late));
-        }, onError: (Object _) {}),
-      );
-      return null;
-    }
   }
 
   /// Ends the program now, with the [exitCode] already set, when a tool could
@@ -487,7 +480,7 @@ final class SystemShell implements Shell {
     if (!_heldOpen) return;
     // A terminal that has closed fails this as it fails every other write.
     await stdout.flush().then<void>((_) {}, onError: (Object _) {});
-    await Future.wait(_lateEndings);
+    await _lateEnding;
     exit(exitCode);
   }
 
@@ -516,6 +509,8 @@ final class SystemShell implements Shell {
 
   /// Starts a tool and answers what [until] makes of it, holding it for
   /// [endRunning] from the moment its start is asked for until it is done.
+  /// Once the run is stopped nothing is started: the stop ends what runs, and
+  /// a tool that stands after it would be one more for it to end.
   Future<T> _whileRunning<T>(
     String executable,
     List<String> arguments,
@@ -524,13 +519,11 @@ final class SystemShell implements Shell {
     required ProcessStartMode mode,
     required Future<T> Function(_Tool tool) until,
   }) async {
-    // A tool started now could lose its handle to the wait given up below,
-    // and a system that left one start unanswered may leave this one too.
-    if (_startGivenUp.isCompleted) {
+    if (_ending) {
       throw ProcessException(
         executable,
         arguments,
-        'not started: the run was stopped and an earlier start never answered',
+        'not started: the run was stopped',
       );
     }
     final starting = _started(
@@ -553,7 +546,8 @@ final class SystemShell implements Shell {
           ),
         ),
       ]);
-      if (_ending) await _ended(tool);
+      // A stop that came while the start was under way ends this tool as it
+      // stands ([endRunning]), so what it prints as it ends is read from now.
       return await until(tool);
     } finally {
       if (identical(_running, starting)) _running = null;
@@ -583,36 +577,34 @@ final class _Reading {
   /// Completed once both pipes have closed.
   late final Future<void> _closed;
 
-  /// Waits for both pipes to close, no longer than [within] where it is
-  /// given, and then stops reading them: a pipe still read keeps this program
-  /// alive, and what a tool left running may hold its pipes open for as long
-  /// as it lives.
-  Future<void> end({Duration? within}) async {
-    await (within == null
-        ? _closed
-        : _closed.timeout(within, onTimeout: () {}));
+  /// Waits for what [wait] makes of the closing of both pipes, and then stops
+  /// reading them: a pipe still read keeps this program alive, and what a
+  /// tool left running may hold its pipes open for as long as it lives.
+  Future<void> end(Future<void> Function(Future<void> closed) wait) async {
+    await wait(_closed);
     await _findings.cancel();
     await _warnings.cancel();
   }
 }
 
 /// What a tool prints where findings go and where warnings go, kept as it
-/// comes ([_Reading]). What a tool prints is judged as it is, and bytes no
+/// comes by its [reading]. What a tool prints is judged as it is, and bytes no
 /// encoding names are kept as they came: a verdict must not rest on how one
 /// line decodes.
 final class _Printed {
   _Printed(_Tool tool) {
-    _reading = _Reading(tool, findings: _findings.add, warnings: _warnings.add);
+    reading = _Reading(tool, findings: _findings.add, warnings: _warnings.add);
   }
 
   final _findings = BytesBuilder();
   final _warnings = BytesBuilder();
-  late final _Reading _reading;
+
+  /// The reading of the tool's pipes, which whoever waits for the tool ends.
+  late final _Reading reading;
 
   /// What was printed where findings go and where warnings go, once the
-  /// reading has ended as [_Reading.end] ends it.
-  Future<(String, String)> read({Duration? within}) async {
-    await _reading.end(within: within);
+  /// [reading] has ended.
+  (String, String) get taken {
     const decode = Utf8Decoder(allowMalformed: true);
     return (
       decode.convert(_findings.takeBytes()),

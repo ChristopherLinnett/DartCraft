@@ -1462,12 +1462,12 @@ final class _SimulatorHeld {
 
 /// Runs `xcrun simctl` with [arguments], for [_simctlWait] at most: as the
 /// stage's work, which a stop ends, or, [givingBack], as what the stage gives
-/// back, which runs to its end after a stop as before one ([Shell.giveBack]).
-/// Answers why it did not do what it was asked, or null where it did, and its
-/// exit code, which is null where it could not start or had not ended by then
-/// and negative where a signal ended it: a stop ends the stage's work, and a
-/// second Ctrl-C at a terminal reaches the tool itself. In none of these has
-/// it said what became of what it asked.
+/// back, which a stop neither refuses nor ends ([Shell.giveBack]). Answers
+/// why it did not do what it was asked, or null where it did, and its exit
+/// code, which is null where it had not ended by then and negative where a
+/// signal ended it: a stop ends the stage's work, and a second Ctrl-C at a
+/// terminal reaches the tool itself. In neither case has it said what became
+/// of what it asked.
 Future<({int? code, String? fault})> _simctl(
   Gate gate,
   List<String> arguments, {
@@ -1482,7 +1482,7 @@ Future<({int? code, String? fault})> _simctl(
         'xcrun',
         simctl,
         directory: gate.root,
-        within: _simctlWait,
+        timeout: _simctlWait,
       );
       echoRun(gate, given);
       code = given.exitCode;
@@ -1505,8 +1505,6 @@ Future<({int? code, String? fault})> _simctl(
           '$command did not end within ${error.duration?.inSeconds} seconds'
           '${error.atWork}',
     );
-  } on ProcessException catch (error) {
-    return (code: null, fault: '$command could not start: ${error.message}');
   }
 }
 
@@ -1635,7 +1633,7 @@ final class _TestSimulator {
         'xcrun',
         simctlListArguments,
         directory: _gate.root,
-        within: _simctlWait,
+        timeout: _simctlWait,
       );
       return listed.exitCode == 0
           ? _simulatorsIn(simctlListingOf(listed.stdout))

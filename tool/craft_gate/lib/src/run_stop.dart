@@ -10,8 +10,8 @@ import 'shell.dart';
 /// The gate reads [stopped] before each stage, an update before each step
 /// from the parent's build or the pin's write on, and the `ios` stage before
 /// each of its own, so none of them starts after the stop; a part that starts
-/// after it finds it come already, and a tool any part starts after it is
-/// ended as it starts ([Shell.endRunning]), but for what is given back
+/// after it finds it come already, and a tool any part asks for after it is
+/// refused ([Shell.endRunning]), but for what is given back
 /// ([Shell.giveBack]). A part with something to say when the stop comes waits
 /// on [came], and one that removes what the tool wrote, or gives back a lock
 /// that would outlive the program, reads [ended] first, since a tool the stop

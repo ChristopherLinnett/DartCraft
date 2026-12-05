@@ -42,7 +42,7 @@ Future<void> main(List<String> arguments) async {
         'sh',
         words,
         directory: Directory.current,
-        within: limit,
+        timeout: limit,
       );
       stdout.writeln('gave back ${given.exitCode}: ${given.stdout.trim()}');
     case 'stopped capture':
@@ -552,32 +552,55 @@ void main() {
       );
     });
 
-    test('asked after the run is stopped is ended as it starts and answers '
-        'nothing, though its tool answers the ask with success', () async {
-      final recorded = _Recorded(
-        handsOverOnce: () => _exists(folder, 'trapped'),
-      );
-      final shell = SystemShell(starter: recorded.start);
-      expect(await shell.endRunning(), isA<ToolGone>());
-      expect(
-        await shell.read('sh', [
-          '-c',
-          _answersTheAskWithZero,
-        ], directory: folder),
-        isNull,
-      );
-      expect(
-        await recorded.processes.single.exitCode,
-        0,
-        reason: 'the ask met the answer the tool had set before it',
-      );
-    });
-
     test('that no stop reached answers what its tool printed', () async {
       expect(
         await SystemShell().read('sh', ['-c', 'echo kept'], directory: folder),
         'kept\n',
       );
+    });
+  });
+
+  group('a run that is stopped', () {
+    late Directory folder;
+    setUp(
+      () => folder = Directory.systemTemp.createTempSync('craft-gate-shell'),
+    );
+    tearDown(() => folder.deleteSync(recursive: true));
+
+    test('starts nothing it is asked for from then on, refusing it as a start '
+        'that fails is refused, but what a stage gives back', () async {
+      final recorded = _Recorded();
+      final shell = SystemShell(starter: recorded.start);
+      expect(await shell.endRunning(), isA<ToolGone>());
+      const words = ['-c', 'echo started'];
+      const limit = Duration(seconds: 20);
+      await expectLater(
+        shell.run('sh', words, directory: folder),
+        throwsA(isA<ProcessException>()),
+      );
+      await expectLater(
+        shell.run('sh', words, directory: folder, timeout: limit),
+        throwsA(isA<ProcessException>()),
+      );
+      await expectLater(
+        shell.capture('sh', words, directory: folder),
+        throwsA(isA<ProcessException>()),
+      );
+      await expectLater(
+        shell.converse<void>(
+          'sh',
+          words,
+          directory: folder,
+          timeout: limit,
+          talk: (printed, say) async {},
+        ),
+        throwsA(isA<ProcessException>()),
+      );
+      expect(await shell.read('sh', words, directory: folder), isNull);
+      expect(recorded.processes, isEmpty, reason: 'no tool was started');
+      final given = await shell.giveBack('sh', words, directory: folder);
+      expect(given.stdout, 'started\n');
+      expect(recorded.processes, hasLength(1));
     });
   });
 
@@ -587,6 +610,66 @@ void main() {
       () => folder = Directory.systemTemp.createTempSync('craft-gate-shell'),
     );
     tearDown(() => folder.deleteSync(recursive: true));
+
+    test('whose tool has ended waits for what it printed no longer than the '
+        'wait a stop that comes then sets, so a helper the tool left holding '
+        'its output holds no stopped run', () async {
+      addTearDown(() => _release(folder));
+      final recorded = _Recorded();
+      final shell = SystemShell(
+        starter: recorded.start,
+        endingWait: const Duration(milliseconds: 500),
+      );
+      final capturing = shell.capture('sh', [
+        '-c',
+        '$_helper echo said',
+      ], directory: folder);
+      expect(await _eventually(() => recorded.processes.isNotEmpty), isTrue);
+      expect(await recorded.processes.single.exitCode, 0);
+      // A timer fires only once every microtask queued before it has run, so
+      // the capture, woken by the same exit, now waits on the helper's hold
+      // of its output.
+      await Future<void>.delayed(Duration.zero);
+      expect(await shell.endRunning(), isA<ToolGone>());
+      final captured = await capturing.timeout(
+        const Duration(seconds: 10),
+        onTimeout: () => fail(
+          'the capture still waited for what was printed 10 s after the stop',
+        ),
+      );
+      expect(captured.exitCode, 0);
+      expect(captured.stdout, 'said\n');
+      expect(
+        _exists(folder, 'ended'),
+        isFalse,
+        reason: 'the helper still held the output',
+      );
+    });
+
+    test('whose start the stop meets reads what its tool prints as it ends, '
+        'so the tool ends within its grace', () async {
+      var stopAsked = false;
+      final recorded = _Recorded(
+        handsOverOnce: () => stopAsked && _exists(folder, 'trapped'),
+      );
+      final shell = SystemShell(
+        starter: recorded.start,
+        endGrace: const Duration(seconds: 5),
+      );
+      // More than a pipe holds, printed only once the tool is asked to end.
+      final capturing = shell.capture('sh', [
+        '-c',
+        r"trap 'head -c 200000 /dev/zero; exit 0' TERM; : > trapped; n=0; "
+            r'while [ $n -lt 150 ]; do sleep 0.1; n=$((n+1)); done',
+      ], directory: folder);
+      expect(await _eventually(() => _exists(folder, 'trapped')), isTrue);
+      final ending = shell.endRunning();
+      stopAsked = true;
+      expect(await ending, isA<ToolGone>());
+      final captured = await capturing;
+      expect(captured.exitCode, 0, reason: 'the tool ended at the ask');
+      expect(captured.stdout.length, 200000);
+    });
 
     test('the run stopped ends its reading of what was printed when the wait '
         'for it is over, so a helper its tool left holding its output holds '
@@ -618,12 +701,10 @@ void main() {
         'and answers its exit code and what it printed', () async {
       final shell = SystemShell();
       expect(await shell.endRunning(), isA<ToolGone>());
-      final given = await shell.giveBack(
-        'sh',
-        ['-c', 'pwd; echo warned >&2; exit 3'],
-        directory: folder,
-        within: const Duration(seconds: 30),
-      );
+      final given = await shell.giveBack('sh', [
+        '-c',
+        'pwd; echo warned >&2; exit 3',
+      ], directory: folder);
       expect(given.exitCode, 3);
       expect(given.stdout.trim(), folder.resolveSymbolicLinksSync());
       expect(given.stderr, 'warned\n');
@@ -632,12 +713,10 @@ void main() {
     test('is never the tool a stop ends', () async {
       final recorded = _Recorded();
       final shell = SystemShell(starter: recorded.start);
-      final giving = shell.giveBack(
-        'sh',
-        ['-c', _waitsForGo],
-        directory: folder,
-        within: const Duration(seconds: 30),
-      );
+      final giving = shell.giveBack('sh', [
+        '-c',
+        _waitsForGo,
+      ], directory: folder);
       expect(await _eventually(() => recorded.processes.isNotEmpty), isTrue);
       expect(
         await shell.endRunning(),
@@ -650,24 +729,54 @@ void main() {
       expect(given.stdout, 'given\n');
     });
 
-    test('is ended through its own handle past its bound, and says what '
+    test('is ended through its own handle past its limit, and says what '
         'became of it', () async {
       final recorded = _Recorded();
       final shell = SystemShell(starter: recorded.start);
-      const within = Duration(milliseconds: 500);
+      const limit = Duration(milliseconds: 500);
       await expectLater(
         shell.giveBack(
           'sh',
           ['-c', 'exec sleep 30'],
           directory: folder,
-          within: within,
+          timeout: limit,
         ),
-        throwsA(_endedAtTheLimit('sh', within)),
+        throwsA(_endedAtTheLimit('sh', limit)),
       );
       expect(
         await recorded.processes.single.exitCode,
         -ProcessSignal.sigterm.signalNumber,
       );
+    });
+
+    test('waits for its start as long as it takes, past the wait a stop '
+        'gives the start of the work', () async {
+      final stands = Completer<void>();
+      final shell = SystemShell(
+        endingWait: const Duration(milliseconds: 20),
+        starter: startsAs(
+          (executable) => switch (executable) {
+            'tool' => Completer<Process>().future,
+            'sh' => stands.future.then(
+              (_) => Process.start('sh', ['-c', 'echo given']),
+            ),
+            _ => null,
+          },
+        ),
+      );
+      final giving = shell.giveBack('sh', const [], directory: folder);
+      final refused = expectLater(
+        shell.run('tool', const [], directory: folder),
+        throwsA(isA<ProcessException>()),
+      );
+      // The work's start is given up on once the stop's wait has passed, and
+      // the give-back's start, asked before it, has not answered either.
+      expect(await shell.endRunning(), isA<ToolStartUnanswered>());
+      await refused;
+      stands.complete();
+      final given = await giving;
+      expect(given.exitCode, 0);
+      expect(given.stdout, 'given\n');
     });
 
     test(
@@ -688,44 +797,14 @@ void main() {
         );
         expect(await shell.endRunning(), isA<ToolStartUnanswered>());
         await refused;
-        final given = await shell.giveBack(
-          'sh',
-          ['-c', 'echo given'],
-          directory: folder,
-          within: const Duration(seconds: 30),
-        );
+        final given = await shell.giveBack('sh', [
+          '-c',
+          'echo given',
+        ], directory: folder);
         expect(given.exitCode, 0);
         expect(given.stdout, 'given\n');
       },
     );
-
-    test('gives up a start that does not answer within its bound, saying so, '
-        'and ends the tool through the handle the start gives later', () async {
-      final start = Completer<Process>();
-      final shell = SystemShell(
-        endingWait: const Duration(milliseconds: 20),
-        endGrace: const Duration(milliseconds: 20),
-        starter: startsAs((_) => start.future),
-      );
-      const within = Duration(milliseconds: 200);
-      await expectLater(
-        shell
-            .giveBack('tool', const [], directory: folder, within: within)
-            .timeout(const Duration(seconds: 10)),
-        throwsA(
-          isA<ProcessException>().having(
-            (error) => error.message,
-            'message',
-            'its start did not answer within 200 ms, and is no longer '
-                'waited for',
-          ),
-        ),
-      );
-      final late = StuckProcess();
-      start.complete(late);
-      expect(await _eventually(() => late.signals.length == 2), isTrue);
-      expect(late.signals, [ProcessSignal.sigterm, ProcessSignal.sigkill]);
-    });
 
     test('ends its reading of what was printed when the wait for it is over, '
         'keeping what came, so a helper its tool left holding its output '

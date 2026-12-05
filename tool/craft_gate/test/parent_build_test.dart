@@ -1745,9 +1745,9 @@ void main() {
       );
       expect(shell.endings, 1, reason: 'a termination ends the tool at work');
       expect(
-        shell.timeouts,
-        contains('chmod -R a-w ${builtParentIn(parents.path, commit).path}'),
-        reason: 'the seal is given back, which no stop ends, within its bound',
+        shell.timeouts.keys.where((command) => command.startsWith('chmod')),
+        isEmpty,
+        reason: 'the seal runs to its end, as every step of the build does',
       );
       expectReadOnly(builtParentIn(parents.path, commit));
       expect(buildLockIn(parents.path).existsSync(), isFalse);
@@ -2471,11 +2471,18 @@ Future<void> main() async {
 
     test('a tool whose start was under way when the run was stopped is '
         'ended as soon as it stands', () async {
-      final system = SystemShell();
-      expect(await system.endRunning(), isA<ToolGone>());
-      final code = await system
-          .run('sleep', ['30'], directory: sandbox)
-          .timeout(const Duration(seconds: 20));
+      final stands = Completer<void>();
+      final system = SystemShell(
+        starter: startsAs(
+          (executable) =>
+              stands.future.then((_) => Process.start(executable, ['30'])),
+        ),
+      );
+      final running = system.run('sleep', ['30'], directory: sandbox);
+      final ending = system.endRunning();
+      stands.complete();
+      expect(await ending, isA<ToolGone>());
+      final code = await running.timeout(const Duration(seconds: 20));
       expect(code, isNot(0));
     });
 
@@ -2748,8 +2755,7 @@ Future<void> main() async {
             isA<ProcessException>().having(
               (error) => error.message,
               'message',
-              'not started: the run was stopped and an earlier start never '
-                  'answered',
+              'not started: the run was stopped',
             ),
           ),
         );

@@ -149,6 +149,14 @@ String _ungated(_World world, String from) =>
 /// What the shell's stand-in says of a start the stop gave up on.
 const _startGivenUp = 'its start did not answer, and is no longer waited for';
 
+/// What a release stopped once its pin is written says last, whatever the
+/// step the stop reached answered.
+const _releaseStopped =
+    'update: stopped: the pin names the release, and what its generators '
+    'write may not stand whole: dart run craft_gate:update --release 0.1.0 '
+    'writes it, and the release is gated before it is committed: '
+    'dart run craft_gate:gate';
+
 /// The paths of the files that differ between two snapshots.
 Set<String> _changed(Map<String, String> before, Map<String, String> after) => {
   for (final path in {...before.keys, ...after.keys})
@@ -404,7 +412,8 @@ final class _World {
   /// `seal` for its chmod), for a run [updateStoppedAt] stops there. A step
   /// that writes is then ended by the stop before it writes anything, and
   /// answers as the shell answers a tool the stop ended ([_endedByTheStop]),
-  /// but for the seal given back ([_seal]); the surface program has answered
+  /// but where it answers the stop itself ([answersTheStop]) and for the seal
+  /// given back ([_seal]); the surface program has answered
   /// in full when the stop comes, as a tool that ends just as a stop comes
   /// has.
   final _stopsWhile = <String, void Function()>{};
@@ -415,8 +424,13 @@ final class _World {
     final stop = _stopsWhile[event];
     if (stop == null) return null;
     stop();
-    return _endedByTheStop();
+    return answersTheStop ? null : _endedByTheStop();
   }
+
+  /// Whether a stand-in step the stop reaches answers the ask to end as a
+  /// tool with a handler of its own may: it goes on to write what it writes,
+  /// and answers success.
+  bool answersTheStop = false;
 
   /// What the shell answers for a tool the stop ended: the code of SIGTERM,
   /// or, where the stop gave up on the tool's start
@@ -1077,20 +1091,25 @@ void main() {
     }
 
     test('a release stopped while its generators run starts no gate after '
-        'them, and the same release again writes what they did not', () async {
+        'them, names both steps it still owes, and the same release again '
+        'writes what they did not', () async {
       core();
       expect(await world.updateStoppedAt('generate', releasing), 1);
-      expect(
-        world.said.last,
-        'update: stopped: the pin names the release, and the files its '
-        'generators write do not yet: dart run craft_gate:update --release '
-        '0.1.0 writes them.',
-      );
+      expect(world.said.last, _releaseStopped);
       expect(world.events.where((each) => each.startsWith('gate')), isEmpty);
       expect(world.tree['lib/generated/pin.dart'], isNot(contains('released')));
       expect(await world.update(['--release', '0.1.0']), 0);
       expect(world.tree['lib/generated/pin.dart'], contains('released'));
       expect(world.said.last, 'update: released at 0.1.0.');
+    });
+
+    test('a release whose generator answers the stop with success, having '
+        'written, still names both steps it owes', () async {
+      core();
+      world.answersTheStop = true;
+      expect(await world.updateStoppedAt('generate', releasing), 1);
+      expect(world.said.last, _releaseStopped);
+      expect(world.events.where((each) => each.startsWith('gate')), isEmpty);
     });
 
     test('a second release, which takes the places from the pin\'s block, '

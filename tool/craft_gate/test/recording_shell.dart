@@ -15,11 +15,10 @@ RunResult javaVersion(String major) =>
 /// that would be the test agreeing with itself.
 ///
 /// Once the run has asked it to end its tool ([endRunning]) it answers as the
-/// shell it stands in for does: every tool started from then on is ended as
-/// it starts, so a scripted run answers what a tool ended by SIGTERM exits
-/// with, a capture that with nothing printed, a read null and a conversation
-/// nothing, none of them scripted, and only a give-back ([giveBack]) runs to
-/// its end. Each is still recorded.
+/// shell it stands in for does ([Shell.endRunning]): a run, capture or
+/// conversation it scripts is refused, as a start that fails is, and a read
+/// it scripts answers null; only a give-back ([giveBack]) still runs. Each
+/// ask is still recorded.
 final class RecordingShell implements Shell {
   /// A shell whose runs answer as [exitCodeOf] scripts them and whose
   /// captures answer as [captureOf] scripts them, each defaulting to a clean
@@ -94,12 +93,16 @@ final class RecordingShell implements Shell {
   int endings = 0;
 
   /// Whether the run has asked for its tool to be ended: from then on every
-  /// tool but a give-back is ended as it starts.
+  /// tool but a give-back is refused.
   var _stopped = false;
 
-  /// What a tool ended as it started exits with: the code of SIGTERM, as the
-  /// handle of a process it ended answers.
-  static final _endedAsItStarted = -ProcessSignal.sigterm.signalNumber;
+  /// What a start asked for after the stop throws, as the shell's own does.
+  static ProcessException _refused(String executable, List<String> arguments) =>
+      ProcessException(
+        executable,
+        arguments,
+        'not started: the run was stopped',
+      );
 
   /// What an ending answers in place of the machine's, for a test of a
   /// process that would not end.
@@ -161,7 +164,7 @@ final class RecordingShell implements Shell {
         timeout: timeout,
       );
     }
-    if (_stopped) return _endedAsItStarted;
+    if (_stopped) throw _refused(executable, arguments);
     return exitCodeOf?.call(executable, arguments, directory) ?? 0;
   }
 
@@ -195,7 +198,7 @@ final class RecordingShell implements Shell {
       directory: directory,
       environment: environment,
     ));
-    if (_stopped) return RunResult(_endedAsItStarted, '', '');
+    if (_stopped) throw _refused(executable, arguments);
     return captureOf?.call(executable, arguments, directory) ??
         const RunResult(0, '', '');
   }
@@ -226,7 +229,7 @@ final class RecordingShell implements Shell {
         talk: talk,
       );
     }
-    if (_stopped) return talk(const Stream.empty(), (_) {});
+    if (_stopped) throw _refused(executable, arguments);
     final said = StreamController<List<int>>();
     try {
       return await talk(scripted(executable, arguments, said.stream), said.add);
@@ -240,20 +243,22 @@ final class RecordingShell implements Shell {
     String executable,
     List<String> arguments, {
     required Directory directory,
-    required Duration within,
+    Duration? timeout,
   }) async {
     ran.add((
       command: '$executable ${arguments.join(' ')}',
       directory: directory,
       environment: null,
     ));
-    timeouts['$executable ${arguments.join(' ')}'] = within;
+    if (timeout != null) {
+      timeouts['$executable ${arguments.join(' ')}'] = timeout;
+    }
     if (_isMachines(executable, arguments)) {
       return _machine.giveBack(
         executable,
         arguments,
         directory: directory,
-        within: within,
+        timeout: timeout,
       );
     }
     return giveBackOf?.call(executable, arguments, directory) ??
