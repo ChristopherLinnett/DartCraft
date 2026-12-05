@@ -441,20 +441,36 @@ internal class Preview(
     ): Ask? =
         synchronized(state) {
             when (outcome) {
-                is Outcome.Drawn -> drew(ask, outcome)
-                is Outcome.Skipped ->
-                    when {
-                        ended -> leave(ask, null)
-                        // Its `stop` is waiting for it, and the surface it would be drawn on may never come back.
-                        ask.play?.over == true -> leave(ask, null)
-                        // Drawn again at the new size, or when the surface is back, unless a newer request waits.
-                        waiting == null -> waiting = ask
-                        else -> replace(ask)
+                // A cleanup moves the generation without taking the feed's lock, and waits a write under way for
+                // its own limit only: a write whose guard passed before the move and wrote through it landed on a
+                // surface the platform is giving up, whose buffers go with it. Such a frame stands in the texture
+                // no more, so it waits as a frame never written waits, and the draw that repeats it when the
+                // surface is back answers it: an answer that reports a frame reports one the texture holds.
+                is Outcome.Drawn ->
+                    if (generation.get() == outcome.generation) {
+                        drew(ask, outcome)
+                    } else {
+                        trace.note(id, "a frame landed as the surface was taken: it waits for the surface to come back")
+                        undrawn(ask)
                     }
+                is Outcome.Skipped -> undrawn(ask)
                 is Outcome.Failed -> failed(ask, outcome.failure, outcome.seen)
             }
             next().also { inFlight = it }
         }
+
+    /** [ask] is in the texture no more: its frame never landed, or the surface it landed on was given up through
+     * it. It waits to be drawn again — at a new size, or when the surface is back — unless a newer request waits. */
+    private fun undrawn(ask: Ask) {
+        when {
+            ended -> leave(ask, null)
+            // Its `stop` is waiting for it, and the surface it would be drawn on may never come back.
+            ask.play?.over == true -> leave(ask, null)
+            // Drawn again at the new size, or when the surface is back, unless a newer request waits.
+            waiting == null -> waiting = ask
+            else -> replace(ask)
+        }
+    }
 
     private fun drew(
         ask: Ask,
