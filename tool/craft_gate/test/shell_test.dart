@@ -126,6 +126,12 @@ final class _Recorded {
 /// what held it.
 const _readBound = Duration(seconds: 60);
 
+/// How long the program of the conversation stand-in has to end once it has
+/// printed its answer: well inside the forty seconds its tool's child stands
+/// by, so an end that came in time is a program whose readers ended while the
+/// pipe they read was still held, and not the pipe ending under it.
+const _heldEndedWithin = Duration(seconds: 10);
+
 /// Runs [script] by [_oneCall]'s [call] in [folder], and reads the program's
 /// output to its end, as a pipe's reader does: the program's own pipes close
 /// only as the program ends, so a program something keeps alive holds them.
@@ -517,6 +523,55 @@ void main() {
       expect(await _eventually(() => recorded.processes.isNotEmpty), isTrue);
       expect(await shell.endRunning(), isA<ToolGone>());
       expect(await talking, isEmpty);
+    });
+
+    // A conversation whose tool ends with a helper still holding one of its
+    // pipes open: the stand-in tool starts a child that keeps the stderr the
+    // two of them share, answers, and ends. The reading cannot be seen from
+    // here, so the conversation runs in a program of its own
+    // (`test/stderr_holding_program.dart`), and its own end is what the test
+    // reads: a pipe still read keeps the program that read it standing, as
+    // every one-call program of this file relies, so a program still standing
+    // past its answer says a reader of the tool's pipes is. The bound is
+    // well inside the forty seconds the tool's child stands by, so an end
+    // that came in time is readers ending while the pipe was held — and the
+    // child's record, unwritten, says it was the reader that ended, not the
+    // pipe.
+    test('ends its reading of the tool\'s pipes however it ended: answered, '
+        'refused, or ended at its limit. A child of the tool still holding '
+        'the stderr open holds no program past the answer', () async {
+      addTearDown(() => _release(folder));
+      final program = p.join(
+        Directory.current.path,
+        'test',
+        'stderr_holding_program.dart',
+      );
+      for (final (ending, seconds, answer) in [
+        ('answered', 20, 'returned answered one'),
+        ('threw', 20, 'refused'),
+        ('silent', 2, 'timed out'),
+      ]) {
+        final result =
+            await Process.run(Platform.resolvedExecutable, [
+              '--packages=${await Isolate.packageConfig}',
+              program,
+              ending,
+              '$seconds',
+            ], workingDirectory: folder.path).timeout(
+              _heldEndedWithin,
+              onTimeout: () => fail(
+                'the program of the $ending conversation was still standing '
+                'after ${_heldEndedWithin.inSeconds} s: a reading of the tool\'s '
+                'stderr is still listening past the answer',
+              ),
+            );
+        expect(result.stdout, contains(answer));
+        expect(
+          _exists(folder, 'ended'),
+          isFalse,
+          reason: 'the stand-in\'s child ended before the program did',
+        );
+      }
     });
   });
 
