@@ -21,7 +21,9 @@ const String anotherEdit = 'Not changed: another change is still being made.';
 ///
 /// The undo, the redo and the jump of the history part are edits of the project like these, and
 /// they take the turn the same way: none of them is made beside an edit that has it, so no jump
-/// runs between a reading and the change that was read for.
+/// runs between a reading and the change that was read for. Saving the project is such an edit
+/// too: it takes the turn, so that what stands written is what the last edit made, once the
+/// document has read it.
 final class EditTurn extends ChangeNotifier implements ValueListenable<bool> {
   EditHold? _hold;
   bool _toTell = false;
@@ -50,6 +52,22 @@ final class EditTurn extends ChangeNotifier implements ValueListenable<bool> {
       hold.giveBack();
     }
     return true;
+  }
+
+  /// Completes once the turn is free: now, if it is, or when the edit holding it gives it back.
+  /// Whoever waits on it waits for that edit's last write to have been answered and read too,
+  /// since that is what an edit holds the turn for.
+  Future<void> get free {
+    if (value) return Future<void>.value();
+    final Completer<void> freed = Completer<void>();
+    late void Function() told;
+    told = () {
+      if (!value) return;
+      removeListener(told);
+      freed.complete();
+    };
+    addListener(told);
+    return freed.future;
   }
 
   void _tell() {

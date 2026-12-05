@@ -13,11 +13,15 @@ import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart_example/editor/common/card_asset.dart';
+import 'package:effects_dart_example/editor/common/editor_environment.dart';
 import 'package:effects_dart_example/editor/common/edit_turn.dart';
 import 'package:effects_dart_example/editor/common/project_session.dart';
 import 'package:effects_dart_example/editor/history/history_pane.dart';
 import 'package:effects_dart_example/editor/history/history_part.dart';
 import 'package:effects_dart_example/editor/common/project_store.dart';
+import 'package:effects_dart_example/editor/shell/parts.dart';
+import 'package:effects_dart_example/editor/shell/workspace_layout.dart';
+import 'package:effects_dart_example/editor/shell/workspace_screen.dart';
 import 'package:effects_dart_example/editor/text/apply_field.dart';
 import 'package:effects_dart_example/editor/text/gone.dart';
 import 'package:effects_dart_example/editor/text/opened_template.dart';
@@ -27,6 +31,7 @@ import 'package:effects_dart_example/editor/text/template_card.dart';
 import 'package:effects_dart_example/editor/text/template_fill.dart';
 import 'package:effects_dart_example/editor/text/text_layers.dart';
 import 'package:effects_dart_example/editor/text/text_pane.dart';
+import 'package:effects_dart_example/editor/text/text_part.dart';
 import 'package:effects_dart_example/editor/timeline/timeline_pane.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
@@ -323,7 +328,9 @@ void main() {
   Future<void> show(WidgetTester tester, ProjectSession session) async {
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: TextPane(session: session)),
+        home: Scaffold(
+          body: TextPane(session: session, part: textPart),
+        ),
       ),
     );
     await settle(tester);
@@ -350,7 +357,9 @@ void main() {
                   edits: session.edits,
                 ),
               ),
-              Expanded(child: TextPane(session: session)),
+              Expanded(
+                child: TextPane(session: session, part: textPart),
+              ),
             ],
           ),
         ),
@@ -553,6 +562,9 @@ void main() {
 
     /// Where a test holds the answer of a written text until it lets it go.
     late Future<Object?>? writeHeld;
+
+    /// Where a test holds the answer of a read of the project until it lets it go.
+    late Future<Object?>? projectHeld;
     late bool failState;
     late bool failComp;
     late bool failLayer;
@@ -564,7 +576,17 @@ void main() {
     late String Function(String text) keeps;
     late StandInHistory history;
 
+    /// Whether the project is gone to a reading of it, as one is whose changes left it among
+    /// what there is to save: a leave that cannot read the project counts it as changed.
+    late bool projectGone;
+
+    /// Whether the writing of a text is what carries the project away, as an engine does
+    /// whose project went of a sudden after an edit.
+    late bool goneWhenWritten;
+
     setUp(() {
+      projectGone = false;
+      goneWhenWritten = false;
       keeps = (String text) => text;
       history = StandInHistory(<String>['Original', 'New Composition']);
       textNames = <String>['Big news'];
@@ -573,6 +595,7 @@ void main() {
       width = 320;
       addHeld = null;
       writeHeld = null;
+      projectHeld = null;
       failState = false;
       failComp = false;
       failLayer = false;
@@ -582,6 +605,13 @@ void main() {
     /// What a tool answers when its read is made to fail: the refusal of that read, after
     /// which the slice keeps the answer it last had.
     Never refusing(String words) => throw StandInRefusal(words);
+
+    /// What the news engine answers of the project now that it is heard.
+    Object? newsProject({required int? active, required int layerCount}) =>
+        projectAnswer(
+          compName: active == null ? null : 'Composition 1',
+          layerCount: layerCount,
+        );
 
     /// The engine's answers of one composition open, its text layers named [textNames], the text of
     /// every one held in [engineText], the composition [width] across, and a write refused with
@@ -600,6 +630,7 @@ void main() {
           // call held up answers the text, and the text is there, when it ends.
           Future<Object?> answer() async {
             engineText = keeps(text);
+            if (goneWhenWritten) projectGone = true;
             return null;
           }
 
@@ -633,10 +664,21 @@ void main() {
           failState
               ? refusing('no state for you')
               : stateAnswer(active: active),
-        EngineTools.getProject => projectAnswer(
-          compName: active == null ? null : 'Composition 1',
-          layerCount: textNames.length + 1,
-        ),
+        EngineTools.getProject =>
+          projectGone
+              ? refusing('the project is gone')
+              : switch (projectHeld) {
+                  final Future<Object?> held => held.then(
+                    (_) => newsProject(
+                      active: active,
+                      layerCount: textNames.length + 1,
+                    ),
+                  ),
+                  null => newsProject(
+                    active: active,
+                    layerCount: textNames.length + 1,
+                  ),
+                },
         EngineTools.getComp =>
           failComp
               ? refusing('no composition $openComp')
@@ -2152,7 +2194,10 @@ void main() {
                         edits: session.edits,
                       ),
                     ),
-                  Expanded(flex: 3, child: TextPane(session: session)),
+                  Expanded(
+                    flex: 3,
+                    child: TextPane(session: session, part: textPart),
+                  ),
                   Expanded(flex: 2, child: HistoryPane(session: session)),
                 ],
               ),
@@ -2294,6 +2339,368 @@ void main() {
           await session.document.dispose();
         },
       );
+    });
+    // The whole screen now, not the pane alone: leaving the project asks the text pane to
+    // finish what the person was typing before it asks the project anything.
+
+    /// The workspace screen of a made project whose document runs on [engine], with the
+    /// pane of text come to the front.
+    Future<void> onTheScreen(WidgetTester tester, StandInEngine engine) async {
+      final ProjectFolder folder = (await tester.runAsync(
+        () => store.create('Words'),
+      ))!;
+      await tester.pumpWidget(
+        EditorScope(
+          environment: EditorEnvironment(
+            store: store,
+            startDocument: () async => EffectsDocument(engine),
+          ),
+          child: MaterialApp(home: WorkspaceScreen(folder: folder)),
+        ),
+      );
+      await drawUntil(
+        tester,
+        () => find.widgetWithText(Tab, 'Text').evaluate().isNotEmpty,
+      );
+      await tester.tap(find.widgetWithText(Tab, 'Text'));
+      await settle(tester);
+      await drawUntil(tester, () => fieldOf(textLayer).evaluate().isNotEmpty);
+    }
+
+    testWidgets('a draft that was not finished is written before the project '
+        'is asked what it owes, and the leave then asks to save', (
+      WidgetTester tester,
+    ) async {
+      final StandInEngine engine = newsEngine();
+      goneWhenWritten = true;
+      await onTheScreen(tester, engine);
+      await tester.tap(fieldOf(textLayer));
+      await tester.enterText(fieldOf(textLayer), 'Half writ');
+      await tester.pump();
+      expect(shownIn(tester, fieldOf(textLayer)), 'Half writ');
+      await tester.binding.handlePopRoute();
+      // The ask to save stands only where the engine calls the project changed, and this
+      // one says so only once the draft has been written and carried the project away:
+      // the dialog's coming is the proof that the part finished before the asking.
+      await drawUntil(
+        tester,
+        () => find.text('Unsaved changes').evaluate().isNotEmpty,
+      );
+      final List<String> writes = sentOf(engine, EngineCommandIds.layerSetText);
+      expect(writes, hasLength(1));
+      // The write names the layer its own field stands under: the draft could have
+      // been sent to no other layer than this field's.
+      expect(writes.single, contains('Half writ'));
+      expect(writes.single, contains('"layer":$textLayer'));
+      // The dirty query — the reading of the project that answered it changed, the one
+      // that opened the dialog — stands recorded apart from the write, in the line
+      // order the engine was sent: the write came before it. A write sent after that
+      // query would be found after it here, and this line would name it.
+      final List<String> asked = List<String>.of(engine.sent);
+      expect(
+        asked.lastIndexWhere(
+          (String line) => line.contains(EngineTools.getProject),
+        ),
+        greaterThan(
+          asked.lastIndexWhere(
+            (String line) => line.startsWith(
+              'exec {"command":"${EngineCommandIds.layerSetText}"',
+            ),
+          ),
+        ),
+        reason: 'a write of the draft reached the engine after the dirty query',
+      );
+      await tester.tap(find.text('Discard'));
+      await drawUntil(
+        tester,
+        () => find.byType(WorkspaceScreen).evaluate().isEmpty,
+      );
+    });
+
+    testWidgets('a draft the engine refuses to take keeps the person in the '
+        'project, in the words the engine gave', (WidgetTester tester) async {
+      final StandInEngine engine = newsEngine();
+      await onTheScreen(tester, engine);
+      refusedWrite = InvalidParamsException(
+        'invalid parameters for `layer.setText`: not now',
+        message: 'layer.setText: the layer will not take it now',
+      );
+      await tester.tap(fieldOf(textLayer));
+      await tester.enterText(fieldOf(textLayer), 'Not writ');
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await drawUntil(
+        tester,
+        () => find
+            .textContaining('the layer will not take it now')
+            .evaluate()
+            .isNotEmpty,
+      );
+      // The refusal stopped the leaving: nothing was asked of the project, and the
+      // person stands in it yet, the engine's own words shown beside the field.
+      expect(find.byType(WorkspaceScreen), findsOneWidget);
+      expect(find.text('Unsaved changes'), findsNothing);
+    });
+
+    testWidgets('a draft held while another edit has the project\'s turn '
+        'stays the draft it is, and keeps the person in the project', (
+      WidgetTester tester,
+    ) async {
+      final StandInEngine engine = newsEngine();
+      await onTheScreen(tester, engine);
+      final ProjectSession screen = tester
+          .widget<TextPane>(find.byType(TextPane))
+          .session;
+      final EditHold turn = screen.edits.take()!;
+      await tester.tap(fieldOf(textLayer));
+      await tester.enterText(fieldOf(textLayer), 'Not yet');
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await drawUntil(
+        tester,
+        () => find.text(anotherEdit).evaluate().isNotEmpty,
+      );
+      // The field keeps what was typed, with the reason beside it, and nobody left.
+      expect(shownIn(tester, fieldOf(textLayer)), 'Not yet');
+      expect(find.byType(WorkspaceScreen), findsOneWidget);
+      expect(find.text('Unsaved changes'), findsNothing);
+      expect(sentOf(engine, EngineCommandIds.layerSetText), isEmpty);
+      turn.giveBack();
+      // The next back asks the field again, and now it finishes and the leave goes on.
+      goneWhenWritten = true;
+      await tester.binding.handlePopRoute();
+      await drawUntil(
+        tester,
+        () => find.text('Unsaved changes').evaluate().isNotEmpty,
+      );
+      expect(sentOf(engine, EngineCommandIds.layerSetText), hasLength(1));
+      await tester.tap(find.text('Discard'));
+      await drawUntil(
+        tester,
+        () => find.byType(WorkspaceScreen).evaluate().isEmpty,
+      );
+    });
+
+    testWidgets('the workspace takes no typing while a leave is on its way: '
+        'what is typed at a focused field while a write is held changes '
+        'nothing, and once a refusal ends the leave the field takes typing '
+        'again', (WidgetTester tester) async {
+      textNames = <String>['First', 'Second'];
+      final StandInEngine engine = newsEngine();
+      final Completer<Object?> held = Completer<Object?>();
+      writeHeld = held.future;
+      await onTheScreen(tester, engine);
+      final Finder later = fieldOf(3);
+      await tester.tap(later);
+      await tester.enterText(later, 'Later');
+      final Finder earlier = fieldOf(2);
+      // Leaving the later field starts its write, and that write stands held: a
+      // leave asked now waits on it, and the earlier field stands under the
+      // keyboard meanwhile, its own words untouched.
+      await tester.tap(earlier);
+      await drawUntil(
+        tester,
+        () => sentOf(engine, EngineCommandIds.layerSetText).isNotEmpty,
+      );
+      // The one write sent so far is the later field's, and it names the layer that
+      // field stands under: no draft of this pane is ever sent to another layer.
+      expect(sentOf(engine, EngineCommandIds.layerSetText), hasLength(1));
+      expect(
+        sentOf(engine, EngineCommandIds.layerSetText).single,
+        contains('Later'),
+      );
+      expect(
+        sentOf(engine, EngineCommandIds.layerSetText).single,
+        contains('"layer":3'),
+        reason: 'the held write named no layer, or another field\'s',
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      // The leave is on its way and stands waiting on the held write. Whatever the
+      // keyboard brings now is none of that leave's: the whole workspace takes no
+      // typing until the leave has ended or been refused, so what the asking weighed
+      // is all the person had to say and nothing arrives after it was weighed.
+      try {
+        await tester.enterText(earlier, 'Late draft');
+      } on StateError {
+        // The field has no keyboard standing at it to type into: the leave took the
+        // focus out of the typing's reach, which is the same nothing typed.
+      }
+      expect(
+        shownIn(tester, earlier),
+        'Big news',
+        reason:
+            'typing during the leave changed the field the leave stands beside',
+      );
+      expect(
+        sentOf(engine, EngineCommandIds.layerSetText),
+        hasLength(1),
+        reason: 'the typing of the leave made a write of its own',
+      );
+      expect(find.text('Unsaved changes'), findsNothing);
+      // The held write is refused: the leave ends on that refusal, and what the
+      // leave had asked of that field stands the person's draft, under the words.
+      held.completeError(
+        InvalidParamsException(
+          'invalid parameters for `layer.setText`: not now',
+          message: 'layer.setText: the layer will not take it now',
+        ),
+      );
+      await drawUntil(
+        tester,
+        () => find
+            .textContaining('the layer will not take it now')
+            .evaluate()
+            .isNotEmpty,
+      );
+      expect(find.byType(WorkspaceScreen), findsOneWidget);
+      expect(find.text('Unsaved changes'), findsNothing);
+      expect(
+        shownIn(tester, later),
+        'Later',
+        reason: 'the refusal dropped the draft it was refused with',
+      );
+      // The leave has ended; the workspace takes typing again: what the refusal
+      // left behind is the person's to go on with.
+      await tester.enterText(later, 'Later still');
+      await tester.pump();
+      expect(shownIn(tester, later), 'Later still');
+      expect(
+        sentOf(engine, EngineCommandIds.layerSetText),
+        hasLength(1),
+        reason: 'typing after the refused leave wrote behind the person',
+      );
+    });
+
+    testWidgets('a key that reaches a settled field after the leave has '
+        'started its asking is refused at the field: the asking weighed all '
+        'the person could still send, and the project closes on the read it '
+        'weighed', (WidgetTester tester) async {
+      final StandInEngine engine = newsEngine();
+      await onTheScreen(tester, engine);
+      final Finder settled = fieldOf(textLayer);
+      await tester.tap(settled);
+      await settle(tester);
+      // The leave's read of the project stands held on its way, and so would
+      // any write that somehow arrived after the asking had weighed: the
+      // leave now stands between the asking and the closing.
+      final Completer<Object?> readHeld = Completer<Object?>();
+      final Completer<Object?> lateWrite = Completer<Object?>();
+      projectHeld = readHeld.future;
+      writeHeld = lateWrite.future;
+      await tester.binding.handlePopRoute();
+      // The first rebuild, which takes the workspace out of the keyboard's
+      // reach, has not come. A key sent in this moment can be neither weighed
+      // nor lost: the field refuses it at its source, so what arrives after
+      // the weighing neither stands dropped over a closing project nor
+      // writes from behind the read that weighed the drafts.
+      tester.testTextInput.enterText('Big news late');
+      await tester.idle();
+      expect(
+        shownIn(tester, settled),
+        'Big news',
+        reason: 'the leave closed the project beside a draft its asking never weighed',
+      );
+      readHeld.complete();
+      await drawUntil(
+        tester,
+        () => find.byType(WorkspaceScreen).evaluate().isEmpty,
+      );
+      expect(
+        find.text('Unsaved changes'),
+        findsNothing,
+        reason: 'nothing stood unwritten when the clean read was weighed',
+      );
+      expect(
+        sentOf(engine, EngineCommandIds.layerSetText),
+        isEmpty,
+        reason: 'what arrived after the weighing wrote from under the read',
+      );
+      lateWrite.complete();
+    });
+
+    testWidgets('a leave refused by a pane standing behind the tabs brings '
+        'that pane to the front, with the refusal\'s own words shown', (
+      WidgetTester tester,
+    ) async {
+      final StandInEngine engine = newsEngine();
+      await onTheScreen(tester, engine);
+      final ProjectSession screen = tester
+          .widget<TextPane>(find.byType(TextPane))
+          .session;
+      // Another edit holds the project's turn — a drag somewhere else has it — so
+      // what the Text field holds cannot be written while it lasts.
+      final EditHold turn = screen.edits.take()!;
+      addTearDown(turn.giveBack);
+      await tester.tap(fieldOf(textLayer));
+      await tester.enterText(fieldOf(textLayer), 'Not yet');
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await drawUntil(
+        tester,
+        () => find.text(anotherEdit).evaluate().isNotEmpty,
+      );
+      // The person goes to look at the timeline. The Text pane goes behind the
+      // tabs, its draft and its refusal standing in it out of sight.
+      await tester.tap(find.widgetWithText(Tab, 'Timeline'));
+      await settle(tester);
+      expect(find.text(anotherEdit), findsNothing);
+      // The next back is kept by the Text pane while it stands behind the tabs.
+      // Nobody is left in a project on the strength of a refusal they cannot see:
+      // the pane that kept the leave comes to the front, and what was typed and
+      // the refusal's own words stand there to be seen.
+      await tester.binding.handlePopRoute();
+      await drawUntil(
+        tester,
+        () => find.text(anotherEdit).evaluate().isNotEmpty,
+      );
+      expect(find.byType(WorkspaceScreen), findsOneWidget);
+      expect(find.text('Unsaved changes'), findsNothing);
+      expect(
+        shownIn(tester, fieldOf(textLayer)),
+        'Not yet',
+        reason: 'the kept draft stands somewhere offstage, not in front',
+      );
+      // Nothing of the draft reached the engine while the turn was held, on the way
+      // to the front or after it: the pane moved, the write did not.
+      expect(sentOf(engine, EngineCommandIds.layerSetText), isEmpty);
+    });
+
+    testWidgets('a refusal met by a leave keeps what was typed in its field, '
+        'and the next back asks again and keeps the person', (
+      WidgetTester tester,
+    ) async {
+      final StandInEngine engine = newsEngine();
+      await onTheScreen(tester, engine);
+      refusedWrite = InvalidParamsException(
+        'invalid parameters for `layer.setText`: not now',
+        message: 'layer.setText: the layer will not take it now',
+      );
+      await tester.tap(fieldOf(textLayer));
+      await tester.enterText(fieldOf(textLayer), 'Not writ');
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await drawUntil(
+        tester,
+        () => find
+            .textContaining('the layer will not take it now')
+            .evaluate()
+            .isNotEmpty,
+      );
+      // The person stands in the project still — with what they typed standing
+      // there too, the engine's words under it: a leave refused keeps the draft
+      // it was refused, rather than erase the typing it came for.
+      expect(find.byType(WorkspaceScreen), findsOneWidget);
+      expect(find.text('Unsaved changes'), findsNothing);
+      expect(shownIn(tester, fieldOf(textLayer)), 'Not writ');
+      // The next back asks the field again; the engine refuses again; and the
+      // person stands in the project still, the draft in its field both times.
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(find.byType(WorkspaceScreen), findsOneWidget);
+      expect(find.text('Unsaved changes'), findsNothing);
+      expect(shownIn(tester, fieldOf(textLayer)), 'Not writ');
+      expect(sentOf(engine, EngineCommandIds.layerSetText), hasLength(2));
     });
   });
 
@@ -3061,6 +3468,252 @@ void main() {
         await fill(tester, 'Photo', other.path);
         expect(sentOf(engine, EngineCommandIds.fileImport), hasLength(3));
         await session.document.dispose();
+      },
+    );
+
+    /// The whole screen — with a back to press — holding the template at [path] opened
+    /// on its text pane.
+    Future<(ProjectFolder, StandInEngine)> openedOnScreen(
+      WidgetTester tester, {
+      String path = '/cards/Birthday Card.ectemplate',
+    }) async {
+      final StandInEngine engine = cardEngine();
+      final ProjectFolder folder = (await tester.runAsync(
+        () => store.create('Cards'),
+      ))!;
+      await tester.pumpWidget(
+        EditorScope(
+          environment: EditorEnvironment(
+            store: store,
+            startDocument: () async => EffectsDocument(engine),
+          ),
+          child: MaterialApp(home: WorkspaceScreen(folder: folder)),
+        ),
+      );
+      await drawUntil(
+        tester,
+        () => find.widgetWithText(Tab, 'Text').evaluate().isNotEmpty,
+      );
+      await tester.tap(find.widgetWithText(Tab, 'Text'));
+      await settle(tester);
+      await openByPath(tester, path);
+      await settle(tester);
+      return (folder, engine);
+    }
+
+    /// Whether the project's media folder holds nothing at all.
+    bool mediaUnwritten(ProjectFolder folder) =>
+        !folder.mediaDirectory.existsSync() ||
+        folder.mediaDirectory.listSync().isEmpty;
+
+    testWidgets('back on a control that takes a file writes nothing of it: the copy and the '
+        'import wait for the person, and the field asks them to write the path or let '
+        'it go', (WidgetTester tester) async {
+      final (ProjectFolder folder, StandInEngine engine) = await openedOnScreen(
+        tester,
+      );
+      // Where a leaving did write the pick, this is the refusal it would meet: the
+      // engine takes the file but the control will not hold it — and a copy made by
+      // the leaving would stand in the project whatever the person then answered.
+      mediaSetRefused = true;
+      final File original = File('${root.path}/photo.png')
+        ..writeAsBytesSync(<int>[1, 2, 3]);
+      await type(tester, 'Photo', original.path);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(find.byType(WorkspaceScreen), findsOneWidget);
+      expect(
+        saidUnder(tester, 'Photo'),
+        unwrittenFileWords,
+        reason:
+            'the person is asked, as for any draft, to write it or let it go',
+      );
+      expect(
+        sentOf(engine, EngineCommandIds.fileImport),
+        isEmpty,
+        reason:
+            'the leaving copied nothing and asked the engine to import nothing',
+      );
+      expect(
+        sentOf(engine, EngineCommandIds.essentialSet),
+        isEmpty,
+        reason: 'the leaving set nothing the control would refuse',
+      );
+      expect(
+        mediaUnwritten(folder),
+        isTrue,
+        reason: 'nothing stands in the project to be left behind',
+      );
+      expect(
+        shownIn(tester, fieldNamed('Photo')),
+        original.path,
+        reason: 'what was typed stands as the person typed it',
+      );
+      // Letting the path go is typing it back, as for any draft. The next back then
+      // finds the field finished, and the project — to which nothing has been told
+      // of the file — lets the person go.
+      await type(tester, 'Photo', '162');
+      await tester.binding.handlePopRoute();
+      await drawUntil(
+        tester,
+        () => find.byType(WorkspaceScreen).evaluate().isEmpty,
+      );
+      expect(sentOf(engine, EngineCommandIds.fileImport), isEmpty);
+      expect(mediaUnwritten(folder), isTrue);
+    });
+
+    testWidgets('a layout switch that hides the pane a file draft was typed '
+        'in copies nothing and imports nothing: the draft stands where it was '
+        'typed, for the person to write or let go', (
+      WidgetTester tester,
+    ) async {
+      tester.view.physicalSize = const Size(1180, 820);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final (ProjectFolder folder, StandInEngine engine) = await openedOnScreen(
+        tester,
+      );
+      final File original = File('${root.path}/photo.png')
+        ..writeAsBytesSync(<int>[1, 2, 3]);
+      await type(tester, 'Photo', original.path);
+      // The workspace turns itself narrow: the pane with the draft goes behind
+      // a tab. The field keeps the focus it holds — an excluded pane takes
+      // focus away from no one, it only lets none in — and no finish runs: the
+      // person left nothing. Nothing may be copied into the project, nothing
+      // asked of the engine, and the draft stands for when the pane is next
+      // looked at.
+      tester.view.physicalSize = const Size(820, 1180);
+      await tester.pump(const Duration(milliseconds: 20));
+      await settle(tester);
+      expect(
+        sentOf(engine, EngineCommandIds.fileImport),
+        isEmpty,
+        reason: 'the switch imported the person\'s file from behind them',
+      );
+      expect(
+        mediaUnwritten(folder),
+        isTrue,
+        reason: 'the switch copied the file into the project from behind them',
+      );
+      // What the hidden field still shows says the switch started no write: a
+      // write of the draft takes the 'Write it' affordance off the field from
+      // its first moment, and the draft stands or goes with it.
+      TextField? typed;
+      IconButton? writeIt;
+      void lookAt(Element element) {
+        if (typed != null && writeIt != null) return;
+        switch (element.widget) {
+          case final TextField field:
+            typed ??= field;
+          case final IconButton button when button.tooltip == 'Write it':
+            writeIt = button;
+        }
+        element.visitChildren(lookAt);
+      }
+
+      lookAt(
+        tester.element(
+          find.byKey(const ValueKey<String>('Photo'), skipOffstage: false),
+        ),
+      );
+      expect(
+        writeIt,
+        isNotNull,
+        reason: 'the switch began to write the draft the person never left',
+      );
+      expect(
+        typed!.controller!.text,
+        original.path,
+        reason: 'the switch that hid the pane took the draft off the person',
+      );
+    });
+
+    testWidgets('what the leaving left unwritten the person can write, and a back after that '
+        'asks nothing of the file again', (WidgetTester tester) async {
+      final (ProjectFolder folder, StandInEngine engine) = await openedOnScreen(
+        tester,
+      );
+      final File original = File('${root.path}/photo.png')
+        ..writeAsBytesSync(<int>[1, 2, 3]);
+      await type(tester, 'Photo', original.path);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(
+        sentOf(engine, EngineCommandIds.fileImport),
+        isEmpty,
+        reason: 'the leaving asked the engine for nothing',
+      );
+      // The person writes it themselves: the file is copied into the project, the
+      // engine imports the copy, and the control holds the item it made of it.
+      await tapIt(tester, find.byTooltip('Write it'));
+      await settle(tester);
+      expect(sentOf(engine, EngineCommandIds.fileImport), hasLength(1));
+      expect(sentOf(engine, EngineCommandIds.essentialSet), hasLength(1));
+      expect(shownIn(tester, fieldNamed('Photo')), '5');
+      expect(
+        File('${folder.mediaDirectory.path}/photo.png').existsSync(),
+        isTrue,
+        reason: 'the project keeps a copy of its own of what it imported',
+      );
+      // The back after that finds the field finished: what the person wrote stands
+      // written, and the leaving neither imports nor sets it a second time.
+      await tester.binding.handlePopRoute();
+      await drawUntil(
+        tester,
+        () => find.byType(WorkspaceScreen).evaluate().isEmpty,
+      );
+      expect(
+        sentOf(engine, EngineCommandIds.fileImport),
+        hasLength(1),
+        reason: 'the import stands from the person\'s own write, asked once',
+      );
+      expect(sentOf(engine, EngineCommandIds.essentialSet), hasLength(1));
+    });
+
+    testWidgets(
+      'back on a whole project standing in the field asks the engine for nothing, '
+      'and no copies pile however often back is pressed',
+      (WidgetTester tester) async {
+        final (ProjectFolder folder, StandInEngine engine) =
+            await openedOnScreen(tester);
+        final File other = File('${root.path}/Other.ecproj')
+          ..writeAsBytesSync(<int>[1, 2, 3]);
+        await type(tester, 'Photo', other.path);
+        // The engine answers this file as a whole project it merges, which is no item
+        // for the control. A leaving that asked the engine would hear that refusal
+        // again at every back, submitting the merge again and piling a copy each time.
+        // This one never reaches the engine at all.
+        for (int backs = 1; backs <= 3; backs++) {
+          await tester.binding.handlePopRoute();
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
+          expect(
+            sentOf(engine, EngineCommandIds.fileImport),
+            isEmpty,
+            reason: 'back number $backs asked the engine to import nothing',
+          );
+          expect(
+            mediaUnwritten(folder),
+            isTrue,
+            reason: 'back number $backs copied nothing to pile up',
+          );
+          expect(find.byType(WorkspaceScreen), findsOneWidget);
+        }
+        expect(
+          saidUnder(tester, 'Photo'),
+          unwrittenFileWords,
+          reason:
+              'what is said under the field is the asking, not a merge refusal',
+        );
+        // Letting the path go ends it: the project, told nothing of the whole project
+        // standing in the field, lets the person go.
+        await type(tester, 'Photo', '162');
+        await tester.binding.handlePopRoute();
+        await drawUntil(
+          tester,
+          () => find.byType(WorkspaceScreen).evaluate().isEmpty,
+        );
+        expect(sentOf(engine, EngineCommandIds.fileImport), isEmpty);
       },
     );
 
@@ -4165,7 +4818,7 @@ void main() {
             child: Scaffold(
               body: TabBarView(
                 children: <Widget>[
-                  TextPane(session: session),
+                  TextPane(session: session, part: textPart),
                   const Text('Another pane'),
                   const Text('A third'),
                 ],
@@ -4287,6 +4940,225 @@ void main() {
       expect(find.byType(TemplateInstanceCard), findsOneWidget);
       await session.document.dispose();
     });
+
+    testWidgets('an open card and a draft in it stand whole across the '
+        'workspace switching its layout', (WidgetTester tester) async {
+      final StandInEngine engine = cardEngine();
+      final ProjectSession session = (await tester.runAsync(
+        () => sessionOver(engine),
+      ))!;
+      tester.view.physicalSize = const Size(1180, 820);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      Future<void> onScreen() => tester.pumpWidget(
+        EditorScope(
+          environment: EditorEnvironment(store: store),
+          child: MaterialApp(
+            home: Scaffold(
+              body: WorkspaceLayout(parts: editorParts, session: session),
+            ),
+          ),
+        ),
+      );
+      await onScreen();
+      await drawUntil(
+        tester,
+        () => find.widgetWithText(Tab, 'Text').evaluate().isNotEmpty,
+      );
+      await tester.tap(find.widgetWithText(Tab, 'Text'));
+      await settle(tester);
+      await openByPath(tester, '/cards/Birthday Card.ectemplate');
+      await drawUntil(
+        tester,
+        () => find.byType(TemplateInstanceCard).evaluate().isNotEmpty,
+      );
+      await settle(tester);
+      await type(tester, 'Headline', 'Half an ed');
+      final Element pane = tester.element(find.byType(TextPane));
+      final Element card = tester.element(find.byType(TemplateInstanceCard));
+      expect(shownIn(tester, fieldNamed('Headline')), 'Half an ed');
+      // The narrow way, where the pane stands among the tabs of every region.
+      tester.view.physicalSize = const Size(820, 1180);
+      await tester.pump(const Duration(milliseconds: 20));
+      await settle(tester);
+      expect(
+        tester.element(find.byType(TextPane, skipOffstage: false)),
+        same(pane),
+        reason: 'the out-of-place pane is the same pane',
+      );
+      expect(
+        tester.element(find.byType(TemplateInstanceCard, skipOffstage: false)),
+        same(card),
+        reason: 'the open card stands in that same pane',
+      );
+      expect(
+        sentOf(engine, EngineCommandIds.essentialSet),
+        isEmpty,
+        reason: 'the switch wrote the draft the person never left',
+      );
+      await tester.ensureVisible(find.widgetWithText(Tab, 'Text'));
+      await tester.tap(find.widgetWithText(Tab, 'Text'));
+      await settle(tester);
+      expect(shownIn(tester, fieldNamed('Headline')), 'Half an ed');
+      // And back to the wide way: the card and the draft as they were.
+      tester.view.physicalSize = const Size(1180, 820);
+      await tester.pump(const Duration(milliseconds: 20));
+      await settle(tester);
+      await tester.tap(find.widgetWithText(Tab, 'Text'));
+      await settle(tester);
+      expect(tester.element(find.byType(TextPane)), same(pane));
+      expect(tester.element(find.byType(TemplateInstanceCard)), same(card));
+      expect(shownIn(tester, fieldNamed('Headline')), 'Half an ed');
+      // The draft is the person's still: none of it was written from under them.
+      expect(tester.takeException(), isNull);
+      await session.document.dispose();
+    });
+
+    testWidgets(
+      'text delivered to the dark finds no field: the switch hides the pane, '
+      'its field lays its focus down, and the draft stands as it was typed',
+      (WidgetTester tester) async {
+        final StandInEngine engine = cardEngine();
+        final ProjectSession session = (await tester.runAsync(
+          () => sessionOver(engine),
+        ))!;
+        tester.view.physicalSize = const Size(1180, 820);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          EditorScope(
+            environment: EditorEnvironment(store: store),
+            child: MaterialApp(
+              home: Scaffold(
+                body: WorkspaceLayout(parts: editorParts, session: session),
+              ),
+            ),
+          ),
+        );
+        await drawUntil(
+          tester,
+          () => find.widgetWithText(Tab, 'Text').evaluate().isNotEmpty,
+        );
+        await tester.tap(find.widgetWithText(Tab, 'Text'));
+        await settle(tester);
+        await openByPath(tester, '/cards/Birthday Card.ectemplate');
+        await drawUntil(
+          tester,
+          () => find.byType(TemplateInstanceCard).evaluate().isNotEmpty,
+        );
+        await settle(tester);
+        final File typed = File('${root.path}/typed.png')
+          ..writeAsBytesSync(<int>[1, 2, 3]);
+        final File sneaky = File('${root.path}/sneaky.png')
+          ..writeAsBytesSync(<int>[4, 5, 6]);
+        await type(tester, 'Photo', typed.path);
+        // The narrow way, where the text pane stands behind the tabs.
+        tester.view.physicalSize = const Size(820, 1180);
+        await tester.pump(const Duration(milliseconds: 20));
+        await settle(tester);
+        final Finder hidden = find.descendant(
+          of: find.byKey(const ValueKey<String>('Photo'), skipOffstage: false),
+          matching: find.byType(TextField, skipOffstage: false),
+        );
+        final FocusNode field = tester.widget<TextField>(hidden).focusNode!;
+        expect(
+          field.hasFocus,
+          isFalse,
+          reason:
+              'the switch left the keyboard standing over a field no one sees',
+        );
+        // Where the focus stood, the dark has somewhere to send to: send, and let what the
+        // draft becomes weigh it. Where none stands, as it must not, nothing answers the key.
+        if (field.hasFocus) {
+          tester.testTextInput.enterText(sneaky.path);
+          await tester.pump();
+        }
+        expect(
+          shownIn(tester, hidden),
+          typed.path,
+          reason: 'the hidden draft stood as it was typed',
+        );
+        expect(
+          sentOf(engine, EngineCommandIds.fileImport),
+          isEmpty,
+          reason: 'nothing of a hidden field reaches the importer',
+        );
+        await session.document.dispose();
+      },
+    );
+
+    testWidgets(
+      "the draft a hidden pane stands behind waits whole for the person's own "
+      'finish, and the finish imports the path they typed',
+      (WidgetTester tester) async {
+        final StandInEngine engine = cardEngine();
+        final ProjectSession session = (await tester.runAsync(
+          () => sessionOver(engine),
+        ))!;
+        tester.view.physicalSize = const Size(1180, 820);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          EditorScope(
+            environment: EditorEnvironment(store: store),
+            child: MaterialApp(
+              home: Scaffold(
+                body: WorkspaceLayout(parts: editorParts, session: session),
+              ),
+            ),
+          ),
+        );
+        await drawUntil(
+          tester,
+          () => find.widgetWithText(Tab, 'Text').evaluate().isNotEmpty,
+        );
+        await tester.tap(find.widgetWithText(Tab, 'Text'));
+        await settle(tester);
+        await openByPath(tester, '/cards/Birthday Card.ectemplate');
+        await drawUntil(
+          tester,
+          () => find.byType(TemplateInstanceCard).evaluate().isNotEmpty,
+        );
+        await settle(tester);
+        final File typed = File('${root.path}/typed.png')
+          ..writeAsBytesSync(<int>[1, 2, 3]);
+        final File sneaky = File('${root.path}/sneaky.png')
+          ..writeAsBytesSync(<int>[4, 5, 6]);
+        await type(tester, 'Photo', typed.path);
+        tester.view.physicalSize = const Size(820, 1180);
+        await tester.pump(const Duration(milliseconds: 20));
+        await settle(tester);
+        final Finder hidden = find.descendant(
+          of: find.byKey(const ValueKey<String>('Photo'), skipOffstage: false),
+          matching: find.byType(TextField, skipOffstage: false),
+        );
+        final FocusNode field = tester.widget<TextField>(hidden).focusNode!;
+        if (field.hasFocus) {
+          tester.testTextInput.enterText(sneaky.path);
+          await tester.pump();
+        }
+        // The person shows the pane again. What they typed stands there, whole: no dark text,
+        // and no finish of the field from the laying of it aside.
+        await tester.ensureVisible(find.widgetWithText(Tab, 'Text'));
+        await tester.tap(find.widgetWithText(Tab, 'Text'));
+        await settle(tester);
+        expect(
+          shownIn(tester, fieldNamed('Photo')),
+          typed.path,
+          reason: 'the draft stood whole across the pane standing unseen',
+        );
+        // Their own finish, their own path: the copy the project keeps is of what they typed.
+        checkOf(tester, const ValueKey<String>('Photo'))();
+        await settle(tester);
+        expect(sentOf(engine, EngineCommandIds.fileImport), hasLength(1));
+        expect(
+          sentOf(engine, EngineCommandIds.fileImport).single,
+          contains('typed.png'),
+          reason: 'the finish imported what the person typed, and only that',
+        );
+        await session.document.dispose();
+      },
+    );
   });
 }
 

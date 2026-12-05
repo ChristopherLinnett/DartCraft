@@ -8,9 +8,11 @@ import 'dart:io';
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart_example/editor/common/app_folders.dart';
+import 'package:effects_dart_example/editor/common/edit_turn.dart';
 import 'package:effects_dart_example/editor/common/editor_environment.dart';
 import 'package:effects_dart_example/editor/common/editor_part.dart';
 import 'package:effects_dart_example/editor/common/last_name.dart';
+import 'package:effects_dart_example/editor/common/leave_finishes.dart';
 import 'package:effects_dart_example/editor/common/media_source.dart';
 import 'package:effects_dart_example/editor/common/project_session.dart';
 import 'package:effects_dart_example/editor/common/project_store.dart';
@@ -19,10 +21,12 @@ import 'package:effects_dart_example/editor/common/media_importer.dart';
 import 'package:effects_dart_example/editor/shell/parts.dart';
 import 'package:effects_dart_example/editor/shell/workspace_layout.dart';
 import 'package:effects_dart_example/editor/shell/workspace_screen.dart';
+import 'package:effects_dart_example/editor/timeline/timeline_pane.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../integration_test/timeline_steps.dart';
 import 'stand_in_engine.dart';
 import 'timeline_fake.dart';
 
@@ -696,6 +700,368 @@ void main() {
       expect(newProject, findsOneWidget);
     });
 
+    // The leaving of a project asks its parts to finish what they hold before it asks the
+    // engine anything. These screens carry one part the workspace's own list has none of: its
+    // pane tells the session, for as long as it stands, how to settle for the leave, so that
+    // every settling, asking and going can be heard in one list of order.
+
+    /// The part whose pane settles for the leave as [settle] answers, saying 'settled' as it
+    /// does into [order], and 'gone' when the pane goes away.
+    EditorPart hookedPart(
+      List<String> order,
+      Future<FinishAnswer> Function() settle,
+    ) => EditorPart(
+      title: 'Hooked',
+      pane: EditorPane(
+        region: PaneRegion.details,
+        icon: Icons.link,
+        builder:
+            (BuildContext context, ProjectSession session, EditorPart part) =>
+                _HookedPane(
+                  session: session,
+                  settles: () async {
+                    order.add('settled');
+                    return await settle();
+                  },
+                  went: () => order.add('gone'),
+                ),
+      ),
+    );
+
+    /// The screen of a made project whose engine says 'asked' into [order] for every call,
+    /// built of [parts].
+    Future<void> hookedScreen(
+      WidgetTester tester, {
+      required List<String> order,
+      required List<EditorPart> parts,
+    }) async {
+      final ProjectFolder folder = await made(tester, 'Hooked');
+      await tester.pumpWidget(
+        EditorScope(
+          environment: environment(
+            answer: (Map<String, Object?> params) {
+              order.add('asked');
+              return null;
+            },
+          ),
+          child: MaterialApp(
+            home: WorkspaceScreen(folder: folder, parts: parts),
+          ),
+        ),
+      );
+      await until(tester, find.widgetWithText(Tab, 'Hooked'));
+    }
+
+    testWidgets('a part settles what it holds before the project is asked what '
+        'it owes, and the engine ends only once the leave has gone on', (
+      WidgetTester tester,
+    ) async {
+      final List<String> order = <String>[];
+      final Completer<FinishAnswer> standsFinished = Completer<FinishAnswer>();
+      await hookedScreen(
+        tester,
+        order: order,
+        parts: <EditorPart>[
+          ...editorParts,
+          hookedPart(order, () => standsFinished.future),
+        ],
+      );
+      order.clear();
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
+      // The part is still answering: nothing has been asked of the engine, and the
+      // engine it writes to stands open.
+      expect(order, <String>[
+        'settled',
+      ], reason: 'the engine is asked nothing while a part is settling');
+      expect(await hasEnded(tester, started.single), isFalse);
+      standsFinished.complete(FinishAnswer.finished);
+      // The asking of the project stands by its own words: it is the ask to save, and that
+      // is standing now, after the part had finished.
+      await until(tester, find.text('Unsaved changes'));
+      expect(order.first, 'settled');
+      await tester.tap(find.text('Discard'));
+      await waitFor(
+        tester,
+        () => find.byType(WorkspaceScreen).evaluate().isEmpty,
+      );
+      expect(await hasEnded(tester, started.single), isTrue);
+    });
+
+    testWidgets('what a part cannot finish keeps the person in the project, '
+        'and the next back asks again', (WidgetTester tester) async {
+      final List<String> order = <String>[];
+      FinishAnswer standsFinished = FinishAnswer.unfinished;
+      await hookedScreen(
+        tester,
+        order: order,
+        parts: <EditorPart>[
+          ...editorParts,
+          hookedPart(order, () async => standsFinished),
+        ],
+      );
+      order.clear();
+      await tester.binding.handlePopRoute();
+      for (int turns = 0; turns < 20; turns++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      // The leave stopped at the part: the engine was asked nothing, and stands open.
+      expect(order, <String>['settled']);
+      expect(find.text('Unsaved changes'), findsNothing);
+      expect(find.byType(WorkspaceScreen), findsOneWidget);
+      expect(await hasEnded(tester, started.single), isFalse);
+      standsFinished = FinishAnswer.finished;
+      // The back that was stopped is none, not a lock: the next asks everything again.
+      await tester.binding.handlePopRoute();
+      await until(tester, find.text('Unsaved changes'));
+      await tester.tap(find.text('Cancel'));
+      await waitFor(
+        tester,
+        () => find.text('Unsaved changes').evaluate().isEmpty,
+      );
+      expect(find.byType(WorkspaceScreen), findsOneWidget);
+    });
+
+    testWidgets('a part that throws when asked to settle is answered as one '
+        'that cannot finish', (WidgetTester tester) async {
+      final List<String> order = <String>[];
+      Exception? trouble = FormatException('the field cannot be finished');
+      await hookedScreen(
+        tester,
+        order: order,
+        parts: <EditorPart>[
+          ...editorParts,
+          hookedPart(order, () async {
+            if (trouble case final Exception failure) throw failure;
+            return FinishAnswer.finished;
+          }),
+        ],
+      );
+      order.clear();
+      await tester.binding.handlePopRoute();
+      for (int turns = 0; turns < 20; turns++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(find.text('Unsaved changes'), findsNothing);
+      expect(find.byType(WorkspaceScreen), findsOneWidget);
+      expect(await hasEnded(tester, started.single), isFalse);
+      trouble = null;
+      await tester.binding.handlePopRoute();
+      await until(tester, find.text('Unsaved changes'));
+      await tester.tap(find.text('Cancel'));
+    });
+
+    testWidgets('a part that has gone settles nothing of the leave', (
+      WidgetTester tester,
+    ) async {
+      final List<String> order = <String>[];
+      // The part stands in the list all along: what takes its way of settling off the leave
+      // is its pane going away, as one does when a switch moves it to a place built anew.
+      bool paneStands = true;
+      final List<EditorPart> parts = <EditorPart>[
+        ...editorParts,
+        EditorPart(
+          title: 'Hooked',
+          pane: EditorPane(
+            region: PaneRegion.details,
+            icon: Icons.link,
+            builder:
+                (
+                  BuildContext context,
+                  ProjectSession session,
+                  EditorPart part,
+                ) => paneStands
+                ? _HookedPane(
+                    session: session,
+                    settles: () async {
+                      order.add('settled from a gone pane');
+                      return FinishAnswer.finished;
+                    },
+                    went: () => order.add('gone'),
+                  )
+                : const SizedBox(),
+          ),
+        ),
+      ];
+      final ProjectFolder folder = await made(tester, 'Hooked');
+      final EditorEnvironment screenEnvironment = environment(
+        answer: (Map<String, Object?> params) {
+          order.add('asked');
+          return null;
+        },
+      );
+      Widget screen() => EditorScope(
+        environment: screenEnvironment,
+        child: MaterialApp(
+          home: WorkspaceScreen(folder: folder, parts: parts),
+        ),
+      );
+      await tester.pumpWidget(screen());
+      await until(tester, find.widgetWithText(Tab, 'Hooked'));
+      order.clear();
+      paneStands = false;
+      await tester.pumpWidget(screen());
+      expect(order, contains('gone'));
+      order.clear();
+      await tester.binding.handlePopRoute();
+      await until(tester, find.text('Unsaved changes'));
+      expect(order, isNot(contains('settled from a gone pane')));
+      await tester.tap(find.text('Discard'));
+      await waitFor(
+        tester,
+        () => find.byType(WorkspaceScreen).evaluate().isEmpty,
+      );
+    });
+
+    testWidgets('a second back while the parts are settling is none, and '
+        'settles them once', (WidgetTester tester) async {
+      final List<String> order = <String>[];
+      final Completer<FinishAnswer> standsFinished = Completer<FinishAnswer>();
+      await hookedScreen(
+        tester,
+        order: order,
+        parts: <EditorPart>[
+          ...editorParts,
+          hookedPart(order, () => standsFinished.future),
+        ],
+      );
+      order.clear();
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      for (int turns = 0; turns < 20; turns++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(
+        order.where((String word) => word == 'settled'),
+        hasLength(1),
+        reason: 'the second back settles nothing a second time',
+      );
+      expect(find.text('Unsaved changes'), findsNothing);
+      standsFinished.complete(FinishAnswer.finished);
+      await until(tester, find.text('Unsaved changes'));
+      expect(order.where((String word) => word == 'settled'), hasLength(1));
+      await tester.tap(find.text('Discard'));
+      await waitFor(
+        tester,
+        () => find.byType(WorkspaceScreen).evaluate().isEmpty,
+      );
+    });
+
+    // The one list the session's asking of the parts and a pane's gathering of its fields both
+    // stand on, apart from any screen: how an asking runs its asking, and what it answers.
+
+    group('what a leave asks', () {
+      test(
+        'every finish that stands is asked, in the order they were added, and '
+        'none that wrote nothing asks the leave to wait',
+        () async {
+          final LeaveFinishes asks = LeaveFinishes();
+          final List<String> asked = <String>[];
+          asks.add(() async {
+            asked.add('first');
+            return FinishAnswer.finished;
+          });
+          asks.add(() async {
+            asked.add('second');
+            return FinishAnswer.finished;
+          });
+          expect((await asks.finishAll()).how, FinishAnswer.finished);
+          expect(asked, <String>['first', 'second']);
+        },
+      );
+
+      test('the asking stops at the first that answers unfinished, and what stands '
+          'after it is asked nothing', () async {
+        final LeaveFinishes asks = LeaveFinishes();
+        final List<String> asked = <String>[];
+        asks.add(() async {
+          asked.add('first');
+          return FinishAnswer.unfinished;
+        });
+        asks.add(() async {
+          asked.add('second');
+          return FinishAnswer.finished;
+        });
+        expect((await asks.finishAll()).how, FinishAnswer.unfinished);
+        expect(asked, <String>['first']);
+      });
+
+      test(
+        'a finish that ends in a failure is answered as one that cannot finish',
+        () async {
+          final LeaveFinishes asks = LeaveFinishes();
+          asks.add(() async {
+            throw FormatException('the field cannot be finished');
+          });
+          expect((await asks.finishAll()).how, FinishAnswer.unfinished);
+        },
+      );
+
+      test('a finish taken off while an earlier one is being asked is answered '
+          'nothing of', () async {
+        final LeaveFinishes asks = LeaveFinishes();
+        final List<String> asked = <String>[];
+        late VoidCallback offSecond;
+        asks.add(() async {
+          asked.add('first');
+          // The second's part goes away while the first is being answered: its place in
+          // the asking stands, but it no longer stands there to be asked.
+          offSecond();
+          return FinishAnswer.finished;
+        });
+        offSecond = asks.add(() async {
+          asked.add('second');
+          return FinishAnswer.finished;
+        });
+        expect((await asks.finishAll()).how, FinishAnswer.finished);
+        expect(asked, <String>[
+          'first',
+        ], reason: 'what had been taken off was asked anyway');
+      });
+
+      test(
+        'a finish added during a pass that finishes is not asked in that pass',
+        () async {
+          final LeaveFinishes asks = LeaveFinishes();
+          final List<String> asked = <String>[];
+          asks.add(() async {
+            asked.add('first');
+            asks.add(() async {
+              asked.add('late');
+              return FinishAnswer.finished;
+            });
+            return FinishAnswer.finished;
+          });
+          expect((await asks.finishAll()).how, FinishAnswer.finished);
+          expect(asked, <String>['first']);
+        },
+      );
+
+      test(
+        'the asking that kept the leave answers the identity it stood under, '
+        'and one that let the leave go answers none',
+        () async {
+          final LeaveFinishes asks = LeaveFinishes();
+          const Object first = 'first';
+          const Object second = 'second';
+          asks.add(() async => FinishAnswer.finished, part: first);
+          asks.add(() async => FinishAnswer.unfinished, part: second);
+          final LeaveAnswer kept = await asks.finishAll();
+          expect(kept.how, FinishAnswer.unfinished);
+          expect(
+            kept.heldBy,
+            second,
+            reason: 'the asking that kept the leave answered no identity',
+          );
+          final LeaveFinishes lets = LeaveFinishes();
+          lets.add(() async => FinishAnswer.finished, part: first);
+          expect((await lets.finishAll()).heldBy, isNull);
+        },
+      );
+    });
+
     /// Opens the project called [name] over an engine that answers a save with what [saved] gives.
     Future<void> openToSave(
       WidgetTester tester,
@@ -755,6 +1121,208 @@ void main() {
       await until(tester, find.text('Not saved: disk full'));
       expect(find.text('Import media'), findsOneWidget);
       expect(await hasEnded(tester, started.single), isFalse);
+    });
+
+    testWidgets('the bar\'s Save reads shut while a timeline drag holds the '
+        'turn, sends nothing while it does, and saves what the drag made once '
+        'the turn is free', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1180, 820);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final FakeComposition fake = FakeComposition.named(<String>[
+        'A',
+        'B',
+        'C',
+      ]);
+      // The fake the timeline's own tests drive, stood in an engine beside it:
+      // file.save, which it stands in for none of, is answered here and noted
+      // with where it finds the dragged layer; and a hand holds a reply — the
+      // save's among them — while the test wants one call still out.
+      Future<void>? waits;
+      Future<void>? saveWaits;
+      final List<List<double>> savedSpans = <List<double>>[];
+      final StandInEngine engine = StandInEngine((
+        String method,
+        Map<String, Object?> params,
+      ) {
+        final String command = params['command']! as String;
+        if (command == EngineCommandIds.fileSave) {
+          final FakeLayer dragged = fake.layer(28);
+          savedSpans.add(<double>[dragged.inPoint, dragged.outPoint]);
+          return saveWaits?.then((_) => null);
+        }
+        final Map<String, Object?> arguments =
+            params['params']! as Map<String, Object?>;
+        return waits != null && command == EngineCommandIds.layerTiming
+            ? waits.then((_) => fake.run(command, arguments))
+            : fake.run(command, arguments);
+      }, tools: fake.read);
+      final EffectsDocument document = EffectsDocument(engine);
+      final ProjectFolder folder = await made(tester, 'Held drag');
+      await tester.pumpWidget(
+        EditorScope(
+          environment: environment(start: () async => document),
+          child: MaterialApp(home: WorkspaceScreen(folder: folder)),
+        ),
+      );
+      await until(tester, find.text('Split'));
+      final Finder save = find.widgetWithIcon(IconButton, Icons.save);
+      // One answered step first: the project has a change to save, so the
+      // bar's Save stands open before the drag and the asking means something.
+      fake.run(EngineCommandIds.layerTiming, <String, Object?>{
+        'layers': <int>[4],
+        'start': 1.0,
+      });
+      await tester.runAsync(document.refresh);
+      await settle(tester);
+      expect(
+        tester.widget<IconButton>(save).onPressed,
+        isNotNull,
+        reason: 'the project has a change to save',
+      );
+      // The drag, its one call still out: it holds the turn from finger-down.
+      final Completer<void> answered = Completer<void>();
+      waits = answered.future;
+      final TestGesture finger = await holdFinger(
+        tester,
+        barOf(tester, 'B').center,
+        Offset(pixelsPerSecond(tester), 0),
+      );
+      expect(
+        <double>[fake.layer(28).inPoint, fake.layer(28).outPoint],
+        <double>[0, 10],
+        reason: 'the drag\'s call is still out',
+      );
+      expect(
+        tester.widget<IconButton>(save).onPressed,
+        isNull,
+        reason: 'the Save reads shut while the drag has the turn',
+      );
+      await tester.tap(save, warnIfMissed: false);
+      for (int frames = 0; frames < 20; frames++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(
+        savedSpans,
+        isEmpty,
+        reason:
+            'a Save asked while the drag holds the turn sends no file.save, '
+            'and is not kept for later',
+      );
+      // The call answered and the finger up: the drag's last value stands in
+      // the engine, and nothing came late of the ask that was shut out.
+      answered.complete();
+      waits = null;
+      await finger.up();
+      await settle(tester);
+      expect(
+        <double>[fake.layer(28).inPoint, fake.layer(28).outPoint],
+        <double>[1, 11],
+        reason: 'the drag made its last value',
+      );
+      expect(
+        tester.widget<IconButton>(save).onPressed,
+        isNotNull,
+        reason: 'the turn is free again',
+      );
+      // The save itself, its answer held back: a save takes the turn as every
+      // edit does, so it reads shut while on its way, and a second ask beside
+      // it sends nothing and is not kept for later.
+      final Completer<void> saveAnswered = Completer<void>();
+      saveWaits = saveAnswered.future;
+      await tester.tap(save);
+      await tester.pump();
+      await tester.pump();
+      expect(savedSpans, <List<double>>[
+        <double>[1, 11],
+      ], reason: 'the Save saved the last value the drag made');
+      expect(
+        tester.widget<IconButton>(save).onPressed,
+        isNull,
+        reason: 'the save holds the turn while it is on its way',
+      );
+      await tester.tap(save, warnIfMissed: false);
+      for (int frames = 0; frames < 20; frames++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      saveAnswered.complete();
+      saveWaits = null;
+      await settle(tester);
+      expect(
+        savedSpans,
+        hasLength(1),
+        reason: 'the ask beside the save sent nothing, and none came late',
+      );
+    });
+
+    testWidgets('the leave\'s Save asked while an edit holds the turn waits '
+        'for the turn, then saves once, never beside the edit', (
+      WidgetTester tester,
+    ) async {
+      final StandInEngine engine = StandInEngine(
+        (String method, Map<String, Object?> params) => null,
+      );
+      // The session the screen opens, told to the test by a pane of its own:
+      // the test takes the project's turn with it, as any part's edit would,
+      // and holds it across the asking.
+      ProjectSession? open;
+      final EditorPart turnPart = EditorPart(
+        title: 'Turn',
+        pane: EditorPane(
+          region: PaneRegion.details,
+          icon: Icons.timelapse,
+          builder: (BuildContext context, ProjectSession session, _) {
+            open = session;
+            return const SizedBox();
+          },
+        ),
+      );
+      final ProjectFolder folder = await made(tester, 'Waiting save');
+      await tester.pumpWidget(
+        EditorScope(
+          environment: environment(start: () async => EffectsDocument(engine)),
+          child: MaterialApp(
+            home: WorkspaceScreen(
+              folder: folder,
+              parts: <EditorPart>[...editorParts, turnPart],
+            ),
+          ),
+        ),
+      );
+      await until(tester, find.text('Import media'));
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
+      await until(tester, find.text('Unsaved changes'));
+      // An edit takes the turn while the dialog stands, and the person's Save
+      // is asked before it lets go.
+      final EditHold held = open!.edits.take()!;
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      for (int frames = 0; frames < 20; frames++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      List<Object?> saveAsks() => <Object?>[
+        for (final Object? request in sentTo(engine))
+          if (request case {'command': EngineCommandIds.fileSave}) request,
+      ];
+      expect(
+        saveAsks(),
+        isEmpty,
+        reason:
+            'the Save waits for the turn it was asked into, and sends nothing '
+            'beside the edit that has it',
+      );
+      held.giveBack();
+      await waitFor(
+        tester,
+        () => find.byType(WorkspaceScreen).evaluate().isEmpty,
+      );
+      expect(
+        saveAsks(),
+        hasLength(1),
+        reason:
+            'it saves once the turn is free, once only, and the leave goes on',
+      );
     });
 
     testWidgets('on a phone held sideways the keyboard covers the panes, and '
@@ -1050,5 +1618,329 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    testWidgets('a pane the switch of the layout moves keeps what it holds '
+        'across the switch', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1180, 820);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final ProjectSession session =
+          await tester.runAsync(
+            () => sessionOver(
+              FakeComposition.named(<String>['A', 'B', 'C']).engine(),
+            ),
+          ) ??
+          (throw StateError('the project never opened'));
+      Future<void> onScreen() => tester.pumpWidget(
+        EditorScope(
+          environment: EditorEnvironment(store: store),
+          child: MaterialApp(
+            home: Scaffold(
+              appBar: AppBar(),
+              body: WorkspaceLayout(parts: editorParts, session: session),
+            ),
+          ),
+        ),
+      );
+      await onScreen();
+      await settle(tester);
+      // The rows are scrolled along their time, and a layer stands selected:
+      // what the pane holds of its own, and what the project holds beside it.
+      final ScrollableState across = tester.state<ScrollableState>(
+        find
+            .descendant(
+              of: find.byType(CompositionTimeline),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      // Zoomed wide enough that both ways of the layout hold the same scroll.
+      for (int turns = 0; turns < 6; turns++) {
+        if (across.position.maxScrollExtent < 160) {
+          await tester.tap(find.byTooltip('Zoom in'));
+          await tester.pump();
+        }
+      }
+      expect(
+        across.position.maxScrollExtent,
+        greaterThanOrEqualTo(160),
+        reason: 'the rows are wide enough to scroll down time',
+      );
+      across.position.jumpTo(120);
+      await tester.pump();
+      final double scrolled = across.position.pixels;
+      expect(scrolled, greaterThan(0), reason: 'the rows really scrolled');
+      await tester.runAsync(() async {
+        await session.document.engine.layer.select(layers: <int>[28]);
+        await session.document.refresh();
+      });
+      await tester.pump();
+      expect(
+        find.text('Select a layer to see its properties'),
+        findsNothing,
+        reason: 'the selected layer shows its properties',
+      );
+      final Element timeline = tester.element(find.byType(CompositionTimeline));
+      // The narrow way, where the same pane stands among the tabs of every region.
+      tester.view.physicalSize = const Size(820, 1180);
+      await tester.pump(const Duration(milliseconds: 20));
+      await settle(tester);
+      expect(
+        tester.element(find.byType(CompositionTimeline, skipOffstage: false)),
+        same(timeline),
+        reason: 'the out-of-place timeline is the same pane',
+      );
+      expect(across.position.pixels, scrolled);
+      await tester.tap(find.widgetWithText(Tab, 'Timeline'));
+      await settle(tester);
+      expect(tester.element(find.byType(CompositionTimeline)), same(timeline));
+      expect(across.position.pixels, scrolled);
+      // And back to the wide way, holding all of it.
+      tester.view.physicalSize = const Size(1180, 820);
+      await tester.pump(const Duration(milliseconds: 20));
+      await settle(tester);
+      expect(tester.element(find.byType(CompositionTimeline)), same(timeline));
+      expect(across.position.pixels, scrolled);
+      expect(find.text('Select a layer to see its properties'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a pane that stands behind the one looked at takes no focus, '
+        'on the walk or by ask', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final ProjectSession session =
+          await tester.runAsync(
+            () => sessionOver(
+              FakeComposition.named(<String>['A', 'B', 'C']).engine(),
+            ),
+          ) ??
+          (throw StateError('the project never opened'));
+      // Two parts one region deep, each with a field the focus could be given to:
+      // the one the tabs look at, and one standing behind it.
+      final FocusNode inSight = FocusNode();
+      final FocusNode behind = FocusNode();
+      addTearDown(inSight.dispose);
+      addTearDown(behind.dispose);
+      EditorPart fieldedPart(String title, FocusNode node) => EditorPart(
+        title: title,
+        pane: EditorPane(
+          region: PaneRegion.details,
+          icon: Icons.title,
+          builder: (_, _, _) => TextField(
+            focusNode: node,
+            decoration: InputDecoration(labelText: title),
+          ),
+        ),
+      );
+      await tester.pumpWidget(
+        EditorScope(
+          environment: EditorEnvironment(store: store),
+          child: MaterialApp(
+            home: Scaffold(
+              appBar: AppBar(),
+              body: WorkspaceLayout(
+                parts: <EditorPart>[
+                  fieldedPart('In sight', inSight),
+                  fieldedPart('Behind', behind),
+                ],
+                session: session,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.widgetWithText(Tab, 'In sight'));
+      await tester.pump(const Duration(seconds: 1));
+      inSight.requestFocus();
+      await tester.pump();
+      expect(
+        inSight.hasFocus,
+        isTrue,
+        reason: 'the field looked at took nothing',
+      );
+      // The walk of a keyboard, over every place the focus can be given from here.
+      for (int steps = 0; steps < 40; steps++) {
+        final FocusNode? here = FocusManager.instance.primaryFocus;
+        FocusScope.of(here!.context!).nextFocus();
+        await tester.pump();
+        expect(
+          behind.hasFocus,
+          isFalse,
+          reason:
+              'the walk landed in the pane standing behind the one looked at',
+        );
+        if (identical(FocusManager.instance.primaryFocus, here)) break;
+      }
+      // And a focus the hidden field itself asks for is none: what stands behind
+      // the tabs takes no focus at all, by the walk or by ask.
+      behind.requestFocus();
+      await tester.pump();
+      expect(
+        behind.hasFocus,
+        isFalse,
+        reason: 'the pane standing behind took the focus it asked for',
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    // Two parts of one place, so the tabs of that place have a pane to bring forward and
+    // a pane of the person's own standing behind it. Each says in its own words who it is.
+    final EditorPart firstPart = EditorPart(
+      title: 'First',
+      pane: EditorPane(
+        region: PaneRegion.library,
+        icon: Icons.title,
+        builder: (_, _, _) => const Text('where the person put themselves'),
+      ),
+    );
+    final EditorPart keptPart = EditorPart(
+      title: 'Kept',
+      pane: EditorPane(
+        region: PaneRegion.library,
+        icon: Icons.notes,
+        builder: (_, _, _) => const Text('what the refusal had to say'),
+      ),
+    );
+
+    /// The layout, wide or narrow as the screen stands, over the two parts, with [reveal]
+    /// as its saying of a refused leave.
+    Future<void> twoPanesOnScreen(
+      WidgetTester tester,
+      ProjectSession session,
+      LeaveReveal? reveal,
+    ) => tester.pumpWidget(
+      EditorScope(
+        environment: EditorEnvironment(store: store),
+        child: MaterialApp(
+          home: Scaffold(
+            appBar: AppBar(),
+            body: WorkspaceLayout(
+              parts: <EditorPart>[firstPart, keptPart],
+              session: session,
+              revealing: reveal,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    testWidgets('a refusal built in the same frame as a switch to the narrow way '
+        'brings its pane to the front', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1180, 820);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final ProjectSession session =
+          await tester.runAsync(
+            () => sessionOver(
+              FakeComposition.named(<String>['A', 'B', 'C']).engine(),
+            ),
+          ) ??
+          (throw StateError('the project never opened'));
+      await twoPanesOnScreen(tester, session, null);
+      await settle(tester);
+      expect(find.text('where the person put themselves'), findsOneWidget);
+      // The refusal and the change of the way are made together, in one frame: the
+      // narrow way builds its tabs there, and a refusal built in that frame is shown by
+      // the tabs built with it — not only by tabs that happened to be standing when it
+      // came.
+      tester.view.physicalSize = const Size(360, 640);
+      await twoPanesOnScreen(tester, session, LeaveReveal(keptPart, 1));
+      await settle(tester);
+      expect(
+        find.text('what the refusal had to say'),
+        findsOneWidget,
+        reason:
+            'the tabs built at the switch opened on the pane the refusal named',
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a width change with no new refusal leaves the tabs where the '
+        'person put them', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1180, 820);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final ProjectSession session =
+          await tester.runAsync(
+            () => sessionOver(
+              FakeComposition.named(<String>['A', 'B', 'C']).engine(),
+            ),
+          ) ??
+          (throw StateError('the project never opened'));
+      await twoPanesOnScreen(tester, session, null);
+      await settle(tester);
+      // The refusal comes with the change to the narrow way, and is shown.
+      tester.view.physicalSize = const Size(360, 640);
+      await twoPanesOnScreen(tester, session, LeaveReveal(keptPart, 1));
+      await settle(tester);
+      expect(find.text('what the refusal had to say'), findsOneWidget);
+      // The person puts the tabs where they want them.
+      await tester.tap(find.widgetWithText(Tab, 'First'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('where the person put themselves'), findsOneWidget);
+      // The same saying, unchanged, stands there as the width changes again. It has
+      // been shown already; a refusal already shown drags nobody back from where they
+      // put themselves, whoever is building panes at the change.
+      tester.view.physicalSize = const Size(1180, 820);
+      await twoPanesOnScreen(tester, session, LeaveReveal(keptPart, 1));
+      await settle(tester);
+      expect(
+        find.text('where the person put themselves'),
+        findsOneWidget,
+        reason: 'the wide way replayed a refusal it had already shown',
+      );
+      // And back to the narrow way: the same unchanged saying, still moving nothing.
+      tester.view.physicalSize = const Size(360, 640);
+      await twoPanesOnScreen(tester, session, LeaveReveal(keptPart, 1));
+      await settle(tester);
+      expect(
+        find.text('where the person put themselves'),
+        findsOneWidget,
+        reason: 'the narrow way replayed a refusal it had already shown',
+      );
+      expect(tester.takeException(), isNull);
+    });
   });
+}
+
+/// A pane that tells [session] how to settle for the leave, for as long as it stands: the
+/// settling answers as [settles] does, and [went] is told when the pane goes away and its way
+/// of settling is taken off the leave with it.
+class _HookedPane extends StatefulWidget {
+  const _HookedPane({
+    required this.session,
+    required this.settles,
+    required this.went,
+  });
+
+  final ProjectSession session;
+  final Future<FinishAnswer> Function() settles;
+  final VoidCallback went;
+
+  @override
+  State<_HookedPane> createState() => _HookedPaneState();
+}
+
+class _HookedPaneState extends State<_HookedPane> {
+  late final VoidCallback _offTheLeave;
+
+  @override
+  void initState() {
+    super.initState();
+    _offTheLeave = widget.session.onLeaving(widget.settles);
+  }
+
+  @override
+  void dispose() {
+    _offTheLeave();
+    widget.went();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const Text('Hooked');
 }

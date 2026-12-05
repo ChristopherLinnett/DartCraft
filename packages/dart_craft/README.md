@@ -55,9 +55,8 @@ allocation runs out first decides what an app meets: on an API 29 emulator's 48 
 failed in the stand-in engine's own allocation of the reply, a typed `InternalErrorException` with the app going on. A failure's
 words cross too, so each of its texts is cut to `maxFailureTextBytes` (64 KiB), ending with a note that says so, and
 the failure keeps its kind. A frame is no reply: its pixels are memory Dart is handed, and only its address crosses,
-so a frame of any size the engine can make comes back. `example/tool/measure_replies.dart` walks the sizes on a device
-and prints one line for each. After a hot restart, `CraftEngine.running()` finds the engines the native side still holds. The package ships no widget and no
-platform view.
+so a frame of any size the engine can make comes back. After a hot restart, `CraftEngine.running()` finds the engines
+the native side still holds. The package ships no widget and no platform view.
 
 A call that runs for a while, such as an export, is a job:
 
@@ -166,8 +165,9 @@ await preview.dispose();
   never falls back to the frame feed. What an app is told is the newest of each kind and cannot reach Dart while the
   app is suspended, so on its return an app may hear `lost` and `ready` together. A request made while the app is off
   the screen waits, and is drawn and answered once it is back.
-- **Android** takes the surface when the activity stops, and again for every memory trim while the app is in the
-  background, with no return between: the answer is the same each time, and is made before Dart hears `lost`.
+- **Android** takes the surface when the activity stops, and nothing takes it again while the app is in the
+  background: a memory trim reaches the app's own memory path and touches no surface, so a trip's surface is
+  handed back once, with the app's return.
   **iOS** goes `lost` at `didEnterBackground` and redraws at `willEnterForeground`; the display link of a play is
   stopped when the play ends. The frame feed needs no GPU, so the parent's own `BackgroundController`, which gives
   the GPU up and takes it back for an engine, is neither used nor fought. A rotation fires no callback of the
@@ -211,6 +211,9 @@ is the plugin author's choice:
 
 On Android a previewed engine has the GPU feed, and a wrapper of it written with Kotlin's `by` keeps it. Nothing else is
 registered.
+
+**The example** is `example/`: the smallest app that starts an engine, calls it and shows a preview of it.
+`example/README.md` is where a developer starts from.
 
 ## Testing on a host, with no engine
 

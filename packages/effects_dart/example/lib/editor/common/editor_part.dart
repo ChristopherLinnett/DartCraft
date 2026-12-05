@@ -34,8 +34,15 @@ final class EditorPane {
   /// The pane's icon.
   final IconData icon;
 
-  /// Builds the pane over [session], the project that is open.
-  final Widget Function(BuildContext context, ProjectSession session) builder;
+  /// Builds the pane of [part] over [session], the project that is open. The part comes to its own
+  /// pane this way, so that a pane which stands under it — in the leaving of the project, say —
+  /// can say so of its own asking, and nobody has to keep a second list of which pane is whose.
+  final Widget Function(
+    BuildContext context,
+    ProjectSession session,
+    EditorPart part,
+  )
+  builder;
 }
 
 /// What one feature folder offers the workspace: a pane, what it puts in the workspace's bar, or
@@ -55,4 +62,23 @@ final class EditorPart {
   /// `null` for a part that puts nothing there.
   final List<Widget> Function(BuildContext context, ProjectSession session)?
   actions;
+}
+
+/// The saying of a refused leave, as the shell hands it to the layout: the identity [part] of
+/// the part whose pane kept the leave, to be brought to the front where what was typed and the
+/// refusal's own words stand to be seen, numbered by which [refusal] of the project's this
+/// saying is. The number is what makes every refusal a fresh saying: one part keeping two
+/// backs with no more than a frame between them must be heard both times, and a layout simply
+/// rebuilt beside a refusal it has already heard shows it no more — as shows it no more a
+/// place built at a change of how the layout lays itself out, which keeps which refusals it
+/// has shown to the person, and not the tabs built that frame.
+final class LeaveReveal {
+  /// The saying: show [part]'s pane, of the [refusal]th refused leave.
+  const LeaveReveal(this.part, this.refusal);
+
+  /// The identity of the part whose asking kept the leave.
+  final Object part;
+
+  /// Which refusal this saying is, of the ones this project has met.
+  final int refusal;
 }

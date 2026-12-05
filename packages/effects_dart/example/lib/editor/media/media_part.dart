@@ -20,7 +20,7 @@ const EditorPart mediaPart = EditorPart(
   ),
 );
 
-Widget _build(BuildContext context, ProjectSession session) =>
+Widget _build(BuildContext context, ProjectSession session, EditorPart part) =>
     MediaPane(session: session);
 
 /// The project's media, as the document's project slice lists them.

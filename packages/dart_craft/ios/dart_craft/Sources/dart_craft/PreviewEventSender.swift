@@ -12,7 +12,9 @@ import Foundation
 /// the platform took the surface, and a frame drawn a moment later undoes neither, so each is sent as it was and
 /// the newer status after it.
 ///
-/// A call's own answer is never sent here: it is the reply of the call.
+/// A call's own answer is never sent here: it is the reply of the call. The sends are numbered and go one after
+/// another: `post` hands back the number of the send carrying the event, its ticket, and `awaitSent` waits until that
+/// send has gone, which is how `PreviewHost.answered` holds an answer until what its request told has reached Dart.
 final class PreviewEventSender: PreviewEventsStreamHandler, @unchecked Sendable {
     private let main: MainThread
     private let lock = NSLock()
@@ -24,6 +26,11 @@ final class PreviewEventSender: PreviewEventsStreamHandler, @unchecked Sendable 
     private var order: [Int64] = []
     /// Whether a send is on its way to the main thread.
     private var posted = false
+    /// How many sends the main thread has been asked for, and how many it has finished.
+    private var asked = 0
+    private var sent = 0
+    /// Answers held for a send, with the send count each of them waits for.
+    private var awaitingSent: [(Int, CheckedContinuation<Void, Never>)] = []
 
     /// A sender that sends on `main`, the app's main queue unless a test names another.
     init(main: @escaping MainThread = mainQueue) {
@@ -38,9 +45,11 @@ final class PreviewEventSender: PreviewEventsStreamHandler, @unchecked Sendable 
         lock.withLock { sink = nil }
     }
 
-    /// Hands `event` over to be sent, from whatever thread the preview reports on.
-    func post(_ event: PreviewEventMessage) {
-        let send = lock.withLock { () -> Bool in
+    /// Hands `event` over to be sent, from whatever thread the preview reports on, and hands back its ticket: the
+    /// number of the send that will carry it, the one already on its way or the one this post starts. A later post
+    /// never has a lower ticket.
+    func post(_ event: PreviewEventMessage) -> Int {
+        let (starts, ticket) = lock.withLock { () -> (Bool, Int) in
             if var held = waiting[event.preview], let last = held.last {
                 if standsUnsent(last, event) {
                     held.append(event)
@@ -54,12 +63,28 @@ final class PreviewEventSender: PreviewEventsStreamHandler, @unchecked Sendable 
                 waiting[event.preview] = [event]
                 order.append(event.preview)
             }
-            // A send is already on its way to the main thread: it takes this event with the rest.
-            if posted { return false }
+            // The news now rides the send that takes it: the numbered send already on its way, or the one this
+            // post starts.
+            if posted { return (false, asked) }
             posted = true
-            return true
+            asked += 1
+            return (true, asked)
         }
-        if send { main(0) { self.send() } }
+        if starts { main(0) { self.send() } }
+        return ticket
+    }
+
+    /// Waits until the send `ticket`, and so every send before it, has gone, sent or dropped for having nobody to
+    /// tell. It waits on nothing for a nil ticket or a send already gone, and never on a send after `ticket`.
+    func awaitSent(_ ticket: Int?) async {
+        await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+            let waits = lock.withLock { () -> Bool in
+                guard let ticket, sent < ticket else { return false }
+                awaitingSent.append((ticket, waiter))
+                return true
+            }
+            if !waits { waiter.resume() }
+        }
     }
 
     /// Drops what `preview` has still to send: it has ended, and Dart has nobody left to tell.
@@ -86,7 +111,16 @@ final class PreviewEventSender: PreviewEventsStreamHandler, @unchecked Sendable 
             order.removeAll()
             return (events, self.sink)
         }
-        // Nobody listens between a restart of Dart and its next listen: the events are dropped.
+        defer {
+            let due = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+                sent += 1
+                let ready = awaitingSent.filter { $0.0 <= sent }.map { $0.1 }
+                awaitingSent.removeAll { $0.0 <= sent }
+                return ready
+            }
+            for waiter in due { waiter.resume() }
+        }
+        // Nobody listens between a restart of Dart and its next listen: the events are dropped, sent all the same.
         guard let sink else { return }
         for event in events { sink.success(event) }
     }

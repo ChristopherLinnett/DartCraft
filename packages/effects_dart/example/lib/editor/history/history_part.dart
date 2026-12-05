@@ -22,7 +22,7 @@ const EditorPart historyPart = EditorPart(
   actions: _bar,
 );
 
-Widget _pane(BuildContext context, ProjectSession session) =>
+Widget _pane(BuildContext context, ProjectSession session, EditorPart part) =>
     HistoryPane(session: session);
 
 List<Widget> _bar(BuildContext context, ProjectSession session) => <Widget>[

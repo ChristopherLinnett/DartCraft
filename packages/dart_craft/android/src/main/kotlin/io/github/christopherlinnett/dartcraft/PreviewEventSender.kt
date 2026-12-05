@@ -1,5 +1,9 @@
 package io.github.christopherlinnett.dartcraft
 
+import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+
 /**
  * The one place a preview's reports are sent to Dart: its status, the frame it put into its texture, its
  * statistics and its size in use.
@@ -12,7 +16,9 @@ package io.github.christopherlinnett.dartcraft
  * the first says why a play ended, the second that the platform took the surface, and a frame drawn a moment
  * later undoes neither, so each is sent as it was and the newer status after it.
  *
- * A call's own answer is never sent here: it is the reply of the call.
+ * A call's own answer is never sent here: it is the reply of the call. The sends are numbered and go one after
+ * another: [post] hands back the number of the send carrying the event, its ticket, and [awaitSent] waits until that
+ * send has gone, which is how [PreviewHost.answered] holds an answer until what its request told has reached Dart.
  */
 class PreviewEventSender(
     private val main: MainThread = MainLooper,
@@ -29,6 +35,13 @@ class PreviewEventSender(
     /** Whether a send is on its way to the main thread. Guarded by [waiting]. */
     private var posted = false
 
+    /** How many sends the main thread has been asked for, and how many it has finished. Guarded by [waiting]. */
+    private var asked = 0L
+    private var sent = 0L
+
+    /** Answers held for a send, with the send count each of them waits for. Guarded by [waiting]. */
+    private var awaitingSent = ArrayList<Pair<Long, CancellableContinuation<Unit>>>()
+
     override fun onListen(
         p0: Any?,
         sink: PigeonEventSink<PreviewEventMessage>,
@@ -40,29 +53,59 @@ class PreviewEventSender(
         sink = null
     }
 
-    /** Hands [event] over to be sent, from whatever thread the preview reports on. */
-    fun post(event: PreviewEventMessage) {
-        synchronized(waiting) {
-            val held = waiting.getOrPut(event.preview) { ArrayList(1) }
-            val last = held.lastOrNull()
-            when {
-                last == null || standsUnsent(last, event) -> held.add(event)
-                else ->
-                    held[held.lastIndex] =
-                        PreviewEventMessage(
-                            preview = event.preview,
-                            status = event.status ?: last.status,
-                            shown = event.shown ?: last.shown,
-                            stats = event.stats ?: last.stats,
-                            size = event.size ?: last.size,
-                        )
+    /**
+     * Hands [event] over to be sent, from whatever thread the preview reports on, and hands back its ticket: the
+     * number of the send that will carry it, the one already on its way or the one this post starts. A later post
+     * never has a lower ticket.
+     */
+    fun post(event: PreviewEventMessage): Long {
+        val rides: Long
+        val starts =
+            synchronized(waiting) {
+                val held = waiting.getOrPut(event.preview) { ArrayList(1) }
+                val last = held.lastOrNull()
+                when {
+                    last == null || standsUnsent(last, event) -> held.add(event)
+                    else ->
+                        held[held.lastIndex] =
+                            PreviewEventMessage(
+                                preview = event.preview,
+                                status = event.status ?: last.status,
+                                shown = event.shown ?: last.shown,
+                                stats = event.stats ?: last.stats,
+                                size = event.size ?: last.size,
+                            )
+                }
+                // The news now rides the send that takes it: the numbered send already on its way, or the one
+                // this post starts.
+                if (posted) {
+                    rides = asked
+                    false
+                } else {
+                    posted = true
+                    asked += 1
+                    rides = asked
+                    true
+                }
             }
-            // A send is already on its way to the main thread: it takes this event with the rest.
-            if (posted) return
-            posted = true
-        }
-        main.post(0) { send() }
+        if (starts) main.post(0) { send() }
+        return rides
     }
+
+    /**
+     * Waits until the send [ticket], and so every send before it, has gone, sent or dropped for having nobody to
+     * tell. It waits on nothing for a null ticket or a send already gone, and never on a send after [ticket].
+     */
+    suspend fun awaitSent(ticket: Long?) =
+        suspendCancellableCoroutine { waiter ->
+            val waits =
+                synchronized(waiting) {
+                    if (ticket == null || sent >= ticket) return@synchronized false
+                    awaitingSent.add(ticket to waiter)
+                    true
+                }
+            if (!waits) waiter.resume(Unit)
+        }
 
     /** Drops what [preview] has still to send: it has ended, and Dart has nobody left to tell. */
     fun forget(preview: Long) {
@@ -84,8 +127,19 @@ class PreviewEventSender(
                 posted = false
                 waiting.values.flatten().also { waiting.clear() }
             }
-        // Nobody listens between a restart of Dart and its next listen: the events are dropped.
-        val listener = sink ?: return
-        events.forEach(listener::success)
+        try {
+            // Nobody listens between a restart of Dart and its next listen: the events are dropped, sent all the same.
+            val listener = sink
+            if (listener != null) events.forEach(listener::success)
+        } finally {
+            val due =
+                synchronized(waiting) {
+                    sent += 1
+                    val ready = awaitingSent.filter { it.first <= sent }.map { it.second }
+                    if (ready.isNotEmpty()) awaitingSent.removeAll { it.first <= sent }
+                    ready
+                }
+            due.forEach { it.resume(Unit) }
+        }
     }
 }

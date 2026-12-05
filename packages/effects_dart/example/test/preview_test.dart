@@ -9,14 +9,11 @@ import 'dart:io';
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart_example/editor/common/edit_turn.dart';
-import 'package:effects_dart_example/editor/common/editor_part.dart';
 import 'package:effects_dart_example/editor/common/project_session.dart';
 import 'package:effects_dart_example/editor/common/project_store.dart';
 import 'package:effects_dart_example/editor/preview/preview_bar.dart'
     show PreviewBar;
 import 'package:effects_dart_example/editor/preview/preview_pane.dart';
-import 'package:effects_dart_example/editor/preview/preview_part.dart';
-import 'package:effects_dart_example/editor/shell/workspace_layout.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -70,16 +67,13 @@ void main() {
       ) ??
       (throw StateError('the project $name never opened'));
 
-  /// Shows the pane of [session] alone, or [workspace] where one is given.
-  Future<void> show(
-    WidgetTester tester,
-    ProjectSession session, [
-    Widget? workspace,
-  ]) => tester.pumpWidget(
-    MaterialApp(
-      home: Scaffold(body: workspace ?? PreviewPane(session: session)),
-    ),
-  );
+  /// Shows the pane of [session] alone.
+  Future<void> show(WidgetTester tester, ProjectSession session) =>
+      tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: PreviewPane(session: session)),
+        ),
+      );
 
   /// The preview ends with the pane, and ends it must before the engine does: every test's own
   /// ending therefore goes first, while the host still answers, and gives the end its turns.
@@ -91,14 +85,11 @@ void main() {
     await tester.pump();
   });
 
-  /// Opens the project over the rig's document and shows the pane alone, or [workspace].
-  Future<ProjectSession> open(
-    WidgetTester tester, [
-    Widget Function(ProjectSession session)? workspace,
-  ]) async {
+  /// Opens the project over the rig's document and shows the pane alone.
+  Future<ProjectSession> open(WidgetTester tester) async {
     await rig.start();
     final ProjectSession session = await begin(tester, 'Stage');
-    await show(tester, session, workspace?.call(session));
+    await show(tester, session);
     endPaneFirst(tester);
     return session;
   }
@@ -676,17 +667,7 @@ void main() {
     testWidgets('a stage built anew while its pause is answered sends nothing '
         'after it has gone, and the new one takes the turn once the old one '
         'has settled', (WidgetTester tester) async {
-      tester.view
-        ..devicePixelRatio = 1
-        ..physicalSize = const Size(wideLayoutFrom + 300, 800);
-      addTearDown(tester.view.reset);
-      final ProjectSession session = await open(
-        tester,
-        (ProjectSession session) => WorkspaceLayout(
-          parts: const <EditorPart>[previewPart],
-          session: session,
-        ),
-      );
+      final ProjectSession session = await open(tester);
       await drawUntil(tester, () => find.byType(Texture).evaluate().isNotEmpty);
       // From here on the engine answers no command, and the preview no stop, until the test lets
       // it.
@@ -707,11 +688,13 @@ void main() {
       await drawUntil(tester, () => barSays() > sent + 0.02);
       await tester.tap(find.byKey(const Key('preview-play')));
       await drawUntil(tester, () => rig.asked.contains('stop'));
-      // The layout of a narrow screen builds the stage under another branch, so the stage whose
-      // pause is being answered goes, and another is made over the same project.
-      tester.view.physicalSize = const Size(wideLayoutFrom - 300, 800);
-      await tester.pump();
+      // The stage whose pause is being answered goes, and another is made over the same project.
+      // The layout keeps a standing pane through a switch of its own, so here it is the pane that
+      // goes and is put back.
+      await tester.pumpWidget(const SizedBox());
       final int placed = rig.commands[EngineCommandIds.timeSet]!;
+      await drawUntil(tester, () => rig.asked.contains('end'));
+      await show(tester, session);
       await drawUntil(
         tester,
         () =>
@@ -740,17 +723,7 @@ void main() {
         'goes gives the turn back only once that write is answered', (
       WidgetTester tester,
     ) async {
-      tester.view
-        ..devicePixelRatio = 1
-        ..physicalSize = const Size(wideLayoutFrom + 300, 800);
-      addTearDown(tester.view.reset);
-      final ProjectSession session = await open(
-        tester,
-        (ProjectSession session) => WorkspaceLayout(
-          parts: const <EditorPart>[previewPart],
-          session: session,
-        ),
-      );
+      final ProjectSession session = await open(tester);
       await drawUntil(tester, () => find.byType(Texture).evaluate().isNotEmpty);
       final Rect strip = tester.getRect(find.byKey(const Key('preview-scrub')));
       Offset at(double fraction) =>
@@ -773,10 +746,12 @@ void main() {
         () => rig.commands[EngineCommandIds.timeSet] == armed + 1,
       );
       await finger.up();
-      // The layout of a narrow screen builds the stage under another branch, so the stage whose
-      // scrub is ending goes, and another is made over the same project.
-      tester.view.physicalSize = const Size(wideLayoutFrom - 300, 800);
-      await tester.pump();
+      // The stage whose scrub is ending goes, and another is made over the same project. The
+      // layout keeps a standing pane through a switch of its own, so here it is the pane that
+      // goes and is put back.
+      await tester.pumpWidget(const SizedBox());
+      await drawUntil(tester, () => rig.asked.contains('end'));
+      await show(tester, session);
       await drawUntil(tester, () => rig.creates.length == 2);
       // What the scrub sent is with the engine still: the turn is the first stage's, and giving
       // back gives it nothing early — only the write's answer does.

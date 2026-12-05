@@ -1,9 +1,8 @@
-import 'dart:io';
-
 import 'package:craft_gate/craft_gate.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
+import 'packed_tree.dart';
 import 'test_tree.dart';
 
 void main() {
@@ -21,26 +20,10 @@ void main() {
       'effects_dart',
     ]);
 
-    // The tree as a commit holds it, in a repository of its own that is
-    // never the real one, and whose ignore rules are its own files' alone, as
-    // pub reads them: from the repository's root down to each file, none of
-    // the machine's, and a folder's `.pubignore` in place of the `.gitignore`
-    // beside it. So what git lists of the copy is what pub packs of it.
-    final copy = TestTree.bare()
-      ..git(['config', 'core.excludesFile', '/dev/null']);
-    addTearDown(() => copy.root.deleteSync(recursive: true));
-    for (final file in await filesOf(root, shell)) {
-      if (!isLink(root, file)) {
-        final held = File(p.join(root.path, file));
-        File(p.join(copy.root.path, file))
-          ..parent.createSync(recursive: true)
-          ..writeAsBytesSync(held.readAsBytesSync());
-      }
-    }
-    for (final file in await filesOf(copy.root, shell)) {
-      if (p.basename(file) != '.pubignore') continue;
-      copy.write(p.join(p.dirname(file), '.gitignore'), copy.textOf(file));
-    }
+    // The tree as a commit holds it, in a repository of its own: Packing
+    // holds that copy, and what it lists is what pub packs of it.
+    final packing = await Packing.of(root, shell);
+    addTearDown(packing.delete);
 
     // What a build of a released tree leaves behind, where it leaves it:
     // beside each plugin's manifest, and in each workspace of each package's
@@ -61,10 +44,10 @@ void main() {
     ];
     expect(places, hasLength(6));
     for (final place in places) {
-      copy.write(place, '{}\n');
+      packing.copy.write(place, '{}\n');
     }
 
-    final packed = await filesOf(copy.root, shell);
+    final packed = await packing.listed();
     expect(
       [
         for (final place in places)

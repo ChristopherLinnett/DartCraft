@@ -3,8 +3,43 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-/// The folder the recorded replies are in.
-const String fixtures = 'test/fixtures';
+/// The folder the recorded replies are in. Every opening of a fixture goes through it, here and
+/// in the tests that name a fixture file: it is named to the package, so that a test run from
+/// the example reads the same files as one run from the package.
+final String fixtures = _packageRoot.resolve('test/fixtures').toFilePath();
+
+/// The package's own folder, whichever folder the test was run from: the root pub resolved
+/// `package:effects_dart` to for this checkout, read from the `package_config.json` pub writes
+/// for the workspace. The walk up from wherever a test runs inside the checkout always reaches
+/// that one file, so the folder a run started in never reaches the answer.
+final Uri _packageRoot = _resolvePackageRoot();
+
+Uri _resolvePackageRoot() {
+  Directory folder = Directory.current;
+  while (true) {
+    final File config = File('${folder.path}/.dart_tool/package_config.json');
+    if (config.existsSync()) {
+      final Map<String, Object?> resolved =
+          jsonDecode(config.readAsStringSync()) as Map<String, Object?>;
+      for (final Object? entry in resolved['packages']! as List<Object?>) {
+        final Map<String, Object?> package = entry! as Map<String, Object?>;
+        if (package['name'] == 'effects_dart') {
+          final String root = package['rootUri']! as String;
+          return config.uri.resolve(root.endsWith('/') ? root : '$root/');
+        }
+      }
+      throw TestFailure('${config.path} resolves no package effects_dart');
+    }
+    final Directory parent = folder.parent;
+    if (parent.path == folder.path) {
+      throw TestFailure(
+        'no .dart_tool/package_config.json stands above '
+        '${Directory.current.path}: run the test with flutter test',
+      );
+    }
+    folder = parent;
+  }
+}
 
 /// The recorded reply in the file [name] of the fixtures, without its `.json`, exactly as the
 /// engine sent it.

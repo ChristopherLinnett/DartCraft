@@ -11,8 +11,17 @@ import 'package:material_ui/material_ui.dart';
 
 import '../common/edit_turn.dart';
 import '../common/failure_words.dart';
+import '../common/leave_finishes.dart';
 import 'outside_tap.dart';
 import 'slice_view.dart';
+import 'unfinished_fields.dart';
+
+/// What is told under a field that takes a file while a path stands written in it that a leaving
+/// will not write: a file is what the person's own finish of the field imports, never what a
+/// leaving copies behind it, and these words ask which way the person means to take the path.
+const String unwrittenFileWords =
+    'The file is yours to write, not the leave\'s: press Write it to import the '
+    'file and fill the control, or type the path back to let it go.';
 
 /// A field whose text belongs to the project and is written to it once per finished edit.
 ///
@@ -27,8 +36,11 @@ import 'slice_view.dart';
 /// | a read told — a changed [engineText], or [refused] lifting though the text be unchanged | the base becomes what it answers, and is shown — unless the person holds a draft, which no read writes over, not one answering its very text: the read of a text the engine has never been told answers nobody |
 /// | [finish] answered | the base becomes the answer, and is shown |
 /// | [finish] answered with nothing, the write taken but its text not heard | the base becomes what was written, which the field shows already, until a read is told |
-/// | [finish] thrown | nothing of the write stands: the base stays what it was, and is shown, with the refusal told under the field |
+/// | [finish] thrown | nothing of the write stands, and the refusal is told under the field: the base stays what it was and is shown — asked by a leave, what was typed stands the person's draft under the refusal, so the next back asks the field again |
 /// | finished while another edit has the project's turn | nothing is sent: the text stays the person's, with why told under the field |
+/// | a key handed to the field while a leaving of the project is on its way | the field puts it back to what that leaving is weighing: what arrived after the weighing would stand dropped when the leaving went on, and standing dropped is nobody's verdict — the workspace's exclusion keeps no keyboard away from a field that already held one, so it is the field that refuses, from the leaving's first line |
+/// | the project left while it holds a draft | the same finish, asked of it by the pane: whether the pane's fields all stand finished is what the leave is told; the asking runs once through, because from its first line the fields refuse what the keyboard hands them, as the row above says, so what that asking did not weigh is nothing the person could still be sending |
+/// | the project left while a field that takes a file ([writesOnLeave] false) holds a draft | the asking writes nothing: the field answers unfinished, with [unwrittenFileWords] told under it, and the engine is asked for neither a copy nor an import — the leave that copies a file behind the person leaves it there whatever they next answer |
 ///
 /// Finishing is the check or leaving the field, which the keyboard's done of a field of one line
 /// does, and a tap elsewhere ([OutsideTap]): what the field holds is sent once, by [finish], and the
@@ -52,6 +64,7 @@ class ApplyField extends StatefulWidget {
     required this.edits,
     this.busy = false,
     this.multiline = false,
+    this.writesOnLeave = true,
   });
 
   /// What the field is called.
@@ -82,6 +95,15 @@ class ApplyField extends StatefulWidget {
   /// Whether the text may take more than one line, which makes the keyboard's action a new line
   /// rather than a done.
   final bool multiline;
+
+  /// Whether the leaving of the project finishes this field by writing what it holds, as it does
+  /// every field but one that takes a file. What such a field holds is a file's path, and a file
+  /// is only ever written by the person's own finish of the field: the copy into the project and
+  /// the engine's import of it belong to no leaving, which has no way back from what the engine
+  /// makes of a file. Asked by a leave while such a field holds a draft, the field answers
+  /// unfinished and asks the engine for nothing, and [unwrittenFileWords] is told under it — the
+  /// person writes it, or types it back and lets it go, as for any other draft.
+  final bool writesOnLeave;
 
   @override
   State<ApplyField> createState() => _ApplyFieldState();
@@ -120,6 +142,33 @@ class _ApplyFieldState extends State<ApplyField> {
   /// A tap elsewhere leaves the field.
   late final OutsideTap _outside = OutsideTap(_focus.unfocus);
 
+  /// The pane gathering this field for the leaving of the project, while it stands in one, and
+  /// the call that takes it off the gathering again. Beside them the saying of whether a
+  /// leaving is on its way, which the field refuses typing by; a field under no gathering pane
+  /// has none and refuses nothing, as it finishes on its own alone.
+  LeaveFinishes? _pane;
+  VoidCallback? _offThePane;
+  ValueListenable<bool>? _leaveOnItsWay;
+
+  /// The finish of this field that is on its way, if one is: a second ask waits for it and answers
+  /// what it answers, asking the engine for nothing beside.
+  Future<FinishAnswer>? _finishing;
+
+  /// Whether the leaving of the project has asked this field and waits on it. A refusal that
+  /// meets such a finish keeps what was typed even where it was the field's own leaving that
+  /// first sent the writing — it is the leave that stands waiting on the answer now.
+  bool _leaveAsked = false;
+
+  /// Whether it was the layout's switch, and no person, that last ended this field's focus.
+  /// The workspace stands a pane it does not show off the face of the screen, and a field of
+  /// that pane which held a focus walks behind with it still holding one: the exclusion of the
+  /// hidden pane refuses focus coming, none already standing there when the pane went behind.
+  /// A keyboard left answering a field nobody sees could change its draft from no one's doing,
+  /// and the next fair finish would send what no one typed. So the field lays its own focus
+  /// down with the pane — a switch is no leaving, no finish, nothing written — and this says
+  /// the laying down to the telling of the focus, so no finish counts it as anyone's leaving.
+  bool _switchedAway = false;
+
   @override
   void initState() {
     super.initState();
@@ -151,7 +200,29 @@ class _ApplyFieldState extends State<ApplyField> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_focus.hasFocus && !TickerMode.valuesOf(context).enabled) {
+      // The layout laid this field's pane off the face of the screen while the keyboard still
+      // stood on the field — the stopped tickers say where a pane stands unseen. It lays its
+      // focus down with the pane, before awoke dependencies or anything else of the new
+      // standing: the keyboard goes down, nothing is written, and the draft stands for the
+      // person's own finish when they show the pane again.
+      _switchedAway = true;
+      _focus.unfocus();
+    }
+    final LeaveFinishes? pane = UnfinishedFieldsScope.maybeOf(context);
+    final ValueListenable<bool>? way = UnfinishedFieldsScope.leavingOf(context);
+    if (identical(pane, _pane) && identical(way, _leaveOnItsWay)) return;
+    _offThePane?.call();
+    _pane = pane;
+    _offThePane = pane?.add(_finishForLeave);
+    _leaveOnItsWay = way;
+  }
+
+  @override
   void dispose() {
+    _offThePane?.call();
     _outside.dispose();
     _focus.removeListener(_leftTheField);
     _field.removeListener(_typed);
@@ -184,6 +255,21 @@ class _ApplyFieldState extends State<ApplyField> {
   void _typed() {
     final String text = _field.text;
     if (text == _lastText) return;
+    if (_leaveOnItsWay?.value ?? false) {
+      // A leaving of the project has asked and is weighing what the fields held. What it
+      // weighs is all the person had to say: a text that stood through the weighing would
+      // be dropped when the leaving went on, and standing dropped is no verdict of anyone's.
+      // So the key is refused at the field, which keeps what was weighed; the exclusion of
+      // the workspace holds no keyboard away from a field that already held one, and holds
+      // only from its build, while this refusal stands from the leaving's first line. The
+      // telling of the field back to itself wakes this listener as no typing: what comes
+      // back is the very text it weighs against.
+      _field.value = TextEditingValue(
+        text: _lastText,
+        selection: TextSelection.collapsed(offset: _lastText.length),
+      );
+      return;
+    }
     _lastText = text;
     final bool person = text != _base;
     if (person != _person) setState(() => _person = person);
@@ -192,10 +278,23 @@ class _ApplyFieldState extends State<ApplyField> {
   void _leftTheField() {
     final bool left = _focused && !_focus.hasFocus;
     _focused = _focus.hasFocus;
-    if (!left) return;
+    if (!left) {
+      if (_focus.hasFocus) _switchedAway = false;
+      return;
+    }
+    if (_switchedAway) {
+      // The field laid its own focus down as the layout laid the pane aside: nobody left the
+      // field, so nobody finishes in it. What it holds stays the person's draft, untouched.
+      _switchedAway = false;
+      return;
+    }
     _outside.focusLost();
     unawaited(_finish());
   }
+
+  /// The finish as the leaving of the project asks it: what the engine will not take stands the
+  /// person's draft under the refusal it was refused with, so the next back asks the field again.
+  Future<FinishAnswer> _finishForLeave() => _finish(byLeave: true);
 
   /// Sends what the field holds, once, and only while it is the person's. Whatever else says the
   /// edit is finished in the same moment finds it sent already or nothing to send, and asks the
@@ -203,12 +302,49 @@ class _ApplyFieldState extends State<ApplyField> {
   ///
   /// It is sent with the project's turn: while another edit has it nothing is sent, and what the
   /// field holds stays the person's, with why, to be finished again.
-  Future<void> _finish() async {
-    if (_sending || !_person) return;
-    final String written = _field.text;
-    if (!await widget.edits.run(() => _write(written)) && mounted) {
-      setState(() => _refusal = anotherEdit);
+  ///
+  /// Answers how the field stands afterwards: `finished` where it held nothing to send, `written`
+  /// where the write stood, and `unfinished` where the turn held it back or the engine refused it
+  /// — each told under the field, for the person to finish again in the project they have not
+  /// left. A refusal met by the leave's asking ([byLeave]) is answered with the draft kept, so
+  /// the leave that was refused did not take the typing it came for.
+  Future<FinishAnswer> _finish({bool byLeave = false}) {
+    if (byLeave) _leaveAsked = true;
+    if (_finishing case final Future<FinishAnswer> onTheWay) return onTheWay;
+    final Future<FinishAnswer> finishing = _finishNow().whenComplete(() {
+      _finishing = null;
+      _leaveAsked = false;
+    });
+    _finishing = finishing;
+    return finishing;
+  }
+
+  Future<FinishAnswer> _finishNow() async {
+    if (_sending || !_person) {
+      // A path typed back is nobody's to write, and the asking it stood under goes with it: the
+      // field has let it go, so nothing stands to be written or told again.
+      if (_refusal == unwrittenFileWords && mounted) {
+        setState(() => _refusal = null);
+      }
+      return FinishAnswer.finished;
     }
+    if (_leaveAsked && !widget.writesOnLeave) {
+      // The file is the person's to write, not the leaving's to send off: neither the copy nor
+      // the import is asked — the leave would leave them in the project whatever the person
+      // answered the save with — and the field answers unfinished, the words under it asking
+      // which way the person means to take the path.
+      if (mounted) setState(() => _refusal = unwrittenFileWords);
+      return FinishAnswer.unfinished;
+    }
+    final String written = _field.text;
+    if (!await widget.edits.run(() => _write(written))) {
+      if (mounted) setState(() => _refusal = anotherEdit);
+      return FinishAnswer.unfinished;
+    }
+    // What the write left behind says whether it stood: a refusal told under the field, and the
+    // person's text still over the base once the engine has taken nothing, are both a not yet.
+    if (_refusal != null || _person) return FinishAnswer.unfinished;
+    return FinishAnswer.written;
   }
 
   /// Writes [written], and shows what the engine answers of it.
@@ -235,9 +371,15 @@ class _ApplyFieldState extends State<ApplyField> {
       }
     } on Object catch (failure) {
       if (!mounted) return;
-      // Nothing of this write stands, and the engine holds what it held before it: the base, which
-      // may be a write it took that no read has told since, or what a read told meanwhile.
-      _putBack();
+      if (!_leaveAsked) {
+        // Nothing of this write stands, and the engine holds what it held before it: the base,
+        // which may be a write it took that no read has told since, or what a read told meanwhile.
+        _putBack();
+      }
+      // Asked by the leave — the leave's own asking, or one already under way that the leave
+      // now waits on — what was typed stands the person's all the same, under the refusal: a
+      // refused leave keeps the draft it was refused rather than erase the typing it came for,
+      // so the next back finds the field waiting and asks it again.
       refusal = wordsOf(failure);
     }
     setState(() {
