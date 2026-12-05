@@ -103,11 +103,13 @@ enum _Phase {
 /// hand and a weigh that have no await between them. A send callback therefore hands its one
 /// command to the document's engine before its first await. One that does not breaks that
 /// contract: the gesture is refused of it, with a refusal of the same kind naming the contract,
-/// the moment the callback has been called, and it still waits for the callback — it ends, and
-/// [callsAnswered] completes, only once the callback's own future has, so nothing waiting on
-/// either is told while the callback can still write. What the callback hands on after its
-/// refusal is no call of the gesture's: the door counts calls, not callers, and cannot tell it
-/// from a change made beside the gesture in the same wait. So a [cancel] that meets such an
+/// the moment the callback has been called, and it still waits for the callback: [end] and
+/// [cancel] answer, and [callsAnswered] completes, only once the callback's own future has, so
+/// nothing waiting on them is told while the callback can still write — a [dispose] out of a
+/// listener of the refusal ends the gesture at once, but answers none of them the sooner. What
+/// the callback hands on after its refusal is no call of the gesture's: the door counts calls,
+/// not callers, and cannot tell it from a change made beside the gesture in the same wait. So a
+/// [cancel] that meets such an
 /// ending answers `false` and undoes nothing, as beside any change.
 ///
 /// **One undo step.** A gesture's calls carry one key, from [undoStepKey], which the engine folds
@@ -304,7 +306,9 @@ final class DocumentGesture<T extends Object> {
 
   /// Ends the gesture on its last event: the latest value is sent if it was not yet, without
   /// waiting for a frame, since an app that leaves the screen is given none; the burst ends; and
-  /// the document reads again. It completes once [pending] is `null` again.
+  /// the document reads again. It completes once [pending] is `null` again and no call of the
+  /// gesture is out any more: awaited beside a [dispose], it is answered when [callsAnswered] is,
+  /// not when the dispose is.
   ///
   /// Throws the [CraftException] the gesture ended with: one its calls were refused with, this
   /// last one or one before it, or the saying that another change was made beside it. The slices
@@ -322,7 +326,8 @@ final class DocumentGesture<T extends Object> {
   /// Ends the gesture and takes back what it changed: a value that was not sent yet is dropped,
   /// the call in flight is let be answered, and then the gesture's own undo step is taken back
   /// with one undo; the burst ends, and the document reads again. It completes once [pending] is
-  /// `null` again, and answers whether the document is as it was when the gesture began.
+  /// `null` again and no call of the gesture is out any more, as [end] does, and answers whether
+  /// the document is as it was when the gesture began.
   ///
   /// The engine says which step is the gesture's by its history, read before the gesture's first
   /// call and again now:
@@ -372,7 +377,9 @@ final class DocumentGesture<T extends Object> {
 
   /// Ends the gesture at once, for whoever cannot wait: nothing more is sent, what the engine has
   /// taken stays, the burst ends, [pending] turns `null` and no round is waited for. A call that
-  /// is out then is still answered, which [callsAnswered] tells. The controller that made the
+  /// is out then is still answered, which [callsAnswered] tells; it is the dispose itself only
+  /// that answers at once, not an [end] or [cancel] awaited beside it. The controller that made
+  /// the
   /// gesture calls it when it is disposed of, and the gesture calls it itself when its document
   /// ends. A gesture that has ended ignores it.
   void dispose() {
@@ -397,6 +404,12 @@ final class DocumentGesture<T extends Object> {
       unawaited(_settle());
     }
     await _settled.future;
+    // A listener of a refusal may end the gesture from where it stands, by a dispose, and a
+    // dispose settles at once for whoever cannot wait: the ending it answers, and an end or a
+    // cancel awaited beside it must not be told while a call of the gesture is still out. That
+    // is what callsAnswered counts, a refused send callback's own future among it, so this
+    // waits on it, and on nothing of its own.
+    await callsAnswered;
     final CraftException? failure = _error.value;
     if (failure != null) {
       throw failure;

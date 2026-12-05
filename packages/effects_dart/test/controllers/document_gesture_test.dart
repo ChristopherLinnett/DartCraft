@@ -569,14 +569,26 @@ void main() {
         expect(rig.gesture.hasEnded, isTrue, reason: 'before the answer');
         expect(rig.gesture.pending.value, isNull);
         expect(rig.door.isBurstOpen, isFalse);
-        expect(
-          await rig.gesture.cancel().timeout(const Duration(seconds: 5)),
-          isFalse,
-        );
         final int lines = rig.h.transport.lines.length;
         rig.h.transport
           ..holdRequests = false
           ..answerHeldRequest();
+        await settle();
+        // The cancel waits for the answer the ended gesture's call was owed, which is the
+        // gesture's as any is: an answered call leaves nothing to undo, and a refusal the
+        // ended engine gave is thrown back as from any gesture refused while its call ran.
+        final Future<bool> cancelled = rig.gesture.cancel().timeout(
+          const Duration(seconds: 5),
+        );
+        if (ended.engineEnded) {
+          await expectLater(cancelled, throwsA(same(shutDownAlready)));
+        } else {
+          expect(
+            await cancelled,
+            isFalse,
+            reason: 'the call answered: nothing was changed to take back',
+          );
+        }
         await rig.release();
         expect(rig.frames.isAsked, isFalse, reason: 'the value that waited');
         await rig.frame();
@@ -726,9 +738,15 @@ void main() {
       await rig.frame();
       await settle();
       warned.dispose();
-      expect(await warned.end(), isNull, reason: 'the call is still out');
+      final Future<String?> end = warned.end();
       answer.complete('the engine warned of it');
-      await settle();
+      expect(
+        await end,
+        isNull,
+        reason:
+            'the end waited for the call still out, and what a disposed '
+            'gesture learns is no one\'s to say at an end',
+      );
       expect(
         await warned.end(),
         isNull,
@@ -840,7 +858,11 @@ void main() {
     test('a gesture that is disposed of while it ends does not wait for the '
         'round', () async {
       final Rig rig = Rig()..gesture.update(1);
+      await rig.frame();
+      // Every call is answered: what the end goes on to wait for is the round, which a
+      // dispose answers past — an end is waited for on its calls, never on a read.
       rig.h.transport.holdLines = true;
+      rig.gesture.update(2);
       final Future<void> end = rig.gesture.end();
       await settle();
       expect(rig.gesture.hasEnded, isFalse);
@@ -1408,6 +1430,80 @@ void main() {
       expect(rig.gesture.hasEnded, isTrue);
       await ending;
     });
+
+    // What a custom integration that cannot wait does with a failed gesture: it disposes of it
+    // from its `error` listener, where it stands. That ends the gesture at once, for that is who
+    // a dispose is for — but an end or a cancel awaited beside it must not be answered while the
+    // refused callback can still write. The callback hands its one command on only when [held]
+    // completes, which no step but the test's own lets through.
+    for (final (
+          String how,
+          Future<Object?> Function(Rig rig) refusedBy,
+          Object? answersWith,
+        )
+        in <(String, Future<Object?> Function(Rig rig), Object?)>[
+          ('end', (Rig rig) => rig.gesture.end(), brokenSend),
+          (
+            'cancel',
+            (Rig rig) async {
+              await rig.frame();
+              return rig.gesture.cancel();
+            },
+            isFalse,
+          ),
+        ]) {
+      test('a listener of the refusal that disposes of the gesture: its '
+          '$how answers only once the refused callback has '
+          'written', () async {
+        final Completer<void> held = Completer<void>();
+        final Rig rig = breaking(held, kept: 1)..gesture.update(1);
+        await rig.frame();
+        expect(
+          rig.gesture.error.value,
+          isNull,
+          reason: 'the first call kept the contract',
+        );
+        void toldOfRefusal() {
+          if (rig.gesture.error.value == null) {
+            return;
+          }
+          // The integration gives up on the failed gesture where it stands.
+          rig.gesture.dispose();
+        }
+
+        rig.gesture.error.addListener(toldOfRefusal);
+        rig.gesture.update(2);
+        // What [how] answers with — or is refused with — and what the gesture had been sent at
+        // that moment: the callback is held back until the test lets it through.
+        final Future<(Object?, List<String>)> told = refusedBy(rig)
+            .then<(Object?, List<String>)>(
+              (Object? answered) => (answered, rig.commands),
+              onError: (Object failure) => (failure, rig.commands),
+            );
+        await settle();
+        expect(
+          rig.gesture.hasEnded,
+          isTrue,
+          reason:
+              'the dispose ended the gesture at once: that is what it is for',
+        );
+        expect(rig.commands, <String>[
+          command,
+        ], reason: 'the refused callback has not written: the test holds it');
+        held.complete();
+        await settle();
+        final (Object? answered, List<String> commandsWhenTold) = await told;
+        expect(answered, answersWith);
+        expect(
+          commandsWhenTold,
+          <String>[command, command],
+          reason:
+              'the refused callback had already handed its one command on when '
+              '$how was answered: an edit turn given back on $how admits '
+              'nothing while the callback can still write',
+        );
+      });
+    }
 
     // The door counts calls, not callers: the callback's own late write and a change made beside
     // it while it hands nothing on are one change of one kind at one moment, with one history.
