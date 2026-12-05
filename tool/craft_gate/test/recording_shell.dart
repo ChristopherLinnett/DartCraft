@@ -108,13 +108,12 @@ final class RecordingShell implements Shell {
   /// process that would not end.
   ToolEnding? endingLeaves;
 
-  /// Which runs and give-backs of a tool in [real] answer as scripted all
-  /// the same: a command that would reach beyond the machine, or one a test
-  /// stops in.
+  /// Which commands of a tool in [real] answer as scripted all the same: a
+  /// command that would reach beyond the machine, or one a test stops in.
   final bool Function(String executable, List<String> arguments)? scriptedToo;
 
-  /// Whether a run or a give-back of this command line is the machine's own:
-  /// a tool of [real] that [scriptedToo] does not script all the same.
+  /// Whether this command line is the machine's own: a tool of [real] that
+  /// [scriptedToo] does not script all the same.
   bool _isMachines(String executable, List<String> arguments) =>
       real.contains(executable) &&
       !(scriptedToo?.call(executable, arguments) ?? false);
@@ -179,7 +178,7 @@ final class RecordingShell implements Shell {
       directory: directory,
     ));
     final scripted = readOf;
-    if (scripted == null || real.contains(executable)) {
+    if (scripted == null || _isMachines(executable, arguments)) {
       return _machine.read(executable, arguments, directory: directory);
     }
     if (_stopped) return null;

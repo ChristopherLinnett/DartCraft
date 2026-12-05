@@ -305,22 +305,31 @@ final class _World {
   /// and stand-ins for every other tool.
   RecordingShell _newShell() => RecordingShell(
     real: const {'git', 'rsync', 'chmod'},
-    readOf: (executable, arguments, _) =>
-        '$executable ${arguments.join(' ')}' == 'flutter config --machine'
-        ? jsonEncode({'jdk-dir': jdk, 'android-sdk': sandbox.path})
-        : null,
+    readOf: (executable, arguments, _) {
+      if ('$executable ${arguments.join(' ')}' == 'flutter config --machine') {
+        return jsonEncode({'jdk-dir': jdk, 'android-sdk': sandbox.path});
+      }
+      if (!_movedLocksAsk(executable, arguments)) return null;
+      // The gate's one ask before its first stage: no lock has moved, and
+      // where a test means the run to stop at the gate before it has run
+      // any stage, the stop stands here.
+      _stopsWhile['gate']?.call();
+      return '';
+    },
     captureOf: _capture,
     exitCodeOf: _run,
     giveBackOf: _givenBack,
     // A release asks a Swift package's host for its tag, and no test reaches
     // a host: the places a test names are stand-ins on none. The seal of a
     // parent the build completes is the machine's chmod, but where a stop is
-    // to come while it is at work.
+    // to come while it is at work. The gate's ask of git before its stages
+    // stands scripted too, whatever answer it carries.
     scriptedToo: (executable, arguments) =>
-        !realSwiftTags &&
+        (!realSwiftTags &&
             executable == 'git' &&
-            arguments.contains('ls-remote') ||
-        executable == 'chmod' && _stopsWhile.containsKey('seal'),
+            arguments.contains('ls-remote')) ||
+        (executable == 'chmod' && _stopsWhile.containsKey('seal')) ||
+        _movedLocksAsk(executable, arguments),
   );
 
   /// Whether git is asked the tag of a Swift package for real, of the local
@@ -741,6 +750,13 @@ final class _World {
     );
   }
 
+  /// Whether this read is the gate's ask of git for lock files a move or a
+  /// release has moved — its one ask before the first of its stages, and no
+  /// other ask these commands make: a test that means to stop the run at the
+  /// gate itself, before it has failed any stage, stands the stop here.
+  bool _movedLocksAsk(String executable, List<String> arguments) =>
+      executable == 'git' && arguments.contains('--name-only');
+
   /// Runs the command with [arguments], stopped while the stand-in step that
   /// records [event] is at work, and answers its exit code.
   Future<int> updateStoppedAt(String event, List<String> arguments) async {
@@ -1102,6 +1118,49 @@ void main() {
       expect(world.tree['lib/generated/pin.dart'], contains('released'));
       expect(world.said.last, 'update: released at 0.1.0.');
     });
+
+    test('a stop that reaches the gate a release runs last, before its first '
+        'stage, gives it the stop\'s own words, names the step the release '
+        'still owes, and does not say it finished', () async {
+      core();
+      expect(await world.updateStoppedAt('gate', releasing), 1);
+      expect(world.said.last, _releaseStopped);
+      expect(
+        world.said.join('\n'),
+        isNot(contains('update: released at')),
+        reason: 'a run the stop ended is not one that finished',
+      );
+    });
+
+    test(
+      'a stop that reaches the gate a move runs last, before its first '
+      'stage, gives it the stop\'s status over a breaking surface\'s, '
+      'names what the move still owes, and does not say it finished',
+      () async {
+        plugin();
+        // The surface the new commit gives is breaking: a move that reached
+        // its end would end 2; but a gate the stop ended is a failure, and a
+        // failure outranks a breaking change.
+        world.program = const RunResult(
+          2,
+          'breaking\tremoved\tcommand\tanim.addKeyframe\t\n'
+              '# 0 added, 1 removed, 0 changed, 1 breaking\n',
+          '',
+        );
+        expect(await world.updateStoppedAt('gate', [world.next]), 1);
+        expect(
+          world.said.last,
+          'update: stopped: the move stands whole in the tree, and is not '
+          'gated: before it is committed, resolve it with `dart pub get` in '
+          '${world.repo.root.path} and gate it: dart run craft_gate:gate',
+        );
+        expect(
+          world.said.join('\n'),
+          isNot(contains('update: moved to')),
+          reason: 'a run the stop ended is not one that finished',
+        );
+      },
+    );
 
     test('a release whose generator answers the stop with success, having '
         'written, still names both steps it owes', () async {

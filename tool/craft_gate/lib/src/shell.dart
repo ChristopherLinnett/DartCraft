@@ -93,7 +93,13 @@ abstract interface class Shell {
   /// what its stage took, and it is waited for as [run] waits: as long as it
   /// takes, or, with a [timeout], ended at it through its own handle, as
   /// [endRunning] ends a tool, throwing a [ToolTimedOut] that says what
-  /// became of it.
+  /// became of it. The [timeout], where it is given, bounds the whole of it:
+  /// the wait for its start is waited for under the same bound, and a start
+  /// that has not answered at it throws a [ToolTimedOut] that says the start
+  /// did not answer — never a refusal, which would say the give-back did not
+  /// happen — and the shell is held open for it as it is for a start
+  /// [endRunning] gave up on, so a handle that answers later is ended through
+  /// it and the program stays for its ending.
   Future<RunResult> giveBack(
     String executable,
     List<String> arguments, {
@@ -158,15 +164,18 @@ final class ToolTimedOut extends TimeoutException {
     : super('$executable did not end', limit);
 
   /// What became of the tool: [ToolGone], or [ToolNotEnded] when it may still
-  /// be at work, for whoever ran it to name. Its start had answered, so it is
-  /// never [ToolStartUnanswered].
+  /// be at work, for whoever ran it to name. A run whose start had answered
+  /// leaves one of these two; only a give-back given a timeout whose start
+  /// never answered leaves [ToolStartUnanswered].
   final ToolEnding left;
 
   /// The words that end a sentence which says the tool did not end: none where
-  /// it has gone since, and otherwise the process that may still be at work.
+  /// it has gone since, the process that may still be at work where it would
+  /// not end, and the start that never answered where that is what is known.
   String get atWork => switch (left) {
     ToolNotEnded(:final process) =>
       ', and process $process may still be at work',
+    ToolStartUnanswered() => ', and its start did not answer',
     _ => '',
   };
 }
@@ -377,15 +386,54 @@ final class SystemShell implements Shell {
     Duration? timeout,
   }) async {
     // Never held for [endRunning], so a stop neither refuses nor ends it.
-    final tool = await _started(
+    // Where a bound is given it is the bound of the whole of the give-back:
+    // a run that has stopped to give something back has that bound to give it
+    // in, and a start that never answers would otherwise wait forever.
+    final starting = _started(
       executable,
       arguments,
       directory,
       null,
       ProcessStartMode.normal,
     );
+    final begun = Stopwatch()..start();
+    final _Tool tool;
+    try {
+      tool = timeout == null ? await starting : await starting.timeout(timeout);
+    } on TimeoutException {
+      // Nothing stands to end: there is no handle. What may stand once one
+      // answers is a tool whose end is not known, so it is held for as it is
+      // by [endRunning] when a stopped tool's start does not answer: should
+      // the handle answer while the program is still here it is ended through
+      // it, and the program's exit waits for that ending. The ask is answered
+      // as the timing out it is, and not as a refusal: a give-back is what a
+      // stopped run still does, and a refusal would say it did not.
+      _heldOpen = true;
+      unawaited(
+        starting.then<void>((late) {
+          _owedByExit(late);
+        }, onError: (Object _) {}),
+      );
+      // The bound that just ran out: a give-back is only timed out here when
+      // it was given one to run out of.
+      throw ToolTimedOut(executable, timeout!, const ToolStartUnanswered());
+    }
+    begun.stop();
     final printed = _Printed(tool);
-    final exitCode = await _awaited(tool, executable, timeout, printed.reading);
+    final int exitCode;
+    try {
+      exitCode = await _awaited(
+        tool,
+        executable,
+        timeout == null ? null : timeout - begun.elapsed,
+        printed.reading,
+      );
+    } on ToolTimedOut catch (timed) {
+      // The bound named is the whole one the give-back was given, of which
+      // the start has spent its part: what a stage says is the minute it
+      // gave, not what stood left when the start answered.
+      throw ToolTimedOut(executable, timeout!, timed.left);
+    }
     final (findings, warnings) = printed.taken;
     return RunResult(exitCode, findings, warnings);
   }
@@ -462,7 +510,7 @@ final class SystemShell implements Shell {
       if (!_startGivenUp.isCompleted) _startGivenUp.complete();
       unawaited(
         starting.then<void>((late) {
-          _lateEnding = _ended(late);
+          _owedByExit(late);
         }, onError: (Object _) {}),
       );
       return const ToolStartUnanswered();
@@ -470,9 +518,21 @@ final class SystemShell implements Shell {
     return _ended(tool);
   }
 
+  /// Takes the ending of a start that answered past its bound as what the
+  /// program's exit owes, behind whatever ending an earlier given-up start
+  /// owed before it: a stopped run may give up on the tool it ends and on a
+  /// give-back whose start stays silent past its minute, and none of what
+  /// those starts finally start may still be at work when the program ends.
+  void _owedByExit(_Tool answer) {
+    final owed = _lateEnding;
+    _lateEnding = owed == null
+        ? _ended(answer)
+        : owed.then((_) => _ended(answer));
+  }
+
   /// Ends the program now, with the [exitCode] already set, when a tool could
   /// not be ended: its process would hold the program open for as long as it
-  /// lives, after the run has said so and left the lock for it. A tool whose
+  /// lives, after the run has said so and left the lock for it. Each late
   /// late start has answered by then is seen ended first, which takes a
   /// bounded time. A run with no such tool ends by itself, and this does
   /// nothing.

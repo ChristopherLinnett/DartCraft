@@ -749,6 +749,56 @@ void main() {
       );
     });
 
+    test('is given up at its limit when its start never answers, answers '
+        'that the start did not answer and never that it was refused, and '
+        'ends a handle that answers late through it', () async {
+      final belatedStart = Completer<Process>();
+      final shell = SystemShell(
+        starter: startsAs(
+          (executable) => executable == 'slow' ? belatedStart.future : null,
+        ),
+      );
+      const limit = Duration(milliseconds: 500);
+      final outcome = await shell
+          .giveBack('slow', const [], directory: folder, timeout: limit)
+          .then<Object>((given) => 'answered ${given.exitCode}')
+          .catchError((Object error) => error)
+          .timeout(
+            const Duration(seconds: 10),
+            onTimeout: () =>
+                'is still waiting for a start that never '
+                'answers',
+          );
+      expect(
+        outcome,
+        isA<ToolTimedOut>(),
+        reason:
+            'the limit bounds the start as it bounds the run, and does '
+            'not leave the give-back waiting past it',
+      );
+      final timed = outcome as ToolTimedOut;
+      expect(
+        timed.left,
+        isA<ToolStartUnanswered>(),
+        reason: 'a given-up start answers itself, never a refusal',
+      );
+      expect(timed.duration, limit);
+      // A start that answers after the giving up is ended through the
+      // handle it gives, as endRunning ends the tool of a start it gave up
+      // on: nothing of it is left running, which is what the program would
+      // have left had the start answered at once.
+      final belated = await Process.start('sh', [
+        '-c',
+        'exec sleep 30',
+      ], workingDirectory: folder.path);
+      belatedStart.complete(belated);
+      expect(
+        await belated.exitCode,
+        -ProcessSignal.sigterm.signalNumber,
+        reason: 'the late handle was ended through it',
+      );
+    });
+
     test('waits for its start as long as it takes, past the wait a stop '
         'gives the start of the work', () async {
       final stands = Completer<void>();

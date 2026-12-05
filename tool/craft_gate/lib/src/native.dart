@@ -1294,7 +1294,33 @@ Future<bool> iosStage(
       }
       return passed;
     } finally {
-      await held.giveBack();
+      // The lock is given back only once the tool the stop ended is seen gone:
+      // one that would not end, or whose start never answered, may still be at
+      // work in the simulator, and the next run that took the lock would share
+      // the simulator with it. The hold is kept, handle and all — closing the
+      // handle gives the lock back, and the program ending is the only end
+      // this tool's answer leaves unconfirmed — and the stage says so.
+      final ending = gate.stop.ended;
+      switch (ending == null ? const ToolGone() : await ending) {
+        case ToolGone():
+          await held.giveBack();
+        case ToolNotEnded(:final process):
+          gate.say(
+            'gate: $_ios: the simulator $udid stays held: process $process '
+            'of the stopped tool did not end, so it may still be at work in '
+            'it: the hold stands until this program ends, as a hold does '
+            'with a process killed outright',
+          );
+          held.holdToExit();
+        case ToolStartUnanswered():
+          gate.say(
+            'gate: $_ios: the simulator $udid stays held: the start of the '
+            'stopped tool did not answer, so what it started may be at work '
+            'in it unseen: the hold stands until this program ends, as a '
+            'hold does with a process killed outright',
+          );
+          held.holdToExit();
+      }
     }
   } finally {
     // The end of the listening, whichever way the stage ends: an unheld
@@ -1450,6 +1476,13 @@ final class _SimulatorHeld {
 
   final RandomAccessFile _lock;
 
+  /// Keeps the hold past its stage, for the life of the program: a stopped
+  /// tool whose end is not known may still be at work in the simulator, and
+  /// this lock is what keeps the next run out of it meanwhile. The handle
+  /// stands referenced here because its close gives the lock back, and a
+  /// handle nothing references can be closed by anything at any time.
+  void holdToExit() => _holdsKept.add(this);
+
   Future<void> giveBack() async {
     try {
       await _lock.unlock();
@@ -1459,6 +1492,10 @@ final class _SimulatorHeld {
     await _lock.close();
   }
 }
+
+/// The holds their stage kept until the program ends, so nothing gives them
+/// back before it: each was named, with why, by the stage that kept it.
+final _holdsKept = <_SimulatorHeld>[];
 
 /// Runs `xcrun simctl` with [arguments], for [_simctlWait] at most: as the
 /// stage's work, which a stop ends, or, [givingBack], as what the stage gives
@@ -1615,10 +1652,15 @@ final class _TestSimulator {
   /// is asked as what the stage gives back is: it tells whether a boot was the
   /// stage's and whether it still stands, which a stopped run must know to
   /// shut the simulator down. A second Ctrl-C at a terminal ends a listing
-  /// that is being made, so one that holds nothing is asked for again.
+  /// that is being made, so one that holds nothing is asked for again — but a
+  /// listing whose start was given up at its minute is not asked again: the
+  /// minute the stage has to give the simulator back in is spent, and asking
+  /// the same silent tool again would spend a minute more on the same word.
   Future<_Simulator?> _now() async {
     for (var asked = 0; asked < 2; asked++) {
-      for (final each in await _listing()) {
+      final listing = await _listing();
+      if (listing == null) return null;
+      for (final each in listing) {
         if (each.udid == udid) return each;
       }
     }
@@ -1627,7 +1669,9 @@ final class _TestSimulator {
 
   /// The iOS simulators simctl lists, asked as what the stage gives back, or
   /// none where it answered nothing within [_simctlWait] or could not start.
-  Future<List<_Simulator>> _listing() async {
+  /// Null where its start was given up at the minute: what may still answer it
+  /// is ended as it stands, and nothing of the listing is known either way.
+  Future<List<_Simulator>?> _listing() async {
     try {
       final listed = await _gate.shell.giveBack(
         'xcrun',
@@ -1638,8 +1682,8 @@ final class _TestSimulator {
       return listed.exitCode == 0
           ? _simulatorsIn(simctlListingOf(listed.stdout))
           : const [];
-    } on ToolTimedOut {
-      return const [];
+    } on ToolTimedOut catch (timed) {
+      return timed.left is ToolStartUnanswered ? null : const [];
     } on ProcessException {
       return const [];
     }

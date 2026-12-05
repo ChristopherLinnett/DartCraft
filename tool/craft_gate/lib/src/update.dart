@@ -1020,7 +1020,17 @@ Future<int> _runUpdate(
     operatingSystem: operatingSystem,
     stop: gate.stop,
   );
-  failed.addAll(outcome.failed.map((stage) => 'gate $stage'));
+  // The gate's verdict itself, not its names: a run the stop ended before it
+  // failed any stage says a failure with nothing to name, and stands the
+  // stop's own words, as any stop does — never that the move finished. Its
+  // status is the stop's, and outranks a breaking change's.
+  if (outcome.code != 0) {
+    if (outcome.failed.isEmpty) {
+      say('update: stopped: $whole');
+      return 1;
+    }
+    failed.addAll(outcome.failed.map((stage) => 'gate $stage'));
+  }
 
   if (failed.isNotEmpty) {
     say(
@@ -1264,7 +1274,17 @@ Future<int> _release({
     operatingSystem: operatingSystem,
     stop: gate.stop,
   );
-  failed.addAll(outcome.failed.map((stage) => 'gate $stage'));
+  // The gate's verdict itself, not its names: a run the stop ended before it
+  // failed any stage says a failure with nothing to name, and owes the same
+  // words any stop past the pin's write owes — never that the release
+  // finished. Its status is the stop's.
+  if (outcome.code != 0) {
+    if (outcome.failed.isEmpty) {
+      say('update: stopped: $owed');
+      return 1;
+    }
+    failed.addAll(outcome.failed.map((stage) => 'gate $stage'));
+  }
   if (failed.isNotEmpty) {
     say(
       'update: FAILED: ${failed.join(', ')}. The release stands in the tree '

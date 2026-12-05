@@ -600,6 +600,12 @@ final class _Machine {
   /// ended does not.
   int lostListings = 0;
 
+  /// How many of the next listings never answer their start within the
+  /// minute the stage has for giving the simulator back, as a simctl whose
+  /// start is given up at it: not a listing ended on the way, which the
+  /// stage may ask again, but the minute itself gone.
+  int gaveUpStarts = 0;
+
   /// The state of the simulator UDID-AIR, and how often it has been booted.
   String airState = 'Booted';
   int airBoots = 1;
@@ -724,10 +730,27 @@ final class _Machine {
         'xcrun --find swift-format' =>
           swiftFormat ? '/machine/swift-format\n' : null,
         'swiftlint version' => swiftLint ? '0.65.1\n' : null,
-        'xcrun simctl list --json' =>
-          !simctlAnswers || lostListings-- > 0 ? null : simctl ?? _simctl,
+        'xcrun simctl list --json' => _listAnswer(),
         final other => throw StateError('no test scripts a read of: $other'),
       };
+
+  /// The listing simctl prints, as [simctl] and [lostListings] answer it,
+  /// after giving up on its start at the minute the stage has for giving the
+  /// simulator back for as many listings as a test has simctl silent at its
+  /// start. A start given up is the listing answering nothing at its limit:
+  /// the minute is spent, and asking the same silent tool again would spend
+  /// a minute more on the same word.
+  String? _listAnswer() {
+    if (gaveUpStarts > 0) {
+      gaveUpStarts--;
+      throw ToolTimedOut(
+        'xcrun',
+        const Duration(minutes: 1),
+        const ToolStartUnanswered(),
+      );
+    }
+    return !simctlAnswers || lostListings-- > 0 ? null : simctl ?? _simctl;
+  }
 }
 
 /// The machine's three iOS simulators, as a refusal lists them: each with
@@ -2707,17 +2730,21 @@ void main() {
         /// A run in which a stop comes while a command runs that starts with
         /// [during], at its [call]th. The tool ends with [code], null being
         /// what it would have ended with, and [does] is what it did before.
+        /// [leaving], given, is what the shell's ending then answers: a tool
+        /// the stop ended whose end stands unknown answers so.
         Future<int> interrupted(
           String during, {
           int call = 1,
           int? code,
           void Function()? does,
+          ToolEnding? leaving,
         }) {
           int? hear(String command) {
             if (!command.startsWith(during) ||
                 ran().where((each) => each.startsWith(during)).length != call) {
               return null;
             }
+            shell.endingLeaves = leaving;
             interrupts.add(null);
             does?.call();
             return code;
@@ -2874,6 +2901,119 @@ void main() {
             1,
           );
           expect(launches(), [boot, shutdown]);
+        });
+
+        test('ends within its minute when the shutdown it gives back never '
+            'answers its start, and says the simulator the stage booted may '
+            'still be running', () async {
+          repo.build();
+          expect(
+            await run(
+              ['ios'],
+              repo.withSimulator('UDID-AIR'),
+              interrupts: interrupts.stream,
+              simctl: (command) {
+                if (!command.startsWith('shutdown')) return null;
+                throw ToolTimedOut(
+                  'xcrun',
+                  const Duration(minutes: 1),
+                  const ToolStartUnanswered(),
+                );
+              },
+              exitCodeOf: (executable, _) {
+                if (executable != 'xcodebuild') return 0;
+                interrupts.add(null);
+                return 75;
+              },
+            ),
+            1,
+          );
+          expect(
+            said.join('\n'),
+            contains(
+              '$shutdown did not end within 60 seconds, and its start did '
+              'not answer: the stage booted that simulator, which may still '
+              'be running',
+            ),
+          );
+        });
+
+        test('ends within its minute when the listing it gives back never '
+            'answers its start, asking it once and not a minute more, and '
+            'shuts the simulator down as it stands for', () async {
+          repo.build();
+          expect(
+            await interrupted(
+              'xcodebuild test',
+              code: 75,
+              does: () => machine.gaveUpStarts = 1,
+            ),
+            1,
+          );
+          expect(launches(), [boot, bootstatus, 'xcodebuild test', shutdown]);
+          expect(
+            after('xcodebuild test'),
+            [_listing, shutdown],
+            reason:
+                'the minute to give the simulator back is spent; the '
+                'same silent tool is not asked a minute more',
+          );
+          expect(said, stopped);
+        });
+
+        for (final (leaving, unknown, words) in <(ToolEnding, String, String)>[
+          (
+            const ToolNotEnded(4242),
+            'it would not end',
+            'process 4242 of the stopped tool did not end, so it may still '
+                'be at work in it',
+          ),
+          (
+            const ToolStartUnanswered(),
+            'its start never answered',
+            'the start of the stopped tool did not answer, so what it '
+                'started may be at work in it unseen',
+          ),
+        ]) {
+          test('keeps the simulator lock while the end of the tool the stop '
+              'ended is not known, because $unknown, says so, and holds the '
+              'next run out of the simulator', () async {
+            repo.build();
+            expect(
+              await interrupted('xcodebuild test', code: 75, leaving: leaving),
+              1,
+            );
+            expect(
+              said.join('\n'),
+              contains(
+                'the simulator UDID-AIR stays held: $words: the hold '
+                'stands until this program ends, as a hold does with a '
+                'process killed outright',
+              ),
+            );
+            expect(
+              await lockFreeToAnother(
+                File(p.join(repo.parents.path, 'simulator-UDID-AIR.lock')),
+              ),
+              isFalse,
+              reason: 'the hold stands until this program ends',
+            );
+          });
+        }
+
+        test('gives the simulator lock back when the stop ended its tool and '
+            'saw it gone, as it does on every other way out', () async {
+          repo.build();
+          expect(await interrupted('xcodebuild test', code: 75), 1);
+          expect(
+            await lockFreeToAnother(
+              File(p.join(repo.parents.path, 'simulator-UDID-AIR.lock')),
+            ),
+            isTrue,
+            reason:
+                'a tool seen gone leaves nothing at work in the '
+                'simulator',
+          );
         });
 
         test('shuts down nothing where simctl ended before it had asked, or '
@@ -4361,25 +4501,6 @@ void main() {
       File lockFile(String udid) =>
           File(p.join(repo.parents.path, 'simulator-$udid.lock'));
 
-      /// What [asking] reads and checks of [process] while it starts, given a
-      /// minute to say it — and when anything of that start fails, a minute
-      /// with nothing said, a word other than the one awaited, or a check of
-      /// it, the process is ended through its own handle before the failure
-      /// goes on: a caller that never receives the handle cannot end it, and
-      /// a holder left running would hold the simulator lock until its own
-      /// five-minute timer ends it, with every later run waiting behind it.
-      Future<T> startedWithin<T>(
-        Process process,
-        Future<T> Function() asking,
-      ) async {
-        try {
-          return await asking().timeout(const Duration(minutes: 1));
-        } on Object {
-          process.kill(ProcessSignal.sigkill);
-          rethrow;
-        }
-      }
-
       /// A process this test starts, and may end through its own handle,
       /// that takes the lock of [udid] and holds it until it is ended.
       Future<Process> holder(String udid) async {
@@ -4420,39 +4541,7 @@ void main() {
         return process;
       }
 
-      /// Whether the lock of [udid] stands free to a process that is not
-      /// this one. A process cannot ask whether its own holds are held: the
-      /// operating system gives a process its own file locks back without
-      /// asking, so a lock this run's stage took and forgot to give back
-      /// would answer free to a probe in this process and held to nobody
-      /// else. The answer therefore comes from a short-lived child, started
-      /// and ended through its own handle, that takes the lock and ends 0
-      /// where it won it and 3 where it stood held.
-      Future<bool> lockFree(String udid) async {
-        final folder = Directory.systemTemp.createTempSync('craft-gate-probe-');
-        addTearDown(() => folder.deleteSync(recursive: true));
-        final script = File(p.join(folder.path, 'probe.dart'))
-          ..writeAsStringSync(
-            'import "dart:io";\n'
-            'Future<void> main(List<String> args) async {\n'
-            '  final lock = File(args.first).openSync(mode: FileMode.append);\n'
-            '  try {\n'
-            '    lock.lockSync(FileLock.exclusive);\n'
-            '  } on FileSystemException {\n'
-            '    exit(3);\n'
-            '  }\n'
-            '  exit(0);\n'
-            '}\n',
-          );
-        final probe = await Process.start(Platform.resolvedExecutable, [
-          script.path,
-          lockFile(udid).path,
-        ]);
-        // A probe that answers nothing in the minute would hold the lock it
-        // is probing with; the same one helper ends it and lets the failure
-        // say so.
-        return await startedWithin(probe, () => probe.exitCode) == 0;
-      }
+      Future<bool> lockFree(String udid) => lockFreeToAnother(lockFile(udid));
 
       /// Whether [event] of the timeline is one of the stage having the
       /// simulator: from what boots it to the last thing the run reads of
@@ -5119,4 +5208,52 @@ void main() {
       );
     });
   });
+}
+
+/// What [asking] reads and checks of [process] while it starts, given a
+/// minute to say it — and when anything of that start fails, a minute with
+/// nothing said, a word other than the one awaited, or a check of it, the
+/// process is ended through its own handle before the failure goes on: a
+/// caller that never receives the handle cannot end it, and a holder left
+/// running would hold the simulator lock until its own five-minute timer
+/// ends it, with every later run waiting behind it.
+Future<T> startedWithin<T>(Process process, Future<T> Function() asking) async {
+  try {
+    return await asking().timeout(const Duration(minutes: 1));
+  } on Object {
+    process.kill(ProcessSignal.sigkill);
+    rethrow;
+  }
+}
+
+/// Whether the lock stands free to a process that is not this one. A process
+/// cannot ask whether its own holds are held: the operating system gives a
+/// process its own file locks back without asking, so a lock this run's
+/// stage took and forgot to give back would answer free to a probe in this
+/// process and held to nobody else. The answer therefore comes from a
+/// short-lived child, started and ended through its own handle, that takes
+/// the lock and ends 0 where it won it and 3 where it stood held.
+Future<bool> lockFreeToAnother(File lock) async {
+  final folder = Directory.systemTemp.createTempSync('craft-gate-probe-');
+  addTearDown(() => folder.deleteSync(recursive: true));
+  final script = File(p.join(folder.path, 'probe.dart'))
+    ..writeAsStringSync(
+      'import "dart:io";\n'
+      'Future<void> main(List<String> args) async {\n'
+      '  final lock = File(args.first).openSync(mode: FileMode.append);\n'
+      '  try {\n'
+      '    lock.lockSync(FileLock.exclusive);\n'
+      '  } on FileSystemException {\n'
+      '    exit(3);\n'
+      '  }\n'
+      '  exit(0);\n'
+      '}\n',
+    );
+  final probe = await Process.start(Platform.resolvedExecutable, [
+    script.path,
+    lock.path,
+  ]);
+  // A probe that answers nothing in the minute would hold the lock it is
+  // probing with; the same one helper ends it and lets the failure say so.
+  return await startedWithin(probe, () => probe.exitCode) == 0;
 }
