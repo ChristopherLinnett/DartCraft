@@ -360,6 +360,8 @@ Future<GateOutcome> runGateStages(
     interrupts,
     shell: shell,
     said: () => say('gate: stopped: ending the tool that is running.'),
+    askedAgain: () =>
+        say('gate: stopped again: the run has not ended, so it ends now.'),
   );
   try {
     return await _stagesRun(
@@ -376,9 +378,10 @@ Future<GateOutcome> runGateStages(
       stages,
     );
   } catch (error) {
-    // A step whose tool the stop ended, or whose next tool the shell then
-    // refused, may throw for what it did not get: that is the stop's doing,
-    // and the run ends as a stopped one, not as a fault of the tree.
+    // What the run did before any stage stood to fail — the tree's packages,
+    // its moved locks — can throw for the stop too: that is the stop's
+    // doing, and the run ends as a stopped one, not as a fault of the tree.
+    // A stage that throws after the stop came is caught where it runs.
     if (!stop.stopped) rethrow;
     say('gate: stopped: the step at work then threw: $error');
     return (code: 1, failed: <String>[]);
@@ -408,16 +411,30 @@ Future<GateOutcome> _stagesRun(
   for (final stage in stages) {
     if (arguments.isNotEmpty && !arguments.contains(stage.name)) continue;
     if (stopped()) break;
-    final missing = await stage.missing?.call(gate);
-    if (missing != null && !stopped()) {
-      say('gate: ${stage.name}: skipped: $missing');
-      skipped.add(stage.name);
-      continue;
+    final bool passed;
+    try {
+      final missing = await stage.missing?.call(gate);
+      if (missing != null && !stopped()) {
+        say('gate: ${stage.name}: skipped: $missing');
+        skipped.add(stage.name);
+        continue;
+      }
+      // A stop that came while the stage was asked what it misses fails the
+      // stage before it starts, as one that comes while it runs fails it.
+      if (!stopped()) say('gate: ${stage.name}: ${stage.what}');
+      passed = !stopped() && await stage.run(gate);
+    } catch (error) {
+      // The stage the stop reached throws for the tool it did not get: its
+      // tool ended at the stop, or the shell then refused what it next
+      // asked. It stands failed beside the stages before it, which are no
+      // less failed for it, and nothing after it starts. What it threw is
+      // said as it is when a step throws before any stage stands.
+      if (!stopped()) rethrow;
+      say('gate: stopped: the step at work then threw: $error');
+      say('gate: ${stage.name}: FAILED');
+      failed.add(stage.name);
+      break;
     }
-    // A stop that came while the stage was asked what it misses fails the
-    // stage before it starts, as one that comes while it runs fails it.
-    if (!stopped()) say('gate: ${stage.name}: ${stage.what}');
-    final passed = !stopped() && await stage.run(gate);
     if (passed && !stopped()) {
       say('gate: ${stage.name}: passed');
     } else {

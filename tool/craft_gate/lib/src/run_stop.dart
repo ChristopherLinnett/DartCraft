@@ -43,19 +43,43 @@ final class RunStop {
 /// answered subscription is, until the run cancels it at its end: the first
 /// event ends the tool [shell] has running ([Shell.endRunning]), whose answer
 /// the stop keeps ([RunStop.ended]), makes the stop come, and has [said] say
-/// so, once. With no [signals] there is no subscription, and the stop never
-/// comes.
+/// so, once. A later event can only come while the run is still waiting to
+/// end, and every wait of a stopped run is bounded — except the wait of a
+/// tool given back for a start that has not answered ([Shell.awaitingStart]),
+/// which has no bound and may never answer. Such a second ask is therefore
+/// not waited on: [askedAgain] says it, and the program ends where it
+/// stands, with the failure a stopped run answers with, as a signal that
+/// finds nothing watching ends a program at once. The operating system gives
+/// the program's locks back when it ends; what that first stop could not end
+/// runs on of its own, unseen and no longer the run's to end. A second ask
+/// with no such wait standing is the impatient typing of a run already on
+/// its way out, and passes unheard, as it ever did. With no [signals] there
+/// is no subscription, and the stop never comes.
 (RunStop, StreamSubscription<void>?) hearStops(
   Stream<void>? signals, {
   required Shell shell,
   required void Function() said,
+  required void Function() askedAgain,
 }) {
   final stop = RunStop._();
   final heard = signals?.listen((_) {
-    if (stop.stopped) return;
-    stop._ended = shell.endRunning();
-    stop._came.complete();
-    said();
+    if (!stop.stopped) {
+      stop._ended = shell.endRunning();
+      stop._came.complete();
+      said();
+      return;
+    }
+    if (!shell.awaitingStart) return;
+    askedAgain();
+    unawaited(() async {
+      try {
+        // The words reach whoever asked before the end, a pipe holding
+        // them until it is read.
+        await stdout.flush();
+      } finally {
+        exit(1);
+      }
+    }());
   });
   return (stop, heard);
 }

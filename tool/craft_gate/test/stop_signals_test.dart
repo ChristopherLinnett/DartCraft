@@ -6,6 +6,14 @@
 // the gate's own start gave it. Nothing is listed, and no number of a process
 // that was not started here is sent a signal.
 //
+// A second run of each signal keeps the ask asked again: the gate's own
+// program in miniature, `test/unanswered_start_program.dart`, gives a tool
+// back whose start never answers, which is a wait no ask may be owed the
+// sitting-out of. The ask after the first ends the program at once, with the
+// stopped run's failure: the end of the process is the one ending such an
+// unanswered start leaves certain, and it gives the operating system back
+// whatever lock the program held.
+//
 // The stand-in tool writes into its record that it started, and how it ended:
 // a stand-in that was never asked takes its own time out and writes `ran-on`,
 // which is the bug this file keeps a proof against: a gate that falls to the
@@ -62,6 +70,11 @@ const _endedWithin = Duration(seconds: 90);
 /// stand-in shares while it lives: an ask the gate sends shows within seconds,
 /// and being left to run on shows within the stand-in's own half minute.
 const _howItEndedWithin = Duration(seconds: 75);
+
+/// How long one run waits for the second ask to be answered: a run not made
+/// to wait on what may never answer answers it within a second, and a run
+/// that is so waited on has nothing else to tell.
+const _answeredWithin = Duration(seconds: 20);
 
 List<String> _lines(File record) =>
     record.existsSync() ? record.readAsLinesSync() : const [];
@@ -185,6 +198,86 @@ void main() {
           reason: 'said: ${printed.join(' | ')}',
         );
         expect(printed.last, 'gate: failed: test');
+      },
+      skip: watchable
+          ? false
+          : 'a signal sent to a process on Windows terminates it',
+      timeout: Timeout(Duration(minutes: 4)),
+    );
+
+    // The program this run starts is `test/unanswered_start_program.dart`:
+    // the gate's own run of a stage that gives a tool back whose start never
+    // answers. That wait has no bound, so no ask is owed the sitting-out of
+    // it, and the second ask — the same ask asked again, as it is when a
+    // person repeats Ctrl-C seeing nothing move — ends the program where it
+    // stands, with the failure a stopped run answers with. What the first
+    // stop could not end stands running: the end is the one ending such an
+    // unanswered start leaves certain, and it is the end that gives the
+    // operating system back whatever lock the program held.
+    test(
+      'a run asked again by $name while a tool it gave back still waits for '
+      'its start ends the program at once, with a failure, and says so',
+      () async {
+        final tree = TestTree();
+        addTearDown(() => tree.root.deleteSync(recursive: true));
+        final gate = await Process.start(Platform.resolvedExecutable, [
+          '--packages=${packageConfigFile()}',
+          p.join(
+            Directory.current.path,
+            'test',
+            'unanswered_start_program.dart',
+          ),
+        ], workingDirectory: tree.root.path);
+        // The run owns this process to its end, and an ask that was waited on
+        // has no end but this one.
+        addTearDown(() => gate.kill(ProcessSignal.sigkill));
+        final printed = <String>[];
+        gate.stdout
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())
+            .listen(printed.add);
+        final standing = await _eventually(
+          () => printed.contains(
+            'gate: stand: a tool it gives back whose start does not answer',
+          ),
+          within: _stoodUpWithin,
+        );
+        expect(
+          standing,
+          isTrue,
+          reason:
+              'the give-back was never asked: '
+              'the program said: ${printed.join(' | ')}',
+        );
+        gate.kill(signal);
+        final heard = await _eventually(
+          () => printed.contains(
+            'gate: stopped: ending the tool that is running.',
+          ),
+          within: _stoodUpWithin,
+        );
+        expect(
+          heard,
+          isTrue,
+          reason:
+              'the first ask was never heard: '
+              'the program said: ${printed.join(' | ')}',
+        );
+        gate.kill(signal);
+        final answered = await _eventually(
+          () => printed.contains(
+            'gate: stopped again: the run has not ended, so it ends now.',
+          ),
+          within: _answeredWithin,
+        );
+        expect(
+          answered,
+          isTrue,
+          reason:
+              'the second ask was waited on, and what it waits for may '
+              'never answer: the program said: ${printed.join(' | ')}',
+        );
+        expect(await gate.exitCode.timeout(_answeredWithin), 1);
       },
       skip: watchable
           ? false

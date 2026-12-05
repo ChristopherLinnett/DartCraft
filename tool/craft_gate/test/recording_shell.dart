@@ -273,4 +273,9 @@ final class RecordingShell implements Shell {
     final leaves = endingLeaves;
     return leaves == null ? _machine.endRunning() : Future.value(leaves);
   }
+
+  /// Its gives back are answered as soon as they are asked, so no wait for
+  /// a start of one ever stands.
+  @override
+  bool get awaitingStart => false;
 }

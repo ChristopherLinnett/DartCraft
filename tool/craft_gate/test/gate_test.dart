@@ -111,6 +111,9 @@ final class _Refusing implements Shell {
 
   @override
   Future<ToolEnding> endRunning() => shell.endRunning();
+
+  @override
+  bool get awaitingStart => shell.awaitingStart;
 }
 
 void main() {
@@ -566,6 +569,48 @@ void main() {
         'gate: stopped: the step at work then threw: Bad state: '
             '${root.path} is no git repository',
       ]);
+    });
+
+    test('names the stage a stop reached, and every stage that failed '
+        'before it, when the stopped stage throws for the tool it did not '
+        'get, and starts nothing after it', () async {
+      final stops = StreamController<void>.broadcast(sync: true);
+      addTearDown(stops.close);
+      said.clear();
+      order = [];
+      final outcome = await runGateStages(
+        [],
+        root: root,
+        shell: RecordingShell(),
+        say: said.add,
+        interrupts: stops.stream,
+        stages: [
+          _stage('one', order, passes: false),
+          Stage('two', 'the stage two', (gate) async {
+            order.add('two');
+            stops.add(null);
+            // The next tool this stage asks meets the shell that refuses
+            // what a stopped run did not start, as `dart analyze` meets it
+            // when the stop ended analyze itself.
+            await gate.shell.run('dart', ['analyze'], directory: root);
+            return true;
+          }),
+          _stage('three', order),
+        ],
+      );
+      expect(outcome.code, 1);
+      expect(outcome.failed, ['one', 'two']);
+      expect(order, ['one', 'two']);
+      expect(
+        said.where(
+          (line) => line.startsWith(
+            'gate: stopped: the step at work then threw: ProcessException',
+          ),
+        ),
+        hasLength(1),
+      );
+      expect(said, contains('gate: two: FAILED'));
+      expect(said.last, 'gate: failed: one two');
     });
 
     test('fails the stage a stop reaches while the stage is asked what it '

@@ -1299,21 +1299,34 @@ Future<bool> iosStage(
       }
       return passed;
     } finally {
-      // The lock is given back only once the tool the stop ended is seen gone:
-      // the next run that took it would share the simulator with a tool that
-      // may still be at work in it. The hold is kept, handle and all — closing
-      // the handle gives the lock back, and the program ending is the only end
-      // this tool's answer leaves unconfirmed — and the stage says so.
-      switch (await _stoppedToolAtWork(gate)) {
-        case null:
-          await held.giveBack();
-        case final atWork:
-          gate.say(
-            'gate: $_ios: $atWork: the simulator $udid is left as it stands, '
-            'and stays held until this program ends, as a hold does with a '
-            'process killed outright',
-          );
-          held.holdToExit();
+      // The lock goes only when nothing the stage started may still be at
+      // work in the simulator: the tool the stop ended, where it is not seen
+      // gone, and the shutdown the stage gave back, where it did not end
+      // however it was asked, alike — the next run that took it would share
+      // the simulator with either. The hold is kept, handle and all — closing
+      // the handle gives the lock back, and the program ending is the only
+      // end these answers leave unconfirmed — and the stage says so.
+      final atWork = switch ((
+        await _stoppedToolAtWork(gate),
+        simulator.shutdownAtWork,
+      )) {
+        (null, null) => null,
+        (final tool?, null) =>
+          '$tool: the simulator $udid is left as it stands, and stays held '
+              'until this program ends, as a hold does with a process killed '
+              'outright',
+        (null, final shutdown?) =>
+          '$shutdown: the simulator $udid stays held until this program '
+              'ends, as a hold does with a process killed outright',
+        (final tool?, final shutdown?) =>
+          '$tool, and $shutdown: the simulator $udid stays held until this '
+              'program ends, as a hold does with a process killed outright',
+      };
+      if (atWork case final why?) {
+        gate.say('gate: $_ios: $why');
+        held.holdToExit();
+      } else {
+        await held.giveBack();
       }
     }
   } finally {
@@ -1508,12 +1521,13 @@ final _holdsKept = <_SimulatorHeld>[];
 /// Runs `xcrun simctl` with [arguments], for [_simctlWait] at most: as the
 /// stage's work, which a stop ends, or, [givingBack], as what the stage gives
 /// back, which a stop neither refuses nor ends ([Shell.giveBack]). Answers
-/// why it did not do what it was asked, or null where it did, and its exit
-/// code, which is null where it had not ended by then and negative where a
-/// signal ended it: a stop ends the stage's work, and a second Ctrl-C at a
-/// terminal reaches the tool itself. In neither case has it said what became
-/// of what it asked.
-Future<({int? code, String? fault})> _simctl(
+/// why it did not do what it was asked, or null where it did, its exit code,
+/// which is null where it had not ended by then and negative where a signal
+/// ended it — a stop ends the stage's work, and a second Ctrl-C at a terminal
+/// reaches the tool itself; in neither case has it said what became of what
+/// it asked — and, where it ran out its minute, what became of the tool
+/// beside it.
+Future<({int? code, String? fault, ToolEnding? left})> _simctl(
   Gate gate,
   List<String> arguments, {
   bool givingBack = false,
@@ -1542,6 +1556,7 @@ Future<({int? code, String? fault})> _simctl(
     return (
       code: code,
       fault: code == 0 ? null : '$command ended with exit $code',
+      left: null,
     );
   } on ToolTimedOut catch (error) {
     return (
@@ -1549,6 +1564,7 @@ Future<({int? code, String? fault})> _simctl(
       fault:
           '$command did not end within ${error.duration?.inSeconds} seconds'
           '${error.atWork}',
+      left: error.left,
     );
   }
 }
@@ -1593,6 +1609,14 @@ final class _TestSimulator {
   /// unlisted before it or after. Such a simulator is not shut down, which
   /// may be another's, and the stage says it may still be running.
   String? _bootUnknown;
+
+  /// Why the shutdown the stage gave back may still be at work in the
+  /// simulator: the shutdown started but did not end, however it was asked
+  /// after its minute. Null where the shutdown ended, or none was asked.
+  /// Like a stopped tool not seen gone, a shutdown not seen ended keeps the
+  /// stage's hold: the next run that took it would share the simulator with
+  /// a shutdown that may yet come true.
+  String? shutdownAtWork;
 
   /// Starts listening for the run's stop, from before the simulator is tried
   /// as a hold to after it is given back, to say what the stage makes of it
@@ -1644,7 +1668,7 @@ final class _TestSimulator {
     // so that a stopping run starts nothing of the simulator it now holds.
     if (interrupted) return 'the run was interrupted';
     if (before?.state != _booted) {
-      final (:code, :fault) = await _simctl(_gate, ['boot', udid]);
+      final (:code, :fault, left: _) = await _simctl(_gate, ['boot', udid]);
       final now = await _now(givingBack: true);
       // simctl answers 0 to the one call that booted the simulator, and
       // refuses a call that finds it booted or booting. One that ended before
@@ -1723,7 +1747,10 @@ final class _TestSimulator {
   /// that was running is left running. The shutdown is given back, so a stop
   /// does not end it; a second Ctrl-C at a terminal reaches it, perhaps before
   /// it has asked, so it is made once more where the simulator is still up.
-  /// From here on the listening for stops is ended.
+  /// A shutdown that did not end, however it was asked after its minute, is
+  /// left noted beside [shutdownAtWork], so the hold is kept for it as it is
+  /// for a stopped tool not seen gone. From here on the listening for stops
+  /// is ended.
   Future<void> putBack() async {
     try {
       if (_bootUnknown case final fault?) {
@@ -1734,12 +1761,17 @@ final class _TestSimulator {
         );
       }
       for (var last = false; await _stands(); last = true) {
-        final (:code, :fault) = await _simctl(_gate, [
+        final (:code, :fault, :left) = await _simctl(_gate, [
           'shutdown',
           udid,
         ], givingBack: true);
         if (fault == null) return;
         if (!last && code != null && code < 0) continue;
+        if (left case ToolNotEnded(:final process)) {
+          shutdownAtWork =
+              'process $process of the shutdown did not end, so it may '
+              'still be at work';
+        }
         return _gate.say(
           'gate: $_ios: $fault: the stage booted that simulator, which may '
           'still be running',

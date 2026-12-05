@@ -156,4 +156,7 @@ final class BlindsTheLastFile implements Shell {
 
   @override
   Future<ToolEnding> endRunning() => _inner.endRunning();
+
+  @override
+  bool get awaitingStart => _inner.awaitingStart;
 }

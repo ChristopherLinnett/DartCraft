@@ -115,6 +115,14 @@ abstract interface class Shell {
   /// terminates a process outright there, so a tool has no grace to end what
   /// it started. A shell that stands in for tools ends nothing.
   Future<ToolEnding> endRunning();
+
+  /// Whether the shell stands waiting for a start that has not answered: a
+  /// tool given back waits for its start as long as it takes, and until it
+  /// answers there is no handle to end what may stand, and no end the run
+  /// could wait for. A stop read while this holds is an ask the stopped run
+  /// cannot wait on ([hearStops]). False wherever nothing stands so awaited,
+  /// as it is always for a shell that stands in for tools.
+  bool get awaitingStart;
 }
 
 /// What became of the tool [Shell.endRunning] was asked to end.
@@ -206,6 +214,12 @@ final class SystemShell implements Shell {
   /// Completed once the wait for a start that never answered is given up, so
   /// the run that asked for it stops waiting as well.
   final _startGivenUp = Completer<void>();
+
+  /// Whether a give-back stands waiting for a start that has not answered.
+  var _giveBackAwaiting = false;
+
+  @override
+  bool get awaitingStart => _giveBackAwaiting;
 
   /// The ending of a tool whose start answered after it was given up on, which
   /// the program stays for: leaving sooner would leave it unkilled.
@@ -373,14 +387,22 @@ final class SystemShell implements Shell {
   }) async {
     // Never held for [endRunning], so a stop neither refuses nor ends it. Its
     // start is waited for as long as it takes, so no handle of it can answer
-    // after the give-back has gone, with nothing left to end the tool.
-    final tool = await _started(
-      executable,
-      arguments,
-      directory,
-      null,
-      ProcessStartMode.normal,
-    );
+    // after the give-back has gone, with nothing left to end the tool. The
+    // wait is what [awaitingStart] answers, so a stop that comes during it is
+    // told to be one this run cannot wait on.
+    _giveBackAwaiting = true;
+    final _Tool tool;
+    try {
+      tool = await _started(
+        executable,
+        arguments,
+        directory,
+        null,
+        ProcessStartMode.normal,
+      );
+    } finally {
+      _giveBackAwaiting = false;
+    }
     final printed = _Printed(tool);
     final exitCode = await _awaited(tool, executable, timeout, printed.reading);
     final (findings, warnings) = printed.taken;

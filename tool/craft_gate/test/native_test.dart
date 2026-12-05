@@ -2705,12 +2705,16 @@ void main() {
         /// what it would have ended with, and [does] is what it did before.
         /// [leaving], given, is what the shell's ending then answers: a tool
         /// the stop ended whose end stands unknown answers so.
+        /// [gaveBack], given, first answers the commands of simctl the stage
+        /// gives back: one that outlived its minute and the ask after it says
+        /// so by throwing a [ToolTimedOut], as the shell waited for it does.
         Future<int> interrupted(
           String during, {
           int call = 1,
           int? code,
           void Function()? does,
           ToolEnding? leaving,
+          int? Function(String command)? gaveBack,
         }) {
           int? hear(String command) {
             if (!command.startsWith(during) ||
@@ -2727,7 +2731,7 @@ void main() {
             ['ios'],
             repo.withSimulator('UDID-AIR'),
             interrupts: interrupts.stream,
-            simctl: (_) => hear(ran().last),
+            simctl: (command) => gaveBack?.call(command) ?? hear(ran().last),
             exitCodeOf: (_, _) => hear(ran().last) ?? 0,
           );
         }
@@ -2934,6 +2938,92 @@ void main() {
             isTrue,
             reason:
                 'a tool seen gone leaves nothing at work in the '
+                'simulator',
+          );
+        });
+
+        test('keeps its lock, and holds the next run out of the simulator, '
+            'when the shutdown it gave back outlived its minute and the ask '
+            'after it, and says that shutdown may still be at work', () async {
+          repo.build();
+          expect(
+            await interrupted(
+              'xcodebuild test',
+              code: 75,
+              gaveBack: (command) {
+                if (command != 'shutdown') return null;
+                throw ToolTimedOut(
+                  'xcrun',
+                  const Duration(minutes: 1),
+                  const ToolNotEnded(4242),
+                );
+              },
+            ),
+            1,
+          );
+          expect(
+            said,
+            containsAllInOrder([
+              'gate: ios: xcrun simctl shutdown UDID-AIR did not end within '
+                  '60 seconds, and process 4242 may still be at work: the '
+                  'stage booted that simulator, which may still be running',
+              'gate: ios: process 4242 of the shutdown did not end, so it '
+                  'may still be at work: the simulator UDID-AIR stays held '
+                  'until this program ends, as a hold does with a process '
+                  'killed outright',
+            ]),
+          );
+          expect(after('xcodebuild test'), [
+            _listing,
+            shutdown,
+          ], reason: 'a shutdown that would not end is not asked again');
+          expect(
+            await lockFreeToAnother(
+              File(p.join(repo.parents.path, 'simulator-UDID-AIR.lock')),
+            ),
+            isFalse,
+            reason: 'the shutdown the stage gave back may still be at work',
+          );
+        });
+
+        test('gives the simulator lock back when the shutdown outlived its '
+            'minute but ended to the ask that followed it', () async {
+          repo.build();
+          expect(
+            await interrupted(
+              'xcodebuild test',
+              code: 75,
+              gaveBack: (command) {
+                if (command != 'shutdown') return null;
+                throw ToolTimedOut(
+                  'xcrun',
+                  const Duration(minutes: 1),
+                  const ToolGone(),
+                );
+              },
+            ),
+            1,
+          );
+          expect(
+            said,
+            contains(
+              'gate: ios: xcrun simctl shutdown UDID-AIR did not end within '
+              '60 seconds: the stage booted that simulator, which may '
+              'still be running',
+            ),
+          );
+          expect(
+            said.where((line) => line.contains('stays held')),
+            isEmpty,
+            reason: 'nothing the stage started is left at work',
+          );
+          expect(
+            await lockFreeToAnother(
+              File(p.join(repo.parents.path, 'simulator-UDID-AIR.lock')),
+            ),
+            isTrue,
+            reason:
+                'a shutdown seen gone leaves nothing at work in the '
                 'simulator',
           );
         });
