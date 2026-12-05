@@ -17,8 +17,8 @@ import kotlin.coroutines.resume
  * later undoes neither, so each is sent as it was and the newer status after it.
  *
  * A call's own answer is never sent here: it is the reply of the call. What the preview had told before that answer
- * was completed is, and it waits on this sender: [awaitSent] holds the answer until every send posted before it has
- * gone, so Dart hears the answer of a drawn frame never before the news that frame brought.
+ * was completed is, and it waits on this sender: [awaitSent] holds the answer until the sends that preview's news
+ * rode on have gone, so Dart hears the answer of a drawn frame never before the news that frame brought.
  */
 class PreviewEventSender(
     private val main: MainThread = MainLooper,
@@ -41,6 +41,12 @@ class PreviewEventSender(
 
     /** Answers held for a send, with the send count each of them waits for. Guarded by [waiting]. */
     private var awaitingSent = ArrayList<Pair<Long, CancellableContinuation<Unit>>>()
+
+    /**
+     * The send each preview's newest news rode on — the ticket a preview takes for posting, which is all [awaitSent]
+     * holds it to. A preview that has posted nothing holds no ticket and waits on nothing. Guarded by [waiting].
+     */
+    private val ticket = HashMap<Long, Long>()
 
     override fun onListen(
         p0: Any?,
@@ -70,34 +76,44 @@ class PreviewEventSender(
                             size = event.size ?: last.size,
                         )
             }
-            // A send is already on its way to the main thread: it takes this event with the rest.
-            if (posted) return
+            // The preview's newest news now rides the send that takes it: the numbered send already on its way,
+            // or the one this post starts. That number is the ticket a reply to the preview's own calls waits on.
+            if (posted) {
+                ticket[event.preview] = asked
+                return
+            }
             posted = true
             asked += 1
+            ticket[event.preview] = asked
         }
         main.post(0) { send() }
     }
 
     /**
-     * Waits until every event posted so far has been sent, or dropped for having nobody to tell: the answer of a
-     * call comes through this before it is given, so that whatever the preview had told before that answer was
-     * completed reaches Dart before the answer, never after it. The wait is for everything on its way, not only
-     * what the caller's own preview posted: one preview's send never goes behind an earlier one either.
+     * Waits until the sends [preview]'s news rode on have been sent, or dropped for having nobody to tell: the
+     * answer of a call comes through this before it is given, so that whatever the preview had told before that
+     * answer was completed reaches Dart before the answer, never after it. The wait is for what this preview
+     * posted, and for nothing another preview has on its way: a call that told no event finds no ticket, or one
+     * already gone, and answers at once.
      */
-    suspend fun awaitSent() =
+    suspend fun awaitSent(preview: Long) =
         suspendCancellableCoroutine { waiter ->
             val waits =
                 synchronized(waiting) {
-                    if (sent >= asked) return@synchronized false
-                    awaitingSent.add(asked to waiter)
+                    val rides = ticket[preview] ?: return@synchronized false
+                    if (sent >= rides) return@synchronized false
+                    awaitingSent.add(rides to waiter)
                     true
                 }
             if (!waits) waiter.resume(Unit)
         }
 
-    /** Drops what [preview] has still to send: it has ended, and Dart has nobody left to tell. */
+    /** Drops what [preview] has still to send, and its ticket: it has ended, and Dart has nobody left to tell. */
     fun forget(preview: Long) {
-        synchronized(waiting) { waiting.remove(preview) }
+        synchronized(waiting) {
+            waiting.remove(preview)
+            ticket.remove(preview)
+        }
     }
 
     /**

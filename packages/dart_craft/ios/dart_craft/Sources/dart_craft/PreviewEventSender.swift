@@ -13,8 +13,8 @@ import Foundation
 /// the newer status after it.
 ///
 /// A call's own answer is never sent here: it is the reply of the call. What the preview had told before that answer
-/// was completed is, and it waits on this sender: `awaitSent` holds the answer until every send posted before it has
-/// gone, so Dart hears the answer of a drawn frame never before the news that frame brought.
+/// was completed is, and it waits on this sender: `awaitSent` holds the answer until the sends that preview's news
+/// rode on have gone, so Dart hears the answer of a drawn frame never before the news that frame brought.
 final class PreviewEventSender: PreviewEventsStreamHandler, @unchecked Sendable {
     private let main: MainThread
     private let lock = NSLock()
@@ -31,6 +31,10 @@ final class PreviewEventSender: PreviewEventsStreamHandler, @unchecked Sendable 
     private var sent = 0
     /// Answers held for a send, with the send count each of them waits for.
     private var awaitingSent: [(Int, CheckedContinuation<Void, Never>)] = []
+
+    /// The send each preview's newest news rode on — the ticket a preview takes for posting, and all `awaitSent`
+    /// holds it to. A preview that has posted nothing holds no ticket and waits on nothing. Guarded by `lock`.
+    private var tickets: [Int64: Int] = [:]
 
     /// A sender that sends on `main`, the app's main queue unless a test names another.
     init(main: @escaping MainThread = mainQueue) {
@@ -61,35 +65,41 @@ final class PreviewEventSender: PreviewEventsStreamHandler, @unchecked Sendable 
                 waiting[event.preview] = [event]
                 order.append(event.preview)
             }
-            // A send is already on its way to the main thread: it takes this event with the rest.
+            // The preview's newest news now rides the send that takes it: the numbered send already on its way,
+            // or the one this post starts. That number is the ticket a reply to the preview's own calls waits on.
+            tickets[event.preview] = asked
             if posted { return false }
             posted = true
             asked += 1
+            tickets[event.preview] = asked
             return true
         }
         if send { main(0) { self.send() } }
     }
 
-    /// Waits until every event posted so far has been sent, or dropped for having nobody to tell: the answer of a
-    /// call comes through this before it is given, so that whatever the preview had told before that answer was
-    /// completed reaches Dart before the answer, never after it. The wait is for everything on its way, not only
-    /// what the caller's own preview posted: one preview's send never goes behind an earlier one either.
-    func awaitSent() async {
+    /// Waits until the sends `preview`'s news rode on have been sent, or dropped for having nobody to tell: the
+    /// answer of a call comes through this before it is given, so that whatever the preview had told before that
+    /// answer was completed reaches Dart before the answer, never after it. The wait is for what this preview
+    /// posted, and for nothing another preview has on its way: a call that told no event finds no ticket, or one
+    /// already gone, and answers at once.
+    func awaitSent(_ preview: Int64) async {
         await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
             let waits = lock.withLock { () -> Bool in
-                if sent >= asked { return false }
-                awaitingSent.append((asked, waiter))
+                guard let rides = tickets[preview] else { return false }
+                if sent >= rides { return false }
+                awaitingSent.append((rides, waiter))
                 return true
             }
             if !waits { waiter.resume() }
         }
     }
 
-    /// Drops what `preview` has still to send: it has ended, and Dart has nobody left to tell.
+    /// Drops what `preview` has still to send, and its ticket: it has ended, and Dart has nobody left to tell.
     func forget(_ preview: Int64) {
         lock.withLock {
             waiting[preview] = nil
             order.removeAll { $0 == preview }
+            tickets[preview] = nil
         }
     }
 

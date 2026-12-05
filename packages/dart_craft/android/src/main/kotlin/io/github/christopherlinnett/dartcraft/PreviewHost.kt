@@ -125,10 +125,11 @@ class PreviewHost(
     /**
      * The answer of one call of a preview: runs [ask] and hands its answer over only once every event the preview
      * had posted before that answer was completed has reached Dart — the ready a drawn frame told is heard there
-     * before the frame's answer, as it was told. The preview is resolved before anything waits: a preview that is
-     * not there ran no call of its own, has no news to stand before, and waits on nothing — whatever another
-     * preview has on its way is no business of its refusal. The calls a preview answers itself go through here;
-     * none answers another way.
+     * before the frame's answer, as it was told. The wait is on the sends this preview's news rode on, and on
+     * nothing another preview has on its way: a preview that told no news of its own — refused call, or none
+     * that told at all — waits on nothing, and the preview is resolved before anything waits so that one that is
+     * not there waits on nothing either. The calls a preview answers itself go through here; none answers
+     * another way.
      */
     internal suspend fun <T> answered(
         id: Long,
@@ -136,11 +137,11 @@ class PreviewHost(
     ): T {
         val preview = preview(id)
         return try {
-            ask(preview).also { events.awaitSent() }
+            ask(preview).also { events.awaitSent(id) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (@Suppress("TooGenericExceptionCaught") refusal: Throwable) {
-            events.awaitSent()
+            events.awaitSent(id)
             throw refusal
         }
     }

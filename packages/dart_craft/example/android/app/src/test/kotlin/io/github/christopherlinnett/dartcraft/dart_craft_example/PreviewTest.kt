@@ -1519,9 +1519,40 @@ class PreviewTest : HostTesting() {
             // The frame's news waits behind the gate: anything that waits on a send now would wait forever.
             // The unknown preview ran no call and has no news of its own: its refusal comes at once, whatever
             // another preview has on its way.
-            val error = failure { host.showPreview(GONE, tokens.incrementAndGet(), source(), 0.0) }
+            val error = failureWithin { host.showPreview(GONE, tokens.incrementAndGet(), source(), 0.0) }
             assertEquals("unknown-preview", error.code)
             assertEquals("no preview is held under id $GONE", error.message)
+        } finally {
+            held.open()
+        }
+    }
+
+    @Test fun `a reply that tells no event answers while another preview's send is held back, waiting on no other preview`() {
+        val heldBack = created()
+        val heldBackSurface = surfaces.made.last()
+        val other = created()
+        val playedToken = tokens.incrementAndGet()
+        val started = played(other, token = playedToken)
+        vsync(T0)
+        started.answer()
+        val held = holdMain(mutableListOf())
+        try {
+            // heldBack's newest news: it rides a send main cannot run, and that call's own answer comes only once
+            // main is let go, so it runs on a thread of its own.
+            val heldReply = showing(heldBack, 2.0)
+            eventually("heldBack's frame is drawn") { heldBackSurface.posts.isNotEmpty() }
+            // `other` tells nothing now: a play refused on a stale token and a stop no play answers to post no
+            // report of their own, so both should answer while main is still held, waiting on nothing any other
+            // preview has on its way. Each wait is bounded: a refusal that waited wrongly on the held send fails
+            // the test by name instead of holding threads the later tests need.
+            assertEquals(
+                "preview-play-ended",
+                failureWithin { host.playPreview(other.preview, playedToken - 1, source(), play()) }.code,
+            )
+            val stopped = CompletableFuture.supplyAsync { pigeon { host.stopPreview(other.preview, playedToken) } }.answer()
+            assertEquals(1L, stopped!!.drawn)
+            held.open()
+            assertEquals(2.0, heldReply.answer()!!.seconds, 0.0)
         } finally {
             held.open()
         }

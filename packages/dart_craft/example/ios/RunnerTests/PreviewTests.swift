@@ -1486,7 +1486,52 @@ import UIKit
         }
         #expect(refused.value, "the unknown preview was refused while the main thread held")
         #expect(code.value == "unknown-preview")
+        // A failed check above carries on to this wait: let the main thread go before waiting for the task, or a
+        // refusal that waited on the held send would keep the main thread parked in the very case the test has to
+        // report, and every later test would share it parked.
+        free.signal()
         _ = await refusing.value
+    }
+
+    @Test func aReplyThatTellsNoEventAnswersWhileAnotherPreviewsSendIsHeldBack() async throws {
+        let heldBack = try await created()
+        let other = try await created()
+        let playedToken = nextToken()
+        let started = try await played(other, token: playedToken)
+        _ = try await vsync(Self.t0)
+        _ = try await started.value
+        let free = try await holdMain()
+        defer { free.signal() }
+        // heldBack's newest news: it rides a send main cannot run, and that call's own answer comes only once
+        // main is let go, so it runs in a task of its own.
+        let heldReply = showing(heldBack, 2)
+        try await moreFrames(than: 0, on: heldBack.preview)
+        // `other` tells nothing now: a play refused on a stale token and a stop no play answers to both post no
+        // report of their own, so each should answer while main still holds, waiting on nothing another preview
+        // has on its way. Both waits are bounded, and main is let go before the task is awaited: a reply that
+        // waited wrongly on the held send fails this test by name without leaving main parked for later tests.
+        let answers = Shared<[String]>([])
+        let replied = Shared(false)
+        let replying = Task {
+            let stale = await failure {
+                _ = try await self.host.playPreview(
+                    preview: other.preview, token: playedToken - 1, source: self.source(), play: self.play())
+            }
+            answers.change { $0.append(stale?.code ?? "no refusal") }
+            let stopped = try? await self.host.stopPreview(preview: other.preview, token: playedToken)
+            answers.change { $0.append(stopped.map { "\($0.drawn)" } ?? "no answer") }
+            replied.value = true
+        }
+        var waited = 0
+        while !replied.value && waited < 5_000 {
+            try await Task.sleep(for: .milliseconds(2))
+            waited += 2
+        }
+        #expect(replied.value, "the replies that told no event answered while the main thread held")
+        #expect(answers.value == ["preview-play-ended", "1"])
+        free.signal()
+        _ = await replying.value
+        #expect(try await heldReply.value?.seconds == 2)
     }
 
     // MARK: sessions, engines and the end
