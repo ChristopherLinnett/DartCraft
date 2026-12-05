@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import 'recording_shell.dart';
+import 'stop_streams.dart';
 import 'test_tree.dart';
 
 const _facade =
@@ -286,23 +287,25 @@ final class _World {
       }
     }
     repo.commit();
-
-    shell = RecordingShell(
-      real: const {'git', 'rsync', 'chmod'},
-      readOf: (executable, arguments, _) =>
-          '$executable ${arguments.join(' ')}' == 'flutter config --machine'
-          ? jsonEncode({'jdk-dir': jdk, 'android-sdk': sandbox.path})
-          : null,
-      captureOf: _capture,
-      exitCodeOf: _run,
-      // A release asks a Swift package's host for its tag, and no test reaches
-      // a host: the places a test names are stand-ins on none.
-      scriptedToo: (executable, arguments) =>
-          !realSwiftTags &&
-          executable == 'git' &&
-          arguments.contains('ls-remote'),
-    );
   }
+
+  /// The shell of one run of the command: the machine's git, rsync and chmod,
+  /// and stand-ins for every other tool.
+  RecordingShell _newShell() => RecordingShell(
+    real: const {'git', 'rsync', 'chmod'},
+    readOf: (executable, arguments, _) =>
+        '$executable ${arguments.join(' ')}' == 'flutter config --machine'
+        ? jsonEncode({'jdk-dir': jdk, 'android-sdk': sandbox.path})
+        : null,
+    captureOf: _capture,
+    exitCodeOf: _run,
+    // A release asks a Swift package's host for its tag, and no test reaches
+    // a host: the places a test names are stand-ins on none.
+    scriptedToo: (executable, arguments) =>
+        !realSwiftTags &&
+        executable == 'git' &&
+        arguments.contains('ls-remote'),
+  );
 
   /// Whether git is asked the tag of a Swift package for real, of the local
   /// one [standInReleases] makes, instead of the stand-in's scripted answer.
@@ -387,7 +390,27 @@ final class _World {
   /// stops everything after it.
   Error? generatorKilled;
 
-  late final RecordingShell shell;
+  /// What comes while a stand-in step is at work, by the event the step
+  /// records (`generate`, `pub get`, `surface`), for a run [updateStoppedAt]
+  /// stops there. A step that writes is then ended by the stop before it
+  /// writes anything, and answers as a tool ended by SIGTERM does; the
+  /// surface program has answered in full when the stop comes, as a tool
+  /// that ends just as a stop comes has.
+  final _stopsWhile = <String, void Function()>{};
+
+  /// What the stand-in step that records [event] answers where a stop comes
+  /// to it, once that stop has come; null where none does.
+  int? _stoppedAt(String event) {
+    final stop = _stopsWhile[event];
+    if (stop == null) return null;
+    stop();
+    return -ProcessSignal.sigterm.signalNumber;
+  }
+
+  /// The shell the command runs its tools through. A run that was stopped
+  /// has ended its program, so the run after it has a shell of its own, as a
+  /// program started again has.
+  late RecordingShell shell = _newShell();
   final said = <String>[];
 
   /// What happened, in order, that a test reads the order of.
@@ -526,6 +549,7 @@ final class _World {
     if (executable == 'stand-in-generator') {
       events.add('generate');
       if (generatorKilled case final killed?) throw killed;
+      if (_stoppedAt('generate') case final code?) return code;
       if (generatorFails) return 1;
       final place = arguments.last;
       if (arguments.first == 'recorded-copy') {
@@ -554,6 +578,10 @@ final class _World {
       return 0;
     }
     if (arguments.take(2).join(' ') == 'pub get') {
+      if (_stoppedAt('pub get') case final code?) {
+        events.add('pub get');
+        return code;
+      }
       final writesLock = !arguments.contains('--enforce-lockfile');
       final pigeon = pigeonVersion;
       if (writesLock && pigeon != null) {
@@ -612,6 +640,7 @@ final class _World {
       events.add('surface');
       compared.add(arguments);
       clonesAt.add(_commitOf(clone));
+      _stopsWhile['surface']?.call();
       return program;
     }
     throw ProcessException(executable, arguments, 'No such file', 2);
@@ -632,6 +661,7 @@ final class _World {
     Stream<void>? interrupts,
   }) {
     said.clear();
+    if (shell.endings > 0) shell = _newShell();
     return runUpdate(
       arguments,
       root: repo.root,
@@ -642,6 +672,19 @@ final class _World {
       stages: stages,
       interrupts: interrupts,
     );
+  }
+
+  /// Runs the command with [arguments], stopped while the stand-in step that
+  /// records [event] is at work, and answers its exit code.
+  Future<int> updateStoppedAt(String event, List<String> arguments) async {
+    final stops = StreamController<void>.broadcast(sync: true);
+    _stopsWhile[event] = () => stops.add(null);
+    try {
+      return await update(arguments, interrupts: stops.stream);
+    } finally {
+      _stopsWhile.remove(event);
+      await stops.close();
+    }
   }
 
   /// Every file of the repository, as it stands.
@@ -944,65 +987,57 @@ void main() {
       expect(world.shell.ran, isEmpty);
     });
 
-    test('hands the gate the Ctrl-C it is given, as a move does: a stage has '
-        'a simulator to give back however the gate is run', () async {
-      for (final (kind, arguments) in [
-        (core, (_World world) => releasing),
-        (plugin, (_World world) => [world.next]),
-      ]) {
-        kind();
-        const interrupts = Stream<void>.empty();
-        final handed = <Stream<void>?>[];
-        world.stages = [
-          Stage('probe', 'a stand-in stage', (gate) async {
-            handed.add(gate.interrupts);
-            return true;
-          }),
-        ];
-        expect(await world.update(arguments(world), interrupts: interrupts), 0);
-        expect(handed, [same(interrupts)]);
-      }
-    });
+    for (final (kind, make) in stopStreams) {
+      test('a stop from $kind that comes while the gate a release or a move '
+          'runs last is at work ends the tool that is running once, says so '
+          'once, and fails the stage it came to however that stage '
+          'answered', () async {
+        for (final (remade, arguments) in [
+          (core, (_World world) => releasing),
+          (plugin, (_World world) => [world.next]),
+        ]) {
+          remade();
+          final stops = make();
+          addTearDown(stops.close);
+          world.stages = [
+            Stage('probe', 'a stand-in stage', (gate) async {
+              // The stop comes while this stage's tool is at work, and the
+              // stage then answers that it passed, which a stopped run may
+              // not keep.
+              stops.add(null);
+              return true;
+            }),
+          ];
+          expect(
+            await world.update(arguments(world), interrupts: stops.stream),
+            1,
+          );
+          const stopLine = 'stopped: ending the tool that is running.';
+          expect(world.said.where((line) => line.endsWith(stopLine)), [
+            'update: $stopLine',
+          ], reason: 'one stop is said once, by the run it stopped');
+          expect(world.shell.endings, 1);
+          expect(world.said, contains('gate: probe: FAILED'));
+          expect(world.said, isNot(contains('gate: passed')));
+        }
+      });
+    }
 
-    test('a stop that comes while a step is at work ends the tool that is '
-        'running, says so once, and turns even a step that passed into a '
-        'failed run', () async {
+    test('a release stopped while its generators run starts no gate after '
+        'them, and the same release again writes what they did not', () async {
       core();
-      final stops = StreamController<void>.broadcast();
-      addTearDown(stops.close);
-      world.stages = [
-        Stage('probe', 'a stand-in stage', (gate) async {
-          // The stop comes while this stage's tool is at work — and the stage
-          // then answers that it passed, which a stopped run may not keep.
-          stops.add(null);
-          await Future<void>.delayed(Duration.zero);
-          return true;
-        }),
-      ];
-      expect(await world.update([world.next], interrupts: stops.stream), 1);
+      expect(await world.updateStoppedAt('generate', releasing), 1);
       expect(
-        world.said,
-        contains('update: stopped: ending the tool that is running.'),
+        world.said.last,
+        'update: stopped: the pin names the release, and the files its '
+        'generators write do not yet: dart run craft_gate:update --release '
+        '0.1.0 writes them.',
       );
-      expect(
-        world.said.where(
-          (line) =>
-              line ==
-              'update: stopped: ending the tool that is '
-                  'running.',
-        ),
-        hasLength(1),
-        reason: 'one stop is said once, whatever else hears it too',
-      );
-      expect(
-        world.said,
-        contains(
-          'gate: stopped: ending the tool that is '
-          'running.',
-        ),
-      );
-      expect(world.said, contains('gate: probe: FAILED'));
-      expect(world.said, isNot(contains('gate: passed')));
+      expect(world.events.where((each) => each.startsWith('gate')), isEmpty);
+      expect(world.tree['lib/generated/pin.dart'], isNot(contains('released')));
+      expect(await world.update(['--release', '0.1.0']), 0);
+      expect(world.tree['lib/generated/pin.dart'], contains('released'));
+      expect(world.said.last, 'update: released at 0.1.0.');
     });
 
     test('a second release, which takes the places from the pin\'s block, '
@@ -2267,46 +2302,77 @@ void main() {
         expect(world.tree['pubspec.yaml'], contains(_oldPackageVersion));
       }
 
-      test('is finished by a run on its pin, as the move it was', () async {
+      // A stop the run hears while a generator runs ends the generator, and
+      // no step starts after it: the move stands as one killed there does.
+      Future<void> stoppedWhileGenerating() async {
         final before = world.tree;
-        await killedWhileGenerating();
-        world.events.clear();
-        expect(await world.update([world.next]), 0);
+        expect(await world.updateStoppedAt('generate', [world.next]), 1);
+        expect(Parent.read(world.repo.root).commit, world.next);
+        expect(_changed(before, world.tree), {parentFile});
         expect(
-          world.said,
-          contains(
-            'update: the move from ${world.old.substring(0, 12)} to '
-            '${world.next.substring(0, 12)} stopped before its end: its pin '
-            'is written, and the version $_oldPackageVersion is the last '
-            "commit's. Finishing it.",
+          world.events.where(
+            (each) => each == 'pub get' || each.startsWith('gate'),
           ),
+          isEmpty,
+          reason: 'nothing starts after the stop',
         );
-        expect(world.said.last, 'update: moved to ${world.next}.');
-        expect(_changed(before, world.tree), {
-          parentFile,
-          'lib/generated/pin.dart',
-          'pubspec.yaml',
-          'CHANGELOG.md',
+        expect(
+          world.said.last,
+          'update: stopped: the pin of the move is written, and its version '
+          'is not raised yet: dart run craft_gate:update '
+          '${world.next.substring(0, 12)} finishes it.',
+        );
+      }
+
+      for (final (how, stopWhileGenerating) in [
+        ('killed', killedWhileGenerating),
+        ('stopped', stoppedWhileGenerating),
+      ]) {
+        test('$how while a generator runs, is finished by a run on its pin, '
+            'as the move it was', () async {
+          final before = world.tree;
+          await stopWhileGenerating();
+          world.events.clear();
+          expect(await world.update([world.next]), 0);
+          expect(
+            world.said,
+            contains(
+              'update: the move from ${world.old.substring(0, 12)} to '
+              '${world.next.substring(0, 12)} stopped before its end: its pin '
+              'is written, and the version $_oldPackageVersion is the last '
+              "commit's. Finishing it.",
+            ),
+          );
+          expect(world.said.last, 'update: moved to ${world.next}.');
+          expect(_changed(before, world.tree), {
+            parentFile,
+            'lib/generated/pin.dart',
+            'pubspec.yaml',
+            'CHANGELOG.md',
+          });
+          expect(
+            world.tree['lib/generated/pin.dart'],
+            contains(world.next),
+            reason: 'the generators run again',
+          );
+          expect(
+            world.tree['CHANGELOG.md'],
+            contains(
+              '- Built against CraftBridge `${world.next.substring(0, 12)}`, '
+              'moved from `${world.old.substring(0, 12)}`.',
+            ),
+          );
+          expect(world.compared.last, [
+            'diff',
+            p.join(world.builtOf(world.old).path, 'model', 'api-surface.json'),
+            p.join(world.builtOf(world.next).path, 'model', 'api-surface.json'),
+          ]);
+          expect(
+            world.events.last,
+            'gate: pin=true changelog=true version=true',
+          );
         });
-        expect(
-          world.tree['lib/generated/pin.dart'],
-          contains(world.next),
-          reason: 'the generators run again',
-        );
-        expect(
-          world.tree['CHANGELOG.md'],
-          contains(
-            '- Built against CraftBridge `${world.next.substring(0, 12)}`, '
-            'moved from `${world.old.substring(0, 12)}`.',
-          ),
-        );
-        expect(world.compared.last, [
-          'diff',
-          p.join(world.builtOf(world.old).path, 'model', 'api-surface.json'),
-          p.join(world.builtOf(world.next).path, 'model', 'api-surface.json'),
-        ]);
-        expect(world.events.last, 'gate: pin=true changelog=true version=true');
-      });
+      }
 
       test('that had written its entry gets no second one', () async {
         // The version cannot be written: the entry is, and the version is
@@ -2335,6 +2401,38 @@ void main() {
         expect(world.said.last, _stoppedRefusal(world, world.next));
         expect(world.tree, before);
       });
+    });
+
+    test('a move the stop reaches as the surfaces are compared writes '
+        'nothing, and says so', () async {
+      final before = world.tree;
+      expect(await world.updateStoppedAt('surface', [world.next]), 1);
+      expect(world.tree, before);
+      expect(world.events.where((each) => each == 'generate'), isEmpty);
+      expect(world.said.last, 'update: stopped: nothing changed.');
+    });
+
+    test('a move stopped after its version is raised starts nothing after '
+        'it, stands whole and not gated, and a run on its pin sends it to the '
+        'gate', () async {
+      final before = world.tree;
+      expect(await world.updateStoppedAt('pub get', [world.next]), 1);
+      expect(_changed(before, world.tree), {
+        parentFile,
+        'lib/generated/pin.dart',
+        'pubspec.yaml',
+        'CHANGELOG.md',
+      });
+      expect(world.tree['pubspec.yaml'], contains(_newPackageVersion));
+      expect(world.events.where((each) => each.startsWith('gate')), isEmpty);
+      expect(
+        world.said.last,
+        'update: stopped: the move stands whole in the tree, and is not '
+        'gated: before it is committed, resolve it with `dart pub get` in '
+        '${world.repo.root.path} and gate it: dart run craft_gate:gate',
+      );
+      expect(await world.update([world.next]), 0);
+      expect(world.said.last, _ungated(world.old));
     });
 
     group('a move that stands uncommitted', () {

@@ -97,6 +97,19 @@ final class _Refusing implements Shell {
   );
 
   @override
+  Future<RunResult> giveBack(
+    String executable,
+    List<String> arguments, {
+    required Directory directory,
+    required Duration within,
+  }) => shell.giveBack(
+    executable,
+    arguments,
+    directory: directory,
+    within: within,
+  );
+
+  @override
   Future<ToolEnding> endRunning() => shell.endRunning();
 }
 
@@ -508,9 +521,56 @@ void main() {
       },
     );
 
+    /// A run of one stage in which a stop comes as the run asks git with
+    /// [asking] its first word, and nothing else in the run is scripted.
+    Future<int> stoppedAsking(String asking) async {
+      final stops = StreamController<void>.broadcast(sync: true);
+      addTearDown(stops.close);
+      said.clear();
+      order = [];
+      return runGate(
+        [],
+        root: root,
+        shell: _Refusing(RecordingShell(), (executable, arguments) {
+          if (executable == 'git' && arguments.first == asking) {
+            stops.add(null);
+          }
+          return false;
+        }),
+        say: said.add,
+        interrupts: stops.stream,
+        stages: [_stage('one', order)],
+      );
+    }
+
+    test('starts no stage after a stop that came before the first, and '
+        'answers a failure that names the stop', () async {
+      // The run asks git which locks moved after it has read its packages,
+      // and before its first stage.
+      expect(await stoppedAsking('diff'), 1);
+      expect(order, isEmpty);
+      expect(said, [
+        'gate: stopped: ending the tool that is running.',
+        'gate: failed: the run was stopped',
+      ]);
+    });
+
+    test('answers a failure, and says what was thrown, where a step whose '
+        'tool the stop ended throws for what it did not get', () async {
+      // The run asks git for the files of its tree first of all, and takes
+      // no answer for a tree that is no repository.
+      expect(await stoppedAsking('ls-files'), 1);
+      expect(order, isEmpty);
+      expect(said, [
+        'gate: stopped: ending the tool that is running.',
+        'gate: stopped: the step at work then threw: Bad state: '
+            '${root.path} is no git repository',
+      ]);
+    });
+
     test('fails the stage a stop reaches while the stage is asked what it '
         'misses, starts nothing after it, and answers a failure', () async {
-      final stops = StreamController<void>.broadcast();
+      final stops = StreamController<void>.broadcast(sync: true);
       said.clear();
       order = [];
       final code = await runGate(
@@ -529,7 +589,6 @@ void main() {
             },
             missing: (gate) async {
               stops.add(null);
-              await Future<void>.delayed(Duration.zero);
               return 'no tool: install the tool';
             },
           ),

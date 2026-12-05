@@ -8,6 +8,7 @@ import 'package:test/test.dart';
 
 import 'language_server.dart';
 import 'recording_shell.dart';
+import 'stop_streams.dart';
 import 'test_tree.dart';
 import 'xcode_fixture.dart';
 
@@ -24,6 +25,9 @@ String junitResult({required int tests, required int skipped}) =>
 /// The commands of `simctl` that boot the simulator, wait for it, and shut it
 /// down.
 final _bootsOrShutsDown = RegExp(r'^xcrun simctl (boot|bootstatus|shutdown) ');
+
+/// The listing of `simctl`, as the stage asks it of the shell.
+final _listing = 'xcrun ${simctlListArguments.join(' ')}';
 
 /// What the run that cannot reach the parent says of a native stage in place
 /// of running it.
@@ -758,10 +762,27 @@ void main() {
       heard?.call('$kind $executable ${arguments.join(' ')}');
     }
 
+    int simctlAnswer(List<String> arguments) =>
+        simctl?.call(arguments[1]) ?? host.simulator(arguments[1]);
+
     return RecordingShell(
       readOf: (executable, arguments, directory) {
         note('read', executable, arguments);
         return host.read(executable, arguments, directory);
+      },
+      // What the stage gives back through the door a stop does not shut: the
+      // listing, as the machine's simulator answers it, and simctl's own
+      // commands, as scripted or as the machine's simulator answers them.
+      giveBackOf: (executable, arguments, directory) {
+        note('gave back', executable, arguments);
+        if ('$executable ${arguments.join(' ')}' == _listing) {
+          final listed = host.read(executable, arguments, directory);
+          return RunResult(listed == null ? 1 : 0, listed ?? '', '');
+        }
+        if (executable == 'xcrun' && arguments.first == 'simctl') {
+          return RunResult(simctlAnswer(arguments), '', '');
+        }
+        throw StateError('no test scripts a give-back of: $executable');
       },
       converseOf: host.converse,
       real: const {'git'},
@@ -771,7 +792,7 @@ void main() {
           File(arguments.last).writeAsStringSync('// the manifest\n');
         }
         if (executable == 'xcrun' && arguments.first == 'simctl') {
-          return simctl?.call(arguments[1]) ?? host.simulator(arguments[1]);
+          return simctlAnswer(arguments);
         }
         final code = exitCodeOf?.call(executable, arguments) ?? 0;
         // A Gradle run that passes has run the app's unit tests, and Gradle
@@ -893,7 +914,8 @@ void main() {
   List<String> builtAndTested() => [
     for (final command in ran())
       if (!command.startsWith('dart tool/package.dart') &&
-          !_bootsOrShutsDown.hasMatch(command))
+          !_bootsOrShutsDown.hasMatch(command) &&
+          command != _listing)
         command,
   ];
 
@@ -1504,6 +1526,9 @@ void main() {
         [for (final each in shell.ran) (folderOf(each), each.command)],
         [
           ('.', swiftFormatLint()),
+          // Whether the simulator is up already: asked as what the stage
+          // gives back is, since it decides whether the stage shuts it down.
+          ('.', _listing),
           ('.', 'xcrun simctl bootstatus UDID-AIR'),
           ('example', 'flutter pub get --enforce-lockfile'),
           ('example', flutterBuild),
@@ -1590,9 +1615,10 @@ void main() {
         // The app's project, read before the build for what it references and
         // builds, and again for the suites its tests declare.
         '/usr/bin/plutil -convert json -o - $project',
-        // The simulator the run names, and then whether it is running.
-        'xcrun simctl list --json',
-        'xcrun simctl list --json',
+        // The simulator the run names. Whether it is running is asked as
+        // what the stage gives back is, since the answer decides whether a
+        // stopped run shuts it down.
+        _listing,
         'flutter config --machine',
         // What the tests' run counts, read of its result bundle.
         'xcrun xcresulttool get test-results summary --schema-version 0.1.0 '
@@ -2172,12 +2198,13 @@ void main() {
         );
       }
 
-      /// The runs of `xcodebuild test` and of `simctl`, in order.
+      /// The runs of `xcodebuild test` and of the commands of `simctl` that
+      /// boot the simulator, wait for it and shut it down, in order.
       List<String> launches() => [
         for (final command in ran())
           if (command.startsWith('xcodebuild test'))
             'xcodebuild test'
-          else if (command.startsWith('xcrun simctl '))
+          else if (_bootsOrShutsDown.hasMatch(command))
             command,
       ];
 
@@ -2205,11 +2232,11 @@ void main() {
         expect(found, [false, false], reason: 'the bundle of a run is gone');
         expect(
           {
-            for (final command in [boot, bootstatus, shutdown])
+            for (final command in [boot, bootstatus, shutdown, _listing])
               command: shell.timeouts[command],
           },
           {
-            for (final command in [boot, bootstatus, shutdown])
+            for (final command in [boot, bootstatus, shutdown, _listing])
               command: const Duration(minutes: 1),
           },
           reason: 'every wait for the simulator has a bound',
@@ -2710,17 +2737,41 @@ void main() {
           ...ran().skipWhile((each) => !each.startsWith(tool)).skip(1),
         ];
 
-        test('stops after the tool that is running, says so, shuts the '
-            'simulator the stage booted down, and builds no more', () async {
-          repo
-            ..build()
-            ..app('second')
-            ..commit();
-          expect(await interrupted('xcodebuild test', code: 75), 1);
-          expect(said, stopped);
-          expect(after('xcodebuild test'), [shutdown]);
-          expect(interrupts.hasListener, isFalse, reason: 'the watch is ended');
-        });
+        for (final (kind, make) in stopStreams) {
+          test('from $kind, ends the tool that is running, says so, builds no '
+              'more, and gives the simulator the stage booted back: the '
+              'listing and the shutdown run to their end', () async {
+            repo
+              ..build()
+              ..app('second')
+              ..commit();
+            unawaited(interrupts.close());
+            interrupts = make();
+            int? endingsAtTheStop;
+            expect(
+              await interrupted(
+                'xcodebuild test',
+                code: 75,
+                does: () => endingsAtTheStop = shell.endings,
+              ),
+              1,
+            );
+            expect(
+              endingsAtTheStop,
+              1,
+              reason: 'the test the stop came to was ended as it came',
+            );
+            expect(shell.endings, 1);
+            expect(said, stopped);
+            expect(after('xcodebuild test'), [_listing, shutdown]);
+            expect(machine.airState, 'Shutdown');
+            expect(
+              interrupts.hasListener,
+              isFalse,
+              reason: 'the watch is ended',
+            );
+          });
+        }
 
         // A tool may end well although Ctrl-C came: it reached the gate alone,
         // or as the tool was done.
@@ -2733,7 +2784,7 @@ void main() {
             repo.build();
             expect(await interrupted(tool), 1);
             expect(said, stopped);
-            expect(after(tool), [shutdown]);
+            expect(after(tool), [_listing, shutdown]);
             expect(
               questions().where((each) => each.contains('test-results')),
               isEmpty,
@@ -4626,7 +4677,7 @@ void main() {
           lockWait: const Duration(seconds: 20),
           lockTryAgain: (_) => retry.future,
           heard: (event) {
-            if (event.startsWith('read xcrun simctl list')) listings++;
+            if (event.endsWith(_listing)) listings++;
           },
           told: (line) {
             if (waitsForIt([line])) {
@@ -4751,7 +4802,7 @@ void main() {
             // second asking is the boot asking how the simulator stands,
             // just before it would boot it. The stop comes while that one
             // is being asked.
-            if (event.startsWith('read xcrun simctl list') && ++listings == 2) {
+            if (event.endsWith(_listing) && ++listings == 2) {
               interrupts.add(null);
             }
           },

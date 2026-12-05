@@ -1,10 +1,10 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
 import 'packages.dart';
+import 'run_stop.dart';
 import 'shell.dart';
 import 'stages.dart';
 import 'toolchain.dart';
@@ -20,9 +20,10 @@ final class Gate {
     required this.say,
     Map<String, String>? environment,
     String? operatingSystem,
-    this.interrupts,
+    RunStop? stop,
   }) : environment = environment ?? Platform.environment,
-       operatingSystem = operatingSystem ?? Platform.operatingSystem;
+       operatingSystem = operatingSystem ?? Platform.operatingSystem,
+       stop = stop ?? RunStop.never;
 
   /// The repository's top folder.
   final Directory root;
@@ -46,11 +47,10 @@ final class Gate {
   /// as only a Mac can have Xcode.
   final String operatingSystem;
 
-  /// The signals a stopped run hears — see [stopSignals] — for a stage that
-  /// has something to give back before it ends: its events come only while
-  /// the run listens, since a watched signal no longer ends the program by
-  /// itself. None where nothing asks for it.
-  final Stream<void>? interrupts;
+  /// Whether the run has been stopped ([RunStop]), for a stage that holds
+  /// back steps of its own once it has come, or has something to say then.
+  /// One that never comes where nothing stops the run.
+  final RunStop stop;
 
   /// The packages the repository publishes: the ones pub.dev would hold, and
   /// so the ones the stages that speak for pub.dev judge.
@@ -295,42 +295,6 @@ void echoRun(Gate gate, RunResult result) {
 }
 
 /// Runs the stages [arguments] name, or every stage when they name none, over
-/// The signals a run of the gate is stopped by, as one stream: Ctrl-C, the
-/// ask a timeout or a supervising program sends, and the ask of a closed
-/// terminal. [ProcessSignal.watch] holds the signal's default back while the
-/// stream it gives has a listener, so the program stops by its own arrangement
-/// — ending what it has running — and not by dropping dead. Watching stands
-/// from the moment a run starts listening to the given stream until that run
-/// gives up listening: a stop that comes at any moment of the run is heard,
-/// and a run that ends does not hold its signals open after it. Windows keeps
-/// what it keeps: Dart watches no SIGTERM there, and the watch of SIGHUP is
-/// refused, so only the terminal's Ctrl-C is watched, and the other two keep
-/// their default.
-Stream<void> stopSignals() {
-  final watches = <StreamSubscription<void>>[];
-  late final StreamController<void> stops;
-  stops = StreamController<void>.broadcast(
-    onListen: () {
-      void watch(ProcessSignal signal) {
-        watches.add(signal.watch().listen((_) => stops.add(null)));
-      }
-
-      watch(ProcessSignal.sigint);
-      if (!Platform.isWindows) {
-        watch(ProcessSignal.sigterm);
-        watch(ProcessSignal.sighup);
-      }
-    },
-    onCancel: () async {
-      for (final watch in watches) {
-        await watch.cancel();
-      }
-      watches.clear();
-    },
-  );
-  return stops.stream;
-}
-
 /// the repository at [root], and answers the exit code: 0 when every stage
 /// passed, 1 when one failed, [usageError] when the command line is wrong.
 ///
@@ -339,9 +303,10 @@ Stream<void> stopSignals() {
 /// gate says in one line that it is skipped and why, and names every stage it
 /// skipped once more before its verdict. A skipped stage neither passes nor
 /// fails. The stages read [environment] and [operatingSystem], each the
-/// process's own when none is given, and [interrupts] is what stops the run:
-/// the first event ends the tool that is running, no stage starts after it,
-/// the stage it stopped stands failed, and the run ends with a failure.
+/// process's own when none is given, and [interrupts] is what stops the run
+/// ([runStoppable]): heard from the run's first step to its last, its first
+/// event ends the tool that is running, no stage starts after it, the stage
+/// it stopped stands failed, and the run ends with a failure.
 Future<int> runGate(
   List<String> arguments, {
   required Directory root,
@@ -351,16 +316,22 @@ Future<int> runGate(
   Map<String, String>? environment,
   String? operatingSystem,
   Stream<void>? interrupts,
-}) async => (await runGateStages(
-  arguments,
-  root: root,
+}) => runStoppable(
+  interrupts,
+  command: 'gate',
   shell: shell,
   say: say,
-  stages: stages,
-  environment: environment,
-  operatingSystem: operatingSystem,
-  interrupts: interrupts,
-)).code;
+  run: (stop) async => (await runGateStages(
+    arguments,
+    root: root,
+    shell: shell,
+    say: say,
+    stages: stages,
+    environment: environment,
+    operatingSystem: operatingSystem,
+    stop: stop,
+  )).code,
+);
 
 /// What a run of the gate came to: its exit code, as [runGate] answers it,
 /// and the name of each stage that failed, in the order they ran, for a
@@ -368,7 +339,8 @@ Future<int> runGate(
 typedef GateOutcome = ({int code, List<String> failed});
 
 /// The run [runGate] is, answering the stages that failed beside the exit
-/// code.
+/// code. [stop] is the stop of the run this is, or of the run it is part of,
+/// as an update's last step is: it is read here, and never listened for.
 Future<GateOutcome> runGateStages(
   List<String> arguments, {
   required Directory root,
@@ -377,7 +349,7 @@ Future<GateOutcome> runGateStages(
   List<Stage> stages = allStages,
   Map<String, String>? environment,
   String? operatingSystem,
-  Stream<void>? interrupts,
+  RunStop? stop,
 }) async {
   final unknown = arguments.where(
     (argument) => stages.every((stage) => stage.name != argument),
@@ -397,61 +369,46 @@ Future<GateOutcome> runGateStages(
     say: say,
     environment: environment,
     operatingSystem: operatingSystem,
-    interrupts: interrupts,
+    stop: stop,
   );
   await _sayMovedLocks(gate);
   final failed = <String>[];
   final skipped = <String>[];
-  // The run listens for its stop for its whole run: the first event ends the
-  // tool that is running, through the shell's one way of ending it, and no
-  // stage starts after it. The stage the stop found stands failed, since what
-  // it came to check did not finish; the rest of the run gives nothing a
-  // stopped run has earned.
-  var stopped = false;
-  Future<void>? ending;
-  final stopWatch = interrupts?.listen((_) {
-    if (stopped) return;
-    stopped = true;
-    say('gate: stopped: ending the tool that is running.');
-    ending = shell.endRunning();
-  });
-  try {
-    for (final stage in stages) {
-      if (arguments.isNotEmpty && !arguments.contains(stage.name)) continue;
-      if (stopped) break;
-      final missing = await stage.missing?.call(gate);
-      if (missing != null && !stopped) {
-        say('gate: ${stage.name}: skipped: $missing');
-        skipped.add(stage.name);
-        continue;
-      }
-      // A stop heard while the stage was asked what it misses fails the stage
-      // before it starts, as one heard while it runs fails it: a stopped run
-      // never answers a pass.
-      if (!stopped) say('gate: ${stage.name}: ${stage.what}');
-      final passed = !stopped && await stage.run(gate);
-      if (passed && !stopped) {
-        say('gate: ${stage.name}: passed');
-      } else {
-        say('gate: ${stage.name}: FAILED');
-        failed.add(stage.name);
-      }
-      if (stopped) break;
+  // No stage starts once the run is stopped. The stage the stop found stands
+  // failed, since what it came to check did not finish, and a stopped run
+  // never answers a pass, even where every stage it ran had passed.
+  bool stopped() => gate.stop.stopped;
+  for (final stage in stages) {
+    if (arguments.isNotEmpty && !arguments.contains(stage.name)) continue;
+    if (stopped()) break;
+    final missing = await stage.missing?.call(gate);
+    if (missing != null && !stopped()) {
+      say('gate: ${stage.name}: skipped: $missing');
+      skipped.add(stage.name);
+      continue;
     }
-    if (skipped.isNotEmpty) say('gate: skipped: ${skipped.join(' ')}');
-    if (failed.isEmpty) {
-      say('gate: passed');
-      return (code: 0, failed: failed);
+    // A stop that came while the stage was asked what it misses fails the
+    // stage before it starts, as one that comes while it runs fails it.
+    if (!stopped()) say('gate: ${stage.name}: ${stage.what}');
+    final passed = !stopped() && await stage.run(gate);
+    if (passed && !stopped()) {
+      say('gate: ${stage.name}: passed');
+    } else {
+      say('gate: ${stage.name}: FAILED');
+      failed.add(stage.name);
     }
-    say('gate: failed: ${failed.join(' ')}');
-    return (code: 1, failed: failed);
-  } finally {
-    // The stop is heard no longer than the run: the listening is given up,
-    // and a tool the stop was still waiting for is waited for here, within
-    // its own bounds, before the run answers.
-    await stopWatch?.cancel();
-    await ending;
+    if (stopped()) break;
   }
+  if (skipped.isNotEmpty) say('gate: skipped: ${skipped.join(' ')}');
+  if (failed.isEmpty && !stopped()) {
+    say('gate: passed');
+    return (code: 0, failed: failed);
+  }
+  say(
+    'gate: failed: '
+    '${failed.isEmpty ? 'the run was stopped' : failed.join(' ')}',
+  );
+  return (code: 1, failed: failed);
 }
 
 /// Says each lock file of the tree that differs from the last commit. No

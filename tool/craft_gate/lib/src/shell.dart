@@ -42,7 +42,8 @@ abstract interface class Shell {
 
   /// Runs [executable] with [arguments] in [directory] and answers what it
   /// printed, or null when it failed or could not start: a tool that is not
-  /// on the machine answers as one that failed.
+  /// on the machine answers as one that failed, and so does one [endRunning]
+  /// ended, which ends a read as it ends every other tool.
   Future<String?> read(
     String executable,
     List<String> arguments, {
@@ -81,17 +82,33 @@ abstract interface class Shell {
     talk,
   });
 
-  /// Ends the tool this shell started with [run], [capture] or [converse] that
-  /// has not ended, through its own handle: asked to end, then killed, and a
-  /// tool started from here on goes the same way. A tool whose start is under
-  /// way is waited for and ended as soon as it stands. A run stopped by a
-  /// signal ends its tool with itself, so it goes on writing no longer than
-  /// the lock is held. Answers what became of it; the [run] or [capture] of a
-  /// tool that is not [ToolGone] stops waiting for it and answers a failure,
-  /// and the [converse] of one throws. A start that answers after it was given
-  /// up on is ended through the handle it gives, and nothing more is started.
-  /// Nothing the tool started in turn is looked for or signalled: that is the
-  /// tool's to end. A shell that stands in for tools ends nothing.
+  /// Runs [executable] with [arguments] in [directory] as what a stage gives
+  /// back once its work is over, a simulator it booted among it, and answers
+  /// its exit code beside what it printed. It is the one tool [endRunning]
+  /// never ends: it is not ended as it starts after a stop, so a stopped run
+  /// still gives back what its stage took. Its input is closed as soon as it
+  /// stands, and one that has not ended within [within] from then is ended
+  /// through its own handle, as [endRunning] ends a tool, and throws a
+  /// [ToolTimedOut] that says what became of it.
+  Future<RunResult> giveBack(
+    String executable,
+    List<String> arguments, {
+    required Directory directory,
+    required Duration within,
+  });
+
+  /// Ends the tool this shell started with [run], [read], [capture] or
+  /// [converse] that has not ended, through its own handle: asked to end, then
+  /// killed, and a tool started from here on, but with [giveBack], goes the
+  /// same way. A tool whose start is under way is waited for and ended as soon
+  /// as it stands. A run stopped by a signal ends its tool with itself, so it
+  /// goes on writing no longer than the lock is held. Answers what became of
+  /// it; the [run] or [capture] of a tool that is not [ToolGone] stops waiting
+  /// for it and answers a failure, and the [converse] of one throws. A start
+  /// that answers after it was given up on is ended through the handle it
+  /// gives, and nothing more is started. Nothing the tool started in turn is
+  /// looked for or signalled: that is the tool's to end. A shell that stands
+  /// in for tools ends nothing.
   Future<ToolEnding> endRunning();
 }
 
@@ -167,11 +184,11 @@ const _lastWordsGrace = Duration(seconds: 1);
 final class SystemShell implements Shell {
   /// The tool last started and not ended, from the moment its start is asked
   /// for, which a run stopped by a signal ends with itself, so no tool goes
-  /// on writing after its run has gone.
+  /// on writing after its run has gone. What a stage gives back is never it.
   Future<_Tool>? _running;
 
   /// Whether the run has been stopped: a tool started from then on is ended
-  /// as soon as it stands.
+  /// as soon as it stands, but what a stage gives back.
   var _ending = false;
 
   /// Whether a tool this shell could not end may still be running.
@@ -284,18 +301,13 @@ final class SystemShell implements Shell {
     List<String> arguments, {
     required Directory directory,
   }) async {
-    final ProcessResult result;
+    // A capture, so a read is held for [endRunning] as every other tool is.
     try {
-      result = await Process.run(
-        executable,
-        arguments,
-        workingDirectory: directory.path,
-        stdoutEncoding: utf8,
-      );
+      final result = await capture(executable, arguments, directory: directory);
+      return result.exitCode == 0 ? result.stdout : null;
     } on ProcessException {
       return null;
     }
-    return result.exitCode == 0 ? result.stdout as String : null;
   }
 
   @override
@@ -311,13 +323,8 @@ final class SystemShell implements Shell {
     environment,
     mode: ProcessStartMode.normal,
     until: (tool) async {
-      // What a tool prints is judged as it is, and bytes no encoding names are
-      // kept as they came: a verdict must not rest on how one line decodes.
-      const decode = Utf8Decoder(allowMalformed: true);
-      final out = tool.process.stdout.transform(decode).join();
-      final err = tool.process.stderr.transform(decode).join();
+      final words = _printed(tool);
       final exitCode = await tool.ended;
-      final words = Future.wait([out, err]);
       // A stopped run is owed no more of what was printed: a tool that would
       // not end, or a helper it left, holds its pipes open while it lives.
       final [printed, warned] = _ending
@@ -326,6 +333,51 @@ final class SystemShell implements Shell {
       return RunResult(exitCode, printed, warned);
     },
   );
+
+  @override
+  Future<RunResult> giveBack(
+    String executable,
+    List<String> arguments, {
+    required Directory directory,
+    required Duration within,
+  }) => _whileRunning(
+    executable,
+    arguments,
+    directory,
+    null,
+    mode: ProcessStartMode.normal,
+    givenBack: true,
+    until: (tool) async {
+      unawaited(tool.process.stdin.close().then<void>((_) {}, onError: (_) {}));
+      final words = _printed(tool);
+      final int exitCode;
+      try {
+        exitCode = await tool.ended.timeout(within);
+      } on TimeoutException {
+        words.ignore();
+        throw ToolTimedOut(executable, within, await _ended(tool));
+      }
+      // What it left running may hold its pipes open for as long as it lives,
+      // so its last words are waited for as a timed run's are.
+      final [printed, warned] = await words.timeout(
+        _lastWordsGrace,
+        onTimeout: () => const ['', ''],
+      );
+      return RunResult(exitCode, printed, warned);
+    },
+  );
+
+  /// What [tool] prints where findings go and where warnings go, read from its
+  /// start so neither pipe fills. What a tool prints is judged as it is, and
+  /// bytes no encoding names are kept as they came: a verdict must not rest on
+  /// how one line decodes.
+  static Future<List<String>> _printed(_Tool tool) {
+    const decode = Utf8Decoder(allowMalformed: true);
+    return Future.wait([
+      tool.process.stdout.transform(decode).join(),
+      tool.process.stderr.transform(decode).join(),
+    ]);
+  }
 
   @override
   Future<T> converse<T>(
@@ -429,7 +481,9 @@ final class SystemShell implements Shell {
   }
 
   /// Starts a tool and answers what [until] makes of it, holding it for
-  /// [endRunning] from the moment its start is asked for until it is done.
+  /// [endRunning] from the moment its start is asked for until it is done, but
+  /// where it is [givenBack]: that one is neither held nor ended as it starts
+  /// after a stop.
   Future<T> _whileRunning<T>(
     String executable,
     List<String> arguments,
@@ -437,6 +491,7 @@ final class SystemShell implements Shell {
     Map<String, String>? environment, {
     required ProcessStartMode mode,
     required Future<T> Function(_Tool tool) until,
+    bool givenBack = false,
   }) async {
     // A tool started now could lose its handle to the wait given up below,
     // and a system that left one start unanswered may leave this one too.
@@ -454,7 +509,7 @@ final class SystemShell implements Shell {
       environment: environment,
       mode: mode,
     ).then(_Tool.new);
-    _running = starting;
+    if (!givenBack) _running = starting;
     try {
       final tool = await Future.any([
         starting,
@@ -467,7 +522,7 @@ final class SystemShell implements Shell {
           ),
         ),
       ]);
-      if (_ending) await _ended(tool);
+      if (_ending && !givenBack) await _ended(tool);
       return await until(tool);
     } finally {
       if (identical(_running, starting)) _running = null;

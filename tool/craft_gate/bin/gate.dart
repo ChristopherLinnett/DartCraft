@@ -14,9 +14,9 @@ import 'package:craft_gate/craft_gate.dart';
 /// timeout or a supervising program sends, and the ask of a closed terminal
 /// all reach the run, which ends the tool it has running through that tool's
 /// own handle and then ends itself with a failure. Windows keeps what Dart
-/// can watch there: only the terminal's Ctrl-C, so the two asks keep their
-/// default on Windows, where a stopped run falls to the signal as programs
-/// do when nothing watches.
+/// can watch there: Ctrl-C and the ask of a closed terminal, so the ask a
+/// timeout or a supervising program sends keeps its default on Windows, where
+/// a run it stops falls to it as programs do when nothing watches.
 Future<void> main(List<String> arguments) async {
   final shell = SystemShell();
   exitCode = await runGate(

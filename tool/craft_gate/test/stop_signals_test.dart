@@ -23,18 +23,18 @@ import 'package:test/test.dart';
 import 'test_tree.dart';
 
 /// A stand-in for the `dart` a package's test stage runs. A `pub get` answers
-/// clean at once. A `test` writes `started`, then waits; if it is asked to end
-/// with SIGTERM it spends six seconds ending what it started — longer than
-/// the five-second wait that bounds everything else the shell waits for, so a
-/// run that kills as soon as that old bound runs out is told — and writes
-/// `ended`; if nobody asks it for half a minute it writes `ran-on` and ends
-/// by itself.
+/// clean at once. A `test` sets its answer to SIGTERM, and only then writes
+/// `started`, so a signal the test sends once it reads that mark always meets
+/// the answer; then it waits. Asked to end with SIGTERM, it spends six seconds
+/// ending what it started — longer than the five-second wait that bounds
+/// everything else the shell waits for, so a run that kills as soon as that
+/// old bound runs out is told — and writes `ended`; if nobody asks it for half
+/// a minute it writes `ran-on` and ends by itself.
 const _standIn = r'''#!/bin/sh
 case "$1 $2" in
   'pub get') exit 0 ;;
 esac
 if [ "$1" = test ]; then
-  echo started >> "$OPS30_STANDIN_RECORD"
   finish() {
     n=0
     while [ $n -lt 60 ]; do sleep 0.1; n=$((n+1)); done
@@ -42,6 +42,7 @@ if [ "$1" = test ]; then
     exit 143
   }
   trap finish TERM
+  echo started >> "$OPS30_STANDIN_RECORD"
   n=0
   while [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done
   echo ran-on >> "$OPS30_STANDIN_RECORD"
@@ -57,8 +58,9 @@ const _stoodUpWithin = Duration(seconds: 60);
 const _endedWithin = Duration(seconds: 90);
 
 /// How long one run waits, after the gate has ended, for the stand-in to
-/// write how it ended: an ask the gate sends shows within seconds, and being
-/// left to run on shows within the stand-in's own half minute.
+/// write how it ended, and then for the last of the gate's output, which the
+/// stand-in shares while it lives: an ask the gate sends shows within seconds,
+/// and being left to run on shows within the stand-in's own half minute.
 const _howItEndedWithin = Duration(seconds: 75);
 
 List<String> _lines(File record) =>
@@ -77,8 +79,9 @@ Future<bool> _eventually(
 }
 
 void main() {
-  // Dart watches no SIGTERM on Windows, and watching SIGHUP there is refused,
-  // so these runs, which is where watching is held to, are this machine's.
+  // On Windows a process sent any signal through its handle is terminated
+  // outright, which nothing in it can watch, so these runs, which is where
+  // watching is held to, are this machine's.
   final watchable = !Platform.isWindows;
 
   for (final (name, signal) in [
@@ -116,11 +119,17 @@ void main() {
             'OPS30_STANDIN_RECORD': record.path,
           },
         );
+        // Each line is kept as it comes, for what the run says before its
+        // end; the gate's last word is read only once its output has closed,
+        // which its exit code does not wait for. What it warns is drained, so
+        // a full pipe never holds it.
         final printed = <String>[];
-        gate.stdout
+        final printedAll = gate.stdout
             .transform(utf8.decoder)
             .transform(const LineSplitter())
-            .listen(printed.add);
+            .listen(printed.add)
+            .asFuture<void>();
+        final warned = gate.stderr.transform(utf8.decoder).join();
 
         final started = await _eventually(
           () => _lines(record).contains('started'),
@@ -145,12 +154,21 @@ void main() {
           return lines.contains('ended') || lines.contains('ran-on');
         }, within: _howItEndedWithin);
         final lines = _lines(record);
+        await printedAll.timeout(
+          _howItEndedWithin,
+          onTimeout: () => fail(
+            "the gate's output was still open after "
+            '${_howItEndedWithin.inSeconds} s; it said: '
+            '${printed.join(' | ')}',
+          ),
+        );
+        final warnings = await warned;
         expect(
           told,
           isTrue,
           reason:
               'the stand-in wrote nothing of how it '
-              'ended; the gate said: ${printed.join(' | ')}',
+              'ended; the gate said: ${printed.join(' | ')} $warnings',
         );
         expect(
           lines,
@@ -160,7 +178,7 @@ void main() {
               'its own record says how it ended: ${lines.join(', ')}',
         );
         expect(lines, isNot(contains('ran-on')));
-        expect(code, isNot(0));
+        expect(code, 1, reason: 'warned: $warnings');
         expect(
           printed,
           contains('gate: test: FAILED'),
@@ -168,7 +186,9 @@ void main() {
         );
         expect(printed.last, 'gate: failed: test');
       },
-      skip: watchable ? false : 'Dart watches no SIGTERM on Windows',
+      skip: watchable
+          ? false
+          : 'a signal sent to a process on Windows terminates it',
       timeout: Timeout(Duration(minutes: 4)),
     );
   }

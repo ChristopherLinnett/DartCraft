@@ -1350,8 +1350,9 @@ void main() {
     });
 
     test('starts no tool once interrupted, and leaves nothing', () async {
-      // The interrupt is waiting when the build begins: it is heard while
-      // git is asked about the checkout, before any tool of the build runs.
+      // The interrupt is waiting when the build begins: it is heard before
+      // git is asked anything of the checkout, and no question or tool of the
+      // build starts after it.
       final interrupts = StreamController<void>()..add(null);
       closeAfterTheTest(interrupts);
       expect(
@@ -1361,9 +1362,14 @@ void main() {
       expect(said, [
         'parent: interrupted: stopping as soon as the tool that is running '
             'has ended.',
-        'parent: interrupted before tools/build-android.sh started: '
-            '$_nothingStands',
+        'parent: interrupted as git rev-parse --show-toplevel was asked: '
+            'nothing was built.',
       ]);
+      expect(
+        shell.asked.where((each) => each.command.startsWith('git ')),
+        isEmpty,
+        reason: 'no question is asked once the build is stopped',
+      );
       expect(built(), isEmpty);
       expectNothingStands();
     });
@@ -1383,14 +1389,66 @@ void main() {
       );
       expect(said, [
         _terminated,
-        'parent: terminated before tools/build-android.sh started: '
-            '$_nothingStands',
+        'parent: terminated as git rev-parse --show-toplevel was asked: '
+            'nothing was built.',
       ]);
+      expect(
+        shell.asked.where((each) => each.command.startsWith('git ')),
+        isEmpty,
+        reason: 'no question is asked once the build is stopped',
+      );
       expect(built(), isEmpty);
       expect(shell.endings, 1);
       expect(terminations.hasListener, isFalse, reason: 'the watch is ended');
       expectNothingStands();
     });
+
+    test(
+      'ends when a termination comes as git is asked about the checkout, '
+      'and takes no answer the termination ended for the checkout\'s',
+      () async {
+        final terminations = StreamController<void>(sync: true);
+        closeAfterTheTest(terminations);
+        // The termination comes as the second question starts, so the shell
+        // ends that question's git as it stands.
+        shell = machine(
+          system: SystemShell(
+            starter:
+                (
+                  executable,
+                  arguments, {
+                  workingDirectory,
+                  environment,
+                  mode = ProcessStartMode.normal,
+                }) {
+                  if ('$executable ${arguments.join(' ')}' ==
+                      'git rev-parse HEAD') {
+                    terminations.add(null);
+                  }
+                  return Process.start(
+                    executable,
+                    arguments,
+                    workingDirectory: workingDirectory,
+                    environment: environment,
+                    mode: mode,
+                  );
+                },
+          ),
+        );
+        expect(
+          await build(['--checkout', here], terminations: terminations.stream),
+          1,
+        );
+        expect(said, [
+          _terminated,
+          'parent: terminated as git rev-parse HEAD was asked: nothing was '
+              'built.',
+        ]);
+        expect(built(), isEmpty);
+        expect(shell.endings, 1);
+        expectNothingStands();
+      },
+    );
 
     test('ends mid-native-build when a termination comes, ending the tool '
         'with it and leaving nothing', () async {
@@ -1581,6 +1639,7 @@ void main() {
         real: {'git', 'rsync', 'chmod', script},
         system: SystemShell(
           endingWait: const Duration(milliseconds: 20),
+          endGrace: const Duration(milliseconds: 20),
           starter: startsAs((executable) {
             if (executable != script) return null;
             final stands = Completer<Process>();
@@ -2625,6 +2684,7 @@ Future<void> main() async {
     Future<SystemShell> gaveUpOn(Completer<Process> start) async {
       final system = SystemShell(
         endingWait: const Duration(milliseconds: 20),
+        endGrace: const Duration(milliseconds: 20),
         starter: startsAs((_) => start.future),
       );
       final refused = expectLater(

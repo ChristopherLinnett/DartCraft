@@ -13,6 +13,13 @@ RunResult javaVersion(String major) =>
 /// tools from running. Git is left to the machine's own unless a test scripts
 /// its reads: the gate asks git which files a tree holds, and a stand-in for
 /// that would be the test agreeing with itself.
+///
+/// Once the run has asked it to end its tool ([endRunning]) it answers as the
+/// shell it stands in for does: every tool started from then on is ended as
+/// it starts, so a scripted run answers what a tool ended by SIGTERM exits
+/// with, a capture that with nothing printed, a read null and a conversation
+/// nothing, none of them scripted, and only a give-back ([giveBack]) runs to
+/// its end. Each is still recorded.
 final class RecordingShell implements Shell {
   /// A shell whose runs answer as [exitCodeOf] scripts them and whose
   /// captures answer as [captureOf] scripts them, each defaulting to a clean
@@ -25,6 +32,7 @@ final class RecordingShell implements Shell {
     this.captureOf,
     this.readOf,
     this.converseOf,
+    this.giveBackOf,
     this.real = const {},
     this.scriptedToo,
     SystemShell? system,
@@ -65,6 +73,16 @@ final class RecordingShell implements Shell {
   )?
   converseOf;
 
+  /// What a [Shell.giveBack] of this command line answers. Where a test gives
+  /// none, it answers as a run of it does: the exit code [exitCodeOf] scripts,
+  /// with nothing printed.
+  final RunResult Function(
+    String executable,
+    List<String> arguments,
+    Directory directory,
+  )?
+  giveBackOf;
+
   /// The executables that run as the machine's own.
   final Set<String> real;
 
@@ -74,6 +92,14 @@ final class RecordingShell implements Shell {
 
   /// How many times the run was asked to end the tool it had started.
   int endings = 0;
+
+  /// Whether the run has asked for its tool to be ended: from then on every
+  /// tool but a give-back is ended as it starts.
+  var _stopped = false;
+
+  /// What a tool ended as it started exits with: the code of SIGTERM, as the
+  /// handle of a process it ended answers.
+  static final _endedAsItStarted = -ProcessSignal.sigterm.signalNumber;
 
   /// What an ending answers in place of the machine's, for a test of a
   /// process that would not end.
@@ -129,6 +155,7 @@ final class RecordingShell implements Shell {
         timeout: timeout,
       );
     }
+    if (_stopped) return _endedAsItStarted;
     return exitCodeOf?.call(executable, arguments, directory) ?? 0;
   }
 
@@ -146,6 +173,7 @@ final class RecordingShell implements Shell {
     if (scripted == null || real.contains(executable)) {
       return _machine.read(executable, arguments, directory: directory);
     }
+    if (_stopped) return null;
     return scripted(executable, arguments, directory);
   }
 
@@ -161,6 +189,7 @@ final class RecordingShell implements Shell {
       directory: directory,
       environment: environment,
     ));
+    if (_stopped) return RunResult(_endedAsItStarted, '', '');
     return captureOf?.call(executable, arguments, directory) ??
         const RunResult(0, '', '');
   }
@@ -191,6 +220,7 @@ final class RecordingShell implements Shell {
         talk: talk,
       );
     }
+    if (_stopped) return talk(const Stream.empty(), (_) {});
     final said = StreamController<List<int>>();
     try {
       return await talk(scripted(executable, arguments, said.stream), said.add);
@@ -200,8 +230,38 @@ final class RecordingShell implements Shell {
   }
 
   @override
+  Future<RunResult> giveBack(
+    String executable,
+    List<String> arguments, {
+    required Directory directory,
+    required Duration within,
+  }) async {
+    ran.add((
+      command: '$executable ${arguments.join(' ')}',
+      directory: directory,
+      environment: null,
+    ));
+    timeouts['$executable ${arguments.join(' ')}'] = within;
+    if (real.contains(executable)) {
+      return _machine.giveBack(
+        executable,
+        arguments,
+        directory: directory,
+        within: within,
+      );
+    }
+    return giveBackOf?.call(executable, arguments, directory) ??
+        RunResult(
+          exitCodeOf?.call(executable, arguments, directory) ?? 0,
+          '',
+          '',
+        );
+  }
+
+  @override
   Future<ToolEnding> endRunning() {
     endings++;
+    _stopped = true;
     final leaves = endingLeaves;
     return leaves == null ? _machine.endRunning() : Future.value(leaves);
   }

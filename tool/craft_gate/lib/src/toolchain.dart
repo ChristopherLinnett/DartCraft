@@ -331,6 +331,9 @@ Future<bool> holdsIosPlatform(
   return false;
 }
 
+/// What `xcrun` is handed for the one listing of the machine's simulators.
+const simctlListArguments = ['simctl', 'list', '--json'];
+
 /// The one listing of the machine's simulators, as `xcrun simctl list
 /// --json` answers it decoded: its `runtimes` hold every runtime installed,
 /// each saying whether it is available, and its `devices` the simulators
@@ -339,12 +342,14 @@ Future<bool> holdsIosPlatform(
 Future<Object?> simctlListing(
   Shell shell, {
   required Directory directory,
-}) async {
-  final answer = await shell.read('xcrun', [
-    'simctl',
-    'list',
-    '--json',
-  ], directory: directory);
+}) async => simctlListingOf(
+  await shell.read('xcrun', simctlListArguments, directory: directory),
+);
+
+/// The listing [simctlListing] answers, decoded from what `xcrun` printed
+/// for [simctlListArguments], however it was asked: null where it printed
+/// nothing, or nothing JSON.
+Object? simctlListingOf(String? answer) {
   try {
     return answer == null ? null : jsonDecode(answer);
   } on FormatException {

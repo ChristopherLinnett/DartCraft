@@ -7,6 +7,7 @@ import 'package:toml/toml.dart';
 
 import 'gate.dart' show usageError;
 import 'parent.dart';
+import 'run_stop.dart' show watchedSignals;
 import 'shell.dart';
 import 'toolchain.dart';
 
@@ -310,9 +311,14 @@ Future<int> runParentBuild(
         // asked.
         if (standsBuilt()) return 0;
         final own = namedCheckout == null;
-        return built.existsSync()
-            ? build.addParts(checkout, lacking(), own: own)
-            : build.run(checkout, own: own);
+        try {
+          return built.existsSync()
+              ? await build.addParts(checkout, lacking(), own: own)
+              : await build.run(checkout, own: own);
+        } on _Stopped catch (stopped) {
+          say('parent: ${stopped.when}: nothing was built.');
+          return 1;
+        }
       },
       keptFor: () => build.lockHeldFor,
       failed: (error) {
@@ -538,32 +544,22 @@ Future<List<String>> _heldLines(File lock) async {
 
 /// The ends a person or a tool brings to this process beside Ctrl-C: the
 /// machine's SIGTERM and its SIGHUP, brought together into one stream of
-/// events for [runParentBuild]'s `terminations`.
-///
-/// The signals are watched only while the stream has its listener. A watch
-/// holds off a signal's default action and keeps the program alive, so a run
-/// refused before it listens still ends by itself, and a signal that comes
-/// before then ends it at once, when it holds nothing to give back. Windows
-/// has no SIGTERM to watch.
-Stream<void> parentTerminations() {
-  final watches = <StreamSubscription<ProcessSignal>>[];
-  late final StreamController<void> ends;
-  ends = StreamController<void>(
-    onListen: () {
-      for (final signal in [
-        ProcessSignal.sighup,
-        if (!Platform.isWindows) ProcessSignal.sigterm,
-      ]) {
-        watches.add(signal.watch().listen((_) => ends.add(null)));
-      }
-    },
-    onCancel: () async {
-      for (final watch in watches) {
-        await watch.cancel();
-      }
-    },
-  );
-  return ends.stream;
+/// events for [runParentBuild]'s `terminations`, each watched only while the
+/// stream has its listener ([watchedSignals]): a run refused before it
+/// listens still ends by itself, and a signal that comes before then ends it
+/// at once, when it holds nothing to give back. Windows has no SIGTERM to
+/// watch.
+Stream<void> parentTerminations() => watchedSignals([
+  ProcessSignal.sighup,
+  if (!Platform.isWindows) ProcessSignal.sigterm,
+]);
+
+/// The end of a build that was stopped where it asks git about its checkout,
+/// before anything of it is written: [when] says where the stop came.
+final class _Stopped implements Exception {
+  const _Stopped(this.when);
+
+  final String when;
 }
 
 /// One build, from the checkout it works in to the sealed folder, run while
@@ -706,8 +702,22 @@ final class _Build {
   }
 
   /// What git prints for [arguments] in [directory], or null when it fails.
-  Future<String?> _git(Directory directory, List<String> arguments) async =>
-      (await shell.read('git', arguments, directory: directory))?.trim();
+  /// A question is a step of the build as a tool is: none is asked once the
+  /// build is stopped, and the answer of one asked as the stop came is not
+  /// taken for the checkout's, since the stop may have ended it, which would
+  /// read as a checkout that does not fit. Either throws [_Stopped], once the
+  /// tool the stop ended has gone.
+  Future<String?> _git(Directory directory, List<String> arguments) async {
+    Future<Never> stopped() async {
+      await _ending;
+      throw _Stopped('$_stopped as git ${arguments.join(' ')} was asked');
+    }
+
+    if (_interrupted) return stopped();
+    final answer = await shell.read('git', arguments, directory: directory);
+    if (_interrupted) return stopped();
+    return answer?.trim();
+  }
 
   /// Whether [checkout] holds no change to a tracked file. When it holds one,
   /// or git cannot say, the refusal is said, with [fix] and every line git

@@ -40,6 +40,15 @@ const _helper =
     r'(n=0; while [ ! -e release ] && [ $n -lt 150 ]; do sleep 0.1; '
     r'n=$((n+1)); done; echo done > ended) &';
 
+/// A tool that waits until the test creates `go` in its folder, and then
+/// says `given` and ends; it ends by itself some fifteen seconds after it
+/// started when nothing does, so no test needs a process number to be rid of
+/// it. A test holds by this, and not by how long the tool takes, that the
+/// tool is still at work when the test acts on it.
+const _waitsForGo =
+    r'n=0; while [ ! -e go ] && [ $n -lt 150 ]; do sleep 0.1; '
+    r'n=$((n+1)); done; echo given';
+
 /// A tool of the machine's that is started through the shell's own starter,
 /// recorded, so a test reads what the shell asked and what became of the
 /// process it was given.
@@ -451,6 +460,98 @@ void main() {
       expect(await _eventually(() => recorded.processes.isNotEmpty), isTrue);
       expect(await shell.endRunning(), isA<ToolGone>());
       expect(await talking, isEmpty);
+    });
+  });
+
+  group('a read', () {
+    late Directory folder;
+    setUp(
+      () => folder = Directory.systemTemp.createTempSync('craft-gate-shell'),
+    );
+    tearDown(() => folder.deleteSync(recursive: true));
+
+    test('is one of the things a stopped run ends, at work or asked after '
+        'the stop', () async {
+      final recorded = _Recorded();
+      final shell = SystemShell(starter: recorded.start);
+      final reading = shell.read('sh', ['-c', _waitsForGo], directory: folder);
+      expect(
+        await _eventually(() => recorded.processes.isNotEmpty),
+        isTrue,
+        reason: "the read is started through the shell's own starter",
+      );
+      expect(await shell.endRunning(), isA<ToolGone>());
+      File(p.join(folder.path, 'go')).writeAsStringSync('');
+      expect(await reading, isNull);
+      expect(
+        await shell.read('sh', ['-c', _waitsForGo], directory: folder),
+        isNull,
+        reason: 'a read asked after the stop is ended as it starts',
+      );
+    });
+  });
+
+  group('what a stage gives back', () {
+    late Directory folder;
+    setUp(
+      () => folder = Directory.systemTemp.createTempSync('craft-gate-shell'),
+    );
+    tearDown(() => folder.deleteSync(recursive: true));
+
+    test('runs to its end after the run is stopped, in the folder asked for, '
+        'and answers its exit code and what it printed', () async {
+      final shell = SystemShell();
+      expect(await shell.endRunning(), isA<ToolGone>());
+      final given = await shell.giveBack(
+        'sh',
+        ['-c', 'pwd; echo warned >&2; exit 3'],
+        directory: folder,
+        within: const Duration(seconds: 30),
+      );
+      expect(given.exitCode, 3);
+      expect(given.stdout.trim(), folder.resolveSymbolicLinksSync());
+      expect(given.stderr, 'warned\n');
+    });
+
+    test('is never the tool a stop ends', () async {
+      final recorded = _Recorded();
+      final shell = SystemShell(starter: recorded.start);
+      final giving = shell.giveBack(
+        'sh',
+        ['-c', _waitsForGo],
+        directory: folder,
+        within: const Duration(seconds: 30),
+      );
+      expect(await _eventually(() => recorded.processes.isNotEmpty), isTrue);
+      expect(
+        await shell.endRunning(),
+        isA<ToolGone>(),
+        reason: 'nothing but what is given back is at work',
+      );
+      File(p.join(folder.path, 'go')).writeAsStringSync('');
+      final given = await giving;
+      expect(given.exitCode, 0);
+      expect(given.stdout, 'given\n');
+    });
+
+    test('is ended through its own handle past its bound, and says what '
+        'became of it', () async {
+      final recorded = _Recorded();
+      final shell = SystemShell(starter: recorded.start);
+      const within = Duration(milliseconds: 500);
+      await expectLater(
+        shell.giveBack(
+          'sh',
+          ['-c', 'exec sleep 30'],
+          directory: folder,
+          within: within,
+        ),
+        throwsA(_endedAtTheLimit('sh', within)),
+      );
+      expect(
+        await recorded.processes.single.exitCode,
+        -ProcessSignal.sigterm.signalNumber,
+      );
     });
   });
 }
