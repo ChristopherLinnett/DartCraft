@@ -1543,6 +1543,169 @@ void main() {
     );
   });
 
+  group('a trim drag shows what its last answer left the point at, not the '
+      'offer that rode ahead of it', () {
+    test('an in point offered again while a call is on its way shows where '
+        'that answer left it', () async {
+      final TimingStandIn engine = TimingStandIn(inPoint: -2, outPoint: 2);
+      final Harness h = engine.harness;
+      final ManualFrames frames = ManualFrames();
+      final TimelineController timeline = TimelineController(
+        h.document,
+        frames: frames,
+      );
+      listenToStops(h.document);
+      await settle();
+      final DocumentGesture<double> drag = timeline.beginTrimIn(
+        composition: main_,
+        layers: <int>[atEnd],
+        frameRate: 30,
+      );
+      drag.update(1);
+      frames.frame(); // The first call is begun; it answers in the settling below.
+      drag.update(
+        0.5,
+      ); // The finger moves on while that call is still on its way.
+      await settle();
+      expect(
+        engine.inPoint,
+        -1.0,
+        reason:
+            'the engine took the whole second the drag sent, from the '
+            'point two seconds before the start',
+      );
+      expect(
+        drag.pending.value,
+        1.0,
+        reason:
+            'the half-second offered mid-flight was weighed again against '
+            'the stop that answer moved: what the gesture shows is what it '
+            'sent, the place the engine holds, not the place the offer would '
+            'have fitted to before',
+      );
+      expect(
+        frames.isAsked,
+        isFalse,
+        reason:
+            'nothing waits to be sent: the shown value is the one the '
+            'answered call carried',
+      );
+      await drag.end();
+      await expectDragSent(
+        commandParams(h.transport),
+        Dragged.inPoint,
+        layers: <int>[atEnd],
+        amounts: <double>[1.0],
+        reason:
+            'one call of the second the engine took, and no second call of a '
+            'refit that had nothing left to add',
+      );
+    });
+
+    test('an out point offered further past the end while a call is on its '
+        'way shows where that answer left it', () async {
+      final TimingStandIn engine = TimingStandIn(inPoint: 0, outPoint: 12);
+      final Harness h = engine.harness;
+      final ManualFrames frames = ManualFrames();
+      final TimelineController timeline = TimelineController(
+        h.document,
+        frames: frames,
+      );
+      listenToStops(h.document);
+      await settle();
+      final DocumentGesture<double> drag = timeline.beginTrimOut(
+        composition: main_,
+        layers: <int>[atEnd],
+        frameRate: 30,
+      );
+      drag.update(-1);
+      frames.frame();
+      drag.update(-0.5);
+      await settle();
+      expect(
+        engine.outPoint,
+        11.0,
+        reason:
+            'the engine took the whole second, and holds the point no '
+            'further past the end than the first call left it',
+      );
+      expect(
+        drag.pending.value,
+        -1.0,
+        reason:
+            'the further step offered mid-flight is weighed back to the '
+            'stop the answer moved to: a point standing past the end takes no '
+            'further amount past it',
+      );
+      expect(frames.isAsked, isFalse);
+      await drag.end();
+      await expectDragSent(
+        commandParams(h.transport),
+        Dragged.outPoint,
+        layers: <int>[atEnd],
+        amounts: <double>[-1.0],
+        reason:
+            'one call of the second the engine took, and none of the '
+            'half it could not',
+      );
+    });
+  });
+
+  group('a trim drag weighs its stops from the points as the document read '
+      'them, not from where an old reading left them', () {
+    test('a drag begun after a change the document answered stops at the '
+        'point that change left, not the one before', () async {
+      final TimingStandIn engine = TimingStandIn(inPoint: 0, outPoint: 12);
+      final Harness h = engine.harness;
+      final ManualFrames frames = ManualFrames();
+      final TimelineController timeline = TimelineController(
+        h.document,
+        frames: frames,
+      );
+      listenToStops(h.document);
+      await settle();
+      // The out point stands two seconds past the end. A change is answered,
+      // and its round is on its way when the drag begins; the round publishes
+      // the moved point before the drag's first offer, and the stop the drag
+      // weighs from follows that point, not the reading its begin caught.
+      await h.document.engine.layer.timing(
+        layers: <int>[atEnd],
+        outDelta: -2.5,
+      );
+      final DocumentGesture<double> drag = timeline.beginTrimOut(
+        composition: main_,
+        layers: <int>[atEnd],
+        frameRate: 30,
+      );
+      await settle();
+      drag.update(0.4);
+      expect(
+        drag.pending.value,
+        0.4,
+        reason:
+            'the point stands a half second short of the end now: the '
+            'offer of four fifths of a second is inside the stop that point '
+            'makes, and stands whole, where the point as it stood before the '
+            'answer would have fitted it to nothing',
+      );
+      frames.frame();
+      await settle();
+      expect(engine.outPoint, 9.9, reason: 'the engine took the whole offer');
+      expect(drag.pending.value, 0.4);
+      await drag.end();
+      await expectDragSent(
+        // The call that made the change is the drag's first: it is none of them.
+        commandParams(h.transport).sublist(1),
+        Dragged.outPoint,
+        layers: <int>[atEnd],
+        amounts: <double>[0.4],
+        reason:
+            'one call of the four fifths of a second the fresh stop lets, '
+            'and none of the nothing the old one would have sent',
+      );
+    });
+  });
+
   group('a drag trims and moves the layers it was begun with, whoever changes '
       'the list it was given', () {
     test('a trim whose caller list changed after the begin trims the layer '

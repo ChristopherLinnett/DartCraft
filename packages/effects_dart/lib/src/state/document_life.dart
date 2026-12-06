@@ -46,4 +46,11 @@ abstract final class DocumentLife {
   /// as each is handed on: two readings tell how many were made in between.
   static int changesMade(EffectsDocument document) =>
       DocumentCore.of(document).door.changesMade;
+
+  /// Whether [document] owes a round of reads: one is reading now, or waits to start behind
+  /// it. A change that was answered has asked for its round before its answer was told, so
+  /// what is owed here is all that answered changes have not reached the slices with yet; a
+  /// change made and not answered has asked for no round, and owes none here until it is.
+  static bool roundsMade(EffectsDocument document) =>
+      DocumentCore.of(document).roundsMade;
 }

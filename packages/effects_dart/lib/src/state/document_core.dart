@@ -616,6 +616,12 @@ final class DocumentCore {
   /// over [heavyReadLength] for its end. Once the document has ended, the answer is that.
   Future<RefreshOutcome> refresh() => _scheduler.request();
 
+  /// Whether a round of reads is running, or waits to start behind the one running: what the
+  /// answered changes owe is owed here, since an answer asks for its round before it is told.
+  /// A change made and not answered yet asks for its round when it is answered, and owes none
+  /// until then.
+  bool get roundsMade => _scheduler.isBusy;
+
   void _askForRound() => unawaited(_scheduler.request());
 
   /// What the last read of the jobs answered, or `null` before the first.

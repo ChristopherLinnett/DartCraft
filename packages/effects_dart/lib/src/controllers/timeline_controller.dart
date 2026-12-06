@@ -196,11 +196,11 @@ final class TimelineController extends DocumentController {
   /// stop, so `pending` is then true of every layer and one call goes a frame.
   ///
   /// The places the points may go are weighed from the composition's `layers` and `settings`
-  /// slices as they stand when the drag begins, and the stop at the composition's own start or
-  /// end then follows the point as the engine holds it: a point that stands past it already takes
-  /// no amount further past it, and comes back with every amount that does, so the drag says its
-  /// stops from those slices and from where its own answered calls leave the points, and sends
-  /// only what the engine will hold while nothing else moves the points.
+  /// slices, at the reading its first send holds them from, and the stop at the composition's
+  /// own start or end then follows the point as the engine holds it: a point that stands past
+  /// it already takes no amount further past it, and comes back with every amount that does,
+  /// so the drag says its stops from that reading and from where its own answered calls leave
+  /// the points, and sends only what the engine will hold while nothing else moves the points.
   ///
   /// A drag of one layer and a drag of several both send amounts, the next from where its own
   /// answered calls left the points. This is what a writer outside the document can expect of
@@ -215,10 +215,10 @@ final class TimelineController extends DocumentController {
   /// class doc. The example editor makes every change of its project hold one turn, which its
   /// gestures take before they begin and give back once the document has read what they did, so
   /// every other of its own edits is refused or waits while a drag holds it. A change made
-  /// through this document before a drag begins, which its document had not read when the drag
-  /// weighed its stops, is not ordered either: the drag weighs from the slices, and one who
-  /// writes a point and then drags it through the same document waits until the document has
-  /// read that write first — which the turn the example holds gives its own edits.
+  /// through this document before a drag's first send is ordered without a turn: the send
+  /// waits for the rounds the document owes, and weighs its stops from the reading those
+  /// rounds bring — one who writes a point and then drags it through the same document never
+  /// weighs a stop from before that write.
   ///
   /// Throws an [InvalidParamsException] that names [frameRate] when it is no number above 0, and
   /// one that names the composition when either slice holds nothing or [layers] names a layer its
@@ -263,8 +263,9 @@ final class TimelineController extends DocumentController {
     final (
       int Function(int taken) low,
       int Function(int taken) high,
+      void Function() holdPoints,
     ) = what == _Retiming.move
-        ? ((int taken) => _anyFrames.$1, (int taken) => _anyFrames.$2)
+        ? ((int taken) => _anyFrames.$1, (int taken) => _anyFrames.$2, () {})
         : _trimStops(
             composition,
             named,
@@ -286,6 +287,12 @@ final class TimelineController extends DocumentController {
       from: 0,
       fit: (double seconds) => heldFrames(seconds) / frameRate,
       send: (double seconds) async {
+        // The points the stops weigh from stand held from this first send: its call waited
+        // for the rounds the document owed, so what it read of the slices is what they said
+        // once every change answered before it had been read; from here the frames those
+        // calls take are all that moves a stop, and nothing else moves a point without the
+        // gesture being told of it first.
+        holdPoints();
         // Weighed again as the call goes out: a value shown while a call was on its way was
         // fitted to where the stops stood before that answer, and the point now stands further.
         // An amount the re-weighing brings to nothing still rides — the engine takes it with
@@ -317,51 +324,77 @@ final class TimelineController extends DocumentController {
   /// Each stop is a function of the frames the drag has taken by then.
   ///
   /// Where the point of a layer may go is weighed as whole frames from where that layer has it,
-  /// from the composition's `layers` and `settings` slices as they stand, and the drag is given
-  /// the frames every layer may go with, so it stops where the first of them meets a stop. The
-  /// outward stop follows the point as the engine holds it, and one record serves: the frames
-  /// taken. The point the last answered call left is that layer's beginning plus those frames,
-  /// and the engine, which measures every amount from where the point stands and holds a point
-  /// standing past its limit against every further amount past it — the clamp it puts on each
-  /// point delta — lets an outward drag no further than the point's own place while it stands
-  /// past the limit, and no further than the limit while it stands within it.
+  /// from the composition's `layers` and `settings` slices, whose reading the drag's first send
+  /// holds from — its call has by then waited for the rounds the document owed, so those points
+  /// are read after every change answered before it — and from then on the stops are weighed
+  /// with those points as the frames taken move them, which is all that may move one while the
+  /// drag stands. Before that first send every weighing reads the slices again, so a stop is
+  /// never weighed from a reading an answer has left behind; a reading that finds nothing —
+  /// a slice emptied, a dragged layer gone — keeps the last one, and weighs from nothing never:
+  /// what the begin could not weigh from it is refused once, at the begin. The outward stop
+  /// follows the point as the engine holds it, and one record serves: the frames taken. The
+  /// point the last answered call left is that layer's beginning plus those frames, and the
+  /// engine, which measures every amount from where the point stands and holds a point standing
+  /// past its limit against every further amount past it — the clamp it puts on each point
+  /// delta — lets an outward drag no further than the point's own place while it stands past
+  /// the limit, and no further than the limit while it stands within it.
   ///
-  /// Throws an [InvalidParamsException] that names [composition] when either slice holds nothing
-  /// or [layers] names a layer its `layers` slice does not hold.
-  (int Function(int taken), int Function(int taken)) _trimStops(
+  /// Throws an [InvalidParamsException] that names [composition] when, as the drag begins,
+  /// either slice holds nothing or [layers] names a layer its `layers` slice does not hold.
+  (int Function(int taken), int Function(int taken), void Function())
+  _trimStops(
     int composition,
     List<int> layers,
     double frameRate, {
     required bool trimmingIn,
   }) {
     final CompositionSlices slices = document.composition(composition);
-    final CompositionLayers? held = slices.layers.value;
-    if (held == null) {
-      throw argumentRefusal(
-        'a trim drag of composition $composition cannot begin: its `layers` slice holds nothing',
-      );
-    }
-    final Map<int, LayerState> each = <int, LayerState>{
-      for (final LayerState layer in held.layers) layer.id: layer,
-    };
-    final List<LayerState> dragged = <LayerState>[];
-    for (final int id in layers) {
-      final LayerState? layer = each[id];
-      if (layer == null) {
-        throw argumentRefusal(
-          'a trim drag of composition $composition cannot begin: its `layers` slice '
-          'holds no layer $id',
-        );
+    int framesOf(double seconds) => _wholeFrames(seconds, frameRate);
+    // Where each dragged layer has its point, and where the composition ends, as the slices
+    // say at one reading: nothing when either says nothing, or the `layers` reading holds no
+    // layer of [layers].
+    (List<(int inFrames, int outFrames)>, int endFrames)? reading() {
+      final CompositionLayers? held = slices.layers.value;
+      final CompositionState? figures = slices.settings.value;
+      if (held == null || figures == null) {
+        return null;
       }
-      dragged.add(layer);
+      final Map<int, LayerState> each = <int, LayerState>{
+        for (final LayerState layer in held.layers) layer.id: layer,
+      };
+      final List<(int inFrames, int outFrames)> points =
+          <(int inFrames, int outFrames)>[];
+      for (final int id in layers) {
+        final LayerState? layer = each[id];
+        if (layer == null) {
+          return null;
+        }
+        points.add((framesOf(layer.inPoint), framesOf(layer.outPoint)));
+      }
+      return (points, framesOf(figures.duration));
     }
-    final CompositionState? figures = slices.settings.value;
-    if (figures == null) {
-      throw argumentRefusal(
-        'a trim drag of composition $composition cannot begin: its `settings` slice '
-        'holds nothing',
-      );
+
+    var (points, endFrames) =
+        reading() ??
+        (throw argumentRefusal(_trimRefusal(slices, composition, layers)));
+    // Held from the first send on: until then every weighing reads the slices again, so a
+    // change the document answered stands in the stops before the drag has taken a frame of
+    // its own. The send holds them because its taken frames say where its own calls leave
+    // the held points — a second reading would count those frames twice — and because what
+    // moves a point beside the gesture is told of before its next send, which ends the
+    // gesture before a stale reading could ever be weighed again.
+    var held = false;
+    (List<(int inFrames, int outFrames)>, int endFrames) weighed() {
+      if (!held) {
+        final (List<(int inFrames, int outFrames)>, int endFrames)? fresh =
+            reading();
+        if (fresh != null) {
+          (points, endFrames) = fresh;
+        }
+      }
+      return (points, endFrames);
     }
+
     // The frames the point can go from where it has it, for [trim]'s stops as the engine takes
     // them: the other point one frame short of it always, and the composition's start for an in
     // point and its end for an out point — past the limit already, as said above, the stop is the
@@ -371,50 +404,74 @@ final class TimelineController extends DocumentController {
     // frames the one way the engine keeps times, the duration's among them: a point already
     // standing at the end has no room outward, and an outward drag sends it nothing rather than
     // a frame inward, wherever the seconds round to.
-    int framesOf(double seconds) => _wholeFrames(seconds, frameRate);
-    final List<(int inFrames, int outFrames)> points =
-        <(int inFrames, int outFrames)>[
-          for (final LayerState layer in dragged)
-            (framesOf(layer.inPoint), framesOf(layer.outPoint)),
-        ];
-    final int endFrames = framesOf(figures.duration);
     if (trimmingIn) {
       // A point standing before the start cannot be taken before where its last answer left
       // it: taken is the least that drag can go again once the start has held it there.
       return (
         (int taken) {
+          final (at, _) = weighed();
           var low = _anyFrames.$1;
-          for (final (int inFrames, int _) in points) {
+          for (final (int inFrames, int _) in at) {
             low = max(low, min(taken, -inFrames));
           }
           return low;
         },
         (int taken) {
+          final (at, _) = weighed();
           var high = _anyFrames.$2;
-          for (final (int inFrames, int outFrames) in points) {
+          for (final (int inFrames, int outFrames) in at) {
             high = min(high, outFrames - 1 - inFrames);
           }
           return high;
         },
+        () => held = true,
       );
     }
     return (
       (int taken) {
+        final (at, _) = weighed();
         var low = _anyFrames.$1;
-        for (final (int inFrames, int outFrames) in points) {
+        for (final (int inFrames, int outFrames) in at) {
           low = max(low, inFrames + 1 - outFrames);
         }
         return low;
       },
       (int taken) {
         // And past the end the same way held: taken is the greatest that drag can go again.
+        final (at, end) = weighed();
         var high = _anyFrames.$2;
-        for (final (int _, int outFrames) in points) {
-          high = min(high, max(taken, endFrames - outFrames));
+        for (final (int _, int outFrames) in at) {
+          high = min(high, max(taken, end - outFrames));
         }
         return high;
       },
+      () => held = true,
     );
+  }
+
+  /// The words with which a trim drag of [composition] is refused when its stops cannot be
+  /// weighed from what its slices say at the begin: which part is missing, told in the order
+  /// the readings fail.
+  String _trimRefusal(
+    CompositionSlices slices,
+    int composition,
+    List<int> layers,
+  ) {
+    final CompositionLayers? held = slices.layers.value;
+    if (held == null) {
+      return 'a trim drag of composition $composition cannot begin: its `layers` slice holds nothing';
+    }
+    final Set<int> heldIds = <int>{
+      for (final LayerState layer in held.layers) layer.id,
+    };
+    for (final int id in layers) {
+      if (!heldIds.contains(id)) {
+        return 'a trim drag of composition $composition cannot begin: its `layers` slice '
+            'holds no layer $id';
+      }
+    }
+    return 'a trim drag of composition $composition cannot begin: its `settings` slice '
+        'holds nothing';
   }
 
   /// The frames of [frameRate] that [seconds] makes: the nearer whole frame, which is what the

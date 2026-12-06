@@ -256,8 +256,11 @@ final class DocumentGesture<T extends Object> {
 
   /// The value the gesture shows: the latest it was given, as its `fit` made it, from the first
   /// [update] until the gesture has ended and the document has read every slice, and `null`
-  /// before and after, when the slices are the truth. A gesture that is cancelled shows the value
-  /// it last sent while it ends, and the value it started from once its step is taken back.
+  /// before and after, when the slices are the truth. Once a call is answered while the gesture
+  /// is still live, the shown value is weighed again through the same `fit`, so what a live
+  /// gesture shows is what its last call sent or what the document now holds — never a fitting
+  /// an answer has left behind. A gesture that is cancelled shows the value it last sent while
+  /// it ends, and the value it started from once its step is taken back.
   ValueListenable<T?> get pending => _pending;
 
   /// What a call of the gesture was refused with, or `null` when none was: the engine's typed
@@ -578,15 +581,28 @@ final class DocumentGesture<T extends Object> {
   /// Makes one call with [value], and never throws: what it is refused with ends the gesture.
   ///
   /// Before its first call the gesture reads where the history stands, which is what a cancel
-  /// takes it back to. A gesture that was cancelled or disposed of while that read was answered
-  /// sends nothing, and the value it last sent is [before] again. A gesture makes no call at all
-  /// once a change has been made beside it: the class doc's rule.
+  /// takes it back to, and waits until the document owes no more rounds of reading, so that
+  /// what the first call weighs from is what the document read of every change answered
+  /// before it. A gesture that was cancelled or disposed of while that read or that wait was
+  /// on its way sends nothing, and the value it last sent is [before] again. A gesture makes
+  /// no call at all once a change has been made beside it: the class doc's rule.
   Future<void> _call(T value, T? before) async {
     try {
       if (_startedAt == null) {
         final String startedAt = (await DocumentLife.history(_document))
             .current;
-        if (_cancelling || _phase == _Phase.ended) {
+        // The rounds the document owes answer here, where its first call already waits: a
+        // change answered since the gesture was made reaches the slices in one of those
+        // rounds, and no call is weighed from a reading left behind an answer. The wait
+        // cannot live in the send callback itself — from the moment it is handed a value to
+        // the moment it has handed its command to the engine there is nowhere to wait
+        // without leaving the call unhanded, which the send contract refuses.
+        var endedEarly = _cancelling || _phase == _Phase.ended;
+        while (!endedEarly && DocumentLife.roundsMade(_document)) {
+          await _document.refresh();
+          endedEarly = _cancelling || _phase == _Phase.ended;
+        }
+        if (endedEarly) {
           _sent = before;
           if (_phase == _Phase.closing) {
             _show(before);
@@ -623,6 +639,25 @@ final class DocumentGesture<T extends Object> {
         _lastSaid = said;
       }
       _answered++;
+      if (_phase == _Phase.live) {
+        // What the gesture shows is, after every answer, what it sent or what the document
+        // now holds: an offer made while this call was on its way was fitted to where its
+        // `fit` allowed before this answer, and the answer has moved where they stand. The
+        // newest shown value is weighed again through that same `fit`, and what it stands
+        // at now is published in its place — the value the next send would carry, and what
+        // the engine holds once a send finds nothing left to add. No answer is published
+        // without passing through this weighing; the send's own re-weighing at the call
+        // stays the last word on what goes out, should a listener end the gesture between.
+        final T Function(T value)? fit = _fit;
+        final T? shown = _pending.value;
+        if (fit != null && shown != null) {
+          final T refit = fit(shown);
+          if (!jsonEquals(refit, shown)) {
+            _show(refit);
+            _unsent = !jsonEquals(refit, _sent);
+          }
+        }
+      }
     } on CraftException catch (failure) {
       _refused(failure);
     } on Object catch (error) {
