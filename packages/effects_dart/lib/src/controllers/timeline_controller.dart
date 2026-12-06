@@ -194,12 +194,13 @@ final class TimelineController extends DocumentController {
   /// the same amount: see [beginMove] for the gesture's value and [frameRate], and [trim] for the
   /// places a point stops. `pending` is the latest offer as these stops weigh it: while an
   /// amount is still to be sent it is where the drag would bring the point were all of that
-  /// taken, and whenever nothing is left to send it is what the engine holds — which, once the
-  /// drag's own read of the composition has answered and another holder of the engine has not
-  /// moved the point meanwhile, is where the point stands: a drag that would go past a stop
-  /// stays at the stop, and with several layers one amount moves all of them and stops where
-  /// the first of them meets a stop, so `pending` is then true of every layer and one call
-  /// goes a frame.
+  /// taken, and whenever nothing is left to send and no call of the drag's is still on its way
+  /// to the engine — a call not answered yet may not have taken its amount into the point yet
+  /// — it is what the engine holds, which, once the drag's own read of the composition has
+  /// answered and another holder of the engine has not moved the point meanwhile, is where
+  /// the point stands: a drag that would go past a stop stays at the stop, and with several
+  /// layers one amount moves all of them and stops where the first of them meets a stop, so
+  /// `pending` is then true of every layer and one call goes a frame.
   ///
   /// The places the points may go are weighed from where the engine holds the points, the
   /// composition's end and the composition's own frame rate, which the drag reads of the

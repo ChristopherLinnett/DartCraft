@@ -740,6 +740,56 @@ void main() {
       expect(await cancel, isTrue);
       expect(cancelled.gesture.error.value, isNull);
     });
+
+    test('that waits for a slice the gesture\'s own burst holds back is waited '
+        'for by nothing of a cancel that sent nothing: the cancel ends by '
+        'itself, and the freed burst frees the read', () async {
+      // The readiness is the document's own `everythingRead`, which no round can satisfy while
+      // a burst holds the heavy slice back, and the only burst is the gesture's own: a
+      // cancel that waits for such a readiness before it releases the burst waits for the
+      // release only it can make, a cycle nothing but a dispose would break.
+      final Harness h = Harness(heavyReadLength: 0);
+      Calls(h.document.composition(1).layers);
+      await settle(); // the first round reads the slice: from there its length is over the budget
+      final ManualFrames frames = ManualFrames();
+      final DocumentGesture<double> gesture = DocumentGesture<double>(
+        h.document,
+        frames: frames,
+        ready: () => DocumentLife.everythingRead(h.document),
+        send: (double value) => sendCommand(h.document, value),
+      );
+      gesture.update(1);
+      frames.frame();
+      await settle();
+      expect(
+        h.rounds.where((List<String> line) => listEquals(line, historyAlone)),
+        hasLength(1),
+        reason: 'the first send is in its preparation, waiting for the read',
+      );
+      expect(DocumentDoor.of(h.document).isBurstOpen, isTrue);
+      bool restored = false;
+      final Future<bool> cancel = gesture.cancel();
+      unawaited(cancel.then((bool answer) => restored = answer));
+      await settle();
+      expect(
+        restored,
+        isTrue,
+        reason:
+            'the cancel ends by itself: the read waits for a round no burst of '
+            'this gesture holds back, and only the cancel ends this one',
+      );
+      expect(await cancel, isTrue);
+      expect(gesture.hasEnded, isTrue);
+      expect(DocumentDoor.of(h.document).isBurstOpen, isFalse);
+      expect(
+        <Object?>[
+          for (final Map<String, Object?> params in commandParams(h.transport))
+            params['value'],
+        ],
+        isEmpty,
+        reason: 'nothing of the gesture reached the engine',
+      );
+    });
   });
 
   group('a document that ends while a gesture of it is open', () {
@@ -1059,6 +1109,36 @@ void main() {
       expect(answered, isTrue);
       expect(rig.sent, <Object?>[1.0], reason: 'nothing more was sent');
     });
+
+    test(
+      'what it sent is answered at once after a dispose during the first '
+      'send\'s preparation, while its readiness is still unanswered',
+      () async {
+        final Completer<void> answer = Completer<void>();
+        final Rig rig = Rig(ready: () => answer.future)..gesture.update(1);
+        await rig.frame();
+        expect(rig.sent, isEmpty, reason: 'the first send waits for the read');
+        expect(historyReadsAlone(rig), 1, reason: 'the preparation has begun');
+        rig.gesture.dispose();
+        bool answered = false;
+        unawaited(rig.gesture.callsAnswered.then((_) => answered = true));
+        await settle();
+        expect(
+          answered,
+          isTrue,
+          reason:
+              'the dispose leaves that preparation no send to be: it never '
+              'reaches the engine, and what it waits for is waited for '
+              'by nothing after the dispose',
+        );
+        expect(
+          answer.isCompleted,
+          isFalse,
+          reason: 'the readiness is still unanswered, and waits for nothing',
+        );
+        expect(rig.sent, isEmpty, reason: 'nothing reached the engine');
+      },
+    );
 
     test('what it sent is answered once a cancel\'s undo is, and once a call '
         'the engine refuses is', () async {
