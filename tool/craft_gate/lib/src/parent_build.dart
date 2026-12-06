@@ -836,6 +836,14 @@ final class _Build {
       p.join(gradle.path, 'gradlew'),
       [
         '--no-daemon',
+        // The Kotlin compiler, left to itself, works in a daemon of its own
+        // that outlives the build which started it and is no process that
+        // build may end: a build ended on a stop would leave a compile free
+        // to keep writing in the checkout after the lock is given back.
+        // Compiling inside the build's own JVM keeps every write of the
+        // publish task inside the one process the build ends, through its
+        // own handle.
+        '-Pkotlin.compiler.execution.strategy=in-process',
         '--warning-mode=fail',
         '--console=plain',
         'publishReleasePublicationToLocalProofRepository',

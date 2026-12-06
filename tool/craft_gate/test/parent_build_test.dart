@@ -1067,8 +1067,10 @@ void main() {
         ('$here/tools/build-android.sh --keep-bindings', here),
         ('$here/tools/build-xcframework.sh --keep-bindings', here),
         (
-          '$here/android/sdk/gradlew --no-daemon --warning-mode=fail '
-              '--console=plain publishReleasePublicationToLocalProofRepository '
+          '$here/android/sdk/gradlew --no-daemon '
+              '-Pkotlin.compiler.execution.strategy=in-process '
+              '--warning-mode=fail --console=plain '
+              'publishReleasePublicationToLocalProofRepository '
               '-Pcraftbridge.version=0.1.0-pin.$short '
               '-Pcraftbridge.localRepo=${temporary.path}/maven',
           '$here/android/sdk',
@@ -1153,6 +1155,29 @@ void main() {
       );
       expectReadOnly(finished);
       expect(parents.listSync().map((e) => p.basename(e.path)), [short]);
+    });
+
+    test('compiles Kotlin inside the build\'s own JVM, so no Kotlin daemon '
+        'outlives the build to finish a compile in the checkout after the '
+        'build has given its lock back', () async {
+      expect(await build(['--checkout', here]), 0, reason: said.join('\n'));
+      final published = shell.ran
+          .where(
+            (each) => each.command.contains(
+              'publishReleasePublicationToLocalProofRepository',
+            ),
+          )
+          .single;
+      expect(
+        published.command,
+        contains('-Pkotlin.compiler.execution.strategy=in-process'),
+        reason:
+            'a Kotlin daemon is no process of this build: it outlives the '
+            'build that started it, and neither this build nor a later '
+            'one may end another build\'s processes; compiling in process '
+            'is what leaves nothing of the publish task outside the '
+            'process the build ends',
+      );
     });
 
     test('holds the corpus file and each fixture of the checkout byte for '
