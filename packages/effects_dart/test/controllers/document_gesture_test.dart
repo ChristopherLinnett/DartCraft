@@ -877,6 +877,123 @@ void main() {
         reason: 'nothing of the gesture reached the engine',
       );
     });
+
+    test('that is still waiting when the first send\'s read of the history '
+        'is refused is waited for by nothing of that ending: the end throws '
+        'the read\'s refusal at once, and the readiness that answers after '
+        'it, with success or with failure, is told to nobody', () async {
+      // A refusal is terminal: the ending it begins sends nothing, so it waits for no read —
+      // not for the one whose refusal ended the gesture, and not for a readiness whose answer
+      // no send of this ending will weigh either. The end is told the refusal the moment the
+      // read fails, whatever the readiness is still holding; and what answers after belongs
+      // to nobody, for the ending it would have served is already settled.
+      for (final (String how, void Function(Completer<void>) later)
+          in <(String, void Function(Completer<void>))>[
+            ('its answer', (Completer<void> answer) => answer.complete()),
+            (
+              'its failure',
+              (Completer<void> answer) => answer.completeError(refusal),
+            ),
+          ]) {
+        final Completer<void> answer = Completer<void>();
+        final Rig rig = Rig(ready: () => answer.future)..gesture.update(1);
+        rig.h.transport.failure =
+            refusal; // the first send's read of the history, refused
+        await rig.frame();
+        rig.h.transport.failure = null;
+        expect(
+          rig.gesture.error.value,
+          same(refusal),
+          reason:
+              'the refused read ends the gesture with its own typed failure',
+        );
+        await settle();
+        expect(
+          rig.gesture.hasEnded,
+          isTrue,
+          reason:
+              'the refused ending waits for no readiness: what it ends on is '
+              'already in, and it lets go of the burst without waiting',
+        );
+        expect(rig.door.isBurstOpen, isFalse);
+        await expectLater(
+          rig.gesture.end(),
+          throwsA(same(refusal)),
+          reason: 'the refusal reaches the end at once, held readiness aside',
+        );
+        expect(rig.sent, isEmpty, reason: 'nothing of the gesture was made');
+        later(answer);
+        await settle();
+        expect(
+          rig.gesture.error.value,
+          same(refusal),
+          reason: '$how sets no second error: the ending it was for is settled',
+        );
+        expect(rig.gesture.hasEnded, isTrue);
+        expect(rig.sent, isEmpty);
+        expect(
+          historyReadsAlone(rig),
+          1,
+          reason:
+              'the refused read alone: the refused ending read nothing else',
+        );
+      }
+    });
+
+    test('that fails while the first send waits on a read of the history '
+        'that answers nobody is told to the ending at once: the end throws '
+        'the readiness\'s refusal with the read still waiting, and the read\'s '
+        'late answer is told to nobody', () async {
+      // The other order of the same terminal refusal: the readiness fails while the first
+      // send waits, still unanswered, on its read of the history. The ending the refusal
+      // begins has sent nothing and will send nothing: it waits neither for the readiness
+      // that told of itself nor for the read it can make no use of, and the end is thrown
+      // the readiness's refusal with the read still holding its answer back.
+      final Completer<void> readiness = Completer<void>();
+      final Rig rig = Rig(ready: () => readiness.future)..gesture.update(1);
+      rig.h.transport.holdLines =
+          true; // the history the first send reads answers nobody
+      await rig.frame();
+      expect(
+        historyReadsAlone(rig),
+        1,
+        reason: 'the preparation is on its way, waiting on its read',
+      );
+      // From here the rounds the ending itself asks for are answered as they come; the held
+      // read waits whoever answers, and releasing later would answer it too.
+      rig.h.transport.holdLines = false;
+      readiness.completeError(refusal);
+      await settle();
+      expect(rig.gesture.error.value, same(refusal));
+      await settle();
+      expect(
+        rig.gesture.hasEnded,
+        isTrue,
+        reason:
+            'the refused ending waits for the held read no more than the '
+            'refused one, and nothing of it hangs on that answer',
+      );
+      await expectLater(
+        rig.gesture.end(),
+        throwsA(same(refusal)),
+        reason: 'the refusal reaches the end at once, the held read aside',
+      );
+      expect(rig.sent, isEmpty);
+      rig.h.transport
+          .answerHeld(); // the late answer of the read the ending let go of
+      await settle();
+      expect(
+        rig.gesture.error.value,
+        same(refusal),
+        reason: 'the late answer is told to nobody and sets no second error',
+      );
+      expect(rig.gesture.hasEnded, isTrue);
+      expect(
+        rig.sent,
+        isEmpty,
+        reason: 'and it sends nothing, late or otherwise',
+      );
+    });
   });
 
   group('a document that ends while a gesture of it is open', () {
@@ -1644,6 +1761,113 @@ void main() {
       };
       await expectLater(rig.gesture.cancel(), throwsA(same(refusal)));
       expect(rig.commands, <String>[command, EngineCommandIds.editUndo]);
+      expect(rig.gesture.hasEnded, isTrue);
+      expect(rig.door.isBurstOpen, isFalse);
+    });
+
+    test('of a gesture whose fit failed on the weighing after a call the '
+        'engine answered takes the edit back when a listener of the failure '
+        'cancels, and throws the fit\'s own failure, which is no refusal of '
+        'the call it landed', () async {
+      const NotFoundException fitFailure = NotFoundException(
+        'no such stop',
+        message: 'no such stop',
+      );
+      // A trim's fit that weighs its offers against the stops the engine's last answer left
+      // the point, as the trim's own does — and, on the pass that follows the one answer this
+      // drag gets, finds nothing to weigh by and fails. The engine had acknowledged the call
+      // before that pass: the edit landed and is the gesture's own. A caller who hears the
+      // failure cancels, to give the edit back; the failure ends the gesture and is what the
+      // cancel throws, but it is no refusal of the edit, and the take-back runs its ownership
+      // and history checks and undoes the step as it undoes any other answered edit.
+      var acknowledged = false;
+      final Rig rig = Rig(
+        fit: (double value) {
+          if (acknowledged) {
+            throw fitFailure;
+          }
+          return value;
+        },
+        send: (Rig rig, double value) async {
+          await sendCommand(rig.h.document, value);
+          acknowledged = true;
+          return null;
+        },
+      )..gesture.update(1);
+      rig.h.transport.holdRequests = true;
+      await rig.frame(); // the send is on its way: the read before the first call is answered
+      expect(rig.commands, <String>[command]);
+      rig.stepOnTop(
+        'sGesture',
+      ); // the engine made the step, on the state the gesture began from
+      late final Future<Object> cancelAnswer;
+      rig.gesture.error.addListener(() {
+        if (rig.gesture.error.value == null) {
+          return;
+        }
+        // What an app does where it hears the gesture failed: it gives the edit back.
+        cancelAnswer = rig.gesture.cancel().then<Object>(
+          (bool restored) => restored,
+          onError: (Object error) => error,
+        );
+      });
+      rig.h.transport.holdRequests = false;
+      rig.h.transport.answerHeldRequest(); // the engine answers the call, and the fit fails
+      await settle();
+      expect(
+        rig.commands,
+        <String>[command, EngineCommandIds.editUndo],
+        reason:
+            'the edit the engine answered stands as a sent edit, whatever the '
+            'fit failed with after: the cancel takes it back',
+      );
+      expect(
+        await cancelAnswer,
+        same(fitFailure),
+        reason:
+            'what the caller is handed from the cancel is the fit\'s own failure, '
+            'the reads and the undo of the cancel among them',
+      );
+      expect(
+        rig.gesture.error.value,
+        same(fitFailure),
+        reason: 'the caller is left with the fit\'s own failure, not a refusal of the call',
+      );
+      expect(rig.gesture.hasEnded, isTrue);
+      expect(rig.door.isBurstOpen, isFalse);
+    });
+
+    test('whose document takes a change made through itself while its ending '
+        'is reading the document again answers false, however the take-back '
+        'stood when it was decided', () async {
+      final Rig rig = Rig(from: 0)..gesture.update(1);
+      await rig.frame();
+      rig.stepOnTop('sGesture');
+      // The undo stands answered and the document is as the gesture began, and then another
+      // call goes through this very document while the ending is still reading it again: the
+      // document is no longer as it was, and an ending that decided it was must not answer
+      // true past that change. The gesture shows the value it started from the moment the
+      // take-back is decided: that is where this change slips in beside the ending, at once
+      // and by a call the ending will never see the answer of.
+      var written = false;
+      rig.gesture.pending.addListener(() {
+        if (!written && rig.gesture.pending.value == 0.0) {
+          written = true;
+          unawaited(rig.h.document.engine.exec('another.command'));
+        }
+      });
+      expect(
+        await rig.gesture.cancel(),
+        isFalse,
+        reason:
+            'the count the ending settles on is not the count its answer was '
+            'made on: the document does not stand where the undo left it',
+      );
+      expect(rig.commands, <String>[
+        command,
+        EngineCommandIds.editUndo,
+        'another.command',
+      ]);
       expect(rig.gesture.hasEnded, isTrue);
       expect(rig.door.isBurstOpen, isFalse);
     });
