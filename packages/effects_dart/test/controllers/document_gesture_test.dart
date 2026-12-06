@@ -741,6 +741,44 @@ void main() {
       expect(cancelled.gesture.error.value, isNull);
     });
 
+    test(
+      'that fails while an end that was offered no value is ending is told '
+      'to nobody: the end completes without throwing, and nothing is sent',
+      () async {
+        // The readiness is still unanswered as the end begins, and fails while that ending is
+        // on its way. The end has no value to send, so it waits for no readiness: what it
+        // was not waiting for fails it not either, and a failure of a read it can make no
+        // use of is told to nobody, as its answer would be.
+        final Completer<void> ending = Completer<void>();
+        final Rig rig = Rig(ready: () => ending.future);
+        bool ended = false;
+        final Future<String?> end = rig.gesture.end().then((String? said) {
+          ended = true;
+          return said;
+        });
+        ending.completeError(refusal);
+        await settle();
+        expect(
+          ended,
+          isTrue,
+          reason: 'an end that was offered no value is held by no readiness, and is not failed by one',
+        );
+        expect(
+          await end,
+          isNull,
+          reason: 'the end completes without throwing, with nothing said',
+        );
+        expect(
+          rig.gesture.error.value,
+          isNull,
+          reason: 'a read whose answer the ending cannot use is told to nobody',
+        );
+        expect(rig.gesture.hasEnded, isTrue);
+        expect(rig.door.isBurstOpen, isFalse);
+        expect(rig.h.transport.requests, isEmpty, reason: 'nothing was sent');
+      },
+    );
+
     test('that waits for a slice the gesture\'s own burst holds back is waited '
         'for by nothing of a cancel that sent nothing: the cancel ends by '
         'itself, and the freed burst frees the read', () async {
@@ -1468,6 +1506,67 @@ void main() {
       expect(await cancelled, isTrue);
       expect(rig.h.transport.requests, isEmpty);
       expect(historyReadsAlone(rig), 1);
+    });
+
+    test('of a gesture cancelled while it reads the history before its first '
+        'call completes while that read is still held: what it is refused '
+        'with afterwards is told to nobody', () async {
+      const NotFoundException refusal = NotFoundException(
+        'no history',
+        message: 'no history',
+      );
+      final Rig rig = Rig()..gesture.update(1);
+      rig.h.transport.holdLines = true;
+      rig.frames.frame();
+      await settle();
+      expect(rig.sent, isEmpty, reason: 'the first call is in its preparation');
+      expect(historyReadsAlone(rig), 1, reason: 'the read is what it waits on');
+      bool restored = false;
+      final Future<bool> cancelled = rig.gesture.cancel();
+      unawaited(cancelled.then((bool answer) => restored = answer));
+      await settle();
+      // The ending has let go of its burst and read everything it waits on: answer what
+      // it asks of the engine, and nothing waits but the read its ending can no longer use.
+      while (rig.h.transport.held.any(
+        (HeldLine waiting) => !listEquals(callsOf(waiting.line), historyAlone),
+      )) {
+        rig.h.transport.answerHeld(
+          where: (String line) => !listEquals(callsOf(line), historyAlone),
+        );
+        await settle();
+      }
+      expect(
+        restored,
+        isTrue,
+        reason:
+            'a cancel that sends nothing is not held by a preparation that can '
+            'no longer send: only the read it can no longer use is still held',
+      );
+      expect(
+        rig.h.transport.held
+            .map((HeldLine waiting) => waiting.line)
+            .where((String line) => listEquals(callsOf(line), historyAlone)),
+        hasLength(1),
+        reason: 'the read of the history is still held',
+      );
+      expect(
+        await cancelled,
+        isTrue,
+        reason: 'nothing was changed that this cancel had to take back',
+      );
+      expect(rig.commands, isEmpty, reason: 'nothing was sent');
+      // The held read now fails. It answers no ending: this one sent nothing, and the
+      // preparation that made the read was let go of when it sent nothing.
+      rig.h.transport.failure = refusal;
+      await rig.h.transport.answerAllHeld();
+      expect(
+        rig.gesture.error.value,
+        isNull,
+        reason:
+            'a preparation that can no longer send is no call: what its read is '
+            'refused with reaches no ending and sets no error',
+      );
+      expect(rig.gesture.hasEnded, isTrue);
     });
 
     test('of a gesture another call was made beside while the history was '
