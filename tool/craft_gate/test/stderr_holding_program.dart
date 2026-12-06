@@ -19,21 +19,24 @@ import 'dart:io';
 
 import 'package:craft_gate/craft_gate.dart';
 
-/// The stand-in tool: a child holding the stderr it inherited — its own
-/// printing sunk into nothing and its own input shut, so it neither takes a
-/// word said to the tool nor prints beside the answer — and the tool itself,
-/// answering `answered` with the word it was given and ending.
-const heldOpenTool =
+/// The child the stand-in tools start: it holds the stderr it inherited — its
+/// own printing sunk into nothing and its own input shut, so it neither takes
+/// a word said to the tool nor prints beside the answer — and stands until
+/// the test creates `release` where the tool runs, or until forty seconds
+/// after the tool started, writing `ended` as it goes: the record tells a
+/// reader that ended from a pipe that ended.
+const holdingChild =
     r'(n=0; while [ ! -e release ] && [ $n -lt 400 ]; do sleep 0.1; '
-    r'n=$((n+1)); done; echo gone > ended) </dev/null >/dev/null & '
-    r'read -r word; echo "answered $word"';
+    r'n=$((n+1)); done; echo gone > ended) </dev/null >/dev/null & ';
+
+/// The stand-in tool: the child holding the stderr the two of them share,
+/// and the tool itself answering `answered` with the word it was given and
+/// ending.
+const heldOpenTool = '${holdingChild}read -r word; echo "answered \$word"';
 
 /// The same tool answering nothing: it stands until the conversation ends at
 /// its limit, where the shell ends it through its own handle.
-const silentTool =
-    r'(n=0; while [ ! -e release ] && [ $n -lt 400 ]; do sleep 0.1; '
-    r'n=$((n+1)); done; echo gone > ended) </dev/null >/dev/null & '
-    r'exec sleep 30';
+const silentTool = '${holdingChild}exec sleep 30';
 
 Future<void> main(List<String> arguments) async {
   final [ending, seconds] = arguments;
