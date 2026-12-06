@@ -204,8 +204,9 @@ final class TimelineController extends DocumentController {
   ///
   /// The places the points may go are weighed from where the engine holds the points, the
   /// composition's end and the composition's own frame rate, which the drag reads of the
-  /// composition itself as it begins — a read no burst of the document holds back, which its
-  /// first call and its end wait for — and, until that read answers, from the composition's
+  /// composition itself as it begins — a read no burst of the document holds back, and which
+  /// the drag's sends wait for, as [DocumentGesture]'s constructor doc tells of a gesture's
+  /// `ready` — and, until that read answers, from the composition's
   /// `layers` and `settings` slices, [frameRate] among them. From the moment it answers the
   /// whole drag counts on the rate it reads, stops and amounts alike: it is the grid the engine
   /// weighs every amount on, so a rate the engine changed while the `settings` slice lagged

@@ -143,17 +143,25 @@ final class DocumentGesture<T extends Object> {
   ///
   /// [ready], when given, is called once, as the gesture is made: a read of what the gesture
   /// weighs from, made before anything is sent. Only a send waits for it: the gesture's first
-  /// call and the last value its [end] sends wait until it has answered. A [cancel] that has
-  /// sent nothing waits for it nothing, and does not need to: the first call it leaves waiting
-  /// sends nothing, and a read may wait on what only the released burst frees, as a round does
-  /// while a burst holds a heavy slice back, so waiting for the one while holding the other is
-  /// waiting for itself. Once it answers, the latest value is weighed again, and a frame is
-  /// asked for when that value now differs from the one last sent. That weighing belongs to
-  /// the waiting: a [fit] that fails on what [ready] left ends the gesture as a failing
-  /// [ready] itself would. A [ready] that fails ends a gesture that could still send with
-  /// that failure, typed as a call's failure is (`error` says how); one that fails once the
-  /// gesture was cancelled or disposed of tells nothing. A read that answers after a
-  /// nothing-sent ending answers a gesture that is ended, and is told to nobody.
+  /// call waits until it has answered, and so does the value its [end] sends — an end's value
+  /// even when the first weighing of it left nothing to send, because the answer can make
+  /// that value sendable. An ending that has nothing to send waits for it nothing, and does
+  /// not need to: the first call it leaves waiting sends nothing, and a read may wait on what
+  /// only the released burst frees, as a round does while a burst holds a heavy slice back,
+  /// so waiting for the one while holding the other is waiting for itself. Such endings are
+  /// a [cancel] that has sent nothing, and an [end] of a gesture that was given no value;
+  /// they let go of the burst first, and end. A [ready] must not wait on what the gesture's
+  /// own burst leaves for its end: a heavy slice of [document], which a round leaves unread
+  /// while the burst is open. Every send waits for the readiness while the burst is still
+  /// open, and a [ready] that waits on what the burst leaves waits for the gesture's own end
+  /// to release it, which nothing but a [dispose] then brings about. Once it answers, the
+  /// latest value is weighed again, and a frame is asked for when that value now differs from
+  /// the one last sent. That weighing belongs to the waiting: a [fit] that fails on what
+  /// [ready] left ends the gesture as a failing [ready] itself would. A [ready] that fails
+  /// ends a gesture that could still send with that failure, typed as a call's failure is
+  /// (`error` says how); one that fails once the gesture was cancelled or disposed of tells
+  /// nothing. A read that answers after a nothing-sent ending answers a gesture that is
+  /// ended, and is told to nobody.
   ///
   /// A gesture made over a document that has ended is born ended, and calls no [ready].
   DocumentGesture(
@@ -454,21 +462,22 @@ final class DocumentGesture<T extends Object> {
   }
 
   /// Brings a gesture that takes no more values to its end: the call in flight and the `ready`
-  /// are answered, a cancel that has sent nothing waiting for neither, the value still unsent
-  /// is sent, a cancel takes the gesture's step back, the burst ends, and a round that started
-  /// after it has read every slice.
+  /// are answered, an ending with nothing to send — a cancel that sent nothing, an end no value
+  /// was offered — waiting for neither, the value still unsent is sent, a cancel takes the
+  /// gesture's step back, the burst ends, and a round that started after it has read every slice.
   Future<void> _settle() async {
     try {
-      // Only a send waits for the readiness. A cancel that has sent nothing has no send of its
+      // Only a send waits for the readiness. An ending with nothing to send has no send of its
       // own to wait the answer of, and a first call on its way sends nothing once the gesture
       // has begun to end: the read it waits for may itself wait on this gesture's burst, which
       // only this ending can release, and waiting for the one while holding the other would be
-      // a cycle no ending but a dispose breaks. So such a cancel waits for neither and lets go
-      // of its burst at once. A cancel after a send, and every end, send a last value and wait
-      // as they have: the value is weighed for good only once the readiness has answered, and
-      // an end made before then sends it as that answer weighs it, which may leave something
-      // to send where the weighing before it left nothing.
-      if (!_cancelling || _sends > 0) {
+      // a cycle no ending but a dispose breaks. So a cancel that has sent nothing, and an end
+      // of a gesture that was never offered a value, wait for neither and let go of their
+      // burst at once. A cancel after a send, and every end that was offered a value, send a
+      // last value and wait as they have: the value is weighed for good only once the
+      // readiness has answered, and an end made before then sends it as that answer weighs
+      // it, which may leave something to send where the weighing before it left nothing.
+      if (_sends > 0 || (!_cancelling && _offer != null)) {
         await _flight;
         await _ready;
       }

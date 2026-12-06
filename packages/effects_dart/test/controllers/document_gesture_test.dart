@@ -790,6 +790,55 @@ void main() {
         reason: 'nothing of the gesture reached the engine',
       );
     });
+
+    test('that waits for a slice the gesture\'s own burst holds back is waited '
+        'for by nothing of an end that was offered no value: the end ends by '
+        'itself, and the freed burst frees the read', () async {
+      // The readiness is the document's own `everythingRead`, which no round can satisfy while
+      // a burst holds the heavy slice back, and the only burst is the gesture's own: an end
+      // that was never offered a value has no value to send and so no send of its own to wait
+      // the answer of, and it lets go of the burst at once — the release the read waits for.
+      final Harness h = Harness(heavyReadLength: 0);
+      Calls(h.document.composition(1).layers);
+      await settle(); // the first round reads the slice: from there its length is over the budget
+      final Future<void> read = DocumentLife.everythingRead(h.document);
+      bool readFreed = false;
+      unawaited(
+        read.then((void _) {
+          readFreed = true;
+        }),
+      );
+      final DocumentGesture<double> gesture = DocumentGesture<double>(
+        h.document,
+        frames: ManualFrames(),
+        ready: () => read,
+        send: (double value) => sendCommand(h.document, value),
+      );
+      bool ended = false;
+      final Future<String?> end = gesture.end().then((String? said) {
+        ended = true;
+        return said;
+      });
+      await settle();
+      expect(
+        ended,
+        isTrue,
+        reason:
+            'the end has no value to send, so it waits for no readiness: '
+            'the read waits for a round no burst of this gesture holds back, '
+            'and only the end ends this one',
+      );
+      expect(await end, isNull, reason: 'nothing of the gesture was ever said');
+      expect(gesture.hasEnded, isTrue);
+      expect(gesture.pending.value, isNull);
+      expect(DocumentDoor.of(h.document).isBurstOpen, isFalse);
+      expect(readFreed, isTrue, reason: 'the freed burst freed the read');
+      expect(
+        h.transport.requests,
+        isEmpty,
+        reason: 'nothing of the gesture reached the engine',
+      );
+    });
   });
 
   group('a document that ends while a gesture of it is open', () {
