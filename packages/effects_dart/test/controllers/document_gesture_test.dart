@@ -682,6 +682,47 @@ void main() {
       });
     }
 
+    for (final (String what, Never Function() raised, Matcher told)
+        in <(String, Never Function(), Matcher)>[
+          ('a CraftException', () => throw refusal, same(refusal)),
+          (
+            'anything else',
+            () => throw StateError('no such stop'),
+            internalError(
+              'a gesture\'s fit after its readiness failed with StateError, '
+              'which is no CraftException: Bad state: no such stop',
+            ),
+          ),
+        ]) {
+      test('a fit that fails on what the readiness read left ends a gesture '
+          'that could still send with that $what failure, typed, and its end '
+          'throws it', () async {
+        bool read = false;
+        final Completer<void> answer = Completer<void>();
+        final Rig rig = Rig(
+          ready: () async {
+            await answer.future;
+            read = true;
+          },
+          fit: (double value) {
+            if (read) {
+              raised();
+            }
+            return value;
+          },
+        )..gesture.update(1);
+        await rig.frame();
+        expect(rig.sent, isEmpty, reason: 'the readiness is still on its way');
+        answer.complete();
+        await settle();
+        expect(rig.gesture.error.value, told);
+        expect(rig.gesture.hasEnded, isTrue);
+        expect(rig.door.isBurstOpen, isFalse);
+        await expectLater(rig.gesture.end(), throwsA(told));
+        expect(rig.h.transport.requests, isEmpty);
+      });
+    }
+
     test('that fails while an end waits for it is thrown from that end, and '
         'is nothing to a gesture cancelled meanwhile', () async {
       final Completer<void> ending = Completer<void>();

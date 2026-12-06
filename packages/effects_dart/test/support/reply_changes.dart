@@ -58,6 +58,17 @@ String savedAt(String line, String path) => withField(
 String asComposition(String line, int id) =>
     withField(line, <Object>['id'], id);
 
+/// The reply line of a composition, [line], as that of the composition after its layers [ids]
+/// were taken out of it: what the engine answers a read of the composition made once those
+/// layers are no longer part of it.
+String withoutLayers(String line, Iterable<int> ids) =>
+    changed(line, (Map<String, Object?> json) {
+      final List<Object?> layers = json['layers']! as List<Object?>;
+      layers.removeWhere(
+        (Object? layer) => ids.contains((layer! as Map<String, Object?>)['id']),
+      );
+    });
+
 /// The reply line of a composition, [line], with [count] layers: the recorded layers over and over,
 /// each copy with an id, a place and a name of its own.
 String withLayers(String line, int count) =>

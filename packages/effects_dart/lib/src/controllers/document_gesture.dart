@@ -144,10 +144,11 @@ final class DocumentGesture<T extends Object> {
   /// [ready], when given, is called once, as the gesture is made, and the gesture's first call,
   /// its [end] and its [cancel] wait until it has answered: a read of what the gesture weighs
   /// from, made before anything is sent. Once it answers, the latest value is weighed again, and
-  /// a frame is asked for when that value now differs from the one last sent. A [ready] that
-  /// fails ends a gesture that could still send with that failure, typed as a call's failure is
-  /// (`error` says how); one that fails once the gesture was cancelled or disposed of tells
-  /// nothing.
+  /// a frame is asked for when that value now differs from the one last sent. That weighing
+  /// belongs to the waiting: a [fit] that fails on what [ready] left ends the gesture as a
+  /// failing [ready] itself would. A [ready] that fails ends a gesture that could still send
+  /// with that failure, typed as a call's failure is (`error` says how); one that fails once the
+  /// gesture was cancelled or disposed of tells nothing.
   ///
   /// A gesture made over a document that has ended is born ended, and calls no [ready].
   DocumentGesture(
@@ -582,9 +583,16 @@ final class DocumentGesture<T extends Object> {
 
   /// Waits for [ready] and weighs the latest value again once it has answered. Never throws:
   /// what it fails with ends a gesture that could still send, and is nothing to one that cannot.
+  /// The weighing belongs to the waiting: a `fit` that fails on what the read left ends the
+  /// gesture as a failing read itself would, in words that say which of the two failed.
   Future<void> _readied(Future<void> Function() ready) async {
+    var atTheWeighing = false;
     try {
       await ready();
+      atTheWeighing = true;
+      if (_maySend) {
+        _weigh();
+      }
     } on CraftException catch (failure) {
       if (_maySend) {
         _refused(failure);
@@ -592,15 +600,19 @@ final class DocumentGesture<T extends Object> {
       return;
     } on Object catch (error) {
       if (_maySend) {
-        _refused(failedUntyped('a gesture\'s ready', error));
+        _refused(
+          failedUntyped(
+            atTheWeighing
+                ? 'a gesture\'s fit after its readiness'
+                : 'a gesture\'s ready',
+            error,
+          ),
+        );
       }
       return;
     }
-    if (_maySend) {
-      _weigh();
-      if (_phase == _Phase.live) {
-        _pace();
-      }
+    if (_maySend && _phase == _Phase.live) {
+      _pace();
     }
   }
 

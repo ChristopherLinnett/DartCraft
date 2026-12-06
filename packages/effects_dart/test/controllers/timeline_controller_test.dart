@@ -1827,6 +1827,143 @@ void main() {
       await settle();
       expect(h.transport.lines.where(isDragsRead), hasLength(1));
     });
+
+    test('a drag whose own read answers another frame rate than the slices '
+        'hold counts its stops and its amounts on the rate it reads', () async {
+      // The recordings' first composition at twelve frames a second, its first
+      // layer standing a thirtieth of a second short of its end: on the grid
+      // of twelve that end leaves the point no whole frame of room outward,
+      // while a grid of thirty leaves it one.
+      final String atTwelve = withField(
+        withField(recorded('facts.fields.2.get_comp'), <Object>[
+          'frameRate',
+        ], 12.0),
+        <Object>['layers', 0, 'out'],
+        299 / 30,
+      );
+      final Harness h = Harness()..engine.composition(atTwelve);
+      final (TimelineController timeline, ManualFrames _) = await readyToTrim(
+        h,
+      );
+      // The composition's frame rate has been changed to thirty and the change
+      // answered, while every read that would bring it to the slices waits: the
+      // slices still say twelve, which is where the begin weighs from.
+      h.transport.holdLines = true;
+      h.engine.composition(withField(atTwelve, <Object>['frameRate'], 30.0));
+      await h.document.engine.exec(
+        'a.command',
+        params: <String, Object?>{'frameRate': 30},
+      );
+      final DocumentGesture<double> drag = timeline.beginTrimOut(
+        composition: main_,
+        layers: <int>[atEnd],
+        frameRate: 12,
+      )..update(1);
+      expect(
+        drag.pending.value,
+        0.0,
+        reason: 'the rate the slices still hold leaves no frame of room',
+      );
+      await answerEveryLine(h);
+      expect(
+        drag.pending.value,
+        1 / 30,
+        reason:
+            'the rate the drag reads, thirty a second, leaves a frame of '
+            'room, and it is that grid the drag counts on from here',
+      );
+      await drag.end();
+      await expectDragSent(
+        // The call that made the change is the first: it is none of the drag's.
+        commandParams(h.transport).sublist(1),
+        Dragged.outPoint,
+        layers: <int>[atEnd],
+        amounts: <double>[1 / 30],
+        reason: 'one call of the whole frame, weighed and counted on that grid',
+      );
+    });
+
+    test('a drag whose own read answers no frame rate above 0 ends as that '
+        'refusal before it sends', () async {
+      final Harness h = Harness();
+      final (TimelineController timeline, ManualFrames _) = await readyToTrim(
+        h,
+      );
+      h.transport.holdLines = true;
+      h.engine.composition(
+        withField(recorded('facts.fields.2.get_comp'), <Object>[
+          'frameRate',
+        ], 0.0),
+      );
+      final DocumentGesture<double> drag = timeline.beginTrimOut(
+        composition: main_,
+        layers: <int>[atEnd],
+        frameRate: 30,
+      )..update(1);
+      await answerEveryLine(h);
+      expect(
+        commandParams(h.transport),
+        isEmpty,
+        reason:
+            'a drag that cannot say the grid its stops stand on sends nothing',
+      );
+      await expectLater(
+        drag.end(),
+        throwsA(
+          refusedArgument(
+            'a trim drag of composition $main_ cannot begin: its own read of '
+            'the composition answered a frame rate of 0.0',
+          ),
+        ),
+      );
+    });
+
+    test('a drag whose own read of the composition holds no layer it was '
+        'named with ends as that refusal, and its end throws it', () async {
+      final Harness h = Harness();
+      final (TimelineController timeline, ManualFrames _) = await readyToTrim(
+        h,
+      );
+      // The engine has answered the layer's removal from the composition, and
+      // the reads that would tell the document wait: the slices still hold it.
+      h.transport.holdLines = true;
+      h.engine.composition(
+        withoutLayers(recorded('facts.fields.2.get_comp'), <int>[atEnd]),
+      );
+      await h.document.engine.exec(
+        'a.command',
+        params: <String, Object?>{
+          'layers': <int>[atEnd],
+        },
+      );
+      final DocumentGesture<double> drag = timeline.beginTrimOut(
+        composition: main_,
+        layers: <int>[atEnd],
+        frameRate: 30,
+      )..update(1);
+      expect(
+        drag.pending.value,
+        0.0,
+        reason: 'the slices hold the point at the end, which no offer outward moves',
+      );
+      await answerEveryLine(h);
+      expect(
+        commandParams(h.transport),
+        hasLength(1),
+        reason:
+            'the change alone: nothing of this drag is sent, and its end '
+            'reports no ordinary finish either',
+      );
+      await expectLater(
+        drag.end(),
+        throwsA(
+          refusedArgument(
+            'a trim drag of composition $main_ cannot begin: its own read of '
+            'the composition holds no layer $atEnd',
+          ),
+        ),
+      );
+    });
   });
 
   group('a drag trims and moves the layers it was begun with, whoever changes '
