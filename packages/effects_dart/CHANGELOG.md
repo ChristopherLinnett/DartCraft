@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0
+
+- Built against CraftBridge `824b80fa0a25`, moved from `11d2396c18b8`. The API surface is unchanged.
+
 ## 0.6.0
 
 - The example sets `UIRequiresFullScreen`: on iPad iOS respects an orientation an app asks for at run only while its window is not resizable, and without the key the system leaves the example's window resizable on iPad and `SystemChrome.setPreferredOrientations` turns nothing there, where on iPhone and Android the same call turns the window as it always did.

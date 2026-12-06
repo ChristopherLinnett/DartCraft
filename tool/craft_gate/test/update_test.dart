@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import 'recording_shell.dart';
+import 'stop_streams.dart';
 import 'test_tree.dart';
 
 const _facade =
@@ -944,25 +945,79 @@ void main() {
       expect(world.shell.ran, isEmpty);
     });
 
-    test('hands the gate the Ctrl-C it is given, as a move does: a stage has '
-        'a simulator to give back however the gate is run', () async {
-      for (final (kind, arguments) in [
-        (core, (_World world) => releasing),
-        (plugin, (_World world) => [world.next]),
-      ]) {
-        kind();
-        const interrupts = Stream<void>.empty();
-        final handed = <Stream<void>?>[];
-        world.stages = [
-          Stage('probe', 'a stand-in stage', (gate) async {
-            handed.add(gate.interrupts);
-            return true;
-          }),
-        ];
-        expect(await world.update(arguments(world), interrupts: interrupts), 0);
-        expect(handed, [same(interrupts)]);
-      }
-    });
+    for (final (kind, make) in stopStreams) {
+      test('hands the gate it runs last, as a move does, the stops from $kind: '
+          'one that comes while a stage is at work ends the tool that is '
+          'running once, fails that stage, and the command names it', () async {
+        for (final (remade, arguments, stands) in [
+          (core, (_World world) => releasing, 'release'),
+          (plugin, (_World world) => [world.next], 'move'),
+        ]) {
+          remade();
+          final stops = make();
+          addTearDown(() => unawaited(stops.close()));
+          world.stages = [
+            Stage('probe', 'a stand-in stage', (gate) async {
+              // The stop comes while this stage's tool is at work, and the
+              // stage then answers that it passed, which a stopped run may
+              // not keep.
+              stops.add(null);
+              return true;
+            }),
+          ];
+          expect(
+            await world.update(arguments(world), interrupts: stops.stream),
+            1,
+          );
+          expect(world.shell.endings, 1);
+          expect(world.said, contains('gate: probe: FAILED'));
+          expect(
+            world.said.last,
+            'update: FAILED: gate probe. The $stands stands in the tree as '
+            'written, to mend and gate again.',
+          );
+        }
+      });
+    }
+
+    test(
+      'names the gate failed when the stop reaches it before its first '
+      'stage, over a breaking change, and says the command did not finish',
+      () async {
+        for (final (remade, arguments, stands) in [
+          (core, (_World world) => releasing, 'release'),
+          (plugin, (_World world) => [world.next], 'move'),
+        ]) {
+          remade();
+          // A breaking surface: a move that reached its end would end 2, but a
+          // gate the stop failed is a failure, and a failure outranks it.
+          world.program = const RunResult(
+            2,
+            'breaking\tremoved\tcommand\tanim.addKeyframe\t\n'
+                '# 0 added, 1 removed, 0 changed, 1 breaking\n',
+            '',
+          );
+          // The stop is waiting for the gate's listener, so the gate hears it
+          // as it begins, before any stage of it runs.
+          final stops = StreamController<void>()..add(null);
+          addTearDown(() => unawaited(stops.close()));
+          var ran = false;
+          world.stages = [
+            Stage('probe', 'a stand-in stage', (gate) async => ran = true),
+          ];
+          expect(
+            await world.update(arguments(world), interrupts: stops.stream),
+            1,
+          );
+          expect(ran, isFalse);
+          expect(
+            world.said.last,
+            'update: FAILED: gate. The $stands stands in the tree as written, '
+            'to mend and gate again.',
+          );
+        }
+      },
+    );
 
     test('a second release, which takes the places from the pin\'s block, '
         'changes nothing and says so', () async {

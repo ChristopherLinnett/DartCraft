@@ -1067,8 +1067,10 @@ void main() {
         ('$here/tools/build-android.sh --keep-bindings', here),
         ('$here/tools/build-xcframework.sh --keep-bindings', here),
         (
-          '$here/android/sdk/gradlew --no-daemon --warning-mode=fail '
-              '--console=plain publishReleasePublicationToLocalProofRepository '
+          '$here/android/sdk/gradlew --no-daemon '
+              '-Pkotlin.compiler.execution.strategy=in-process '
+              '--warning-mode=fail --console=plain '
+              'publishReleasePublicationToLocalProofRepository '
               '-Pcraftbridge.version=0.1.0-pin.$short '
               '-Pcraftbridge.localRepo=${temporary.path}/maven',
           '$here/android/sdk',
@@ -1153,6 +1155,29 @@ void main() {
       );
       expectReadOnly(finished);
       expect(parents.listSync().map((e) => p.basename(e.path)), [short]);
+    });
+
+    test('compiles Kotlin inside the build\'s own JVM, so no Kotlin daemon '
+        'outlives the build to finish a compile in the checkout after the '
+        'build has given its lock back', () async {
+      expect(await build(['--checkout', here]), 0, reason: said.join('\n'));
+      final published = shell.ran
+          .where(
+            (each) => each.command.contains(
+              'publishReleasePublicationToLocalProofRepository',
+            ),
+          )
+          .single;
+      expect(
+        published.command,
+        contains('-Pkotlin.compiler.execution.strategy=in-process'),
+        reason:
+            'a Kotlin daemon is no process of this build: it outlives the '
+            'build that started it, and neither this build nor a later '
+            'one may end another build\'s processes; compiling in process '
+            'is what leaves nothing of the publish task outside the '
+            'process the build ends',
+      );
     });
 
     test('holds the corpus file and each fixture of the checkout byte for '
@@ -1383,14 +1408,66 @@ void main() {
       );
       expect(said, [
         _terminated,
-        'parent: terminated before tools/build-android.sh started: '
-            '$_nothingStands',
+        'parent: terminated as git rev-parse --show-toplevel was asked: '
+            'nothing was built.',
       ]);
+      expect(
+        shell.asked.where((each) => each.command.startsWith('git ')),
+        isEmpty,
+        reason: 'no question is asked once the build is stopped',
+      );
       expect(built(), isEmpty);
       expect(shell.endings, 1);
       expect(terminations.hasListener, isFalse, reason: 'the watch is ended');
       expectNothingStands();
     });
+
+    test(
+      'ends when a termination comes as git is asked about the checkout, '
+      'and takes no answer the termination ended for the checkout\'s',
+      () async {
+        final terminations = StreamController<void>(sync: true);
+        closeAfterTheTest(terminations);
+        // The termination comes as the second question starts, so the shell
+        // ends that question's git as it stands.
+        shell = machine(
+          system: SystemShell(
+            starter:
+                (
+                  executable,
+                  arguments, {
+                  workingDirectory,
+                  environment,
+                  mode = ProcessStartMode.normal,
+                }) {
+                  if ('$executable ${arguments.join(' ')}' ==
+                      'git rev-parse HEAD') {
+                    terminations.add(null);
+                  }
+                  return Process.start(
+                    executable,
+                    arguments,
+                    workingDirectory: workingDirectory,
+                    environment: environment,
+                    mode: mode,
+                  );
+                },
+          ),
+        );
+        expect(
+          await build(['--checkout', here], terminations: terminations.stream),
+          1,
+        );
+        expect(said, [
+          _terminated,
+          'parent: terminated as git rev-parse HEAD was asked: nothing was '
+              'built.',
+        ]);
+        expect(built(), isEmpty);
+        expect(shell.endings, 1);
+        expectNothingStands();
+      },
+    );
 
     test('ends mid-native-build when a termination comes, ending the tool '
         'with it and leaving nothing', () async {
@@ -1581,6 +1658,7 @@ void main() {
         real: {'git', 'rsync', 'chmod', script},
         system: SystemShell(
           endingWait: const Duration(milliseconds: 20),
+          endGrace: const Duration(milliseconds: 20),
           starter: startsAs((executable) {
             if (executable != script) return null;
             final stands = Completer<Process>();
@@ -2329,6 +2407,15 @@ void main() {
   });
 
   group('a termination watched as an end of the run', () {
+    // What a test of this group holds never turns on how fast a real process
+    // ends. It either gives the shell a handle through the `starter` seam,
+    // standing for a tool that ends at the test's say or never — a test with
+    // no real process in it is wholly said by that seam and no more — or it
+    // ends a real process whose end holds whatever the timing, and says so
+    // beside itself: an ending the process answers of its own, waited for by
+    // a bound that says when an answer is too late, never raced against a
+    // moment.
+
     // A watch of a signal is only proven by the signal: a test process of
     // its own is started, watches through `parentTerminations`, and is
     // sent the real signal. Were the signal unwatched, the machine's
@@ -2362,7 +2449,9 @@ Future<void> main() async {
           script.path,
         ], workingDirectory: sandbox.path);
         // Wait until the child says the watch is in place — `dart run`
-        // takes its time arriving — and only then send the signal.
+        // takes its time arriving — and only then send the signal. The
+        // waits bound endings: the signal goes once the watch stands, and
+        // the child then answers its own exit code whenever it gets to it.
         final armed = Completer<void>();
         late final Printed words;
         words = Printed(
@@ -2389,6 +2478,8 @@ Future<void> main() async {
 
     test('a run refused before it builds ends by itself: the watch holds '
         'the program open only while a build listens', () async {
+      // Holds whatever the timing: the refusal reaches the exit code of the
+      // program's own accord, and the wait only bounds that answer.
       final program = await Process.start('dart', [
         '--packages=${packageConfigFile()}',
         p.join(Directory.current.path, 'bin', 'parent.dart'),
@@ -2407,11 +2498,21 @@ Future<void> main() async {
 
     test('a tool whose start was under way when the run was stopped is '
         'ended as soon as it stands', () async {
-      final system = SystemShell();
-      expect(await system.endRunning(), isA<ToolGone>());
-      final code = await system
-          .run('sleep', ['30'], directory: sandbox)
-          .timeout(const Duration(seconds: 20));
+      // Holds whatever the timing: the stand-in start answers when the test
+      // says, and the sleep it then stands for ignores no ask — the default
+      // seconds bound its ending, and none of them is the moment it comes.
+      final stands = Completer<void>();
+      final system = SystemShell(
+        starter: startsAs(
+          (executable) =>
+              stands.future.then((_) => Process.start(executable, ['30'])),
+        ),
+      );
+      final running = system.run('sleep', ['30'], directory: sandbox);
+      final ending = system.endRunning();
+      stands.complete();
+      expect(await ending, isA<ToolGone>());
+      final code = await running.timeout(const Duration(seconds: 20));
       expect(code, isNot(0));
     });
 
@@ -2476,6 +2577,10 @@ Future<void> main() async {
     }
 
     test('the machine\'s tool, once ended, writes nothing more', () async {
+      // Holds whatever the timing: the tool traps nothing, so it ends as
+      // soon as it is asked, within default seconds that bound that ending;
+      // and once the run has answered its exit code the tool is gone, so the
+      // window after looks for writing that can no longer be missed.
       final system = SystemShell();
       final writes = File(p.join(sandbox.path, 'writes'));
       final ended = system.run(
@@ -2491,7 +2596,13 @@ Future<void> main() async {
 
     test('a tool that ignores the request to end is killed after it, and '
         'the run is told it has gone', () async {
-      final system = SystemShell(endingWait: const Duration(seconds: 1));
+      // Holds whatever the timing: the tool refuses the ask by design, and
+      // nothing refuses the kill — the seconds bound the ask, the kill and
+      // the reading of the code the kill makes sure comes; no wait is zero.
+      final system = SystemShell(
+        endingWait: const Duration(seconds: 1),
+        endGrace: const Duration(seconds: 1),
+      );
       final writes = File(p.join(sandbox.path, 'writes'));
       final ended = system.run(
         tool('stubborn.sh', toolAtWork(writes.path, ignoreTerm: true)).path,
@@ -2507,20 +2618,31 @@ Future<void> main() async {
 
     test('a tool not seen to have gone within the wait is named by its '
         'number, so a lock is kept for it', () async {
-      final system = SystemShell(endingWait: Duration.zero);
-      final writes = File(p.join(sandbox.path, 'writes'));
-      final ended = system.run(
-        tool('slow.sh', toolAtWork(writes.path, seconds: 3)).path,
-        const [],
-        directory: sandbox,
+      // Whether a real process has ended by the time a zero wait is answered
+      // is that process's own speed, which no test may hold: one machine
+      // would see the gone and answer ToolGone, another not. So the handle
+      // is this test's own stand-in, whose exit can answer nothing at all:
+      // no wait, however short, can see it go, and the answer is ToolNotEnded
+      // naming the handle's own number on any machine, by construction.
+      final stuck = StuckProcess();
+      final system = SystemShell(
+        endingWait: Duration.zero,
+        endGrace: Duration.zero,
+        starter: startsAs((_) async => stuck),
       );
-      await untilWritten(writes);
-      expect(await system.endRunning(), isA<ToolNotEnded>());
-      await ended.timeout(const Duration(seconds: 30));
+      final ended = system.run('tool', const [], directory: sandbox);
+      await pumpEventQueue();
+      expect(await system.endRunning(), notEnded(stuck));
+      // The run stops waiting for the tool too, and answers a failure.
+      expect(await ended, isNot(0));
     });
 
     test('a process the tool left behind, as a daemon is left, is not '
         'reached: the tool is ended and the run goes on', () async {
+      // Holds whatever the timing: the tool ends as it is asked, within the
+      // default seconds that bound that ending, and what proves the daemon
+      // still lives is that it writes — a yes whenever the machine answers,
+      // ended afterwards by its own timer and by no one else.
       final system = SystemShell();
       final writes = File(p.join(sandbox.path, 'writes'));
       final daemon = File(p.join(sandbox.path, 'daemon'));
@@ -2542,6 +2664,7 @@ Future<void> main() async {
       final stuck = StuckProcess();
       final system = SystemShell(
         endingWait: const Duration(milliseconds: 20),
+        endGrace: const Duration(milliseconds: 20),
         starter: startsAs((_) async => stuck),
       );
       final captured = system.capture('tool', const [], directory: sandbox);
@@ -2553,6 +2676,10 @@ Future<void> main() async {
 
     test('a helper left holding a captured tool\'s output does not hold up a '
         'stopped run, and is not reached', () async {
+      // Holds whatever the timing: the tool execs into a sleep, which lets
+      // no ask go unanswered, and default seconds bound that ending; the
+      // two hundred milliseconds bound only the stopped reading of pipes a
+      // helper holds, and the check is that the run came in under them.
       final system = SystemShell(endingWait: const Duration(milliseconds: 200));
       final helper = File(p.join(sandbox.path, 'helper'));
       // The helper keeps the tool's output open as it writes, for five
@@ -2579,6 +2706,9 @@ Future<void> main() async {
 
     test('a capture that was not stopped waits for the output a helper holds '
         'open, however much longer than the wait', () async {
+      // Nothing is stopped here, so no ending is timed at all: the proof is
+      // the whole of what the capture prints and its exit code, whenever the
+      // helper gets round to its last line.
       final system = SystemShell(endingWait: const Duration(milliseconds: 100));
       final result = await system
           .capture(
@@ -2618,6 +2748,7 @@ Future<void> main() async {
     Future<SystemShell> gaveUpOn(Completer<Process> start) async {
       final system = SystemShell(
         endingWait: const Duration(milliseconds: 20),
+        endGrace: const Duration(milliseconds: 20),
         starter: startsAs((_) => start.future),
       );
       final refused = expectLater(
@@ -2676,8 +2807,7 @@ Future<void> main() async {
             isA<ProcessException>().having(
               (error) => error.message,
               'message',
-              'not started: the run was stopped and an earlier start never '
-                  'answered',
+              'not started: the run was stopped',
             ),
           ),
         );
@@ -2694,7 +2824,10 @@ Future<void> main() async {
       );
       // The start answers once the tool writes, so its request to end comes
       // after it has set itself to ignore one; and the tool ends itself, so
-      // nothing needs ending afterwards.
+      // nothing needs ending afterwards. Holds whatever the timing: the
+      // start holds itself off for 600 milliseconds, longer than the 300
+      // the wait may ever see it take, and the kill that ends the tool is
+      // one no tool can ignore.
       final script = File(p.join(sandbox.path, 'late_start.dart'))
         ..writeAsStringSync('''
 import 'dart:async';
@@ -2707,6 +2840,7 @@ Future<void> main(List<String> words) async {
   final writes = File(words[1]);
   final shell = SystemShell(
     endingWait: const Duration(milliseconds: 300),
+    endGrace: const Duration(milliseconds: 300),
     starter: (
       executable,
       arguments, {
@@ -2810,6 +2944,7 @@ Future<void> main() async {
         final stuck = StuckProcess();
         final system = SystemShell(
           endingWait: const Duration(milliseconds: 20),
+          endGrace: const Duration(milliseconds: 20),
           starter: startsAs((_) async => stuck),
         );
         final running = system.run('tool', const [], directory: sandbox);
@@ -2828,7 +2963,9 @@ Future<void> main() async {
         'while that tool still runs', () async {
       // The handle hands the real process no signal, which is how a process
       // the system holds in a call behaves, and the process is a `sleep` that
-      // ends itself, so nothing needs ending afterwards.
+      // ends itself, so nothing needs ending afterwards. Holds whatever the
+      // timing: the sleep has eight seconds still to run, and the waits have
+      // fifty milliseconds each to see an exit that cannot come by then.
       final script = File(p.join(sandbox.path, 'held_open.dart'))
         ..writeAsStringSync('''
 import 'dart:io';
@@ -2855,6 +2992,7 @@ final class Deaf implements Process {
 Future<void> main() async {
   final shell = SystemShell(
     endingWait: const Duration(milliseconds: 50),
+    endGrace: const Duration(milliseconds: 50),
     starter: (
       executable,
       arguments, {
@@ -2903,7 +3041,10 @@ Future<void> main() async {
     /// [step] keeps writing, sends it [signal] once that tool writes, and
     /// holds what is left. With [outputGone] whatever read
     /// its output has gone first, as a closed terminal has, so every line the
-    /// command says from then on fails to be written.
+    /// command says from then on fails to be written. Holds whatever the
+    /// timing: the ask goes once the tool has proved itself at work, the
+    /// command ends its tool and answers its own exit within bounds of
+    /// seconds, and what must not happen again is weighed after that end.
     Future<void> signalledAt(
       String step,
       ProcessSignal signal, {

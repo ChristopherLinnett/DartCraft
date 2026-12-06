@@ -214,10 +214,21 @@ Future<bool> _generated(Gate gate) async {
 Future<bool> _test(Gate gate) async {
   var passed = true;
   for (final package in gate.packages.where((package) => package.hasTests)) {
+    // Flutter runs get `-j 4`: the test files of a package say nothing of
+    // what each costs to run, and one bound of four testers is what every
+    // `flutter test` of the gate works within — so a run stopped mid-test
+    // ends no more of a tool's testers than that, and the machine never
+    // meets more of them than it was told to hold. Dart's own `dart test`
+    // starts as it starts.
+    final arguments = package.usesFlutter
+        ? const ['test', '-j', '4']
+        : const ['test'];
     if (!await gate.resolve(package) ||
-        await gate.shell.run(package.tool, [
-              'test',
-            ], directory: package.directory) !=
+        await gate.shell.run(
+              package.tool,
+              arguments,
+              directory: package.directory,
+            ) !=
             0) {
       gate.say('gate: test: ${package.name} failed');
       passed = false;

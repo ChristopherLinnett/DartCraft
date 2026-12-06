@@ -10,9 +10,13 @@ import 'package:craft_gate/craft_gate.dart';
 /// it, since its process would otherwise hold the program open for as long as
 /// it lives.
 ///
-/// Ctrl-C is watched only by a stage that has something to give back, the
-/// `ios` stage's simulator, for as long as it does; everywhere else it ends
-/// the program at once.
+/// A run is stopped by being watched for the whole of it: Ctrl-C, the ask a
+/// timeout or a supervising program sends, and the ask of a closed terminal
+/// all reach the run, which ends the tool it has running through that tool's
+/// own handle and then ends itself with a failure. Windows keeps what Dart
+/// can watch there: Ctrl-C and the ask of a closed terminal, so the ask a
+/// timeout or a supervising program sends keeps its default on Windows, where
+/// a run it stops falls to it as programs do when nothing watches.
 Future<void> main(List<String> arguments) async {
   final shell = SystemShell();
   exitCode = await runGate(
@@ -20,7 +24,7 @@ Future<void> main(List<String> arguments) async {
     root: Directory.current,
     shell: shell,
     say: stdout.writeln,
-    interrupts: ProcessSignal.sigint.watch(),
+    interrupts: stopSignals(),
   );
   await shell.exitIfHeldOpen();
 }

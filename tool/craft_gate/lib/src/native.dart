@@ -488,8 +488,12 @@ const _booted = 'Booted';
 /// television's simulator, which `xcodebuild` cannot run an iOS test in, is
 /// none of these, and neither is a device whose runtime is gone. A simctl
 /// that answers nothing the gate can read answers none.
-Future<List<_Simulator>> _simulators(Gate gate) async {
-  final Object? listed = await simctlListing(gate.shell, directory: gate.root);
+Future<List<_Simulator>> _simulators(Gate gate) async =>
+    _simulatorsIn(await simctlListing(gate.shell, directory: gate.root));
+
+/// The iOS simulators [listed], a decoded listing of simctl's, holds: those
+/// [_simulators] answers, however the listing was asked.
+List<_Simulator> _simulatorsIn(Object? listed) {
   final Object? runtimes = listed is Map ? listed['runtimes'] : null;
   final Object? devices = listed is Map ? listed['devices'] : null;
   return [
@@ -1148,8 +1152,11 @@ void _readCompiles(
 /// The simulator is booted once before the first app's tests and shut down
 /// after the last, where the stage booted it ([_TestSimulator]). A run that
 /// failed because the simulator was too busy to launch the app, and for
-/// nothing else, is made once more ([_testsRun]). No other is. Ctrl-C ends the
-/// run once the tool that is running has, and gives the simulator back.
+/// nothing else, is made once more ([_testsRun]). No other is. A stopped run —
+/// the terminal's Ctrl-C, a supervisor's ask, a closed terminal — ends the
+/// run once the tool that is running has, and gives the simulator back; where
+/// that tool is not seen gone, the simulator is left as it stands and held
+/// until the program ends.
 ///
 /// The stage holds the simulator to its own run, from before it is booted to
 /// after what it booted is shut down, with a lock the folder of built parents
@@ -1203,7 +1210,7 @@ Future<bool> iosStage(
   final pinned = Parent.read(gate.root).shortCommit;
   var builtAll = true;
   final simulator = _TestSimulator(gate, udid);
-  // Ctrl-C is heard from before the hold is tried: a run that has to wait
+  // A stop is heard from before the hold is tried: a run that has to wait
   // for a simulator another run has is stoppable while it waits, as one
   // that holds it is. Nothing of the simulator is asked before it is held.
   simulator.listen();
@@ -1277,7 +1284,10 @@ Future<bool> iosStage(
           }
         }
       } finally {
-        await simulator.putBack();
+        // The simulator is shut down only once the tool the stop ended is
+        // seen gone: one that may still be at work in it is not shut down
+        // under, and the simulator is left as it stands.
+        if (await _stoppedToolAtWork(gate) == null) await simulator.putBack();
       }
       if (simulator.interrupted) return false;
       if (builtAll) {
@@ -1289,7 +1299,35 @@ Future<bool> iosStage(
       }
       return passed;
     } finally {
-      await held.giveBack();
+      // The lock goes only when nothing the stage started may still be at
+      // work in the simulator: the tool the stop ended, where it is not seen
+      // gone, and the shutdown the stage gave back, where it did not end
+      // however it was asked, alike — the next run that took it would share
+      // the simulator with either. The hold is kept, handle and all — closing
+      // the handle gives the lock back, and the program ending is the only
+      // end these answers leave unconfirmed — and the stage says so.
+      final atWork = switch ((
+        await _stoppedToolAtWork(gate),
+        simulator.shutdownAtWork,
+      )) {
+        (null, null) => null,
+        (final tool?, null) =>
+          '$tool: the simulator $udid is left as it stands, and stays held '
+              'until this program ends, as a hold does with a process killed '
+              'outright',
+        (null, final shutdown?) =>
+          '$shutdown: the simulator $udid stays held until this program '
+              'ends, as a hold does with a process killed outright',
+        (final tool?, final shutdown?) =>
+          '$tool, and $shutdown: the simulator $udid stays held until this '
+              'program ends, as a hold does with a process killed outright',
+      };
+      if (atWork case final why?) {
+        gate.say('gate: $_ios: $why');
+        held.holdToExit();
+      } else {
+        await held.giveBack();
+      }
     }
   } finally {
     // The end of the listening, whichever way the stage ends: an unheld
@@ -1298,6 +1336,20 @@ Future<bool> iosStage(
     await simulator.hush();
   }
 }
+
+/// What may still be at work in the simulator once the run's stop has come:
+/// the tool the stop ended, where it is not seen gone, said as why. Null where
+/// it is gone, or no stop came.
+Future<String?> _stoppedToolAtWork(Gate gate) async =>
+    switch (await gate.stop.ended ?? const ToolGone()) {
+      ToolGone() => null,
+      ToolNotEnded(:final process) =>
+        'process $process of the stopped tool did not end, so it may still be '
+            'at work in the simulator',
+      ToolStartUnanswered() =>
+        'the start of the stopped tool did not answer, so what it started may '
+            'be at work in the simulator unseen',
+    };
 
 /// The error a simulator answers when it refuses to launch an app because it
 /// is busy, as it is while it boots: FrontBoard's domain for an app that was
@@ -1338,9 +1390,9 @@ Future<void> _waitToTryAgain(Duration again) => Future<void>.delayed(again);
 /// last read of a bundle. A run that finds the lock held says the simulator
 /// it waits for by name, and repeats itself each minute it goes on waiting;
 /// a run that has waited [atMost] fails the simulator by name, having
-/// installed and run nothing. Where [stoppingWhen] answers true — Ctrl-C has
+/// installed and run nothing. Where [stoppingWhen] answers true — a stop has
 /// come, and the stage is stopping — the wait gives up too, and says nothing
-/// of its own: whatever hears the Ctrl-C has said what stopping means, and
+/// of its own: whatever hears the stop has said what stopping means, and
 /// the run ends as a failure having installed and run nothing. A lock won
 /// after a wait is looked at once more before it is handed over: a stop that
 /// came, or the bound that came due, while the run slept gives the hold
@@ -1445,6 +1497,13 @@ final class _SimulatorHeld {
 
   final RandomAccessFile _lock;
 
+  /// Keeps the hold past its stage, for the life of the program: a stopped
+  /// tool whose end is not known may still be at work in the simulator, and
+  /// this lock is what keeps the next run out of it meanwhile. The handle
+  /// stands referenced here because its close gives the lock back, and a
+  /// handle nothing references can be closed by anything at any time.
+  void holdToExit() => _holdsKept.add(this);
+
   Future<void> giveBack() async {
     try {
       await _lock.unlock();
@@ -1455,26 +1514,49 @@ final class _SimulatorHeld {
   }
 }
 
-/// Runs `xcrun simctl` with [arguments], for [_simctlWait] at most. Answers
-/// why it did not do what it was asked, or null where it did, and its exit
-/// code, which is null where it had not ended by then and negative where a
-/// signal ended it, as Ctrl-C does: in neither case has it said what became
-/// of what it asked.
-Future<({int? code, String? fault})> _simctl(
+/// The holds their stage kept until the program ends, so nothing gives them
+/// back before it: each was named, with why, by the stage that kept it.
+final _holdsKept = <_SimulatorHeld>[];
+
+/// Runs `xcrun simctl` with [arguments], for [_simctlWait] at most: as the
+/// stage's work, which a stop ends, or, [givingBack], as what the stage gives
+/// back, which a stop neither refuses nor ends ([Shell.giveBack]). Answers
+/// why it did not do what it was asked, or null where it did, its exit code,
+/// which is null where it had not ended by then and negative where a signal
+/// ended it — a stop ends the stage's work, and a second Ctrl-C at a terminal
+/// reaches the tool itself; in neither case has it said what became of what
+/// it asked — and, where it ran out its minute, what became of the tool
+/// beside it.
+Future<({int? code, String? fault, ToolEnding? left})> _simctl(
   Gate gate,
-  List<String> arguments,
-) async {
+  List<String> arguments, {
+  bool givingBack = false,
+}) async {
   final command = 'xcrun simctl ${arguments.join(' ')}';
+  final simctl = ['simctl', ...arguments];
   try {
-    final code = await gate.shell.run(
-      'xcrun',
-      ['simctl', ...arguments],
-      directory: gate.root,
-      timeout: _simctlWait,
-    );
+    final int code;
+    if (givingBack) {
+      final given = await gate.shell.giveBack(
+        'xcrun',
+        simctl,
+        directory: gate.root,
+        timeout: _simctlWait,
+      );
+      echoRun(gate, given);
+      code = given.exitCode;
+    } else {
+      code = await gate.shell.run(
+        'xcrun',
+        simctl,
+        directory: gate.root,
+        timeout: _simctlWait,
+      );
+    }
     return (
       code: code,
       fault: code == 0 ? null : '$command ended with exit $code',
+      left: null,
     );
   } on ToolTimedOut catch (error) {
     return (
@@ -1482,6 +1564,7 @@ Future<({int? code, String? fault})> _simctl(
       fault:
           '$command did not end within ${error.duration?.inSeconds} seconds'
           '${error.atWork}',
+      left: error.left,
     );
   }
 }
@@ -1494,10 +1577,10 @@ Future<({int? code, String? fault})> _simctl(
 /// nevertheless, as the machine's load can make it, finds the simulator booted
 /// again by the stage before its tests run again.
 ///
-/// From [listen] to [putBack] or [hush] Ctrl-C is heard here: it no longer
-/// ends the program by itself, so the stage stops and the simulator is given
-/// back. A run that is still waiting to hold the simulator hears it too, and
-/// gives up the wait.
+/// The stage reads the run's stop ([Gate.stop]) here: once it has come, the
+/// stage starts nothing more and gives the simulator back, and a run that is
+/// still waiting to hold the simulator gives up the wait. From [listen] to
+/// [putBack] or [hush], the stage says so when it comes.
 final class _TestSimulator {
   _TestSimulator(this._gate, this.udid);
 
@@ -1506,12 +1589,10 @@ final class _TestSimulator {
   /// What names the simulator to Xcode.
   final String udid;
 
-  /// Whether Ctrl-C has come. The stage then starts nothing more than it takes
+  /// Whether a stop has come. The stage then starts nothing more than it takes
   /// to give the simulator back, and a wait to hold it ends. The tool that is
-  /// running is not ended from here: a Ctrl-C typed at the terminal reaches
-  /// it as well.
-  bool get interrupted => _interrupted;
-  var _interrupted = false;
+  /// running is not ended from here: the run the stop came to ends it.
+  bool get interrupted => _gate.stop.stopped;
   StreamSubscription<void>? _watch;
 
   /// Whether the simulator is up because the stage booted it, and when that
@@ -1523,25 +1604,37 @@ final class _TestSimulator {
   /// not: the stage waits for that once, however many apps it has.
   String? _fault;
 
-  /// Starts listening for Ctrl-C, from before the simulator is tried as a
-  /// hold to after it is given back: a run that waits to hold it stops
-  /// waiting when the signal comes, as a run that holds it stops starting
-  /// anything new.
+  /// The fault of a boot that may have been the stage's, simctl telling
+  /// neither way: it did not answer for itself, and the simulator went
+  /// unlisted before it or after. Such a simulator is not shut down, which
+  /// may be another's, and the stage says it may still be running.
+  String? _bootUnknown;
+
+  /// Why the shutdown the stage gave back may still be at work in the
+  /// simulator: the shutdown started but did not end, however it was asked
+  /// after its minute. Null where the shutdown ended, or none was asked.
+  /// Like a stopped tool not seen gone, a shutdown not seen ended keeps the
+  /// stage's hold: the next run that took it would share the simulator with
+  /// a shutdown that may yet come true.
+  String? shutdownAtWork;
+
+  /// Starts listening for the run's stop, from before the simulator is tried
+  /// as a hold to after it is given back, to say what the stage makes of it
+  /// when it comes.
   void listen() {
-    _watch = _gate.interrupts?.listen((_) {
-      if (_interrupted) return;
-      _interrupted = true;
-      _gate.say(
+    _watch = _gate.stop.came.asStream().listen(
+      (_) => _gate.say(
         'gate: $_ios: interrupted: stopping as soon as the tool that is '
         'running has ended, and shutting down the simulator if the stage '
         'booted it',
-      );
-    });
+      ),
+    );
   }
 
-  /// Ends the listening for Ctrl-C. It is idempotent: [putBack] ends it as it
-  /// gives the simulator back, and the stage ends it once more on its way out
-  /// however the run ended, including one that never held the simulator.
+  /// Ends the listening for the run's stop. It is idempotent: [putBack] ends
+  /// it as it gives the simulator back, and the stage ends it once more on its
+  /// way out however the run ended, including one that never held the
+  /// simulator.
   Future<void> hush() async {
     final watch = _watch;
     _watch = null;
@@ -1555,7 +1648,7 @@ final class _TestSimulator {
   /// `xcodebuild` boots it itself.
   Future<void> start() async {
     final fault = await boot();
-    if (fault == null || _interrupted) return;
+    if (fault == null || interrupted) return;
     _gate.say(
       'gate: $_ios: $fault: the tests run without it, and Xcode boots the '
       'simulator itself',
@@ -1569,40 +1662,70 @@ final class _TestSimulator {
   Future<String?> boot() async => _fault ??= await _boot();
 
   Future<String?> _boot() async {
-    final before = await _now();
+    final before = await _now(givingBack: false);
     // The listing is an ask with an await of its own, after the hold and
-    // before the boot: a stop that came while it was asked is heard here,
+    // before the boot: a stop that came while it was asked is read here,
     // so that a stopping run starts nothing of the simulator it now holds.
-    if (_interrupted) return 'the run was interrupted';
+    if (interrupted) return 'the run was interrupted';
     if (before?.state != _booted) {
-      final (:code, :fault) = await _simctl(_gate, ['boot', udid]);
-      final now = await _now();
+      final (:code, :fault, left: _) = await _simctl(_gate, ['boot', udid]);
+      final now = await _now(givingBack: true);
       // simctl answers 0 to the one call that booted the simulator, and
       // refuses a call that finds it booted or booting. One that ended before
       // it answered may have asked already, and then the simulator boots
-      // without it: what tells is that it has been booted since.
+      // without it: what tells is that it has been booted since, which a
+      // listing missing on either side leaves untold.
+      final unanswered = code == null || code < 0;
       _bootedHere =
           fault == null ||
-          (code == null || code < 0) &&
+          unanswered &&
               before != null &&
               now != null &&
               now.lastBooted != before.lastBooted;
       _bootedAt = now?.lastBooted;
+      _bootUnknown = unanswered && (before == null || now == null)
+          ? fault
+          : null;
     }
-    if (_interrupted) return 'the run was interrupted';
+    if (interrupted) return 'the run was interrupted';
     return (await _simctl(_gate, ['bootstatus', udid])).fault;
   }
 
-  /// The simulator as simctl lists it, or null where it does not. Ctrl-C ends
-  /// a listing that is being made, so one that holds nothing is asked for
-  /// again.
-  Future<_Simulator?> _now() async {
+  /// The simulator as simctl lists it, or null where it does not. Ctrl-C at a
+  /// terminal ends a listing that is being made, so one that holds nothing is
+  /// asked for again. The listing before the boot is the stage's work, which
+  /// the run's stop ends and, once it has come, refuses, so a stopped stage
+  /// asks it no more. [givingBack], it tells whether a boot was the stage's and
+  /// whether it still stands, which a stopped run must know to shut the
+  /// simulator down, so it is asked as what the stage gives back is.
+  Future<_Simulator?> _now({required bool givingBack}) async {
     for (var asked = 0; asked < 2; asked++) {
-      for (final each in await _simulators(_gate)) {
+      final listing = givingBack ? await _listing() : await _simulators(_gate);
+      for (final each in listing) {
         if (each.udid == udid) return each;
       }
     }
     return null;
+  }
+
+  /// The iOS simulators simctl lists, asked as what the stage gives back, or
+  /// none where it answered nothing within [_simctlWait] or could not start.
+  Future<List<_Simulator>> _listing() async {
+    try {
+      final listed = await _gate.shell.giveBack(
+        'xcrun',
+        simctlListArguments,
+        directory: _gate.root,
+        timeout: _simctlWait,
+      );
+      return listed.exitCode == 0
+          ? _simulatorsIn(simctlListingOf(listed.stdout))
+          : const [];
+    } on ToolTimedOut {
+      return const [];
+    } on ProcessException {
+      return const [];
+    }
   }
 
   /// Whether the boot that was the stage's still stands, as far as simctl
@@ -1612,24 +1735,43 @@ final class _TestSimulator {
   /// has no other word for whose a boot is.
   Future<bool> _stands() async {
     if (!_bootedHere) return false;
-    final now = await _now();
+    final now = await _now(givingBack: true);
     return now == null ||
         const {_booted, 'Booting'}.contains(now.state) &&
             (_bootedAt == null || now.lastBooted == _bootedAt);
   }
 
   /// Shuts the simulator down where it was the stage that booted it, and says
-  /// so where that failed: a simulator is left as it was found, as
-  /// `xcodebuild` leaves it, and one that was running is left running. A
-  /// second Ctrl-C ends the command too, perhaps before it has asked, so it is
-  /// made once more where the simulator is still up. From here on Ctrl-C ends
-  /// the program again.
+  /// so where that failed, or where simctl does not tell whether it was: a
+  /// simulator is left as it was found, as `xcodebuild` leaves it, and one
+  /// that was running is left running. The shutdown is given back, so a stop
+  /// does not end it; a second Ctrl-C at a terminal reaches it, perhaps before
+  /// it has asked, so it is made once more where the simulator is still up.
+  /// A shutdown that did not end, however it was asked after its minute, is
+  /// left noted beside [shutdownAtWork], so the hold is kept for it as it is
+  /// for a stopped tool not seen gone. From here on the listening for stops
+  /// is ended.
   Future<void> putBack() async {
     try {
+      if (_bootUnknown case final fault?) {
+        return _gate.say(
+          'gate: $_ios: $fault, and simctl did not list the simulator on both '
+          'sides of it: the stage may have booted that simulator, which may '
+          'still be running',
+        );
+      }
       for (var last = false; await _stands(); last = true) {
-        final (:code, :fault) = await _simctl(_gate, ['shutdown', udid]);
+        final (:code, :fault, :left) = await _simctl(_gate, [
+          'shutdown',
+          udid,
+        ], givingBack: true);
         if (fault == null) return;
         if (!last && code != null && code < 0) continue;
+        if (left case ToolNotEnded(:final process)) {
+          shutdownAtWork =
+              'process $process of the shutdown did not end, so it may '
+              'still be at work';
+        }
         return _gate.say(
           'gate: $_ios: $fault: the stage booted that simulator, which may '
           'still be running',
