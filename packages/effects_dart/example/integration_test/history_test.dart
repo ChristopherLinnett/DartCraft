@@ -285,7 +285,7 @@ void main() {
 
   boundedTestWidgets(
     'an undo while a drag runs is the engine\'s: it takes back the '
-    'drag\'s step so far, and the drag goes on in a step of its own',
+    'drag\'s step so far, and the drag sends nothing more beside it',
     (WidgetTester tester) async {
       final EffectsDocument document = await openNew(tester, 'Drag');
       final int comp = await makeComposition(tester, document, 4);
@@ -314,25 +314,38 @@ void main() {
       await press(tester, undo, 'Undone: Layer Timing');
       expect(current(tester), 'New Solid');
 
-      // The drag goes on, and what it does after the undo is a step of its own.
+      // The undo was made beside the live drag, through the same document: from here the drag
+      // sends nothing more, for what it would send is worked out from before that undo.
       drag.update(1);
-      await waitFor(
-        tester,
-        () =>
-            labels(tester)
-                .where((String name) => name == 'Layer Timing')
-                .length ==
-            2,
-        'the drag\'s next step',
-      );
-      await answered(drag.end(), 'the drag\'s end, its edit answered');
       await frames(tester, 5);
-      expect(current(tester), 'Layer Timing');
-      expect(find.byTooltip('Nothing to redo'), findsOneWidget);
       expect(
-        find.descendant(of: branchRow, matching: find.text('on a branch')),
-        findsOneWidget,
-        reason: 'the step the undo took back is left behind by the drag\'s own',
+        labels(tester).where((String name) => name == 'Layer Timing').length,
+        1,
+        reason: 'the drag\'s next send is not made beside the change it met',
+      );
+      Object? ending;
+      try {
+        await answered(drag.end(), 'the drag, ending beside the change it met');
+      } on CraftException catch (failure) {
+        ending = failure;
+      }
+      expect(
+        ending,
+        isA<InvalidParamsException>().having(
+          (InvalidParamsException failure) => failure.message,
+          'message',
+          contains(
+            'another change was made in the document beside the gesture',
+          ),
+        ),
+        reason: 'the drag ends saying another change was made beside it',
+      );
+      await answered(document.refresh(), 'the document read again');
+      await frames(tester, 5);
+      expect(
+        current(tester),
+        'New Solid',
+        reason: 'the undo stands: the drag wrote nothing after it',
       );
     },
     timeout: testLimit,

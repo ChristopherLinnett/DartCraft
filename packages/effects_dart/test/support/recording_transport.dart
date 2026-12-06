@@ -166,14 +166,30 @@ base class RecordingTransport implements EngineTransport {
     Object? Function(Object? reply)? thenParse,
   }) => answerMcpJson(mcp, message, thenParse: thenParse, decode: decode);
 
-  /// Answers the oldest line that waits, as the transport stands now: with [failure] when one is
-  /// set, and with what [answerLine] or [mcpReply] gives otherwise.
-  void answerHeld() {
-    final HeldLine waiting = held.removeAt(0);
+  /// Answers the oldest line that waits, or the oldest [where] takes when it is given, as the
+  /// transport stands now: with [failure] when one is set, and with what [answerLine] or
+  /// [mcpReply] gives otherwise.
+  void answerHeld({bool Function(String line)? where}) {
+    final int index = where == null
+        ? 0
+        : held.indexWhere((HeldLine waiting) => where(waiting.line));
+    if (index < 0) {
+      throw StateError('no line that waits is one to answer');
+    }
+    final HeldLine waiting = held.removeAt(index);
     try {
       waiting._answer.complete(_answerTo(waiting.line));
     } on CraftException catch (error) {
       waiting._answer.completeError(error);
+    }
+  }
+
+  /// Answers every line that waits, oldest first, and lets what each answer starts run, until
+  /// none waits: a line sent meanwhile is answered too.
+  Future<void> answerAllHeld() async {
+    while (held.isNotEmpty) {
+      answerHeld();
+      await pumpEventQueue();
     }
   }
 
