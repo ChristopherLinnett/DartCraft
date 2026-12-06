@@ -251,20 +251,22 @@ bool _exists(Directory folder, String name) =>
     File(p.join(folder.path, name)).existsSync();
 
 /// Releases the [_helper] of a test in [folder] and waits for it to end,
-/// which it does by itself within a moment of being released.
-Future<void> _release(Directory folder) async {
+/// which it does by itself within a moment of being released, answering
+/// whether its record of ending stood by then. A best-effort caller, such as
+/// a test's teardown, lets the answer stand; whoever holds the ending to be
+/// there asks for it.
+Future<bool> _release(Directory folder) {
   File(p.join(folder.path, 'release')).writeAsStringSync('');
-  await _eventually(() => _exists(folder, 'ended'));
+  return _eventually(() => _exists(folder, 'ended'));
 }
 
 /// Releases the stand-in child that a conversation test left in [folder] and
-/// waits for that folder's own record, failing by name if it does not stand:
-/// once this answers, the one helper whose record lives in that folder has
-/// ended, and nothing of it stands past this point.
+/// holds, by name, the record of that ending: once this answers, the one
+/// helper whose record lives in that folder has ended, and nothing of it
+/// stands past this point.
 Future<void> _released(Directory folder) async {
-  File(p.join(folder.path, 'release')).writeAsStringSync('');
   expect(
-    await _eventually(() => _exists(folder, 'ended')),
+    await _release(folder),
     isTrue,
     reason:
         'the helper of ${p.basename(folder.path)} did not end, by its '
@@ -757,6 +759,9 @@ void main() {
       final last = List.filled(1000, 0x65);
       final paused = Completer<void>();
       final letGo = Completer<void>();
+      // Should the test fail before the last word reaches the printing, its
+      // finally lets the talk go to its end without waiting on that word.
+      final letEnd = Completer<void>();
       final answering = shell.converse<int>(
         'held-tool',
         const [],
@@ -772,7 +777,7 @@ void main() {
           paused.complete();
           await letGo.future;
           reading.resume();
-          while (!sizes.contains(last.length)) {
+          while (!sizes.contains(last.length) && !letEnd.isCompleted) {
             await Future<void>.delayed(const Duration(milliseconds: 5));
           }
           await reading.cancel();
@@ -817,6 +822,7 @@ void main() {
         // talk goes on, what stands held comes to it, and the tool ends.
         if (!letGo.isCompleted) letGo.complete();
         if (!tool.exit.isCompleted) tool.exit.complete(0);
+        letEnd.complete();
         unawaited(answering.catchError((_) => 0));
         unawaited(tool.warning.close());
       }
@@ -951,6 +957,48 @@ void main() {
         _exists(folder, 'ended'),
         isFalse,
         reason: 'the helper still held the output',
+      );
+    });
+
+    test('of a tool whose printing fails while it stands stops at the '
+        'fault: what the tool prints after the failure of the reading is '
+        'not taken, and the fault is recorded rather than handed on', () async {
+      final tool = _PrintedThroughTool();
+      final shell = SystemShell(starter: startsAs((_) async => tool));
+      final capturing = shell.capture(
+        'faulty-pipe',
+        const [],
+        directory: folder,
+      );
+      expect(
+        await _eventually(() => tool.printing.made != null),
+        isTrue,
+        reason: 'the capture should have started reading the printing',
+      );
+      tool.printing.add(utf8.encode('said\n'));
+      tool.printing.addError(const FileSystemException('the pipe went'));
+      tool.printing.add(utf8.encode('and more\n'));
+      tool.exit.complete(0);
+      // The warnings pipe stands open, so the capture only waits, and every
+      // chunk the printing sends is handed to a reading still listening.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await tool.warning.close();
+      final captured = await capturing;
+      expect(captured.exitCode, 0);
+      expect(captured.stderr, isEmpty);
+      expect(
+        captured.stdout,
+        'said\n',
+        reason:
+            'a reading that is not a conversation\'s ends at its first '
+            'failure: bytes that came after the fault stand unread',
+      );
+      expect(
+        tool.printing.taken,
+        1,
+        reason:
+            'the pipe handed the reading only what came before its '
+            'failure',
       );
     });
 

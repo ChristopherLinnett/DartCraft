@@ -602,10 +602,18 @@ final class SystemShell implements Shell {
 
 /// The reading of a tool's two pipes, from its start so neither fills, until
 /// the reading is ended ([end]): each chunk comes as it comes to [findings]
-/// and [warnings]. An error of the findings reading is recorded, not handed
-/// on: what waits on the reading waits on its end, and the bytes a failed
-/// reading took are kept as they came.
+/// and [warnings]. A failure of the findings reading is recorded by both of
+/// its constructors, and whoever waits on the reading is never asked to take
+/// the failure itself: what waits on the reading waits on its end, and the
+/// bytes a failed reading took are kept as they came. What a reading does at
+/// that failure after recording it is its constructor's policy, told in
+/// their own words.
 final class _Reading {
+  /// The reading a timed run, a capture and a give-back are handed: [findings]
+  /// and [warnings] take chunks as they come, and the findings reading stops
+  /// at its first failure — recorded there, and the subscription ended by the
+  /// stream's own cancelling — so what a tool prints over a failed pipe after
+  /// it is none of the run.
   _Reading(
     _Tool tool, {
     required void Function(List<int> chunk) findings,
@@ -615,6 +623,7 @@ final class _Reading {
       findings,
       onError: (Object _) => _closeFindings(),
       onDone: _closeFindings,
+      cancelOnError: true,
     );
     _readWarnings(tool, warnings);
   }
@@ -623,7 +632,10 @@ final class _Reading {
   /// [printed] as the tool's own stdout hands it — every chunk, every error
   /// of the reading, and its end, told once the findings pipe closes on its
   /// own whether the warnings pipe has: a helper of the tool holding that
-  /// other pipe is none of the talk's. And whoever reads [printed] holds the
+  /// other pipe is none of the talk's. The failure of the reading is not
+  /// where this one stops: the talk is told of it and may answer it, and what
+  /// the tool prints after it reaches the talk as it comes, until [end]
+  /// stops the reading. And whoever reads [printed] holds the
   /// reading of the findings pipe with it: it stands paused until they read,
   /// and a pause, a resume and a cancel of their reading reach the pipe's
   /// reading, so a talk that is not listening yet, or has stopped to think,
