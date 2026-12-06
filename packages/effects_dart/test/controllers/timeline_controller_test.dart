@@ -3,8 +3,10 @@
 // typed and leaves the slice true, and a drag is paced, one burst and one undo step.
 
 import 'dart:convert';
+import 'dart:math' show max, min;
 
 import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart/src/engine_methods.dart';
 import 'package:effects_dart/src/state/document_door.dart';
 import 'package:effects_dart/src/state/document_reads.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -183,6 +185,83 @@ Harness standInEndingAt(double duration) => Harness()
 void listenToStops(EffectsDocument document) {
   document.composition(main_).layers.addListener(() {});
   document.composition(main_).settings.addListener(() {});
+}
+
+/// A stand-in of the recordings' first composition — ten seconds at thirty frames a second —
+/// with the layer [atEnd] standing at the given points, that answers every `layer.timing` call
+/// as the engine holds a layer's time. The engine clamps each point to where it can go and
+/// keeps it there: crates/engine/src/cmd/layer/timing.rs at the pinned engine gives an in point
+/// `(in + d).max(0.min(in))`, never past its out less one frame, and an out point
+/// `(out + d).min(duration.max(out))`, never past its in plus one frame — so a point already
+/// standing past the composition's start, or past its end, takes nothing of a further amount
+/// past that limit and takes every amount back, and the whole of each call is measured from
+/// where the point stands now, not from where it began.
+final class TimingStandIn {
+  TimingStandIn({required double inPoint, required double outPoint})
+    : _in = _frames(inPoint),
+      _out = _frames(outPoint) {
+    harness.engine.composition(_points());
+    harness.transport.answerRequest = answer;
+  }
+
+  static const double frameRate = 30;
+  static const double duration = 10;
+  static const int _durationFrames = 300; // duration * frameRate, whole
+
+  final Harness harness = Harness();
+
+  int _in;
+  int _out;
+
+  /// Where the stand-in, as the engine, holds the layer's in point, in seconds.
+  double get inPoint => _in / frameRate;
+
+  /// Where the stand-in, as the engine, holds the layer's out point, in seconds.
+  double get outPoint => _out / frameRate;
+
+  /// Answers requests as the stand-in always does, and a `layer.timing` call with the points
+  /// the engine's rule above leaves them at, re-reading as the engine does to whole frames.
+  Object? answer(String method, Map<String, Object?> request) {
+    if (method == EngineMethods.exec &&
+        request['command'] == EngineCommandIds.layerTiming) {
+      final Map<String, Object?> params =
+          request['params']! as Map<String, Object?>;
+      final List<int> layers = (params['layers']! as List<Object?>).cast<int>();
+      if (layers.length != 1 || layers.first != atEnd) {
+        throw StateError(
+          'this stand-in holds the one layer $atEnd, not $layers',
+        );
+      }
+      if (params['delta'] case final num seconds) {
+        final int frames = _frames(seconds.toDouble());
+        _in += frames;
+        _out += frames;
+      }
+      if (params['inDelta'] case final num seconds) {
+        final int frames = _frames(seconds.toDouble());
+        _in = min(max(_in + frames, min(0, _in)), _out - 1);
+      }
+      if (params['outDelta'] case final num seconds) {
+        final int frames = _frames(seconds.toDouble());
+        _out = max(min(_out + frames, max(_durationFrames, _out)), _in + 1);
+      }
+      harness.engine.composition(_points());
+    }
+    return <String, Object?>{};
+  }
+
+  /// The composition as it stands in the stand-in's reply: the layer at the points held.
+  String _points() => withField(
+    withField(recorded('facts.fields.2.get_comp'), <Object>[
+      'layers',
+      0,
+      'in',
+    ], inPoint),
+    <Object>['layers', 0, 'out'],
+    outPoint,
+  );
+
+  static int _frames(double seconds) => (seconds * frameRate).round();
 }
 
 void main() {
@@ -1316,6 +1395,152 @@ void main() {
         reason: 'neither drag moves the layer',
       );
     });
+  });
+
+  group('a trim drag of a point standing past its limit stops where the engine '
+      'holds it', () {
+    test(
+      'one begun before the start, turned back past it, ends at the finger',
+      () async {
+        final TimingStandIn engine = TimingStandIn(inPoint: -2, outPoint: 2);
+        final Harness h = engine.harness;
+        final ManualFrames frames = ManualFrames();
+        final TimelineController timeline = TimelineController(
+          h.document,
+          frames: frames,
+        );
+        listenToStops(h.document);
+        await settle();
+        final DocumentGesture<double> drag = timeline.beginTrimIn(
+          composition: main_,
+          layers: <int>[atEnd],
+          frameRate: 30,
+        )..update(1);
+        frames.frame();
+        await settle();
+        expect(drag.pending.value, 1.0);
+        expect(engine.inPoint, -1.0, reason: 'the first second is taken whole');
+        // The finger turns back toward the start. The point now stands inside it, and the engine
+        // holds it against a point standing outside taking any further amount outside: the drag
+        // must see the same hold, at the place its last answer left the point.
+        drag.update(0.5);
+        frames.frame();
+        await settle();
+        expect(
+          engine.inPoint,
+          -1.0,
+          reason: 'the engine holds the point against the outward amount',
+        );
+        expect(
+          drag.pending.value,
+          1.0,
+          reason:
+              'pending shows the point as the engine holds it after its answer',
+        );
+        drag.update(1);
+        frames.frame();
+        await settle();
+        await drag.end();
+        expect(
+          engine.inPoint,
+          -1.0,
+          reason: 'the drag ends with the point where the finger left it',
+        );
+        expect(
+          h.document
+              .composition(main_)
+              .layers
+              .value!
+              .layers
+              .firstWhere((LayerState layer) => layer.id == atEnd)
+              .inPoint,
+          -1.0,
+          reason: 'and the layers slice says the same',
+        );
+        await expectDragSent(
+          commandParams(h.transport),
+          Dragged.inPoint,
+          layers: <int>[atEnd],
+          amounts: <double>[1.0],
+          reason:
+              'one call of the second the engine took, and none of the outward '
+              'amount it held the point against',
+        );
+      },
+    );
+
+    test(
+      'one begun past the end, turned further past it, ends at the finger',
+      () async {
+        final TimingStandIn engine = TimingStandIn(inPoint: 0, outPoint: 12);
+        final Harness h = engine.harness;
+        final ManualFrames frames = ManualFrames();
+        final TimelineController timeline = TimelineController(
+          h.document,
+          frames: frames,
+        );
+        listenToStops(h.document);
+        await settle();
+        final DocumentGesture<double> drag = timeline.beginTrimOut(
+          composition: main_,
+          layers: <int>[atEnd],
+          frameRate: 30,
+        )..update(-1);
+        frames.frame();
+        await settle();
+        expect(drag.pending.value, -1.0);
+        expect(
+          engine.outPoint,
+          11.0,
+          reason: 'the first second is taken whole',
+        );
+        // The finger turns back toward the end: the engine holds the point, which still stands
+        // past the end, against the further outward amount, and the drag must see that hold.
+        drag.update(-0.5);
+        frames.frame();
+        await settle();
+        expect(
+          engine.outPoint,
+          11.0,
+          reason: 'the engine holds the point against the outward amount',
+        );
+        expect(
+          drag.pending.value,
+          -1.0,
+          reason:
+              'pending shows the point as the engine holds it after its answer',
+        );
+        drag.update(-1);
+        frames.frame();
+        await settle();
+        await drag.end();
+        expect(
+          engine.outPoint,
+          11.0,
+          reason: 'the drag ends with the point where the finger left it',
+        );
+        expect(
+          h.document
+              .composition(main_)
+              .layers
+              .value!
+              .layers
+              .firstWhere((LayerState layer) => layer.id == atEnd)
+              .outPoint,
+          11.0,
+          reason: 'and the layers slice says the same',
+        );
+        await expectDragSent(
+          commandParams(h.transport),
+          Dragged.outPoint,
+          layers: <int>[atEnd],
+          amounts: <double>[-1.0],
+          reason:
+              'one call of the second the engine took, and none of the outward '
+              'amount it held the point against',
+        );
+      },
+    );
   });
 
   group('a drag trims and moves the layers it was begun with, whoever changes '

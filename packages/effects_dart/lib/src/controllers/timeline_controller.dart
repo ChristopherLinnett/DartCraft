@@ -196,9 +196,11 @@ final class TimelineController extends DocumentController {
   /// stop, so `pending` is then true of every layer and one call goes a frame.
   ///
   /// The places the points may go are weighed from the composition's `layers` and `settings`
-  /// slices as they stand when the drag begins: the engine answers an amount it stopped with
-  /// nothing, so the drag says its stops itself, from those slices, and sends only what the
-  /// engine will hold while nothing else moves the points.
+  /// slices as they stand when the drag begins, and the stop at the composition's own start or
+  /// end then follows the point as the engine holds it: a point that stands past it already takes
+  /// no amount further past it, and comes back with every amount that does, so the drag says its
+  /// stops from those slices and from where its own answered calls leave the points, and sends
+  /// only what the engine will hold while nothing else moves the points.
   ///
   /// A drag of one layer and a drag of several both send amounts, the next from where its own
   /// answered calls left the points. This is what a writer outside the document can expect of
@@ -240,7 +242,7 @@ final class TimelineController extends DocumentController {
 
   /// A drag of [layers] of [composition] whose value is seconds since it began, sent as the whole
   /// frames it has gone further than the engine has taken, as the amount [what] says: a move, or
-  /// a trim of one point that keeps to the frames [_trimStops] weighs.
+  /// a trim of one point kept between the stops [_trimStops] weighs for the frames it has taken.
   ///
   /// The engine takes an amount, not a place, and rounds each to a frame of its own, so amounts
   /// that were not whole frames would each lose their remainder.
@@ -258,8 +260,11 @@ final class TimelineController extends DocumentController {
     // The layers the drag changes are the ones it was named with at the begin: whoever changes
     // the list afterwards is not changing them.
     final List<int> named = List<int>.of(layers);
-    final (int low, int high) = what == _Retiming.move
-        ? _anyFrames
+    final (
+      int Function(int taken) low,
+      int Function(int taken) high,
+    ) = what == _Retiming.move
+        ? ((int taken) => _anyFrames.$1, (int taken) => _anyFrames.$2)
         : _trimStops(
             composition,
             named,
@@ -272,12 +277,21 @@ final class TimelineController extends DocumentController {
     // nothing else moves the points no call crosses a stop, so every frame between the last
     // answer and this one is taken, and none is asked a second time.
     int taken = 0;
+    // Where the drag may stand now: the stops weighed against the frames taken, so an offer
+    // past one is fitted to the stop itself — the place the engine's last answer left the
+    // point — and never past it.
+    int heldFrames(double seconds) =>
+        min(max(framesOf(seconds), low(taken)), high(taken));
     return beginGesture<double>(
       from: 0,
-      fit: (double seconds) =>
-          min(max(framesOf(seconds), low), high) / frameRate,
+      fit: (double seconds) => heldFrames(seconds) / frameRate,
       send: (double seconds) async {
-        final int frames = framesOf(seconds);
+        // Weighed again as the call goes out: a value shown while a call was on its way was
+        // fitted to where the stops stood before that answer, and the point now stands further.
+        // An amount the re-weighing brings to nothing still rides — the engine takes it with
+        // nothing to do, folded into the drag's one step, and a send that handed no command
+        // would leave the gesture with nothing it had sent to end on.
+        final int frames = heldFrames(seconds);
         final double amount = (frames - taken) / frameRate;
         await engine.layer.timing(
           layers: named,
@@ -300,14 +314,21 @@ final class TimelineController extends DocumentController {
 
   /// The frames a trim drag of [layers] of [composition] may go between, of [frameRate], from
   /// where each layer has its point: the in point's when [trimmingIn], the out point's otherwise.
+  /// Each stop is a function of the frames the drag has taken by then.
   ///
   /// Where the point of a layer may go is weighed as whole frames from where that layer has it,
   /// from the composition's `layers` and `settings` slices as they stand, and the drag is given
-  /// the frames every layer may go with, so it stops where the first of them meets a stop.
+  /// the frames every layer may go with, so it stops where the first of them meets a stop. The
+  /// outward stop follows the point as the engine holds it, and one record serves: the frames
+  /// taken. The point the last answered call left is that layer's beginning plus those frames,
+  /// and the engine, which measures every amount from where the point stands and holds a point
+  /// standing past its limit against every further amount past it — the clamp it puts on each
+  /// point delta — lets an outward drag no further than the point's own place while it stands
+  /// past the limit, and no further than the limit while it stands within it.
   ///
   /// Throws an [InvalidParamsException] that names [composition] when either slice holds nothing
   /// or [layers] names a layer its `layers` slice does not hold.
-  (int, int) _trimStops(
+  (int Function(int taken), int Function(int taken)) _trimStops(
     int composition,
     List<int> layers,
     double frameRate, {
@@ -343,32 +364,57 @@ final class TimelineController extends DocumentController {
     }
     // The frames the point can go from where it has it, for [trim]'s stops as the engine takes
     // them: the other point one frame short of it always, and the composition's start for an in
-    // point and its end for an out point — a point that stands past its one already takes no
-    // amount further past it at all, which is how the engine has it, and none crosses back over
-    // the other point either. Every layer keeps to the frames they all have, so the drag stops
-    // where the first of them meets a stop and, while nothing else moves the points, the engine
-    // never swallows part of a call. Seconds become frames the one way the engine keeps times,
-    // the duration's among them: a point already standing at the end has no room outward, and an
-    // outward drag sends it nothing rather than a frame inward, wherever the seconds round to.
+    // point and its end for an out point — past the limit already, as said above, the stop is the
+    // point's own place, and none crosses back over the other point either. Every layer keeps to
+    // the frames they all have, so the drag stops where the first of them meets a stop and, while
+    // nothing else moves the points, the engine never swallows part of a call. Seconds become
+    // frames the one way the engine keeps times, the duration's among them: a point already
+    // standing at the end has no room outward, and an outward drag sends it nothing rather than
+    // a frame inward, wherever the seconds round to.
     int framesOf(double seconds) => _wholeFrames(seconds, frameRate);
-    var (int low, int high) = _anyFrames;
-    for (final LayerState layer in dragged) {
-      final int inFrames = framesOf(layer.inPoint);
-      final int outFrames = framesOf(layer.outPoint);
-      if (trimmingIn) {
-        low = max(low, layer.inPoint >= 0 ? -inFrames : 0);
-        high = min(high, outFrames - 1 - inFrames);
-      } else {
-        low = max(low, inFrames + 1 - outFrames);
-        high = min(
-          high,
-          layer.outPoint > figures.duration
-              ? 0
-              : framesOf(figures.duration) - outFrames,
-        );
-      }
+    final List<(int inFrames, int outFrames)> points =
+        <(int inFrames, int outFrames)>[
+          for (final LayerState layer in dragged)
+            (framesOf(layer.inPoint), framesOf(layer.outPoint)),
+        ];
+    final int endFrames = framesOf(figures.duration);
+    if (trimmingIn) {
+      // A point standing before the start cannot be taken before where its last answer left
+      // it: taken is the least that drag can go again once the start has held it there.
+      return (
+        (int taken) {
+          var low = _anyFrames.$1;
+          for (final (int inFrames, int _) in points) {
+            low = max(low, min(taken, -inFrames));
+          }
+          return low;
+        },
+        (int taken) {
+          var high = _anyFrames.$2;
+          for (final (int inFrames, int outFrames) in points) {
+            high = min(high, outFrames - 1 - inFrames);
+          }
+          return high;
+        },
+      );
     }
-    return (low, high);
+    return (
+      (int taken) {
+        var low = _anyFrames.$1;
+        for (final (int inFrames, int outFrames) in points) {
+          low = max(low, inFrames + 1 - outFrames);
+        }
+        return low;
+      },
+      (int taken) {
+        // And past the end the same way held: taken is the greatest that drag can go again.
+        var high = _anyFrames.$2;
+        for (final (int _, int outFrames) in points) {
+          high = min(high, max(taken, endFrames - outFrames));
+        }
+        return high;
+      },
+    );
   }
 
   /// The frames of [frameRate] that [seconds] makes: the nearer whole frame, which is what the
