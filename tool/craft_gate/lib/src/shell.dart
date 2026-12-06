@@ -68,11 +68,20 @@ abstract interface class Shell {
 
   /// Starts [executable] with [arguments] in [directory] and answers what
   /// [talk] makes of a conversation with it: [talk] is handed what the process
-  /// prints as it prints it, and what says words to the process's input. The
-  /// input is closed once [talk] has answered, and a process that has not
-  /// ended within [timeout], the conversation and the end together, is ended
-  /// through its own handle, as [endRunning] ends a tool, and the conversation
-  /// throws a [ToolTimedOut] that says what became of it.
+  /// prints as it prints it, and what says words to the process's input. What
+  /// reaches [talk]'s stream is what the reading of the process's output
+  /// meets — each chunk, a failure of the reading, and its end — and whoever
+  /// reads that stream holds the reading of the output with it: while their
+  /// reading is held, the process's printing stands at the process, as it
+  /// does for a reader of the process's own stdout. The input is closed once
+  /// [talk] has answered, and a process that has not ended within [timeout],
+  /// the conversation and the end together, is ended through its own handle,
+  /// as [endRunning] ends a tool, and the conversation throws a
+  /// [ToolTimedOut] that says what became of it. The process's two pipes are
+  /// read until the conversation ends, answered, refused or ended at the
+  /// limit, and read no longer after: what the process or a helper of it
+  /// holds a pipe open for is none of the conversation's then, and holds no
+  /// program with it.
   Future<T> converse<T>(
     String executable,
     List<String> arguments, {
@@ -430,10 +439,18 @@ final class SystemShell implements Shell {
       final words = tool.process.stdin;
       // A tool that has gone breaks the pipe, which its silence says already.
       unawaited(words.done.then<void>((_) {}, onError: (_) {}));
-      unawaited(tool.process.stderr.drain<void>());
+      // The one reading of the tool's two pipes that every tool gets: what it
+      // prints reaches the talk whole — every chunk, every error of the
+      // reading, and its end — through the talk's reading of the pipe's own
+      // reading, so what the talk does not take stands at the tool, and what
+      // it warns is read and left. The reading ends with the conversation
+      // however it ended, and the talk sees the printing end with it: a talk
+      // waiting for the last of what was printed waits on the tool, not on
+      // whatever a helper of the tool holds the other pipe open for.
+      final reading = _Reading.toTalk(tool, warnings: (_) {});
       Future<T> conversation() async {
         try {
-          return await talk(tool.process.stdout, words.add);
+          return await talk(reading.printed, words.add);
         } finally {
           unawaited(words.close().then<void>((_) {}, onError: (_) {}));
         }
@@ -457,6 +474,15 @@ final class SystemShell implements Shell {
         rethrow;
       } on TimeoutException {
         throw ToolTimedOut(executable, timeout, await _ended(tool));
+      } finally {
+        // The conversation is over — its answer taken, its refusal raised, or
+        // its limit reached — and nothing reads the tool's pipes from here.
+        // Both readers end without waiting for the pipes to close: a tool may
+        // leave a helper holding them for as long as that helper lives, and a
+        // reader that waits on it holds this program past the answer, which
+        // is the conversation's own end coming after the conversation's. The
+        // talk still reading sees its printing end with the reading's.
+        await reading.end((_) async {});
       }
     },
   );
@@ -574,35 +600,124 @@ final class SystemShell implements Shell {
   }
 }
 
-/// The reading of a tool's two pipes, from its start so neither fills, each
-/// chunk handed to [findings] or [warnings] as it comes, until the reading is
-/// ended ([end]).
+/// The reading of a tool's two pipes, from its start so neither fills, until
+/// the reading is ended ([end]): each chunk comes as it comes to [findings]
+/// and [warnings]. A failure of the findings reading is recorded by both of
+/// its constructors, and whoever waits on the reading is never asked to take
+/// the failure itself: what waits on the reading waits on its end, and the
+/// bytes a failed reading took are kept as they came. What a reading does at
+/// that failure after recording it is its constructor's policy, told in
+/// their own words.
 final class _Reading {
+  /// The reading a timed run, a capture and a give-back are handed: [findings]
+  /// and [warnings] take chunks as they come, and the findings reading stops
+  /// at its first failure — recorded there, and the subscription ended by the
+  /// stream's own cancelling — so what a tool prints over a failed pipe after
+  /// it is none of the run.
   _Reading(
     _Tool tool, {
     required void Function(List<int> chunk) findings,
     required void Function(List<int> chunk) warnings,
-  }) : _findings = tool.process.stdout.listen(findings),
-       _warnings = tool.process.stderr.listen(warnings) {
-    _closed = Future.wait([
-      _findings.asFuture<void>(),
-      _warnings.asFuture<void>(),
-    ]).then<void>((_) {}, onError: (Object _) {});
+  }) {
+    _findings = tool.process.stdout.listen(
+      findings,
+      onError: (Object _) => _closeFindings(),
+      onDone: _closeFindings,
+      cancelOnError: true,
+    );
+    _readWarnings(tool, warnings);
   }
 
-  final StreamSubscription<List<int>> _findings;
-  final StreamSubscription<List<int>> _warnings;
+  /// The reading a conversation is handed: what the tool prints reaches
+  /// [printed] as the tool's own stdout hands it — every chunk, every error
+  /// of the reading, and its end, told once the findings pipe closes on its
+  /// own whether the warnings pipe has: a helper of the tool holding that
+  /// other pipe is none of the talk's. The failure of the reading is not
+  /// where this one stops: the talk is told of it and may answer it, and what
+  /// the tool prints after it reaches the talk as it comes, until [end]
+  /// stops the reading. And whoever reads [printed] holds the
+  /// reading of the findings pipe with it: it stands paused until they read,
+  /// and a pause, a resume and a cancel of their reading reach the pipe's
+  /// reading, so a talk that is not listening yet, or has stopped to think,
+  /// holds the tool's printing back at the tool as a reader of the tool's
+  /// own stdout holds it. Warnings are read and left: the talk is not owed
+  /// them.
+  _Reading.toTalk(
+    _Tool tool, {
+    required void Function(List<int> chunk) warnings,
+  }) {
+    final printed = StreamController<List<int>>();
+    late final StreamSubscription<List<int>> findings;
+    findings = tool.process.stdout.listen(
+      printed.add,
+      onError: (Object error, StackTrace stack) {
+        _closeFindings();
+        printed.addError(error, stack);
+      },
+      onDone: () {
+        _closeFindings();
+        // The end of the tool's own printing is the end of what reaches the
+        // talk; a stream that answers no one never finishes closing, so the
+        // closing is not waited on.
+        unawaited(printed.close());
+      },
+    );
+    // The printing stands at the tool until the talk reads it: see the
+    // constructor's words.
+    findings.pause();
+    printed
+      ..onListen = findings.resume
+      ..onPause = findings.pause
+      ..onResume = findings.resume
+      ..onCancel = findings.cancel;
+    _findings = findings;
+    _talk = printed;
+    _readWarnings(tool, warnings);
+  }
+
+  late final StreamSubscription<List<int>> _findings;
+  late final StreamSubscription<List<int>> _warnings;
+
+  /// The stream the printing of a reading made by [_Reading.toTalk] reaches
+  /// the talk through, stood once at its start; the readings that keep their
+  /// findings stand it at none and hand it out to no one.
+  StreamController<List<int>>? _talk;
+
+  /// What the tool prints, in a reading made by [_Reading.toTalk].
+  late final Stream<List<int>> printed = _talk!.stream;
+
+  /// Completed once the findings pipe has closed on its own, by its end or by
+  /// an error of the reading, whether or not the warnings pipe has.
+  final _findingsClosed = Completer<void>();
 
   /// Completed once both pipes have closed.
   late final Future<void> _closed;
 
+  void _closeFindings() {
+    if (!_findingsClosed.isCompleted) _findingsClosed.complete();
+  }
+
+  void _readWarnings(_Tool tool, void Function(List<int> chunk) warnings) {
+    _warnings = tool.process.stderr.listen(warnings);
+    // A subscription answers its end to one asker only — the completer is
+    // the one place findings' end is heard.
+    _closed = Future.wait([_findingsClosed.future, _warnings.asFuture<void>()])
+        .then<void>((_) {}, onError: (Object _) {});
+  }
+
   /// Waits for what [wait] makes of the closing of both pipes, and then stops
   /// reading them: a pipe still read keeps this program alive, and what a
-  /// tool left running may hold its pipes open for as long as it lives.
+  /// tool left running may hold its pipes open for as long as it lives. A
+  /// reading made by [_Reading.toTalk] ends its talk's stream too, so a talk
+  /// still reading sees the printing end with the reading, as it would the
+  /// tool's own printing stopping: the closing comes after the findings
+  /// reading is stopped, so nothing is added after it, and a close that
+  /// answers no one never finishes, so it is not waited on.
   Future<void> end(Future<void> Function(Future<void> closed) wait) async {
     await wait(_closed);
     await _findings.cancel();
     await _warnings.cancel();
+    unawaited(_talk?.close());
   }
 }
 

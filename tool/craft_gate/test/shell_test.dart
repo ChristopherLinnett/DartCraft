@@ -120,11 +120,104 @@ final class _Recorded {
   }
 }
 
+/// The handle of a tool whose two pipes a test prints through: what the
+/// reading of its printing and of its warnings meets — a chunk, an error of
+/// the reading, its end — is what the test puts into [printing] and [warning],
+/// and its exit stands where the test stands it. Nothing of the machine is
+/// here: nothing was started, no number names it, and an ask to end it, which
+/// the shell makes through this handle and no other, is only counted.
+final class _PrintedThroughTool implements Process {
+  /// The tool's printing, counted as its reader takes it.
+  final _CountedPrinting printing = _CountedPrinting();
+
+  /// The tool's warnings.
+  final StreamController<List<int>> warning = StreamController();
+
+  /// The exit code: stood, by the test, for the moment it says the tool ended.
+  final Completer<int> exit = Completer<int>();
+
+  /// How many times the shell has asked this tool to end, through the handle
+  /// it holds and no other.
+  int get endAsks => _endAsks;
+  int _endAsks = 0;
+
+  @override
+  int get pid => 4343;
+
+  @override
+  Stream<List<int>> get stdout => printing;
+
+  @override
+  Stream<List<int>> get stderr => warning.stream;
+
+  @override
+  Future<int> get exitCode => exit.future;
+
+  @override
+  final IOSink stdin = IOSink(StreamController<List<int>>());
+
+  @override
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
+    _endAsks++;
+    return true;
+  }
+}
+
+/// The printing pipe of a [_PrintedThroughTool]: every chunk it hands to its
+/// reader is counted in [taken], and the reading they made stands as [made],
+/// so a test counts what the tool's reader took and sees whether that reading
+/// stands paused — through the stream's own API and no other.
+final class _CountedPrinting extends Stream<List<int>> {
+  /// How many chunks this pipe's reader has taken so far.
+  int taken = 0;
+
+  /// The reading a reader made of this pipe, once one stands.
+  StreamSubscription<List<int>>? made;
+
+  final StreamController<List<int>> _in = StreamController();
+
+  /// Prints [chunk] on the pipe.
+  void add(List<int> chunk) => _in.add(chunk);
+
+  /// Fails the reading of the pipe.
+  void addError(Object error, [StackTrace? stackTrace]) =>
+      _in.addError(error, stackTrace);
+
+  /// Ends the pipe.
+  void close() => _in.close();
+
+  @override
+  StreamSubscription<List<int>> listen(
+    void Function(List<int> event)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) {
+    final reading = _in.stream.listen(
+      (chunk) {
+        taken++;
+        onData?.call(chunk);
+      },
+      onError: onError,
+      onDone: onDone,
+      cancelOnError: cancelOnError,
+    );
+    made = reading;
+    return reading;
+  }
+}
+
 /// How long a test reads the output of a program that made one call of the
 /// shell before it fails, by name, as held open: past the life of every
 /// stand-in, so a read the stand-ins hold ends before it, and the test says
 /// what held it.
 const _readBound = Duration(seconds: 60);
+
+/// How long the program of the conversation stand-in has to end once it has
+/// printed its answer: well inside the forty seconds its tool's child stands
+/// by, so an end that came in time is a program whose readers ended while the
+/// pipe they read was still held, and not the pipe ending under it.
+const _heldEndedWithin = Duration(seconds: 10);
 
 /// Runs [script] by [_oneCall]'s [call] in [folder], and reads the program's
 /// output to its end, as a pipe's reader does: the program's own pipes close
@@ -158,10 +251,27 @@ bool _exists(Directory folder, String name) =>
     File(p.join(folder.path, name)).existsSync();
 
 /// Releases the [_helper] of a test in [folder] and waits for it to end,
-/// which it does by itself within a moment of being released.
-Future<void> _release(Directory folder) async {
+/// which it does by itself within a moment of being released, answering
+/// whether its record of ending stood by then. A best-effort caller, such as
+/// a test's teardown, lets the answer stand; whoever holds the ending to be
+/// there asks for it.
+Future<bool> _release(Directory folder) {
   File(p.join(folder.path, 'release')).writeAsStringSync('');
-  await _eventually(() => _exists(folder, 'ended'));
+  return _eventually(() => _exists(folder, 'ended'));
+}
+
+/// Releases the stand-in child that a conversation test left in [folder] and
+/// holds, by name, the record of that ending: once this answers, the one
+/// helper whose record lives in that folder has ended, and nothing of it
+/// stands past this point.
+Future<void> _released(Directory folder) async {
+  expect(
+    await _release(folder),
+    isTrue,
+    reason:
+        'the helper of ${p.basename(folder.path)} did not end, by its '
+        'own record, within the moment a released helper takes',
+  );
 }
 
 /// Matches what a timed run of [executable] throws when its tool outlived
@@ -518,6 +628,205 @@ void main() {
       expect(await shell.endRunning(), isA<ToolGone>());
       expect(await talking, isEmpty);
     });
+
+    // A conversation whose tool ends with a helper still holding one of its
+    // pipes open: the stand-in tool starts a child that keeps the stderr the
+    // two of them share, answers, and ends. The reading cannot be seen from
+    // here, so the conversation runs in a program of its own
+    // (`test/stderr_holding_program.dart`), and its own end is what the test
+    // reads: a pipe still read keeps the program that read it standing, as
+    // every one-call program of this file relies, so a program still standing
+    // past its answer says a reader of the tool's pipes is. The bound is
+    // well inside the forty seconds the tool's child stands by, so an end
+    // that came in time is readers ending while the pipe was held — and the
+    // child's record, unwritten, says it was the reader that ended, not the
+    // pipe. Each ending stands in a folder of its own, where one helper's
+    // release and record are that helper's alone: a record seen in a folder
+    // says the helper of that folder ended, and no other helper's writing
+    // answers for it. Each ending's helper is released, and the wait for its
+    // own record is the test's last word on it, before the next ending
+    // begins: nothing the test started stands once the test is done — and a
+    // test that fails partway is released folder by folder all the same, each
+    // wait named for the helper it waits on.
+    test('ends its reading of the tool\'s pipes however it ended: answered, '
+        'refused, or ended at its limit. A child of the tool still holding '
+        'the stderr open holds no program past the answer', () async {
+      final program = p.join(
+        Directory.current.path,
+        'test',
+        'stderr_holding_program.dart',
+      );
+      for (final (ending, seconds, answer) in [
+        ('answered', 20, 'returned answered one'),
+        ('threw', 20, 'refused'),
+        ('silent', 2, 'timed out'),
+      ]) {
+        final held = Directory(p.join(folder.path, ending))..createSync();
+        addTearDown(() => _released(held));
+        final result =
+            await Process.run(Platform.resolvedExecutable, [
+              '--packages=${await Isolate.packageConfig}',
+              program,
+              ending,
+              '$seconds',
+            ], workingDirectory: held.path).timeout(
+              _heldEndedWithin,
+              onTimeout: () => fail(
+                'the program of the $ending conversation was still standing '
+                'after ${_heldEndedWithin.inSeconds} s: a reading of the tool\'s '
+                'stderr is still listening past the answer',
+              ),
+            );
+        expect(result.stdout, contains(answer));
+        expect(
+          _exists(held, 'ended'),
+          isFalse,
+          reason: 'the stand-in\'s child ended before the program did',
+        );
+        await _released(held);
+      }
+    });
+
+    // The findings pipe of a tool is Dart's own to fail: a read of it can
+    // come back faulty while the tool stands and prints no further word. The
+    // talk is the one owed what the reading meets, so a failure of it is the
+    // talk's — the whole answer is not taken to be what came before, and the
+    // talk is not left to the limit, told of a timeout instead of the fault.
+    test('hands the talk the failure of a reading of what the tool prints, '
+        'and does not leave the talk to the limit or give what came before '
+        'as the whole answer', () async {
+      for (final pipeEnds in [false, true]) {
+        final tool = _PrintedThroughTool();
+        final shell = SystemShell(starter: startsAs((_) async => tool));
+        final answering = shell.converse<String>(
+          'faulty-pipe',
+          const [],
+          directory: folder,
+          timeout: const Duration(seconds: 5),
+          talk: (printed, say) async {
+            final parts = <String>[];
+            final lines = StreamIterator(
+              printed.transform(utf8.decoder).transform(const LineSplitter()),
+            );
+            while (await lines.moveNext()) {
+              parts.add(lines.current);
+            }
+            await lines.cancel();
+            return parts.join(' ');
+          },
+        );
+        expect(
+          await _eventually(() => tool.printing.made != null),
+          isTrue,
+          reason: 'the conversation did not read the tool\'s printing',
+        );
+        tool.printing.add(utf8.encode('one\n'));
+        tool.printing.addError(const FileSystemException('the pipe went'));
+        if (pipeEnds) tool.printing.close();
+        tool.exit.complete(0);
+        await expectLater(
+          answering,
+          throwsA(
+            isA<FileSystemException>().having(
+              (e) => e.message,
+              'message',
+              'the pipe went',
+            ),
+          ),
+          reason: pipeEnds
+              ? 'what came before the failed reading stood as the whole answer'
+              : 'the talk was left to the limit while the fault went untold',
+        );
+        expect(
+          tool.endAsks,
+          0,
+          reason:
+              'a conversation told of its tool\'s faulty printing has '
+              'nothing to end the tool for',
+        );
+        await tool.warning.close();
+      }
+    });
+
+    test('holds the tool\'s printing back while the talk holds its reading '
+        'of the answer: what the conversation has taken of the tool\'s '
+        'output stays bounded by what the talk reads, as a reader of the '
+        'tool\'s own stdout bounds it', () async {
+      final tool = _PrintedThroughTool();
+      final shell = SystemShell(starter: startsAs((_) async => tool));
+      final first = utf8.encode('one\n');
+      final heldBack = List.filled(100, 0x78);
+      final last = List.filled(1000, 0x65);
+      final paused = Completer<void>();
+      final letGo = Completer<void>();
+      // Should the test fail before the last word reaches the printing, its
+      // finally lets the talk go to its end without waiting on that word.
+      final letEnd = Completer<void>();
+      final answering = shell.converse<int>(
+        'held-tool',
+        const [],
+        directory: folder,
+        timeout: const Duration(seconds: 20),
+        talk: (printed, say) async {
+          final sizes = <int>[];
+          final reading = printed.listen((chunk) => sizes.add(chunk.length));
+          while (!sizes.contains(first.length)) {
+            await Future<void>.delayed(const Duration(milliseconds: 5));
+          }
+          reading.pause();
+          paused.complete();
+          await letGo.future;
+          reading.resume();
+          while (!sizes.contains(last.length) && !letEnd.isCompleted) {
+            await Future<void>.delayed(const Duration(milliseconds: 5));
+          }
+          await reading.cancel();
+          return sizes.length;
+        },
+      );
+      expect(
+        await _eventually(() => tool.printing.made != null),
+        isTrue,
+        reason: 'the conversation did not read the tool\'s printing',
+      );
+      tool.printing.add(first);
+      await paused.future;
+      final takenByThen = tool.printing.taken;
+      for (var held = 0; held < 500; held++) {
+        tool.printing.add(heldBack);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      try {
+        expect(
+          tool.printing.taken - takenByThen,
+          lessThan(10),
+          reason:
+              'the reading kept taking the tool\'s printing while the '
+              'talk held its reading of the answer: a reader of the tool\'s '
+              'own stdout would have held the printing back at the tool',
+        );
+        expect(
+          tool.printing.made!.isPaused,
+          isTrue,
+          reason:
+              'the reading of the tool\'s printing did not stand paused '
+              'while the talk was paused',
+        );
+        letGo.complete();
+        tool.exit.complete(0);
+        tool.printing.add(last);
+        expect(await answering, 502);
+        expect(tool.printing.taken, 502);
+      } finally {
+        // Whatever the test found, the conversation is let to its end: the
+        // talk goes on, what stands held comes to it, and the tool ends.
+        if (!letGo.isCompleted) letGo.complete();
+        if (!tool.exit.isCompleted) tool.exit.complete(0);
+        letEnd.complete();
+        unawaited(answering.catchError((_) => 0));
+        unawaited(tool.warning.close());
+      }
+    });
   });
 
   group('a read', () {
@@ -648,6 +957,48 @@ void main() {
         _exists(folder, 'ended'),
         isFalse,
         reason: 'the helper still held the output',
+      );
+    });
+
+    test('of a tool whose printing fails while it stands stops at the '
+        'fault: what the tool prints after the failure of the reading is '
+        'not taken, and the fault is recorded rather than handed on', () async {
+      final tool = _PrintedThroughTool();
+      final shell = SystemShell(starter: startsAs((_) async => tool));
+      final capturing = shell.capture(
+        'faulty-pipe',
+        const [],
+        directory: folder,
+      );
+      expect(
+        await _eventually(() => tool.printing.made != null),
+        isTrue,
+        reason: 'the capture should have started reading the printing',
+      );
+      tool.printing.add(utf8.encode('said\n'));
+      tool.printing.addError(const FileSystemException('the pipe went'));
+      tool.printing.add(utf8.encode('and more\n'));
+      tool.exit.complete(0);
+      // The warnings pipe stands open, so the capture only waits, and every
+      // chunk the printing sends is handed to a reading still listening.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await tool.warning.close();
+      final captured = await capturing;
+      expect(captured.exitCode, 0);
+      expect(captured.stderr, isEmpty);
+      expect(
+        captured.stdout,
+        'said\n',
+        reason:
+            'a reading that is not a conversation\'s ends at its first '
+            'failure: bytes that came after the fault stand unread',
+      );
+      expect(
+        tool.printing.taken,
+        1,
+        reason:
+            'the pipe handed the reading only what came before its '
+            'failure',
       );
     });
 
