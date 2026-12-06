@@ -154,7 +154,12 @@ final class DocumentGesture<T extends Object> {
   /// no refusal. A refusal is terminal: the ending it begins sends nothing and waits for no
   /// read at all — neither the one whose refusal ended the gesture, nor one the refusal left
   /// waiting, nor a readiness whose answer no send of that ending will weigh — and what answers
-  /// after it is told to nobody, whether it succeeds or fails. The live gesture's first call waits for it, and so does every ending the condition names:
+  /// after it is told to nobody, whether it succeeds or fails. It is terminal the same way
+  /// when it arrives while an ending is already waiting: an ending waits on a read only while
+  /// its answer can still reach one of that ending's sends, so the refusal that ends the
+  /// sending ends the waiting with it, at the moment it arrives, with the read or the
+  /// readiness still holding its answer. The live gesture's first call waits for it, and so
+  /// does every ending the condition names:
   /// a [cancel] after a send, and an [end]'s last value — an end's value even when the first
   /// weighing of it left nothing to send, because the answer can make that value sendable.
   /// Endings the condition does not name — a [cancel] that has sent nothing, and an [end] of a
@@ -244,6 +249,14 @@ final class DocumentGesture<T extends Object> {
   /// What completes when the gesture has ended.
   final Completer<void> _settled = Completer<void>();
 
+  /// What completes once the gesture keeps a failure — the first refusal of one of its calls
+  /// or reads, or a `fit`'s own failure at a weighing: the one moment its ending can send
+  /// nothing more, whatever answers afterwards. A wait an ending has taken on a read its own
+  /// sends would weigh ends with this, the same way [_endingMaySend] would have refused the
+  /// wait had the failure come first: an answer no send of the ending can weigh any more
+  /// waits for nobody.
+  final Completer<void> _failed = Completer<void>();
+
   /// The burst, which has ended once the document was told so.
   late final Future<void> _burst;
 
@@ -262,6 +275,13 @@ final class DocumentGesture<T extends Object> {
   /// with, says nothing of whether the edit landed. The first failure stands, so while this is
   /// true the gesture's error is the weighing's own.
   bool _fitFailedAfterAnswer = false;
+
+  /// What a [cancel]'s take-back was refused with at the engine, if it was refused at all:
+  /// the reading of the history it made or the undo it asked. How the gesture ended stands in
+  /// its error whatever the take-back met — the first failure holds there — but a refusal of
+  /// the take-back is the cancel's own ask refused, and is what the cancel is thrown back
+  /// with; see [cancel].
+  CraftException? _takeBackRefusal;
 
   /// The latest value [update] was given, as it was given, or `null` before the first: what
   /// [_weigh] weighs through the fit whenever what the fit weighs from may have moved.
@@ -301,6 +321,15 @@ final class DocumentGesture<T extends Object> {
   /// back.
   final int _changesAtStart;
 
+  /// How many calls that can change the document the document's door had counted when a
+  /// [cancel]'s take-back decided that the document is as it was: the gesture's own calls,
+  /// and its own undo step among them once that is handed on, and nothing else — the count
+  /// is taken at the decision itself, and where an undo follows, as it is handed on, with
+  /// nothing between. A count that has moved past this by the time the ending is done was
+  /// moved by a call the answer did not weigh: the document no longer stands where the
+  /// take-back left it, and a [cancel] that decided true answers false.
+  int _changesAtRestore = 0;
+
   /// How many calls the gesture has handed to [_send].
   int _sends = 0;
 
@@ -331,8 +360,10 @@ final class DocumentGesture<T extends Object> {
   /// stands: what a `fit` left behind a call the engine answered is this gesture's error and is
   /// no refusal of that call, which a [cancel] heard with it takes back.
   /// A gesture that holds one has ended or is ending, and has stopped taking values before its
-  /// listeners are told; [end] throws it, and so does [cancel], but for those two of the
-  /// package's own, which it answers `false`.
+  /// listeners are told; [end] throws it, and so does [cancel] — but for those two of the
+  /// package's own, which it answers `false`, and but where the take-back was itself refused,
+  /// when [cancel] throws that refusal of its own ask while this stands as how the gesture
+  /// ended.
   ValueListenable<CraftException?> get error => _error;
 
   /// Completes once every call the gesture has sent so far to change the document has been
@@ -428,13 +459,18 @@ final class DocumentGesture<T extends Object> {
   /// `false`, or the failure it ended with thrown. A gesture the `fit` failed on while it weighed
   /// after a call the engine answered is taken back the same as one cancelled while it was live:
   /// that call's answer stood before the weighing ran, its edit is the gesture's own, and what
-  /// the cancel throws is the `fit`'s failure, not a refusal of the call. A gesture that stopped sending for a change made beside it,
+  /// the cancel throws is the `fit`'s failure, not a refusal of the call — unless the take-back
+  /// is itself refused at the engine, in its reading of the history or in its undo: that refusal
+  /// is the cancel's own ask refused and is what the cancel throws, while the `fit`'s failure
+  /// stays the gesture's `error`. A gesture that stopped sending for a change made beside it,
   /// or for a send callback that broke its contract, answers `false` too, undoes nothing and
   /// tells nothing: such an ending is what this answer weighs, not a refusal to throw back; its
   /// `error` says which it was.
   ///
   /// Throws the [CraftException] a call of the gesture was refused with, the reads and the undo
-  /// of the cancel among them.
+  /// of the cancel among them: where the take-back was refused and the gesture had already ended
+  /// with a failure of its own, the refusal of the take-back is what this throws, for it is the
+  /// refusal the cancel met.
   Future<bool> cancel() async {
     if (_phase == _Phase.live ||
         (_phase == _Phase.closing && _fitFailedAfterAnswer)) {
@@ -446,14 +482,19 @@ final class DocumentGesture<T extends Object> {
     try {
       await _close(sendLast: false);
     } on CraftException catch (failure) {
-      if (!identical(failure, _changeBesideIt) &&
-          !identical(failure, _brokenSend)) {
-        rethrow;
+      if (identical(failure, _changeBesideIt) ||
+          identical(failure, _brokenSend)) {
+        // The gesture stopped sending at a change made beside it, or at a send callback that
+        // broke its contract: this package's own refusals, of what its weighing no longer takes,
+        // after which the document is not known to be as it was. That is what this answer says,
+        // so such an end is answered, not thrown back.
+      } else {
+        // Where the take-back was refused at the engine the cancel is thrown that refusal —
+        // the reading of the history or the undo it asked for itself — which says how the
+        // cancel fared, whatever the gesture had ended with before it. Where the refusal of
+        // the take-back is what ended the gesture too, the two are one and the same failure.
+        throw _takeBackRefusal ?? failure;
       }
-      // The gesture stopped sending at a change made beside it, or at a send callback that
-      // broke its contract: this package's own refusals, of what its weighing no longer takes,
-      // after which the document is not known to be as it was. That is what this answer says,
-      // so such an end is answered, not thrown back.
     }
     return _restored;
   }
@@ -501,7 +542,6 @@ final class DocumentGesture<T extends Object> {
   /// still unsent, a cancel takes the gesture's step back, the burst ends, and a round that
   /// started after it has read every slice.
   Future<void> _settle() async {
-    var changesAtRestore = 0;
     try {
       // What an ending waits for is the one condition: an ending that may still send waits
       // for the call in flight and for the readiness, because the last value it sends is
@@ -510,10 +550,13 @@ final class DocumentGesture<T extends Object> {
       // where the weighing before it left nothing. An ending that sends nothing waits for
       // neither and lets go of its burst at once: the read it would wait on may itself wait
       // on this gesture's burst, which only this ending can release, and waiting for the one
-      // while holding the other would be a cycle no ending but a dispose breaks.
+      // while holding the other would be a cycle no ending but a dispose breaks. Each wait
+      // ends the moment a failure arrives, if that comes first: the refusal that ends an
+      // ending's sending ends its waiting with it, whatever the ending had begun to wait on
+      // before it; see [_failed].
       if (_endingMaySend) {
-        await _flight;
-        await _ready;
+        await _endingWait(_flight);
+        await _endingWait(_ready);
       }
       if (_phase == _Phase.closing && _unsent && _error.value == null) {
         _sendLatest();
@@ -531,14 +574,16 @@ final class DocumentGesture<T extends Object> {
         // edit as the answered call it is; see [_fitFailedAfterAnswer].
         if (_error.value == null || _fitFailedAfterAnswer) {
           _restored = await _takeBack();
-          // What the answer weighs is recorded with the decision: the document may change
-          // again before this ending is done, and an answer that the document is as it was
-          // cannot stand past one.
-          changesAtRestore = DocumentLife.changesMade(_document);
           if (_phase != _Phase.closing) {
             return;
           }
-          if (_restored && _from != null) {
+          if (_restored &&
+              _from != null &&
+              DocumentLife.changesMade(_document) == _changesAtRestore) {
+            // The value the gesture started from is shown while the count stands where the
+            // take-back made its answer: a call handed on through the document while the
+            // undo's reply was out is one that answer never weighed, and the value the
+            // gesture began from is no longer the one the engine holds.
             _show(_from);
           }
         }
@@ -558,11 +603,12 @@ final class DocumentGesture<T extends Object> {
         ]);
       }
       if (_restored &&
-          DocumentLife.changesMade(_document) != changesAtRestore) {
-        // A call went through this document while the ending read it again — one this ending
-        // will not see the answer of, and no read of the ending's was abandoned to learn it:
-        // the count moved from the one the answer was made on. However the take-back stood
-        // when it was decided, the document no longer stands where it left the document.
+          DocumentLife.changesMade(_document) != _changesAtRestore) {
+        // A call went through this document while the ending read it again, after the count
+        // was taken for the answer — one this ending will not see the answer of, and no read
+        // of the ending's was abandoned to learn it: the count moved from the one the answer
+        // was made on. However the take-back stood when it was decided, the document no
+        // longer stands where it left the document.
         _restored = false;
       }
     } finally {
@@ -574,12 +620,17 @@ final class DocumentGesture<T extends Object> {
 
   /// Takes the gesture's own undo step back when the history shows it is the one on top and no
   /// call but the gesture's own was made meanwhile, and answers whether the document is as
-  /// it was when the gesture began. Never throws: what it is refused with is the gesture's error.
+  /// it was when the gesture began. The count this answer weighs is recorded with the decision,
+  /// in [_changesAtRestore]: as each answer is made, and as the undo is handed on — the undo
+  /// counts with the gesture's own calls then, and any call made after it is one this answer
+  /// does not weigh. Never throws: what it is refused with is kept as the gesture's error and
+  /// as what [cancel] is thrown back with; see [_takeBackRefusal].
   Future<bool> _takeBack() async {
     final String? startedAt = _startedAt;
     if (startedAt == null) {
       // Nothing was ever sent: there is no step to take back, and the document is as it was
       // unless some other call was made beside the gesture.
+      _changesAtRestore = _changesAtStart;
       return DocumentLife.changesMade(_document) == _changesAtStart;
     }
     try {
@@ -597,14 +648,26 @@ final class DocumentGesture<T extends Object> {
       }
       if (now.current == startedAt) {
         // Every call left the document as it was, so the engine made no step to take back.
+        // The count the check above weighed stands at the decision: the gesture's own calls
+        // and nothing else.
+        _changesAtRestore = _changesAtStart + _sends;
         return true;
       }
       if (now.previous != startedAt) {
         return false;
       }
-      await _making(_document.engine.edit.undo());
+      final Future<void> undoing = _making(_document.engine.edit.undo());
+      // Recorded as the undo is handed on, with nothing between the count just weighed and
+      // this but the handing on: the door counts a call as it is handed, so the one step the
+      // count has gained is the undo's own — the gesture's step, counted with its calls. A
+      // call made from here on, while the answer is out, is one this answer does not weigh.
+      _changesAtRestore = DocumentLife.changesMade(_document);
+      await undoing;
       return true;
     } on CraftException catch (failure) {
+      // The refusal of the cancel's own ask: its read or its undo. How the gesture ended is
+      // one question, and how the take-back fared another; see [_takeBackRefusal].
+      _takeBackRefusal = failure;
       _fail(failure);
       return false;
     }
@@ -645,6 +708,16 @@ final class DocumentGesture<T extends Object> {
       (_phase == _Phase.closing &&
           _error.value == null &&
           (_sends > 0 || (!_cancelling && _offer != null)));
+
+  /// Waits for [read] as an ending's wait on it: until it answers, or until the gesture keeps
+  /// a failure [_failed], whichever comes first. [read] is a call in flight or a readiness —
+  /// what only an ending's own sends would weigh an answer of — and `null` is no wait at all.
+  /// A refusal is terminal at the moment it arrives: an ending that had begun to wait on such
+  /// a read is released from that waiting by it, with the read still holding its answer, and
+  /// what answers after, with success or with failure, is told to nobody.
+  Future<void> _endingWait(Future<void>? read) => read == null
+      ? Future<void>.value()
+      : Future.any(<Future<void>>[read, _failed.future]);
 
   /// Weighs the latest value the gesture was given through its fit, as what the fit weighs from
   /// stands now, and shows it. Whether it waits to be sent is set before any listener is told,
@@ -861,9 +934,13 @@ final class DocumentGesture<T extends Object> {
     }
   }
 
-  /// Keeps [failure] as the gesture's error, unless it holds one already.
+  /// Keeps [failure] as the gesture's error, unless it holds one already, and completes the
+  /// one signal that an ending holds a failure: every wait an ending took on a read that only
+  /// its own sends would weigh ends with this, whether it was taken before the failure came
+  /// or is taken after.
   void _fail(CraftException failure) {
     if (_error.value == null) {
+      _failed.complete();
       tellListeners(() => _error.value = failure);
     }
   }
