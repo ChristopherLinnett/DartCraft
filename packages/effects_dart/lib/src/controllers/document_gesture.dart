@@ -135,16 +135,28 @@ final class DocumentGesture<T extends Object> {
   ///
   /// [from], when given, is the value the gesture starts from, which the document holds already:
   /// a first value equal to it is not sent, and a cancel shows it while it ends. [fit], when
-  /// given, makes the value to show and to send of each value [update] is given, as a drag of
-  /// layers keeps to whole frames.
+  /// given, weighs the latest value [update] was given into the value to show and to send, as a
+  /// drag of layers keeps to whole frames and to its stops. It is handed that value as it was
+  /// given, never one it made, and weighs it again each time what it weighs from may have moved:
+  /// at each [update], as each call of the gesture is answered while the gesture can still send,
+  /// and once [ready] has answered.
   ///
-  /// A gesture made over a document that has ended is born ended.
+  /// [ready], when given, is called once, as the gesture is made, and the gesture's first call,
+  /// its [end] and its [cancel] wait until it has answered: a read of what the gesture weighs
+  /// from, made before anything is sent. Once it answers, the latest value is weighed again, and
+  /// a frame is asked for when that value now differs from the one last sent. A [ready] that
+  /// fails ends a gesture that could still send with that failure, typed as a call's failure is
+  /// (`error` says how); one that fails once the gesture was cancelled or disposed of tells
+  /// nothing.
+  ///
+  /// A gesture made over a document that has ended is born ended, and calls no [ready].
   DocumentGesture(
     EffectsDocument document, {
     required this._send,
     this._frames = FramePacer.scheduler,
     T? from,
     this._fit,
+    Future<void> Function()? ready,
   }) : _document = document,
        _from = from,
        _sent = from,
@@ -159,6 +171,9 @@ final class DocumentGesture<T extends Object> {
     }
     _burst = document.burst<void>(() => _burstEnd.future);
     _documentEnded.addListener(dispose);
+    if (ready != null) {
+      _ready = _readied(ready);
+    }
   }
 
   /// A key for the `merge` parameter of the calls one gesture sends, which no other gesture made
@@ -213,11 +228,19 @@ final class DocumentGesture<T extends Object> {
   /// Whether a [cancel] left the document as it was when the gesture began.
   bool _restored = false;
 
+  /// The latest value [update] was given, as it was given, or `null` before the first: what
+  /// [_weigh] weighs through the fit whenever what the fit weighs from may have moved.
+  T? _offer;
+
   /// The value last handed to [_send], or the one the gesture started from.
   T? _sent;
 
   /// Whether [pending] holds a value [_send] was not handed yet.
   bool _unsent = false;
+
+  /// What completes once the gesture's `ready` has answered, and at once when it was given none.
+  /// It never fails: a `ready` that fails ends the gesture, which says so itself.
+  Future<void>? _ready;
 
   /// Whether a call is unanswered.
   bool _inFlight = false;
@@ -254,19 +277,20 @@ final class DocumentGesture<T extends Object> {
   /// put words back.
   String? _lastSaid;
 
-  /// The value the gesture shows: the latest it was given, as its `fit` made it, from the first
-  /// [update] until the gesture has ended and the document has read every slice, and `null`
-  /// before and after, when the slices are the truth. Once a call is answered while the gesture
-  /// is still live, the shown value is weighed again through the same `fit`, so what a live
-  /// gesture shows is what its last call sent or what the document now holds — never a fitting
-  /// an answer has left behind. A gesture that is cancelled shows the value it last sent while
-  /// it ends, and the value it started from once its step is taken back.
+  /// The value the gesture shows: the latest it was given, as its `fit` weighs it now, from the
+  /// first [update] until the gesture has ended and the document has read every slice, and
+  /// `null` before and after, when the slices are the truth. It is weighed again at each moment
+  /// the constructor names for `fit`, and the value the gesture sends next is the one it shows,
+  /// so neither is ever a fitting an answer or the `ready` has left behind. A gesture that is
+  /// cancelled shows the value it last sent while it ends, and the value it started from once
+  /// its step is taken back.
   ValueListenable<T?> get pending => _pending;
 
-  /// What a call of the gesture was refused with, or `null` when none was: the engine's typed
-  /// error, the transport's, an [InternalErrorException] for a call that failed with anything
-  /// else, or this package's own [InvalidParamsException] when the gesture stopped sending, for a
-  /// change made beside it or for a send callback that broke its contract (the class doc's rule).
+  /// What a call of the gesture was refused with, or its `ready` failed with, or `null` when
+  /// neither was: the engine's typed error, the transport's, an [InternalErrorException] for a
+  /// call or a `ready` that failed with anything else, or this package's own
+  /// [InvalidParamsException] when the gesture stopped sending, for a change made beside it or
+  /// for a send callback that broke its contract (the class doc's rule).
   /// A gesture that holds one has ended or is ending, and has stopped taking values before its
   /// listeners are told; [end] throws it, and so does [cancel], but for those two of the
   /// package's own, which it answers `false`.
@@ -296,25 +320,18 @@ final class DocumentGesture<T extends Object> {
   /// left the document as it was or a [cancel] took the step back.
   int get answered => _answered;
 
-  /// Gives the gesture its latest [value], which [pending] shows at once and the next frame
-  /// sends, unless a later one replaces it first. A gesture that is no longer live ignores it, so
-  /// an event that arrives late does no harm.
+  /// Gives the gesture its latest [value], which [pending] shows at once, as the gesture's `fit`
+  /// weighs it, and the next frame sends, unless a later one replaces it first. A gesture that is
+  /// no longer live ignores it, so an event that arrives late does no harm.
   void update(T value) {
     if (_phase != _Phase.live) {
       return;
     }
-    final T Function(T value)? fit = _fit;
-    final T shown = fit == null ? value : fit(value);
-    _unsent = !jsonEquals(shown, _sent);
-    _show(shown);
-    if (_phase != _Phase.live) {
-      // A listener ended the gesture as it was shown the value.
-      return;
-    }
-    if (_unsent) {
-      _askForFrame();
-    } else {
-      _takeBackFrameAsk();
+    _offer = value;
+    _weigh();
+    if (_phase == _Phase.live) {
+      // Unless a listener ended the gesture as it was shown the value.
+      _pace();
     }
   }
 
@@ -428,12 +445,16 @@ final class DocumentGesture<T extends Object> {
     }
   }
 
-  /// Brings a gesture that takes no more values to its end: the call in flight is answered, the
-  /// value still unsent is sent, a cancel takes the gesture's step back, the burst ends, and a
-  /// round that started after it has read every slice.
+  /// Brings a gesture that takes no more values to its end: the call in flight and the `ready`
+  /// are answered, the value still unsent is sent, a cancel takes the gesture's step back, the
+  /// burst ends, and a round that started after it has read every slice.
   Future<void> _settle() async {
     try {
       await _flight;
+      // The last value is weighed for good only once the ready has answered: an end made before
+      // then sends it as that answer weighs it, which may leave something to send where the
+      // weighing before it left nothing.
+      await _ready;
       if (_phase == _Phase.closing && _unsent && _error.value == null) {
         _sendLatest();
         await _flight;
@@ -530,6 +551,59 @@ final class DocumentGesture<T extends Object> {
 
   void _show(T? value) => tellListeners(() => _pending.value = value);
 
+  /// Whether the gesture may still send: it is live, or ending by its [end] with no error.
+  bool get _maySend =>
+      _phase == _Phase.live ||
+      (_phase == _Phase.closing && !_cancelling && _error.value == null);
+
+  /// Weighs the latest value the gesture was given through its fit, as what the fit weighs from
+  /// stands now, and shows it. Whether it waits to be sent is set before any listener is told,
+  /// so a listener that gives the gesture a newer value leaves that value's weighing standing.
+  void _weigh() {
+    final T? offer = _offer;
+    if (offer == null) {
+      return;
+    }
+    final T Function(T value)? fit = _fit;
+    final T weighed = fit == null ? offer : fit(offer);
+    _unsent = !jsonEquals(weighed, _sent);
+    _show(weighed);
+  }
+
+  /// Asks for the frame that sends the value that waits, or takes back the one asked for when
+  /// none waits.
+  void _pace() {
+    if (_unsent) {
+      _askForFrame();
+    } else {
+      _takeBackFrameAsk();
+    }
+  }
+
+  /// Waits for [ready] and weighs the latest value again once it has answered. Never throws:
+  /// what it fails with ends a gesture that could still send, and is nothing to one that cannot.
+  Future<void> _readied(Future<void> Function() ready) async {
+    try {
+      await ready();
+    } on CraftException catch (failure) {
+      if (_maySend) {
+        _refused(failure);
+      }
+      return;
+    } on Object catch (error) {
+      if (_maySend) {
+        _refused(failedUntyped('a gesture\'s ready', error));
+      }
+      return;
+    }
+    if (_maySend) {
+      _weigh();
+      if (_phase == _Phase.live) {
+        _pace();
+      }
+    }
+  }
+
   void _askForFrame() {
     if (_takeBackFrame == null && !_inFlight) {
       _takeBackFrame = _frames.nextFrame(_onFrame);
@@ -554,19 +628,13 @@ final class DocumentGesture<T extends Object> {
   }
 
   void _sendLatest() {
-    final T? value = _pending.value;
-    _unsent = false;
-    if (value != null) {
-      final T? before = _sent;
-      _sent = value;
-      _inFlight = true;
-      // The call is the one in flight before any of it runs: a refusal it tells its listeners
-      // as it runs is told of this call, and whoever ends the gesture or waits for its calls
-      // then waits for this one, and not for the call before it, which was answered.
-      final Completer<void> call = Completer<void>();
-      _flight = _making(call.future);
-      call.complete(_call(value, before));
-    }
+    _inFlight = true;
+    // The call is the one in flight before any of it runs: a refusal it tells its listeners as
+    // it runs is told of this call, and whoever ends the gesture or waits for its calls then
+    // waits for this one, and not for the call before it, which was answered.
+    final Completer<void> call = Completer<void>();
+    _flight = _making(call.future);
+    call.complete(_call());
   }
 
   /// Keeps [call] as the last call the gesture made, which [callsAnswered] waits for, and answers
@@ -578,38 +646,23 @@ final class DocumentGesture<T extends Object> {
     return call;
   }
 
-  /// Makes one call with [value], and never throws: what it is refused with ends the gesture.
+  /// Makes one call with the value [pending] shows as it is handed on, the latest value as the
+  /// fit weighs it then, and never throws: what it is refused with ends the gesture.
   ///
   /// Before its first call the gesture reads where the history stands, which is what a cancel
-  /// takes it back to, and waits until the document owes no more rounds of reading, so that
-  /// what the first call weighs from is what the document read of every change answered
-  /// before it. A gesture that was cancelled or disposed of while that read or that wait was
-  /// on its way sends nothing, and the value it last sent is [before] again. A gesture makes
-  /// no call at all once a change has been made beside it: the class doc's rule.
-  Future<void> _call(T value, T? before) async {
+  /// takes it back to, and waits for its `ready`. A gesture that can no longer send by then, or
+  /// whose latest value has come to the one last sent, makes no call. A gesture makes no call
+  /// at all once a change has been made beside it: the class doc's rule.
+  Future<void> _call() async {
     try {
-      if (_startedAt == null) {
-        final String startedAt = (await DocumentLife.history(_document))
-            .current;
-        // The rounds the document owes answer here, where its first call already waits: a
-        // change answered since the gesture was made reaches the slices in one of those
-        // rounds, and no call is weighed from a reading left behind an answer. The wait
-        // cannot live in the send callback itself — from the moment it is handed a value to
-        // the moment it has handed its command to the engine there is nowhere to wait
-        // without leaving the call unhanded, which the send contract refuses.
-        var endedEarly = _cancelling || _phase == _Phase.ended;
-        while (!endedEarly && DocumentLife.roundsMade(_document)) {
-          await _document.refresh();
-          endedEarly = _cancelling || _phase == _Phase.ended;
-        }
-        if (endedEarly) {
-          _sent = before;
-          if (_phase == _Phase.closing) {
-            _show(before);
-          }
-          return;
-        }
-        _startedAt = startedAt;
+      String? startedAt = _startedAt;
+      if (startedAt == null) {
+        startedAt = (await DocumentLife.history(_document)).current;
+        await _ready;
+      }
+      final T? value = _pending.value;
+      if (!_maySend || !_unsent || value == null) {
+        return;
       }
       if (DocumentLife.changesMade(_document) != _changesAtStart + _sends) {
         // A change was made beside the gesture — since its last send, or since it was made.
@@ -619,6 +672,9 @@ final class DocumentGesture<T extends Object> {
         _refused(_changeBesideIt);
         return;
       }
+      _startedAt = startedAt;
+      _sent = value;
+      _unsent = false;
       _sends++;
       // Dart runs the callback to its first await, and the door counts a call the moment it is
       // handed on, so the count read here is what the callback's first step handed on. What it
@@ -639,24 +695,11 @@ final class DocumentGesture<T extends Object> {
         _lastSaid = said;
       }
       _answered++;
-      if (_phase == _Phase.live) {
-        // What the gesture shows is, after every answer, what it sent or what the document
-        // now holds: an offer made while this call was on its way was fitted to where its
-        // `fit` allowed before this answer, and the answer has moved where they stand. The
-        // newest shown value is weighed again through that same `fit`, and what it stands
-        // at now is published in its place — the value the next send would carry, and what
-        // the engine holds once a send finds nothing left to add. No answer is published
-        // without passing through this weighing; the send's own re-weighing at the call
-        // stays the last word on what goes out, should a listener end the gesture between.
-        final T Function(T value)? fit = _fit;
-        final T? shown = _pending.value;
-        if (fit != null && shown != null) {
-          final T refit = fit(shown);
-          if (!jsonEquals(refit, shown)) {
-            _show(refit);
-            _unsent = !jsonEquals(refit, _sent);
-          }
-        }
+      if (_maySend) {
+        // The answer may have moved what the fit weighs from: the latest value is weighed
+        // again, an end's last value among them, so what is shown and sent next is never a
+        // fitting this answer has left behind.
+        _weigh();
       }
     } on CraftException catch (failure) {
       _refused(failure);
@@ -668,8 +711,8 @@ final class DocumentGesture<T extends Object> {
     } finally {
       _inFlight = false;
     }
-    if (_phase == _Phase.live && _unsent) {
-      _askForFrame();
+    if (_phase == _Phase.live) {
+      _pace();
     }
   }
 
@@ -680,8 +723,9 @@ final class DocumentGesture<T extends Object> {
     }
   }
 
-  /// Ends the gesture with [failure], a refusal of a call of it: it stops taking values and starts
-  /// to settle before its listeners are told, so they find it no longer live.
+  /// Ends the gesture with [failure], a refusal of a call of it or the failure of its `ready`: it
+  /// stops taking values and starts to settle before its listeners are told, so they find it no
+  /// longer live.
   void _refused(CraftException failure) {
     if (_phase == _Phase.live) {
       _phase = _Phase.closing;

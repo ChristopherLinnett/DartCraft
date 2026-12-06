@@ -3,6 +3,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show max, min;
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/state/document_door.dart';
@@ -47,11 +48,12 @@ final Matcher changeBeside = refusedArgument(
 
 /// A gesture over a stand-in document, with frames a test begins by hand.
 final class Rig {
-  /// A rig whose gesture starts from [from], makes its values with [fit] and sends each with
-  /// [send], or with [sendCommand] when none is given.
+  /// A rig whose gesture starts from [from], weighs its values with [fit], is given [ready] and
+  /// sends each value with [send], or with [sendCommand] when none is given.
   Rig({
     double? from,
     double Function(double value)? fit,
+    Future<void> Function()? ready,
     int? heavyReadLength,
     FramePacer? pacer,
     Future<String?> Function(Rig rig, double value)? send,
@@ -61,6 +63,7 @@ final class Rig {
       frames: pacer ?? frames,
       from: from,
       fit: fit,
+      ready: ready,
       send: send == null
           ? (double value) => sendCommand(h.document, value)
           : (double value) => send(this, value),
@@ -226,6 +229,20 @@ void main() {
       expect(rig.sent, <Object?>[1.0]);
     });
 
+    test('a value given back to the one last sent while a call waits to be '
+        'handed on is not sent, and that call is not made', () async {
+      final Rig rig = Rig(from: 0)..gesture.update(1);
+      rig.h.transport.holdLines = true;
+      await rig.frame();
+      expect(historyReadsAlone(rig), 1, reason: 'the call waits for it');
+      rig.gesture.update(0);
+      rig.h.transport.holdLines = false;
+      await rig.h.transport.answerAllHeld();
+      expect(rig.frames.isAsked, isFalse);
+      await rig.gesture.end();
+      expect(rig.h.transport.requests, isEmpty);
+    });
+
     test('the value a gesture starts from is not sent', () async {
       final Rig rig = Rig(from: 4)..gesture.update(4);
       expect(rig.frames.isAsked, isFalse);
@@ -243,6 +260,17 @@ void main() {
       rig.gesture.update(0.6);
       expect(rig.frames.isAsked, isFalse, reason: 'it fits the value sent');
       expect(rig.sent, <Object?>[1.0]);
+    });
+
+    test('a fit is given the value the gesture was given, never one it made, '
+        'so an answer sends nothing new', () async {
+      final Rig rig = Rig(fit: (double value) => value * 2)..gesture.update(1);
+      await rig.frame();
+      expect(rig.sent, <Object?>[2.0]);
+      expect(rig.gesture.pending.value, 2.0, reason: 'the 1 given, doubled');
+      expect(rig.frames.isAsked, isFalse, reason: 'nothing waits to be sent');
+      await rig.gesture.end();
+      expect(rig.sent, <Object?>[2.0]);
     });
   });
 
@@ -435,6 +463,41 @@ void main() {
       await end;
       expect(rig.sent, <Object?>[1.0]);
     });
+
+    test('is weighed again as a call is answered, and a value a listener gives '
+        'as it is told so is sent', () async {
+      // What the fit weighs from moves with each answer, as a trim's stops move with the
+      // frames the engine has taken: no value below the one last answered.
+      double floor = 0;
+      final Rig rig = Rig(
+        fit: (double value) => max(value, floor),
+        send: (Rig rig, double value) async {
+          await sendCommand(rig.h.document, value);
+          floor = value;
+          return null;
+        },
+      )..gesture.update(1);
+      rig.h.transport.holdRequests = true;
+      await rig.frame();
+      expect(rig.sent, <Object?>[1.0]);
+      rig.gesture.update(0.5);
+      expect(rig.gesture.pending.value, 0.5, reason: 'nothing answered yet');
+      bool given = false;
+      rig.gesture.pending.addListener(() {
+        if (!given && rig.gesture.pending.value == 1.0) {
+          given = true;
+          rig.gesture.update(3);
+        }
+      });
+      rig.h.transport.holdRequests = false;
+      rig.h.transport.answerHeldRequest();
+      await settle();
+      expect(given, isTrue, reason: 'the 0.5 was weighed up to the answer');
+      expect(rig.gesture.pending.value, 3.0);
+      expect(rig.frames.isAsked, isTrue, reason: 'the 3 waits to be sent');
+      await rig.gesture.end();
+      expect(rig.sent, <Object?>[1.0, 3.0]);
+    });
   });
 
   group('a gesture is one burst of its document', () {
@@ -491,10 +554,11 @@ void main() {
     }
 
     test('a gesture made over a document that was disposed of is born '
-        'ended', () async {
+        'ended, and calls no ready', () async {
       final Harness h = Harness();
       await h.document.dispose();
       final ManualFrames frames = ManualFrames();
+      int readies = 0;
       final DocumentGesture<double> gesture = DocumentGesture<double>(
         h.document,
         frames: frames,
@@ -502,12 +566,138 @@ void main() {
           await h.document.engine.exec(command);
           return null;
         },
+        ready: () async => readies++,
       )..update(1);
       expect(gesture.hasEnded, isTrue);
       expect(frames.isAsked, isFalse);
       expect(DocumentDoor.of(h.document).isBurstOpen, isFalse);
       await gesture.end();
       expect(h.transport.requests, isEmpty);
+      expect(readies, 0);
+    });
+  });
+
+  group('a gesture\'s ready', () {
+    const NotFoundException refusal = NotFoundException(
+      'no composition 9',
+      message: 'no composition 9',
+    );
+
+    // A rig starting from 0 whose fit lets nothing above 0 through until its ready has been
+    // answered by [answer], and up to 2 from then on: what the fit weighs from moves with the
+    // ready's answer, as a trim's stops move with its read.
+    Rig cappedUntil(Completer<void> answer) {
+      double cap = 0;
+      return Rig(
+        from: 0,
+        fit: (double value) => min(value, cap),
+        ready: () async {
+          await answer.future;
+          cap = 2;
+        },
+      );
+    }
+
+    test('is called once, as the gesture is made, and its first call waits '
+        'for its answer', () async {
+      final Completer<void> answer = Completer<void>();
+      int readies = 0;
+      final Rig rig = Rig(
+        ready: () {
+          readies++;
+          return answer.future;
+        },
+      );
+      expect(readies, 1, reason: 'before any value');
+      rig.gesture.update(1);
+      await rig.frame();
+      expect(historyReadsAlone(rig), 1);
+      expect(rig.sent, isEmpty, reason: 'the call waits for the ready');
+      answer.complete();
+      await settle();
+      expect(rig.sent, <Object?>[1.0]);
+      rig.gesture.update(2);
+      await rig.frame();
+      await rig.gesture.end();
+      expect(rig.sent, <Object?>[1.0, 2.0]);
+      expect(readies, 1, reason: 'and never again');
+    });
+
+    test('is followed by the latest value weighed again, and a frame asked '
+        'for when it now comes to something to send', () async {
+      final Completer<void> answer = Completer<void>();
+      final Rig rig = cappedUntil(answer)..gesture.update(1);
+      expect(rig.gesture.pending.value, 0.0);
+      expect(
+        rig.frames.isAsked,
+        isFalse,
+        reason: 'it comes to the value the gesture started from',
+      );
+      answer.complete();
+      await settle();
+      expect(rig.gesture.pending.value, 1.0);
+      expect(rig.frames.isAsked, isTrue);
+      await rig.frame();
+      expect(rig.sent, <Object?>[1.0]);
+    });
+
+    test('is waited for by an end, which sends what its answer weighs the '
+        'last value to', () async {
+      final Completer<void> answer = Completer<void>();
+      final Rig rig = cappedUntil(answer)..gesture.update(1);
+      bool ended = false;
+      final Future<void> end = rig.gesture.end().then((_) => ended = true);
+      await settle();
+      expect(ended, isFalse, reason: 'the end waits for the ready');
+      expect(rig.h.transport.requests, isEmpty);
+      answer.complete();
+      await end;
+      expect(rig.sent, <Object?>[1.0]);
+    });
+
+    for (final (String what, Object failure, Matcher told)
+        in <(String, Object, Matcher)>[
+          ('a CraftException', refusal, same(refusal)),
+          (
+            'anything else',
+            StateError('no such read'),
+            internalError(
+              'a gesture\'s ready failed with StateError, which is no '
+              'CraftException: Bad state: no such read',
+            ),
+          ),
+        ]) {
+      test('that fails with $what ends a gesture that could still send with '
+          'that failure, typed, and nothing is sent', () async {
+        final Completer<void> answer = Completer<void>();
+        final Rig rig = Rig(ready: () => answer.future)..gesture.update(1);
+        await rig.frame();
+        answer.completeError(failure);
+        await settle();
+        expect(rig.gesture.error.value, told);
+        expect(rig.gesture.hasEnded, isTrue);
+        expect(rig.door.isBurstOpen, isFalse);
+        await expectLater(rig.gesture.end(), throwsA(told));
+        expect(rig.h.transport.requests, isEmpty);
+      });
+    }
+
+    test('that fails while an end waits for it is thrown from that end, and '
+        'is nothing to a gesture cancelled meanwhile', () async {
+      final Completer<void> ending = Completer<void>();
+      final Rig ended = Rig(ready: () => ending.future)..gesture.update(1);
+      await ended.frame();
+      final Future<String?> end = ended.gesture.end();
+      ending.completeError(refusal);
+      await expectLater(end, throwsA(same(refusal)));
+      expect(ended.h.transport.requests, isEmpty);
+      final Completer<void> cancelling = Completer<void>();
+      final Rig cancelled = Rig(ready: () => cancelling.future)
+        ..gesture.update(1);
+      final Future<bool> cancel = cancelled.gesture.cancel();
+      cancelling.completeError(refusal);
+      expect(await cancel, isTrue);
+      expect(cancelled.gesture.error.value, isNull);
     });
   });
 
@@ -783,10 +973,7 @@ void main() {
       final Future<void> cancel = rig.gesture.cancel();
       await settle();
       expect(rig.gesture.pending.value, 1.0);
-      while (rig.h.transport.held.isNotEmpty) {
-        rig.h.transport.answerHeld();
-        await settle();
-      }
+      await rig.h.transport.answerAllHeld();
       await cancel;
       expect(rig.sent, <Object?>[1.0]);
       expect(rig.gesture.answered, 1);
@@ -1073,10 +1260,7 @@ void main() {
         expect(historyReadsAlone(rig), 2, reason: 'the cancel reads');
         await stop(rig);
         expect(await cancelled, isFalse);
-        while (rig.h.transport.held.isNotEmpty) {
-          rig.h.transport.answerHeld();
-          await settle();
-        }
+        await rig.h.transport.answerAllHeld();
         expect(rig.commands, <String>[command]);
         expect(rig.door.isBurstOpen, isFalse);
         await rig.release();
@@ -1110,10 +1294,7 @@ void main() {
       await settle();
       expect(historyReadsAlone(rig), 1);
       final Future<bool> cancelled = rig.gesture.cancel();
-      while (rig.h.transport.held.isNotEmpty) {
-        rig.h.transport.answerHeld();
-        await settle();
-      }
+      await rig.h.transport.answerAllHeld();
       expect(await cancelled, isTrue);
       expect(rig.h.transport.requests, isEmpty);
       expect(historyReadsAlone(rig), 1);
@@ -1131,10 +1312,7 @@ void main() {
       // the gesture began from. The gesture's own call now finds that change beside it and is
       // not made: the gesture keeps the step, where once it wrote over it.
       await rig.h.document.engine.exec('another.command');
-      while (rig.h.transport.held.isNotEmpty) {
-        rig.h.transport.answerHeld();
-        await settle();
-      }
+      await rig.h.transport.answerAllHeld();
       rig.h.transport.holdLines = false;
       expect(await rig.gesture.cancel(), isFalse);
       expect(rig.commands, <String>['another.command']);
@@ -1150,10 +1328,7 @@ void main() {
       await settle();
       expect(historyReadsAlone(rig), 1);
       final Future<bool> cancelled = rig.gesture.cancel();
-      while (rig.h.transport.held.isNotEmpty) {
-        rig.h.transport.answerHeld();
-        await settle();
-      }
+      await rig.h.transport.answerAllHeld();
       expect(
         await cancelled,
         isFalse,

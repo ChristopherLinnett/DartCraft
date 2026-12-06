@@ -9,6 +9,7 @@ import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/engine_methods.dart';
 import 'package:effects_dart/src/state/document_door.dart';
 import 'package:effects_dart/src/state/document_reads.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/document_harness.dart';
@@ -180,11 +181,102 @@ Harness standInEndingAt(double duration) => Harness()
     ),
   );
 
-/// Listens to the two slices a trim drag weighs its stops from, so that the first round reads
-/// them.
-void listenToStops(EffectsDocument document) {
-  document.composition(main_).layers.addListener(() {});
-  document.composition(main_).settings.addListener(() {});
+/// A timeline's controller over [h]'s document, with frames a test begins by hand, once a round
+/// has read the two slices a trim drag weighs its stops from as it begins.
+Future<(TimelineController, ManualFrames)> readyToTrim(Harness h) async {
+  final ManualFrames frames = ManualFrames();
+  final TimelineController timeline = TimelineController(
+    h.document,
+    frames: frames,
+  );
+  h.document.composition(main_).layers.addListener(() {});
+  h.document.composition(main_).settings.addListener(() {});
+  await settle();
+  return (timeline, frames);
+}
+
+/// Whether [line] reads the recordings' first composition alone, as a trim drag's own read does.
+/// A round reads it alone too, but only for a composition over the document's `heavyReadLength`
+/// and only while no burst is open, which no drag below lets happen before its read answers.
+bool isDragsRead(String line) =>
+    listEquals(callsOf(line), const <String>[readComposition]);
+
+/// Answers, oldest first, every line [h]'s transport holds but a trim drag's own read of the
+/// composition, and lets what each answer starts run, until it holds no other.
+Future<void> answerAllButTheDragsRead(Harness h) async {
+  while (h.transport.held.any((HeldLine held) => !isDragsRead(held.line))) {
+    h.transport.answerHeld(where: (String line) => !isDragsRead(line));
+    await settle();
+  }
+}
+
+/// Lets [h]'s transport answer every line from now on, the ones it holds first, oldest first.
+Future<void> answerEveryLine(Harness h) async {
+  h.transport.holdLines = false;
+  await h.transport.answerAllHeld();
+}
+
+/// The drag of the out point of the layer [atEnd] of the recordings' first composition, at
+/// thirty frames a second, begun of [timeline].
+DocumentGesture<double> trimOutOfAtEnd(TimelineController timeline) => timeline
+    .beginTrimOut(composition: main_, layers: <int>[atEnd], frameRate: 30);
+
+/// A drag of what [dragged] names of the layer [atEnd] over [engine], at thirty frames a second,
+/// given [first] and framed, whose first call has reached the engine and waits there for its
+/// answer: every request waits from then on, until [answerTheCall].
+Future<(DocumentGesture<double>, ManualFrames)> firstCallHeld(
+  TimingStandIn engine,
+  Dragged dragged,
+  double first,
+) async {
+  final Harness h = engine.harness;
+  final (TimelineController timeline, ManualFrames frames) = await readyToTrim(
+    h,
+  );
+  final DocumentGesture<double> drag = dragged == Dragged.inPoint
+      ? timeline.beginTrimIn(
+          composition: main_,
+          layers: <int>[atEnd],
+          frameRate: 30,
+        )
+      : trimOutOfAtEnd(timeline);
+  drag.update(first);
+  h.transport.holdRequests = true;
+  frames.frame();
+  await settle();
+  expect(
+    h.transport.heldRequests,
+    hasLength(1),
+    reason: 'the first call has reached the engine, and waits for its answer',
+  );
+  return (drag, frames);
+}
+
+/// Answers the call [h]'s transport holds, lets it answer every request from now on, and lets
+/// what the answer starts run.
+Future<void> answerTheCall(Harness h) async {
+  h.transport.holdRequests = false;
+  h.transport.answerHeldRequest();
+  await settle();
+}
+
+/// An out-point drag of the layer [atEnd] over [engine], begun once the engine has answered a
+/// change of that point by [outDelta] that the document has not read: every line waits from
+/// before that change, until the test answers it.
+Future<(DocumentGesture<double>, ManualFrames)> beganBehindAChange(
+  TimingStandIn engine, {
+  required double outDelta,
+}) async {
+  final Harness h = engine.harness;
+  final (TimelineController timeline, ManualFrames frames) = await readyToTrim(
+    h,
+  );
+  h.transport.holdLines = true;
+  await h.document.engine.layer.timing(
+    layers: <int>[atEnd],
+    outDelta: outDelta,
+  );
+  return (trimOutOfAtEnd(timeline), frames);
 }
 
 /// A stand-in of the recordings' first composition — ten seconds at thirty frames a second —
@@ -197,9 +289,13 @@ void listenToStops(EffectsDocument document) {
 /// past that limit and takes every amount back, and the whole of each call is measured from
 /// where the point stands now, not from where it began.
 final class TimingStandIn {
-  TimingStandIn({required double inPoint, required double outPoint})
-    : _in = _frames(inPoint),
-      _out = _frames(outPoint) {
+  TimingStandIn({
+    required double inPoint,
+    required double outPoint,
+    int? heavyReadLength,
+  }) : harness = Harness(heavyReadLength: heavyReadLength),
+       _in = _frames(inPoint),
+       _out = _frames(outPoint) {
     harness.engine.composition(_points());
     harness.transport.answerRequest = answer;
   }
@@ -208,7 +304,8 @@ final class TimingStandIn {
   static const double duration = 10;
   static const int _durationFrames = 300; // duration * frameRate, whole
 
-  final Harness harness = Harness();
+  /// The document over the stand-in, made with the `heavyReadLength` it was given.
+  final Harness harness;
 
   int _in;
   int _out;
@@ -1289,26 +1386,24 @@ void main() {
       'a layer standing at that end is left alone by a drag outward',
       () async {
         final Harness h = standInEndingAt(4.1);
-        final ManualFrames frames = ManualFrames();
-        final TimelineController timeline = TimelineController(
-          h.document,
-          frames: frames,
-        );
-        listenToStops(h.document);
-        await settle();
+        final (TimelineController timeline, ManualFrames frames) =
+            await readyToTrim(h);
         // 4.1 s at 30 fps is not a whole number of frames: the engine rounds the composition's
         // duration and the layer's point one way, and what it keeps of the duration is where the
         // point already stands. Weighing the one by rounding and the other by cutting off would
         // leave the drag a frame to take inward, and an outward drag would move the layer in.
-        final DocumentGesture<double> outward = timeline.beginTrimOut(
-          composition: main_,
-          layers: <int>[atEnd],
-          frameRate: 30,
-        )..update(1);
+        final DocumentGesture<double> outward = trimOutOfAtEnd(timeline)
+          ..update(1);
         expect(
           outward.pending.value,
           0.0,
           reason: 'the end stops the drag at the point itself',
+        );
+        await settle();
+        expect(
+          outward.pending.value,
+          0.0,
+          reason: 'the drag\'s own read of the composition finds it there too',
         );
         expect(
           frames.isAsked,
@@ -1327,18 +1422,10 @@ void main() {
     test('the same layer can still be trimmed in from that end, to whole '
         'frames', () async {
       final Harness h = standInEndingAt(4.1);
-      final ManualFrames frames = ManualFrames();
-      final TimelineController timeline = TimelineController(
-        h.document,
-        frames: frames,
-      );
-      listenToStops(h.document);
-      await settle();
-      final DocumentGesture<double> inward = timeline.beginTrimOut(
-        composition: main_,
-        layers: <int>[atEnd],
-        frameRate: 30,
-      )..update(-1);
+      final (TimelineController timeline, ManualFrames frames) =
+          await readyToTrim(h);
+      final DocumentGesture<double> inward = trimOutOfAtEnd(timeline)
+        ..update(-1);
       frames.frame();
       await settle();
       await expectDragSent(
@@ -1358,13 +1445,8 @@ void main() {
       final Harness h = standInEndingAt(
         3.875,
       ); // 15 and a half frames of 4 a second
-      final ManualFrames frames = ManualFrames();
-      final TimelineController timeline = TimelineController(
-        h.document,
-        frames: frames,
-      );
-      listenToStops(h.document);
-      await settle();
+      final (TimelineController timeline, ManualFrames frames) =
+          await readyToTrim(h);
       final DocumentGesture<double> out = timeline.beginTrimOut(
         composition: main_,
         layers: <int>[atEnd],
@@ -1404,13 +1486,8 @@ void main() {
       () async {
         final TimingStandIn engine = TimingStandIn(inPoint: -2, outPoint: 2);
         final Harness h = engine.harness;
-        final ManualFrames frames = ManualFrames();
-        final TimelineController timeline = TimelineController(
-          h.document,
-          frames: frames,
-        );
-        listenToStops(h.document);
-        await settle();
+        final (TimelineController timeline, ManualFrames frames) =
+            await readyToTrim(h);
         final DocumentGesture<double> drag = timeline.beginTrimIn(
           composition: main_,
           layers: <int>[atEnd],
@@ -1474,18 +1551,10 @@ void main() {
       () async {
         final TimingStandIn engine = TimingStandIn(inPoint: 0, outPoint: 12);
         final Harness h = engine.harness;
-        final ManualFrames frames = ManualFrames();
-        final TimelineController timeline = TimelineController(
-          h.document,
-          frames: frames,
-        );
-        listenToStops(h.document);
-        await settle();
-        final DocumentGesture<double> drag = timeline.beginTrimOut(
-          composition: main_,
-          layers: <int>[atEnd],
-          frameRate: 30,
-        )..update(-1);
+        final (TimelineController timeline, ManualFrames frames) =
+            await readyToTrim(h);
+        final DocumentGesture<double> drag = trimOutOfAtEnd(timeline)
+          ..update(-1);
         frames.frame();
         await settle();
         expect(drag.pending.value, -1.0);
@@ -1548,25 +1617,15 @@ void main() {
     test('an in point offered again while a call is on its way shows where '
         'that answer left it', () async {
       final TimingStandIn engine = TimingStandIn(inPoint: -2, outPoint: 2);
-      final Harness h = engine.harness;
-      final ManualFrames frames = ManualFrames();
-      final TimelineController timeline = TimelineController(
-        h.document,
-        frames: frames,
-      );
-      listenToStops(h.document);
-      await settle();
-      final DocumentGesture<double> drag = timeline.beginTrimIn(
-        composition: main_,
-        layers: <int>[atEnd],
-        frameRate: 30,
-      );
-      drag.update(1);
-      frames.frame(); // The first call is begun; it answers in the settling below.
-      drag.update(
+      final (DocumentGesture<double> drag, ManualFrames frames) =
+          await firstCallHeld(engine, Dragged.inPoint, 1);
+      drag.update(0.5);
+      expect(
+        drag.pending.value,
         0.5,
-      ); // The finger moves on while that call is still on its way.
-      await settle();
+        reason: 'the stops have not moved yet: no answer has come',
+      );
+      await answerTheCall(engine.harness);
       expect(
         engine.inPoint,
         -1.0,
@@ -1578,50 +1637,33 @@ void main() {
         drag.pending.value,
         1.0,
         reason:
-            'the half-second offered mid-flight was weighed again against '
-            'the stop that answer moved: what the gesture shows is what it '
-            'sent, the place the engine holds, not the place the offer would '
-            'have fitted to before',
+            'the half-second offered while the call was on its way is weighed '
+            'again against the stop that answer moved: what the gesture shows '
+            'is the place the engine holds',
       );
       expect(
         frames.isAsked,
         isFalse,
-        reason:
-            'nothing waits to be sent: the shown value is the one the '
-            'answered call carried',
+        reason: 'nothing waits to be sent: the offer comes to what was sent',
       );
       await drag.end();
       await expectDragSent(
-        commandParams(h.transport),
+        commandParams(engine.harness.transport),
         Dragged.inPoint,
         layers: <int>[atEnd],
         amounts: <double>[1.0],
-        reason:
-            'one call of the second the engine took, and no second call of a '
-            'refit that had nothing left to add',
+        reason: 'one call of the second the engine took, and no other',
       );
     });
 
     test('an out point offered further past the end while a call is on its '
         'way shows where that answer left it', () async {
       final TimingStandIn engine = TimingStandIn(inPoint: 0, outPoint: 12);
-      final Harness h = engine.harness;
-      final ManualFrames frames = ManualFrames();
-      final TimelineController timeline = TimelineController(
-        h.document,
-        frames: frames,
-      );
-      listenToStops(h.document);
-      await settle();
-      final DocumentGesture<double> drag = timeline.beginTrimOut(
-        composition: main_,
-        layers: <int>[atEnd],
-        frameRate: 30,
-      );
-      drag.update(-1);
-      frames.frame();
+      final (DocumentGesture<double> drag, ManualFrames frames) =
+          await firstCallHeld(engine, Dragged.outPoint, -1);
       drag.update(-0.5);
-      await settle();
+      expect(drag.pending.value, -0.5);
+      await answerTheCall(engine.harness);
       expect(
         engine.outPoint,
         11.0,
@@ -1633,76 +1675,157 @@ void main() {
         drag.pending.value,
         -1.0,
         reason:
-            'the further step offered mid-flight is weighed back to the '
-            'stop the answer moved to: a point standing past the end takes no '
-            'further amount past it',
+            'the half offered while the call was on its way is weighed back '
+            'to the stop the answer moved: a point standing past the end takes '
+            'no further amount past it',
       );
       expect(frames.isAsked, isFalse);
       await drag.end();
       await expectDragSent(
-        commandParams(h.transport),
+        commandParams(engine.harness.transport),
+        Dragged.outPoint,
+        layers: <int>[atEnd],
+        amounts: <double>[-1.0],
+        reason: 'one call of the second the engine took, and none of the half',
+      );
+    });
+
+    test('an out point offered back toward the end while a call is on its way, '
+        'and ended before that answer, sends nothing the answer left no room '
+        'for', () async {
+      final TimingStandIn engine = TimingStandIn(inPoint: 0, outPoint: 12);
+      final (DocumentGesture<double> drag, ManualFrames _) =
+          await firstCallHeld(engine, Dragged.outPoint, -1);
+      drag.update(-0.5);
+      final Future<String?> ended = drag.end();
+      await answerTheCall(engine.harness);
+      await ended;
+      expect(engine.outPoint, 11.0);
+      await expectDragSent(
+        commandParams(engine.harness.transport),
         Dragged.outPoint,
         layers: <int>[atEnd],
         amounts: <double>[-1.0],
         reason:
-            'one call of the second the engine took, and none of the '
-            'half it could not',
+            'the half offered last is weighed against where the answer left '
+            'the point, which still stands past the end: it comes to what was '
+            'sent, and the end sends nothing more',
       );
     });
   });
 
-  group('a trim drag weighs its stops from the points as the document read '
-      'them, not from where an old reading left them', () {
-    test('a drag begun after a change the document answered stops at the '
-        'point that change left, not the one before', () async {
-      final TimingStandIn engine = TimingStandIn(inPoint: 0, outPoint: 12);
+  group('a trim drag weighs its stops from its own read of the composition, '
+      'not from slices a change has left behind', () {
+    for (final (String how, int? heavyReadLength) in <(String, int?)>[
+      ('a round the drag\'s own burst held back', 1),
+      ('a round that read them after the offer was weighed', null),
+    ]) {
+      test('a drag begun while the slices are behind a change the engine '
+          'answered, by $how, sends nothing before that read answers, and '
+          'then the finger\'s offer as the read makes room for it', () async {
+        final TimingStandIn engine = TimingStandIn(
+          inPoint: 0,
+          outPoint: 9.8,
+          heavyReadLength: heavyReadLength,
+        );
+        final Harness h = engine.harness;
+        final (DocumentGesture<double> drag, ManualFrames frames) =
+            await beganBehindAChange(engine, outDelta: -1.8);
+        expect(engine.outPoint, 8.0);
+        drag.update(1);
+        expect(
+          drag.pending.value,
+          0.2,
+          reason:
+              'the slices still hold the point a fifth of a second short of '
+              'the end',
+        );
+        frames.frame();
+        await answerAllButTheDragsRead(h);
+        expect(
+          commandParams(h.transport),
+          hasLength(1),
+          reason:
+              'the change alone: no call of the drag leaves while its read '
+              'of the composition is on its way',
+        );
+        await answerEveryLine(h);
+        expect(
+          drag.pending.value,
+          1.0,
+          reason:
+              'the whole second the finger offered, which the point the read '
+              'holds, two seconds short of the end, makes room for',
+        );
+        expect(engine.outPoint, 9.0);
+        await drag.end();
+        await expectDragSent(
+          // The call that made the change is the first: it is none of the drag's.
+          commandParams(h.transport).sublist(1),
+          Dragged.outPoint,
+          layers: <int>[atEnd],
+          amounts: <double>[1.0],
+          reason: 'one call of the second, and none of the fifth',
+        );
+      });
+    }
+
+    test('a drag the slices say stands at the end, ended before its read '
+        'answers, sends the offer that read makes room for', () async {
+      final TimingStandIn engine = TimingStandIn(inPoint: 0, outPoint: 10);
       final Harness h = engine.harness;
-      final ManualFrames frames = ManualFrames();
-      final TimelineController timeline = TimelineController(
-        h.document,
-        frames: frames,
-      );
-      listenToStops(h.document);
-      await settle();
-      // The out point stands two seconds past the end. A change is answered,
-      // and its round is on its way when the drag begins; the round publishes
-      // the moved point before the drag's first offer, and the stop the drag
-      // weighs from follows that point, not the reading its begin caught.
-      await h.document.engine.layer.timing(
-        layers: <int>[atEnd],
-        outDelta: -2.5,
-      );
-      final DocumentGesture<double> drag = timeline.beginTrimOut(
-        composition: main_,
-        layers: <int>[atEnd],
-        frameRate: 30,
-      );
-      await settle();
+      final (DocumentGesture<double> drag, ManualFrames frames) =
+          await beganBehindAChange(engine, outDelta: -0.5);
       drag.update(0.4);
       expect(
         drag.pending.value,
-        0.4,
-        reason:
-            'the point stands a half second short of the end now: the '
-            'offer of four fifths of a second is inside the stop that point '
-            'makes, and stands whole, where the point as it stood before the '
-            'answer would have fitted it to nothing',
+        0.0,
+        reason: 'the slices still hold the point at the end',
       );
-      frames.frame();
-      await settle();
-      expect(engine.outPoint, 9.9, reason: 'the engine took the whole offer');
-      expect(drag.pending.value, 0.4);
-      await drag.end();
+      expect(frames.isAsked, isFalse);
+      final Future<String?> ended = drag.end();
+      await answerAllButTheDragsRead(h);
+      expect(commandParams(h.transport), hasLength(1), reason: 'the change');
+      await answerEveryLine(h);
+      await ended;
+      expect(
+        engine.outPoint,
+        9.9,
+        reason: 'the whole offer, from half a second short of the end',
+      );
       await expectDragSent(
-        // The call that made the change is the drag's first: it is none of them.
         commandParams(h.transport).sublist(1),
         Dragged.outPoint,
         layers: <int>[atEnd],
         amounts: <double>[0.4],
-        reason:
-            'one call of the four fifths of a second the fresh stop lets, '
-            'and none of the nothing the old one would have sent',
       );
+    });
+
+    test('a drag reads the composition once, as it begins, and one begun '
+        'after its controller is disposed of reads nothing', () async {
+      final TimingStandIn engine = TimingStandIn(inPoint: 0, outPoint: 8);
+      final Harness h = engine.harness;
+      final (TimelineController timeline, ManualFrames frames) =
+          await readyToTrim(h);
+      final DocumentGesture<double> drag = trimOutOfAtEnd(timeline);
+      expect(h.transport.lines.where(isDragsRead), hasLength(1));
+      drag.update(1);
+      frames.frame();
+      await settle();
+      drag.update(1.5);
+      frames.frame();
+      await settle();
+      await drag.end();
+      expect(engine.outPoint, 9.5);
+      expect(
+        h.transport.lines.where(isDragsRead),
+        hasLength(1),
+        reason: 'and never again',
+      );
+      timeline.dispose();
+      expect(trimOutOfAtEnd(timeline).hasEnded, isTrue);
+      await settle();
+      expect(h.transport.lines.where(isDragsRead), hasLength(1));
     });
   });
 

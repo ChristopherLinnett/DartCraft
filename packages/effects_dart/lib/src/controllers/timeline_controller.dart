@@ -9,7 +9,9 @@ import '../generated/layer_commands.dart';
 import '../own_words.dart';
 import '../run_step.dart';
 import '../state/composition_values.dart';
+import '../state/document_life.dart';
 import '../state/effects_document.dart';
+import '../state/reply_parsers.dart' show CompositionAnswer;
 import '../state/reply_value.dart';
 import 'controller_replies.dart';
 import 'document_controller.dart';
@@ -191,16 +193,20 @@ final class TimelineController extends DocumentController {
   /// Begins a drag of where [layers] of [composition] start to show, each from its own point by
   /// the same amount: see [beginMove] for the gesture's value and [frameRate], and [trim] for the
   /// places a point stops. Unless another holder of the engine moves the point meanwhile,
-  /// `pending` is what the engine holds: a drag that would go past a stop stays at the stop, and
-  /// with several layers one amount moves all of them and stops where the first of them meets a
-  /// stop, so `pending` is then true of every layer and one call goes a frame.
+  /// `pending` is what the engine holds from the moment the drag's own read of the composition
+  /// has answered: a drag that would go past a stop stays at the stop, and with several layers
+  /// one amount moves all of them and stops where the first of them meets a stop, so `pending`
+  /// is then true of every layer and one call goes a frame.
   ///
-  /// The places the points may go are weighed from the composition's `layers` and `settings`
-  /// slices, at the reading its first send holds them from, and the stop at the composition's
-  /// own start or end then follows the point as the engine holds it: a point that stands past
-  /// it already takes no amount further past it, and comes back with every amount that does,
-  /// so the drag says its stops from that reading and from where its own answered calls leave
-  /// the points, and sends only what the engine will hold while nothing else moves the points.
+  /// The places the points may go are weighed from where the engine holds the points and the
+  /// composition's end, which the drag reads of the composition itself as it begins — a read
+  /// no burst of the document holds back, which its first call and its end wait for — and,
+  /// until that read answers, from the composition's `layers` and `settings` slices. The stop
+  /// at the composition's own start or end then follows the point as the engine holds it: a
+  /// point that stands past it already takes no amount further past it, and comes back with
+  /// every amount that does, so the drag says its stops from that read and from where its own
+  /// answered calls leave the points, and sends only what the engine will hold while nothing
+  /// else moves the points.
   ///
   /// A drag of one layer and a drag of several both send amounts, the next from where its own
   /// answered calls left the points. This is what a writer outside the document can expect of
@@ -215,10 +221,10 @@ final class TimelineController extends DocumentController {
   /// class doc. The example editor makes every change of its project hold one turn, which its
   /// gestures take before they begin and give back once the document has read what they did, so
   /// every other of its own edits is refused or waits while a drag holds it. A change made
-  /// through this document before a drag's first send is ordered without a turn: the send
-  /// waits for the rounds the document owes, and weighs its stops from the reading those
-  /// rounds bring — one who writes a point and then drags it through the same document never
-  /// weighs a stop from before that write.
+  /// through this document and answered before a drag begins is ordered without a turn: the
+  /// drag's own read finds it, whether the document's slices have read it yet or not, so one
+  /// who writes a point and then drags it through the same document never sends from a stop
+  /// weighed before that write.
   ///
   /// Throws an [InvalidParamsException] that names [frameRate] when it is no number above 0, and
   /// one that names the composition when either slice holds nothing or [layers] names a layer its
@@ -263,9 +269,9 @@ final class TimelineController extends DocumentController {
     final (
       int Function(int taken) low,
       int Function(int taken) high,
-      void Function() holdPoints,
+      Future<void> Function()? readStops,
     ) = what == _Retiming.move
-        ? ((int taken) => _anyFrames.$1, (int taken) => _anyFrames.$2, () {})
+        ? ((int taken) => _anyFrames.$1, (int taken) => _anyFrames.$2, null)
         : _trimStops(
             composition,
             named,
@@ -278,27 +284,18 @@ final class TimelineController extends DocumentController {
     // nothing else moves the points no call crosses a stop, so every frame between the last
     // answer and this one is taken, and none is asked a second time.
     int taken = 0;
-    // Where the drag may stand now: the stops weighed against the frames taken, so an offer
-    // past one is fitted to the stop itself — the place the engine's last answer left the
-    // point — and never past it.
-    int heldFrames(double seconds) =>
-        min(max(framesOf(seconds), low(taken)), high(taken));
     return beginGesture<double>(
       from: 0,
-      fit: (double seconds) => heldFrames(seconds) / frameRate,
+      // Where the drag may stand now: the stops weighed against the frames taken, so an offer
+      // past one is fitted to the stop itself — the place the engine's last answer left the
+      // point — and never past it.
+      fit: (double seconds) =>
+          min(max(framesOf(seconds), low(taken)), high(taken)) / frameRate,
+      ready: readStops,
       send: (double seconds) async {
-        // The points the stops weigh from stand held from this first send: its call waited
-        // for the rounds the document owed, so what it read of the slices is what they said
-        // once every change answered before it had been read; from here the frames those
-        // calls take are all that moves a stop, and nothing else moves a point without the
-        // gesture being told of it first.
-        holdPoints();
-        // Weighed again as the call goes out: a value shown while a call was on its way was
-        // fitted to where the stops stood before that answer, and the point now stands further.
-        // An amount the re-weighing brings to nothing still rides — the engine takes it with
-        // nothing to do, folded into the drag's one step, and a send that handed no command
-        // would leave the gesture with nothing it had sent to end on.
-        final int frames = heldFrames(seconds);
+        // The gesture hands on its latest offer as the fit weighs it now, never the value it
+        // sent last: whole frames within the stops, and frames the engine has not taken yet.
+        final int frames = framesOf(seconds);
         final double amount = (frames - taken) / frameRate;
         await engine.layer.timing(
           layers: named,
@@ -321,27 +318,28 @@ final class TimelineController extends DocumentController {
 
   /// The frames a trim drag of [layers] of [composition] may go between, of [frameRate], from
   /// where each layer has its point: the in point's when [trimmingIn], the out point's otherwise.
-  /// Each stop is a function of the frames the drag has taken by then.
+  /// Each stop is a function of the frames the drag has taken by then. With them, the drag's own
+  /// read of the composition, which its gesture is given as its `ready`.
   ///
-  /// Where the point of a layer may go is weighed as whole frames from where that layer has it,
-  /// from the composition's `layers` and `settings` slices, whose reading the drag's first send
-  /// holds from — its call has by then waited for the rounds the document owed, so those points
-  /// are read after every change answered before it — and from then on the stops are weighed
-  /// with those points as the frames taken move them, which is all that may move one while the
-  /// drag stands. Before that first send every weighing reads the slices again, so a stop is
-  /// never weighed from a reading an answer has left behind; a reading that finds nothing —
-  /// a slice emptied, a dragged layer gone — keeps the last one, and weighs from nothing never:
-  /// what the begin could not weigh from it is refused once, at the begin. The outward stop
-  /// follows the point as the engine holds it, and one record serves: the frames taken. The
-  /// point the last answered call left is that layer's beginning plus those frames, and the
-  /// engine, which measures every amount from where the point stands and holds a point standing
-  /// past its limit against every further amount past it — the clamp it puts on each point
-  /// delta — lets an outward drag no further than the point's own place while it stands past
-  /// the limit, and no further than the limit while it stands within it.
+  /// Where the point of a layer may go is weighed as whole frames from where that layer has it
+  /// and from where the composition ends: as the composition's `layers` and `settings` slices
+  /// say when the drag begins, and from the moment that read answers, as the engine held them
+  /// when it answered — a read alone, which no burst of the document holds back. The gesture's
+  /// first call waits for it, so the points it answers hold none of the frames the drag takes,
+  /// and from then on the stops are weighed with those points as the frames taken move them,
+  /// which is all that may move one while the drag stands. A read that holds none of a dragged
+  /// layer leaves the slices' reading in place, and the engine refuses the drag's call of that
+  /// layer in its own words. The outward stop follows the point as the engine holds it, and one
+  /// record serves: the frames taken. The point the last answered call left is that layer's
+  /// beginning plus those frames, and the engine, which measures every amount from where the
+  /// point stands and holds a point standing past its limit against every further amount past
+  /// it — the clamp it puts on each point delta — lets an outward drag no further than the
+  /// point's own place while it stands past the limit, and no further than the limit while it
+  /// stands within it.
   ///
   /// Throws an [InvalidParamsException] that names [composition] when, as the drag begins,
   /// either slice holds nothing or [layers] names a layer its `layers` slice does not hold.
-  (int Function(int taken), int Function(int taken), void Function())
+  (int Function(int taken), int Function(int taken), Future<void> Function())
   _trimStops(
     int composition,
     List<int> layers,
@@ -350,12 +348,12 @@ final class TimelineController extends DocumentController {
   }) {
     final CompositionSlices slices = document.composition(composition);
     int framesOf(double seconds) => _wholeFrames(seconds, frameRate);
-    // Where each dragged layer has its point, and where the composition ends, as the slices
-    // say at one reading: nothing when either says nothing, or the `layers` reading holds no
-    // layer of [layers].
-    (List<(int inFrames, int outFrames)>, int endFrames)? reading() {
-      final CompositionLayers? held = slices.layers.value;
-      final CompositionState? figures = slices.settings.value;
+    // Where each dragged layer has its point, and where the composition ends, as [held] and
+    // [figures] say: nothing when either says nothing, or [held] holds no layer of [layers].
+    (List<(int inFrames, int outFrames)>, int endFrames)? reading(
+      CompositionLayers? held,
+      CompositionState? figures,
+    ) {
       if (held == null || figures == null) {
         return null;
       }
@@ -375,24 +373,16 @@ final class TimelineController extends DocumentController {
     }
 
     var (points, endFrames) =
-        reading() ??
+        reading(slices.layers.value, slices.settings.value) ??
         (throw argumentRefusal(_trimRefusal(slices, composition, layers)));
-    // Held from the first send on: until then every weighing reads the slices again, so a
-    // change the document answered stands in the stops before the drag has taken a frame of
-    // its own. The send holds them because its taken frames say where its own calls leave
-    // the held points — a second reading would count those frames twice — and because what
-    // moves a point beside the gesture is told of before its next send, which ends the
-    // gesture before a stale reading could ever be weighed again.
-    var held = false;
-    (List<(int inFrames, int outFrames)>, int endFrames) weighed() {
-      if (!held) {
-        final (List<(int inFrames, int outFrames)>, int endFrames)? fresh =
-            reading();
-        if (fresh != null) {
-          (points, endFrames) = fresh;
-        }
+    Future<void> readStops() async {
+      final CompositionAnswer found = await DocumentLife.composition(
+        document,
+        composition,
+      );
+      if (reading(found.layers, found.settings) case final fresh?) {
+        (points, endFrames) = fresh;
       }
-      return (points, endFrames);
     }
 
     // The frames the point can go from where it has it, for [trim]'s stops as the engine takes
@@ -409,43 +399,39 @@ final class TimelineController extends DocumentController {
       // it: taken is the least that drag can go again once the start has held it there.
       return (
         (int taken) {
-          final (at, _) = weighed();
           var low = _anyFrames.$1;
-          for (final (int inFrames, int _) in at) {
+          for (final (int inFrames, int _) in points) {
             low = max(low, min(taken, -inFrames));
           }
           return low;
         },
         (int taken) {
-          final (at, _) = weighed();
           var high = _anyFrames.$2;
-          for (final (int inFrames, int outFrames) in at) {
+          for (final (int inFrames, int outFrames) in points) {
             high = min(high, outFrames - 1 - inFrames);
           }
           return high;
         },
-        () => held = true,
+        readStops,
       );
     }
     return (
       (int taken) {
-        final (at, _) = weighed();
         var low = _anyFrames.$1;
-        for (final (int inFrames, int outFrames) in at) {
+        for (final (int inFrames, int outFrames) in points) {
           low = max(low, inFrames + 1 - outFrames);
         }
         return low;
       },
       (int taken) {
         // And past the end the same way held: taken is the greatest that drag can go again.
-        final (at, end) = weighed();
         var high = _anyFrames.$2;
-        for (final (int _, int outFrames) in at) {
-          high = min(high, max(taken, end - outFrames));
+        for (final (int _, int outFrames) in points) {
+          high = min(high, max(taken, endFrames - outFrames));
         }
         return high;
       },
-      () => held = true,
+      readStops,
     );
   }
 

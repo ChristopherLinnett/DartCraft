@@ -58,13 +58,15 @@ abstract base class DocumentController {
   };
 
   /// Begins a gesture of this controller over its document, paced by its frames: see
-  /// [DocumentGesture.new] for [send], [from] and [fit]. The gesture ends with the controller: a
-  /// controller that is disposed of disposes of it, and one begun after that is born ended.
+  /// [DocumentGesture.new] for [send], [from], [fit] and [ready]. The gesture ends with the
+  /// controller: a controller that is disposed of disposes of it, and one begun after that is
+  /// born ended, and its [ready] is not called.
   @protected
   DocumentGesture<T> beginGesture<T extends Object>({
     required Future<String?> Function(T value) send,
     T? from,
     T Function(T value)? fit,
+    Future<void> Function()? ready,
   }) {
     _open.removeWhere((DocumentGesture<Object> gesture) => gesture.hasEnded);
     final DocumentGesture<T> gesture = DocumentGesture<T>(
@@ -73,6 +75,9 @@ abstract base class DocumentController {
       frames: _frames,
       from: from,
       fit: fit,
+      // The gesture of a controller that has ended is disposed of as it is made, and reads
+      // nothing for a drag that cannot go.
+      ready: _disposed ? null : ready,
     );
     if (_disposed) {
       gesture.dispose();
