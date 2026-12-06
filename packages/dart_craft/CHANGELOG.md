@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0
+
+- Built against CraftBridge `824b80fa0a25`, moved from `11d2396c18b8`. The API surface is unchanged.
+
 ## 0.6.0
 
 - `dart run craft_gate:gate` ends on Ctrl-C, SIGTERM and SIGHUP alike, in every stage, and so does the gate a move or a release runs last: the tool that is running is asked to end through its own handle and given ten seconds to end what it started, `flutter test`'s testers among them, before it is killed; no stage starts after it, nor any tool but what gives back what a stage took, and the run fails, a move or a release naming the gate. On Windows, where Dart watches no SIGTERM, Ctrl-C and SIGHUP stop a run, and the tool is ended outright, with no grace. The `ios` stage still shuts down the simulator it booted once the stopped tool has gone, or names it where the shutdown fails or `simctl` cannot tell whose the boot was; a stopped tool that would not end, or whose start did not answer, leaves the simulator as it stands and held until the program ends. The `test` stage runs `flutter test` with at most four test files at once.
