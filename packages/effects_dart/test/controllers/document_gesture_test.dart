@@ -2144,6 +2144,12 @@ void main() {
       // before the value the gesture started from is shown and before the ending is done:
       // the cancel answers that the document may not be as it was, and shows nobody a value
       // the engine no longer holds.
+      // Every value of pending through the ending is recorded, not only the moment before the
+      // undo answered and the settled end: whatever stands in between is on the record too.
+      final List<double?> shown = <double?>[];
+      rig.gesture.pending.addListener(
+        () => shown.add(rig.gesture.pending.value),
+      );
       rig.h.transport.holdRequests = true;
       final Future<bool> cancelled = rig.gesture.cancel();
       await settle();
@@ -2182,6 +2188,65 @@ void main() {
             'the value the gesture started from is shown to nobody: a call it '
             'never weighed landed while its answer was out',
       );
+      expect(
+        shown,
+        isNot(contains(0.0)),
+        reason:
+            'the record is every value pending held through the ending, not '
+            'the two moments sampled above: the value the gesture started '
+            'from is published at none of them, not even between the undo '
+            'being answered and the ending learning of the call beside it',
+      );
+      expect(rig.gesture.hasEnded, isTrue);
+      expect(rig.door.isBurstOpen, isFalse);
+      expect(rig.commands, <String>[
+        command,
+        EngineCommandIds.editUndo,
+        'another.command',
+      ]);
+    });
+
+    test('of a gesture whose undo\'s request hands on another call through '
+        'the document, from inside the request, answers that the document '
+        'may not be as it was, and shows the value it started from to '
+        'nobody', () async {
+      final Rig rig = Rig(from: 0)..gesture.update(1);
+      await rig.frame();
+      rig.stepOnTop('sGesture');
+      final List<double?> shown = <double?>[];
+      rig.gesture.pending.addListener(
+        () => shown.add(rig.gesture.pending.value),
+      );
+      // The door counts a call as it is handed on, before the transport sees it: a transport
+      // whose own request sends another write through this very document, synchronously, from
+      // inside the undo's request, has that write counted before the take-back takes its
+      // answer's count at all. It is a call beside the ending, no less than one made while the
+      // undo's answer is out — and a count read after the hand-off would take it for the
+      // undo's own. The stand-in answers every request as the harness answers them, with the
+      // empty reply, and hands this one write on from the undo's own request.
+      rig.h.transport.answerRequest =
+          (String method, Map<String, Object?> params) {
+            if (params['command'] == EngineCommandIds.editUndo) {
+              unawaited(rig.h.document.engine.exec('another.command'));
+            }
+            return <String, Object?>{};
+          };
+      expect(
+        await rig.gesture.cancel(),
+        isFalse,
+        reason:
+            'the undo\'s request wrote through the document beside the '
+            'gesture as it was handed on: the document does not stand where '
+            'the take-back said it would, and an answer counted after the '
+            'hand-off would take that write for the undo\'s own',
+      );
+      expect(
+        shown,
+        isNot(contains(0.0)),
+        reason:
+            'the value the gesture started from is shown to nobody: the write '
+            'made inside the undo\'s request stands in the document',
+      );
       expect(rig.gesture.hasEnded, isTrue);
       expect(rig.door.isBurstOpen, isFalse);
       expect(rig.commands, <String>[
@@ -2202,6 +2267,12 @@ void main() {
       // answer was made on, and nothing moves beside it, so when the answer lands the
       // document stands where the take-back said it would, and the cancel answers true as
       // it does when an undo is answered at once.
+      // Every value of pending through the ending is recorded, so the publishing between the
+      // two moments this test weighs is on the record too.
+      final List<double?> shown = <double?>[];
+      rig.gesture.pending.addListener(
+        () => shown.add(rig.gesture.pending.value),
+      );
       rig.h.transport.holdRequests = true;
       final Future<bool> cancelled = rig.gesture.cancel();
       await settle();
@@ -2219,6 +2290,14 @@ void main() {
         reason:
             'the gesture\'s own undo and nothing else moved beside the count '
             'the answer was made on: the document stands where it said it would',
+      );
+      expect(
+        shown,
+        <double?>[0.0, null],
+        reason:
+            'the record is every value pending held through the ending: the '
+            'value the gesture started from is published once the undo '
+            'answers, and only then gives way to the null that ends it',
       );
       expect(rig.gesture.hasEnded, isTrue);
       expect(rig.door.isBurstOpen, isFalse);

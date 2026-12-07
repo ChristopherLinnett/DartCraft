@@ -324,10 +324,14 @@ final class DocumentGesture<T extends Object> {
   /// How many calls that can change the document the document's door had counted when a
   /// [cancel]'s take-back decided that the document is as it was: the gesture's own calls,
   /// and its own undo step among them once that is handed on, and nothing else — the count
-  /// is taken at the decision itself, and where an undo follows, as it is handed on, with
-  /// nothing between. A count that has moved past this by the time the ending is done was
-  /// moved by a call the answer did not weigh: the document no longer stands where the
-  /// take-back left it, and a [cancel] that decided true answers false.
+  /// is taken at the decision itself, and where an undo follows it is the count the
+  /// take-back's check weighed with the undo's own added, never a count read afresh after
+  /// the handing on: the transport sees the undo before the hand gives back, so a fresh
+  /// read would already hold whatever a transport wrote beside the gesture from inside the
+  /// undo's own request. A count that has
+  /// moved past this by the time the ending is done was moved by a call the answer did not
+  /// weigh: the document no longer stands where the take-back left it, and a [cancel] that
+  /// decided true answers false.
   int _changesAtRestore = 0;
 
   /// How many calls the gesture has handed to [_send].
@@ -621,10 +625,11 @@ final class DocumentGesture<T extends Object> {
   /// Takes the gesture's own undo step back when the history shows it is the one on top and no
   /// call but the gesture's own was made meanwhile, and answers whether the document is as
   /// it was when the gesture began. The count this answer weighs is recorded with the decision,
-  /// in [_changesAtRestore]: as each answer is made, and as the undo is handed on — the undo
-  /// counts with the gesture's own calls then, and any call made after it is one this answer
-  /// does not weigh. Never throws: what it is refused with is kept as the gesture's error and
-  /// as what [cancel] is thrown back with; see [_takeBackRefusal].
+  /// in [_changesAtRestore]: the gesture's own calls as its check finds them, and where an undo
+  /// follows, that undo with them — the handing on itself adds the one step, and every other
+  /// call, one a transport hands on from inside the undo's own request among them, is one this
+  /// answer does not weigh. Never throws: what it is refused with is kept as the gesture's error
+  /// and as what [cancel] is thrown back with; see [_takeBackRefusal].
   Future<bool> _takeBack() async {
     final String? startedAt = _startedAt;
     if (startedAt == null) {
@@ -638,30 +643,35 @@ final class DocumentGesture<T extends Object> {
       if (_phase != _Phase.closing) {
         return false;
       }
-      // Counted before either id is compared, and as the undo is handed on, with nothing in
-      // between: a call made after the reading reaches the engine after the undo. The engine gives
-      // a state's id again once the state that held it is gone, so after another call, one that
-      // opened a project among them, the state on top may hold the id the gesture began at with
-      // nothing of the gesture's left. Only the gesture's own calls keep every state the ids name.
-      if (DocumentLife.changesMade(_document) != _changesAtStart + _sends) {
+      // Counted before either id is compared: a call made after the reading reaches the
+      // engine after the undo. The engine gives a state's id again once the state that held it
+      // is gone, so after another call, one that opened a project among them, the state on top
+      // may hold the id the gesture began at with nothing of the gesture's left. Only the
+      // gesture's own calls keep every state the ids name.
+      final int ownCalls = _changesAtStart + _sends;
+      if (DocumentLife.changesMade(_document) != ownCalls) {
         return false;
       }
       if (now.current == startedAt) {
         // Every call left the document as it was, so the engine made no step to take back.
         // The count the check above weighed stands at the decision: the gesture's own calls
         // and nothing else.
-        _changesAtRestore = _changesAtStart + _sends;
+        _changesAtRestore = ownCalls;
         return true;
       }
       if (now.previous != startedAt) {
         return false;
       }
       final Future<void> undoing = _making(_document.engine.edit.undo());
-      // Recorded as the undo is handed on, with nothing between the count just weighed and
-      // this but the handing on: the door counts a call as it is handed, so the one step the
-      // count has gained is the undo's own — the gesture's step, counted with its calls. A
-      // call made from here on, while the answer is out, is one this answer does not weigh.
-      _changesAtRestore = DocumentLife.changesMade(_document);
+      // The count the check weighed, with the undo itself: never a count read afresh after the
+      // handing on. The door counts a call as it is handed, before the transport sees it, and
+      // the transport sees this one before the hand gives back: a transport that hands another
+      // write on from inside the undo's own request has it counted by a fresh read already,
+      // before this answer could be made — and such a write is a call beside the ending, no
+      // less than one made while the answer is out. Nothing runs between the check and the
+      // handing on: the one step the count may honestly gain here is the undo's own — the
+      // gesture's step, counted with its calls, and it is the one this line adds by right.
+      _changesAtRestore = ownCalls + 1;
       await undoing;
       return true;
     } on CraftException catch (failure) {
