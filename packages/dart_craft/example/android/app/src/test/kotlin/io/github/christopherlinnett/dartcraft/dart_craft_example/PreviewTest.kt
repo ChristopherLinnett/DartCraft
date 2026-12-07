@@ -6,11 +6,13 @@ import io.github.christopherlinnett.craftbridge.core.InvalidParamsException
 import io.github.christopherlinnett.craftbridge.core.UnsupportedException
 import io.github.christopherlinnett.craftbridge.ffi.core.FrameBytes
 import io.github.christopherlinnett.craftbridge.ffi.core.PixelFormat
+import io.github.christopherlinnett.craftbridge.ffi.core.Presented
 import io.github.christopherlinnett.dartcraft.BridgeEngine
 import io.github.christopherlinnett.dartcraft.CraftBridgeHost
 import io.github.christopherlinnett.dartcraft.EngineGpuCalls
 import io.github.christopherlinnett.dartcraft.EngineRegistry
 import io.github.christopherlinnett.dartcraft.FlutterError
+import io.github.christopherlinnett.dartcraft.FrameWritten
 import io.github.christopherlinnett.dartcraft.GpuChoiceMessage
 import io.github.christopherlinnett.dartcraft.GpuFeeds
 import io.github.christopherlinnett.dartcraft.MAX_FAILURE_TEXT_BYTES
@@ -1863,7 +1865,7 @@ class PreviewTest : HostTesting() {
                     params: String,
                     size: PixelSize,
                     current: () -> Boolean,
-                ): Long? = 0L.also { drawn.add(params) }
+                ): FrameWritten? = FrameWritten(0L, shown = true).also { drawn.add(params) }
             }
         val taking = GpuFeeds { _, _ -> feed.also { offers.incrementAndGet() } }
         val asking = host(previews = PreviewHost(surfaces, sender, main, pacers, taking, { clock.get() }, trace))
@@ -1939,6 +1941,26 @@ class PreviewTest : HostTesting() {
         assertEquals(0, door.detaches.get())
         assertEquals(0, door.frames.get())
         assertTrue(surfaces.made.single().posts.isEmpty())
+    }
+
+    @Test fun `a present whose surface showed nothing counts as replaced, not drawn`() {
+        val door = GpuStandIn()
+        val (asking, noun) = gpuDoor(door)
+        val preview = created(of = pigeon { asking.startEngine(noun, options) }, on = asking)
+        // The surface holds every buffer to its own use: the present renders the frame and answers that the surface
+        // showed nothing, as a present does when no buffer frees for it within its second.
+        door.presentAnswers.add(Presented.SKIPPED)
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) })
+        assertEquals(1, door.presents.size)
+        assertEquals(0L, taken())
+        assertEquals(listOf(0L), events().mapNotNull { it.stats?.drawn })
+        assertEquals(1L, events().mapNotNull { it.stats }.last().replaced)
+        // The present after it is shown, and counts as drawn; the skipped frame stays counted as replaced.
+        clock.addAndGet(1_000_000)
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) })
+        assertEquals(1L, taken())
+        assertEquals(listOf(0L, 1L), events().mapNotNull { it.stats?.drawn })
+        assertEquals(1L, events().mapNotNull { it.stats }.last().replaced)
     }
 
     @Test fun `a wrapper of the engine written with by keeps the GPU feed`() {

@@ -94,6 +94,8 @@ internal class Preview(
             val presentedMicros: Long,
             val renderMillis: Double,
             val generation: Int,
+            /** False when the surface did not show the frame that went into it: a GPU present can render one onto a surface that takes nothing of it. */
+            val shown: Boolean,
         ) : Outcome
 
         /** The surface was taken, resized or let go before the write: nothing landed. */
@@ -411,16 +413,16 @@ internal class Preview(
                 if (!ended) post(event(size = target.message()), ask)
             }
         }
-        val wroteMicros = feed.draw(request.params, target) { generation.get() == holding } ?: return skipped()
+        val wrote = feed.draw(request.params, target) { generation.get() == holding } ?: return skipped()
         val presented = now()
         val first =
             synchronized(state) {
                 // Held against the clock, not against the generation that guards the write: a check of the guard.
-                goneSinceMicros?.let { if (presented - wroteMicros > it) writesWhileGone++ }
+                goneSinceMicros?.let { if (presented - wrote.millis > it) writesWhileGone++ }
                 returned.also { returned = false }
             }
-        if (first) trace.note(id, "the first write after the surface came back took ${wroteMicros / MICROS_IN_A_MILLI} ms")
-        return Outcome.Drawn(presented, (presented - began) / MICROS_IN_A_MILLI, holding)
+        if (first) trace.note(id, "the first write after the surface came back took ${wrote.millis / MICROS_IN_A_MILLI} ms")
+        return Outcome.Drawn(presented, (presented - began) / MICROS_IN_A_MILLI, holding, wrote.shown)
     }
 
     private fun skipped(): Outcome {
@@ -482,10 +484,16 @@ internal class Preview(
         drawn: Outcome.Drawn,
     ) {
         val playing = ask.play
-        val late =
-            playing != null &&
-                drawn.presentedMicros - ask.chosenAtMicros > maxOf(playing.clock.periodMicros, playing.vsyncPeriodMicros.toDouble())
-        counts.drew(drawn.presentedMicros, drawn.renderMillis, late)
+        if (drawn.shown) {
+            val late =
+                playing != null &&
+                    drawn.presentedMicros - ask.chosenAtMicros > maxOf(playing.clock.periodMicros, playing.vsyncPeriodMicros.toDouble())
+            counts.drew(drawn.presentedMicros, drawn.renderMillis, late)
+        } else if (ask.answer != null || ask.play != null) {
+            // The present rendered the frame onto a surface that showed nothing of it: it waits with the frames that
+            // did not arrive. What nobody asked for, a redraw, is not counted, as [replace] leaves it uncounted too.
+            counts.replaced()
+        }
         val report = PreviewShownMessage(ask.token, ask.seconds, drawn.presentedMicros, counts.drawn)
         shown = report
         last = ask

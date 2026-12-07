@@ -32,18 +32,29 @@ interface PreviewFeed {
     fun settle(millis: Long): Boolean
 
     /**
-     * Draws the engine request [params] into the surface, which is [size] pixels, and answers how long the write
-     * took, in microseconds — on a frame feed the whole write, on a GPU feed the engine's `present`, which answers
-     * once the frame is submitted and before the GPU has drawn it — or null when it wrote nothing. It writes only
-     * while [current] still answers true once it holds the lock: a draw whose surface was taken, resized or let go
-     * meanwhile writes nothing. A surface that cannot be written fails as [SurfaceLost].
+     * Draws the engine request [params] into the surface, which is [size] pixels, and answers how the write went —
+     * on a frame feed the whole write, which always shows its frame, on a GPU feed the engine's `present`, which
+     * answers once the frame is submitted and before the GPU has drawn it, and says whether the surface showed it —
+     * or null when it wrote nothing. It writes only while [current] still answers true once it holds the lock: a
+     * draw whose surface was taken, resized or let go meanwhile writes nothing. A surface that cannot be written
+     * fails as [SurfaceLost].
      */
     suspend fun draw(
         params: String,
         size: PixelSize,
         current: () -> Boolean,
-    ): Long?
+    ): FrameWritten?
 }
+
+/**
+ * A frame that went into the surface: getting it there took [millis] microseconds, and [shown] says whether the
+ * surface showed it. A frame feed's write always shows; a GPU feed answers with what its present said, and a frame
+ * a present rendered onto a surface that showed nothing is shown false.
+ */
+class FrameWritten(
+    val millis: Long,
+    val shown: Boolean,
+)
 
 /** A preview's surface could not be written, twice over: the platform took it without saying so. */
 class SurfaceLost(
@@ -106,7 +117,7 @@ internal class FrameFeed(
         params: String,
         size: PixelSize,
         current: () -> Boolean,
-    ): Long? {
+    ): FrameWritten? {
         val frame = engine.frame(params, PixelFormat.BGRA8_PREMULTIPLIED)
         if (frame.format != PixelFormat.BGRA8_PREMULTIPLIED || !frame.holdsPixelRows) {
             val words =
@@ -134,7 +145,9 @@ internal class FrameFeed(
                     throw SurfaceLost(again)
                 }
             }
-            now() - began
+            // What reaches Flutter's texture is always shown: a frame this feed does not write is refused before
+            // it is written, and never written-and-shown-nothing.
+            FrameWritten(now() - began, shown = true)
         }
     }
 

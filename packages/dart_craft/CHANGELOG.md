@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.0
+
+- Built against CraftBridge `53b7a11f6d17`, moved from `824b80fa0a25`. The API surface is unchanged.
+- A `gpu` preview counts only frames its surface showed: the parent now answers a `present` with whether the surface showed the frame, and one it rendered onto a surface that showed nothing counts as `replaced`, never as `drawn`. The iOS side counts frames as it did, until the parent's iOS SDK answers a present there too.
+
 ## 0.7.0
 
 - Built against CraftBridge `824b80fa0a25`, moved from `11d2396c18b8`. The API surface is unchanged.

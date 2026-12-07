@@ -224,12 +224,15 @@ final class PreviewStats {
     this.renderMillis = 0,
   });
 
-  /// Frames put into the texture. On a `gpu` feed, frames the engine's `present` answered for: it also answers for
-  /// a frame it skipped because the surface had no buffer free within a second, and does not say which.
+  /// Frames put into the texture. On a `gpu` feed, only frames the engine's `present` answered that its surface
+  /// showed: a frame the present rendered onto a surface that showed nothing counts in [replaced]. The parent's
+  /// iOS SDK does not answer a present yet — craftbridge#512 — so until that answer reaches this pin, a frame that
+  /// a present there skipped would still count here as drawn.
   final int drawn;
 
   /// Requests replaced before they were drawn: a `show` overtaken by a newer one, a frame a play chose while
-  /// another was drawing, or a frame dropped because Flutter still held every buffer.
+  /// another was drawing, a frame dropped because Flutter still held every buffer, or a frame a `gpu` present
+  /// rendered onto a surface that showed nothing.
   final int replaced;
 
   /// Frames of a play put into the texture more than one play-frame period after the vsync they were chosen at:

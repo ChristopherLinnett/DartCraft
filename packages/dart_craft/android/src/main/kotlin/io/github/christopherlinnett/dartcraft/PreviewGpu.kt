@@ -4,6 +4,7 @@ import io.github.christopherlinnett.craftbridge.core.CraftException
 import io.github.christopherlinnett.craftbridge.core.GpuException
 import io.github.christopherlinnett.craftbridge.core.InvalidParamsException
 import io.github.christopherlinnett.craftbridge.core.UnsupportedException
+import io.github.christopherlinnett.craftbridge.ffi.core.Presented
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -35,8 +36,12 @@ interface EngineGpuCalls {
      */
     suspend fun attach(window: PreviewWindow)
 
-    /** Draws one frame of the request [params] into the window attached. */
-    suspend fun present(params: String)
+    /**
+     * Draws one frame of the request [params] into the window attached, and answers what the surface did with it:
+     * [Presented.SHOWN] when it showed the frame, [Presented.SKIPPED] when it took none of it — no buffer was free
+     * for it in time, or the frame held nothing to draw.
+     */
+    suspend fun present(params: String): Presented
 
     /** Lets go of the window attached. Doing so with none attached is no failure. */
     suspend fun detach()
@@ -70,7 +75,7 @@ class EnginePreview(
         calls.attach(window)
     }
 
-    internal suspend fun present(params: String) = calls.present(params)
+    internal suspend fun present(params: String): Presented = calls.present(params)
 
     /**
      * Lets the preview go when [window] is the one last attached, and answers whether it did. A cleanup of a preview
@@ -134,56 +139,62 @@ internal class GpuFeed(
         params: String,
         size: PixelSize,
         current: () -> Boolean,
-    ): Long? =
+    ): FrameWritten? =
         answered("frame") {
             engine.lock.withLock {
                 if (!current()) return@withLock null
                 val began = microsNow()
-                if (drawOrRetry(params, current)) microsNow() - began else null
+                drawOrRetry(params, current)?.let { FrameWritten(microsNow() - began, shown = it == Presented.SHOWN) }
             }
         }
 
     /**
-     * Draws [params], retrying as the class says, and answers whether it drew: false when the surface stopped being
-     * this draw's before a retry, which is a frame not written and no failure.
+     * Draws [params], retrying as the class says, and answers what the surface did with the frame, [Presented.SKIPPED]
+     * among them: a skipped present rendered the frame onto a surface that showed nothing. Null when the surface
+     * stopped being this draw's before a retry, which is a frame not written and no failure.
      */
     private suspend fun drawOrRetry(
         params: String,
         current: () -> Boolean,
-    ): Boolean {
-        val refused = refusalOfDraw(surface.window(), params) ?: return true
-        trace.note(surface.textureId, "a preview present failed: $refused: trying a fresh window")
+    ): Presented? {
+        val first = windowDraw(surface.window(), params)
+        if (first is WindowDraw.Answered) return first.presented
+        // Only a refusal gets past the line above; the cast says so to the compiler.
+        trace.note(surface.textureId, "a preview present failed: ${(first as WindowDraw.Refused).refusal}: trying a fresh window")
         attached?.let { old -> if (engine.detachIfAttached(old)) attached = null }
-        if (!current()) return false
-        refusalOfDraw(surface.window(), params) ?: return true
-        if (!current()) return false
+        if (!current()) return null
+        val second = windowDraw(surface.window(), params)
+        if (second is WindowDraw.Answered) return second.presented
+        if (!current()) return null
         // No window is left to try after this one: the surface or the device is gone without a word.
-        throw SurfaceLost(refusalOfDraw(surface.forcedWindow(), params) ?: return true)
+        return when (val last = windowDraw(surface.forcedWindow(), params)) {
+            is WindowDraw.Answered -> last.presented
+            is WindowDraw.Refused -> throw SurfaceLost(last.refusal)
+        }
     }
 
     /**
-     * Draws one frame to [window], attaching it first unless the engine already previews it, and answers the refusal
-     * that is the surface's or the device's, or null when it drew. An attach says a dead surface with
-     * [InvalidParamsException]; a present says the same words of its request, which is the caller's to hear and no
-     * fault of the surface.
+     * Draws one frame to [window], attaching it first unless the engine already previews it, and answers how it went:
+     * what the present said of the frame, or the refusal that is the surface's or the device's. An attach says a dead
+     * surface with [InvalidParamsException]; a present says the same words of its request, which is the caller's to
+     * hear and no fault of the surface.
      */
-    private suspend fun refusalOfDraw(
+    private suspend fun windowDraw(
         window: PreviewWindow,
         params: String,
-    ): CraftException? {
+    ): WindowDraw {
         try {
             if (!engine.holds(window)) attach(window)
         } catch (dead: InvalidParamsException) {
-            return dead
+            return WindowDraw.Refused(dead)
         } catch (refused: GpuException) {
-            return refused
+            return WindowDraw.Refused(refused)
         }
-        try {
-            engine.present(params)
+        return try {
+            WindowDraw.Answered(engine.present(params))
         } catch (refused: GpuException) {
-            return refused
+            WindowDraw.Refused(refused)
         }
-        return null
     }
 
     private suspend fun attach(window: PreviewWindow) {
@@ -258,6 +269,19 @@ internal class GpuFeed(
     private companion object {
         const val MICROS_IN_A_MILLI = 1000.0
     }
+}
+
+/**
+ * What trying one window to draw a frame came to: the present answered, or this window refused to draw at all.
+ * A refusal is carried, not thrown, because the class says a refused window is tried once more before it means
+ * the surface is gone.
+ */
+private sealed interface WindowDraw {
+    /** The present answered for the frame; [presented] says whether the surface showed it. */
+    class Answered(val presented: Presented) : WindowDraw
+
+    /** The surface or the device refused the draw: [refusal] is the engine's own words. */
+    class Refused(val refusal: CraftException) : WindowDraw
 }
 
 /**

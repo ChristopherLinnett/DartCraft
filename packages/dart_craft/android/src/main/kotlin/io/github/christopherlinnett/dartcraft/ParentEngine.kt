@@ -4,6 +4,7 @@ import android.view.Surface
 import io.github.christopherlinnett.craftbridge.core.Engine
 import io.github.christopherlinnett.craftbridge.core.ProgressHandler
 import io.github.christopherlinnett.craftbridge.ffi.core.FrameBytes
+import io.github.christopherlinnett.craftbridge.ffi.core.Presented
 import io.github.christopherlinnett.craftbridge.ffi.core.PreviewAlpha
 import io.github.christopherlinnett.craftbridge.ffi.core.PixelFormat
 import io.github.christopherlinnett.craftbridge.ffi.core.Recovery
@@ -68,7 +69,7 @@ private class ParentGpuCalls(
 
     override suspend fun attach(window: PreviewWindow) = engine.attachPreview(window.deviceSurface(), PreviewAlpha.PREMULTIPLIED)
 
-    override suspend fun present(params: String) = engine.present(params)
+    override suspend fun present(params: String): Presented = engine.presentShown(params)
 
     override suspend fun detach() = engine.detachPreview()
 }

@@ -4,6 +4,7 @@ import io.flutter.plugin.common.EventChannel
 import io.github.christopherlinnett.craftbridge.core.GpuException
 import io.github.christopherlinnett.craftbridge.ffi.core.FrameBytes
 import io.github.christopherlinnett.craftbridge.ffi.core.PixelFormat
+import io.github.christopherlinnett.craftbridge.ffi.core.Presented
 import io.github.christopherlinnett.craftbridge.ffi.core.Recovery
 import io.github.christopherlinnett.dartcraft.BridgeEngine
 import io.github.christopherlinnett.dartcraft.EngineGpuCalls
@@ -439,6 +440,12 @@ class GpuStandIn(
     /** One exception each: the next presents throw them, as a present dying mid-preview does. */
     val presentFailures = ConcurrentLinkedQueue<Exception>()
 
+    /**
+     * One answer each: the next presents answer it instead of that their surface showed the frame, as a surface whose
+     * every buffer is held answers. Presents with none waiting answer [Presented.SHOWN].
+     */
+    val presentAnswers = ConcurrentLinkedQueue<Presented>()
+
     /** Set to make every present fail from then on, as a device gone does. */
     @Volatile var presentBroken: Exception? = null
 
@@ -493,7 +500,7 @@ class GpuStandIn(
         taken.add("attach ${(window as StandInWindow).name}")
     }
 
-    override suspend fun present(params: String) {
+    override suspend fun present(params: String): Presented {
         presentsBegun.incrementAndGet()
         mostPresentsAtOnce.accumulateAndGet(presentsNow.incrementAndGet(), ::maxOf)
         try {
@@ -505,6 +512,7 @@ class GpuStandIn(
             presentBroken?.let { throw it }
             presents.add(params)
             taken.add("present")
+            return presentAnswers.poll() ?: Presented.SHOWN
         } finally {
             presentsNow.decrementAndGet()
         }
