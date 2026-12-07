@@ -25,10 +25,12 @@ const String command = 'a.command';
 
 /// A gesture over a stand-in document, with frames a test begins by hand.
 final class Rig {
-  /// A rig whose gesture starts from [from] and makes its values with [fit].
+  /// A rig whose gesture starts from [from], makes its values with [fit] and is told what the
+  /// engine holds by [held].
   Rig({
     double? from,
     double Function(double value)? fit,
+    double Function()? held,
     int? heavyReadLength,
     FramePacer? pacer,
   }) : h = Harness(heavyReadLength: heavyReadLength) {
@@ -37,6 +39,7 @@ final class Rig {
       frames: pacer ?? frames,
       from: from,
       fit: fit,
+      held: held,
       send: (double value) async {
         await h.document.engine.exec(
           command,
@@ -414,6 +417,72 @@ void main() {
       expect(rig.frames.isAsked, isFalse);
       await end;
       expect(rig.sent, <Object?>[1.0]);
+    });
+  });
+
+  group('what a gesture told what the engine holds shows', () {
+    test('is what the engine holds once the call that sent the latest value '
+        'is answered, and stays while that value is given again', () async {
+      final Rig rig = Rig(held: () => 0.5)..gesture.update(1);
+      expect(rig.gesture.pending.value, 1.0, reason: 'nothing is answered');
+      await rig.frame();
+      expect(rig.gesture.pending.value, 0.5);
+      rig.gesture.update(1);
+      expect(rig.gesture.pending.value, 0.5, reason: 'the value sent');
+      rig.gesture.update(2);
+      expect(rig.gesture.pending.value, 2.0, reason: 'a value to send');
+      expect(rig.sent, <Object?>[1.0]);
+    });
+
+    test('is the value sent while its call is out, never what the engine '
+        'held of a call before it', () async {
+      final Rig rig = Rig(held: () => 0.5)..gesture.update(1);
+      await rig.frame();
+      rig.gesture.update(2);
+      rig.h.transport.holdRequests = true;
+      await rig.frame();
+      rig.gesture.update(2);
+      expect(rig.gesture.pending.value, 2.0);
+      rig.h.transport.answerHeldRequest();
+      await settle();
+      expect(rig.gesture.pending.value, 0.5);
+    });
+
+    test('is a later value that waits to be sent, not what the engine holds '
+        'once the call before it is answered', () async {
+      final Rig rig = Rig(held: () => 0.5)..gesture.update(1);
+      rig.h.transport.holdRequests = true;
+      await rig.frame();
+      rig.gesture.update(3);
+      rig.h.transport.answerHeldRequest();
+      await settle();
+      expect(rig.gesture.pending.value, 3.0);
+    });
+
+    test('is what the engine held while a cancel ends the gesture, and the '
+        'value it started from once its step is undone', () async {
+      final Rig rig = Rig(from: 0, held: () => 0.5)..gesture.update(1);
+      await rig.frame();
+      rig.gesture.update(2);
+      final List<double?> shown = <double?>[];
+      rig.gesture.pending.addListener(
+        () => shown.add(rig.gesture.pending.value),
+      );
+      rig.stepOnTop('sGesture');
+      expect(await rig.gesture.cancel(), isTrue);
+      expect(shown, <double?>[0.5, 0.0, null]);
+    });
+
+    test('is nothing once the gesture is disposed of, whatever is answered '
+        'after', () async {
+      final Rig rig = Rig(held: () => 0.5)..gesture.update(1);
+      rig.h.transport.holdRequests = true;
+      await rig.frame();
+      rig.gesture.dispose();
+      rig.h.transport.answerHeldRequest();
+      await settle();
+      expect(rig.gesture.answered, 1);
+      expect(rig.gesture.pending.value, isNull);
     });
   });
 
