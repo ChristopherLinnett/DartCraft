@@ -1238,7 +1238,11 @@ void main() {
         Offset(start.left + 4, start.center.dy),
         Offset(pixelsPerSecond(tester) * 8, 0),
       );
-      expect(barOf(tester, 'A').left, closeTo(start.right, 0.01));
+      expect(
+        barOf(tester, 'A').left,
+        closeTo(start.right - pixelsPerSecond(tester) / 30, 0.01),
+        reason: 'the frame of the layer the engine keeps',
+      );
       await letGo(tester, finger);
       expect(span(4), <Matcher>[closeTo(5 - 1 / 30, 1e-9), equals(5)]);
 

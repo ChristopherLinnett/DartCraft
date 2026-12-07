@@ -3,6 +3,9 @@
 ## 0.7.0
 
 - Built against CraftBridge `824b80fa0a25`, moved from `11d2396c18b8`. The API surface is unchanged.
+- A drag of `TimelineController.beginTrimIn` or `beginTrimOut` that passes where the engine stops a point, at the composition's start or end or a frame short of the other point, and comes back leaves the point where the finger is: each call is worked out from where the engine holds each layer's point, read before the drag's first call and after each, never from what the drag sent before. The read is the composition's, made alone with no round, so a trim drag reads the composition once before its first call and once after each, however many layers it holds. `pending` is how far the engine holds the first layer's point from where it began once a call is answered, where it was the amount asked for. Layers left with different amounts to go, as when one met its stop first, take them in one call of the engine's batch, inside the drag's one undo step; a drag that names a layer the composition does not hold ends with an `InvalidParamsException` that names it. A move drag is as it was: the engine stops no move.
+- A drag's layers are changed through the drag alone while it lasts. A change made to them some other way meanwhile is the engine's to order with the drag's calls, and the drag then shows whatever the engine holds: nothing guards against it.
+- `DocumentGesture` and `DocumentController.beginGesture` take `held`, which says what the engine holds once a call of the gesture is answered: `pending` shows it in place of the value the call sent, while that is the latest value given.
 
 ## 0.6.0
 

@@ -6,6 +6,9 @@ import '../generated/engine_commands.dart';
 import '../generated/layer_commands.dart';
 import '../own_words.dart';
 import '../run_step.dart';
+import '../state/composition_values.dart';
+import '../state/document_life.dart';
+import '../state/reply_parsers.dart';
 import '../state/reply_value.dart';
 import 'controller_replies.dart';
 import 'document_controller.dart';
@@ -177,89 +180,186 @@ final class TimelineController extends DocumentController {
   /// keeps of a layer's times; `pending` holds that whole number of frames in seconds, to add to
   /// the rows as they were when the drag began. The whole drag is one undo step.
   ///
+  /// **A drag's layers are changed through the drag alone while it lasts,** as this and
+  /// [beginTrimIn] and [beginTrimOut] take them. A change made to them some other way meanwhile is
+  /// the engine's to order with the drag's calls, and the document then shows whatever the engine
+  /// holds: nothing here guards against it.
+  ///
   /// Throws an [InvalidParamsException] that names [frameRate] when it is no number above 0.
   DocumentGesture<double> beginMove({
     required int composition,
     required List<int> layers,
     required double frameRate,
-  }) => _beginRetiming(
-    frameRate,
-    (double seconds, String undoStep) => engine.layer.timing(
-      layers: layers,
-      delta: seconds,
-      merge: undoStep,
-      extra: inComposition(composition),
-    ),
-  );
+  }) {
+    // The frames the engine has taken so far, which only a call it answered adds to. The engine
+    // stops no move (`delta`, `crates/engine/src/cmd/layer/timing.rs:51-53` at the pinned
+    // EffectCraft), so they are the frames last sent.
+    int taken = 0;
+    return _beginRetiming(frameRate, (int frames, String undoStep) async {
+      await engine.layer.timing(
+        layers: layers,
+        delta: (frames - taken) / frameRate,
+        merge: undoStep,
+        extra: inComposition(composition),
+      );
+      taken = frames;
+    });
+  }
 
-  /// Begins a drag of where [layers] of [composition] start to show, each from its own point by
-  /// the same amount: see [beginMove] for the gesture's value and [frameRate], and [trim] for
-  /// where the engine stops a point, which `pending` does not say: it is the amount asked for.
+  /// Begins a drag of where [layers] of [composition] start to show: see [beginMove] for the
+  /// gesture's value, [frameRate] and the drag's layers.
   ///
-  /// Throws an [InvalidParamsException] that names [frameRate] when it is no number above 0.
+  /// Each layer's point goes where the value puts it from where that layer had it as the drag
+  /// began, as far as the engine lets it ([trim] says where it stops one). The drag reads where
+  /// the engine holds every point before its first call and after each, and sends each layer what
+  /// is left between that and the value, so a point the engine stopped follows the value back.
+  /// The read is the composition's, as its `layers` slice reads it, made alone with no round:
+  /// once before the drag's first call and once after each, however many layers it holds, where
+  /// a burst reads a composition over the document's `heavyReadLength` only once it has ended.
+  /// Once a call is answered `pending` is how far the engine holds the point of the first of
+  /// [layers] from where it was. Layers left with different amounts to go, as when one met a stop
+  /// first, take them in one call of the engine's batch, inside the drag's one undo step.
+  ///
+  /// Throws an [InvalidParamsException] that names [frameRate] when it is no number above 0. The
+  /// drag ends with one that names the layer when the composition it reads holds no layer of
+  /// [layers].
   DocumentGesture<double> beginTrimIn({
     required int composition,
     required List<int> layers,
     required double frameRate,
-  }) => _beginRetiming(
-    frameRate,
-    (double seconds, String undoStep) => engine.layer.timing(
-      layers: layers,
-      inDelta: seconds,
-      merge: undoStep,
-      extra: inComposition(composition),
-    ),
-  );
+  }) => _beginTrim(composition, layers, frameRate, inPoints: true);
 
-  /// Begins a drag of where [layers] of [composition] stop showing, each from its own point by
-  /// the same amount: see [beginMove] for the gesture's value and [frameRate], and [trim] for
-  /// where the engine stops a point, which `pending` does not say: it is the amount asked for.
+  /// Begins a drag of where [layers] of [composition] stop showing, as [beginTrimIn] drags where
+  /// they start.
   ///
   /// Throws an [InvalidParamsException] that names [frameRate] when it is no number above 0.
   DocumentGesture<double> beginTrimOut({
     required int composition,
     required List<int> layers,
     required double frameRate,
-  }) => _beginRetiming(
-    frameRate,
-    (double seconds, String undoStep) => engine.layer.timing(
-      layers: layers,
-      outDelta: seconds,
-      merge: undoStep,
-      extra: inComposition(composition),
-    ),
-  );
+  }) => _beginTrim(composition, layers, frameRate, inPoints: false);
 
-  /// A drag whose value is seconds since it began, sent as the whole frames it has gone further
-  /// than the engine has taken: [shift] moves the layers' times by that many seconds more, as
-  /// part of the undo step it is given.
+  /// A drag whose value is seconds since it began, kept to whole frames of [frameRate]: [send] is
+  /// handed the whole frames of each value it sends and the drag's one undo step, and [held], when
+  /// given, says how many frames from where it began the engine holds the drag once a call is
+  /// answered.
   ///
-  /// The engine takes an amount, not a place, and rounds each to a frame of its own, so amounts
-  /// that were not whole frames would each lose their remainder.
+  /// The engine rounds each amount it is sent to a frame of its own, so amounts that were not
+  /// whole frames would each lose their remainder.
   DocumentGesture<double> _beginRetiming(
     double frameRate,
-    Future<Object?> Function(double seconds, String undoStep) shift,
-  ) {
+    Future<void> Function(int frames, String undoStep) send, {
+    int Function()? held,
+  }) {
     if (!(frameRate > 0 && frameRate.isFinite)) {
       throw argumentRefusal(
         'frameRate is $frameRate: a frame rate is a number above 0',
       );
     }
     final String undoStep = DocumentGesture.undoStepKey();
-    // The frames the engine has taken so far, which only a call it answered adds to.
-    int taken = 0;
-    int framesOf(double seconds) => (seconds * frameRate).round();
     return beginGesture<double>(
       from: 0,
-      fit: (double seconds) => framesOf(seconds) / frameRate,
+      fit: (double seconds) => _frames(seconds, frameRate) / frameRate,
+      held: held == null ? null : () => held() / frameRate,
       send: (double seconds) async {
-        final int frames = framesOf(seconds);
-        await shift((frames - taken) / frameRate, undoStep);
-        taken = frames;
+        await send(_frames(seconds, frameRate), undoStep);
         // Moving a layer or its work area says nothing of itself: it is the keyframes' moves
         // that can land outside the time the layer shows.
         return null;
       },
     );
   }
+
+  /// A drag of where [layers] of [composition] start to show when [inPoints], and of where they
+  /// stop showing otherwise, as [beginTrimIn] says.
+  DocumentGesture<double> _beginTrim(
+    int composition,
+    List<int> layers,
+    double frameRate, {
+    required bool inPoints,
+  }) {
+    // The engine stops an amount at the composition's start or end, and a place only at the
+    // other point (`inDelta` and `outDelta` at `crates/engine/src/cmd/layer/timing.rs:64-71`, `in`
+    // and `out` at :58-63, at the pinned EffectCraft), so the drag sends amounts, and works each
+    // out from where the engine holds the point, never from what it sent before.
+    Future<List<int>> read() async {
+      final CompositionAnswer found = await DocumentLife.composition(
+        document,
+        composition,
+      );
+      return <int>[
+        for (final int id in layers)
+          switch (found.layers.layers.where(
+            (LayerState layer) => layer.id == id,
+          )) {
+            Iterable<LayerState>(isEmpty: false, :final LayerState first) =>
+              _frames(inPoints ? first.inPoint : first.outPoint, frameRate),
+            _ => throw argumentRefusal(
+              'composition $composition holds no layer $id to trim',
+            ),
+          },
+      ];
+    }
+
+    // Each layer's point in whole frames, in the order of [layers], as the engine held it when
+    // the drag began and as it holds it after the drag's last call.
+    List<int>? began;
+    List<int> held = const <int>[];
+    int heldFirst = 0;
+    return _beginRetiming(
+      frameRate,
+      held: layers.isEmpty ? null : () => heldFirst,
+      (int frames, String undoStep) async {
+        final List<int> from = began ??= held = await read();
+        // The layers with as far still to go are sent it together.
+        final Map<int, List<int>> toGo = <int, List<int>>{};
+        for (int at = 0; at < layers.length; at++) {
+          toGo
+              .putIfAbsent(from[at] + frames - held[at], () => <int>[])
+              .add(layers[at]);
+        }
+        if (toGo.length > 1) {
+          // Layers take different amounts only once a call of the drag has moved one, which
+          // opened its undo step, and the engine folds steps that join that step into it: a batch
+          // folds only the steps it opened itself into one of its own, and closes the key only
+          // then (`fold`, `crates/engine/src/cmd/batch.rs:122-130` at the pinned EffectCraft).
+          // It is one call, as the gesture counts one for each value it sends, which is how its
+          // cancel tells its own calls from another's.
+          await engine.engine.batch(
+            steps: <RunStep>[
+              for (final MapEntry<int, List<int>> each in toGo.entries)
+                RunStep(
+                  EngineCommandIds.layerTiming,
+                  // A step of a batch is data, which no typed call writes: the keys of the
+                  // call below are written here.
+                  params: <String, Object?>{
+                    ...inComposition(composition),
+                    'layers': each.value,
+                    inPoints ? 'inDelta' : 'outDelta': each.key / frameRate,
+                    'merge': undoStep,
+                  },
+                ),
+            ],
+          );
+        } else {
+          // A drag of no layers sends the value as it is, for the engine to answer.
+          final double amount = (toGo.keys.singleOrNull ?? frames) / frameRate;
+          await engine.layer.timing(
+            layers: layers,
+            inDelta: inPoints ? amount : null,
+            outDelta: inPoints ? null : amount,
+            merge: undoStep,
+            extra: inComposition(composition),
+          );
+        }
+        held = await read();
+        heldFirst = layers.isEmpty ? 0 : held.first - from.first;
+      },
+    );
+  }
+
+  /// The whole frames of [frameRate] nearest [seconds], which is how the engine keeps a layer's
+  /// times.
+  static int _frames(double seconds, double frameRate) =>
+      (seconds * frameRate).round();
 }

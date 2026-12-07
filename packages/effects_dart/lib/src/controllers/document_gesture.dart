@@ -88,6 +88,10 @@ final class DocumentGesture<T extends Object> {
   /// given, makes the value to show and to send of each value [update] is given, as a drag of
   /// layers keeps to whole frames.
   ///
+  /// [held], when given, says what the engine holds once a call of the gesture is answered, as a
+  /// drag whose points the engine can stop short of the value sent reads it: [pending] shows that
+  /// in place of the value the call sent, while that is the latest value given.
+  ///
   /// A gesture made over a document that has ended is born ended.
   DocumentGesture(
     EffectsDocument document, {
@@ -95,6 +99,7 @@ final class DocumentGesture<T extends Object> {
     this._frames = FramePacer.scheduler,
     T? from,
     this._fit,
+    this._held,
   }) : _document = document,
        _from = from,
        _sent = from,
@@ -135,6 +140,7 @@ final class DocumentGesture<T extends Object> {
   final Future<String?> Function(T value) _send;
   final FramePacer _frames;
   final T Function(T value)? _fit;
+  final T Function()? _held;
   final ValueListenable<bool> _documentEnded;
 
   /// The value the gesture started from, when it was given one.
@@ -167,6 +173,9 @@ final class DocumentGesture<T extends Object> {
 
   /// Whether [pending] holds a value [_send] was not handed yet.
   bool _unsent = false;
+
+  /// What [_held] said once the call that sent [_sent] was answered, or `null` until it is.
+  T? _heldAfterSent;
 
   /// Whether a call is unanswered.
   bool _inFlight = false;
@@ -203,8 +212,10 @@ final class DocumentGesture<T extends Object> {
 
   /// The value the gesture shows: the latest it was given, as its `fit` made it, from the first
   /// [update] until the gesture has ended and the document has read every slice, and `null`
-  /// before and after, when the slices are the truth. A gesture that is cancelled shows the value
-  /// it last sent while it ends, and the value it started from once its step is taken back.
+  /// before and after, when the slices are the truth. Once the call that sent the latest value is
+  /// answered, a gesture given `held` shows what that says the engine holds instead. A gesture
+  /// that is cancelled shows the value it last sent while it ends, or what the engine held of it,
+  /// and the value it started from once its step is taken back.
   ValueListenable<T?> get pending => _pending;
 
   /// What a call of the gesture was refused with, or `null` when none was: the engine's typed
@@ -244,7 +255,7 @@ final class DocumentGesture<T extends Object> {
     final T Function(T value)? fit = _fit;
     final T shown = fit == null ? value : fit(value);
     _unsent = !jsonEquals(shown, _sent);
-    _show(shown);
+    _show(_unsent ? shown : _heldAfterSent ?? shown);
     if (_phase != _Phase.live) {
       // A listener ended the gesture as it was shown the value.
       return;
@@ -331,7 +342,7 @@ final class DocumentGesture<T extends Object> {
       _takeBackFrameAsk();
       if (!sendLast) {
         _unsent = false;
-        _show(_sent);
+        _show(_heldAfterSent ?? _sent);
       }
       unawaited(_settle());
     }
@@ -471,6 +482,7 @@ final class DocumentGesture<T extends Object> {
     if (value != null) {
       final T? before = _sent;
       _sent = value;
+      _heldAfterSent = null;
       _inFlight = true;
       _flight = _making(_call(value, before));
     }
@@ -513,6 +525,11 @@ final class DocumentGesture<T extends Object> {
         _lastSaid = said;
       }
       _answered++;
+      _heldAfterSent = _held?.call();
+      if (_heldAfterSent case final T held
+          when !_unsent && _phase != _Phase.ended) {
+        _show(held);
+      }
     } on CraftException catch (failure) {
       _refused(failure);
     } on Object catch (error) {
