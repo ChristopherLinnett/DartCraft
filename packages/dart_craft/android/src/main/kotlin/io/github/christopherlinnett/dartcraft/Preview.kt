@@ -94,6 +94,8 @@ internal class Preview(
             val presentedMicros: Long,
             val renderMillis: Double,
             val generation: Int,
+            /** False when the surface did not show the frame that went into it: a GPU present can render one onto a surface that takes nothing of it. */
+            val shown: Boolean,
         ) : Outcome
 
         /** The surface was taken, resized or let go before the write: nothing landed. */
@@ -129,6 +131,10 @@ internal class Preview(
     private var inFlight: Ask? = null
     private var waiting: Ask? = null
     private var last: Ask? = null
+
+    /** How many presents the preview has taken as its newest, shown or not. A report carries this count so that
+     * Dart can tell, between two reports, that a present was taken as newest without the surface showing it. */
+    private var holds = 0L
     private var drawnGeneration = -1
 
     /** The generation at which the texture's picture was last drawn again and the engine refused it; -1 before. */
@@ -411,16 +417,16 @@ internal class Preview(
                 if (!ended) post(event(size = target.message()), ask)
             }
         }
-        val wroteMicros = feed.draw(request.params, target) { generation.get() == holding } ?: return skipped()
+        val wrote = feed.draw(request.params, target) { generation.get() == holding } ?: return skipped()
         val presented = now()
         val first =
             synchronized(state) {
                 // Held against the clock, not against the generation that guards the write: a check of the guard.
-                goneSinceMicros?.let { if (presented - wroteMicros > it) writesWhileGone++ }
+                goneSinceMicros?.let { if (presented - wrote.millis > it) writesWhileGone++ }
                 returned.also { returned = false }
             }
-        if (first) trace.note(id, "the first write after the surface came back took ${wroteMicros / MICROS_IN_A_MILLI} ms")
-        return Outcome.Drawn(presented, (presented - began) / MICROS_IN_A_MILLI, holding)
+        if (first) trace.note(id, "the first write after the surface came back took ${wrote.millis / MICROS_IN_A_MILLI} ms")
+        return Outcome.Drawn(presented, (presented - began) / MICROS_IN_A_MILLI, holding, wrote.shown)
     }
 
     private fun skipped(): Outcome {
@@ -482,22 +488,40 @@ internal class Preview(
         drawn: Outcome.Drawn,
     ) {
         val playing = ask.play
-        val late =
-            playing != null &&
-                drawn.presentedMicros - ask.chosenAtMicros > maxOf(playing.clock.periodMicros, playing.vsyncPeriodMicros.toDouble())
-        counts.drew(drawn.presentedMicros, drawn.renderMillis, late)
-        val report = PreviewShownMessage(ask.token, ask.seconds, drawn.presentedMicros, counts.drawn)
-        shown = report
+        if (drawn.shown) {
+            val late =
+                playing != null &&
+                    drawn.presentedMicros - ask.chosenAtMicros > maxOf(playing.clock.periodMicros, playing.vsyncPeriodMicros.toDouble())
+            counts.drew(drawn.presentedMicros, drawn.renderMillis, late)
+        } else if (ask.answer != null || ask.play != null) {
+            // The present rendered the frame onto a surface that showed nothing of it: it waits with the frames that
+            // did not arrive. What nobody asked for, a redraw, is not counted, as [replace] leaves it uncounted too.
+            counts.replaced()
+        }
+        holds += 1
+        // A frame the surface showed is the preview's newest report: the store's own, the event posted, and the
+        // answer of the request it names. A present that showed nothing is no one's report: the picture still
+        // shown keeps its own, and its request answers as one a newer request replaced, with nothing.
+        val report =
+            if (drawn.shown) {
+                PreviewShownMessage(ask.token, ask.seconds, drawn.presentedMicros, counts.drawn, holds)
+                    .also { shown = it }
+            } else {
+                null
+            }
         last = ask
         drawnGeneration = drawn.generation
         if (!ended) {
             // A frame that landed just before the platform took the surface does not make the preview ready.
             if (!surfaceGone && !engineGone) tell(PreviewStateMessage.READY, null, ask)
-            // The answer of `stop` is final: a frame of a play that has ended is told to nobody.
-            if (playing == null || (playing.reportShown && !playing.over)) post(event(shown = report), ask)
+            // The answer of `stop` is final: a frame of a play that has ended is told to nobody, and a frame
+            // the surface showed nothing of is told to nobody whatever asked it.
+            if (report != null && (playing == null || (playing.reportShown && !playing.over))) post(event(shown = report), ask)
             statsChanged(ask)
         }
-        if (playing != null && !playing.started.isCompleted) {
+        // A play starts at its first frame the surface showed: one that showed nothing answers nobody, the
+        // play's own answer among them.
+        if (playing != null && drawn.shown && !playing.started.isCompleted) {
             playing.started.complete(Replied(Result.success(playing.startMicros ?: ask.chosenAtMicros), playing.told))
         }
         ask.answer?.complete(Replied(Result.success(report), ask.told))

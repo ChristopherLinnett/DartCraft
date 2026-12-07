@@ -16,11 +16,14 @@ PreviewShownMessage _shown(
   double seconds = 1.5,
   int presentedMicros = 1000,
   required int drawn,
+  int? holds,
 }) => PreviewShownMessage(
   token: token,
   seconds: seconds,
   presentedMicros: presentedMicros,
   drawn: drawn,
+  // A preview that showed every present it took as newest has the two counts equal.
+  holds: holds ?? drawn,
 );
 
 PreviewEventMessage _event({
@@ -312,6 +315,75 @@ void main() {
       expect(controller.handle.shown.value!.seconds, 2);
       await host.rawPreviewReport(
         event: _event(shown: _shown(token, seconds: 3, drawn: 2)),
+      );
+      expect(controller.handle.shown.value!.seconds, 3);
+    });
+
+    test('the source of a show that answered nothing is held until a newer '
+        'report replaces it, so the report of its redraw is taken', () async {
+      final controller = await created();
+      host.onPreviewShow(
+        (show) => (seconds: show.seconds, presentedMicros: 1000),
+      );
+      await controller.show(source, seconds: 1);
+      // The surface shows nothing of this request: it answers as a replaced show does, with nothing, and
+      // nothing is told of it; it stands as the picture the preview draws again when it must draw again.
+      host.onPreviewShow((_) => null);
+      expect(await controller.show(source, seconds: 2), isNull);
+      expect(controller.handle.shown.value!.seconds, 1);
+      final second = host.callsOf('showPreview').last[1]! as int;
+      // A new size draws that picture again under its own token, and the surface shows it: the preview has
+      // taken two presents as newest since the first report and shown only the second of them.
+      await host.rawPreviewReport(
+        event: _event(
+          shown: _shown(
+            second,
+            seconds: 2,
+            presentedMicros: 2000,
+            drawn: 2,
+            holds: 3,
+          ),
+        ),
+      );
+      expect(controller.handle.shown.value!.seconds, 2);
+      expect(controller.handle.shown.value!.presentedMicros, 2000);
+    });
+
+    test('what the preview counts as newest orders reports, not what it counts '
+        'as shown', () async {
+      final controller = await created();
+      host.onPreviewShow(
+        (show) => (seconds: show.seconds, presentedMicros: 1000),
+      );
+      await controller.show(source, seconds: 1);
+      final token = host.callsOf('showPreview').single[1]! as int;
+      // No real preview pairs the counts this way: a present taken as newest without showing moves the
+      // preview's own count and not its shown count, and tells no report of itself; only the door hands a
+      // frame over with that pairing, to say the own count is what orders reports and the shown count does
+      // not.
+      await host.rawPreviewReport(
+        event: _event(
+          shown: _shown(
+            token,
+            seconds: 3,
+            presentedMicros: 2000,
+            drawn: 1,
+            holds: 2,
+          ),
+        ),
+      );
+      expect(controller.handle.shown.value!.seconds, 3);
+      // And a report whose own count does not climb is no newer, whatever its shown count pretends.
+      await host.rawPreviewReport(
+        event: _event(
+          shown: _shown(
+            token,
+            seconds: 4,
+            presentedMicros: 3000,
+            drawn: 1,
+            holds: 2,
+          ),
+        ),
       );
       expect(controller.handle.shown.value!.seconds, 3);
     });

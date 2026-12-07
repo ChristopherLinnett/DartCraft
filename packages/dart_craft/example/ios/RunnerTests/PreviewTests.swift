@@ -328,7 +328,11 @@ import UIKit
         let preview = try await created(400, 400)
         clock.value = 1_005_000
         let shown = try await show(preview, 1.5, token: 7)
-        #expect(shown == PreviewShownMessage(token: 7, seconds: 1.5, presentedMicros: 1_005_000, drawn: 1))
+        #expect(
+            shown
+                == PreviewShownMessage(
+                    token: 7, seconds: 1.5, presentedMicros: 1_005_000, drawn: 1, holds: 1)
+        )
         // The content is 1080 by 1920: fitted inside 400 by 400 it is 225 by 400, with bars at its sides.
         let picture = try #require(pixels(preview))
         #expect(picture.width == 400 && picture.height == 400)

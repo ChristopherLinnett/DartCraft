@@ -62,6 +62,36 @@ void main() {
       },
       timeout: testLimit,
     );
+
+    boundedTestWidgets(
+      'the frames a preview showed are the frames it counts drawn, '
+      'with the engine\'s GPU ${gpu.name}',
+      (WidgetTester tester) async {
+        final PreviewScene scene = await PreviewScene.start(gpu);
+        final ItemReference comp = await scene.compositionOf();
+        final PreviewController controller = await scene.previewing();
+        for (final double seconds in <double>[0.5, 1.5]) {
+          expect(
+            await answered(
+              controller.showComp(comp: comp, seconds: seconds),
+              'the frame shown at $seconds seconds',
+            ),
+            isNotNull,
+          );
+        }
+        // Both presents showed their frames, so both are counted; nothing was overtaken meanwhile, since each
+        // show was answered before the next was asked. That a skipped present is not counted is what a
+        // JVM test with a stand-in answers the question for, on a surface the test holds every buffer of.
+        await pumpUntil(
+          tester,
+          () => controller.handle.stats.value.drawn == 2,
+          'the two shown frames counted as drawn',
+          standsAt: () => controller.handle.stats.value,
+        );
+        expect(controller.handle.stats.value.replaced, 0);
+      },
+      timeout: testLimit,
+    );
   }
 
   boundedTestWidgets(

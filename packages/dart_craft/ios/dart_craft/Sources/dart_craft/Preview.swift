@@ -178,6 +178,9 @@ final class Preview: @unchecked Sendable {
     private var inFlight: Ask?
     private var waiting: Ask?
     private var last: Ask?
+    /// How many presents the preview has taken as its newest, shown or not. A report carries this count so that
+    /// Dart can tell, between two reports, that a present was taken as newest without the surface showing it.
+    private var holds: Int64 = 0
     private var drawnGeneration = -1
 
     /// The generation at which the texture's picture was last drawn again and the engine refused it; -1 before.
@@ -581,8 +584,10 @@ final class Preview: @unchecked Sendable {
                 Double(presentedMicros - ask.chosenAtMicros) > max($0.clock.periodMicros, Double($0.vsyncPeriodMicros))
             } ?? false
         counts.drew(atMicros: presentedMicros, millis: renderMillis, isLate: late)
+        holds += 1
         let report = PreviewShownMessage(
-            token: ask.token, seconds: ask.seconds, presentedMicros: presentedMicros, drawn: counts.drawn)
+            token: ask.token, seconds: ask.seconds, presentedMicros: presentedMicros, drawn: counts.drawn,
+            holds: holds)
         shown = report
         last = ask
         drawnGeneration = generation

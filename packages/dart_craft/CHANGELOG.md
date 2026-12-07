@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0
+
+- Built against CraftBridge `53b7a11f6d17`, moved from `824b80fa0a25`. The API surface is unchanged.
+- A `gpu` preview counts only frames its surface showed: the parent now answers a `present` with whether the surface showed the frame, and one it rendered onto a surface that showed nothing counts as `replaced`, never as `drawn`. The iOS side counts frames as it did, until the parent's iOS SDK answers a present there too.
+- A frame a `gpu` present rendered but its surface showed nothing of is no one's report: the `show` that asked for it completes with `null`, as one a newer request replaced does, a play starts at its first frame the surface showed rather than at such a frame, and the picture still shown keeps its report and its event. The request stands as the picture the preview draws again when a new size or a returned surface makes it draw again, and the report of that redraw, once shown, answers and posts as any other.
+- Reports of one preview take their order from the preview's own count of the presents it had taken as its newest, shown or silent, which every report now carries, rather than from the count of frames shown: the shown count stands still at a present the surface showed nothing of, where the newest count moves whatever the surface made of the present, so Dart takes the redraw of a request whose first present showed nothing instead of dropping it, and keeps the source of every request the preview may still draw again until a newer report names another.
+
 ## 0.7.0
 
 - Built against CraftBridge `824b80fa0a25`, moved from `11d2396c18b8`. The API surface is unchanged.

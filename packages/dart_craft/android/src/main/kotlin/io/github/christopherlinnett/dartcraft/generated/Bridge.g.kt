@@ -848,8 +848,11 @@ data class PreviewMessage (
 
 /**
  * One frame put into a preview's texture: the token of the source Dart gave, the composition time in seconds, the
- * moment in microseconds on the clock of Dart's `Timeline.now`, and how many frames the preview had drawn by
- * then, which puts every report of one preview in order.
+ * moment in microseconds on the clock of Dart's `Timeline.now`, how many frames the preview had shown by then,
+ * and how many presents it had taken as its newest by then, shown or not. Reports of one preview take their order
+ * from the count of presents taken: a present the surface showed nothing of advances it and leaves the shown
+ * count where it stood, so the report names the request the preview holds as its redraw target even when its
+ * frame showed nothing.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
@@ -857,7 +860,8 @@ data class PreviewShownMessage (
   val token: Long,
   val seconds: Double,
   val presentedMicros: Long,
-  val drawn: Long
+  val drawn: Long,
+  val holds: Long
 )
  {
   companion object {
@@ -866,7 +870,8 @@ data class PreviewShownMessage (
       val seconds = pigeonVar_list[1] as Double
       val presentedMicros = pigeonVar_list[2] as Long
       val drawn = pigeonVar_list[3] as Long
-      return PreviewShownMessage(token, seconds, presentedMicros, drawn)
+      val holds = pigeonVar_list[4] as Long
+      return PreviewShownMessage(token, seconds, presentedMicros, drawn, holds)
     }
   }
   fun toList(): List<Any?> {
@@ -875,6 +880,7 @@ data class PreviewShownMessage (
       seconds,
       presentedMicros,
       drawn,
+      holds,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -885,7 +891,7 @@ data class PreviewShownMessage (
       return true
     }
     val other = other as PreviewShownMessage
-    return BridgePigeonUtils.deepEquals(this.token, other.token) && BridgePigeonUtils.deepEquals(this.seconds, other.seconds) && BridgePigeonUtils.deepEquals(this.presentedMicros, other.presentedMicros) && BridgePigeonUtils.deepEquals(this.drawn, other.drawn)
+    return BridgePigeonUtils.deepEquals(this.token, other.token) && BridgePigeonUtils.deepEquals(this.seconds, other.seconds) && BridgePigeonUtils.deepEquals(this.presentedMicros, other.presentedMicros) && BridgePigeonUtils.deepEquals(this.drawn, other.drawn) && BridgePigeonUtils.deepEquals(this.holds, other.holds)
   }
 
   override fun hashCode(): Int {
@@ -894,10 +900,11 @@ data class PreviewShownMessage (
     result = 31 * result + BridgePigeonUtils.deepHash(this.seconds)
     result = 31 * result + BridgePigeonUtils.deepHash(this.presentedMicros)
     result = 31 * result + BridgePigeonUtils.deepHash(this.drawn)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.holds)
     return result
   }
   override fun toString(): String {
-    return "PreviewShownMessage(token=$token, seconds=$seconds, presentedMicros=$presentedMicros, drawn=$drawn)"
+    return "PreviewShownMessage(token=$token, seconds=$seconds, presentedMicros=$presentedMicros, drawn=$drawn, holds=$holds)"
   }
 }
 

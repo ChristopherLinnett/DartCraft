@@ -223,20 +223,25 @@ class PreviewMessage {
 }
 
 /// One frame put into a preview's texture: the token of the source Dart gave, the composition time in seconds, the
-/// moment in microseconds on the clock of Dart's `Timeline.now`, and how many frames the preview had drawn by
-/// then, which puts every report of one preview in order.
+/// moment in microseconds on the clock of Dart's `Timeline.now`, how many frames the preview had shown by then,
+/// and how many presents it had taken as its newest by then, shown or not. Reports of one preview take their order
+/// from the count of presents taken: a present the surface showed nothing of advances it and leaves the shown
+/// count where it stood, so the report names the request the preview holds as its redraw target even when its
+/// frame showed nothing.
 class PreviewShownMessage {
   PreviewShownMessage({
     required this.token,
     required this.seconds,
     required this.presentedMicros,
     required this.drawn,
+    required this.holds,
   });
 
   int token;
   double seconds;
   int presentedMicros;
   int drawn;
+  int holds;
 }
 
 /// How a preview plays: composition times in seconds, and whether each frame drawn is reported.
