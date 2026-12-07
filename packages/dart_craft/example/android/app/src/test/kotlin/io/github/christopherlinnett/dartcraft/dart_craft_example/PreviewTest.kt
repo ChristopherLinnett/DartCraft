@@ -298,7 +298,7 @@ class PreviewTest : HostTesting() {
         val preview = created(540, 960)
         clock.set(START_MICROS + 5_000)
         val shown = show(preview, 1.5, token = 7)
-        assertEquals(PreviewShownMessage(7, 1.5, START_MICROS + 5_000, 1), shown)
+        assertEquals(PreviewShownMessage(7, 1.5, START_MICROS + 5_000, 1, 1), shown)
         // The texture is sized before the frame is written, and written once.
         assertEquals(listOf("callback", "size", "load", "post"), surface.calls)
         assertEquals(listOf(PixelSize(540, 960)), surface.sizes)
@@ -1947,20 +1947,76 @@ class PreviewTest : HostTesting() {
         val door = GpuStandIn()
         val (asking, noun) = gpuDoor(door)
         val preview = created(of = pigeon { asking.startEngine(noun, options) }, on = asking)
-        // The surface holds every buffer to its own use: the present renders the frame and answers that the surface
-        // showed nothing, as a present does when no buffer frees for it within its second.
-        door.presentAnswers.add(Presented.SKIPPED)
         assertNotNull(pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) })
-        assertEquals(1, door.presents.size)
-        assertEquals(0L, taken())
-        assertEquals(listOf(0L), events().mapNotNull { it.stats?.drawn })
-        assertEquals(1L, events().mapNotNull { it.stats }.last().replaced)
+        // The surface now holds every buffer to its own use: the present renders the frame and answers that the
+        // surface showed nothing, as a present does when no buffer frees for it within its second.
+        door.presentAnswers.add(Presented.SKIPPED)
+        // A frame that reached no visible surface is no one's report: its request answers as one a newer request
+        // replaced, with nothing, and the picture the surface still shows keeps its own report.
+        assertNull(pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) })
+        assertEquals(2, door.presents.size)
+        assertEquals(1L, shownReport()!!.token)
+        assertEquals(1.0, shownReport()!!.seconds, 0.0)
+        assertEquals(listOf(1L), events().mapNotNull { it.shown }.map { it.token })
+        // The shown count stands at the frame the surface showed; nothing more is told at once: counts come with
+        // the next send, once their second has passed.
+        assertEquals(1L, taken())
         // The present after it is shown, and counts as drawn; the skipped frame stays counted as replaced.
         clock.addAndGet(1_000_000)
-        assertNotNull(pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) })
-        assertEquals(1L, taken())
-        assertEquals(listOf(0L, 1L), events().mapNotNull { it.stats?.drawn })
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 3, source(), 3.0) })
+        assertEquals(2L, taken())
+        assertEquals(3L, shownReport()!!.token)
+        // The second the skipped present waited for is over: its counts go with the send that now comes due.
+        main.advance(1_000)
+        // One send carries the counts as they stand, the skipped present's replacement among them.
+        assertEquals(listOf(1L, 2L), events().mapNotNull { it.stats?.drawn })
         assertEquals(1L, events().mapNotNull { it.stats }.last().replaced)
+    }
+
+    @Test fun `the request whose present showed nothing is drawn again, and its shown redraw is reported`() {
+        val door = GpuStandIn()
+        val (asking, noun) = gpuDoor(door)
+        val preview = created(of = pigeon { asking.startEngine(noun, options) }, on = asking)
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 1, source(width = 1080, height = 1920), 1.0) })
+        door.presentAnswers.add(Presented.SKIPPED)
+        assertNull(pigeon { asking.showPreview(preview.preview, 2, source(width = 540, height = 960), 2.0) })
+        // The surface still shows the first picture; the skipped request stands as the picture the preview draws
+        // again, though it has no report of its own.
+        assertEquals(1L, shownReport()!!.token)
+        // A new size draws the last picture the app asked for again: the skipped request's own, under its token.
+        pigeon { asking.sizePreview(preview.preview, size(270, 480)) }
+        eventually("the redraw draws the skipped request's picture again") { shownReport()!!.token == 2L }
+        val redrawn = shownReport()!!
+        assertEquals(2.0, redrawn.seconds, 0.0)
+        assertEquals(2L, redrawn.drawn)
+        assertEquals(3L, redrawn.holds)
+        // The skipped present told no report of itself: the shown events name the two frames the surface showed.
+        assertEquals(listOf(1L, 2L), events().mapNotNull { it.shown }.map { it.token })
+    }
+
+    @Test fun `a frame of a play whose present showed nothing starts no play and tells nothing of itself`() {
+        val door = GpuStandIn()
+        val (asking, noun) = gpuDoor(door)
+        val preview = created(of = pigeon { asking.startEngine(noun, options) }, on = asking)
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) })
+        val played =
+            CompletableFuture.supplyAsync {
+                pigeon { asking.playPreview(preview.preview, 3, source(), play(from = 1.0)) }
+            }
+        eventually("the pacer starts") { pacers.started.size == 1 }
+        door.presentAnswers.add(Presented.SKIPPED)
+        assertTrue(vsync(T0, drawsFrame = false))
+        eventually("the play's first frame is presented") { door.presents.size == 2 }
+        Thread.sleep(SETTLE_MILLIS)
+        // The first frame reached no visible surface: it starts nothing, reports nothing, and leaves the earlier
+        // picture's report standing; the play is started by its first frame the surface showed.
+        assertFalse(played.isDone)
+        assertEquals(1L, shownReport()!!.token)
+        assertEquals(listOf(1L), events().mapNotNull { it.shown }.map { it.token })
+        assertTrue(vsync(T0 + 33_334))
+        assertEquals(T0, played.answer())
+        assertEquals(3L, shownReport()!!.token)
+        assertEquals(listOf(1L, 3L), events().mapNotNull { it.shown }.map { it.token })
     }
 
     @Test fun `a wrapper of the engine written with by keeps the GPU feed`() {

@@ -786,8 +786,11 @@ struct PreviewMessage: Hashable, CustomStringConvertible {
 }
 
 /// One frame put into a preview's texture: the token of the source Dart gave, the composition time in seconds, the
-/// moment in microseconds on the clock of Dart's `Timeline.now`, and how many frames the preview had drawn by
-/// then, which puts every report of one preview in order.
+/// moment in microseconds on the clock of Dart's `Timeline.now`, how many frames the preview had shown by then,
+/// and how many presents it had taken as its newest by then, shown or not. Reports of one preview take their order
+/// from the count of presents taken: a present the surface showed nothing of advances it and leaves the shown
+/// count where it stood, so the report names the request the preview holds as its redraw target even when its
+/// frame showed nothing.
 ///
 /// Generated class from Pigeon that represents data sent in messages.
 struct PreviewShownMessage: Hashable, CustomStringConvertible {
@@ -795,6 +798,7 @@ struct PreviewShownMessage: Hashable, CustomStringConvertible {
   var seconds: Double
   var presentedMicros: Int64
   var drawn: Int64
+  var holds: Int64
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -803,12 +807,14 @@ struct PreviewShownMessage: Hashable, CustomStringConvertible {
     let seconds = pigeonVar_list[1] as! Double
     let presentedMicros = pigeonVar_list[2] as! Int64
     let drawn = pigeonVar_list[3] as! Int64
+    let holds = pigeonVar_list[4] as! Int64
 
     return PreviewShownMessage(
       token: token,
       seconds: seconds,
       presentedMicros: presentedMicros,
-      drawn: drawn
+      drawn: drawn,
+      holds: holds
     )
   }
   func toList() -> [Any?] {
@@ -817,13 +823,14 @@ struct PreviewShownMessage: Hashable, CustomStringConvertible {
       seconds,
       presentedMicros,
       drawn,
+      holds,
     ]
   }
   static func == (lhs: PreviewShownMessage, rhs: PreviewShownMessage) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return BridgePigeonInternal.deepEquals(lhs.token, rhs.token) && BridgePigeonInternal.deepEquals(lhs.seconds, rhs.seconds) && BridgePigeonInternal.deepEquals(lhs.presentedMicros, rhs.presentedMicros) && BridgePigeonInternal.deepEquals(lhs.drawn, rhs.drawn)
+    return BridgePigeonInternal.deepEquals(lhs.token, rhs.token) && BridgePigeonInternal.deepEquals(lhs.seconds, rhs.seconds) && BridgePigeonInternal.deepEquals(lhs.presentedMicros, rhs.presentedMicros) && BridgePigeonInternal.deepEquals(lhs.drawn, rhs.drawn) && BridgePigeonInternal.deepEquals(lhs.holds, rhs.holds)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -832,10 +839,11 @@ struct PreviewShownMessage: Hashable, CustomStringConvertible {
     BridgePigeonInternal.deepHash(value: seconds, hasher: &hasher)
     BridgePigeonInternal.deepHash(value: presentedMicros, hasher: &hasher)
     BridgePigeonInternal.deepHash(value: drawn, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: holds, hasher: &hasher)
   }
 
   public var description: String {
-    return "PreviewShownMessage(token: \(String(describing: token)), seconds: \(String(describing: seconds)), presentedMicros: \(String(describing: presentedMicros)), drawn: \(String(describing: drawn)))"
+    return "PreviewShownMessage(token: \(String(describing: token)), seconds: \(String(describing: seconds)), presentedMicros: \(String(describing: presentedMicros)), drawn: \(String(describing: drawn)), holds: \(String(describing: holds)))"
   }
 }
 

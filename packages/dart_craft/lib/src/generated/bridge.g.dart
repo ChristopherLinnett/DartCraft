@@ -783,14 +783,18 @@ class PreviewMessage {
 }
 
 /// One frame put into a preview's texture: the token of the source Dart gave, the composition time in seconds, the
-/// moment in microseconds on the clock of Dart's `Timeline.now`, and how many frames the preview had drawn by
-/// then, which puts every report of one preview in order.
+/// moment in microseconds on the clock of Dart's `Timeline.now`, how many frames the preview had shown by then,
+/// and how many presents it had taken as its newest by then, shown or not. Reports of one preview take their order
+/// from the count of presents taken: a present the surface showed nothing of advances it and leaves the shown
+/// count where it stood, so the report names the request the preview holds as its redraw target even when its
+/// frame showed nothing.
 class PreviewShownMessage {
   PreviewShownMessage({
     required this.token,
     required this.seconds,
     required this.presentedMicros,
     required this.drawn,
+    required this.holds,
   });
 
   int token;
@@ -801,8 +805,10 @@ class PreviewShownMessage {
 
   int drawn;
 
+  int holds;
+
   List<Object?> _toList() {
-    return <Object?>[token, seconds, presentedMicros, drawn];
+    return <Object?>[token, seconds, presentedMicros, drawn, holds];
   }
 
   Object encode() {
@@ -816,6 +822,7 @@ class PreviewShownMessage {
       seconds: result[1]! as double,
       presentedMicros: result[2]! as int,
       drawn: result[3]! as int,
+      holds: result[4]! as int,
     );
   }
 
@@ -831,7 +838,8 @@ class PreviewShownMessage {
     return _deepEquals(token, other.token) &&
         _deepEquals(seconds, other.seconds) &&
         _deepEquals(presentedMicros, other.presentedMicros) &&
-        _deepEquals(drawn, other.drawn);
+        _deepEquals(drawn, other.drawn) &&
+        _deepEquals(holds, other.holds);
   }
 
   @override
@@ -840,7 +848,7 @@ class PreviewShownMessage {
 
   @override
   String toString() {
-    return 'PreviewShownMessage(token: $token, seconds: $seconds, presentedMicros: $presentedMicros, drawn: $drawn)';
+    return 'PreviewShownMessage(token: $token, seconds: $seconds, presentedMicros: $presentedMicros, drawn: $drawn, holds: $holds)';
   }
 }
 

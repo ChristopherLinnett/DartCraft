@@ -330,15 +330,17 @@ final class PreviewController {
   final Set<int> _asking = {};
   int _nextToken = 0;
   int? _playing;
-  int? _newest;
 
-  /// How many frames the preview had drawn by the newest report taken: a report that is not newer is not taken.
-  int _drawn = 0;
+  /// The request the newest report taken names, and the preview's own count of presents it had taken as its
+  /// newest by then: a report that does not advance that count is not newer, whatever its shown count says.
+  int? _newest;
+  int _holds = 0;
   Future<void>? _sizing;
   Future<void>? _disposal;
 
   /// Draws [source] at [seconds]; latest wins natively. Completes with what was drawn, or null when a newer
-  /// request replaced it, or when the preview was disposed before it was drawn.
+  /// request replaced it, when the frame reached no visible surface, or when the preview was disposed before
+  /// it was drawn.
   ///
   /// Throws a [CraftException] when the engine refuses the request, which leaves the status as it was, or when
   /// the feed could not draw.
@@ -545,12 +547,16 @@ final class PreviewController {
     _forgetUnnamed();
   }
 
-  /// Drops every source no report can name any more: one whose call is not waiting for its answer, that is not
-  /// playing, and that the newest report does not name. A report that names a dropped source is older than the
-  /// newest, or of a play that has ended, and is not taken either way.
+  /// Drops every source no report can name any more: the one the newest report names and every request asked
+  /// after it stay, because any of them may be the picture the preview draws again before a newer report names
+  /// one — a request whose present showed nothing answers null and stands as the newest all the same — as do
+  /// the calls waiting for their answer and the play under way. Everything older waits behind a present
+  /// already told; a report naming one is not newer and is not taken either way.
   void _forgetUnnamed() => _sources.removeWhere(
     (token, _) =>
-        !_asking.contains(token) && token != _playing && token != _newest,
+        !_asking.contains(token) &&
+        token != _playing &&
+        (_newest == null || token < _newest!),
   );
 
   /// The report in [message], which becomes `handle.shown` when it is newer than what that holds.
@@ -564,8 +570,11 @@ final class PreviewController {
       seconds: message.seconds,
       presentedMicros: message.presentedMicros,
     );
-    if (message.drawn > _drawn) {
-      _drawn = message.drawn;
+    // The preview's own count of presents it took as newest orders reports: it advances for every one, shown
+    // or silent, so the newest report names the request the preview holds as its redraw target. The shown
+    // count says none of that: a present the surface showed nothing of leaves it where it stood.
+    if (message.holds > _holds) {
+      _holds = message.holds;
       _newest = message.token;
       handle._shown.value = shown;
       _forgetUnnamed();

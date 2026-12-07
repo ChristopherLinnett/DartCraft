@@ -193,6 +193,10 @@ final class _HeldPlay {
 /// numbers what it asks of a preview, are the bridge's own, and no script is shown one.
 final class _HeldPreview {
   int _drawn = 0;
+
+  /// How many presents the host took as its newest, shown or not: every frame this stand-in draws is shown, so
+  /// this only ever climbs with [_drawn]; a raw report handed over the host's door may say otherwise.
+  int _holds = 0;
   bool _isDrawing = false;
 
   /// Told whether it is drawn, the show that waits for the one that is being drawn; a newer one takes its place.
@@ -214,6 +218,7 @@ final class _HeldPreview {
         seconds: frame.seconds,
         presentedMicros: frame.presentedMicros,
         drawn: ++_drawn,
+        holds: ++_holds,
       );
 
   /// Draws the frame [script] answers, asked for under [token], once no other is being drawn, and answers it: `null`

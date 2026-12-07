@@ -131,6 +131,10 @@ internal class Preview(
     private var inFlight: Ask? = null
     private var waiting: Ask? = null
     private var last: Ask? = null
+
+    /** How many presents the preview has taken as its newest, shown or not. A report carries this count so that
+     * Dart can tell, between two reports, that a present was taken as newest without the surface showing it. */
+    private var holds = 0L
     private var drawnGeneration = -1
 
     /** The generation at which the texture's picture was last drawn again and the engine refused it; -1 before. */
@@ -494,18 +498,30 @@ internal class Preview(
             // did not arrive. What nobody asked for, a redraw, is not counted, as [replace] leaves it uncounted too.
             counts.replaced()
         }
-        val report = PreviewShownMessage(ask.token, ask.seconds, drawn.presentedMicros, counts.drawn)
-        shown = report
+        holds += 1
+        // A frame the surface showed is the preview's newest report: the store's own, the event posted, and the
+        // answer of the request it names. A present that showed nothing is no one's report: the picture still
+        // shown keeps its own, and its request answers as one a newer request replaced, with nothing.
+        val report =
+            if (drawn.shown) {
+                PreviewShownMessage(ask.token, ask.seconds, drawn.presentedMicros, counts.drawn, holds)
+                    .also { shown = it }
+            } else {
+                null
+            }
         last = ask
         drawnGeneration = drawn.generation
         if (!ended) {
             // A frame that landed just before the platform took the surface does not make the preview ready.
             if (!surfaceGone && !engineGone) tell(PreviewStateMessage.READY, null, ask)
-            // The answer of `stop` is final: a frame of a play that has ended is told to nobody.
-            if (playing == null || (playing.reportShown && !playing.over)) post(event(shown = report), ask)
+            // The answer of `stop` is final: a frame of a play that has ended is told to nobody, and a frame
+            // the surface showed nothing of is told to nobody whatever asked it.
+            if (report != null && (playing == null || (playing.reportShown && !playing.over))) post(event(shown = report), ask)
             statsChanged(ask)
         }
-        if (playing != null && !playing.started.isCompleted) {
+        // A play starts at its first frame the surface showed: one that showed nothing answers nobody, the
+        // play's own answer among them.
+        if (playing != null && drawn.shown && !playing.started.isCompleted) {
             playing.started.complete(Replied(Result.success(playing.startMicros ?: ask.chosenAtMicros), playing.told))
         }
         ask.answer?.complete(Replied(Result.success(report), ask.told))
