@@ -6,6 +6,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:craft_gate/craft_gate.dart' show recordingIndex;
 import 'package:crypto/crypto.dart';
 import 'package:effects_dart/src/generated/engine_tools.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -82,7 +83,7 @@ void main() {
     ]..sort();
     final List<String> present = <String>[
       for (final FileSystemEntity file in Directory(fixtures).listSync())
-        if (!file.path.endsWith('/index.json')) file.uri.pathSegments.last,
+        if (!file.path.endsWith('/$recordingIndex')) file.uri.pathSegments.last,
     ]..sort();
     expect(listed, isNotEmpty);
     expect(listed, present);

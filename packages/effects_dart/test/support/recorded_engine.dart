@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:craft_gate/craft_gate.dart' show recordingIndex;
 import 'package:flutter_test/flutter_test.dart';
 
 /// The folder the recorded replies are in. Every opening of a fixture goes through it, here and
@@ -47,7 +48,7 @@ String recorded(String name) => File('$fixtures/$name.json').readAsStringSync();
 
 /// The index of the recordings.
 Map<String, Object?> recordingsIndex() =>
-    jsonDecode(File('$fixtures/index.json').readAsStringSync())
+    jsonDecode(File('$fixtures/$recordingIndex').readAsStringSync())
         as Map<String, Object?>;
 
 /// The line the recipe sent that the single reply [name] answers, without its `.json`, as the

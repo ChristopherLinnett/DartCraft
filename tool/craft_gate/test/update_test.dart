@@ -25,16 +25,28 @@ const _standInMaven = 'file:///stand-in/maven';
 const _standInSwift = 'file:///stand-in/SwiftEffects';
 
 /// The engine commit of the stand-in parents, and the section of the gate
-/// file that registers how a plugin's recordings are made again.
+/// file that registers how a plugin's recordings are made again. The word
+/// each command hands the stand-in recorder first is its set's name.
 const _engine = 'engine-one';
 const _recordingsSection =
     'recordings:\n'
     '  - name: sessions\n'
     '    folder: test/fixtures\n'
-    '    command: [stand-in-recorder, record]\n';
+    '    command: [stand-in-recorder, sessions]\n';
 
-/// The one file the stand-in recorder writes, by its path from the root.
-const recordedFile = 'test/fixtures/replies.txt';
+/// The file of replies the stand-in recorder writes in a set's folder, before
+/// the set's index.
+const _replies = 'replies.txt';
+
+/// The replies of the set `sessions`, by their path from the root.
+const recordedFile = 'test/fixtures/$_replies';
+
+/// The index of the set `sessions`, by its path from the root.
+const recordedIndex = 'test/fixtures/$recordingIndex';
+
+/// What the index of a set made from [engine] holds.
+String _indexOf(String engine) =>
+    '${jsonEncode({recordingEngineKey: engine})}\n';
 
 /// A generator of the repository that registers recordings which writes what
 /// they hold, as a generator that hands a device the recordings does: a move
@@ -144,6 +156,51 @@ String _ungated(String from) =>
     'update: the move to it from ${from.substring(0, 12)} is not committed: '
     'gate it before it is, as a move that stopped while the gate ran was '
     'not: dart run craft_gate:gate';
+
+/// The line the command ends with where [steps] failed, [what] standing in
+/// the tree: [finishedBy] is the command that finishes it once the cause is
+/// mended, or null where the gate is.
+String _failed(String steps, {String what = 'move', String? finishedBy}) {
+  final finish = finishedBy == null
+      ? 'dart run craft_gate:gate judges'
+      : '$finishedBy finishes';
+  return 'update: FAILED: $steps. The $what stands in the tree as written: '
+      'once the cause is mended, $finish it.';
+}
+
+/// The arguments of the command that finishes the move to [world]'s next
+/// commit: the commit as the line a move whose recordings or generators
+/// failed names it.
+List<String> _finishingArguments(_World world) => [world.next.substring(0, 12)];
+
+/// The command that finishes the move to [world]'s next commit, as the line
+/// a move whose recordings or generators failed names it.
+String _finishing(_World world) =>
+    'dart run craft_gate:update ${_finishingArguments(world).join(' ')}';
+
+/// What a run on the pin says of the move to [world]'s next commit standing
+/// uncommitted whose every step stood.
+List<String> _stood(_World world) => [
+  'update: ${world.next} is the pin already: nothing changed.',
+  _ungated(world.old),
+];
+
+/// What a run on the pin says as it finishes the steps of a whole move from
+/// [world]'s pin to its next commit whose output does not stand.
+String _finishingSteps(_World world) =>
+    'update: the move from ${world.old.substring(0, 12)} to '
+    '${world.next.substring(0, 12)} stands uncommitted, its entries and '
+    'versions written: finishing the steps whose output does not stand.';
+
+/// The changelog a move from [world]'s pin to its next commit leaves, its
+/// entry once, above the release before it.
+String _movedChangelog(_World world) =>
+    '# Changelog\n\n'
+    '## $_newPackageVersion\n\n'
+    '- Built against CraftBridge `${world.next.substring(0, 12)}`, moved '
+    'from `${world.old.substring(0, 12)}`. The API surface is unchanged.\n\n'
+    '## $_oldPackageVersion\n\nPre-release.\n\n'
+    '- Built against CraftBridge `${world.old.substring(0, 12)}`.\n';
 
 /// The paths of the files that differ between two snapshots.
 Set<String> _changed(Map<String, String> before, Map<String, String> after) => {
@@ -255,7 +312,9 @@ final class _World {
       )
       ..write('lib/hand.dart', '// hand-written\n');
     if (recordings) {
-      repo.write(recordedCopy, _recordedCopyOf('replies of $_engine\n'));
+      repo
+        ..write(recordedIndex, _indexOf(_engine))
+        ..write(recordedCopy, _recordedCopyOf('replies of $_engine\n'));
     }
     if (swift) {
       // The generator that writes Pigeon's Swift, its manifest, and the
@@ -358,7 +417,7 @@ final class _World {
 
   /// Whether the repository registers recordings, made again by a stand-in
   /// recorder that writes [recordedFile] from the engine of the parent it is
-  /// handed.
+  /// handed, and then [recordedIndex] naming that engine.
   final bool recordings;
 
   /// Whether the repository holds a published plugin package beside the core.
@@ -404,8 +463,13 @@ final class _World {
   /// Whether the stand-in generator fails.
   bool generatorFails = false;
 
-  /// Whether the stand-in recorder fails.
-  bool recorderFails = false;
+  /// The sets whose stand-in recorder fails, by name, writing nothing.
+  final recorderFailsFor = <String>{};
+
+  /// Whether the stand-in recorder writes a set's index last, as a set's
+  /// command must; where it does not it still ends well, the index left as it
+  /// was.
+  bool recorderWritesIndex = true;
 
   /// What the stand-in recorder was handed, in order: the built parent and the
   /// folder it was to write, and the folder it ran in.
@@ -506,16 +570,17 @@ final class _World {
     if (executable == 'stand-in-recorder') {
       events.add('record');
       final parent = arguments[arguments.length - 2];
-      recorded.add((
-        parent: parent,
-        folder: arguments.last,
-        directory: directory.path,
-      ));
-      if (recorderFails) return 1;
-      repo.write(
-        recordedFile,
-        'replies of ${engineCommitIn(Directory(parent))}\n',
-      );
+      final folder = arguments.last;
+      recorded.add((parent: parent, folder: folder, directory: directory.path));
+      if (recorderFailsFor.contains(arguments.first)) return 1;
+      final engine = engineCommitIn(Directory(parent));
+      File(p.join(folder, _replies))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('replies of $engine\n');
+      if (recorderWritesIndex) {
+        File(p.join(folder, recordingIndex))
+            .writeAsStringSync(_indexOf(engine));
+      }
       return 0;
     }
     if (executable.endsWith('birthday-card.sh')) {
@@ -620,6 +685,11 @@ final class _World {
 
   /// The command's own clone of the CraftBridge, in the folder of parents.
   Directory get clone => ownedCheckoutIn(parents.path, craftbridge.root.path);
+
+  /// The event of the build of the parent's own program in [clone].
+  String get programBuilt =>
+      'cargo: build --package craftbridge-effects-codegen in '
+      '${p.join(clone.path, 'rust')}';
 
   /// The folder of the built parent of [commit].
   Directory builtOf(String commit) => builtParentIn(parents.path, commit);
@@ -971,11 +1041,7 @@ void main() {
           );
           expect(world.shell.endings, 1);
           expect(world.said, contains('gate: probe: FAILED'));
-          expect(
-            world.said.last,
-            'update: FAILED: gate probe. The $stands stands in the tree as '
-            'written, to mend and gate again.',
-          );
+          expect(world.said.last, _failed('gate probe', what: stands));
         }
       });
     }
@@ -1010,11 +1076,7 @@ void main() {
             1,
           );
           expect(ran, isFalse);
-          expect(
-            world.said.last,
-            'update: FAILED: gate. The $stands stands in the tree as written, '
-            'to mend and gate again.',
-          );
+          expect(world.said.last, _failed('gate', what: stands));
         }
       },
     );
@@ -1055,8 +1117,11 @@ void main() {
       expect(await world.update(releasing), 1);
       expect(
         world.said.last,
-        'update: FAILED: generate. The release stands in the tree as written, '
-        'to mend and gate again.',
+        _failed(
+          'generate',
+          what: 'release',
+          finishedBy: 'dart run craft_gate:update --release 0.1.0',
+        ),
       );
       expect(world.tree['lib/generated/pin.dart'], isNot(contains('released')));
       world.generatorFails = false;
@@ -1374,8 +1439,7 @@ void main() {
           );
           expect(world.said.last, 'update: moved to ${world.next}.');
           expect(world.events, [
-            'cargo: build --package craftbridge-effects-codegen in '
-                '${p.join(world.clone.path, 'rust')}',
+            world.programBuilt,
             'surface',
             'generate',
             'pub get',
@@ -1468,12 +1532,11 @@ void main() {
           made?.dispose();
           world = made = _World(recordings: true, nextEngine: 'engine-two');
           final places = await releasedAt(() {}, ['0.1.0', '0.2.0']);
-          world.recorderFails = true;
+          world.recorderFailsFor.add('sessions');
           expect(await world.update([world.next]), 1);
           expect(
             world.said.last,
-            'update: FAILED: record sessions. The move stands in the tree as '
-            'written, to mend and gate again.',
+            _failed('record sessions', finishedBy: _finishing(world)),
           );
           final pin = Parent.read(world.repo.root);
           expect((pin.commit, pin.release?.swift), (world.next, places.swift));
@@ -1493,11 +1556,7 @@ void main() {
             Stage('native', 'a stand-in stage that fails', (_) async => false),
           ];
           expect(await world.update([world.next]), 1);
-          expect(
-            world.said.last,
-            'update: FAILED: gate native. The move stands in the tree as '
-            'written, to mend and gate again.',
-          );
+          expect(world.said.last, _failed('gate native'));
           expect(Parent.read(world.repo.root).commit, world.next);
           expect(
             world.tree['pubspec.yaml'],
@@ -1613,6 +1672,7 @@ void main() {
           'pubspec.yaml',
           'CHANGELOG.md',
           recordedFile,
+          recordedIndex,
           recordedCopy,
         });
         expect(world.tree[recordedFile], 'replies of engine-two\n');
@@ -1868,23 +1928,13 @@ void main() {
         'name: dart_craft\nversion: $_newPackageVersion\n'
         'environment:\n  sdk: ^3.14.0\n',
       );
-      expect(
-        world.tree['CHANGELOG.md'],
-        '# Changelog\n\n'
-        '## $_newPackageVersion\n\n'
-        '- Built against CraftBridge `${world.next.substring(0, 12)}`, moved '
-        'from `${world.old.substring(0, 12)}`. The API surface is '
-        'unchanged.\n\n'
-        '## $_oldPackageVersion\n\nPre-release.\n\n'
-        '- Built against CraftBridge `${world.old.substring(0, 12)}`.\n',
-      );
+      expect(world.tree['CHANGELOG.md'], _movedChangelog(world));
       // The order the steps run in: the parent's program compares the
       // surfaces before anything is written, the pin is written before the
       // generators, and the gate comes last, judging the tree the move
       // leaves, its entry and its version among it.
       expect(world.events, [
-        'cargo: build --package craftbridge-effects-codegen in '
-            '${p.join(world.clone.path, 'rust')}',
+        world.programBuilt,
         'surface',
         'generate',
         'pub get',
@@ -1896,11 +1946,7 @@ void main() {
         'names a resolution that fails', () async {
       world.pubGetFails = true;
       expect(await world.update([world.next]), 1);
-      expect(
-        world.said.last,
-        'update: FAILED: pub get. The move stands in the tree as written, to '
-        'mend and gate again.',
-      );
+      expect(world.said.last, _failed('pub get'));
       expect(world.events.last, startsWith('gate: '));
     });
 
@@ -1919,11 +1965,7 @@ void main() {
         }),
       ];
       expect(await world.update([world.next]), 1);
-      expect(
-        world.said.last,
-        'update: FAILED: gate version. The move stands in the tree as written, '
-        'to mend and gate again.',
-      );
+      expect(world.said.last, _failed('gate version'));
       expect(world.tree['pubspec.yaml'], contains(_newPackageVersion));
       expect(world.tree['CHANGELOG.md'], contains('## $_newPackageVersion'));
     });
@@ -2040,11 +2082,7 @@ void main() {
         );
         final before = world.tree;
         expect(await world.update([world.next]), 1);
-        expect(
-          world.said.last,
-          'update: FAILED: gate lint. The move stands in the tree as written, '
-          'to mend and gate again.',
-        );
+        expect(world.said.last, _failed('gate lint'));
         expect(world.said, contains('gate: lint: FAILED'));
         expect(_changed(before, world.tree), {
           parentFile,
@@ -2071,8 +2109,7 @@ void main() {
       expect(await world.update([world.next]), 1);
       expect(
         world.said.last,
-        'update: FAILED: generate. The move stands in the tree as written, '
-        'to mend and gate again.',
+        _failed('generate', finishedBy: _finishing(world)),
       );
       expect(world.events.last, startsWith('gate: '));
       expect(world.tree['CHANGELOG.md'], contains('## $_newPackageVersion'));
@@ -2352,18 +2389,78 @@ void main() {
     });
 
     group('a move that stands uncommitted', () {
-      test('is the pin already to a run on it, which names the gate a move '
+      test('whose every step stood is the pin already to a run on it, which '
+          'weighs the generated files, writes none, and names the gate a move '
           'that stopped while it ran did not pass', () async {
         expect(await world.update([world.next]), 0);
         final before = world.tree;
         world.events.clear();
         expect(await world.update([world.next]), 0);
-        expect(world.said, [
-          'update: ${world.next} is the pin already: nothing changed.',
-          _ungated(world.old),
-        ]);
+        expect(world.said, _stood(world));
         expect(world.tree, before);
-        expect(world.events, isEmpty);
+        // The generator, run into a scratch folder to be compared, and
+        // nothing built, written or gated.
+        expect(world.events, ['generate']);
+      });
+
+      test('whose generator failed is finished by the command its failure '
+          'line names, run on its pin once the generator is mended: the '
+          'generators and the gate run, and the move ends as a move does, its '
+          'entry and its version written once', () async {
+        final before = world.tree;
+        world.generatorFails = true;
+        expect(await world.update([world.next]), 1);
+        expect(
+          world.said.last,
+          _failed('generate', finishedBy: _finishing(world)),
+        );
+        expect(world.tree['lib/generated/pin.dart'], contains(world.old));
+
+        world.generatorFails = false;
+        world.events.clear();
+        expect(
+          await world.update(_finishingArguments(world)),
+          0,
+          reason: world.said.join('\n'),
+        );
+        expect(
+          world.said,
+          containsAllInOrder([
+            'update: pin-text: lib/generated/pin.dart: changed',
+            _finishingSteps(world),
+            'generate: pin-text wrote lib/generated',
+            'update: every entry and version the move writes stands: none is '
+                'written again.',
+            'gate: passed',
+          ]),
+        );
+        expect(world.said.last, 'update: moved to ${world.next}.');
+        expect(_changed(before, world.tree), {
+          parentFile,
+          'lib/generated/pin.dart',
+          'pubspec.yaml',
+          'CHANGELOG.md',
+        });
+        expect(
+          world.tree['lib/generated/pin.dart'],
+          '// @generated by pin-text: do not edit by hand.\n${world.next}\n',
+        );
+        expect(world.tree['CHANGELOG.md'], _movedChangelog(world));
+        expect(
+          world.tree['pubspec.yaml'],
+          'name: dart_craft\nversion: $_newPackageVersion\n'
+          'environment:\n  sdk: ^3.14.0\n',
+        );
+        // The generator weighed against the tree first, then the move's
+        // steps from the surface on.
+        expect(world.events, [
+          'generate',
+          world.programBuilt,
+          'surface',
+          'generate',
+          'pub get',
+          'gate: pin=true changelog=true version=true',
+        ]);
       });
 
       test('refuses a second move, by name, until it is committed', () async {
@@ -2646,9 +2743,11 @@ void main() {
         'pubspec.yaml',
         'CHANGELOG.md',
         recordedFile,
+        recordedIndex,
         recordedCopy,
       });
       expect(world.tree[recordedFile], 'replies of $newEngine\n');
+      expect(world.tree[recordedIndex], _indexOf(newEngine));
       expect(
         world.tree[recordedCopy],
         _recordedCopyOf('replies of $newEngine\n'),
@@ -2662,8 +2761,7 @@ void main() {
         ),
       ]);
       expect(world.events, [
-        'cargo: build --package craftbridge-effects-codegen in '
-            '${p.join(world.clone.path, 'rust')}',
+        world.programBuilt,
         'surface',
         'record',
         'generate',
@@ -2729,18 +2827,175 @@ void main() {
     test('fail the move by name when the recorder fails, the move whole in '
         'the tree and the gate still run', () async {
       recording();
-      world.recorderFails = true;
+      world.recorderFailsFor.add('sessions');
       expect(await world.update([world.next]), 1);
       expect(
         world.said,
         containsAllInOrder([
-          'update: sessions: stand-in-recorder record failed with exit code 1',
-          'update: FAILED: record sessions. The move stands in the tree as '
-              'written, to mend and gate again.',
+          'update: sessions: stand-in-recorder sessions failed with exit code 1',
+          _failed('record sessions', finishedBy: _finishing(world)),
         ]),
       );
       expect(world.events.last, startsWith('gate: '));
       expect(Parent.read(world.repo.root).commit, world.next);
+    });
+
+    test('fail the move by name when the recorder ends well and leaves an '
+        'index that does not name the new engine', () async {
+      recording();
+      world.recorderWritesIndex = false;
+      expect(await world.update([world.next]), 1);
+      expect(
+        world.said,
+        containsAllInOrder([
+          'update: sessions: stand-in-recorder sessions ended well, and '
+              '$recordedIndex names the engine $_engine, not $newEngine',
+          _failed('record sessions', finishedBy: _finishing(world)),
+        ]),
+      );
+    });
+
+    test('that a move failed to make are made by the command its failure line '
+        'names, run on its pin once the recorder is mended: a set that stands '
+        'is left, every generator and the gate run, and the move ends as a '
+        'move does, its entries and versions written once', () async {
+      recording();
+      // A second set, which the move makes and the run that finishes it
+      // leaves: only the set whose index does not name the new engine is
+      // made again.
+      const shotsIndex = 'test/shots/$recordingIndex';
+      world.repo
+        ..write(
+          gateFile,
+          '${world.repo.textOf(gateFile)}'
+          '  - name: shots\n'
+          '    folder: test/shots\n'
+          '    command: [stand-in-recorder, shots]\n',
+        )
+        ..write('test/shots/$_replies', 'replies of $_engine\n')
+        ..write(shotsIndex, _indexOf(_engine))
+        ..commit();
+      final before = world.tree;
+      world.recorderFailsFor.add('sessions');
+      expect(await world.update([world.next]), 1);
+      expect(
+        world.said.last,
+        _failed('record sessions', finishedBy: _finishing(world)),
+      );
+      expect(world.tree[recordedIndex], _indexOf(_engine));
+      expect(world.tree[shotsIndex], _indexOf(newEngine));
+
+      world.recorderFailsFor.clear();
+      world.recorded.clear();
+      world.events.clear();
+      expect(
+        await world.update(_finishingArguments(world)),
+        0,
+        reason: world.said.join('\n'),
+      );
+      expect(
+        world.said,
+        containsAllInOrder([
+          'update: sessions: $recordedIndex names the engine $_engine, not '
+              '$newEngine',
+          _finishingSteps(world),
+          'update: making sessions again from the new engine',
+          'update: shots stands: $shotsIndex names $newEngine already',
+          'update: every entry and version the move writes stands: none is '
+              'written again.',
+          'gate: passed',
+        ]),
+      );
+      expect(world.said.last, 'update: moved to ${world.next}.');
+      expect(world.recorded.map((each) => each.folder), [recordedFolder()]);
+      expect(world.events, [
+        world.programBuilt,
+        'surface',
+        'record',
+        'generate',
+        'generate',
+        'pub get',
+        'gate: pin=true changelog=true version=true',
+      ]);
+      expect(_changed(before, world.tree), {
+        parentFile,
+        'lib/generated/pin.dart',
+        'pubspec.yaml',
+        'CHANGELOG.md',
+        recordedFile,
+        recordedIndex,
+        recordedCopy,
+        'test/shots/$_replies',
+        shotsIndex,
+      });
+      expect(world.tree[recordedIndex], _indexOf(newEngine));
+      expect(world.tree[recordedFile], 'replies of $newEngine\n');
+      expect(
+        world.tree[recordedCopy],
+        _recordedCopyOf('replies of $newEngine\n'),
+      );
+      expect(world.tree['CHANGELOG.md'], _movedChangelog(world));
+      expect(
+        world.tree['pubspec.yaml'],
+        contains('version: $_newPackageVersion\n'),
+      );
+    });
+
+    test(
+      'that the move made, its gate alone failing, leave a run on its pin '
+      'the pin already: it makes nothing again, weighs the generated files '
+      'and writes none, and names the gate, as the failure line did',
+      () async {
+        recording();
+        world.stages = [Stage('lint', 'a stand-in stage', (_) async => false)];
+        expect(await world.update([world.next]), 1);
+        expect(world.said.last, _failed('gate lint'));
+        final after = world.tree;
+        world.recorded.clear();
+        world.events.clear();
+        expect(await world.update([world.next]), 0);
+        expect(world.said, _stood(world));
+        expect(world.tree, after);
+        expect(world.recorded, isEmpty);
+        // The two generators, each run into a scratch folder to be compared.
+        expect(world.events, ['generate', 'generate']);
+      },
+    );
+
+    test('that a move keeping the engine leaves as they are leave a run on '
+        'its pin the pin already, whatever engine their index names', () async {
+      recording(engine: _engine);
+      world.repo
+        ..write(recordedIndex, _indexOf('engine-stale'))
+        ..commit();
+      expect(await world.update([world.next]), 0);
+      expect(world.recorded, isEmpty);
+      final after = world.tree;
+      world.events.clear();
+      expect(await world.update([world.next]), 0);
+      expect(world.said, _stood(world));
+      expect(world.tree, after);
+      expect(world.events, ['generate', 'generate']);
+    });
+
+    test('leave a run on the pin of a whole move whose old parent is gone '
+        'refused by name, with nothing changed, since whether they stand '
+        'cannot be told', () async {
+      recording();
+      expect(await world.update([world.next]), 0);
+      Process.runSync('chmod', ['-R', 'u+w', world.builtOf(world.old).path]);
+      world.builtOf(world.old).deleteSync(recursive: true);
+      final after = world.tree;
+      world.events.clear();
+      expect(await world.update([world.next]), 1);
+      expect(
+        world.said.last,
+        'update: no built CraftBridge parent for the pinned commit '
+        '${world.old} in ${world.builtOf(world.old).absolute.path}; build that '
+        'commit with dart run craft_gate:parent build: nothing changed.',
+      );
+      expect(world.tree, after);
+      expect(world.events, isEmpty);
     });
 
     test('are refused, with the tree as it was, when the registry is not '
@@ -2794,8 +3049,7 @@ void main() {
           containsAllInOrder([
             'gate: parsers: the history parser reads `title`, which the '
                 'recording does not hold',
-            'update: FAILED: gate parsers. The move stands in the tree as '
-                'written, to mend and gate again.',
+            _failed('gate parsers'),
           ]),
         );
       },
@@ -2837,13 +3091,7 @@ void main() {
       ]) {
         expect(
           world.tree[changelog],
-          '# Changelog\n\n'
-          '## $_newPackageVersion\n\n'
-          '- Built against CraftBridge `${world.next.substring(0, 12)}`, '
-          'moved from `${world.old.substring(0, 12)}`. The API surface is '
-          'unchanged.\n\n'
-          '## $_oldPackageVersion\n\nPre-release.\n\n'
-          '- Built against CraftBridge `${world.old.substring(0, 12)}`.\n',
+          _movedChangelog(world),
           reason: changelog,
         );
       }
