@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:ui' show Size;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
 
 import 'craft_engine.dart';
 import 'craft_exception.dart';
@@ -224,12 +225,15 @@ final class PreviewStats {
     this.renderMillis = 0,
   });
 
-  /// Frames put into the texture. On a `gpu` feed, frames the engine's `present` answered for: it also answers for
-  /// a frame it skipped because the surface had no buffer free within a second, and does not say which.
+  /// Frames put into the texture. On a `gpu` feed, only frames the engine's `present` answered that its surface
+  /// showed: a frame the present rendered onto a surface that showed nothing counts in [replaced]. The parent's
+  /// iOS SDK does not answer a present yet — craftbridge#512 — so until that answer reaches this pin, a frame that
+  /// a present there skipped would still count here as drawn.
   final int drawn;
 
   /// Requests replaced before they were drawn: a `show` overtaken by a newer one, a frame a play chose while
-  /// another was drawing, or a frame dropped because Flutter still held every buffer.
+  /// another was drawing, a frame dropped because Flutter still held every buffer, or a frame a `gpu` present
+  /// rendered onto a surface that showed nothing.
   final int replaced;
 
   /// Frames of a play put into the texture more than one play-frame period after the vsync they were chosen at:
@@ -322,20 +326,24 @@ final class PreviewController {
   /// The preview as data: the texture, its size, its status and its reports.
   final PreviewHandle handle;
 
-  /// The sources the native side may still name, each by the token its call was given.
+  /// The sources the native side may still name, each by the token its call was given. Each is kept until the native
+  /// side lets go of its request (see `PreviewAnswerMessage`): one an answer names is kept while a call that may still
+  /// name it waits, its own, or a stop or a question for the newest frame, whose answers name whatever frame the native
+  /// side still shows; one whose call is refused goes with the refusal.
   final Map<int, PreviewSource> _sources = {};
   final Set<int> _asking = {};
+  final Set<int> _letGo = {};
+  int _answeringAny = 0;
   int _nextToken = 0;
-  int? _playing;
-  int? _newest;
 
-  /// How many frames the preview had drawn by the newest report taken: a report that is not newer is not taken.
+  /// How many frames the preview had shown by the frame `handle.shown` holds: an older frame never replaces it.
   int _drawn = 0;
   Future<void>? _sizing;
   Future<void>? _disposal;
 
   /// Draws [source] at [seconds]; latest wins natively. Completes with what was drawn, or null when a newer
-  /// request replaced it, or when the preview was disposed before it was drawn.
+  /// request replaced it, when the frame reached no visible surface, or when the preview was disposed before
+  /// it was drawn.
   ///
   /// Throws a [CraftException] when the engine refuses the request, which leaves the status as it was, or when
   /// the feed could not draw.
@@ -346,12 +354,9 @@ final class PreviewController {
     _refuseDisposed();
     final token = _asked(source);
     try {
-      return _taken(
-        await _unlessOvertaken(
-          () => _previews._api.showPreview(_id, token, source.params, seconds),
-          // Not drawn.
-          null,
-        ),
+      return await _answer(
+        () => _previews._api.showPreview(_id, token, source.params, seconds),
+        token: token,
       );
     } finally {
       _answered(token);
@@ -359,12 +364,14 @@ final class PreviewController {
   }
 
   /// Plays on the native side's own clock; completes when [from] is in the texture, with the clock a playhead
-  /// follows. Ends when the status leaves ready, at `stop`, or when drawing stops for any reason (a failed draw,
-  /// a new session, `dispose`); never resumes by itself. The playback answered does not say when the play ends:
-  /// `handle.status` does, and a play that ended because the engine refused a frame of it leaves the status
-  /// `ready` with that refusal as its error, which a listener of the status hears however soon a newer frame
-  /// clears it. [reportShown] false stops pushing `handle.shown` during the play. Rates of 0.5 and 2, [until] and
-  /// [loop] have been measured on the iPhone only, and a negative rate on neither phone.
+  /// follows, and so also when the frame reached no visible surface: such a frame is told to nobody, and
+  /// `handle.shown` keeps the picture before it. Ends when the status leaves ready, at `stop`, or when drawing
+  /// stops for any reason (a failed draw, a new session, `dispose`); never resumes by itself. The playback
+  /// answered does not say when the play ends: `handle.status` does, and a play that ended because the engine
+  /// refused a frame of it leaves the status `ready` with that refusal as its error, which a listener of the
+  /// status hears however soon a newer frame clears it. [reportShown] false stops pushing `handle.shown` during
+  /// the play. Rates of 0.5 and 2, [until] and [loop] have been measured on the iPhone only, and a negative rate
+  /// on neither phone.
   ///
   /// Throws an [InvalidParamsException] for a [framesPerSecond] that is not above zero, a number that is not finite,
   /// and a [from], [until] or [rate] that reaches a frame, or a speed, beyond what the native clocks hold, and a
@@ -402,69 +409,57 @@ final class PreviewController {
       );
     }
     final token = _asked(source);
-    final earlier = _playing;
-    _playing = token;
     try {
-      final startMicros = await _previews._crossing(
-        () => _previews._api.playPreview(
-          _id,
-          token,
-          source.params,
-          PreviewPlayMessage(
-            from: from,
-            framesPerSecond: framesPerSecond,
-            rate: rate,
-            until: until,
-            loop: loop,
-            reportShown: reportShown,
+      final started = await _previews._crossing(
+        () => _read(
+          () => _previews._api.playPreview(
+            _id,
+            token,
+            source.params,
+            PreviewPlayMessage(
+              from: from,
+              framesPerSecond: framesPerSecond,
+              rate: rate,
+              until: until,
+              loop: loop,
+              reportShown: reportShown,
+            ),
           ),
+          (started) => started.released,
+          token: token,
         ),
       );
       return PreviewPlayback(
         source: source,
-        startMicros: startMicros,
+        startMicros: started.startMicros,
         from: from,
         framesPerSecond: framesPerSecond,
         until: until,
         rate: rate,
         loop: loop,
       );
-    } on CraftException {
-      // The play never started: the reports of the one before it, if any, are still its own.
-      if (_playing == token) {
-        _playing = earlier;
-      }
-      rethrow;
     } finally {
       _answered(token);
     }
   }
 
   /// Stops a play; completes with the last frame drawn. Later reports of that play are dropped. A play asked
-  /// before the stop and not yet started does not start, and a play asked after it is not stopped.
+  /// before the stop does not start, unless its first frame is being drawn as the stop comes, which starts it where it
+  /// lands; a play asked after the stop is not stopped.
   Future<PreviewShown?> stop() async {
     _refuseDisposed();
     // A token of its own: every request made before the stop has a lower one, and every one made after a higher.
     final token = _nextToken++;
-    final shown = _taken(
-      await _unlessOvertaken(
-        () => _previews._api.stopPreview(_id, token),
-        null,
-      ),
+    return _answer(
+      () => _previews._api.stopPreview(_id, token),
+      anyFrame: true,
     );
-    if (_playing case final playing? when playing < token) {
-      _playing = null;
-    }
-    _forgetUnnamed();
-    return shown;
   }
 
   /// The newest report, on the app's own schedule.
   Future<PreviewShown?> currentShown() async {
     _refuseDisposed();
-    return _taken(
-      await _unlessOvertaken(() => _previews._api.shownPreview(_id), null),
-    );
+    return _answer(() => _previews._api.shownPreview(_id), anyFrame: true);
   }
 
   /// Asks a texture size in physical pixels, at most [maxPreviewSide] a side and [maxPreviewPixels] in all: a larger
@@ -539,33 +534,78 @@ final class PreviewController {
 
   void _answered(int token) {
     _asking.remove(token);
-    _forgetUnnamed();
+    _forget();
   }
 
-  /// Drops every source no report can name any more: one whose call is not waiting for its answer, that is not
-  /// playing, and that the newest report does not name. A report that names a dropped source is older than the
-  /// newest, or of a play that has ended, and is not taken either way.
-  void _forgetUnnamed() => _sources.removeWhere(
-    (token, _) =>
-        !_asking.contains(token) && token != _playing && token != _newest,
+  /// The frame [call], asked under [token] where it has one, answers, as [_taken] makes it, or null where it has none or
+  /// the dispose overtook it. [anyFrame] marks a stop or a question for the newest frame, whose answer may name any
+  /// frame the native side still shows: while one waits, no source is let go of.
+  Future<PreviewShown?> _answer(
+    Future<PreviewAnswerMessage> Function() call, {
+    int? token,
+    bool anyFrame = false,
+  }) async {
+    if (anyFrame) _answeringAny++;
+    try {
+      final answer = await _unlessOvertaken(
+        () => _read(call, (answer) => answer.released, token: token),
+        null,
+      );
+      return _taken(answer?.shown);
+    } finally {
+      if (anyFrame) _answeringAny--;
+      _forget();
+    }
+  }
+
+  /// What [call], asked under [token] where it has one, comes to: where Dart takes the outcome of every call whose
+  /// answer names requests let go of. Those are let go of as [_forget] allows, and a refusal lets the source of [token]
+  /// go at once, since a request the native side refuses never becomes its (see `PreviewAnswerMessage`). The answer is
+  /// read whole where it is read, so a wrong shape is its own (see [readReply]).
+  Future<T> _read<T>(
+    Future<T> Function() call,
+    List<int> Function(T answer) released, {
+    int? token,
+  }) => readReply(
+    'the bridge answered a preview call in a way this version cannot read',
+    () async {
+      final T answer;
+      try {
+        answer = await call();
+      } on PlatformException {
+        _sources.remove(token);
+        rethrow;
+      }
+      _letGo.addAll(released(answer).toList(growable: false));
+      return answer;
+    },
   );
 
-  /// The report in [message], which becomes `handle.shown` when it is newer than what that holds.
-  PreviewShown? _taken(PreviewShownMessage? message) {
-    final source = message == null ? null : _sources[message.token];
-    if (message == null || source == null) {
+  /// Lets go of the sources of the requests the native side let go of, but for one whose own call still waits, and of
+  /// none while a stop or a question for the newest frame waits.
+  void _forget() => _letGo.removeWhere((token) {
+    final free = _answeringAny == 0 && !_asking.contains(token);
+    if (free) {
+      _sources.remove(token);
+    }
+    return free;
+  });
+
+  /// [frame] as an app is handed it, which becomes `handle.shown` when it is newer than what that holds; null where
+  /// there is none or its source is let go of.
+  PreviewShown? _taken(PreviewShownMessage? frame) {
+    final source = _sources[frame?.token];
+    if (frame == null || source == null) {
       return null;
     }
     final shown = PreviewShown(
       source: source,
-      seconds: message.seconds,
-      presentedMicros: message.presentedMicros,
+      seconds: frame.seconds,
+      presentedMicros: frame.presentedMicros,
     );
-    if (message.drawn > _drawn) {
-      _drawn = message.drawn;
-      _newest = message.token;
+    if (frame.drawn > _drawn) {
+      _drawn = frame.drawn;
       handle._shown.value = shown;
-      _forgetUnnamed();
     }
     return shown;
   }

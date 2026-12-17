@@ -2,7 +2,7 @@ name: dart_craft
 description: >-
   The universal core of the Craft apps' Flutter plugins: the bridge from Dart
   to CraftBridge's Kotlin and Swift SDKs. Pre-release.
-version: 0.7.0
+version: 0.8.0
 repository: https://github.com/ChristopherLinnett/DartCraft
 
 resolution: workspace

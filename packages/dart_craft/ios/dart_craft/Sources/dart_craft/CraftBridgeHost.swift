@@ -261,7 +261,7 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
     }
 
     func showPreview(preview: Int64, token: Int64, source: FlutterStandardTypedData, seconds: Double) async throws
-        -> PreviewShownMessage?
+        -> PreviewAnswerMessage
     {
         let bytes = source.data
         return try await bridged {
@@ -272,7 +272,7 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
     }
 
     func playPreview(preview: Int64, token: Int64, source: FlutterStandardTypedData, play: PreviewPlayMessage)
-        async throws -> Int64
+        async throws -> PreviewStartMessage
     {
         let bytes = source.data
         return try await bridged {
@@ -280,11 +280,11 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
         }
     }
 
-    func stopPreview(preview: Int64, token: Int64) async throws -> PreviewShownMessage? {
+    func stopPreview(preview: Int64, token: Int64) async throws -> PreviewAnswerMessage {
         try await bridged { try await self.previews.answered(preview) { try await $0.stop(token: token) } }
     }
 
-    func shownPreview(preview: Int64) async throws -> PreviewShownMessage? {
+    func shownPreview(preview: Int64) async throws -> PreviewAnswerMessage {
         try await bridged { try self.previews.preview(preview).newestShown() }
     }
 

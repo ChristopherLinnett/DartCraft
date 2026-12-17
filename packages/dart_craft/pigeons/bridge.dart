@@ -223,8 +223,8 @@ class PreviewMessage {
 }
 
 /// One frame put into a preview's texture: the token of the source Dart gave, the composition time in seconds, the
-/// moment in microseconds on the clock of Dart's `Timeline.now`, and how many frames the preview had drawn by
-/// then, which puts every report of one preview in order.
+/// moment in microseconds on the clock of Dart's `Timeline.now`, and how many frames the preview had shown by then,
+/// which puts every frame one preview tells or answers in order.
 class PreviewShownMessage {
   PreviewShownMessage({
     required this.token,
@@ -237,6 +237,30 @@ class PreviewShownMessage {
   double seconds;
   int presentedMicros;
   int drawn;
+}
+
+/// What a preview answers a `show`, a `stop` or the question for its newest frame with: the frame answered, or
+/// `null` where there is none, and the tokens of the requests the preview has let go of. A request becomes the
+/// preview's with the answer to its own call, a show's or a play's, and is let go of once nothing of the preview can
+/// name it any more: it is not the frame shown, the picture drawn again, the play under way, or a request that waits
+/// or is being drawn. Each is named once, in the first answer after it is let go of, its own or a later one, and until
+/// then Dart keeps its source, so every frame the preview tells or answers names a source Dart holds. A request the
+/// preview refuses never becomes its, and nothing of the preview names it: Dart lets its source go with the refusal.
+class PreviewAnswerMessage {
+  PreviewAnswerMessage({required this.shown, required this.released});
+
+  PreviewShownMessage? shown;
+  List<int> released;
+}
+
+/// What a preview answers a play with: the moment of the vsync the pacer chose its first frame at, in microseconds on
+/// the clock of `Timeline.now`, and the tokens of the requests the preview has let go of, as [PreviewAnswerMessage]
+/// defines them.
+class PreviewStartMessage {
+  PreviewStartMessage({required this.startMicros, required this.released});
+
+  int startMicros;
+  List<int> released;
 }
 
 /// How a preview plays: composition times in seconds, and whether each frame drawn is reported.
@@ -463,43 +487,44 @@ abstract class CraftBridgeApi {
     PreviewSizeMessage size,
   );
 
-  /// Draws [source] at [seconds] into the preview's texture and answers what was drawn, or `null` when a newer
-  /// request replaced this one. [source] is the request of the engine's plugin as UTF-8 JSON, which only that
-  /// plugin reads, and [token] is what the reports name it by. Dart gives every request of one preview a higher
-  /// token than the one before, which is how the native side tells the newer of two that reached it out of
-  /// order: the calls of one channel are answered on many threads.
+  /// Draws [source] at [seconds] into the preview's texture and answers with what was drawn, or with no frame when
+  /// a newer request replaced this one or its frame reached no visible surface. [source] is the request of the
+  /// engine's plugin as UTF-8 JSON, which only that plugin reads, and [token] is what the reports name it by. Dart
+  /// gives every request of one preview a higher token than the one before, which is how the native side tells the
+  /// newer of two that reached it out of order: the calls of one channel are answered on many threads.
   @async
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
-  PreviewShownMessage? showPreview(
+  PreviewAnswerMessage showPreview(
     int preview,
     int token,
     Uint8List source,
     double seconds,
   );
 
-  /// Plays [source] as [play] says on the native side's own clock, and answers, once the first frame is in the
-  /// texture, the moment of the vsync the pacer chose it at, in microseconds on the clock of `Timeline.now`.
+  /// Plays [source] as [play] says on the native side's own clock, and answers once the native side has taken the
+  /// first frame, shown or not. A play that ends before then is refused, but for one whose first frame is being drawn
+  /// as it ends: that frame starts it where it lands.
   @async
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
-  int playPreview(
+  PreviewStartMessage playPreview(
     int preview,
     int token,
     Uint8List source,
     PreviewPlayMessage play,
   );
 
-  /// Stops the preview's play and answers the last frame drawn, or `null` when none was. [token] is higher than
-  /// that of every request made before the stop and lower than that of every request made after it, so a play
-  /// that reaches the native side after the stop that followed it does not start, and one asked after the stop
-  /// that reaches the native side before it is not stopped.
+  /// Stops the preview's play and answers with the last frame drawn, or with no frame when none was. [token] is
+  /// higher than that of every request made before the stop and lower than that of every request made after it, so
+  /// a play that reaches the native side after the stop that followed it does not start, and one asked after the
+  /// stop that reaches the native side before it is not stopped.
   @async
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
-  PreviewShownMessage? stopPreview(int preview, int token);
+  PreviewAnswerMessage stopPreview(int preview, int token);
 
-  /// The last frame the preview drew, or `null` when it has drawn none.
+  /// Answers with the last frame the preview drew, or with no frame when it has drawn none.
   @async
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
-  PreviewShownMessage? shownPreview(int preview);
+  PreviewAnswerMessage shownPreview(int preview);
 
   /// Asks the preview a texture of [size] and answers the size it has in use from then on.
   @async

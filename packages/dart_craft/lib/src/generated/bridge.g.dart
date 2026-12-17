@@ -783,8 +783,8 @@ class PreviewMessage {
 }
 
 /// One frame put into a preview's texture: the token of the source Dart gave, the composition time in seconds, the
-/// moment in microseconds on the clock of Dart's `Timeline.now`, and how many frames the preview had drawn by
-/// then, which puts every report of one preview in order.
+/// moment in microseconds on the clock of Dart's `Timeline.now`, and how many frames the preview had shown by then,
+/// which puts every frame one preview tells or answers in order.
 class PreviewShownMessage {
   PreviewShownMessage({
     required this.token,
@@ -841,6 +841,108 @@ class PreviewShownMessage {
   @override
   String toString() {
     return 'PreviewShownMessage(token: $token, seconds: $seconds, presentedMicros: $presentedMicros, drawn: $drawn)';
+  }
+}
+
+/// What a preview answers a `show`, a `stop` or the question for its newest frame with: the frame answered, or
+/// `null` where there is none, and the tokens of the requests the preview has let go of. A request becomes the
+/// preview's with the answer to its own call, a show's or a play's, and is let go of once nothing of the preview can
+/// name it any more: it is not the frame shown, the picture drawn again, the play under way, or a request that waits
+/// or is being drawn. Each is named once, in the first answer after it is let go of, its own or a later one, and until
+/// then Dart keeps its source, so every frame the preview tells or answers names a source Dart holds. A request the
+/// preview refuses never becomes its, and nothing of the preview names it: Dart lets its source go with the refusal.
+class PreviewAnswerMessage {
+  PreviewAnswerMessage({this.shown, required this.released});
+
+  PreviewShownMessage? shown;
+
+  List<int> released;
+
+  List<Object?> _toList() {
+    return <Object?>[shown, released];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PreviewAnswerMessage decode(Object result) {
+    result as List<Object?>;
+    return PreviewAnswerMessage(
+      shown: result[0] as PreviewShownMessage?,
+      released: (result[1]! as List<Object?>).cast<int>(),
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PreviewAnswerMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(shown, other.shown) &&
+        _deepEquals(released, other.released);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PreviewAnswerMessage(shown: $shown, released: $released)';
+  }
+}
+
+/// What a preview answers a play with: the moment of the vsync the pacer chose its first frame at, in microseconds on
+/// the clock of `Timeline.now`, and the tokens of the requests the preview has let go of, as [PreviewAnswerMessage]
+/// defines them.
+class PreviewStartMessage {
+  PreviewStartMessage({required this.startMicros, required this.released});
+
+  int startMicros;
+
+  List<int> released;
+
+  List<Object?> _toList() {
+    return <Object?>[startMicros, released];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PreviewStartMessage decode(Object result) {
+    result as List<Object?>;
+    return PreviewStartMessage(
+      startMicros: result[0]! as int,
+      released: (result[1]! as List<Object?>).cast<int>(),
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PreviewStartMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(startMicros, other.startMicros) &&
+        _deepEquals(released, other.released);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PreviewStartMessage(startMicros: $startMicros, released: $released)';
   }
 }
 
@@ -1271,23 +1373,29 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is PreviewShownMessage) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewPlayMessage) {
+    } else if (value is PreviewAnswerMessage) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewFailureMessage) {
+    } else if (value is PreviewStartMessage) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewStatusMessage) {
+    } else if (value is PreviewPlayMessage) {
       buffer.putUint8(147);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewStatsMessage) {
+    } else if (value is PreviewFailureMessage) {
       buffer.putUint8(148);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewEventMessage) {
+    } else if (value is PreviewStatusMessage) {
       buffer.putUint8(149);
       writeValue(buffer, value.encode());
-    } else if (value is BlockSessionMessage) {
+    } else if (value is PreviewStatsMessage) {
       buffer.putUint8(150);
+      writeValue(buffer, value.encode());
+    } else if (value is PreviewEventMessage) {
+      buffer.putUint8(151);
+      writeValue(buffer, value.encode());
+    } else if (value is BlockSessionMessage) {
+      buffer.putUint8(152);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1334,16 +1442,20 @@ class _PigeonCodec extends StandardMessageCodec {
       case 144:
         return PreviewShownMessage.decode(readValue(buffer)!);
       case 145:
-        return PreviewPlayMessage.decode(readValue(buffer)!);
+        return PreviewAnswerMessage.decode(readValue(buffer)!);
       case 146:
-        return PreviewFailureMessage.decode(readValue(buffer)!);
+        return PreviewStartMessage.decode(readValue(buffer)!);
       case 147:
-        return PreviewStatusMessage.decode(readValue(buffer)!);
+        return PreviewPlayMessage.decode(readValue(buffer)!);
       case 148:
-        return PreviewStatsMessage.decode(readValue(buffer)!);
+        return PreviewFailureMessage.decode(readValue(buffer)!);
       case 149:
-        return PreviewEventMessage.decode(readValue(buffer)!);
+        return PreviewStatusMessage.decode(readValue(buffer)!);
       case 150:
+        return PreviewStatsMessage.decode(readValue(buffer)!);
+      case 151:
+        return PreviewEventMessage.decode(readValue(buffer)!);
+      case 152:
         return BlockSessionMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1770,12 +1882,12 @@ class CraftBridgeApi {
     return pigeonVar_replyValue! as PreviewMessage;
   }
 
-  /// Draws [source] at [seconds] into the preview's texture and answers what was drawn, or `null` when a newer
-  /// request replaced this one. [source] is the request of the engine's plugin as UTF-8 JSON, which only that
-  /// plugin reads, and [token] is what the reports name it by. Dart gives every request of one preview a higher
-  /// token than the one before, which is how the native side tells the newer of two that reached it out of
-  /// order: the calls of one channel are answered on many threads.
-  Future<PreviewShownMessage?> showPreview(
+  /// Draws [source] at [seconds] into the preview's texture and answers with what was drawn, or with no frame when
+  /// a newer request replaced this one or its frame reached no visible surface. [source] is the request of the
+  /// engine's plugin as UTF-8 JSON, which only that plugin reads, and [token] is what the reports name it by. Dart
+  /// gives every request of one preview a higher token than the one before, which is how the native side tells the
+  /// newer of two that reached it out of order: the calls of one channel are answered on many threads.
+  Future<PreviewAnswerMessage> showPreview(
     int preview,
     int token,
     Uint8List source,
@@ -1795,14 +1907,15 @@ class CraftBridgeApi {
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
       pigeonVar_replyList,
       pigeonVar_channelName,
-      isNullValid: true,
+      isNullValid: false,
     );
-    return pigeonVar_replyValue as PreviewShownMessage?;
+    return pigeonVar_replyValue! as PreviewAnswerMessage;
   }
 
-  /// Plays [source] as [play] says on the native side's own clock, and answers, once the first frame is in the
-  /// texture, the moment of the vsync the pacer chose it at, in microseconds on the clock of `Timeline.now`.
-  Future<int> playPreview(
+  /// Plays [source] as [play] says on the native side's own clock, and answers once the native side has taken the
+  /// first frame, shown or not. A play that ends before then is refused, but for one whose first frame is being drawn
+  /// as it ends: that frame starts it where it lands.
+  Future<PreviewStartMessage> playPreview(
     int preview,
     int token,
     Uint8List source,
@@ -1824,14 +1937,14 @@ class CraftBridgeApi {
       pigeonVar_channelName,
       isNullValid: false,
     );
-    return pigeonVar_replyValue! as int;
+    return pigeonVar_replyValue! as PreviewStartMessage;
   }
 
-  /// Stops the preview's play and answers the last frame drawn, or `null` when none was. [token] is higher than
-  /// that of every request made before the stop and lower than that of every request made after it, so a play
-  /// that reaches the native side after the stop that followed it does not start, and one asked after the stop
-  /// that reaches the native side before it is not stopped.
-  Future<PreviewShownMessage?> stopPreview(int preview, int token) async {
+  /// Stops the preview's play and answers with the last frame drawn, or with no frame when none was. [token] is
+  /// higher than that of every request made before the stop and lower than that of every request made after it, so
+  /// a play that reaches the native side after the stop that followed it does not start, and one asked after the
+  /// stop that reaches the native side before it is not stopped.
+  Future<PreviewAnswerMessage> stopPreview(int preview, int token) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.dart_craft.CraftBridgeApi.stopPreview$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -1846,13 +1959,13 @@ class CraftBridgeApi {
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
       pigeonVar_replyList,
       pigeonVar_channelName,
-      isNullValid: true,
+      isNullValid: false,
     );
-    return pigeonVar_replyValue as PreviewShownMessage?;
+    return pigeonVar_replyValue! as PreviewAnswerMessage;
   }
 
-  /// The last frame the preview drew, or `null` when it has drawn none.
-  Future<PreviewShownMessage?> shownPreview(int preview) async {
+  /// Answers with the last frame the preview drew, or with no frame when it has drawn none.
+  Future<PreviewAnswerMessage> shownPreview(int preview) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.dart_craft.CraftBridgeApi.shownPreview$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -1867,9 +1980,9 @@ class CraftBridgeApi {
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
       pigeonVar_replyList,
       pigeonVar_channelName,
-      isNullValid: true,
+      isNullValid: false,
     );
-    return pigeonVar_replyValue as PreviewShownMessage?;
+    return pigeonVar_replyValue! as PreviewAnswerMessage;
   }
 
   /// Asks the preview a texture of [size] and answers the size it has in use from then on.

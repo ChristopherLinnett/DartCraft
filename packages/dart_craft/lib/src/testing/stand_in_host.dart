@@ -180,19 +180,29 @@ final class _NativeRefusal implements Exception {
 
 /// A play a preview was asked for, until it is over.
 final class _HeldPlay {
-  _HeldPlay(this.token, {required this.reportShown});
+  _HeldPlay(this.token, {required this.reportShown, required this.firstShown});
 
   final int token;
   final bool reportShown;
 
-  /// Completed with the moment it started at once its first frame is drawn, or with what it failed with before that.
-  final started = Completer<int>();
+  /// Whether the surface shows the frame the play starts from.
+  final bool firstShown;
+
+  /// Completed with what it is answered with once its first frame is drawn, or with what it failed with before that.
+  final started = Completer<PreviewStartMessage>();
 }
 
 /// One preview as the host holds it: the part of a real one that decides what a call answers. The tokens, by which Dart
 /// numbers what it asks of a preview, are the bridge's own, and no script is shown one.
 final class _HeldPreview {
   int _drawn = 0;
+
+  /// The token of the last request the host took, shown or not: the picture it draws again unasked. A show whose
+  /// script draws nothing, and a play's first frame the surface showed nothing of, are taken all the same.
+  int? _redraw;
+
+  /// The tokens of the calls the host has answered that no answer has said it let go of.
+  final Set<int> _handed = {};
   bool _isDrawing = false;
 
   /// Told whether it is drawn, the show that waits for the one that is being drawn; a newer one takes its place.
@@ -208,17 +218,45 @@ final class _HeldPreview {
   int get drawn => _drawn;
 
   /// Puts [frame], which was asked for under [token], into the texture.
-  PreviewShownMessage _draw(int token, PreviewDrawn frame) =>
-      _last = PreviewShownMessage(
-        token: token,
-        seconds: frame.seconds,
-        presentedMicros: frame.presentedMicros,
-        drawn: ++_drawn,
-      );
+  PreviewShownMessage _draw(int token, PreviewDrawn frame) {
+    _redraw = token;
+    return _last = PreviewShownMessage(
+      token: token,
+      seconds: frame.seconds,
+      presentedMicros: frame.presentedMicros,
+      drawn: ++_drawn,
+    );
+  }
 
-  /// Draws the frame [script] answers, asked for under [token], once no other is being drawn, and answers it: `null`
-  /// when a newer show took its turn or the script drew none.
-  Future<PreviewShownMessage?> show(
+  /// What a call is answered with, as a real preview answers: [frame], where it has one, and what [_released] lets go
+  /// of, with [asked], the token of the call answered where it has one.
+  PreviewAnswerMessage reply(PreviewShownMessage? frame, {int? asked}) =>
+      PreviewAnswerMessage(shown: frame, released: _released(asked));
+
+  /// The requests let go of, as the bridge's `PreviewAnswerMessage` defines them: [asked] is handed over first, so a
+  /// refused call's never is; then every token handed over that is no longer the frame shown, the picture drawn again
+  /// or the play is let go of.
+  List<int> _released(int? asked) {
+    if (asked != null) {
+      _handed.add(asked);
+    }
+    final held = {_last?.token, _redraw, _play?.token};
+    final released = [..._handed.where((token) => !held.contains(token))];
+    _handed.removeAll(released);
+    return released;
+  }
+
+  /// Draws the frame [script] answers, asked for under [token], once no other is being drawn, and answers with it:
+  /// with no frame when a newer show took its turn, or when the script drew none, which takes the request all the
+  /// same.
+  Future<PreviewAnswerMessage> show(
+    int token,
+    FutureOr<PreviewDrawn?> Function() script,
+  ) async {
+    return reply(await _shown(token, script), asked: token);
+  }
+
+  Future<PreviewShownMessage?> _shown(
     int token,
     FutureOr<PreviewDrawn?> Function() script,
   ) async {
@@ -232,7 +270,11 @@ final class _HeldPreview {
     _isDrawing = true;
     try {
       final frame = await script();
-      return frame == null ? null : _draw(token, frame);
+      if (frame == null) {
+        _redraw = token;
+        return null;
+      }
+      return _draw(token, frame);
     } finally {
       final next = _waiting;
       _waiting = null;
@@ -243,14 +285,19 @@ final class _HeldPreview {
   }
 
   /// Plays as [play] asks, under [token], in the place of the play before it, and answers the moment [script] says it
-  /// started at, with its first frame drawn.
-  Future<int> play(
+  /// started at, with its first frame taken, shown where [firstShown] says so.
+  Future<PreviewStartMessage> play(
     int token,
     PreviewPlayCall play,
-    FutureOr<PreviewStarted> Function() script,
-  ) {
+    FutureOr<PreviewStarted> Function() script, {
+    required bool firstShown,
+  }) {
     endPlay('a newer play replaced it');
-    final starting = _play = _HeldPlay(token, reportShown: play.reportShown);
+    final starting = _play = _HeldPlay(
+      token,
+      reportShown: play.reportShown,
+      firstShown: firstShown,
+    );
     unawaited(_start(starting, play, script));
     return starting.started.future;
   }
@@ -274,11 +321,20 @@ final class _HeldPreview {
         rate: play.rate,
         loop: play.loop,
       );
-      _draw(starting.token, (
-        seconds: clock.timeAt(startMicros),
-        presentedMicros: startMicros,
-      ));
-      starting.started.complete(startMicros);
+      if (starting.firstShown) {
+        _draw(starting.token, (
+          seconds: clock.timeAt(startMicros),
+          presentedMicros: startMicros,
+        ));
+      } else {
+        _redraw = starting.token;
+      }
+      starting.started.complete(
+        PreviewStartMessage(
+          startMicros: startMicros,
+          released: _released(starting.token),
+        ),
+      );
     } on Object catch (failure, trace) {
       if (identical(_play, starting)) {
         _play = null;
@@ -309,8 +365,8 @@ final class _HeldPreview {
       final drawn = _draw(playing.token, frame);
       return playing.reportShown ? drawn : null;
     }
-    return switch (_last) {
-      final before? => _draw(before.token, frame),
+    return switch (_redraw) {
+      final again? => _draw(again, frame),
       null => throw StateError(
         'the preview draws no frame unasked: nothing plays, and nothing was drawn that it would draw again',
       ),
@@ -701,7 +757,8 @@ final class StandInHost {
     );
   });
 
-  /// Says what [PreviewController.show] draws: the frame put into the texture, or `null` for none.
+  /// Says what [PreviewController.show] draws: the frame put into the texture, or `null` for one whose frame reached
+  /// no visible surface, which the show answers `null` for and which is the picture drawn again unasked from then on.
   ///
   /// It is asked of one show at a time, as a real preview draws: while its future has not completed the show is being
   /// drawn, and one asked meanwhile waits. A newer one takes the place of the one that waits, which is answered `null`
@@ -714,18 +771,21 @@ final class StandInHost {
   });
 
   /// Says how a play starts: when the closure's future completes its first frame is drawn, the one it plays from, and
-  /// [PreviewController.play] is answered. Its later frames are drawn by [reportPreview].
+  /// [PreviewController.play] is answered. Its later frames are drawn by [reportPreview]. With [firstShown] false the
+  /// surface shows nothing of that first frame: the play starts all the same, the frame is no answer's and nobody's
+  /// report, and it is the picture drawn again unasked, as a show's whose script draws nothing is.
   ///
   /// A play that is over before that never starts, and its call fails with an [InternalErrorException] whose message
-  /// begins `preview-play-ended`, as a real one's does: a newer play or a stop was asked, the preview was ended, or it
-  /// was reported as lost or unavailable.
+  /// begins `preview-play-ended`, as a real one's does when its first frame has not begun to be drawn: a newer play or
+  /// a stop was asked, the preview was ended, or it was reported as lost or unavailable.
   void onPreviewPlay(
-    FutureOr<PreviewStarted> Function(PreviewPlayCall play) answer,
-  ) => _on('playPreview', (arguments) {
+    FutureOr<PreviewStarted> Function(PreviewPlayCall play) answer, {
+    bool firstShown = true,
+  }) => _on('playPreview', (arguments) {
     final play = _previewPlay(arguments);
     return _preview(
       play.preview,
-    ).play(_token(arguments), play, () => answer(play));
+    ).play(_token(arguments), play, () => answer(play), firstShown: firstShown);
   });
 
   /// Says when a stop of the preview it is handed is answered, or what it is refused with. The play is over as it is
@@ -733,9 +793,10 @@ final class StandInHost {
   void onPreviewStop(FutureOr<void> Function(int preview) answer) =>
       _on('stopPreview', (arguments) async {
         final stopped = _previewStop(arguments);
-        final last = (_preview(stopped)..endPlay('it was stopped')).last;
+        final preview = _preview(stopped)..endPlay('it was stopped');
+        final last = preview.last;
         await answer(stopped);
-        return last;
+        return preview.reply(last);
       });
 
   /// Says when [PreviewController.currentShown] is answered, or what it is refused with. The answer is the frame last
@@ -743,9 +804,10 @@ final class StandInHost {
   void onPreviewShown(FutureOr<void> Function(int preview) answer) =>
       _on('shownPreview', (arguments) async {
         final asked = _previewShownCall(arguments);
-        final last = _preview(asked).last;
+        final preview = _preview(asked);
+        final last = preview.last;
         await answer(asked);
-        return last;
+        return preview.reply(last);
       });
 
   /// Says what [PreviewController.setPixelSize] comes to: the size in use from then on.
@@ -809,8 +871,8 @@ final class StandInHost {
   ///   under its number, because none was made under it or it has ended, and when it holds one while nothing hears
   ///   the preview events, which is so before anything has listened and again after [uninstall], which stops the
   ///   hearing and leaves the previews it holds.
-  /// - A frame throws a [StateError] when the preview has no play under way to draw it and has drawn nothing that
-  ///   it would draw again: there is none to report.
+  /// - A frame throws a [StateError] when the preview has no play under way to draw it and has taken no show whose
+  ///   picture it would draw again: there is none to report.
   /// - A report nothing that runs now can hear throws a [StateError]: the host's first preview was made in an
   ///   earlier test ([install]), or in a `runAsync` this call is outside of.
   /// - Told: the preview's listenables hear its status, its frame, its counts and its size, and the call completes

@@ -848,8 +848,8 @@ data class PreviewMessage (
 
 /**
  * One frame put into a preview's texture: the token of the source Dart gave, the composition time in seconds, the
- * moment in microseconds on the clock of Dart's `Timeline.now`, and how many frames the preview had drawn by
- * then, which puts every report of one preview in order.
+ * moment in microseconds on the clock of Dart's `Timeline.now`, and how many frames the preview had shown by then,
+ * which puts every frame one preview tells or answers in order.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
@@ -898,6 +898,104 @@ data class PreviewShownMessage (
   }
   override fun toString(): String {
     return "PreviewShownMessage(token=$token, seconds=$seconds, presentedMicros=$presentedMicros, drawn=$drawn)"
+  }
+}
+
+/**
+ * What a preview answers a `show`, a `stop` or the question for its newest frame with: the frame answered, or
+ * `null` where there is none, and the tokens of the requests the preview has let go of. A request becomes the
+ * preview's with the answer to its own call, a show's or a play's, and is let go of once nothing of the preview can
+ * name it any more: it is not the frame shown, the picture drawn again, the play under way, or a request that waits
+ * or is being drawn. Each is named once, in the first answer after it is let go of, its own or a later one, and until
+ * then Dart keeps its source, so every frame the preview tells or answers names a source Dart holds. A request the
+ * preview refuses never becomes its, and nothing of the preview names it: Dart lets its source go with the refusal.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PreviewAnswerMessage (
+  val shown: PreviewShownMessage? = null,
+  val released: List<Long>
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PreviewAnswerMessage {
+      val shown = pigeonVar_list[0] as PreviewShownMessage?
+      val released = pigeonVar_list[1] as List<Long>
+      return PreviewAnswerMessage(shown, released)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      shown,
+      released,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PreviewAnswerMessage
+    return BridgePigeonUtils.deepEquals(this.shown, other.shown) && BridgePigeonUtils.deepEquals(this.released, other.released)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + BridgePigeonUtils.deepHash(this.shown)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.released)
+    return result
+  }
+  override fun toString(): String {
+    return "PreviewAnswerMessage(shown=$shown, released=$released)"
+  }
+}
+
+/**
+ * What a preview answers a play with: the moment of the vsync the pacer chose its first frame at, in microseconds on
+ * the clock of `Timeline.now`, and the tokens of the requests the preview has let go of, as [PreviewAnswerMessage]
+ * defines them.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PreviewStartMessage (
+  val startMicros: Long,
+  val released: List<Long>
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PreviewStartMessage {
+      val startMicros = pigeonVar_list[0] as Long
+      val released = pigeonVar_list[1] as List<Long>
+      return PreviewStartMessage(startMicros, released)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      startMicros,
+      released,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PreviewStartMessage
+    return BridgePigeonUtils.deepEquals(this.startMicros, other.startMicros) && BridgePigeonUtils.deepEquals(this.released, other.released)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + BridgePigeonUtils.deepHash(this.startMicros)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.released)
+    return result
+  }
+  override fun toString(): String {
+    return "PreviewStartMessage(startMicros=$startMicros, released=$released)"
   }
 }
 
@@ -1321,30 +1419,40 @@ private open class BridgePigeonCodec : StandardMessageCodec() {
       }
       145.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PreviewPlayMessage.fromList(it)
+          PreviewAnswerMessage.fromList(it)
         }
       }
       146.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PreviewFailureMessage.fromList(it)
+          PreviewStartMessage.fromList(it)
         }
       }
       147.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PreviewStatusMessage.fromList(it)
+          PreviewPlayMessage.fromList(it)
         }
       }
       148.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PreviewStatsMessage.fromList(it)
+          PreviewFailureMessage.fromList(it)
         }
       }
       149.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PreviewEventMessage.fromList(it)
+          PreviewStatusMessage.fromList(it)
         }
       }
       150.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PreviewStatsMessage.fromList(it)
+        }
+      }
+      151.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PreviewEventMessage.fromList(it)
+        }
+      }
+      152.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           BlockSessionMessage.fromList(it)
         }
@@ -1418,28 +1526,36 @@ private open class BridgePigeonCodec : StandardMessageCodec() {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is PreviewPlayMessage -> {
+      is PreviewAnswerMessage -> {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is PreviewFailureMessage -> {
+      is PreviewStartMessage -> {
         stream.write(146)
         writeValue(stream, value.toList())
       }
-      is PreviewStatusMessage -> {
+      is PreviewPlayMessage -> {
         stream.write(147)
         writeValue(stream, value.toList())
       }
-      is PreviewStatsMessage -> {
+      is PreviewFailureMessage -> {
         stream.write(148)
         writeValue(stream, value.toList())
       }
-      is PreviewEventMessage -> {
+      is PreviewStatusMessage -> {
         stream.write(149)
         writeValue(stream, value.toList())
       }
-      is BlockSessionMessage -> {
+      is PreviewStatsMessage -> {
         stream.write(150)
+        writeValue(stream, value.toList())
+      }
+      is PreviewEventMessage -> {
+        stream.write(151)
+        writeValue(stream, value.toList())
+      }
+      is BlockSessionMessage -> {
+        stream.write(152)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1644,27 +1760,28 @@ interface CraftBridgeApi {
    */
   suspend fun createPreview(session: Long, handle: Long, size: PreviewSizeMessage): PreviewMessage
   /**
-   * Draws [source] at [seconds] into the preview's texture and answers what was drawn, or `null` when a newer
-   * request replaced this one. [source] is the request of the engine's plugin as UTF-8 JSON, which only that
-   * plugin reads, and [token] is what the reports name it by. Dart gives every request of one preview a higher
-   * token than the one before, which is how the native side tells the newer of two that reached it out of
-   * order: the calls of one channel are answered on many threads.
+   * Draws [source] at [seconds] into the preview's texture and answers with what was drawn, or with no frame when
+   * a newer request replaced this one or its frame reached no visible surface. [source] is the request of the
+   * engine's plugin as UTF-8 JSON, which only that plugin reads, and [token] is what the reports name it by. Dart
+   * gives every request of one preview a higher token than the one before, which is how the native side tells the
+   * newer of two that reached it out of order: the calls of one channel are answered on many threads.
    */
-  suspend fun showPreview(preview: Long, token: Long, source: ByteArray, seconds: Double): PreviewShownMessage?
+  suspend fun showPreview(preview: Long, token: Long, source: ByteArray, seconds: Double): PreviewAnswerMessage
   /**
-   * Plays [source] as [play] says on the native side's own clock, and answers, once the first frame is in the
-   * texture, the moment of the vsync the pacer chose it at, in microseconds on the clock of `Timeline.now`.
+   * Plays [source] as [play] says on the native side's own clock, and answers once the native side has taken the
+   * first frame, shown or not. A play that ends before then is refused, but for one whose first frame is being drawn
+   * as it ends: that frame starts it where it lands.
    */
-  suspend fun playPreview(preview: Long, token: Long, source: ByteArray, play: PreviewPlayMessage): Long
+  suspend fun playPreview(preview: Long, token: Long, source: ByteArray, play: PreviewPlayMessage): PreviewStartMessage
   /**
-   * Stops the preview's play and answers the last frame drawn, or `null` when none was. [token] is higher than
-   * that of every request made before the stop and lower than that of every request made after it, so a play
-   * that reaches the native side after the stop that followed it does not start, and one asked after the stop
-   * that reaches the native side before it is not stopped.
+   * Stops the preview's play and answers with the last frame drawn, or with no frame when none was. [token] is
+   * higher than that of every request made before the stop and lower than that of every request made after it, so
+   * a play that reaches the native side after the stop that followed it does not start, and one asked after the
+   * stop that reaches the native side before it is not stopped.
    */
-  suspend fun stopPreview(preview: Long, token: Long): PreviewShownMessage?
-  /** The last frame the preview drew, or `null` when it has drawn none. */
-  suspend fun shownPreview(preview: Long): PreviewShownMessage?
+  suspend fun stopPreview(preview: Long, token: Long): PreviewAnswerMessage
+  /** Answers with the last frame the preview drew, or with no frame when it has drawn none. */
+  suspend fun shownPreview(preview: Long): PreviewAnswerMessage
   /** Asks the preview a texture of [size] and answers the size it has in use from then on. */
   suspend fun sizePreview(preview: Long, size: PreviewSizeMessage): PreviewSizeMessage
   /** Ends the preview: its play stops and its texture is let go. */
