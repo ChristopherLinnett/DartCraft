@@ -11,13 +11,20 @@ import 'package:craft_gate/craft_gate.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
+import '../example/integration_test/conformance/corpus_files.dart'
+    show containerMarker;
 import '../example/integration_test/reply_shapes.dart';
 import '../tool/record_sessions.dart';
 import 'support/recorded_engine.dart' show fixtures;
 
 /// A stand-in for the engine's command line: it answers each line it is sent with a reply that
 /// holds the line's id and, in a result, an address that differs in every run, and it ends when
-/// its input does, or within 5 seconds of hearing nothing. It never starts the real command line.
+/// its input does, or within 5 seconds of hearing nothing. A line of the method `where` is answered
+/// with the arguments the stand-in was started with, whether the line named [tinyPicture] by its
+/// path in the folder the stand-in runs in and held no marker, and that folder's path twice: in a
+/// string of the reply, and in a string of the JSON text one of its strings holds. A line of the
+/// method `name` is answered with the folder's own name alone. It never starts the real command
+/// line.
 const String standInEngine = r'''#!/bin/bash
 count=0
 while IFS= read -r -t 5 line; do
@@ -35,6 +42,12 @@ while IFS= read -r -t 5 line; do
     printf '[%s]\n' "$answers"
   elif [[ "$line" == *'"method":"folder"'* ]]; then
     printf '{"id":%s,"jsonrpc":"2.0","result":{"folder":"%s"}}\n' "$id" "$(ls -ln *.png | awk '{printf "%s %s, ", $9, $5}')"
+  elif [[ "$line" == *'"method":"where"'* ]]; then
+    here=$(pwd -P)
+    [[ "$line" == *"\"$here/tiny.png\""* && "$line" != *'<container>'* ]] && named=true || named=false
+    printf '{"id":%s,"jsonrpc":"2.0","result":{"arguments":"%s","named":%s,"here":"%s","text":"{\\"path\\":\\"%s/tiny.png\\"}"}}\n' "$id" "$*" "$named" "$here" "$here"
+  elif [[ "$line" == *'"method":"name"'* ]]; then
+    printf '{"id":%s,"jsonrpc":"2.0","result":{"name":"%s"}}\n' "$id" "$(basename "$(pwd -P)")"
   else
     printf '{"id":%s,"jsonrpc":"2.0","result":{"address":"s%s%s"}}\n' "$id" "$RANDOM" "$RANDOM"
   fi
@@ -293,6 +306,65 @@ void main() {
       expect(replies, hasLength(3));
       expect(jsonDecode(replies[0]), containsPair('id', 'case: a'));
       expect(jsonDecode(replies[2]), containsPair('id', 3));
+    });
+
+    test('runs the engine with the folder it runs in as the one folder it reads and writes, '
+        'sends a line with that folder\'s path where the line names the folder, and writes the '
+        'folder back as the marker where a reply names it', () async {
+      final List<String> replies = await replay(engineFile(), <String>[
+        '{"jsonrpc":"2.0","id":1,"method":"where","params":{"path":"$containerMarker/$tinyPicture",'
+            '"paths":["$containerMarker/a.png","$containerMarker/b.png"]}}',
+      ], pause: noPause);
+      expect(jsonDecode(replies.single), <String, Object?>{
+        'id': 1,
+        'jsonrpc': '2.0',
+        'result': <String, Object?>{
+          'arguments':
+              'mcp --empty --automation-read-root . --automation-write-root .',
+          'named': true,
+          'here': containerMarker,
+          'text': '{"path":"$containerMarker/$tinyPicture"}',
+        },
+      });
+    });
+
+    test('fails by the line where a reply names the folder in a way it does not write '
+        'back', () async {
+      await expectLater(
+        replay(engineFile(), <String>[
+          '{"jsonrpc":"2.0","id":1,"method":"name"}',
+        ], pause: noPause),
+        throwsA(
+          isA<RecordingFailure>().having(
+            (RecordingFailure failure) => failure.message,
+            'message',
+            allOf(
+              startsWith('line 1: the engine named the folder it ran in, '),
+              contains(
+                'in a way the recorder does not write back as $containerMarker: ',
+              ),
+            ),
+          ),
+        ),
+      );
+    });
+
+    test('writes the folder back at every level of JSON a reply names it in, whatever its path '
+        'holds, and leaves the rest of the reply as it was', () {
+      // A space, a quote and a backslash: each level of JSON escapes the last two once more.
+      const String folder = '/scratch/a "b" \\c/record-x';
+      String reply(String named) => jsonEncode(<String, Object?>{
+        'id': 1,
+        'result': <String, Object?>{
+          'path': '$named/one.png',
+          'text': jsonEncode(<String, Object?>{
+            'path': '$named/two.png',
+            'inner': jsonEncode(<String, Object?>{'folder': named}),
+            'seconds': 0.25,
+          }),
+        },
+      });
+      expect(markedFolder(reply(folder), folder), reply(containerMarker));
     });
 
     test('waits once after the answer to a mark, and after no other, whatever '

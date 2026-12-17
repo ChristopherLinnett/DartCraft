@@ -336,8 +336,14 @@ final class StandInHistory {
   /// a command that is none of the history's.
   Object? command(String command, Map<String, Object?> params) =>
       switch (command) {
-        EngineCommandIds.editUndo => <String, Object?>{'undone': undo()},
-        EngineCommandIds.editRedo => <String, Object?>{'redone': redo()},
+        EngineCommandIds.editUndo => <String, Object?>{
+          'steps': 1,
+          'undone': undo(),
+        },
+        EngineCommandIds.editRedo => <String, Object?>{
+          'redone': redo(),
+          'steps': 1,
+        },
         EngineCommandIds.editHistoryGoto => <String, Object?>{
           'label': goTo(params['index']! as int),
         },

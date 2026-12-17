@@ -347,7 +347,7 @@ void main() {
     );
     expect(
       refusal,
-      'step 7 (layer.timing): no layer 999 (use a layer id, "#n" or a name from '
+      'step 7 (layer.timing): no layer 999 (use a layer id, "@id", "#n" or a name from '
       'comp.info); the batch was rolled back (nothing changed)',
     );
     expect(await readsOf(fake), before);
@@ -403,7 +403,7 @@ void main() {
           'delta': 2,
         }),
       ),
-      'no layer 999 (use a layer id, "#n" or a name from comp.info)',
+      'no layer 999 (use a layer id, "@id", "#n" or a name from comp.info)',
     );
     expect(fake.layer(4).inPoint, 0);
     expect(seed.inPoint, 0);
@@ -434,7 +434,7 @@ void main() {
           'delta': 2,
         }),
       ),
-      'no layer 999 (use a layer id, "#n" or a name from comp.info)',
+      'no layer 999 (use a layer id, "@id", "#n" or a name from comp.info)',
     );
     expect((kept.inPoint, kept.outPoint, kept.start), (0.0, 10.0, 0.0));
     expect(fake.layers, listed);
@@ -514,7 +514,7 @@ void main() {
               'layers': <Object?>[4.0],
               'delta': 1,
             },
-            'no layer 4.0 (use a layer id, "#n" or a name from comp.info)',
+            'no layer 4.0 (use a layer id, "@id", "#n" or a name from comp.info)',
           ),
           (
             EngineCommandIds.layerArrange,
@@ -522,14 +522,14 @@ void main() {
               'layers': <Object?>[4.0],
               'index': 2,
             },
-            'no layer 4.0 (use a layer id, "#n" or a name from comp.info)',
+            'no layer 4.0 (use a layer id, "@id", "#n" or a name from comp.info)',
           ),
           (
             EngineCommandIds.editSplitLayer,
             <String, Object?>{
               'layers': <Object?>[4.0],
             },
-            'no layer 4.0 (use a layer id, "#n" or a name from comp.info)',
+            'no layer 4.0 (use a layer id, "@id", "#n" or a name from comp.info)',
           ),
           (
             EngineCommandIds.timeSet,
@@ -622,7 +622,7 @@ void main() {
               'layers': <int>[4, 999],
               'to': 'back',
             },
-            'no layer 999 (use a layer id, "#n" or a name from comp.info)',
+            'no layer 999 (use a layer id, "@id", "#n" or a name from comp.info)',
           ),
         ]) {
       expect(refusalOf(() => fake.run(command, params)), words);

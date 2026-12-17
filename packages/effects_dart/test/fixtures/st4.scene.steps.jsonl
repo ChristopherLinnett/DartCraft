@@ -53,5 +53,5 @@
 {"jsonrpc":"2.0","id":53,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":"Alpha","layer":"Front","path":"transform/rotation"}}}
 {"jsonrpc":"2.0","id":54,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":"Alpha","layer":"Front","path":"transform/scale"}}}
 {"jsonrpc":"2.0","id":"case: saved","method":"ping"}
-{"jsonrpc":"2.0","id":56,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"file.saveAs","params":{"path":"scene.ecproj"}}}}
+{"jsonrpc":"2.0","id":56,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"file.saveAs","params":{"path":"<container>/scene.ecproj"}}}}
 {"jsonrpc":"2.0","id":57,"method":"tools/call","params":{"name":"get_project","arguments":{}}}

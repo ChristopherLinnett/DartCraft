@@ -10,6 +10,8 @@ import 'package:crypto/crypto.dart';
 import 'package:effects_dart/src/generated/engine_tools.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../example/integration_test/conformance/corpus_files.dart'
+    show containerMarker;
 import '../../tool/record_sessions.dart'
     show crc32Of, picturesKey, refusedKey, tinyPicture;
 import '../support/recorded_engine.dart';
@@ -323,7 +325,8 @@ void main() {
       }
     });
 
-    test('lists the pictures its lines import, and no other', () {
+    test('lists the pictures its lines import, by their paths in the folder the engine runs '
+        'in, and no other', () {
       // Every file a line of the recipe imports: the engine's commands name them under `paths`.
       Iterable<String> imported(Object? sent) sync* {
         switch (sent) {
@@ -338,13 +341,20 @@ void main() {
         }
       }
 
+      // The engine reads a file only by its absolute path, so a line names a picture by its path in
+      // the folder, which the sender writes where the marker stands.
+      String inFolder(Object? picture) => '$containerMarker/$picture';
       for (final Map<String, Object?> recipe in recipes) {
         expect(
           <Object?>{
             for (final String line in linesOf(recipe, 'steps'))
               ...imported(jsonDecode(line)),
-          }..remove(tinyPicture),
-          <Object?>{...?recipe[picturesKey] as List<Object?>?},
+          }..remove(inFolder(tinyPicture)),
+          <Object?>{
+            for (final Object? picture
+                in recipe[picturesKey] as List<Object?>? ?? <Object?>[])
+              inFolder(picture),
+          },
           reason: '${recipe['name']}',
         );
       }

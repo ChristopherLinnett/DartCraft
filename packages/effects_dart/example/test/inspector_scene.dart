@@ -775,7 +775,7 @@ final class InspectorScene {
     if (uids.contains(named)) return named;
     return named >= 1 && named <= uids.length
         ? uids[named - 1]
-        : throw refusal(command, 'no such effect');
+        : throw refusal(command, 'no such effect $named');
   }
 
   Object? _reorder(EngineJson params) {

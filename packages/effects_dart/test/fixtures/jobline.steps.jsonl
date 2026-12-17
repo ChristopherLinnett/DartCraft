@@ -36,11 +36,11 @@
 {"jsonrpc":"2.0","id":36,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.addItem","params":{"item":"C1"}}}}
 {"jsonrpc":"2.0","id":37,"method":"tools/call","params":{"name":"add_keyframe","arguments":{"comp":"C0","layer":"#1","path":"transform/position","keys":[{"time":0.0,"value":[0.0,0.0]},{"time":3.0,"value":[10.0,5.0]},{"time":6.0,"value":[20.0,10.0]}]}}}
 {"jsonrpc":"2.0","id":"case: line_first","method":"ping"}
-{"jsonrpc":"2.0","id":39,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"file.import","params":{"paths":["photo.png"],"background":true}}}}
+{"jsonrpc":"2.0","id":39,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"file.import","params":{"paths":["<container>/photo.png"],"background":true}}}}
 {"jsonrpc":"2.0","id":"setup: after the line_first import","method":"ping"}
 [{"jsonrpc":"2.0","id":41,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}},{"jsonrpc":"2.0","id":42,"method":"tools/call","params":{"name":"get_project","arguments":{}}},{"jsonrpc":"2.0","id":43,"method":"tools/call","params":{"name":"history","arguments":{}}}]
 {"jsonrpc":"2.0","id":"case: line_last","method":"ping"}
-{"jsonrpc":"2.0","id":43,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"file.import","params":{"paths":["photo2.png"],"background":true}}}}
+{"jsonrpc":"2.0","id":43,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"file.import","params":{"paths":["<container>/photo2.png"],"background":true}}}}
 {"jsonrpc":"2.0","id":"setup: after the line_last import","method":"ping"}
 [{"jsonrpc":"2.0","id":45,"method":"tools/call","params":{"name":"get_project","arguments":{}}},{"jsonrpc":"2.0","id":46,"method":"tools/call","params":{"name":"history","arguments":{}}},{"jsonrpc":"2.0","id":47,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}]
 [{"jsonrpc":"2.0","id":46,"method":"tools/call","params":{"name":"get_project","arguments":{}}},{"jsonrpc":"2.0","id":47,"method":"tools/call","params":{"name":"history","arguments":{}}}]

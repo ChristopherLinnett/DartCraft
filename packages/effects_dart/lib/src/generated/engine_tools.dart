@@ -9,6 +9,9 @@ abstract final class EngineTools {
   /// Add keyframes to a property (turns the stopwatch on): one with `time` (+ optional `value`, default the current value) or many with `keys: [{time, value}]`, then optionally set their `interpolation`: linear, bezier, hold, easyEase, easyEaseIn, easyEaseOut. Example: {"layer":1,"path":"transform/position","keys":\[{"time":0,"value":\[0,540\]},{"time":2,"value":\[1920,540\]}\],"interpolation":"easyEase"}.
   static const String addKeyframe = 'add_keyframe';
 
+  /// Where this app opens and saves files for agents. Put files the app should open in read_folder (or a folder below it) and find what it saves in write_folder. Both are usually the app's agent folder in Documents/ArtCraft/Agents; the person may have set others. null means the app has no such folder now.
+  static const String agentFolders = 'agent_folders';
+
   /// Run several engine commands in one call as ONE undo step (engine.batch). Later steps can use earlier results: a string param "$N" or "$N.key" is step N's result (1-based), e.g. create a layer, then key and style it: {"steps":\[{"command":"layer.newText","params":{"text":"Hi","name":"Title"}},{"command":"prop.addKey","params":{"layer":"$1.layer","path":"transform/opacity","time":0,"value":0}},{"command":"effect.apply","params":{"layer":"$1.layer","effect":"Glow"}}\]}. Returns {steps, results}. If a step fails the whole batch is rolled back (unless atomic: false) and the error names the step.
   static const String batch = 'batch';
 
@@ -48,7 +51,7 @@ abstract final class EngineTools {
   /// Where things stand: the editor state (active comp, current time, selected layers/keys/items, open comps, tool, work area) plus what this build can do (`app`: version, command and effect counts, GPU effects, import/export formats, After Effects parity summary). Cheap; call it to re-orient after a series of edits.
   static const String getState = 'get_state';
 
-  /// The branching undo history (History panel): without arguments lists every state {index, id, label, parent, depth (0 = working line, >0 = branch), current, future}; undoing and then editing keeps the undone states as a branch. With `goto` (an index or id from the listing) jumps to that state, on any branch, without losing the others.
+  /// The branching undo history (History panel): without arguments lists every state {index, id, label, parent, depth (0 = working line, >0 = branch), current, future}; undoing and then editing keeps the undone states as a branch. With `goto` (an index or id from the listing) jumps to that state, on any branch, without losing the others. A state's id is never given to another state of the session. With `expect` (the id of the state you think is current) the jump is made only while that state is the current one.
   static const String history = 'history';
 
   /// List engine commands: id, label, menu path, shortcut, `params` doc (e.g. `{name?, width?, height?, frameRate?, duration? (s)}`) and whether it can run now (`why` if not). Every menu item, shortcut and panel gesture maps to one of these ids; run them with execute_command. Narrow with `filter` (e.g. `layer.new`, `keys`, `effect`); `compact: true` lists only ids and labels.
@@ -63,7 +66,7 @@ abstract final class EngineTools {
   /// Open a project: `path` to an .ecproj file, `demo: true` for the built-in demo project, or `new: true` for an empty project. Returns the project overview.
   static const String openProject = 'open_project';
 
-  /// Redo `steps` undone edits (default 1).
+  /// Redo `steps` undone edits (default 1) in one engine command. Returns {steps (how many were redone: fewer than asked when the history ran out), undoStack}. With `expect` (a state id from `history`) the call is refused, changing nothing, when that state is not the current one; it is checked once, before the first step, and no edit can come between the steps.
   static const String redo = 'redo';
 
   /// Render a composition frame (default: the active comp at the current time) and return it as a PNG image, longest side `max_side` (default 960, 0 = full size). With `times` (up to 64 comp times) it renders each and returns ONE contact-sheet PNG tiling them in that order: `columns` (default near-square), `max_side` per cell (default 320), `labels` (default true) draws each cell's time; the metadata gives comp, times, columns, rows, cellWidth, cellHeight, width and height. `path` also writes the PNG (or sheet) to disk; `inline: false` returns only the metadata. Use it to check your work, and `times` to check motion in one call.
@@ -108,13 +111,14 @@ abstract final class EngineTools {
   /// Type text into the focused field (text layer editing, search boxes, value fields).
   static const String uiType = 'ui_type';
 
-  /// Undo the last `steps` edits (default 1). Returns the remaining undo stack.
+  /// Undo the last `steps` edits (default 1) in one engine command. Returns {steps (how many were undone: fewer than asked when the history ran out), undoStack}. With `expect` (a state id from `history`) the call is refused, changing nothing, when that state is not the current one, so an edit another controller made meanwhile is not taken back; it is checked once, before the first step, and no edit can come between the steps.
   static const String undo = 'undo';
 
   /// Every tool name, in the order of the engine's surface.
   static const List<String> all = <String>[
     addEffect,
     addKeyframe,
+    agentFolders,
     batch,
     commandBatch,
     commandList,

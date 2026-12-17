@@ -49,19 +49,24 @@ final class KeysCommands {
 
   /// Delete Keyframes.
   ///
-  /// The engine describes its parameters as: {}
+  /// The engine describes its parameters as: {keys?: \[{layer, prop: uid | path (or `path`), time | index (0-based stored key, instead of time)}\] (these keys of `comp` (default the active one) instead of the selection; the selection and the active composition stay as they are), timeBase?: layer|comp, comp?}
   ///
+  /// - [keys]: The key `keys`: keys?: \[{layer, prop: uid | path (or `path`), time | index (0-based stored key, instead of time)}\] (these keys of `comp` (default the active one) instead of the selection; the selection and the active composition stay as they are)
+  /// - [timeBase]: The key `timeBase`: timeBase?: layer|comp
+  /// - [comp]: The key `comp`: comp?
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> delete({
+    Object? keys,
+    KeysDeleteTimeBase? timeBase,
+    Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'keys.delete',
-    <String, Object?>{},
-    extra: extra,
-  );
+  }) => GeneratedCommandEntry.command(_engine, 'keys.delete', <String, Object?>{
+    'keys': keys,
+    'timeBase': timeBase,
+    'comp': comp,
+  }, extra: extra);
 
   /// Deselect All Keyframes and Properties.
   ///
@@ -162,7 +167,7 @@ final class KeysCommands {
 
   /// Keyframe Interpolation.
   ///
-  /// The engine describes its parameters as: {interpolation?: linear|bezier|continuousBezier|autoBezier|hold, in?|out?: linear|bezier|hold, autoBezier?, continuous?, spatial?: linear|bezier|continuousBezier|autoBezier, roving?}
+  /// The engine describes its parameters as: {interpolation?: linear|bezier|continuousBezier|autoBezier|hold, in?|out?: linear|bezier|hold, autoBezier?, continuous?, spatial?: linear|bezier|continuousBezier|autoBezier, roving?, keys?: \[{layer, prop: uid | path (or `path`), time | index (0-based stored key, instead of time)}\] (these keys of `comp` (default the active one) instead of the selection; the selection and the active composition stay as they are), timeBase?: layer|comp, comp?}
   ///
   /// - [interpolation]: The key `interpolation`: interpolation?: linear|bezier|continuousBezier|autoBezier|hold
   /// - [in_]: The key `in`: in?|out?: linear|bezier|hold
@@ -171,6 +176,9 @@ final class KeysCommands {
   /// - [continuous]: The key `continuous`: continuous?
   /// - [spatial]: The key `spatial`: spatial?: linear|bezier|continuousBezier|autoBezier
   /// - [roving]: The key `roving`: roving?
+  /// - [keys]: The key `keys`: keys?: \[{layer, prop: uid | path (or `path`), time | index (0-based stored key, instead of time)}\] (these keys of `comp` (default the active one) instead of the selection; the selection and the active composition stay as they are)
+  /// - [timeBase]: The key `timeBase`: timeBase?: layer|comp
+  /// - [comp]: The key `comp`: comp?
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -182,6 +190,9 @@ final class KeysCommands {
     Object? continuous,
     KeysInterpolationSpatial? spatial,
     Object? roving,
+    Object? keys,
+    KeysInterpolationTimeBase? timeBase,
+    Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -194,6 +205,9 @@ final class KeysCommands {
       'continuous': continuous,
       'spatial': spatial,
       'roving': roving,
+      'keys': keys,
+      'timeBase': timeBase,
+      'comp': comp,
     },
     extra: extra,
   );
@@ -366,13 +380,14 @@ final class KeysCommands {
 
   /// Select Keyframes.
   ///
-  /// The engine describes its parameters as: {keys: \[{layer, prop: uid | path (or `path`), time (layer s by default)}\], timeBase?: layer|comp, add?, toggle?: bool (Shift+click: in or out of the selection), selectProperties?: bool (their properties and layers too, as a Timeline click does)}
+  /// The engine describes its parameters as: {keys: \[{layer, prop: uid | path (or `path`), time (layer s by default) | index (0-based stored key, instead of time)}\], timeBase?: layer|comp, add?, toggle?: bool (Shift+click: in or out of the selection), selectProperties?: bool (their properties and layers too, as a Timeline click does), comp? (only the active composition)}
   ///
-  /// - [keys]: The key `keys`: keys: \[{layer, prop: uid | path (or `path`), time (layer s by default)}\]
+  /// - [keys]: The key `keys`: keys: \[{layer, prop: uid | path (or `path`), time (layer s by default) | index (0-based stored key, instead of time)}\]
   /// - [timeBase]: The key `timeBase`: timeBase?: layer|comp
   /// - [add]: The key `add`: add?
   /// - [toggle]: The key `toggle`: toggle?: bool (Shift+click: in or out of the selection)
   /// - [selectProperties]: The key `selectProperties`: selectProperties?: bool (their properties and layers too, as a Timeline click does)
+  /// - [comp]: The key `comp`: comp? (only the active composition)
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -382,6 +397,7 @@ final class KeysCommands {
     Object? add,
     bool? toggle,
     bool? selectProperties,
+    Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'keys.select', <String, Object?>{
     'keys': keys,
@@ -389,6 +405,7 @@ final class KeysCommands {
     'add': add,
     'toggle': toggle,
     'selectProperties': selectProperties,
+    'comp': comp,
   }, extra: extra);
 
   /// Select All Keyframes.
@@ -748,13 +765,16 @@ final class KeysCommands {
 
   /// Keyframe Velocity.
   ///
-  /// The engine describes its parameters as: {inSpeed?, inInfluence? %, outSpeed?, outInfluence? % (numbers or per-dimension arrays), continuous?}
+  /// The engine describes its parameters as: {inSpeed?, inInfluence? %, outSpeed?, outInfluence? % (numbers or per-dimension arrays), continuous?, keys?: \[{layer, prop: uid | path (or `path`), time | index (0-based stored key, instead of time)}\] (these keys of `comp` (default the active one) instead of the selection; the selection and the active composition stay as they are), timeBase?: layer|comp, comp?}
   ///
   /// - [inSpeed]: The key `inSpeed`: inSpeed?
   /// - [inInfluence]: The key `inInfluence`: inInfluence? %
   /// - [outSpeed]: The key `outSpeed`: outSpeed?
   /// - [outInfluence]: The key `outInfluence`: outInfluence? % (numbers or per-dimension arrays)
   /// - [continuous]: The key `continuous`: continuous?
+  /// - [keys]: The key `keys`: keys?: \[{layer, prop: uid | path (or `path`), time | index (0-based stored key, instead of time)}\] (these keys of `comp` (default the active one) instead of the selection; the selection and the active composition stay as they are)
+  /// - [timeBase]: The key `timeBase`: timeBase?: layer|comp
+  /// - [comp]: The key `comp`: comp?
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -764,6 +784,9 @@ final class KeysCommands {
     Object? outSpeed,
     Object? outInfluence,
     Object? continuous,
+    Object? keys,
+    KeysVelocityTimeBase? timeBase,
+    Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'keys.velocity', <String, Object?>{
@@ -772,6 +795,9 @@ final class KeysCommands {
         'outSpeed': outSpeed,
         'outInfluence': outInfluence,
         'continuous': continuous,
+        'keys': keys,
+        'timeBase': timeBase,
+        'comp': comp,
       }, extra: extra);
 
   /// Wiggler.
@@ -812,6 +838,34 @@ final class KeysCommands {
 extension KeysCommandsOnEffectsEngine on EffectsEngine {
   /// The `keys` commands.
   KeysCommands get keys => KeysCommands(this);
+}
+
+/// The values the engine accepts for the key `timeBase` of `keys.delete`.
+final class KeysDeleteTimeBase implements JsonRepresentable {
+  /// The value of a word, one listed here or one the engine added since; the engine checks it.
+  const KeysDeleteTimeBase(this.word);
+
+  /// The word the engine takes for this value.
+  final String word;
+
+  /// The value `layer`.
+  static const KeysDeleteTimeBase layer = KeysDeleteTimeBase('layer');
+
+  /// The value `comp`.
+  static const KeysDeleteTimeBase comp = KeysDeleteTimeBase('comp');
+
+  @override
+  String toJson() => word;
+
+  @override
+  bool operator ==(Object other) =>
+      other is KeysDeleteTimeBase && other.word == word;
+
+  @override
+  int get hashCode => word.hashCode;
+
+  @override
+  String toString() => 'KeysDeleteTimeBase($word)';
 }
 
 /// The values the engine accepts for the key `which` of `keys.easyEase`.
@@ -926,6 +980,38 @@ final class KeysInterpolationSpatial implements JsonRepresentable {
 
   @override
   String toString() => 'KeysInterpolationSpatial($word)';
+}
+
+/// The values the engine accepts for the key `timeBase` of `keys.interpolation`.
+final class KeysInterpolationTimeBase implements JsonRepresentable {
+  /// The value of a word, one listed here or one the engine added since; the engine checks it.
+  const KeysInterpolationTimeBase(this.word);
+
+  /// The word the engine takes for this value.
+  final String word;
+
+  /// The value `layer`.
+  static const KeysInterpolationTimeBase layer = KeysInterpolationTimeBase(
+    'layer',
+  );
+
+  /// The value `comp`.
+  static const KeysInterpolationTimeBase comp = KeysInterpolationTimeBase(
+    'comp',
+  );
+
+  @override
+  String toJson() => word;
+
+  @override
+  bool operator ==(Object other) =>
+      other is KeysInterpolationTimeBase && other.word == word;
+
+  @override
+  int get hashCode => word.hashCode;
+
+  @override
+  String toString() => 'KeysInterpolationTimeBase($word)';
 }
 
 /// The values the engine accepts for the key `timeBase` of `keys.select`.
@@ -1049,6 +1135,34 @@ final class KeysSetEaseSide implements JsonRepresentable {
 
   @override
   String toString() => 'KeysSetEaseSide($word)';
+}
+
+/// The values the engine accepts for the key `timeBase` of `keys.velocity`.
+final class KeysVelocityTimeBase implements JsonRepresentable {
+  /// The value of a word, one listed here or one the engine added since; the engine checks it.
+  const KeysVelocityTimeBase(this.word);
+
+  /// The word the engine takes for this value.
+  final String word;
+
+  /// The value `layer`.
+  static const KeysVelocityTimeBase layer = KeysVelocityTimeBase('layer');
+
+  /// The value `comp`.
+  static const KeysVelocityTimeBase comp = KeysVelocityTimeBase('comp');
+
+  @override
+  String toJson() => word;
+
+  @override
+  bool operator ==(Object other) =>
+      other is KeysVelocityTimeBase && other.word == word;
+
+  @override
+  int get hashCode => word.hashCode;
+
+  @override
+  String toString() => 'KeysVelocityTimeBase($word)';
 }
 
 /// The values the engine accepts for the key `apply` of `keys.wiggle`.

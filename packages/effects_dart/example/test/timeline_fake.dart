@@ -285,7 +285,7 @@ final class FakeComposition {
   FakeLayer layer(int id) => layers.singleWhere(
     (FakeLayer layer) => layer.id == id,
     orElse: () => throw _refusal(
-      'no layer $id (use a layer id, "#n" or a name from comp.info)',
+      'no layer $id (use a layer id, "@id", "#n" or a name from comp.info)',
     ),
   );
 
@@ -535,18 +535,20 @@ final class FakeComposition {
   /// The layers a strict command names, each id read whole as the engine reads one: anything it
   /// cannot read, an id written with a decimal point among it, is refused in its words, however
   /// the id is spelled.
-  List<FakeLayer> _ids(_Held held, Map<String, Object?> arguments) =>
-      <FakeLayer>[
-        for (final Object? one in _idsOf(arguments))
-          switch (one) {
-            final int id
-                when held.layers.any((FakeLayer layer) => layer.id == id) =>
-              held.layers.firstWhere((FakeLayer layer) => layer.id == id),
-            final Object? none => throw _refusal(
-              'no layer $none (use a layer id, "#n" or a name from comp.info)',
-            ),
-          },
-      ];
+  List<FakeLayer> _ids(
+    _Held held,
+    Map<String, Object?> arguments,
+  ) => <FakeLayer>[
+    for (final Object? one in _idsOf(arguments))
+      switch (one) {
+        final int id
+            when held.layers.any((FakeLayer layer) => layer.id == id) =>
+          held.layers.firstWhere((FakeLayer layer) => layer.id == id),
+        final Object? none => throw _refusal(
+          'no layer $none (use a layer id, "@id", "#n" or a name from comp.info)',
+        ),
+      },
+  ];
 
   double _frame(double seconds) => (seconds * frameRate).round() / frameRate;
 
@@ -658,7 +660,10 @@ final class FakeComposition {
     }
     final _Step before = held.history[held.current - 1];
     return (
-      said: <String, Object?>{'undone': held.history[held.current].label},
+      said: <String, Object?>{
+        'steps': 1,
+        'undone': held.history[held.current].label,
+      },
       held: held._again(
         layers: before.layers,
         nextLayer: before.nextLayer,

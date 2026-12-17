@@ -296,7 +296,7 @@ void main() {
       expect(
         problem,
         'xcrun sourcekit-lsp answered its textDocument/documentSymbol of '
-        'T.swift flat, which names a nested class under its own name and '
+        'T.swift flat, which names a nested symbol under its own name and '
         'not the name of the type it stands in: the gate has said it reads '
         'the nested answer',
       );

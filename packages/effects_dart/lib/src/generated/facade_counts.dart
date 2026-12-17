@@ -7,22 +7,22 @@ abstract final class FacadeCounts {
   static const int namespaces = 76;
 
   /// The number of commands the facade has a method for.
-  static const int methods = 727;
+  static const int methods = 731;
 
   /// The number of keys the facade types, those of every method.
-  static const int parameters = 2147;
+  static const int parameters = 2208;
 
   /// The number of open enum types the facade declares.
-  static const int enums = 177;
+  static const int enums = 183;
 
   /// The number of the engine's tools named in `EngineTools`.
-  static const int tools = 36;
+  static const int tools = 37;
 
   /// The engine version the facade was generated for.
-  static const String engineVersion = '0.24.1';
+  static const String engineVersion = '0.26.0';
 
   /// The engine commit the facade was generated for.
-  static const String pin = '665bfac0b33904b1dcda6de889f43f43a94ad3f8';
+  static const String pin = 'c466af1130f08336da8545949154e0c1af0bbfb6';
 
   /// The schema version of the facade model it was generated from.
   static const int schemaVersion = 1;

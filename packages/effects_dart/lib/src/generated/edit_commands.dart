@@ -32,7 +32,7 @@ final class EditCommands {
 
   /// Copy.
   ///
-  /// The engine describes its parameters as: {layers?} (keyframes, effects or shape items when they are selected)
+  /// The engine describes its parameters as: {layers?} (layers in selection order; keyframes, effects or shape items when they are selected)
   ///
   /// - [layers]: The key `layers`: layers?
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
@@ -99,7 +99,7 @@ final class EditCommands {
 
   /// Cut.
   ///
-  /// The engine describes its parameters as: {layers?} (keyframes, effects or shape items when they are selected)
+  /// The engine describes its parameters as: {layers?} (layers in selection order; keyframes, effects or shape items when they are selected)
   ///
   /// - [layers]: The key `layers`: layers?
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
@@ -210,7 +210,7 @@ final class EditCommands {
 
   /// Paste.
   ///
-  /// The engine describes its parameters as: {} (layers, keyframes at the CTI, effects, shape items into the selected shape layers, or property links / expressions)
+  /// The engine describes its parameters as: {} (layers above the topmost selected layer, in copy order; keyframes at the CTI, effects, shape items into the selected shape layers, or property links / expressions)
   ///
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
@@ -344,19 +344,21 @@ final class EditCommands {
 
   /// Redo.
   ///
-  /// The engine describes its parameters as: {}
+  /// The engine describes its parameters as: {steps?: how many (default 1; stops early when nothing is left to redo, the answer counts them), expect?: state id (from edit.history.list; refused, changing nothing, when it is not the current state)}
   ///
+  /// - [steps]: The key `steps`: steps?: how many (default 1; stops early when nothing is left to redo, the answer counts them)
+  /// - [expect]: The key `expect`: expect?: state id (from edit.history.list; refused, changing nothing, when it is not the current state)
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> redo({
+    Object? steps,
+    Object? expect,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'edit.redo',
-    <String, Object?>{},
-    extra: extra,
-  );
+  }) => GeneratedCommandEntry.command(_engine, 'edit.redo', <String, Object?>{
+    'steps': steps,
+    'expect': expect,
+  }, extra: extra);
 
   /// Select All.
   ///
@@ -410,19 +412,21 @@ final class EditCommands {
 
   /// Undo.
   ///
-  /// The engine describes its parameters as: {}
+  /// The engine describes its parameters as: {steps?: how many (default 1; stops early when the history runs out, the answer counts them), expect?: state id (from edit.history.list; refused, changing nothing, when it is not the current state)}
   ///
+  /// - [steps]: The key `steps`: steps?: how many (default 1; stops early when the history runs out, the answer counts them)
+  /// - [expect]: The key `expect`: expect?: state id (from edit.history.list; refused, changing nothing, when it is not the current state)
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> undo({
+    Object? steps,
+    Object? expect,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'edit.undo',
-    <String, Object?>{},
-    extra: extra,
-  );
+  }) => GeneratedCommandEntry.command(_engine, 'edit.undo', <String, Object?>{
+    'steps': steps,
+    'expect': expect,
+  }, extra: extra);
 }
 
 /// The `edit` commands.

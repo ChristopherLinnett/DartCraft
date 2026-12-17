@@ -20,6 +20,7 @@ export 'src/recordings.dart';
 export 'src/run_stop.dart';
 export 'src/shell.dart';
 export 'src/stages.dart';
+export 'src/swift_symbols.dart';
 export 'src/swift_tests.dart';
 export 'src/toolchain.dart';
 export 'src/update.dart';

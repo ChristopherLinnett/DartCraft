@@ -16,7 +16,7 @@ final class PuppetCommands {
 
   /// Add Puppet Pin.
   ///
-  /// The engine describes its parameters as: {layer?, kind?: position|advanced|bend|starch|overlap, position: \[x,y\] (effect space), time? (s) | frame?, mesh?: uid, newMesh?, density?, expansion?, triangles?}
+  /// The engine describes its parameters as: {layer?, kind?: position|advanced|bend|starch|overlap, position: \[x,y\] (effect space), time? (s) | frame?, mesh?: uid, newMesh?, density?, expansion?, triangles?, merge?}
   ///
   /// - [layer]: The key `layer`: layer?
   /// - [kind]: The key `kind`: kind?: position|advanced|bend|starch|overlap
@@ -28,6 +28,7 @@ final class PuppetCommands {
   /// - [density]: The key `density`: density?
   /// - [expansion]: The key `expansion`: expansion?
   /// - [triangles]: The key `triangles`: triangles?
+  /// - [merge]: The key `merge`: merge?
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -42,6 +43,7 @@ final class PuppetCommands {
     Object? density,
     Object? expansion,
     Object? triangles,
+    Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'puppet.addPin', <String, Object?>{
@@ -55,6 +57,7 @@ final class PuppetCommands {
         'density': density,
         'expansion': expansion,
         'triangles': triangles,
+        'merge': merge,
       }, extra: extra);
 
   /// Follow-Through.
@@ -147,7 +150,7 @@ final class PuppetCommands {
 
   /// Move Puppet Pin.
   ///
-  /// The engine describes its parameters as: {layer?, pin: uid | name, position: \[x,y\], time? | frame?, merge?}
+  /// The engine describes its parameters as: {layer?, pin: uid | name, position: \[x,y\], time? | frame?, merge?, place?, madeMesh?: uid (the mesh the press that placed the pin made; removed when the placement leaves it empty)}
   ///
   /// - [layer]: The key `layer`: layer?
   /// - [pin]: The key `pin`: pin: uid | name
@@ -155,6 +158,8 @@ final class PuppetCommands {
   /// - [time]: The key `time`: time? | frame?
   /// - [frame]: The key `frame`: time? | frame?
   /// - [merge]: The key `merge`: merge?
+  /// - [place]: The key `place`: place?
+  /// - [madeMesh]: The key `madeMesh`: madeMesh?: uid (the mesh the press that placed the pin made; removed when the placement leaves it empty)
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -165,6 +170,8 @@ final class PuppetCommands {
     Object? time,
     Object? frame,
     Object? merge,
+    Object? place,
+    Object? madeMesh,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -176,6 +183,8 @@ final class PuppetCommands {
       'time': time,
       'frame': frame,
       'merge': merge,
+      'place': place,
+      'madeMesh': madeMesh,
     },
     extra: extra,
   );

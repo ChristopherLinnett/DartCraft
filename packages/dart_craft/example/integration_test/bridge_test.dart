@@ -121,6 +121,7 @@ void main() {
             ('io', {}, isA<IoException>()),
             ('gpu', {}, isA<GpuException>()),
             ('internal', {}, isA<InternalErrorException>()),
+            ('projectReplaced', {}, isA<ProjectReplacedException>()),
           ];
       for (final (kind, extra, type) in cases) {
         boundedTest(kind, () async {
