@@ -209,8 +209,11 @@ void main() {
         expect(document.jobs.value!.finished.last.id, 'task:2');
         expect(
           document.jobs.value!.finished.last.message,
-          // The engine names the file by the path the recipe gave it, in the folder the recording ran in.
-          matches(RegExp(r'^Imported 0 items\. /\S+/missing\.png: I/O error')),
+          // The engine names the file by the path it was sent, which the recording writes as the
+          // recipe does.
+          startsWith(
+            'Imported 0 items. $containerMarker/missing.png: I/O error',
+          ),
         );
       },
     );

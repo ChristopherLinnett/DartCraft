@@ -6,11 +6,12 @@
 // answers, and a recipe is a session that keeps only those: it makes the scene the reply is read in
 // and does not keep the rest of what the engine answered.
 //
-// The command line reads and writes only absolute paths inside the roots it is given, so it is given
-// the folder it runs in as its one read and write root, and a recipe names a file of that folder as
-// the parent's conformance corpus does, by `containerMarker` where the folder goes, which the sender
-// writes as the folder's path before it sends the line. The replies hold that path where the engine
-// names such a file.
+// The command line reads and writes only absolute paths inside the roots it is given, so it is
+// given the folder it runs in as its one read and write root, and a recipe names a file of that
+// folder as the parent's conformance corpus does, by `containerMarker` where the folder goes, which
+// the sender writes as the folder's path before it sends the line. Where a reply names the folder,
+// it is written back as the marker, so a recording reads as its recipe does and holds no path of
+// the machine it was made on, wherever that machine keeps its temporary files.
 //
 //   dart run tool/record_sessions.dart <built parent> <folder of the fixtures>
 //       [--only <name>[,<name>…]]
@@ -41,11 +42,12 @@
 // run can tell, and a run whose engine refused a line the list does not hold, or took a line it
 // does, fails by the name of the line.
 //
-// The replies are written as the engine wrote them, and nothing in them is normalised: the ids of
-// the history's states are addresses and the tasks' `seconds` are timings, which differ in every
-// run of the same recipe. What holds the recordings to the engine is the shape of a reply, never
-// its values (`example/integration_test/reply_shapes.dart`), and what holds the parsers to the
-// recordings is the gate's tests, so a field the engine renamed fails a parser by name there.
+// The replies are written as the engine wrote them, but for the folder it ran in (above), and
+// nothing else in them is normalised: the ids of the history's states are addresses and the tasks'
+// `seconds` are timings, which differ in every run of the same recipe. What holds the recordings to
+// the engine is the shape of a reply, never its values
+// (`example/integration_test/reply_shapes.dart`), and what holds the parsers to the recordings is
+// the gate's tests, so a field the engine renamed fails a parser by name there.
 // Nothing is written until every session and every recipe the run records has been answered whole,
 // so a recording that fails leaves the fixtures as they were.
 
@@ -189,7 +191,9 @@ final class RecordingFailure implements Exception {
 /// own, so nothing of the machine changes what it answers, and that is the one folder it may read
 /// and write. Each line is sent with [containerMarker] written as that folder's path, once the one
 /// before was answered, and after an answer to a mark the sender calls [pause] and waits for it.
-/// Answers the engine's reply lines, one for each step, exactly as it wrote them.
+/// Answers the engine's reply lines, one for each step, as it wrote them with that folder's path
+/// written back as [containerMarker] ([markedFolder]); a reply that names the folder in another way
+/// is refused by its line, since its recording would keep a path of this machine.
 ///
 /// The engine is ended through its own handle only, and only when it does not end by itself within
 /// [wait] of its input being closed.
@@ -212,9 +216,9 @@ Future<List<String>> replay(
     for (final String picture in <String>[tinyPicture, ...pictures]) {
       putPicture(File(p.join(work.path, picture)));
     }
-    // The folder's path as it stands inside a line's JSON strings, where a recipe names the folder.
-    final String quoted = jsonEncode(work.resolveSymbolicLinksSync());
-    final String folder = quoted.substring(1, quoted.length - 1);
+    // The folder as the engine names it: resolved through links, as the engine resolves the root it
+    // is given, so a path in it lies inside that root.
+    final String folder = work.resolveSymbolicLinksSync();
     final Process engine;
     try {
       engine = await Process.start(
@@ -250,7 +254,9 @@ Future<List<String>> replay(
     final List<String> answers = <String>[];
     try {
       for (final String step in steps) {
-        engine.stdin.writeln(step.replaceAll(containerMarker, folder));
+        engine.stdin.writeln(
+          step.replaceAll(containerMarker, _inJsonString(folder)),
+        );
         await engine.stdin.flush();
         final bool answered;
         try {
@@ -290,10 +296,53 @@ Future<List<String>> replay(
         '${errors.isEmpty ? '' : ': ${errors.toString().trim()}'}',
       );
     }
-    return answers;
+    return <String>[
+      for (final (int line, String answer) in answers.indexed)
+        _writtenBack(answer, folder, line + 1),
+    ];
   } finally {
     work.deleteSync(recursive: true);
   }
+}
+
+/// [answer], the engine's reply to [line], with [folder] written back as [containerMarker]. The
+/// folder's own name is the machine's alone, so a reply that still holds it named the folder in a
+/// way no level of JSON accounts for, and would keep its path in the recording: that is a
+/// [RecordingFailure] by the line.
+String _writtenBack(String answer, String folder, int line) {
+  final String marked = markedFolder(answer, folder);
+  if (marked.contains(p.basename(folder))) {
+    throw RecordingFailure(
+      'line $line: the engine named the folder it ran in, $folder, in a way the recorder does not '
+      'write back as $containerMarker: $answer',
+    );
+  }
+  return marked;
+}
+
+/// [reply] with [folder] written as [containerMarker] wherever it names the folder: in a string of
+/// the reply, in a string of the JSON text such a string holds, and so on down. Each level escapes
+/// the path once more, so the form of each is written back, the deepest first, since a deeper form
+/// can hold a shallower one; none is longer than the reply that would hold it.
+String markedFolder(String reply, String folder) {
+  final List<String> forms = <String>[];
+  for (
+    String form = _inJsonString(folder);
+    form.length <= reply.length && (forms.isEmpty || form != forms.last);
+    form = _inJsonString(form)
+  ) {
+    forms.add(form);
+  }
+  return forms.reversed.fold(
+    reply,
+    (String marked, String form) => marked.replaceAll(form, containerMarker),
+  );
+}
+
+/// [text] as it stands between the quotes of a JSON string.
+String _inJsonString(String text) {
+  final String quoted = jsonEncode(text);
+  return quoted.substring(1, quoted.length - 1);
 }
 
 /// How [engine] ended: by itself within [wait], or through its own handle, which answers -1.

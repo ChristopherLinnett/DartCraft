@@ -9,6 +9,8 @@ import 'package:effects_dart/src/state/reply_parsers.dart';
 import 'package:effects_dart/src/state/reply_value.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../example/integration_test/conformance/corpus_files.dart'
+    show containerMarker;
 import '../support/expectations.dart';
 import '../support/reads.dart';
 import '../support/recorded_engine.dart';
@@ -1314,15 +1316,12 @@ void main() {
       ).finished.last;
       expect(failed.id, 'task:2');
       expect(failed.status, 'done');
-      // The engine names the file by the path the recipe gave it, in the folder the recording ran in.
+      // The engine names the file by the path it was sent, which the recording writes as the recipe
+      // does.
       expect(
         failed.message,
-        matches(
-          RegExp(
-            r'^Imported 0 items\. (/\S+)/missing\.png: I/O error: \1/missing\.png: '
-            r'No such file or directory \(os error 2\)$',
-          ),
-        ),
+        'Imported 0 items. $containerMarker/missing.png: I/O error: '
+        '$containerMarker/missing.png: No such file or directory (os error 2)',
       );
       expect((failed.result! as Map<Object?, Object?>)['items'], isEmpty);
     });

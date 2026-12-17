@@ -1,5 +1,5 @@
 {
- "about": "Each file listed under `replies` is one reply of the EffectCraft engine's own command line, `effectcraft-cli mcp --empty`: the line of the engine's answers, exactly as it wrote it, that `recipe` names at `line`. A recipe is a session whose answers are kept only where this lists one: `steps` of each entry of `recipes` is the lines it was sent, one JSON-RPC message a line (a line that holds a batch of messages is a JSON array), and `pictures` the files besides `tiny.png` that its lines import by their paths in the folder the engine runs in, which the sender makes there. The command line reads and writes only absolute paths inside the roots it is given, so it is given that folder as its one read and write root, and a line names a file of it by `<container>` where the folder goes, as the parent's conformance corpus does, which the sender writes as the folder's path before it sends the line. `refused` of a recipe or a session lists the lines whose call the engine refuses, as they are meant: a line it refuses that is not listed there is no recording, and nor is a listed line it takes. A single reply's file is named by its recipe, the case its line is in, the line's place among the lines of that case, counted from 0, and the call: the tool, `exec-` and the command for the tool that runs one, or `batch` for a line of several. `tool/record_sessions.dart` makes every reply again from the recipes with the engine of the built parent, so a move of the pin that changes the engine writes them with the sessions. No file is written or edited by hand; a test that needs a reply the recordings lack builds it from one of these by a named change.",
+ "about": "Each file listed under `replies` is one reply of the EffectCraft engine's own command line, `effectcraft-cli mcp --empty`: the line of the engine's answers, as it wrote it but for the folder it ran in, that `recipe` names at `line`. A recipe is a session whose answers are kept only where this lists one: `steps` of each entry of `recipes` is the lines it was sent, one JSON-RPC message a line (a line that holds a batch of messages is a JSON array), and `pictures` the files besides `tiny.png` that its lines import by their paths in the folder the engine runs in, which the sender makes there. The command line reads and writes only absolute paths inside the roots it is given, so it is given that folder as its one read and write root, and a line names a file of it by `<container>` where the folder goes, as the parent's conformance corpus does, which the sender writes as the folder's path before it sends the line; where a reply names the folder, it is written back as `<container>`, so no reply holds a path of the machine it was recorded on. `refused` of a recipe or a session lists the lines whose call the engine refuses, as they are meant: a line it refuses that is not listed there is no recording, and nor is a listed line it takes. A single reply's file is named by its recipe, the case its line is in, the line's place among the lines of that case, counted from 0, and the call: the tool, `exec-` and the command for the tool that runs one, or `batch` for a line of several. `tool/record_sessions.dart` makes every reply again from the recipes with the engine of the built parent, so a move of the pin that changes the engine writes them with the sessions. No file is written or edited by hand; a test that needs a reply the recordings lack builds it from one of these by a named change.",
  "replies": [
   {
    "file": "facts.fields.0.get_state.json",
@@ -574,16 +574,16 @@
    "recipe": "jobline",
    "line": 41,
    "bytes": 7524,
-   "crc32": 4137851154,
-   "sha256": "419f06a891df25f7e960424fca48a83684f969f836ab3ffb54d3fc68a0c7665b"
+   "crc32": 2574662640,
+   "sha256": "8b9c287173f9b3f1ddc9a3bc0c376ea265124f44055a4f0cdd3b8a60cec6fb68"
   },
   {
    "file": "jobline.line_last.2.batch.json",
    "recipe": "jobline",
    "line": 45,
-   "bytes": 7799,
-   "crc32": 1273255384,
-   "sha256": "15c3085148136ba842bf9e140187a9b7b3b27b1378f379e207875d37d50bc70a"
+   "bytes": 7798,
+   "crc32": 3521418418,
+   "sha256": "2b85463bd82f209c236f7a16dccf8dc58504398efb8e839b954653bcf3eb8226"
   },
   {
    "file": "progress.unknown.1.exec-jobs.list.json",
@@ -598,8 +598,8 @@
    "recipe": "progress",
    "line": 10,
    "bytes": 326,
-   "crc32": 4155764594,
-   "sha256": "9e7667ec19901ee1cb57da81cbeb56a25a058de6836fd29aced73ee27bdbce37"
+   "crc32": 4193440882,
+   "sha256": "0cc8183de22157784f167ba1b8d8e48ab3baad39114cdf119613c4e808bf5961"
   },
   {
    "file": "facts2.ids_deleted.4.get_comp.json",
@@ -620,7 +620,7 @@
  ],
  "engine": "c466af1130f08336da8545949154e0c1af0bbfb6",
  "engine_about": "The commit of the EffectCraft engine every session and every single reply here was recorded from: the `pin` of the parent's API surface (`model/api-surface.json`). A test holds it to the surface of the parent at the pin, so a pin that brings another engine, whose replies may be named otherwise, fails the gate until every recipe has been run again with that engine's command line and this is written with its commit, which a move of the pin by `dart run craft_gate:update` does.",
- "sessions_about": "Each session is one run of the EffectCraft engine's own command line at the pinned CraftBridge, `effectcraft-cli mcp --empty`, on the host: `steps` is the recipe, the lines it was sent, one JSON-RPC message a line, and `replies` what it answered, line for line. Run the recipe again in a folder of its own with `effectcraft-cli mcp --empty --automation-read-root . --automation-write-root . < steps > replies`, each line with `<container>` written as that folder's path: the replies come out the same but for the ids of the history's states, which are addresses, and that path where the engine names a file. A line whose id is text is a `ping`, which changes nothing: `case: <name>` starts the lines one test replays, and `setup: <name>` the commands no controller sends. A command is sent through the tool `command_run`, whose answer is the JSON the bridge's `exec` gives. No reply is written or edited by hand, and a test that needs one the sessions lack builds it from one of theirs by a named change. The three `st35.*` sessions are run again with the engine's tasks in mind, which advance with time: the sender writes each line once the one before was answered, and waits 0.4 s after answering a line whose id is text before it sends the next, so a task started in one case has ended when the next case begins. A read sent right after a start finds the task running or already ended, as the engine's own thread has got on: the recorded `st35.jobs` found the import of `missing.png` running at its line 24, where a run on a quieter machine finds it ended, the one reply that differs beyond the ids of the history's states and the tasks' `seconds`. Their working folder holds `tiny.png`, a 64 by 48 PNG of one colour, which `st35.jobs` imports by its path there beside `missing.png`, which is not there. Each picture the sender makes is a file of 128 MiB, whose end was never written: the engine reads a file whole before an import of it has ended, so the import of `tiny.png` is still running when the next line asks for the jobs, as it is not when the file ends with the picture.",
+ "sessions_about": "Each session is one run of the EffectCraft engine's own command line at the pinned CraftBridge, `effectcraft-cli mcp --empty`, on the host: `steps` is the recipe, the lines it was sent, one JSON-RPC message a line, and `replies` what it answered, line for line. Run the recipe again in a folder of its own with `effectcraft-cli mcp --empty --automation-read-root . --automation-write-root . < steps > replies`, each line with `<container>` written as that folder's path: the replies come out the same, with that path where they say `<container>`, but for the ids of the history's states, which are addresses. A line whose id is text is a `ping`, which changes nothing: `case: <name>` starts the lines one test replays, and `setup: <name>` the commands no controller sends. A command is sent through the tool `command_run`, whose answer is the JSON the bridge's `exec` gives. No reply is written or edited by hand, and a test that needs one the sessions lack builds it from one of theirs by a named change. The three `st35.*` sessions are run again with the engine's tasks in mind, which advance with time: the sender writes each line once the one before was answered, and waits 0.4 s after answering a line whose id is text before it sends the next, so a task started in one case has ended when the next case begins. A read sent right after a start finds the task running or already ended, as the engine's own thread has got on: so whether `st35.jobs` finds the import of `missing.png` running or ended at its line 24 is chance from one run to the next, the one reply that differs beyond the ids of the history's states and the tasks' `seconds`. Their working folder holds `tiny.png`, a 64 by 48 PNG of one colour, which `st35.jobs` imports by its path there beside `missing.png`, which is not there. Each picture the sender makes is a file of 128 MiB, whose end was never written: the engine reads a file whole before an import of it has ended, so the import of `tiny.png` is still running when the next line asks for the jobs, as it is not when the file ends with the picture.",
  "sessions": [
   {
    "name": "ct.timeline",
@@ -751,9 +751,9 @@
    "replies": {
     "file": "st35.jobs.replies.jsonl",
     "lines": 32,
-    "bytes": 31570,
-    "crc32": 2475664783,
-    "sha256": "80fab50fdfe380c9afa7bc4e3a0ba4a7cbe5c745e97ec529c37f7705eef86e8d"
+    "bytes": 31603,
+    "crc32": 2986926182,
+    "sha256": "7bec6bdc66b6127d2057c909a6d9303e53c1293bd2531f30ee7b912f7280f684"
    }
   },
   {
@@ -769,9 +769,9 @@
    "replies": {
     "file": "st4.scene.replies.jsonl",
     "lines": 57,
-    "bytes": 30779,
-    "crc32": 1662978968,
-    "sha256": "895f1e63b0dc86a46bf099c935204332da9707aff9c09d0ef75311a6ad7c00fc"
+    "bytes": 30661,
+    "crc32": 1096234728,
+    "sha256": "f615285f70c1867481d13cf948d5ac130717fb83f0270f3c6af1d67b6c42093e"
    }
   },
   {

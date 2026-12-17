@@ -2,23 +2,20 @@
 /// stage can say which was written and never ran.
 ///
 /// What a file declares is what Apple's Swift language server, which Xcode
-/// ships, answers of it (`textDocument/tests`, the request an editor lists a
-/// file's tests by, and `textDocument/documentSymbol` for the classes a file
-/// names): it reads Swift Testing and XCTest alike, what a condition
-/// leaves out of one build included, and needs no module the file imports.
-/// What a run made is what `xcresulttool` reads of its result bundle. Both
-/// name a test by one identifier, so nothing here reads Swift, or works out
-/// what a run calls a suite.
+/// ships, answers of it, asked through the gate's one reading of Swift
+/// ([askSwiftServer]): `textDocument/tests`, the request an editor lists a
+/// file's tests by, and the file's symbols for the classes it names. It reads
+/// Swift Testing and XCTest alike, what a condition leaves out of one build
+/// included, and needs no module the file imports. What a run made is what
+/// `xcresulttool` reads of its result bundle. Both name a test by one
+/// identifier, so nothing here reads Swift, or works out what a run calls a
+/// suite.
 library;
 
-import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
-
-import 'package:path/path.dart' as p;
 
 import 'shell.dart';
+import 'swift_symbols.dart';
 
 /// The tests a file declares in one suite, the suite named as a run names it
 /// (`Outer/Inner`), each test by its own identifier in it
@@ -53,191 +50,64 @@ const _testsRequest = 'textDocument/tests';
 /// another shape would be read as a file that declares no test.
 const _testsVersion = 2;
 
-/// The request a language server lists a file's symbols by, whose answer the
-/// editor an outline is made from reads. Of it the gate takes one thing: the
-/// names the file gives to classes, no more.
-const _symbolsRequest = 'textDocument/documentSymbol';
-
-/// The kind a class is in that answer, and the kinds whose name stands before
-/// a name written inside them, so a class of one is named as a suite of it
-/// is. These are the protocol's own SymbolKind numbers, read from its
-/// definition: a class is 5, an enum 10, a struct 23. The protocol names no
-/// actor — the Swift server answers an actor's symbols as a class's — and no
-/// other kind holds a class the way these three can.
-const _classKind = 5;
-const _enumKind = 10;
-const _structKind = 23;
-const _namingKinds = {_classKind, _enumKind, _structKind};
-
-/// How long the server has to answer for every file: it reads each by its
-/// syntax alone, in less than a second.
-const _answerWithin = Duration(minutes: 2);
-
 /// What the Swift of each of [files] declares of tests, asked of one language
 /// server started in [directory].
-///
-/// The server is handed the text of each file, under a name that is no place
-/// on the disk, so it looks for no package around it, builds no index and
-/// writes nothing.
 Future<DeclaredTests> testsDeclaredIn(
   Shell shell,
   List<File> files,
   Directory directory,
-) async {
-  DeclaredTests unknown(String problem) =>
-      (files: null, classes: null, xctest: null, problem: problem);
-  try {
-    return await shell.converse(
-      'xcrun',
-      const ['sourcekit-lsp'],
-      directory: directory,
-      timeout: _answerWithin,
-      talk: (printed, say) async {
-        final server = _LanguageServer(printed, say);
-        try {
-          return await _declaredIn(server, files);
-        } finally {
-          await server.end();
+) => askSwiftServer(
+  shell,
+  directory,
+  unknown: (problem) =>
+      (files: null, classes: null, xctest: null, problem: problem),
+  talk: (server) async {
+    if (server.offers case {
+      'capabilities': {
+        'experimental': {_testsRequest: {'version': _testsVersion}},
+      },
+    }) {
+      final declared = <List<DeclaredSuite>>[];
+      final classes = <String>{};
+      final xctest = <String>{};
+      for (final file in files) {
+        final document = server.open(file);
+        final answer = await server.askOf(_testsRequest, document);
+        final suites = <DeclaredSuite>[];
+        if (!_collect(answer, null, suites, xctest)) {
+          throw FormatException(
+            'its $_testsRequest of ${document.name} answered no list of '
+            'tests',
+          );
         }
-      },
-    );
-  } on ProcessException catch (error) {
-    return unknown('xcrun sourcekit-lsp did not start: ${error.message}');
-  } on FileSystemException catch (error) {
-    return unknown('${error.path} could not be read: ${error.message}');
-  } on FormatException catch (error) {
-    return unknown(
-      'xcrun sourcekit-lsp said what no language server says: ${error.message}',
-    );
-  } on ToolTimedOut catch (error) {
-    return unknown(
-      'xcrun sourcekit-lsp did not answer and end within '
-      '${error.duration?.inSeconds} seconds${error.atWork}',
-    );
-  }
-}
-
-Future<DeclaredTests> _declaredIn(
-  _LanguageServer server,
-  List<File> files,
-) async {
-  final capabilities = await server.ask('initialize', {
-    'processId': null,
-    'rootUri': null,
-    'capabilities': {
-      // The gate reads symbols nested: a class written inside a type is
-      // named under that type. The server is told so; a server with no
-      // hierarchy answers flat instead, and that answer is refused by name
-      // below — never read as if it were the nested one.
-      'textDocument': {
-        'documentSymbol': {'hierarchicalDocumentSymbolSupport': true},
-      },
-    },
-  });
-  if (capabilities case {
-    'capabilities': {
-      'experimental': {_testsRequest: {'version': _testsVersion}},
-    },
-  }) {
-    server.tell('initialized', const {});
-    final declared = <List<DeclaredSuite>>[];
-    final classes = <String>{};
-    final xctest = <String>{};
-    for (final (at, file) in files.indexed) {
-      final uri = Uri(
-        scheme: 'file',
-        host: '',
-        pathSegments: ['craft-gate', '$at', p.basename(file.path)],
-      ).toString();
-      server.tell('textDocument/didOpen', {
-        'textDocument': {
-          'uri': uri,
-          'languageId': 'swift',
-          'version': 1,
-          'text': file.readAsStringSync(),
-        },
-      });
-      final answer = await server.ask(_testsRequest, {
-        'textDocument': {'uri': uri},
-      });
-      final suites = <DeclaredSuite>[];
-      if (!_collect(answer, null, suites, xctest)) {
-        throw FormatException(
-          'its $_testsRequest of ${p.basename(file.path)} answered no list of '
-          'tests',
-        );
+        declared.add(suites);
+        _addClasses(await server.symbolsOf(document), '', classes);
       }
-      declared.add(suites);
-      final symbols = await server.ask(_symbolsRequest, {
-        'textDocument': {'uri': uri},
-      });
-      if (_answeredFlat(symbols)) {
-        return (
-          files: null,
-          classes: null,
-          xctest: null,
-          problem:
-              'xcrun sourcekit-lsp answered its $_symbolsRequest of '
-              '${p.basename(file.path)} flat, which names a nested class '
-              'under its own name and not the name of the type it stands '
-              'in: the gate has said it reads the nested answer',
-        );
-      }
-      if (!_addClasses(symbols, '', classes)) {
-        throw FormatException(
-          'its $_symbolsRequest of ${p.basename(file.path)} answered no list '
-          'of symbols',
-        );
-      }
+      return (files: declared, classes: classes, xctest: xctest, problem: null);
     }
-    await server.ask('shutdown', null);
-    server.tell('exit', null);
-    return (files: declared, classes: classes, xctest: xctest, problem: null);
-  }
-  return (
-    files: null,
-    classes: null,
-    xctest: null,
-    problem:
-        'xcrun sourcekit-lsp does not offer $_testsRequest version '
-        '$_testsVersion, which is what the gate reads',
-  );
-}
+    return (
+      files: null,
+      classes: null,
+      xctest: null,
+      problem:
+          'xcrun sourcekit-lsp does not offer $_testsRequest version '
+          '$_testsVersion, which is what the gate reads',
+    );
+  },
+);
 
-/// Whether [symbols] is a flat list of symbols: every one of them names and
-/// kinds itself, and none carries the place that only a nested symbol has.
-/// This is the answer of a server that has no hierarchy, however it was asked;
-/// reading it halfway would name a nested class under its own name and not
-/// the name of the type it stands in, so it is refused whole instead.
-bool _answeredFlat(Object? symbols) {
-  if (symbols is! List<Object?> || symbols.isEmpty) return false;
-  return symbols.every(
-    (item) =>
-        item is Map &&
-        item.containsKey('name') &&
-        item.containsKey('kind') &&
-        !item.containsKey('selectionRange'),
-  );
-}
-
-/// Adds to [classes] the classes of the server's [items], each named under
-/// [within] where it is in a type it declares, and answers whether [items]
-/// are a list the server writes. A symbol whose children the server writes as
-/// nothing, by a null or by no such word at all, ends its line there.
-bool _addClasses(Object? items, String within, Set<String> classes) {
-  if (items is! List<Object?>) return false;
-  for (final item in items) {
-    if (item case {'name': final String name, 'kind': final int kind}) {
-      final inside = _namingKinds.contains(kind) ? '$within$name' : within;
-      if (kind == _classKind) classes.add(inside);
-      if (item['children'] case final Object? children when children != null) {
-        if (!_addClasses(children, '$inside/', classes)) return false;
-      }
-    } else {
-      return false;
-    }
+/// Adds to [classes] the classes of [symbols], each named under [within]
+/// where it is in a type it declares.
+void _addClasses(
+  List<SwiftSymbol> symbols,
+  String within,
+  Set<String> classes,
+) {
+  for (final symbol in symbols) {
+    final inside = symbol.isType ? '$within${symbol.name}' : within;
+    if (symbol.kind == SwiftSymbol.classKind) classes.add(inside);
+    _addClasses(symbol.children, '$inside/', classes);
   }
-  return true;
 }
 
 /// Adds to [suites] what the server's [items] declare, inside the suite named
@@ -330,73 +200,4 @@ Set<String>? testsListed(Object? tests) {
       })
         identifier,
   };
-}
-
-/// A conversation with a language server over its input and its output, as
-/// the Language Server Protocol frames one: each message is JSON, after a
-/// header that gives its length.
-final class _LanguageServer {
-  _LanguageServer(Stream<List<int>> printed, this._say)
-    : _printed = StreamIterator(printed);
-
-  final StreamIterator<List<int>> _printed;
-  final void Function(List<int> bytes) _say;
-  var _held = Uint8List(0);
-  var _asked = 0;
-
-  /// Asks [method] of the server, and answers what it answers, whatever else
-  /// it says meanwhile.
-  Future<Object?> ask(String method, Object? parameters) async {
-    final id = ++_asked;
-    _send({'id': id, 'method': method, 'params': ?parameters});
-    while (true) {
-      switch (await _next()) {
-        case {'id': final Object? answered, 'error': final Object? error}
-            when answered == id:
-          throw FormatException('$method answered $error');
-        case {'id': final Object? answered, 'result': final Object? result}
-            when answered == id:
-          return result;
-      }
-    }
-  }
-
-  /// Tells the server [method], which answers nothing.
-  void tell(String method, Object? parameters) =>
-      _send({'method': method, 'params': ?parameters});
-
-  void _send(Map<String, Object?> message) {
-    final bytes = utf8.encode(jsonEncode({'jsonrpc': '2.0', ...message}));
-    _say([
-      ...ascii.encode('Content-Length: ${bytes.length}\r\n\r\n'),
-      ...bytes,
-    ]);
-  }
-
-  Future<Object?> _next() async {
-    final header = StringBuffer();
-    while (!header.toString().endsWith('\r\n\r\n')) {
-      header.writeCharCode((await _take(1)).single);
-    }
-    for (final line in const LineSplitter().convert(header.toString())) {
-      if (line.toLowerCase().split(':') case ['content-length', final length]) {
-        return jsonDecode(utf8.decode(await _take(int.parse(length.trim()))));
-      }
-    }
-    throw FormatException('a message with no length: $header');
-  }
-
-  Future<Uint8List> _take(int count) async {
-    while (_held.length < count) {
-      if (!await _printed.moveNext()) {
-        throw const FormatException('it ended before it had answered');
-      }
-      _held = Uint8List.fromList([..._held, ..._printed.current]);
-    }
-    final taken = Uint8List.sublistView(_held, 0, count);
-    _held = Uint8List.sublistView(_held, count);
-    return taken;
-  }
-
-  Future<void> end() => _printed.cancel();
 }
