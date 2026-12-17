@@ -13,7 +13,6 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/document_harness.dart';
-import '../support/engine_life.dart';
 import '../support/expectations.dart';
 import '../support/manual_frames.dart';
 import '../support/recorded_engine.dart';
@@ -638,9 +637,9 @@ void main() {
       });
 
       test('by ${ended.how} while a call of the gesture is unanswered ends the '
-          'gesture at once: the call\'s answer is the gesture\'s as any is, '
-          'and sends nothing more, asks for no frame, reads nothing and undoes '
-          'nothing', () async {
+          'gesture at once: the call\'s answer is counted, but a refusal of it '
+          'is no error of the gesture, and nothing more is sent, no frame is '
+          'asked for, nothing is read and nothing is undone', () async {
         final Rig rig = Rig()..gesture.update(1);
         rig.h.transport.holdRequests = true;
         await rig.frame();
@@ -671,12 +670,9 @@ void main() {
         expect(rig.h.transport.lines, hasLength(lines), reason: 'no read');
         expect(told.count, 1);
         expect(rig.gesture.hasEnded, isTrue);
-        // An engine that has ended refuses the call, which is the gesture's refusal as any is.
+        // An engine that has ended refuses the call, and a gesture that has ended keeps no failure.
         expect(rig.gesture.answered, ended.engineEnded ? 0 : 1);
-        expect(
-          rig.gesture.error.value,
-          ended.engineEnded ? same(shutDownAlready) : isNull,
-        );
+        expect(rig.gesture.error.value, isNull);
       });
 
       test('by ${ended.how} leaves the history to be read alone: answered '
@@ -1244,6 +1240,68 @@ void main() {
       expect(gesture.hasEnded, isTrue);
       expect(DocumentDoor.of(h.document).isBurstOpen, isFalse);
       expect(frames.isAsked, isFalse);
+    });
+  });
+
+  group('a failure that lands after the gesture was disposed of', () {
+    const NotFoundException refusal = NotFoundException(
+      'no layer 9',
+      message: 'no layer 9',
+    );
+
+    test('is not kept when it refuses the read of the history before the '
+        'first call', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      rig.h.transport.holdLines = true;
+      rig.frames.frame();
+      await settle();
+      expect(historyReadsAlone(rig), 1, reason: 'the read is out');
+      final Calls told = Calls(rig.gesture.error);
+      rig.gesture.dispose();
+      rig.h.transport.failure = refusal;
+      while (rig.h.transport.held.isNotEmpty) {
+        rig.h.transport.answerHeld();
+        await settle();
+      }
+      rig.h.transport.failure = null;
+      expect(rig.gesture.error.value, isNull);
+      expect(told.count, 0);
+      expect(await rig.gesture.end(), isNull);
+      expect(rig.h.transport.requests, isEmpty, reason: 'no call was sent');
+    });
+
+    test('is not kept when the engine refuses the call that was out', () async {
+      final Completer<String?> answer = Completer<String?>();
+      final Rig rig = Rig();
+      final DocumentGesture<double> gesture = DocumentGesture<double>(
+        rig.h.document,
+        frames: rig.frames,
+        send: (double value) => answer.future,
+      )..update(1);
+      await rig.frame();
+      final Calls told = Calls(gesture.error);
+      gesture.dispose();
+      answer.completeError(refusal);
+      await settle();
+      expect(gesture.error.value, isNull);
+      expect(told.count, 0);
+      expect(await gesture.end(), isNull);
+    });
+
+    test('is kept when the gesture was not disposed of, and its end throws '
+        'it', () async {
+      final Completer<String?> answer = Completer<String?>();
+      final Rig rig = Rig();
+      final DocumentGesture<double> gesture = DocumentGesture<double>(
+        rig.h.document,
+        frames: rig.frames,
+        send: (double value) => answer.future,
+      )..update(1);
+      await rig.frame();
+      answer.completeError(refusal);
+      await settle();
+      expect(gesture.error.value, same(refusal));
+      await expectLater(gesture.end(), throwsA(same(refusal)));
     });
   });
 

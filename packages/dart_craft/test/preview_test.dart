@@ -1362,6 +1362,21 @@ void main() {
     );
   });
 
+  group('setPixelSize of an answer of a wrong shape', () {
+    test('is a typed error, and leaves the size in use as it was', () async {
+      final controller = await created();
+      // What a show is answered with crosses where a size should.
+      host.handlers['sizePreview'] = (arguments) => [
+        PreviewAnswerMessage(shown: null, released: const []),
+      ];
+      await expectLater(
+        controller.setPixelSize(const Size(100, 100)),
+        unreadAs('a preview call'),
+      );
+      expect(controller.handle.pixelSize.value, const Size(540, 960));
+    });
+  });
+
   group('setPixelSize over the limit', () {
     test('is the typed refusal, and the size in use stays', () async {
       final controller = await created();

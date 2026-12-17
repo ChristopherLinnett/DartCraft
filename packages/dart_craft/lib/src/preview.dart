@@ -480,7 +480,10 @@ final class PreviewController {
         return;
       }
       final inUse = await _unlessOvertaken<PreviewSizeMessage?>(
-        () => _previews._api.sizePreview(_id, _sizeMessage(pixelSize)),
+        () => _read(
+          () => _previews._api.sizePreview(_id, _sizeMessage(pixelSize)),
+          (_) => const <int>[],
+        ),
         null,
       );
       if (inUse != null && _disposal == null) {

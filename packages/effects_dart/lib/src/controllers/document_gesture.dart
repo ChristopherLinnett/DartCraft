@@ -232,7 +232,8 @@ final class DocumentGesture<T extends Object> {
   /// What a call of the gesture was refused with, or a read of its `held` that ended it as
   /// [DocumentGesture.new] says, or `null` when none was: the engine's typed error, the
   /// transport's, or an [InternalErrorException] for one that failed with anything else. A gesture
-  /// one was refused for has ended, and [end] and [cancel] throw the same error.
+  /// one was refused for has ended, and [end] and [cancel] throw the same error. A failure that
+  /// lands after a [dispose] is not kept: the gesture has given its calls up.
   ValueListenable<CraftException?> get error => _error;
 
   /// Completes once every call the gesture has sent so far to change the document has been
@@ -575,9 +576,11 @@ final class DocumentGesture<T extends Object> {
     }
   }
 
-  /// Keeps [failure] as the gesture's error, unless it holds one already.
+  /// Keeps [failure] as the gesture's error, unless it holds one already or the gesture has ended:
+  /// a failure that lands after a [dispose] belongs to a gesture that gave its calls up, and an
+  /// [end] after it answers `null`.
   void _fail(CraftException failure) {
-    if (_error.value == null) {
+    if (_error.value == null && _phase != _Phase.ended) {
       tellListeners(() => _error.value = failure);
     }
   }
