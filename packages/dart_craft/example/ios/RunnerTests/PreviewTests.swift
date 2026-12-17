@@ -124,7 +124,7 @@ import UIKit
     private func played(
         _ preview: PreviewMessage, _ how: PreviewPlayMessage? = nil, token: Int64? = nil,
         source: FlutterStandardTypedData? = nil
-    ) async throws -> Task<Int64, any Error> {
+    ) async throws -> Task<PreviewStartMessage, any Error> {
         let before = pacers.started.value.count
         let (token, how, source) = (token ?? nextToken(), how ?? play(), source ?? self.source())
         let answered = Shared(false)
@@ -682,12 +682,41 @@ import UIKit
         #expect(try await host.shownPreview(preview: preview.preview).released == [])
         #expect(try await released(4) == [2])
         #expect(try await host.stopPreview(preview: preview.preview, token: 5).released == [])
-        // A play that reaches the preview after the stop asked after it never starts, and the next answer lets it go.
+    }
+
+    @Test func aShowOrAPlayThePreviewRefusesNeverBecomesItsSoNoAnswerNamesIt() async throws {
+        let preview = try await created()
+        _ = try await show(preview, 1, token: 1)
+        // The engine refuses the frame of the second, and the first frame of the third.
+        let refusedShow = await failure {
+            _ = try await host.showPreview(
+                preview: preview.preview, token: 2, source: source(fail: "notFound"), seconds: 2)
+        }
+        #expect(refusedShow?.code == "notFound")
+        let refused = try await played(preview, token: 3, source: source(fail: "notFound"))
+        pacers.vsync(Self.t0)
+        #expect(await failure { _ = try await refused.value }?.code == "notFound")
+        // The fourth reaches the preview after the stop asked after it. No answer before it or after it names one.
+        #expect(try await host.stopPreview(preview: preview.preview, token: 5).released == [])
         let late = await failure {
-            _ = try await host.playPreview(preview: preview.preview, token: 3, source: source(), play: play())
+            _ = try await host.playPreview(preview: preview.preview, token: 4, source: source(), play: play())
         }
         #expect(late?.code == "preview-play-ended")
-        #expect(try await host.shownPreview(preview: preview.preview).released == [3])
+        #expect(try await host.shownPreview(preview: preview.preview).released == [])
+    }
+
+    @Test func eachPlaysAnswerLetsGoOfThePlayBeforeItSoWhatThePreviewHoldsDoesNotGrowWithItsPlays() async throws {
+        let preview = try await created()
+        // Only each play's own answer is waited for: an answer to a question for the newest frame would let go too.
+        var released: [[Int64]] = []
+        for token: Int64 in 1...5 {
+            let starting = try await played(
+                preview, play(from: Double(token)), token: token, source: source(1000 + Int(token)))
+            pacers.vsync(Self.t0 + token * 1_000_000)
+            released.append(try await starting.value.released)
+        }
+        #expect(released == [[], [1], [2], [3], [4]])
+        #expect(try await host.shownPreview(preview: preview.preview).released == [])
     }
 
     // MARK: the generation
@@ -963,7 +992,7 @@ import UIKit
         let preview = try await created()
         let started = try await played(preview, play(from: 1))
         #expect(try await vsync(Self.t0))
-        #expect(try await started.value == Self.t0)
+        #expect(try await started.value.startMicros == Self.t0)
         // Half a frame later nothing new is chosen, since frames are counted towards zero; a frame later the next one
         // is.
         #expect(try await vsync(Self.t0 + 16_667, drawsFrame: false))
@@ -1103,25 +1132,28 @@ import UIKit
 
     @Test func aFrameOfAPlayThatLeavesUndrawnLeavesWhatThePreviewLetGoOfToTheNextAnswer() async throws {
         let preview = try await created()
-        _ = try await show(preview, 1, token: 1)
-        let started = try await played(preview, token: 2)
+        let started = try await played(preview, token: 1)
         pacers.vsync(Self.t0)
-        // The play's first frame is shown and drawn again: the show has left both places, and no answer has said so.
-        // The play's own answer is what is waited for: it carries no tokens, where asking for the newest frame would
-        // hand them over.
         _ = try await started.value
+        // A show drawn while the play goes on, whose place the play's next frame takes: the show has left both places,
+        // and no answer has said so. Each step waits on its own answer or on the draws, since a question for the
+        // newest frame would hand the show over.
+        #expect(
+            try await host.showPreview(preview: preview.preview, token: 2, source: source(), seconds: 5).released == [])
+        pacers.vsync(Self.t0 + 100_000)
+        try await noDrawsInFlight("the play's next frame is drawn")
         let rendering = Gate()
         engine.gate.value = rendering
-        pacers.vsync(Self.t0 + 100_000)
-        await rendering.arrival()
         pacers.vsync(Self.t0 + 200_000)
+        await rendering.arrival()
+        pacers.vsync(Self.t0 + 300_000)
         // The stop ends the play, so the frame that waits leaves undrawn, with no call to answer, and the stop waits
         // for the frame being drawn.
         let stopping = Task { try await host.stopPreview(preview: preview.preview, token: 3).released }
         try await eventually("the stop ends the play") { self.pacers.started.value[0].stopped.value }
         engine.gate.value = nil
         rendering.open()
-        #expect(try await stopping.value == [1])
+        #expect(try await stopping.value == [2])
     }
 
     @Test func aStopWithNothingPlayingAnswersTheLastFrameDrawnAndWaitsForNoneThatIsBeingDrawn() async throws {
@@ -1163,6 +1195,23 @@ import UIKit
             #expect(try await (try? host.shownPreview(preview: preview.preview))?.shown == nil)
             await MainActor.run { previews.backOnScreen() }
         }
+    }
+
+    @Test func aPlayStoppedWhileItsFirstFrameIsBeingDrawnStartsAtThatFrameWhichTheStopAnswers() async throws {
+        let preview = try await created()
+        let starting = try await played(preview, token: 1)
+        let rendering = Gate()
+        engine.gate.value = rendering
+        pacers.vsync(Self.t0)
+        await rendering.arrival()
+        let stopping = Task { try await host.stopPreview(preview: preview.preview, token: 2) }
+        try await eventually("the stop ends the play") { self.pacers.started.value[0].stopped.value }
+        engine.gate.value = nil
+        rendering.open()
+        // The frame lands, so the preview holds the play: its answer says it started, where a refusal would say not.
+        #expect(try await starting.value.startMicros == Self.t0)
+        let answer = try await stopping.value
+        #expect(answer.shown?.token == 1 && answer.released == [])
     }
 
     @Test func aStopAnswersWhenTheAppLeavesFromUnderTheFrameItWaitsFor() async throws {
@@ -1514,7 +1563,7 @@ import UIKit
         // The first frame is drawn, and has told its news, while the main thread still holds: the answer waits.
         try await moreFrames(than: 0)
         try await answerWaitsForMain()
-        #expect(try await releaseAndWeigh(free, answering) == Self.t0)
+        #expect(try await releaseAndWeigh(free, answering).startMicros == Self.t0)
         #expect((await events()).last?.status?.state == .ready)
     }
 
@@ -1690,7 +1739,7 @@ import UIKit
         pacers.vsync(Self.t0)
         try await moreFrames(than: 1)
         try await answerWaitsForMain()
-        #expect(try await releaseAndWeigh(free, answering) == Self.t0)
+        #expect(try await releaseAndWeigh(free, answering).startMicros == Self.t0)
         let event = told.value.last
         #expect(event?.stats?.drawn == 2 && event?.status == nil && event?.shown == nil)
     }
@@ -1755,7 +1804,7 @@ import UIKit
         #expect(
             try await answeredWithin(answered), "the play's start waited on the send of a frame drawn after its first")
         free.signal()
-        #expect(try await reading.value == Self.t0)
+        #expect(try await reading.value.startMicros == Self.t0)
     }
 
     // MARK: sessions, engines and the end

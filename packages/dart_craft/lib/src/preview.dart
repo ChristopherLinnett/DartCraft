@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:ui' show Size;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
 
 import 'craft_engine.dart';
 import 'craft_exception.dart';
@@ -325,9 +326,10 @@ final class PreviewController {
   /// The preview as data: the texture, its size, its status and its reports.
   final PreviewHandle handle;
 
-  /// The sources the native side may still name, each by the token its call was given. Each is kept until an answer
-  /// names its request let go of, and then while a call that may still name it waits: its own, or a stop or a question
-  /// for the newest frame, whose answers name whatever frame the native side still shows.
+  /// The sources the native side may still name, each by the token its call was given. Each is kept until the native
+  /// side lets go of its request (see `PreviewAnswerMessage`): one an answer names is kept while a call that may still
+  /// name it waits, its own, or a stop or a question for the newest frame, whose answers name whatever frame the native
+  /// side still shows; one whose call is refused goes with the refusal.
   final Map<int, PreviewSource> _sources = {};
   final Set<int> _asking = {};
   final Set<int> _letGo = {};
@@ -354,6 +356,7 @@ final class PreviewController {
     try {
       return await _answer(
         () => _previews._api.showPreview(_id, token, source.params, seconds),
+        token: token,
       );
     } finally {
       _answered(token);
@@ -407,24 +410,28 @@ final class PreviewController {
     }
     final token = _asked(source);
     try {
-      final startMicros = await _previews._crossing(
-        () => _previews._api.playPreview(
-          _id,
-          token,
-          source.params,
-          PreviewPlayMessage(
-            from: from,
-            framesPerSecond: framesPerSecond,
-            rate: rate,
-            until: until,
-            loop: loop,
-            reportShown: reportShown,
+      final started = await _previews._crossing(
+        () => _read(
+          () => _previews._api.playPreview(
+            _id,
+            token,
+            source.params,
+            PreviewPlayMessage(
+              from: from,
+              framesPerSecond: framesPerSecond,
+              rate: rate,
+              until: until,
+              loop: loop,
+              reportShown: reportShown,
+            ),
           ),
+          (started) => started.released,
+          token: token,
         ),
       );
       return PreviewPlayback(
         source: source,
-        startMicros: startMicros,
+        startMicros: started.startMicros,
         from: from,
         framesPerSecond: framesPerSecond,
         until: until,
@@ -437,7 +444,8 @@ final class PreviewController {
   }
 
   /// Stops a play; completes with the last frame drawn. Later reports of that play are dropped. A play asked
-  /// before the stop and not yet started does not start, and a play asked after it is not stopped.
+  /// before the stop does not start, unless its first frame is being drawn as the stop comes, which starts it where it
+  /// lands; a play asked after the stop is not stopped.
   Future<PreviewShown?> stop() async {
     _refuseDisposed();
     // A token of its own: every request made before the stop has a lower one, and every one made after a higher.
@@ -529,36 +537,49 @@ final class PreviewController {
     _forget();
   }
 
-  /// The frame [call] answers, as [_taken] makes it, or null where it has none or the dispose overtook it. The requests
-  /// the answer names let go of are let go of here too, as [_forget] allows. [anyFrame] marks a stop or a question for
-  /// the newest frame, whose answer may name any frame the native side still shows: while one waits, no source is let
-  /// go of. The answer is read whole where it is read, so a wrong shape is its own (see [readReply]).
+  /// The frame [call], asked under [token] where it has one, answers, as [_taken] makes it, or null where it has none or
+  /// the dispose overtook it. [anyFrame] marks a stop or a question for the newest frame, whose answer may name any
+  /// frame the native side still shows: while one waits, no source is let go of.
   Future<PreviewShown?> _answer(
     Future<PreviewAnswerMessage> Function() call, {
+    int? token,
     bool anyFrame = false,
   }) async {
     if (anyFrame) _answeringAny++;
     try {
       final answer = await _unlessOvertaken(
-        () => readReply(
-          'the bridge answered a preview call in a way this version cannot read',
-          () async {
-            final answer = await call();
-            return (
-              frame: answer.shown,
-              released: answer.released.toList(growable: false),
-            );
-          },
-        ),
+        () => _read(call, (answer) => answer.released, token: token),
         null,
       );
-      _letGo.addAll(answer?.released ?? const []);
-      return _taken(answer?.frame);
+      return _taken(answer?.shown);
     } finally {
       if (anyFrame) _answeringAny--;
       _forget();
     }
   }
+
+  /// What [call], asked under [token] where it has one, comes to: where Dart takes the outcome of every call whose
+  /// answer names requests let go of. Those are let go of as [_forget] allows, and a refusal lets the source of [token]
+  /// go at once, since a request the native side refuses never becomes its (see `PreviewAnswerMessage`). The answer is
+  /// read whole where it is read, so a wrong shape is its own (see [readReply]).
+  Future<T> _read<T>(
+    Future<T> Function() call,
+    List<int> Function(T answer) released, {
+    int? token,
+  }) => readReply(
+    'the bridge answered a preview call in a way this version cannot read',
+    () async {
+      final T answer;
+      try {
+        answer = await call();
+      } on PlatformException {
+        _sources.remove(token);
+        rethrow;
+      }
+      _letGo.addAll(released(answer).toList(growable: false));
+      return answer;
+    },
+  );
 
   /// Lets go of the sources of the requests the native side let go of, but for one whose own call still waits, and of
   /// none while a stop or a question for the newest frame waits.

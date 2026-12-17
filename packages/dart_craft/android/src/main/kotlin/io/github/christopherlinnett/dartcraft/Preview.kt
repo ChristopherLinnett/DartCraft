@@ -70,10 +70,14 @@ internal class Preview(
         val reportShown: Boolean,
     ) {
         /**
-         * Completed, with the vsync the play started at, when its first frame is taken, shown or not, or with the
-         * refusal when the play ends before; either with the ticket it was completed with.
+         * Completed, with the answer of [released] beside the vsync the play started at, when its first frame is taken,
+         * shown or not, or with the refusal once it has ended with none taken; either with the ticket it was completed
+         * with.
          */
-        val started = CompletableDeferred<Replied<Long>>()
+        val started = CompletableDeferred<Replied<PreviewStartMessage>>()
+
+        /** What the play is refused with, set when it ends before its first frame is taken. */
+        var refusal: FlutterError? = null
         var pacer: Pacer? = null
         var startMicros: Long? = null
         var lastVsyncMicros: Long? = null
@@ -133,7 +137,7 @@ internal class Preview(
     /** The last request taken, shown or not: the picture a new size or a surface handed back draws again. */
     private var last: Ask? = null
 
-    /** The tokens Dart has handed this preview that no answer has named let go of yet: see [answer]. */
+    /** The tokens of the calls this preview has answered that no answer has named let go of yet: see [released]. */
     private val handed = sortedSetOf<Long>()
     private var drawnGeneration = -1
 
@@ -173,15 +177,17 @@ internal class Preview(
         return answer.await()
     }
 
-    /** Plays [source] as [how] says, and answers the vsync it started at once its first frame is taken, shown or not. */
+    /**
+     * Plays [source] as [how] says, and answers the vsync it started at once its first frame is taken, shown or not, or
+     * its refusal: see [Play.started].
+     */
     suspend fun play(
         token: Long,
         source: ByteArray,
         how: PreviewPlayMessage,
-    ): Replied<Long> {
+    ): Replied<PreviewStartMessage> {
         val starting = Play(token, source, PlayClock(how.from, how.framesPerSecond, how.rate, how.until, how.loop), how.reportShown)
         synchronized(state) {
-            handed += token
             refuseGone()
             if (surfaceGone) {
                 throw FlutterError("preview-lost", "the preview has no surface to play on until the app is back on the screen", null)
@@ -336,8 +342,6 @@ internal class Preview(
      * under [state].
      */
     private fun queue(ask: Ask): Boolean {
-        // A play's frame brings the play's own token, which the preview holds already.
-        handed += ask.token
         if (ended) return false.also { leave(ask, null) }
         if (engineGone) return false.also { leave(ask, notStarted(engineHandle)) }
         if (ask.play == null) {
@@ -528,9 +532,10 @@ internal class Preview(
         // any frame would otherwise leave the play's answer waiting for as long as the play runs, and for ever once it
         // reaches an end it holds.
         if (playing != null && !playing.started.isCompleted) {
-            playing.started.complete(Replied(Result.success(playing.startMicros ?: ask.chosenAtMicros), playing.told))
+            val start = playing.startMicros ?: ask.chosenAtMicros
+            playing.started.complete(Replied(Result.success(PreviewStartMessage(start, released(playing.token))), playing.told))
         }
-        ask.answer?.complete(Replied(Result.success(answer(report)), ask.told))
+        ask.answer?.complete(Replied(Result.success(answer(report, ask.token)), ask.told))
         ask.left.complete(Unit)
     }
 
@@ -568,20 +573,26 @@ internal class Preview(
         ask: Ask,
         error: FlutterError?,
     ) {
-        ask.answer?.complete(Replied(if (error == null) Result.success(answer(null)) else Result.failure(error), ask.told))
+        ask.answer?.complete(Replied(if (error == null) Result.success(answer(null, ask.token)) else Result.failure(error), ask.told))
+        ask.play?.let(::refuse)
         ask.left.complete(Unit)
     }
 
+    /** What a call is answered with: [frame], where it has one, and what [released] lets go of. Called under [state]. */
+    private fun answer(
+        frame: PreviewShownMessage?,
+        asked: Long? = null,
+    ) = PreviewAnswerMessage(frame, released(asked))
+
     /**
-     * What a call is answered with: [frame], where it has one, and the requests let go of, as the bridge's
-     * `PreviewAnswerMessage` defines them: here, the tokens handed over that are no longer [shown], [last], [play],
-     * [inFlight] or [waiting]. Called under [state].
+     * The requests let go of, as the bridge's `PreviewAnswerMessage` defines them: [asked], the token of the call
+     * answered where it has one, is handed over first, so a refused call's never is; then every token handed over
+     * that is no longer [shown], [last], [play], [inFlight] or [waiting] is let go of. Called under [state].
      */
-    private fun answer(frame: PreviewShownMessage?): PreviewAnswerMessage {
+    private fun released(asked: Long?): List<Long> {
+        asked?.let { handed += it }
         val held = setOf(shown?.token, last?.token, play?.token, inFlight?.token, waiting?.token)
-        val released = handed.filterNot(held::contains)
-        handed.removeAll(released.toSet())
-        return PreviewAnswerMessage(frame, released)
+        return handed.filterNot(held::contains).also { handed.removeAll(it.toSet()) }
     }
 
     /** [ask] was overtaken before it was drawn. What nobody asked, a redraw, is not counted. */
@@ -639,14 +650,20 @@ internal class Preview(
             leave(it, null)
         }
         if (!playing.started.isCompleted) {
-            val refusal = error ?: FlutterError("preview-play-ended", "the play ended before its first frame was drawn: $why", null)
-            playing.started.complete(Replied(Result.failure(refusal), playing.told))
+            playing.refusal = error ?: FlutterError("preview-play-ended", "the play ended before its first frame was drawn: $why", null)
+            // A frame of it that is being drawn may still land, and start it: it is refused once that frame has left.
+            if (inFlight?.play !== playing) refuse(playing)
         }
         trace.note(
             id,
             "a play ended ($why): it put ${counts.drawn - playing.drawnBefore} frames into the texture, and the longest gap " +
                 "between its vsyncs was ${playing.longestGapMicros / MICROS_IN_A_MILLI} ms",
         )
+    }
+
+    /** Refuses [playing] if it has ended before its first frame was taken. Called under [state]. */
+    private fun refuse(playing: Play) {
+        playing.refusal?.let { playing.started.complete(Replied(Result.failure(it), playing.told)) }
     }
 
     // ---- what Dart is told

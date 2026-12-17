@@ -240,14 +240,26 @@ class PreviewShownMessage {
 }
 
 /// What a preview answers a `show`, a `stop` or the question for its newest frame with: the frame answered, or
-/// `null` where there is none, and the tokens of the requests the preview has let go of. A request is let go of once
-/// nothing of the preview can name it any more: it is not the frame shown, the picture drawn again, the play under
-/// way, or a request that waits or is being drawn. Each is named once, in the first answer after it is let go of, and
-/// until then Dart keeps its source, so every frame the preview tells or answers names a source Dart holds.
+/// `null` where there is none, and the tokens of the requests the preview has let go of. A request becomes the
+/// preview's with the answer to its own call, a show's or a play's, and is let go of once nothing of the preview can
+/// name it any more: it is not the frame shown, the picture drawn again, the play under way, or a request that waits
+/// or is being drawn. Each is named once, in the first answer after it is let go of, its own or a later one, and until
+/// then Dart keeps its source, so every frame the preview tells or answers names a source Dart holds. A request the
+/// preview refuses never becomes its, and nothing of the preview names it: Dart lets its source go with the refusal.
 class PreviewAnswerMessage {
   PreviewAnswerMessage({required this.shown, required this.released});
 
   PreviewShownMessage? shown;
+  List<int> released;
+}
+
+/// What a preview answers a play with: the moment of the vsync the pacer chose its first frame at, in microseconds on
+/// the clock of `Timeline.now`, and the tokens of the requests the preview has let go of, as [PreviewAnswerMessage]
+/// defines them.
+class PreviewStartMessage {
+  PreviewStartMessage({required this.startMicros, required this.released});
+
+  int startMicros;
   List<int> released;
 }
 
@@ -489,12 +501,12 @@ abstract class CraftBridgeApi {
     double seconds,
   );
 
-  /// Plays [source] as [play] says on the native side's own clock, and answers, once the native side has taken the
-  /// first frame, shown or not, the moment of the vsync the pacer chose it at, in microseconds on the clock of
-  /// `Timeline.now`.
+  /// Plays [source] as [play] says on the native side's own clock, and answers once the native side has taken the
+  /// first frame, shown or not. A play that ends before then is refused, but for one whose first frame is being drawn
+  /// as it ends: that frame starts it where it lands.
   @async
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
-  int playPreview(
+  PreviewStartMessage playPreview(
     int preview,
     int token,
     Uint8List source,

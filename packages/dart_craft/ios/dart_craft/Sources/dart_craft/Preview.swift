@@ -110,9 +110,11 @@ final class Preview: @unchecked Sendable {
         let source: Data
         let clock: PlayClock
         let reportShown: Bool
-        /// Given the vsync the play started at, when its first frame is in the texture, or the refusal when the play
-        /// ends before; either with the ticket it was given with.
-        let started = Answer<Replied<Int64>>()
+        /// Given the answer of `released(_:)` beside the vsync the play started at, when its first frame is in the
+        /// texture, or the refusal once it has ended with none there; either with the ticket it was given with.
+        let started = Answer<Replied<PreviewStartMessage>>()
+        /// What the play is refused with, set when it ends before its first frame is in the texture.
+        var refusal: PigeonError?
         var pacer: (any PreviewPacer)?
         var startMicros: Int64?
         var lastVsyncMicros: Int64?
@@ -179,7 +181,7 @@ final class Preview: @unchecked Sendable {
     private var waiting: Ask?
     /// The last request taken: the picture leaving and coming back to the screen, or a new size, draws again.
     private var last: Ask?
-    /// The tokens Dart has handed this preview that no answer has named let go of yet: see `answer(_:)`.
+    /// The tokens of the calls this preview has answered that no answer has named let go of yet: see `released(_:)`.
     private var handed = Set<Int64>()
     private var drawnGeneration = -1
 
@@ -247,15 +249,15 @@ final class Preview: @unchecked Sendable {
         return try await answer.value()
     }
 
-    /// Plays `source` as `how` says, and answers the vsync it started at once its first frame is in the texture.
-    func play(token: Int64, source: Data, how: PreviewPlayMessage) async throws -> Replied<Int64> {
+    /// Plays `source` as `how` says, and answers the vsync it started at once its first frame is in the texture, or its
+    /// refusal: see `Play.started`.
+    func play(token: Int64, source: Data, how: PreviewPlayMessage) async throws -> Replied<PreviewStartMessage> {
         let starting = Play(
             token: token, source: source,
             clock: PlayClock(
                 from: how.from, framesPerSecond: how.framesPerSecond, rate: how.rate, until: how.until, loop: how.loop),
             reportShown: how.reportShown)
         try state.withLock {
-            handed.insert(token)
             try refuseGone()
             if offScreen {
                 throw PigeonError(
@@ -398,8 +400,6 @@ final class Preview: @unchecked Sendable {
     /// Takes `ask` in, and answers whether it is to be drawn now: otherwise it waits, or is replaced or answered.
     /// Called under `state`.
     private func queue(_ ask: Ask) -> Bool {
-        // A play's frame brings the play's own token, which the preview holds already.
-        handed.insert(ask.token)
         if ended {
             leave(ask, nil)
             return false
@@ -600,10 +600,11 @@ final class Preview: @unchecked Sendable {
             statsChanged(serving: ask)
         }
         if let playing, !playing.started.isGiven {
-            playing.started.give(
-                .success(Replied(result: .success(playing.startMicros ?? ask.chosenAtMicros), ticket: playing.told)))
+            let start = PreviewStartMessage(
+                startMicros: playing.startMicros ?? ask.chosenAtMicros, released: released(playing.token))
+            playing.started.give(.success(Replied(result: .success(start), ticket: playing.told)))
         }
-        ask.answer?.give(.success(Replied(result: .success(answer(report)), ticket: ask.told)))
+        ask.answer?.give(.success(Replied(result: .success(answer(report, asked: ask.token)), ticket: ask.told)))
         ask.left.give(.success(()))
     }
 
@@ -639,18 +640,28 @@ final class Preview: @unchecked Sendable {
         // An answer is made only for a call that waits for it: making one hands over the tokens the preview let go of,
         // and one nobody is given would hand them to nobody.
         ask.answer?.give(
-            .success(Replied(result: error.map { .failure($0) } ?? .success(answer(nil)), ticket: ask.told)))
+            .success(
+                Replied(result: error.map { .failure($0) } ?? .success(answer(nil, asked: ask.token)), ticket: ask.told)
+            ))
+        if let playing = ask.play { refuse(playing) }
         ask.left.give(.success(()))
     }
 
-    /// What a call is answered with: `frame`, where it has one, and the requests let go of, as the bridge's
-    /// `PreviewAnswerMessage` defines them: here, the tokens handed over that are no longer `shown`, `last`, `play`,
-    /// `inFlight` or `waiting`. Called under `state`.
-    private func answer(_ frame: PreviewShownMessage?) -> PreviewAnswerMessage {
+    /// What a call is answered with: `frame`, where it has one, and what `released(_:)` lets go of. Called under
+    /// `state`.
+    private func answer(_ frame: PreviewShownMessage?, asked: Int64? = nil) -> PreviewAnswerMessage {
+        PreviewAnswerMessage(shown: frame, released: released(asked))
+    }
+
+    /// The requests let go of, as the bridge's `PreviewAnswerMessage` defines them: `asked`, the token of the call
+    /// answered where it has one, is handed over first, so a refused call's never is; then every token handed over
+    /// that is no longer `shown`, `last`, `play`, `inFlight` or `waiting` is let go of. Called under `state`.
+    private func released(_ asked: Int64?) -> [Int64] {
+        if let asked { handed.insert(asked) }
         let held = Set([shown?.token, last?.token, play?.token, inFlight?.token, waiting?.token].compactMap { $0 })
         let released = handed.subtracting(held).sorted()
         handed.subtract(released)
-        return PreviewAnswerMessage(shown: frame, released: released)
+        return released
     }
 
     /// `ask` was overtaken before it was drawn. What nobody asked, a redraw, is not counted.
@@ -704,18 +715,26 @@ final class Preview: @unchecked Sendable {
             leave(ask, nil)
         }
         if !playing.started.isGiven {
-            let refusal =
+            playing.refusal =
                 error
                 ?? PigeonError(
                     code: "preview-play-ended", message: "the play ended before its first frame was drawn: \(why)",
                     details: nil)
-            playing.started.give(.success(Replied(result: .failure(refusal), ticket: playing.told)))
+            // A frame of it that is being drawn may still land, and start it: it is refused once that frame has left.
+            if inFlight?.play !== playing { refuse(playing) }
         }
         trace(
             id,
             "a play ended (\(why)): it put \(counts.drawn - playing.drawnBefore) frames into the texture, Flutter took up "
                 + "\(texture.buffersTaken - playing.takenBefore) buffers meanwhile, and the longest gap between its vsyncs was "
                 + "\(Double(playing.longestGapMicros) / 1000) ms")
+    }
+
+    /// Refuses `playing` if it has ended before its first frame was in the texture. Called under `state`.
+    private func refuse(_ playing: Play) {
+        if let refusal = playing.refusal {
+            playing.started.give(.success(Replied(result: .failure(refusal), ticket: playing.told)))
+        }
     }
 
     // MARK: what Dart is told

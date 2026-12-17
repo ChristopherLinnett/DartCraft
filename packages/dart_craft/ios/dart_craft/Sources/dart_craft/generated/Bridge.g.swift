@@ -840,10 +840,12 @@ struct PreviewShownMessage: Hashable, CustomStringConvertible {
 }
 
 /// What a preview answers a `show`, a `stop` or the question for its newest frame with: the frame answered, or
-/// `null` where there is none, and the tokens of the requests the preview has let go of. A request is let go of once
-/// nothing of the preview can name it any more: it is not the frame shown, the picture drawn again, the play under
-/// way, or a request that waits or is being drawn. Each is named once, in the first answer after it is let go of, and
-/// until then Dart keeps its source, so every frame the preview tells or answers names a source Dart holds.
+/// `null` where there is none, and the tokens of the requests the preview has let go of. A request becomes the
+/// preview's with the answer to its own call, a show's or a play's, and is let go of once nothing of the preview can
+/// name it any more: it is not the frame shown, the picture drawn again, the play under way, or a request that waits
+/// or is being drawn. Each is named once, in the first answer after it is let go of, its own or a later one, and until
+/// then Dart keeps its source, so every frame the preview tells or answers names a source Dart holds. A request the
+/// preview refuses never becomes its, and nothing of the preview names it: Dart lets its source go with the refusal.
 ///
 /// Generated class from Pigeon that represents data sent in messages.
 struct PreviewAnswerMessage: Hashable, CustomStringConvertible {
@@ -882,6 +884,50 @@ struct PreviewAnswerMessage: Hashable, CustomStringConvertible {
 
   public var description: String {
     return "PreviewAnswerMessage(shown: \(String(describing: shown)), released: \(String(describing: released)))"
+  }
+}
+
+/// What a preview answers a play with: the moment of the vsync the pacer chose its first frame at, in microseconds on
+/// the clock of `Timeline.now`, and the tokens of the requests the preview has let go of, as [PreviewAnswerMessage]
+/// defines them.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PreviewStartMessage: Hashable, CustomStringConvertible {
+  var startMicros: Int64
+  var released: [Int64]
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PreviewStartMessage? {
+    let startMicros = pigeonVar_list[0] as! Int64
+    let released = pigeonVar_list[1] as! [Int64]
+
+    return PreviewStartMessage(
+      startMicros: startMicros,
+      released: released
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      startMicros,
+      released,
+    ]
+  }
+  static func == (lhs: PreviewStartMessage, rhs: PreviewStartMessage) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return BridgePigeonInternal.deepEquals(lhs.startMicros, rhs.startMicros) && BridgePigeonInternal.deepEquals(lhs.released, rhs.released)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PreviewStartMessage")
+    BridgePigeonInternal.deepHash(value: startMicros, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: released, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PreviewStartMessage(startMicros: \(String(describing: startMicros)), released: \(String(describing: released)))"
   }
 }
 
@@ -1266,16 +1312,18 @@ private class BridgePigeonCodecReader: FlutterStandardReader {
     case 145:
       return PreviewAnswerMessage.fromList(self.readValue() as! [Any?])
     case 146:
-      return PreviewPlayMessage.fromList(self.readValue() as! [Any?])
+      return PreviewStartMessage.fromList(self.readValue() as! [Any?])
     case 147:
-      return PreviewFailureMessage.fromList(self.readValue() as! [Any?])
+      return PreviewPlayMessage.fromList(self.readValue() as! [Any?])
     case 148:
-      return PreviewStatusMessage.fromList(self.readValue() as! [Any?])
+      return PreviewFailureMessage.fromList(self.readValue() as! [Any?])
     case 149:
-      return PreviewStatsMessage.fromList(self.readValue() as! [Any?])
+      return PreviewStatusMessage.fromList(self.readValue() as! [Any?])
     case 150:
-      return PreviewEventMessage.fromList(self.readValue() as! [Any?])
+      return PreviewStatsMessage.fromList(self.readValue() as! [Any?])
     case 151:
+      return PreviewEventMessage.fromList(self.readValue() as! [Any?])
+    case 152:
       return BlockSessionMessage.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -1336,23 +1384,26 @@ private class BridgePigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? PreviewAnswerMessage {
       super.writeByte(145)
       super.writeValue(value.toList())
-    } else if let value = value as? PreviewPlayMessage {
+    } else if let value = value as? PreviewStartMessage {
       super.writeByte(146)
       super.writeValue(value.toList())
-    } else if let value = value as? PreviewFailureMessage {
+    } else if let value = value as? PreviewPlayMessage {
       super.writeByte(147)
       super.writeValue(value.toList())
-    } else if let value = value as? PreviewStatusMessage {
+    } else if let value = value as? PreviewFailureMessage {
       super.writeByte(148)
       super.writeValue(value.toList())
-    } else if let value = value as? PreviewStatsMessage {
+    } else if let value = value as? PreviewStatusMessage {
       super.writeByte(149)
       super.writeValue(value.toList())
-    } else if let value = value as? PreviewEventMessage {
+    } else if let value = value as? PreviewStatsMessage {
       super.writeByte(150)
       super.writeValue(value.toList())
-    } else if let value = value as? BlockSessionMessage {
+    } else if let value = value as? PreviewEventMessage {
       super.writeByte(151)
+      super.writeValue(value.toList())
+    } else if let value = value as? BlockSessionMessage {
+      super.writeByte(152)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -1555,10 +1606,10 @@ protocol CraftBridgeApi {
   /// gives every request of one preview a higher token than the one before, which is how the native side tells the
   /// newer of two that reached it out of order: the calls of one channel are answered on many threads.
   func showPreview(preview: Int64, token: Int64, source: FlutterStandardTypedData, seconds: Double) async throws -> PreviewAnswerMessage
-  /// Plays [source] as [play] says on the native side's own clock, and answers, once the native side has taken the
-  /// first frame, shown or not, the moment of the vsync the pacer chose it at, in microseconds on the clock of
-  /// `Timeline.now`.
-  func playPreview(preview: Int64, token: Int64, source: FlutterStandardTypedData, play: PreviewPlayMessage) async throws -> Int64
+  /// Plays [source] as [play] says on the native side's own clock, and answers once the native side has taken the
+  /// first frame, shown or not. A play that ends before then is refused, but for one whose first frame is being drawn
+  /// as it ends: that frame starts it where it lands.
+  func playPreview(preview: Int64, token: Int64, source: FlutterStandardTypedData, play: PreviewPlayMessage) async throws -> PreviewStartMessage
   /// Stops the preview's play and answers with the last frame drawn, or with no frame when none was. [token] is
   /// higher than that of every request made before the stop and lower than that of every request made after it, so
   /// a play that reaches the native side after the stop that followed it does not start, and one asked after the
@@ -1948,9 +1999,9 @@ class CraftBridgeApiSetup {
     } else {
       showPreviewChannel.setMessageHandler(nil)
     }
-    /// Plays [source] as [play] says on the native side's own clock, and answers, once the native side has taken the
-    /// first frame, shown or not, the moment of the vsync the pacer chose it at, in microseconds on the clock of
-    /// `Timeline.now`.
+    /// Plays [source] as [play] says on the native side's own clock, and answers once the native side has taken the
+    /// first frame, shown or not. A play that ends before then is refused, but for one whose first frame is being drawn
+    /// as it ends: that frame starts it where it lands.
     let playPreviewChannel = taskQueue == nil
       ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.playPreview\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
       : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.playPreview\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)

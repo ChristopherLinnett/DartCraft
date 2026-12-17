@@ -272,7 +272,7 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
     }
 
     func playPreview(preview: Int64, token: Int64, source: FlutterStandardTypedData, play: PreviewPlayMessage)
-        async throws -> Int64
+        async throws -> PreviewStartMessage
     {
         let bytes = source.data
         return try await bridged {

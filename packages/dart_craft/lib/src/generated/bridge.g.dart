@@ -845,10 +845,12 @@ class PreviewShownMessage {
 }
 
 /// What a preview answers a `show`, a `stop` or the question for its newest frame with: the frame answered, or
-/// `null` where there is none, and the tokens of the requests the preview has let go of. A request is let go of once
-/// nothing of the preview can name it any more: it is not the frame shown, the picture drawn again, the play under
-/// way, or a request that waits or is being drawn. Each is named once, in the first answer after it is let go of, and
-/// until then Dart keeps its source, so every frame the preview tells or answers names a source Dart holds.
+/// `null` where there is none, and the tokens of the requests the preview has let go of. A request becomes the
+/// preview's with the answer to its own call, a show's or a play's, and is let go of once nothing of the preview can
+/// name it any more: it is not the frame shown, the picture drawn again, the play under way, or a request that waits
+/// or is being drawn. Each is named once, in the first answer after it is let go of, its own or a later one, and until
+/// then Dart keeps its source, so every frame the preview tells or answers names a source Dart holds. A request the
+/// preview refuses never becomes its, and nothing of the preview names it: Dart lets its source go with the refusal.
 class PreviewAnswerMessage {
   PreviewAnswerMessage({this.shown, required this.released});
 
@@ -892,6 +894,55 @@ class PreviewAnswerMessage {
   @override
   String toString() {
     return 'PreviewAnswerMessage(shown: $shown, released: $released)';
+  }
+}
+
+/// What a preview answers a play with: the moment of the vsync the pacer chose its first frame at, in microseconds on
+/// the clock of `Timeline.now`, and the tokens of the requests the preview has let go of, as [PreviewAnswerMessage]
+/// defines them.
+class PreviewStartMessage {
+  PreviewStartMessage({required this.startMicros, required this.released});
+
+  int startMicros;
+
+  List<int> released;
+
+  List<Object?> _toList() {
+    return <Object?>[startMicros, released];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PreviewStartMessage decode(Object result) {
+    result as List<Object?>;
+    return PreviewStartMessage(
+      startMicros: result[0]! as int,
+      released: (result[1]! as List<Object?>).cast<int>(),
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PreviewStartMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(startMicros, other.startMicros) &&
+        _deepEquals(released, other.released);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PreviewStartMessage(startMicros: $startMicros, released: $released)';
   }
 }
 
@@ -1325,23 +1376,26 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is PreviewAnswerMessage) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewPlayMessage) {
+    } else if (value is PreviewStartMessage) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewFailureMessage) {
+    } else if (value is PreviewPlayMessage) {
       buffer.putUint8(147);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewStatusMessage) {
+    } else if (value is PreviewFailureMessage) {
       buffer.putUint8(148);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewStatsMessage) {
+    } else if (value is PreviewStatusMessage) {
       buffer.putUint8(149);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewEventMessage) {
+    } else if (value is PreviewStatsMessage) {
       buffer.putUint8(150);
       writeValue(buffer, value.encode());
-    } else if (value is BlockSessionMessage) {
+    } else if (value is PreviewEventMessage) {
       buffer.putUint8(151);
+      writeValue(buffer, value.encode());
+    } else if (value is BlockSessionMessage) {
+      buffer.putUint8(152);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1390,16 +1444,18 @@ class _PigeonCodec extends StandardMessageCodec {
       case 145:
         return PreviewAnswerMessage.decode(readValue(buffer)!);
       case 146:
-        return PreviewPlayMessage.decode(readValue(buffer)!);
+        return PreviewStartMessage.decode(readValue(buffer)!);
       case 147:
-        return PreviewFailureMessage.decode(readValue(buffer)!);
+        return PreviewPlayMessage.decode(readValue(buffer)!);
       case 148:
-        return PreviewStatusMessage.decode(readValue(buffer)!);
+        return PreviewFailureMessage.decode(readValue(buffer)!);
       case 149:
-        return PreviewStatsMessage.decode(readValue(buffer)!);
+        return PreviewStatusMessage.decode(readValue(buffer)!);
       case 150:
-        return PreviewEventMessage.decode(readValue(buffer)!);
+        return PreviewStatsMessage.decode(readValue(buffer)!);
       case 151:
+        return PreviewEventMessage.decode(readValue(buffer)!);
+      case 152:
         return BlockSessionMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1856,10 +1912,10 @@ class CraftBridgeApi {
     return pigeonVar_replyValue! as PreviewAnswerMessage;
   }
 
-  /// Plays [source] as [play] says on the native side's own clock, and answers, once the native side has taken the
-  /// first frame, shown or not, the moment of the vsync the pacer chose it at, in microseconds on the clock of
-  /// `Timeline.now`.
-  Future<int> playPreview(
+  /// Plays [source] as [play] says on the native side's own clock, and answers once the native side has taken the
+  /// first frame, shown or not. A play that ends before then is refused, but for one whose first frame is being drawn
+  /// as it ends: that frame starts it where it lands.
+  Future<PreviewStartMessage> playPreview(
     int preview,
     int token,
     Uint8List source,
@@ -1881,7 +1937,7 @@ class CraftBridgeApi {
       pigeonVar_channelName,
       isNullValid: false,
     );
-    return pigeonVar_replyValue! as int;
+    return pigeonVar_replyValue! as PreviewStartMessage;
   }
 
   /// Stops the preview's play and answers with the last frame drawn, or with no frame when none was. [token] is

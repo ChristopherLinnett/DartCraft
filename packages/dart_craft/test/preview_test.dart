@@ -65,6 +65,37 @@ void main() {
   Matcher refusedAs<T extends CraftException>(String message) =>
       throwsA(isA<T>().having((error) => error.message, 'message', message));
 
+  /// The typed error of a reply this version cannot read, as an answer to [what].
+  Matcher unreadAs(String what) => throwsA(
+    isA<InternalErrorException>().having(
+      (error) => error.message,
+      'message',
+      startsWith(
+        'the bridge answered $what in a way this version cannot read:',
+      ),
+    ),
+  );
+
+  /// What `handle.shown` of [controller] comes to hold as each of [tokens] is named in turn, with a count above
+  /// [drawn] and above the one before it: nothing, where none of their sources is held any more. A real preview tells
+  /// no frame of a request it holds nothing of, so only the door names them, to find whether a source is still held.
+  Future<List<PreviewShown?>> heardNaming(
+    PreviewController controller,
+    List<int> tokens, {
+    required int drawn,
+  }) async {
+    final heard = <PreviewShown?>[];
+    controller.handle.shown.addListener(
+      () => heard.add(controller.handle.shown.value),
+    );
+    for (final token in tokens) {
+      await host.rawPreviewReport(
+        event: _event(shown: _shown(token, drawn: ++drawn)),
+      );
+    }
+    return heard;
+  }
+
   group('create', () {
     test('names the session, the engine and the size asked, and answers the '
         'texture, the feed and the size in use', () async {
@@ -103,18 +134,7 @@ void main() {
       // shape is a typed error, here in the words of the preview that failed to be. A live
       // native side answers a preview whole or refuses it; this reply checks the reader alone.
       host.handlers['createPreview'] = (arguments) => ['text'];
-      await expectLater(
-        created(),
-        throwsA(
-          isA<InternalErrorException>().having(
-            (error) => error.message,
-            'message',
-            startsWith(
-              'the bridge answered a preview in a way this version cannot read:',
-            ),
-          ),
-        ),
-      );
+      await expectLater(created(), unreadAs('a preview'));
     });
 
     test(
@@ -263,15 +283,7 @@ void main() {
       ];
       await expectLater(
         controller.show(source, seconds: 1),
-        throwsA(
-          isA<InternalErrorException>().having(
-            (error) => error.message,
-            'message',
-            startsWith(
-              'the bridge answered a preview call in a way this version cannot read:',
-            ),
-          ),
-        ),
+        unreadAs('a preview call'),
       );
     });
 
@@ -403,44 +415,43 @@ void main() {
       expect(newest?.presentedMicros, 2000);
     });
 
-    test('the sources of refused shows are let go of as the next answer names '
-        'them', () async {
+    test('a show and a play the native side refuses let their source go at '
+        'once, while a question for the newest frame still waits', () async {
       final controller = await created();
-      host
-        ..onPreviewShow(
-          (show) => (seconds: show.seconds, presentedMicros: 1000),
-        )
-        ..onPreviewShown((_) {});
-      final shown = await controller.show(source, seconds: 1);
       host.onPreviewShow(
-        (_) => throw NotFoundException(
-          'no composition 9',
-          message: 'no composition 9',
+        (show) => (seconds: show.seconds, presentedMicros: 1000),
+      );
+      final shown = await controller.show(source, seconds: 1);
+      final asking = Completer<void>();
+      final refusal = NotFoundException(
+        'no composition 9',
+        message: 'no composition 9',
+      );
+      host
+        ..onPreviewShown((_) => asking.future)
+        ..onPreviewShow((_) => throw refusal)
+        ..onPreviewPlay((_) => throw refusal);
+      final newest = controller.currentShown();
+      await expectLater(
+        controller.show(PreviewSource(Uint8List(1)), seconds: 2),
+        refusedAs<NotFoundException>('no composition 9'),
+      );
+      await expectLater(
+        controller.play(
+          PreviewSource(Uint8List(2)),
+          from: 0,
+          framesPerSecond: 24,
         ),
+        refusedAs<NotFoundException>('no composition 9'),
       );
-      for (var refused = 1; refused <= 10; refused++) {
-        await expectLater(
-          controller.show(PreviewSource(Uint8List(refused)), seconds: 2),
-          refusedAs<NotFoundException>('no composition 9'),
-        );
-      }
-      // The next answer names the refused requests the native side let go of.
-      expect(await controller.currentShown(), shown);
-      final heard = <PreviewShown?>[];
-      controller.handle.shown.addListener(
-        () => heard.add(controller.handle.shown.value),
-      );
-      // A real preview draws no frame of a request its engine refused, and holds none of them to draw
-      // again; only the door names one, with a count newer than any told, to find whether its source
-      // is still held.
-      var drawn = 1;
-      for (final call in host.callsOf('showPreview').skip(1)) {
-        await host.rawPreviewReport(
-          event: _event(shown: _shown(call[1]! as int, drawn: ++drawn)),
-        );
-      }
-      expect(heard, isEmpty);
-      expect(controller.handle.shown.value, shown);
+      // A real preview takes nothing of a request it refuses, so it draws no frame of either.
+      final refused = [
+        for (final method in ['showPreview', 'playPreview'])
+          host.callsOf(method).last[1]! as int,
+      ];
+      expect(await heardNaming(controller, refused, drawn: 1), isEmpty);
+      asking.complete();
+      expect(await newest, shown);
     });
 
     test(
@@ -483,21 +494,37 @@ void main() {
           isNull,
         );
       }
-      final heard = <PreviewShown?>[];
-      controller.handle.shown.addListener(
-        () => heard.add(controller.handle.shown.value),
-      );
-      // A real preview draws again only the last request it took, and holds none before it; only the
-      // door names the nine before it, each with a count newer than any told, to find whether its
-      // source is still held.
-      var drawn = 1;
-      for (final call in host.callsOf('showPreview').skip(1).take(9)) {
-        await host.rawPreviewReport(
-          event: _event(shown: _shown(call[1]! as int, drawn: ++drawn)),
-        );
-      }
-      expect(heard, isEmpty);
+      // A real preview draws again only the last request it took, and holds none before it.
+      final before = [
+        for (final call in host.callsOf('showPreview').skip(1).take(9))
+          call[1]! as int,
+      ];
+      expect(await heardNaming(controller, before, drawn: 1), isEmpty);
       expect(controller.handle.shown.value, shown);
+    });
+
+    test('of plays one after another, with no show, stop or question between '
+        'them, only the source of the newest is held', () async {
+      final controller = await created();
+      host.onPreviewPlay((_) => (startMicros: 1000));
+      final played = [
+        for (var each = 1; each <= 10; each++) PreviewSource(Uint8List(each)),
+      ];
+      for (final each in played) {
+        await controller.play(each, from: 0, framesPerSecond: 24);
+      }
+      // A real preview holds nothing of a play once the first frame of the next is in its place.
+      final before = [
+        for (final call in host.callsOf('playPreview').take(9)) call[1]! as int,
+      ];
+      expect(await heardNaming(controller, before, drawn: 0), isEmpty);
+      await host.reportPreview(
+        const PreviewReport(
+          preview: 1,
+          shown: (seconds: 1, presentedMicros: 2000),
+        ),
+      );
+      expect(controller.handle.shown.value?.source, same(played.last));
     });
 
     test(
@@ -1186,6 +1213,18 @@ void main() {
         ),
       );
       expect(controller.handle.shown.value!.source, same(source));
+    });
+
+    test('an answer of a wrong shape is a typed error', () async {
+      final controller = await created();
+      // What a show is answered with crosses where a play's start should.
+      host.handlers['playPreview'] = (arguments) => [
+        PreviewAnswerMessage(shown: null, released: const []),
+      ];
+      await expectLater(
+        controller.play(source, from: 0, framesPerSecond: 24),
+        unreadAs('a preview call'),
+      );
     });
   });
 

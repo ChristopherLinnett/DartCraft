@@ -31,6 +31,7 @@ import io.github.christopherlinnett.dartcraft.PreviewParams
 import io.github.christopherlinnett.dartcraft.PreviewPlayMessage
 import io.github.christopherlinnett.dartcraft.PreviewShownMessage
 import io.github.christopherlinnett.dartcraft.PreviewSizeMessage
+import io.github.christopherlinnett.dartcraft.PreviewStartMessage
 import io.github.christopherlinnett.dartcraft.PreviewStateMessage
 import io.github.christopherlinnett.dartcraft.PreviewRequests
 import io.github.christopherlinnett.dartcraft.PreviewSurface
@@ -143,7 +144,7 @@ class PreviewTest : HostTesting() {
         how: PreviewPlayMessage = play(),
         token: Long = tokens.incrementAndGet(),
         source: ByteArray = source(),
-    ): CompletableFuture<Long> = CompletableFuture.supplyAsync { pigeon { host.playPreview(preview.preview, token, source, how) } }
+    ): CompletableFuture<PreviewStartMessage> = CompletableFuture.supplyAsync { pigeon { host.playPreview(preview.preview, token, source, how) } }
 
     /** Starts a play and waits until its pacer is there to tick. */
     private fun played(
@@ -151,7 +152,7 @@ class PreviewTest : HostTesting() {
         how: PreviewPlayMessage = play(),
         token: Long = tokens.incrementAndGet(),
         source: ByteArray = source(),
-    ): CompletableFuture<Long> {
+    ): CompletableFuture<PreviewStartMessage> {
         val before = pacers.started.size
         return playing(preview, how, token, source).also { eventually("the pacer starts") { pacers.started.size == before + 1 } }
     }
@@ -892,7 +893,7 @@ class PreviewTest : HostTesting() {
         val started = played(preview, play(from = 1.0))
         assertFalse(started.isDone)
         assertTrue(vsync(T0))
-        assertEquals(T0, started.answer())
+        assertEquals(T0, started.answer().startMicros)
         // Half a frame later nothing new is chosen, since frames are counted towards zero; a frame later the next
         // one is.
         assertTrue(vsync(T0 + 16_667, drawsFrame = false))
@@ -1084,6 +1085,23 @@ class PreviewTest : HostTesting() {
             assertEquals("the play ended before its first frame was drawn: $why", ended.message)
             assertNull(pigeon { runCatching { host.shownPreview(preview.preview) }.getOrNull()?.shown })
         }
+    }
+
+    @Test fun `a play stopped while its first frame is being drawn starts at that frame, which the stop answers`() {
+        val preview = created()
+        val starting = played(preview, token = 1)
+        val rendering = Gate().also { surface.loadGate = it }
+        pacers.vsync(T0)
+        rendering.awaitArrival()
+        val stopped = CompletableFuture.supplyAsync { pigeon { host.stopPreview(preview.preview, 2) } }
+        eventually("the stop ends the play") { pacers.started.single().stopped }
+        surface.loadGate = null
+        rendering.open()
+        // The frame lands, so the preview holds the play: its answer says it started, where a refusal would say not.
+        assertEquals(T0, starting.answer().startMicros)
+        val answer = stopped.answer()
+        assertEquals(1L, answer.shown!!.token)
+        assertEquals(emptyList<Long>(), answer.released)
     }
 
     @Test fun `a frame of a play that a new size overtakes is drawn again at the new size while the play goes on`() {
@@ -1586,7 +1604,7 @@ class PreviewTest : HostTesting() {
             vsync(T0)
             answerWaitsForMain(starting)
             val started = releaseAndWeigh(held, heard, starting)
-            assertEquals(T0, started)
+            assertEquals(T0, started.startMicros)
             assertEquals(PreviewStateMessage.READY, told.events.last().status?.state)
             assertNotNull(told.events.last().shown)
         } finally {
@@ -1727,7 +1745,7 @@ class PreviewTest : HostTesting() {
             eventually("the play's pacer starts") { pacers.started.size == 1 }
             vsync(T0)
             answerWaitsForMain(starting)
-            assertEquals(T0, releaseAndWeigh(held, heard, starting))
+            assertEquals(T0, releaseAndWeigh(held, heard, starting).startMicros)
             val event = told.events.last()
             assertEquals(2L, event.stats!!.drawn)
             assertNull(event.status)
@@ -1992,9 +2010,33 @@ class PreviewTest : HostTesting() {
         // The fourth is shown and drawn again: the first and the second have left both places.
         assertEquals(listOf(1L, 2L), released(4))
         assertEquals(emptyList<Long>(), pigeon { asking.stopPreview(preview.preview, 5) }.released)
-        // A play that reaches the preview after the stop asked after it never starts, and the next answer lets it go.
-        assertEquals("preview-play-ended", failure { asking.playPreview(preview.preview, 3, source(), play()) }.code)
-        assertEquals(listOf(3L), pigeon { asking.shownPreview(preview.preview) }.released)
+    }
+
+    @Test fun `a show or a play the preview refuses never becomes its, so no answer names it`() {
+        val preview = created()
+        show(preview, 1.0, token = 1)
+        // The engine refuses the frame of the second, and the first frame of the third.
+        assertEquals("notFound", failure { host.showPreview(preview.preview, 2, source(fail = "notFound"), 2.0) }.code)
+        val refused = played(preview, token = 3, source = source(fail = "notFound"))
+        pacers.vsync(T0)
+        assertEquals("notFound", (runCatching { refused.answer() }.exceptionOrNull()!!.cause as FlutterError).code)
+        // The fourth reaches the preview after the stop asked after it. No answer before it or after it names one.
+        assertEquals(emptyList<Long>(), pigeon { host.stopPreview(preview.preview, 5) }.released)
+        assertEquals("preview-play-ended", failure { host.playPreview(preview.preview, 4, source(), play()) }.code)
+        assertEquals(emptyList<Long>(), pigeon { host.shownPreview(preview.preview) }.released)
+    }
+
+    @Test fun `each play's answer lets go of the play before it, so what the preview holds does not grow with its plays`() {
+        val preview = created()
+        // Only each play's own answer is waited for: an answer to a question for the newest frame would let go too.
+        val released =
+            (1L..5L).map { token ->
+                val starting = played(preview, play(from = token.toDouble()), token = token, source = source(width = 1000 + token.toInt()))
+                pacers.vsync(T0 + token * 1_000_000)
+                starting.answer().released
+            }
+        assertEquals(listOf(emptyList(), listOf(1L), listOf(2L), listOf(3L), listOf(4L)), released)
+        assertEquals(emptyList<Long>(), pigeon { host.shownPreview(preview.preview) }.released)
     }
 
     @Test fun `the request whose present showed nothing is drawn again, and its shown redraw is reported`() {
@@ -2031,7 +2073,7 @@ class PreviewTest : HostTesting() {
         assertTrue(vsync(T0, drawsFrame = false))
         // The first frame reached no visible surface: it starts the play all the same, reports nothing, and leaves
         // the earlier picture's report standing.
-        assertEquals(T0, played.answer())
+        assertEquals(T0, played.answer().startMicros)
         assertEquals(2, door.presents.size)
         assertEquals(1L, shownReport()!!.token)
         assertEquals(listOf(1L), events().mapNotNull { it.shown }.map { it.token })
@@ -2060,7 +2102,7 @@ class PreviewTest : HostTesting() {
         assertFalse(vsync(T0 + 1_000_000, drawsFrame = false))
         eventually("the last frame is presented") { door.presents.size == 4 }
         // The play started at its first frame, which the native side took though the surface showed nothing of it.
-        assertEquals(T0, played.answer())
+        assertEquals(T0, played.answer().startMicros)
         // None of its frames is anyone's report: the earlier picture keeps its own, and no frame of the play is told.
         assertEquals(1L, shownReport()!!.token)
         assertEquals(listOf(1L), events().mapNotNull { it.shown }.map { it.token })
