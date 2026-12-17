@@ -3,6 +3,7 @@
 ## 0.9.0
 
 - Built against CraftBridge `c721fbefbd99`, moved from `53b7a11f6d17`. The API surface changed: 62 added, 0 removed, 23 changed, 1 breaking; the next release is a major version.
+- `ProjectReplacedException` is the refusal of kind `projectReplaced`, which the parent's SDK makes itself, before a call reaches the engine, when a value holding ids is used after the project it was opened in has been replaced; it carries the SDK's own sentence as its `detail`. It is a new kind of `CraftException`, so an app's `switch` over `CraftException` that names every type gains a case for it.
 
 ## 0.8.0
 
