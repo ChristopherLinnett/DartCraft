@@ -11,6 +11,7 @@ import 'package:effects_dart/src/state/document_reads.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/document_harness.dart';
+import '../support/expected_requests.dart';
 import '../support/expectations.dart';
 import '../support/manual_frames.dart';
 import '../support/recorded_engine.dart';
@@ -172,11 +173,16 @@ void main() {
       await rig.read();
       expect(held, 50.0);
       expect(rig.slice.value!.value, 50.0);
-      expect(rig.sent.single, <String, Object?>{
-        'layer': a,
-        'path': opacityPath,
-        'value': 50,
-        'comp': main_,
+      await expectMadeBy(rig.sent, (
+        EffectsEngine engine,
+        Map<String, Object?> Function(int composition) inComposition,
+      ) async {
+        await engine.prop.set_(
+          layer: a,
+          path: opacityPath,
+          value: 50,
+          extra: inComposition(main_),
+        );
       });
       await rig.undoRestores(before);
     });
@@ -320,15 +326,22 @@ void main() {
       expect(scrub.pending.value, isNull);
       await rig.read();
       expect(rig.slice.value!.value, 60.0);
-      expect(
-        rig.sent.map((Map<String, Object?> params) => params['value']),
-        <int>[80, 70, 60],
-      );
-      final Set<Object?> stepKeys = <Object?>{
-        for (final Map<String, Object?> params in rig.sent) params['merge'],
-      };
-      expect(stepKeys, hasLength(1));
-      expect(stepKeys.single, startsWith('effects_dart.'));
+      final String undoStep = await undoStepOf(rig.sent.first);
+      await expectMadeBy(rig.sent, (
+        EffectsEngine engine,
+        Map<String, Object?> Function(int composition) inComposition,
+      ) async {
+        for (final int value in <int>[80, 70, 60]) {
+          await engine.prop.set_(
+            layer: a,
+            path: opacityPath,
+            value: value,
+            merge: undoStep,
+            extra: inComposition(main_),
+          );
+        }
+      });
+      expect(undoStep, startsWith('effects_dart.'));
       await rig.undoRestores(before);
       expect(rig.lastAnswer, <String, Object?>{
         'steps': 1,
@@ -446,13 +459,18 @@ void main() {
       );
       expect(rig.slice.value!.animated, isTrue);
       expect(keys(rig.slice.value), <(double, Object?)>[(1.0, 10.0)]);
-      expect(rig.sent.single, <String, Object?>{
-        'layer': a,
-        'path': opacityPath,
-        'time': 1,
-        'timeBase': 'layer',
-        'value': 10,
-        'comp': main_,
+      await expectMadeBy(rig.sent, (
+        EffectsEngine engine,
+        Map<String, Object?> Function(int composition) inComposition,
+      ) async {
+        await engine.prop.addKey(
+          layer: a,
+          path: opacityPath,
+          time: 1,
+          timeBase: PropAddKeyTimeBase.layer,
+          value: 10,
+          extra: inComposition(main_),
+        );
       });
       rig.session.expectDone();
     });
@@ -474,7 +492,19 @@ void main() {
       await rig.read();
       expect(added.time, const KeyframeTime(layer: 3, composition: 3));
       expect(added.count, 2);
-      expect(rig.sent.single['timeBase'], 'comp');
+      await expectMadeBy(rig.sent, (
+        EffectsEngine engine,
+        Map<String, Object?> Function(int composition) inComposition,
+      ) async {
+        await engine.prop.addKey(
+          layer: a,
+          path: opacityPath,
+          time: 3,
+          timeBase: PropAddKeyTimeBase.comp,
+          value: 90,
+          extra: inComposition(main_),
+        );
+      });
       expect(keys(rig.slice.value), <(double, Object?)>[
         (1.0, 10.0),
         (3.0, 90.0),
@@ -518,7 +548,18 @@ void main() {
           time: 2,
         );
         await rig.read();
-        expect(rig.sent.single.containsKey('value'), isFalse);
+        await expectMadeBy(rig.sent, (
+          EffectsEngine engine,
+          Map<String, Object?> Function(int composition) inComposition,
+        ) async {
+          await engine.prop.addKey(
+            layer: a,
+            path: opacityPath,
+            time: 2,
+            timeBase: PropAddKeyTimeBase.layer,
+            extra: inComposition(main_),
+          );
+        });
         expect(keys(rig.slice.value), <(double, Object?)>[
           (1.0, 10.0),
           (2.0, 50.0),
@@ -662,16 +703,27 @@ void main() {
       drag.update(4.5);
       await drag.end();
       await rig.read();
-      expect(
-        rig.sent.map(
-          (Map<String, Object?> params) => (params['time'], params['newTime']),
-        ),
-        <(Object?, Object?)>[(3, 3.5), (3.5, 4.02), (4.033333333333333, 4.5)],
-        reason: 'the second call landed on a frame, where the third finds it',
-      );
-      expect(<Object?>{
-        for (final Map<String, Object?> params in rig.sent) params['merge'],
-      }, hasLength(1));
+      final String undoStep = await undoStepOf(rig.sent.first);
+      await expectMadeBy(rig.sent, (
+        EffectsEngine engine,
+        Map<String, Object?> Function(int composition) inComposition,
+      ) async {
+        for (final (double from, double to) in <(double, double)>[
+          (3, 3.5),
+          (3.5, 4.02),
+          (4.033333333333333, 4.5),
+        ]) {
+          await engine.keys.set_(
+            layer: a,
+            path: opacityPath,
+            time: from,
+            newTime: to,
+            timeBase: KeysSetTimeBase.layer,
+            merge: undoStep,
+            extra: inComposition(main_),
+          );
+        }
+      }, reason: 'the second call landed on a frame, where the third finds it');
       expect(keys(rig.slice.value), <(double, Object?)>[
         (1.0, 10.0),
         (4.5, 90.0),
@@ -850,10 +902,15 @@ void main() {
       expect(effects(rig.slice.value), <(String, String?, int)>[
         ('effects/#1', 'ec.blur.gaussian', 52),
       ]);
-      expect(rig.sent.single, <String, Object?>{
-        'effect': 'Gaussian Blur',
-        'layers': <int>[a],
-        'comp': main_,
+      await expectMadeBy(rig.sent, (
+        EffectsEngine engine,
+        Map<String, Object?> Function(int composition) inComposition,
+      ) async {
+        await engine.effect.apply(
+          effect: ItemReference.name('Gaussian Blur'),
+          layers: <int>[a],
+          extra: inComposition(main_),
+        );
       });
       rig.session.expectDone();
     });
@@ -967,11 +1024,16 @@ void main() {
         (rig.slice.value!.expression, rig.slice.value!.evaluated),
         ('time * 10 + 5', 0.0),
       );
-      expect(rig.sent.single, <String, Object?>{
-        'layer': a,
-        'path': rotationPath,
-        'enabled': false,
-        'comp': main_,
+      await expectMadeBy(rig.sent, (
+        EffectsEngine engine,
+        Map<String, Object?> Function(int composition) inComposition,
+      ) async {
+        await engine.prop.setExpression(
+          layer: a,
+          path: rotationPath,
+          enabled: false,
+          extra: inComposition(main_),
+        );
       });
       await rig.undoRestores(before);
     });
@@ -1122,11 +1184,16 @@ void main() {
         await held.read();
         expect(answer, isNull);
         expect(held.slice.value!.value, isNull);
-        expect(held.sent.single, <String, Object?>{
-          'layer': b,
-          'path': matteLayerPath,
-          'value': null,
-          'comp': main_,
+        await expectMadeBy(held.sent, (
+          EffectsEngine engine,
+          Map<String, Object?> Function(int composition) inComposition,
+        ) async {
+          await engine.prop.set_(
+            layer: b,
+            path: matteLayerPath,
+            value: jsonNull,
+            extra: inComposition(main_),
+          );
         });
         await held.undoRestores(before);
         expect(held.slice.value!.value, a);
@@ -1157,13 +1224,18 @@ void main() {
       expect(held.slice.value!.animated, isTrue);
       expect(keys(held.slice.value), <(double, Object?)>[(0.0, null)]);
       expect(held.slice.value!.value, isNull);
-      expect(held.sent.single, <String, Object?>{
-        'layer': b,
-        'path': matteLayerPath,
-        'time': 0,
-        'timeBase': 'layer',
-        'value': null,
-        'comp': main_,
+      await expectMadeBy(held.sent, (
+        EffectsEngine engine,
+        Map<String, Object?> Function(int composition) inComposition,
+      ) async {
+        await engine.prop.addKey(
+          layer: b,
+          path: matteLayerPath,
+          time: 0,
+          timeBase: PropAddKeyTimeBase.layer,
+          value: jsonNull,
+          extra: inComposition(main_),
+        );
       });
       await held.undoRestores(before);
     });
@@ -1184,9 +1256,20 @@ void main() {
       await drag.end();
       await held.read();
       expect(held.slice.value!.value, isNull);
-      expect(held.sent.single['value'], isNull);
-      expect(held.sent.single, contains('value'));
-      expect(held.sent.single['merge'], startsWith('effects_dart.'));
+      final String undoStep = await undoStepOf(held.sent.single);
+      expect(undoStep, startsWith('effects_dart.'));
+      await expectMadeBy(held.sent, (
+        EffectsEngine engine,
+        Map<String, Object?> Function(int composition) inComposition,
+      ) async {
+        await engine.prop.set_(
+          layer: b,
+          path: matteLayerPath,
+          value: jsonNull,
+          merge: undoStep,
+          extra: inComposition(main_),
+        );
+      });
       await held.undoRestores(before);
     });
 
@@ -1692,11 +1775,21 @@ void main() {
       frames.frame();
       await settle();
       expect(h.transport.requests, hasLength(1));
-      expect(commandParams(h.transport).single, containsPair('value', 20));
-      expect(
+      final String undoStep = await undoStepOf(
         commandParams(h.transport).single,
-        containsPair('path', opacityPath),
       );
+      await expectMadeBy(commandParams(h.transport), (
+        EffectsEngine engine,
+        Map<String, Object?> Function(int composition) inComposition,
+      ) async {
+        await engine.prop.set_(
+          layer: 2,
+          path: opacityPath,
+          value: 20,
+          merge: undoStep,
+          extra: inComposition(1),
+        );
+      });
       expect(DocumentDoor.of(h.document).isBurstOpen, isTrue);
       await scrub.end();
       expect(h.transport.requests, hasLength(1));

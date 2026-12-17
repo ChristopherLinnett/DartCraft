@@ -10,6 +10,7 @@ import 'package:effects_dart/src/state/document_reads.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/document_harness.dart';
+import '../support/expected_requests.dart';
 import '../support/expectations.dart';
 import '../support/manual_frames.dart';
 import '../support/recorded_engine.dart';
@@ -114,6 +115,46 @@ final class Rig {
   ];
 }
 
+/// What a drag of layers changes, and so which amount each of its calls carries.
+enum Dragged {
+  /// The layers move in time, both points and their start together.
+  layers,
+
+  /// Where the layers start to show.
+  inPoint,
+
+  /// Where the layers stop showing.
+  outPoint,
+}
+
+/// Fails unless [sent] is, whole and in order, one request for each of [amounts], each moving
+/// what [dragged] names of [layers] by that amount, made through the generated call itself with
+/// the undo step the first of [sent] carries and the recordings' composition named as a
+/// controller names it: what one drag sends, with no key of the engine's written here.
+Future<void> expectDragSent(
+  List<Map<String, Object?>> sent,
+  Dragged dragged, {
+  required List<int> layers,
+  required List<double> amounts,
+}) async {
+  final String undoStep = await undoStepOf(sent.first);
+  await expectMadeBy(sent, (
+    EffectsEngine engine,
+    Map<String, Object?> Function(int composition) inComposition,
+  ) async {
+    for (final double amount in amounts) {
+      await engine.layer.timing(
+        layers: layers,
+        delta: dragged == Dragged.layers ? amount : null,
+        inDelta: dragged == Dragged.inPoint ? amount : null,
+        outDelta: dragged == Dragged.outPoint ? amount : null,
+        merge: undoStep,
+        extra: inComposition(main_),
+      );
+    }
+  });
+}
+
 void main() {
   group('each operation leaves the layers slice equal to the engine\'s answer, '
       'and one undo takes it back whole', () {
@@ -127,10 +168,15 @@ void main() {
         (b, 1.5, 11.5, 1.5),
         (a, 1.5, 11.5, 1.5),
       ]);
-      expect(rig.sent.single, <String, Object?>{
-        'layers': <int>[a, b],
-        'delta': 1.5,
-        'comp': main_,
+      await expectMadeBy(rig.sent, (
+        EffectsEngine engine,
+        Map<String, Object?> Function(int composition) inComposition,
+      ) async {
+        await engine.layer.timing(
+          layers: <int>[a, b],
+          delta: 1.5,
+          extra: inComposition(main_),
+        );
       });
       await rig.undoRestores(before);
     });
@@ -233,10 +279,15 @@ void main() {
       );
       await rig.read();
       expect(order(rig.layers.value), <int>[b, a, c]);
-      expect(rig.sent.single, <String, Object?>{
-        'layers': <int>[c],
-        'to': 'back',
-        'comp': main_,
+      await expectMadeBy(rig.sent, (
+        EffectsEngine engine,
+        Map<String, Object?> Function(int composition) inComposition,
+      ) async {
+        await engine.layer.arrange(
+          layers: <int>[c],
+          to: LayerArrangeTo.back,
+          extra: inComposition(main_),
+        );
       });
       await rig.undoRestores(before);
     });
@@ -301,15 +352,13 @@ void main() {
         (b, 22 / 30, 10 + 22 / 30, 22 / 30),
         (a, 22 / 30, 10 + 22 / 30, 22 / 30),
       ]);
-      expect(
-        rig.sent.map((Map<String, Object?> params) => params['delta']),
-        <double>[6 / 30, 9 / 30, 7 / 30],
+      await expectDragSent(
+        rig.sent,
+        Dragged.layers,
+        layers: <int>[a, b],
+        amounts: <double>[6 / 30, 9 / 30, 7 / 30],
       );
-      final Set<Object?> keys = <Object?>{
-        for (final Map<String, Object?> params in rig.sent) params['merge'],
-      };
-      expect(keys, hasLength(1));
-      expect(keys.single, startsWith('effects_dart.'));
+      expect(await undoStepOf(rig.sent.first), startsWith('effects_dart.'));
       await rig.undoRestores(before);
       expect(jsonDecode(rig.session.answered.last.line.text), <String, Object?>{
         'steps': 1,
@@ -330,9 +379,11 @@ void main() {
       await drag.end();
       await rig.read();
       expect(spans(rig.layers.value).last, (a, 2.0, 10.0, 0.0));
-      expect(
-        rig.sent.map((Map<String, Object?> params) => params['inDelta']),
-        <double>[1, 1],
+      await expectDragSent(
+        rig.sent,
+        Dragged.inPoint,
+        layers: <int>[a],
+        amounts: <double>[1, 1],
       );
       await rig.undoRestores(before);
     });
@@ -350,9 +401,11 @@ void main() {
       await drag.end();
       await rig.read();
       expect(spans(rig.layers.value).last, (a, 0.0, 7.0, 0.0));
-      expect(
-        rig.sent.map((Map<String, Object?> params) => params['outDelta']),
-        <double>[-1, -2],
+      await expectDragSent(
+        rig.sent,
+        Dragged.outPoint,
+        layers: <int>[a],
+        amounts: <double>[-1, -2],
       );
       await rig.undoRestores(before);
     });
@@ -392,7 +445,7 @@ void main() {
           another.transport,
         ])
           for (final Map<String, Object?> params in commandParams(transport))
-            params['merge'],
+            await undoStepOf(params),
       ];
       expect(keys, hasLength(5));
       expect(keys.toSet(), hasLength(5));
@@ -1164,10 +1217,11 @@ void main() {
       frames.frame();
       await settle();
       expect(h.transport.requests, hasLength(1));
-      expect(commandParams(h.transport).single, containsPair('delta', 20 / 30));
-      expect(
-        commandParams(h.transport).single,
-        containsPair('layers', <int>[a]),
+      await expectDragSent(
+        commandParams(h.transport),
+        Dragged.layers,
+        layers: <int>[a],
+        amounts: <double>[20 / 30],
       );
       expect(DocumentDoor.of(h.document).isBurstOpen, isTrue);
       await drag.end();
