@@ -66,7 +66,7 @@ abstract base class DocumentController {
     required Future<String?> Function(T value) send,
     T? from,
     T Function(T value)? fit,
-    T Function()? held,
+    Future<T> Function()? held,
   }) {
     _open.removeWhere((DocumentGesture<Object> gesture) => gesture.hasEnded);
     final DocumentGesture<T> gesture = DocumentGesture<T>(

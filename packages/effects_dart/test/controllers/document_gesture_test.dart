@@ -30,7 +30,7 @@ final class Rig {
   Rig({
     double? from,
     double Function(double value)? fit,
-    double Function()? held,
+    Future<double> Function()? held,
     int? heavyReadLength,
     FramePacer? pacer,
   }) : h = Harness(heavyReadLength: heavyReadLength) {
@@ -423,7 +423,7 @@ void main() {
   group('what a gesture told what the engine holds shows', () {
     test('is what the engine holds once the call that sent the latest value '
         'is answered, and stays while that value is given again', () async {
-      final Rig rig = Rig(held: () => 0.5)..gesture.update(1);
+      final Rig rig = Rig(held: () async => 0.5)..gesture.update(1);
       expect(rig.gesture.pending.value, 1.0, reason: 'nothing is answered');
       await rig.frame();
       expect(rig.gesture.pending.value, 0.5);
@@ -436,7 +436,7 @@ void main() {
 
     test('is the value sent while its call is out, never what the engine '
         'held of a call before it', () async {
-      final Rig rig = Rig(held: () => 0.5)..gesture.update(1);
+      final Rig rig = Rig(held: () async => 0.5)..gesture.update(1);
       await rig.frame();
       rig.gesture.update(2);
       rig.h.transport.holdRequests = true;
@@ -450,7 +450,7 @@ void main() {
 
     test('is a later value that waits to be sent, not what the engine holds '
         'once the call before it is answered', () async {
-      final Rig rig = Rig(held: () => 0.5)..gesture.update(1);
+      final Rig rig = Rig(held: () async => 0.5)..gesture.update(1);
       rig.h.transport.holdRequests = true;
       await rig.frame();
       rig.gesture.update(3);
@@ -461,7 +461,7 @@ void main() {
 
     test('is what the engine held while a cancel ends the gesture, and the '
         'value it started from once its step is undone', () async {
-      final Rig rig = Rig(from: 0, held: () => 0.5)..gesture.update(1);
+      final Rig rig = Rig(from: 0, held: () async => 0.5)..gesture.update(1);
       await rig.frame();
       rig.gesture.update(2);
       final List<double?> shown = <double?>[];
@@ -474,15 +474,23 @@ void main() {
     });
 
     test('is nothing once the gesture is disposed of, whatever is answered '
-        'after', () async {
-      final Rig rig = Rig(held: () => 0.5)..gesture.update(1);
+        'after, and is not read again', () async {
+      int reads = 0;
+      final Rig rig = Rig(
+        held: () async {
+          reads++;
+          return 0.5;
+        },
+      )..gesture.update(1);
       rig.h.transport.holdRequests = true;
       await rig.frame();
+      expect(reads, 1, reason: 'read before the first call');
       rig.gesture.dispose();
       rig.h.transport.answerHeldRequest();
       await settle();
       expect(rig.gesture.answered, 1);
       expect(rig.gesture.pending.value, isNull);
+      expect(reads, 1);
     });
   });
 

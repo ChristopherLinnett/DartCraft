@@ -37,6 +37,15 @@ List<int> order(CompositionLayers? layers) => <int>[
   for (final LayerState layer in layers!.layers) layer.id,
 ];
 
+/// A drag of [rig]'s timeline of where [layers] of the recording's composition start to show when
+/// [inPoints], and of where they stop showing otherwise.
+DocumentGesture<double> trim(Rig rig, List<int> layers, bool inPoints) =>
+    (inPoints ? rig.timeline.beginTrimIn : rig.timeline.beginTrimOut)(
+      composition: main_,
+      layers: layers,
+      frameRate: 30,
+    );
+
 /// A timeline's controller over one case of the recorded session.
 final class Rig {
   /// A rig placed at the start of the case [name].
@@ -515,13 +524,6 @@ void main() {
       return inPoints ? span.$2 : span.$3;
     }
 
-    DocumentGesture<double> trim(Rig rig, List<int> layers, bool inPoints) =>
-        (inPoints ? rig.timeline.beginTrimIn : rig.timeline.beginTrimOut)(
-          composition: main_,
-          layers: layers,
-          frameRate: 30,
-        );
-
     for (final (String name, bool inPoints, double past, double back)
         in <(String, bool, double, double)>[
           ('drag in past the other point and back', true, 20, 5),
@@ -637,6 +639,148 @@ void main() {
       );
       expect(rig.session.answered, isEmpty);
     });
+  });
+
+  group('a trim drag, whose reads of where the engine holds its points are '
+      'its gesture\'s own,', () {
+    const NotFoundException refusal = NotFoundException(
+      'no composition 1',
+      message: 'no composition 1',
+    );
+
+    /// Whether [line] is the read of the recording's composition alone, outside any round.
+    bool readsTheCompositionAlone(String line) =>
+        callsOf(line).singleOrNull == readComposition;
+
+    /// Makes the [nth] read of the composition alone from now on, counted from 1, fail with
+    /// [refusal], and leaves every other line to the session.
+    void failCompositionRead(Rig rig, int nth) {
+      final String? Function(String line) answer =
+          rig.session.transport.answerLine!;
+      int reads = 0;
+      rig.session.transport.answerLine = (String line) {
+        if (readsTheCompositionAlone(line) && ++reads == nth) {
+          throw refusal;
+        }
+        return answer(line);
+      };
+    }
+
+    test('disposed of while the read of where its points begin waits, hands '
+        'the engine no call', () async {
+      final Rig rig = Rig('drag an in point');
+      await rig.before();
+      final RecordingTransport transport = rig.session.transport
+        ..holdLines = true;
+      final DocumentGesture<double> drag = trim(rig, <int>[a], true)..update(1);
+      await rig.frame();
+      while (!readsTheCompositionAlone(transport.held.first.line)) {
+        transport.answerHeld();
+        await settle();
+      }
+      drag.dispose();
+      transport.holdLines = false;
+      transport.answerHeld();
+      await settle();
+      await drag.callsAnswered;
+      expect(transport.requests, isEmpty);
+    });
+
+    test('that fails to read after a call that landed keeps that call '
+        'answered, and ends with what the read failed with', () async {
+      final Rig rig = Rig('drag an in point');
+      await rig.before();
+      failCompositionRead(rig, 2);
+      final DocumentGesture<double> drag = trim(rig, <int>[a], true)..update(1);
+      await rig.frame();
+      expect(rig.session.answered, hasLength(1), reason: 'the call landed');
+      expect(drag.answered, 1);
+      expect(drag.error.value, same(refusal));
+      await expectLater(drag.end(), throwsA(same(refusal)));
+      await rig.read();
+    });
+
+    test('cancelled while its call is out takes its step back once the call '
+        'is answered, and reads nothing after it', () async {
+      final Rig rig = Rig('cancel a trim past a stop');
+      final CompositionLayers before = await rig.before();
+      final RecordingTransport transport = rig.session.transport;
+      final DocumentGesture<double> drag = trim(rig, <int>[a], true)
+        ..update(20);
+      await rig.frame();
+      drag.update(5);
+      transport.holdRequests = true;
+      await rig.frame();
+      final Future<bool> cancelled = drag.cancel();
+      await settle();
+      failCompositionRead(rig, 1);
+      transport.holdRequests = false;
+      transport.answerHeldRequest();
+      expect(await cancelled, isTrue);
+      await rig.read();
+      expect(drag.answered, 2);
+      expect(rig.layers.value, before);
+      rig.session.expectDone();
+    });
+  });
+
+  group('a drag takes its layers as they are when it begins', () {
+    for (final (
+          String name,
+          DocumentGesture<double> Function(Rig rig, List<int> layers) begin,
+          List<int> layers,
+          List<double> values,
+        )
+        in <
+          (
+            String,
+            DocumentGesture<double> Function(Rig, List<int>),
+            List<int>,
+            List<double>,
+          )
+        >[
+          (
+            'drag a move',
+            (Rig rig, List<int> layers) => rig.timeline.beginMove(
+              composition: main_,
+              layers: layers,
+              frameRate: 30,
+            ),
+            <int>[a, b],
+            <double>[0.2, 0.5, 0.74],
+          ),
+          (
+            'drag an in point',
+            (Rig rig, List<int> layers) => trim(rig, layers, true),
+            <int>[a],
+            <double>[1, 2],
+          ),
+          (
+            'drag an out point',
+            (Rig rig, List<int> layers) => trim(rig, layers, false),
+            <int>[a],
+            <double>[-1, -3],
+          ),
+        ]) {
+      test('$name: an id added to the caller\'s list once it is under way '
+          'changes nothing of it', () async {
+        final Rig rig = Rig(name);
+        final CompositionLayers before = await rig.before();
+        final List<int> given = <int>[...layers];
+        final DocumentGesture<double> drag = begin(rig, given)
+          ..update(values.first);
+        await rig.frame();
+        given.add(c);
+        for (final double value in values.skip(1)) {
+          drag.update(value);
+          await rig.frame();
+        }
+        await drag.end();
+        await rig.read();
+        expect(drag.answered, values.length);
+        await rig.undoRestores(before);
+      });
+    }
   });
 
   group('an operation the engine refuses surfaces its typed error and leaves '

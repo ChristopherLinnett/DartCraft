@@ -88,9 +88,14 @@ final class DocumentGesture<T extends Object> {
   /// given, makes the value to show and to send of each value [update] is given, as a drag of
   /// layers keeps to whole frames.
   ///
-  /// [held], when given, says what the engine holds once a call of the gesture is answered, as a
-  /// drag whose points the engine can stop short of the value sent reads it: [pending] shows that
-  /// in place of the value the call sent, while that is the latest value given.
+  /// [held], when given, is the gesture's one read of what the engine holds of its value, for a
+  /// gesture whose calls the engine can stop short of the value they send. The gesture reads it
+  /// before its first call, beside the history a cancel goes back to, so a gesture cancelled or
+  /// disposed of before both are answered sends nothing; and once each call is answered and
+  /// counted, unless the gesture is cancelled or disposed of by then: [pending] shows what that
+  /// read answers in place of the value the call sent, while that is the latest value given. What
+  /// a read of it fails with ends the gesture as a refused call does, and the call before it stays
+  /// answered.
   ///
   /// A gesture made over a document that has ended is born ended.
   DocumentGesture(
@@ -140,7 +145,7 @@ final class DocumentGesture<T extends Object> {
   final Future<String?> Function(T value) _send;
   final FramePacer _frames;
   final T Function(T value)? _fit;
-  final T Function()? _held;
+  final Future<T> Function()? _held;
   final ValueListenable<bool> _documentEnded;
 
   /// The value the gesture started from, when it was given one.
@@ -165,6 +170,9 @@ final class DocumentGesture<T extends Object> {
   /// Whether the gesture is ending by its [cancel].
   bool _cancelling = false;
 
+  /// Whether the gesture was cancelled, or has ended, as a dispose ends it while a call is out.
+  bool get _cancelledOrDisposed => _cancelling || _phase == _Phase.ended;
+
   /// Whether a [cancel] left the document as it was when the gesture began.
   bool _restored = false;
 
@@ -174,7 +182,7 @@ final class DocumentGesture<T extends Object> {
   /// Whether [pending] holds a value [_send] was not handed yet.
   bool _unsent = false;
 
-  /// What [_held] said once the call that sent [_sent] was answered, or `null` until it is.
+  /// What [_held] read once the call that sent [_sent] was answered, or `null` until it is.
   T? _heldAfterSent;
 
   /// Whether a call is unanswered.
@@ -213,15 +221,15 @@ final class DocumentGesture<T extends Object> {
   /// The value the gesture shows: the latest it was given, as its `fit` made it, from the first
   /// [update] until the gesture has ended and the document has read every slice, and `null`
   /// before and after, when the slices are the truth. Once the call that sent the latest value is
-  /// answered, a gesture given `held` shows what that says the engine holds instead. A gesture
+  /// answered, a gesture given `held` shows what that reads the engine holds instead. A gesture
   /// that is cancelled shows the value it last sent while it ends, or what the engine held of it,
   /// and the value it started from once its step is taken back.
   ValueListenable<T?> get pending => _pending;
 
-  /// What a call of the gesture was refused with, or `null` when none was: the engine's typed
-  /// error, the transport's, or an [InternalErrorException] for a call that failed with anything
-  /// else. A gesture a call was refused for has ended, and [end] and [cancel] throw the same
-  /// error.
+  /// What a call of the gesture, or a read of its `held`, was refused with, or `null` when none
+  /// was: the engine's typed error, the transport's, or an [InternalErrorException] for one that
+  /// failed with anything else. A gesture one was refused for has ended, and [end] and [cancel]
+  /// throw the same error.
   ValueListenable<CraftException?> get error => _error;
 
   /// Completes once every call the gesture has sent so far to change the document has been
@@ -497,18 +505,21 @@ final class DocumentGesture<T extends Object> {
     return call;
   }
 
-  /// Makes one call with [value], and never throws: what it is refused with ends the gesture.
+  /// Makes one call with [value], and never throws: what it or a read of the gesture's is refused
+  /// with ends the gesture.
   ///
   /// Before its first call the gesture reads where the history stands, which is what a cancel
-  /// takes it back to. A gesture that was cancelled or disposed of while that read was answered
-  /// sends nothing, and the value it last sent is [before] again.
+  /// takes it back to, and what `held` reads. A gesture that was cancelled or disposed of while
+  /// those reads were answered sends nothing, and the value it last sent is [before] again. Once
+  /// the call is answered and counted, `held` is read again by a gesture that is neither.
   Future<void> _call(T value, T? before) async {
     try {
       if (_startedAt == null) {
         _changesAtStart = DocumentLife.changesMade(_document);
         final String startedAt = (await DocumentLife.history(_document))
             .current;
-        if (_cancelling || _phase == _Phase.ended) {
+        await _held?.call();
+        if (_cancelledOrDisposed) {
           _sent = before;
           if (_phase == _Phase.closing) {
             _show(before);
@@ -525,10 +536,16 @@ final class DocumentGesture<T extends Object> {
         _lastSaid = said;
       }
       _answered++;
-      _heldAfterSent = _held?.call();
-      if (_heldAfterSent case final T held
-          when !_unsent && _phase != _Phase.ended) {
-        _show(held);
+      if (_held case final Future<T> Function() held
+          when !_cancelledOrDisposed) {
+        // A gesture that is cancelled shows the value it started from once its step is taken
+        // back, and one that is disposed of shows nothing, so neither reads: a read that failed
+        // would keep a cancel from taking back the step the call made.
+        final T now = await held();
+        _heldAfterSent = now;
+        if (!_unsent && _phase != _Phase.ended) {
+          _show(now);
+        }
       }
     } on CraftException catch (failure) {
       _refused(failure);

@@ -181,9 +181,10 @@ final class TimelineController extends DocumentController {
   /// the rows as they were when the drag began. The whole drag is one undo step.
   ///
   /// **A drag's layers are changed through the drag alone while it lasts,** as this and
-  /// [beginTrimIn] and [beginTrimOut] take them. A change made to them some other way meanwhile is
-  /// the engine's to order with the drag's calls, and the document then shows whatever the engine
-  /// holds: nothing here guards against it.
+  /// [beginTrimIn] and [beginTrimOut] take them. They are the ones [layers] holds as the drag
+  /// begins: the drag keeps a copy, so a change to the list afterwards changes nothing of it. A
+  /// change made to the layers some other way meanwhile is the engine's to order with the drag's
+  /// calls, and the document then shows whatever the engine holds: nothing here guards against it.
   ///
   /// Throws an [InvalidParamsException] that names [frameRate] when it is no number above 0.
   DocumentGesture<double> beginMove({
@@ -195,7 +196,11 @@ final class TimelineController extends DocumentController {
     // stops no move (`delta`, `crates/engine/src/cmd/layer/timing.rs:51-53` at the pinned
     // EffectCraft), so they are the frames last sent.
     int taken = 0;
-    return _beginRetiming(frameRate, (int frames, String undoStep) async {
+    return _beginRetiming(frameRate, layers, (
+      List<int> layers,
+      int frames,
+      String undoStep,
+    ) async {
       await engine.layer.timing(
         layers: layers,
         delta: (frames - taken) / frameRate,
@@ -211,11 +216,12 @@ final class TimelineController extends DocumentController {
   ///
   /// Each layer's point goes where the value puts it from where that layer had it as the drag
   /// began, as far as the engine lets it ([trim] says where it stops one). The drag reads where
-  /// the engine holds every point before its first call and after each, and sends each layer what
-  /// is left between that and the value, so a point the engine stopped follows the value back.
-  /// The read is the composition's, as its `layers` slice reads it, made alone with no round:
-  /// once before the drag's first call and once after each, however many layers it holds, where
-  /// a burst reads a composition over the document's `heavyReadLength` only once it has ended.
+  /// the engine holds every point whenever its gesture reads what the engine holds, as
+  /// [DocumentGesture.new] says of `held`, and sends each layer what is left between that and the
+  /// value, so a point the engine stopped follows the value back. The read is the composition's,
+  /// as its `layers` slice reads it, made alone with no round, however many layers the drag holds,
+  /// where a burst reads a composition over the document's `heavyReadLength` only once it has
+  /// ended.
   /// Once a call is answered `pending` is how far the engine holds the point of the first of
   /// [layers] from where it was. Layers left with different amounts to go, as when one met a stop
   /// first, take them in one call of the engine's batch, inside the drag's one undo step.
@@ -239,30 +245,35 @@ final class TimelineController extends DocumentController {
     required double frameRate,
   }) => _beginTrim(composition, layers, frameRate, inPoints: false);
 
-  /// A drag whose value is seconds since it began, kept to whole frames of [frameRate]: [send] is
-  /// handed the whole frames of each value it sends and the drag's one undo step, and [held], when
-  /// given, says how many frames from where it began the engine holds the drag once a call is
-  /// answered.
+  /// A drag of [layers] whose value is seconds since it began, kept to whole frames of
+  /// [frameRate]: [send] is handed the drag's layers, the whole frames of each value it sends and
+  /// the drag's one undo step, and [held], when given, reads how many frames from where it began
+  /// the engine holds the drag's layers, when `held` of [DocumentGesture.new] is read.
+  ///
+  /// The drag's layers are a copy of [layers] made as it begins, the one list its calls and its
+  /// reads are handed: the caller keeps [layers], and may change it while the drag lasts.
   ///
   /// The engine rounds each amount it is sent to a frame of its own, so amounts that were not
   /// whole frames would each lose their remainder.
   DocumentGesture<double> _beginRetiming(
     double frameRate,
-    Future<void> Function(int frames, String undoStep) send, {
-    int Function()? held,
+    List<int> layers,
+    Future<void> Function(List<int> layers, int frames, String undoStep) send, {
+    Future<int> Function(List<int> layers)? held,
   }) {
     if (!(frameRate > 0 && frameRate.isFinite)) {
       throw argumentRefusal(
         'frameRate is $frameRate: a frame rate is a number above 0',
       );
     }
+    final List<int> dragged = List<int>.unmodifiable(layers);
     final String undoStep = DocumentGesture.undoStepKey();
     return beginGesture<double>(
       from: 0,
       fit: (double seconds) => _frames(seconds, frameRate) / frameRate,
-      held: held == null ? null : () => held() / frameRate,
+      held: held == null ? null : () async => await held(dragged) / frameRate,
       send: (double seconds) async {
-        await send(_frames(seconds, frameRate), undoStep);
+        await send(dragged, _frames(seconds, frameRate), undoStep);
         // Moving a layer or its work area says nothing of itself: it is the keyframes' moves
         // that can land outside the time the layer shows.
         return null;
@@ -282,7 +293,7 @@ final class TimelineController extends DocumentController {
     // other point (`inDelta` and `outDelta` at `crates/engine/src/cmd/layer/timing.rs:64-71`, `in`
     // and `out` at :58-63, at the pinned EffectCraft), so the drag sends amounts, and works each
     // out from where the engine holds the point, never from what it sent before.
-    Future<List<int>> read() async {
+    Future<List<int>> read(List<int> layers) async {
       final CompositionAnswer found = await DocumentLife.composition(
         document,
         composition,
@@ -301,16 +312,22 @@ final class TimelineController extends DocumentController {
       ];
     }
 
-    // Each layer's point in whole frames, in the order of [layers], as the engine held it when
-    // the drag began and as it holds it after the drag's last call.
+    // Each layer's point in whole frames, in the order of the drag's layers, as the engine held it
+    // when the drag began, which its gesture reads before its first call, and as it holds it after
+    // the call last answered. A drag of no layers reads none.
     List<int>? began;
     List<int> held = const <int>[];
-    int heldFirst = 0;
     return _beginRetiming(
       frameRate,
-      held: layers.isEmpty ? null : () => heldFirst,
-      (int frames, String undoStep) async {
-        final List<int> from = began ??= held = await read();
+      layers,
+      held: layers.isEmpty
+          ? null
+          : (List<int> layers) async {
+              held = await read(layers);
+              return held.first - (began ??= held).first;
+            },
+      (List<int> layers, int frames, String undoStep) async {
+        final List<int> from = began ?? held;
         // The layers with as far still to go are sent it together.
         final Map<int, List<int>> toGo = <int, List<int>>{};
         for (int at = 0; at < layers.length; at++) {
@@ -352,8 +369,6 @@ final class TimelineController extends DocumentController {
             extra: inComposition(composition),
           );
         }
-        held = await read();
-        heldFirst = layers.isEmpty ? 0 : held.first - from.first;
       },
     );
   }
