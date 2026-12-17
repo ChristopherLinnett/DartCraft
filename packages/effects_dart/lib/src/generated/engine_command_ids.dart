@@ -547,7 +547,7 @@ abstract final class EngineCommandIds {
   /// Solid.
   static const String fileImportSolid = 'file.importSolid';
 
-  /// Adobe Premiere Pro Project.
+  /// Timeline Interchange File.
   static const String fileImportTimeline = 'file.importTimeline';
 
   /// Vanishing Point (.vpe).
@@ -1019,6 +1019,9 @@ abstract final class EngineCommandIds {
 
   /// Replace Layer Source.
   static const String layerReplaceSource = 'layer.replaceSource';
+
+  /// Reset Camera Pose at Current Time.
+  static const String layerResetCameraPose = 'layer.resetCameraPose';
 
   /// Reveal Expression Errors.
   static const String layerRevealExpressionErrors =
@@ -1615,6 +1618,9 @@ abstract final class EngineCommandIds {
   /// Move in Render Queue.
   static const String renderQueueMove = 'renderQueue.move';
 
+  /// Render Queue Progress.
+  static const String renderQueueProgress = 'renderQueue.progress';
+
   /// Remove from Render Queue.
   static const String renderQueueRemove = 'renderQueue.remove';
 
@@ -1702,6 +1708,9 @@ abstract final class EngineCommandIds {
 
   /// Save Script Setting.
   static const String scriptSettingsSave = 'script.settings.save';
+
+  /// Script File Dialogs.
+  static const String scriptuiFileDialogs = 'scriptui.fileDialogs';
 
   /// Script Window Controls.
   static const String scriptuiGet = 'scriptui.get';
@@ -1943,6 +1952,9 @@ abstract final class EngineCommandIds {
 
   /// Warp Stabilizer VFX.
   static const String trackWarpStabilizer = 'track.warpStabilizer';
+
+  /// Activate Pane.
+  static const String viewActivatePane = 'view.activatePane';
 
   /// Add Guide.
   static const String viewAddGuide = 'view.addGuide';
@@ -2547,6 +2559,7 @@ abstract final class EngineCommandIds {
     layerQuickSetAnchor,
     layerRename,
     layerReplaceSource,
+    layerResetCameraPose,
     layerRevealExpressionErrors,
     layerRevealInFinder,
     layerRevealSource,
@@ -2743,6 +2756,7 @@ abstract final class EngineCommandIds {
     renderQueueFormats,
     renderQueueList,
     renderQueueMove,
+    renderQueueProgress,
     renderQueueRemove,
     renderQueueSaveTemplate,
     renderQueueSetLog,
@@ -2771,6 +2785,7 @@ abstract final class EngineCommandIds {
     scopesAnalyze,
     scriptSettingsGet,
     scriptSettingsSave,
+    scriptuiFileDialogs,
     scriptuiGet,
     scriptuiList,
     scriptuiResize,
@@ -2851,6 +2866,7 @@ abstract final class EngineCommandIds {
     trackStatus,
     trackStop,
     trackWarpStabilizer,
+    viewActivatePane,
     viewAddGuide,
     viewAddPercentGuide,
     viewAssign3dShortcut,

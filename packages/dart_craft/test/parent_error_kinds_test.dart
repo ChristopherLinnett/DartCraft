@@ -10,6 +10,22 @@ import 'package:path/path.dart' as p;
 const _boundary =
     '$builtParentSwiftPackage/Sources/CraftBridgeFFI/Platform/Generated/craftbridge_core_ffi.swift';
 
+/// Where the parent's Swift SDK declares the refusals it makes itself, before a call reaches the boundary: each a
+/// type of its own under `CraftError`'s name, beside the boundary's cases, which no compiler holds the bridge's
+/// `switch` to.
+const _ownRefusals =
+    '$builtParentSwiftPackage/Sources/CraftBridge/CraftError.swift';
+
+/// The kinds of the refusals the parent's SDK makes itself, as the words `CraftException.fromReport` takes: the name
+/// of each error type the file declares, with its first letter lowered.
+List<String> _ownKinds(String source) => [
+  for (final match in RegExp(
+    r'^\s+public struct (\w+)\s*:[^{]*\b(?:Error|LocalizedError)\b',
+    multiLine: true,
+  ).allMatches(source))
+    match[1]!.replaceRange(0, 1, match[1]![0].toLowerCase()),
+];
+
 /// The kinds the parent's `CraftError` has, as the words `CraftException.fromReport` takes: each case's name with
 /// its first letter lowered.
 List<String> _parentKinds(String source) {
@@ -40,9 +56,15 @@ void main() {
       isTrue,
       reason: 'the built parent in ${built.path} has no $_boundary',
     );
+    final own = File(p.join(built.path, _ownRefusals));
+    expect(
+      own.existsSync(),
+      isTrue,
+      reason: 'the built parent in ${built.path} has no $_ownRefusals',
+    );
     final kinds = _parentKinds(file.readAsStringSync());
     expect(kinds, isNotEmpty);
-    for (final kind in kinds) {
+    for (final kind in [...kinds, ..._ownKinds(own.readAsStringSync())]) {
       final failure = CraftException.fromReport(
         kind: kind,
         message: 'the words',
@@ -57,6 +79,19 @@ void main() {
       );
     }
   }, skip: runWithoutParent());
+
+  test(
+    'the kinds of the parent SDK\'s own refusals are read from the types its source declares',
+    () {
+      expect(
+        _ownKinds(
+          'extension CraftError {\n    public struct ProjectReplaced: LocalizedError {\n        public let detail: String\n'
+          '    }\n    struct Hidden: Error {}\n    public struct Note {}\n}\n',
+        ),
+        ['projectReplaced'],
+      );
+    },
+  );
 
   test('the kinds are read from the parent\'s source of the boundary', () {
     expect(

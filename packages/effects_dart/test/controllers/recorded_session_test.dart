@@ -127,7 +127,7 @@ void main() {
             .having(
               (CommandFailedException e) => e.message,
               'message',
-              'layer.timing: no layer 999 (use a layer id, "#n" or a name '
+              'layer.timing: no layer 999 (use a layer id, "@id", "#n" or a name '
                   'from comp.info)',
             ),
       ),

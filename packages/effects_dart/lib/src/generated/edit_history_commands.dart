@@ -13,31 +13,34 @@ final class EditHistoryCommands {
 
   /// History.
   ///
-  /// The engine describes its parameters as: {steps?: n (undo n steps), redo?: n}
+  /// The engine describes its parameters as: {steps?: n (undo n steps), redo?: n, expect?: state id (refused when it is not the current state)}
   ///
   /// - [steps]: The key `steps`: steps?: n (undo n steps)
   /// - [redo]: The key `redo`: redo?: n
+  /// - [expect]: The key `expect`: expect?: state id (refused when it is not the current state)
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> call({
     num? steps,
     num? redo,
+    Object? expect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'edit.history',
-    <String, Object?>{'steps': steps, 'redo': redo},
+    <String, Object?>{'steps': steps, 'redo': redo, 'expect': expect},
     extra: extra,
   );
 
   /// Go to History State.
   ///
-  /// The engine describes its parameters as: {index? (from edit.history.list) | id? | steps? (negative = back along the line)}
+  /// The engine describes its parameters as: {index? (from edit.history.list) | id? | steps? (negative = back along the line), expect?: state id (refused when it is not the current state)}
   ///
   /// - [index]: The key `index`: index? (from edit.history.list) | id? | steps? (negative = back along the line)
   /// - [id]: The key `id`: index? (from edit.history.list) | id? | steps? (negative = back along the line)
   /// - [steps]: The key `steps`: index? (from edit.history.list) | id? | steps? (negative = back along the line)
+  /// - [expect]: The key `expect`: expect?: state id (refused when it is not the current state)
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -45,11 +48,17 @@ final class EditHistoryCommands {
     Object? index,
     Object? id,
     Object? steps,
+    Object? expect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'edit.history.goto',
-    <String, Object?>{'index': index, 'id': id, 'steps': steps},
+    <String, Object?>{
+      'index': index,
+      'id': id,
+      'steps': steps,
+      'expect': expect,
+    },
     extra: extra,
   );
 

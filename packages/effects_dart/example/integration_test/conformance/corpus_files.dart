@@ -1,6 +1,8 @@
-// Where the parent's conformance corpus lies among the example's assets, named once for the tests
-// that read it and for `tool/conformance_corpus.dart`, which puts it there. It imports nothing, so
-// the tool runs on the plain Dart VM.
+// Where the parent's conformance corpus lies among the example's assets, and how its lines name
+// the folder an engine runs in, named once for the tests that read it, for
+// `tool/conformance_corpus.dart`, which puts it there, and for `tool/record_sessions.dart`, whose
+// recipes name that folder as the corpus does. It imports nothing, so the tools run on the plain
+// Dart VM.
 
 /// The folder of the corpus among the example's assets, from the example's root.
 const String corpusFolder = 'assets/conformance';
@@ -14,6 +16,11 @@ const String fixturesFolder = 'fixtures';
 
 /// The file beside the corpus that names the parent it was put there for.
 const String corpusStamp = 'corpus.parent';
+
+/// Where the folder an engine runs in goes in a line it is sent, as the corpus writes it and the
+/// recordings' recipes (`tool/record_sessions.dart`) take it: an engine takes only absolute paths
+/// of the files it reads and writes, and the folder is not known until the engine runs.
+const String containerMarker = '<container>';
 
 /// What puts the corpus where the app reads it, which a failure names.
 const String corpusCommand =

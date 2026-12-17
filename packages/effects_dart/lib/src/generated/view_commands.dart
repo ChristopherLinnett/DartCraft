@@ -30,6 +30,26 @@ final class ViewCommands {
   /// The `view.res` commands.
   ViewResCommands get res => ViewResCommands(_engine);
 
+  /// Activate Pane.
+  ///
+  /// The engine describes its parameters as: {position: 0..3 (a pane the view layout shows: top-left, top-right, bottom-left, bottom-right), comp?} → {position, view}
+  ///
+  /// - [position]: The key `position`: position: 0..3 (a pane the view layout shows: top-left, top-right, bottom-left, bottom-right)
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The engine's reply.
+  /// - Throws: Whatever the engine refuses the call with.
+  Future<Object?> activatePane({
+    required Object position,
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.command(
+    _engine,
+    'view.activatePane',
+    <String, Object?>{'position': position, 'comp': comp},
+    extra: extra,
+  );
+
   /// Add Guide.
   ///
   /// The engine describes its parameters as: {orientation?: vertical|horizontal, position? (comp px, or percent with percent: true), percent?: bool}
@@ -321,7 +341,7 @@ final class ViewCommands {
 
   /// 3D View State.
   ///
-  /// The engine describes its parameters as: {comp?} → current 3D view, view camera, active camera layer, lights
+  /// The engine describes its parameters as: {comp?} → current 3D view (the active pane's), activePosition, view of each position, view camera, active camera layer, lights
   ///
   /// - [comp]: The key `comp`: comp?
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
@@ -402,7 +422,7 @@ final class ViewCommands {
 
   /// Switch View Layout.
   ///
-  /// The engine describes its parameters as: {views: 1|2|4}
+  /// The engine describes its parameters as: {views: 1|2|4} (2 views show the left and right panes: the right one becomes active when the active pane is not shown)
   ///
   /// - [views]: The key `views`: views: 1|2|4
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
@@ -667,23 +687,30 @@ final class ViewCommands {
 
   /// Set View of Pane.
   ///
-  /// The engine describes its parameters as: {pane: 0 (main) | 1 | 2 | 3, view: activeCamera|default|front|left|top|back|right|bottom|custom1|custom2|custom3, comp?}
+  /// The engine describes its parameters as: {pane?: 0 (the active pane) | 1 | 2 | 3 (= position pane - 1), position?: 0..3 (top-left, top-right, bottom-left, bottom-right; instead of pane), view: activeCamera|default|front|left|top|back|right|bottom|custom1|custom2|custom3, comp?} → {position, view, views, positions, activePosition, pane (when given)}
   ///
-  /// - [pane]: The key `pane`: pane: 0 (main) | 1 | 2 | 3
+  /// - [pane]: The key `pane`: pane?: 0 (the active pane) | 1 | 2 | 3 (= position pane - 1)
+  /// - [position]: The key `position`: position?: 0..3 (top-left, top-right, bottom-left, bottom-right; instead of pane)
   /// - [view]: The key `view`: view: activeCamera|default|front|left|top|back|right|bottom|custom1|custom2|custom3
   /// - [comp]: The key `comp`: comp?
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> setPaneView({
-    required Object pane,
+    Object? pane,
+    Object? position,
     required ViewSetPaneViewView view,
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.setPaneView',
-    <String, Object?>{'pane': pane, 'view': view, 'comp': comp},
+    <String, Object?>{
+      'pane': pane,
+      'position': position,
+      'view': view,
+      'comp': comp,
+    },
     extra: extra,
   );
 

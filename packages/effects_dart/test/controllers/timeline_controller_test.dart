@@ -312,6 +312,7 @@ void main() {
       expect(keys.single, startsWith('effects_dart.'));
       await rig.undoRestores(before);
       expect(jsonDecode(rig.session.answered.last.line.text), <String, Object?>{
+        'steps': 1,
         'undone': 'Layer Timing',
       });
     });
@@ -421,6 +422,7 @@ void main() {
         EngineCommandIds.editUndo,
       ]);
       expect(jsonDecode(rig.session.answered.last.line.text), <String, Object?>{
+        'steps': 1,
         'undone': 'Layer Timing',
       });
     });
@@ -858,7 +860,7 @@ void main() {
         throwsA(
           refusedCommand(
             EngineCommandIds.layerTiming,
-            'no layer 999 (use a layer id, "#n" or a name from comp.info)',
+            'no layer 999 (use a layer id, "@id", "#n" or a name from comp.info)',
           ),
         ),
       );
@@ -911,7 +913,7 @@ void main() {
         throwsA(
           refusedCommand(
             EngineCommandIds.engineBatch,
-            'step 2 (edit.splitLayer): no layer 999 (use a layer id, "#n" or '
+            'step 2 (edit.splitLayer): no layer 999 (use a layer id, "@id", "#n" or '
             'a name from comp.info); the batch was rolled back (nothing '
             'changed)',
           ),
@@ -1240,6 +1242,7 @@ void main() {
         EngineCommandIds.editUndo,
       ]);
       expect(jsonDecode(commands.last.text), <String, Object?>{
+        'steps': 1,
         'undone': TimelineController.splitStepName,
       });
     });
@@ -1251,6 +1254,7 @@ void main() {
       await rig.timeline.split(composition: main_, layers: <int>[a, b]);
       await rig.undoRestores(before);
       expect(jsonDecode(rig.session.answered.last.line.text), <String, Object?>{
+        'steps': 1,
         'undone': TimelineController.splitStepName,
       });
     });

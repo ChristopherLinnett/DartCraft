@@ -138,9 +138,12 @@ final class CameraCommands {
 
   /// Dolly Camera.
   ///
-  /// The engine describes its parameters as: {amount (px, + = forward), layer?, merge?}
+  /// The engine describes its parameters as: {amount (px, + = forward), mode?: towardsCursor|toCursor|toCameraPoi (alias toCameraTarget; default: along the view axis), cursor? \[x,y\], point? \[x,y,z\], layer?, merge?} — returns `pivot` (null: the point of interest or, without mode, the view axis)
   ///
   /// - [amount]: The key `amount`: amount (px, + = forward)
+  /// - [mode]: The key `mode`: mode?: towardsCursor|toCursor|toCameraPoi (alias toCameraTarget; default: along the view axis)
+  /// - [cursor]: The key `cursor`: cursor? \[x,y\]
+  /// - [point]: The key `point`: point? \[x,y,z\]
   /// - [layer]: The key `layer`: layer?
   /// - [merge]: The key `merge`: merge?
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
@@ -148,15 +151,21 @@ final class CameraCommands {
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> dolly({
     required Object amount,
+    CameraDollyMode? mode,
+    Vec2? cursor,
+    Vec3? point,
     Object? layer,
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'camera.dolly',
-    <String, Object?>{'amount': amount, 'layer': layer, 'merge': merge},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'camera.dolly', <String, Object?>{
+        'amount': amount,
+        'mode': mode,
+        'cursor': cursor,
+        'point': point,
+        'layer': layer,
+        'merge': merge,
+      }, extra: extra);
 
   /// Export Scene to Blender.
   ///
@@ -281,12 +290,15 @@ final class CameraCommands {
 
   /// Orbit Camera.
   ///
-  /// The engine describes its parameters as: {yaw|dx deg, pitch|dy deg, layer?, merge?} — current 3D view (camera layer in Active Camera)
+  /// The engine describes its parameters as: {yaw|dx deg, pitch|dy deg, mode?: aroundCursor|aroundScene|aroundCameraPoi (default; alias aroundCameraTarget), cursor? \[x,y\] comp px, point? \[x,y,z\] pivot, layer?, merge?} — current 3D view (camera layer in Active Camera); returns `pivot`, the world point used (null when the tool works about the point of interest)
   ///
   /// - [yaw]: The key `yaw`: yaw|dx deg
   /// - [dx]: The key `dx`: yaw|dx deg
   /// - [pitch]: The key `pitch`: pitch|dy deg
   /// - [dy]: The key `dy`: pitch|dy deg
+  /// - [mode]: The key `mode`: mode?: aroundCursor|aroundScene|aroundCameraPoi (default; alias aroundCameraTarget)
+  /// - [cursor]: The key `cursor`: cursor? \[x,y\] comp px
+  /// - [point]: The key `point`: point? \[x,y,z\] pivot
   /// - [layer]: The key `layer`: layer?
   /// - [merge]: The key `merge`: merge?
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
@@ -297,6 +309,9 @@ final class CameraCommands {
     Object? dx,
     Object? pitch,
     Object? dy,
+    CameraOrbitMode? mode,
+    Object? cursor,
+    Object? point,
     Object? layer,
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -306,6 +321,9 @@ final class CameraCommands {
         'dx': dx,
         'pitch': pitch,
         'dy': dy,
+        'mode': mode,
+        'cursor': cursor,
+        'point': point,
         'layer': layer,
         'merge': merge,
       }, extra: extra);
@@ -332,10 +350,13 @@ final class CameraCommands {
 
   /// Pan Camera.
   ///
-  /// The engine describes its parameters as: {dx, dy (comp px), layer?, merge?}
+  /// The engine describes its parameters as: {dx, dy (comp px), mode?: underCursor|cameraPoi (default; alias toCameraTarget), cursor? \[x,y\], point? \[x,y,z\], layer?, merge?} — returns `pivot` (null: the point of interest)
   ///
   /// - [dx]: The key `dx`: dx
   /// - [dy]: The key `dy`: dy (comp px)
+  /// - [mode]: The key `mode`: mode?: underCursor|cameraPoi (default; alias toCameraTarget)
+  /// - [cursor]: The key `cursor`: cursor? \[x,y\]
+  /// - [point]: The key `point`: point? \[x,y,z\]
   /// - [layer]: The key `layer`: layer?
   /// - [merge]: The key `merge`: merge?
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
@@ -344,12 +365,18 @@ final class CameraCommands {
   Future<Object?> pan({
     required Object dx,
     required Object dy,
+    CameraPanMode? mode,
+    Vec2? cursor,
+    Vec3? point,
     Object? layer,
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'camera.pan', <String, Object?>{
     'dx': dx,
     'dy': dy,
+    'mode': mode,
+    'cursor': cursor,
+    'point': point,
     'layer': layer,
     'merge': merge,
   }, extra: extra);
@@ -505,6 +532,98 @@ final class CameraCommands {
 extension CameraCommandsOnEffectsEngine on EffectsEngine {
   /// The `camera` commands.
   CameraCommands get camera => CameraCommands(this);
+}
+
+/// The values the engine accepts for the key `mode` of `camera.dolly`.
+final class CameraDollyMode implements JsonRepresentable {
+  /// The value of a word, one listed here or one the engine added since; the engine checks it.
+  const CameraDollyMode(this.word);
+
+  /// The word the engine takes for this value.
+  final String word;
+
+  /// The value `towardsCursor`.
+  static const CameraDollyMode towardsCursor = CameraDollyMode('towardsCursor');
+
+  /// The value `toCursor`.
+  static const CameraDollyMode toCursor = CameraDollyMode('toCursor');
+
+  /// The value `toCameraPoi`.
+  static const CameraDollyMode toCameraPoi = CameraDollyMode('toCameraPoi');
+
+  @override
+  String toJson() => word;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CameraDollyMode && other.word == word;
+
+  @override
+  int get hashCode => word.hashCode;
+
+  @override
+  String toString() => 'CameraDollyMode($word)';
+}
+
+/// The values the engine accepts for the key `mode` of `camera.orbit`.
+final class CameraOrbitMode implements JsonRepresentable {
+  /// The value of a word, one listed here or one the engine added since; the engine checks it.
+  const CameraOrbitMode(this.word);
+
+  /// The word the engine takes for this value.
+  final String word;
+
+  /// The value `aroundCursor`.
+  static const CameraOrbitMode aroundCursor = CameraOrbitMode('aroundCursor');
+
+  /// The value `aroundScene`.
+  static const CameraOrbitMode aroundScene = CameraOrbitMode('aroundScene');
+
+  /// The value `aroundCameraPoi`.
+  static const CameraOrbitMode aroundCameraPoi = CameraOrbitMode(
+    'aroundCameraPoi',
+  );
+
+  @override
+  String toJson() => word;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CameraOrbitMode && other.word == word;
+
+  @override
+  int get hashCode => word.hashCode;
+
+  @override
+  String toString() => 'CameraOrbitMode($word)';
+}
+
+/// The values the engine accepts for the key `mode` of `camera.pan`.
+final class CameraPanMode implements JsonRepresentable {
+  /// The value of a word, one listed here or one the engine added since; the engine checks it.
+  const CameraPanMode(this.word);
+
+  /// The word the engine takes for this value.
+  final String word;
+
+  /// The value `underCursor`.
+  static const CameraPanMode underCursor = CameraPanMode('underCursor');
+
+  /// The value `cameraPoi`.
+  static const CameraPanMode cameraPoi = CameraPanMode('cameraPoi');
+
+  @override
+  String toJson() => word;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CameraPanMode && other.word == word;
+
+  @override
+  int get hashCode => word.hashCode;
+
+  @override
+  String toString() => 'CameraPanMode($word)';
 }
 
 /// The values the engine accepts for the key `configuration` of `camera.stereoRig`.

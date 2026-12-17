@@ -246,6 +246,7 @@ void main() {
       ('io', {'detail': 'd'}, isA<IoException>()),
       ('gpu', {'detail': 'd'}, isA<GpuException>()),
       ('internal', {'detail': 'd'}, isA<InternalErrorException>()),
+      ('projectReplaced', {'detail': 'd'}, isA<ProjectReplacedException>()),
     ];
     for (final (kind, details, matcher) in reports) {
       test('as $kind ends as its type, and its stream closes', () async {

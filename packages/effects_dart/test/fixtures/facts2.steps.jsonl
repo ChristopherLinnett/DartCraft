@@ -133,8 +133,8 @@
 {"jsonrpc":"2.0","id":133,"method":"tools/call","params":{"name":"set_property","arguments":{"comp":"C0","layer":"L0_1","path":"transform/opacity","value":33.0}}}
 {"jsonrpc":"2.0","id":134,"method":"tools/call","params":{"name":"undo","arguments":{}}}
 {"jsonrpc":"2.0","id":135,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":"C0","layer":"L0_1","path":"transform/opacity"}}}
-{"jsonrpc":"2.0","id":136,"method":"tools/call","params":{"name":"save_project","arguments":{"path":"a1b.ecproj"}}}
-{"jsonrpc":"2.0","id":137,"method":"tools/call","params":{"name":"open_project","arguments":{"path":"a1b.ecproj"}}}
+{"jsonrpc":"2.0","id":136,"method":"tools/call","params":{"name":"save_project","arguments":{"path":"<container>/a1b.ecproj"}}}
+{"jsonrpc":"2.0","id":137,"method":"tools/call","params":{"name":"open_project","arguments":{"path":"<container>/a1b.ecproj"}}}
 {"jsonrpc":"2.0","id":138,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":"C0","layer":"L0_1","path":"transform/opacity"}}}
 {"jsonrpc":"2.0","id":"case: ids_deleted","method":"ping"}
 {"jsonrpc":"2.0","id":140,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"comp.open","params":{"comp":"C0"}}}}

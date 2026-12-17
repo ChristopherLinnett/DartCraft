@@ -11,13 +11,17 @@ import 'package:craft_gate/craft_gate.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
+import '../example/integration_test/conformance/corpus_files.dart'
+    show containerMarker;
 import '../example/integration_test/reply_shapes.dart';
 import '../tool/record_sessions.dart';
 import 'support/recorded_engine.dart' show fixtures;
 
 /// A stand-in for the engine's command line: it answers each line it is sent with a reply that
 /// holds the line's id and, in a result, an address that differs in every run, and it ends when
-/// its input does, or within 5 seconds of hearing nothing. It never starts the real command line.
+/// its input does, or within 5 seconds of hearing nothing. A line of the method `where` is answered
+/// with the arguments the stand-in was started with, the folder it runs in and the line as it came.
+/// It never starts the real command line.
 const String standInEngine = r'''#!/bin/bash
 count=0
 while IFS= read -r -t 5 line; do
@@ -35,6 +39,8 @@ while IFS= read -r -t 5 line; do
     printf '[%s]\n' "$answers"
   elif [[ "$line" == *'"method":"folder"'* ]]; then
     printf '{"id":%s,"jsonrpc":"2.0","result":{"folder":"%s"}}\n' "$id" "$(ls -ln *.png | awk '{printf "%s %s, ", $9, $5}')"
+  elif [[ "$line" == *'"method":"where"'* ]]; then
+    printf '{"id":%s,"jsonrpc":"2.0","result":{"arguments":"%s","here":"%s","sent":%s}}\n' "$id" "$*" "$(pwd -P)" "$line"
   else
     printf '{"id":%s,"jsonrpc":"2.0","result":{"address":"s%s%s"}}\n' "$id" "$RANDOM" "$RANDOM"
   fi
@@ -293,6 +299,29 @@ void main() {
       expect(replies, hasLength(3));
       expect(jsonDecode(replies[0]), containsPair('id', 'case: a'));
       expect(jsonDecode(replies[2]), containsPair('id', 3));
+    });
+
+    test('runs the engine with the folder it runs in as the one folder it reads and writes, and '
+        'sends a line with that folder\'s path where the line names the folder', () async {
+      final List<String> replies = await replay(engineFile(), <String>[
+        '{"jsonrpc":"2.0","id":1,"method":"where","params":{"path":"$containerMarker/$tinyPicture",'
+            '"paths":["$containerMarker/a.png","$containerMarker/b.png"]}}',
+      ], pause: noPause);
+      final Map<String, Object?> answer =
+          (jsonDecode(replies.single)! as Map<String, Object?>)['result']!
+              as Map<String, Object?>;
+      expect(
+        answer['arguments'],
+        'mcp --empty --automation-read-root . --automation-write-root .',
+      );
+      final String here = answer['here']! as String;
+      expect(
+        (answer['sent']! as Map<String, Object?>)['params'],
+        <String, Object?>{
+          'path': '$here/$tinyPicture',
+          'paths': <String>['$here/a.png', '$here/b.png'],
+        },
+      );
     });
 
     test('waits once after the answer to a mark, and after no other, whatever '

@@ -8,6 +8,8 @@ import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/state/document_jobs.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../example/integration_test/conformance/corpus_files.dart'
+    show containerMarker;
 import '../support/document_harness.dart';
 import '../support/engine_life.dart';
 import '../support/recorded_engine.dart';
@@ -90,7 +92,7 @@ final class ImportRig {
     await document.engine.exec(
       'file.import',
       params: <String, Object?>{
-        'paths': <String>['tiny.png'],
+        'paths': <String>['$containerMarker/tiny.png'],
         'background': true,
       },
     );
@@ -190,7 +192,7 @@ void main() {
         await document.engine.exec(
           'file.import',
           params: <String, Object?>{
-            'paths': <String>['missing.png'],
+            'paths': <String>['$containerMarker/missing.png'],
             'background': true,
           },
         );
@@ -207,7 +209,8 @@ void main() {
         expect(document.jobs.value!.finished.last.id, 'task:2');
         expect(
           document.jobs.value!.finished.last.message,
-          startsWith('Imported 0 items. missing.png: I/O error'),
+          // The engine names the file by the path the recipe gave it, in the folder the recording ran in.
+          matches(RegExp(r'^Imported 0 items\. /\S+/missing\.png: I/O error')),
         );
       },
     );

@@ -224,19 +224,21 @@ final class EssentialCommands {
 
   /// Essential Properties of a precomp layer.
   ///
-  /// The engine describes its parameters as: {layer}
+  /// The engine describes its parameters as: {instance? | layer}
   ///
-  /// - [layer]: The key `layer`: layer
+  /// - [instance]: The key `instance`: instance? | layer
+  /// - [layer]: The key `layer`: instance? | layer
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> instance({
-    required Object layer,
+    Object? instance,
+    Object? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'essential.instance',
-    <String, Object?>{'layer': layer},
+    <String, Object?>{'instance': instance, 'layer': layer},
     extra: extra,
   );
 
@@ -323,21 +325,23 @@ final class EssentialCommands {
 
   /// Push Override Values to Source.
   ///
-  /// The engine describes its parameters as: {layer, control? (default: all overridden)}
+  /// The engine describes its parameters as: {instance? | layer, control? (default: all overridden)}
   ///
-  /// - [layer]: The key `layer`: layer
+  /// - [instance]: The key `instance`: instance? | layer
+  /// - [layer]: The key `layer`: instance? | layer
   /// - [control]: The key `control`: control? (default: all overridden)
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> pushToComp({
-    required Object layer,
+    Object? instance,
+    Object? layer,
     Object? control,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'essential.pushToComp',
-    <String, Object?>{'layer': layer, 'control': control},
+    <String, Object?>{'instance': instance, 'layer': layer, 'control': control},
     extra: extra,
   );
 
@@ -385,29 +389,32 @@ final class EssentialCommands {
 
   /// Revert.
   ///
-  /// The engine describes its parameters as: {layer, control? (default: all overridden)}
+  /// The engine describes its parameters as: {instance? | layer, control? (default: all overridden)}
   ///
-  /// - [layer]: The key `layer`: layer
+  /// - [instance]: The key `instance`: instance? | layer
+  /// - [layer]: The key `layer`: instance? | layer
   /// - [control]: The key `control`: control? (default: all overridden)
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> revert({
-    required Object layer,
+    Object? instance,
+    Object? layer,
     Object? control,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'essential.revert',
-    <String, Object?>{'layer': layer, 'control': control},
+    <String, Object?>{'instance': instance, 'layer': layer, 'control': control},
     extra: extra,
   );
 
   /// Set Essential Property.
   ///
-  /// The engine describes its parameters as: {layer, control: id|name, value | item (media)}
+  /// The engine describes its parameters as: {instance? | layer, control: id|name, value | item (media)}
   ///
-  /// - [layer]: The key `layer`: layer
+  /// - [instance]: The key `instance`: instance? | layer
+  /// - [layer]: The key `layer`: instance? | layer
   /// - [control]: The key `control`: control: id|name
   /// - [value]: The key `value`: value | item (media)
   /// - [item]: The key `item`: value | item (media)
@@ -415,13 +422,15 @@ final class EssentialCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> set_({
-    required Object layer,
+    Object? instance,
+    Object? layer,
     required ItemReference control,
     Object? value,
     Object? item,
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'essential.set', <String, Object?>{
+        'instance': instance,
         'layer': layer,
         'control': control,
         'value': value,

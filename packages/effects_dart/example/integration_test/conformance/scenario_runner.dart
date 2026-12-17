@@ -21,10 +21,7 @@ import 'package:integration_waits/waits.dart';
 import '../pixels.dart';
 import '../support.dart' show namesIn;
 import 'corpus.dart';
-
-/// Where the scenario's folder goes in a text of the corpus: the engine takes absolute paths, and
-/// the folder is not known until the scenario runs.
-const String containerMarker = '<container>';
+import 'corpus_files.dart' show containerMarker;
 
 /// A failure of the runner, not of the plug-in: the scenario cannot be judged.
 final class RunnerFailure implements Exception {
@@ -150,6 +147,7 @@ String kindOf(CraftException error) => switch (error) {
   GpuException() => 'Gpu',
   ReplyTooLargeException() => 'ReplyTooLarge',
   InternalErrorException() => 'Internal',
+  ProjectReplacedException() => 'ProjectReplaced',
 };
 
 /// A call that failed, as the document its step prints: a failure is an answer a scenario can

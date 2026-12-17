@@ -1314,10 +1314,15 @@ void main() {
       ).finished.last;
       expect(failed.id, 'task:2');
       expect(failed.status, 'done');
+      // The engine names the file by the path the recipe gave it, in the folder the recording ran in.
       expect(
         failed.message,
-        'Imported 0 items. missing.png: I/O error: missing.png: No such file '
-        'or directory (os error 2)',
+        matches(
+          RegExp(
+            r'^Imported 0 items\. (/\S+)/missing\.png: I/O error: \1/missing\.png: '
+            r'No such file or directory \(os error 2\)$',
+          ),
+        ),
       );
       expect((failed.result! as Map<Object?, Object?>)['items'], isEmpty);
     });

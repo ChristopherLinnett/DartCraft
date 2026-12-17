@@ -1,5 +1,6 @@
 // Why a call was refused: one exception type for each kind of refusal the parent SDK can answer
-// with, and the one function that makes the right one from what the bridge reports.
+// with, its own among them, and the one function that makes the right one from what the bridge
+// reports.
 
 import 'package:meta/meta.dart';
 
@@ -32,7 +33,7 @@ sealed class CraftException implements Exception {
   ///
   /// - [kind]: the kind word. Each kind the parent can answer with has one, named as the parent
   ///   names it: `invalidParams`, `commandFailed`, `notFound`, `unsupported`, `cancelled`, `io`,
-  ///   `gpu` and `internal`.
+  ///   `gpu` and `internal`, the engine's, and `projectReplaced`, the parent SDK's own.
   /// - [message]: the sentence the core gives the failure, for every kind, which becomes the
   ///   exception's [CraftException.message] unchanged.
   /// - [details]: a map of the failure's own parts, read by key, whatever its key and value
@@ -96,6 +97,9 @@ sealed class CraftException implements Exception {
       'internal' => fromDetail(
         (String detail) => InternalErrorException(detail, message: message),
       ),
+      'projectReplaced' => fromDetail(
+        (String detail) => ProjectReplacedException(detail, message: message),
+      ),
       'reply-too-large' => _replyTooLarge(kind, parts, message),
       // A kind this version does not know: keep the kind word and the message, and fail as the
       // one internal kind does, so a newer parent cannot stop an app built on an older core.
@@ -151,6 +155,10 @@ sealed class CraftException implements Exception {
     ),
     InternalErrorException(:final String detail) => (
       'internal',
+      <String, Object?>{'detail': detail},
+    ),
+    ProjectReplacedException(:final String detail) => (
+      'projectReplaced',
       <String, Object?>{'detail': detail},
     ),
     ReplyTooLargeException(:final int size, :final int limit) => (
@@ -272,6 +280,17 @@ final class GpuException extends CraftException {
   const GpuException(this.detail, {required super.message});
 
   /// The device or surface that failed, in the driver's or the core's words.
+  final String detail;
+}
+
+/// The project a value holding ids was opened in has been replaced, so those ids may now name
+/// another project's items, or nothing: the parent SDK refuses a call of such a value itself,
+/// before it reaches the engine.
+final class ProjectReplacedException extends CraftException {
+  /// The refusal, with [detail] the parent SDK's sentence for it.
+  const ProjectReplacedException(this.detail, {required super.message});
+
+  /// Why the call was refused, in the parent SDK's words, which are also what its user is told.
   final String detail;
 }
 

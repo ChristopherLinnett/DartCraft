@@ -15,21 +15,30 @@ final class PathCommands {
 
   /// Convert To Bezier Path.
   ///
-  /// The engine describes its parameters as: {layer?, mask?}
+  /// The engine describes its parameters as: {layer?, layers?, mask?, items?: \[uid\]}
   ///
   /// - [layer]: The key `layer`: layer?
+  /// - [layers]: The key `layers`: layers?
   /// - [mask]: The key `mask`: mask?
+  /// - [items]: The key `items`: items?: \[uid\]
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> convertToBezier({
     Object? layer,
+    Object? layers,
     Object? mask,
+    Object? items,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'path.convertToBezier',
-    <String, Object?>{'layer': layer, 'mask': mask},
+    <String, Object?>{
+      'layer': layer,
+      'layers': layers,
+      'mask': mask,
+      'items': items,
+    },
     extra: extra,
   );
 

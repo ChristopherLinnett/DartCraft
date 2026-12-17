@@ -83,11 +83,12 @@ final class LayerCommands {
 
   /// New Mask.
   ///
-  /// The engine describes its parameters as: {layer?, shape?: rect|ellipse|rounded|polygon|star, rect? \[x,y,w,h\] (layer space; a polygon or star fits its width), roundness? (a rounded rectangle's corner radius in px; default 20), mode?}
+  /// The engine describes its parameters as: {layer?, shape?: rect|ellipse|rounded|polygon|star, rect? \[x,y,w,h\] (layer space; a polygon or star fits its width), fitToLayer? (use the full image or video layer bounds instead of rect), roundness? (a rounded rectangle's corner radius in px; default 20), mode?}
   ///
   /// - [layer]: The key `layer`: layer?
   /// - [shape]: The key `shape`: shape?: rect|ellipse|rounded|polygon|star
   /// - [rect]: The key `rect`: rect? \[x,y,w,h\] (layer space; a polygon or star fits its width)
+  /// - [fitToLayer]: The key `fitToLayer`: fitToLayer? (use the full image or video layer bounds instead of rect)
   /// - [roundness]: The key `roundness`: roundness? (a rounded rectangle's corner radius in px; default 20)
   /// - [mode]: The key `mode`: mode?
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
@@ -97,6 +98,7 @@ final class LayerCommands {
     Object? layer,
     LayerAddMaskShape? shape,
     Object? rect,
+    Object? fitToLayer,
     Object? roundness,
     Object? mode,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -105,17 +107,19 @@ final class LayerCommands {
         'layer': layer,
         'shape': shape,
         'rect': rect,
+        'fitToLayer': fitToLayer,
         'roundness': roundness,
         'mode': mode,
       }, extra: extra);
 
   /// Add (Shape).
   ///
-  /// The engine describes its parameters as: {layer?, kind: group|rect|ellipse|star|polygon|path|fill|stroke|gfill|gstroke|trim|repeater|round|offset|pucker|twist|zigzag|wiggle|wiggler|merge|frontColor|bevelColor|sideColor|backColor, group?: uid|path} → {uid, path} (frontColor…backColor: the group's Front / Bevel / Side / Back item, which colours that surface of every extruded paint in the group in Advanced 3D)
+  /// The engine describes its parameters as: {layer?, kind: group|rect|ellipse|star|polygon|path|fill|stroke|gfill|gstroke|trim|repeater|round|offset|pucker|twist|zigzag|wiggle|wiggler|merge|frontColor|bevelColor|sideColor|backColor, group?: uid|path, paint?: bool} → {uid, path} (frontColor…backColor: the group's Front / Bevel / Side / Back item, which colours that surface of every extruded paint in the group in Advanced 3D; merge with paint: Mode Add, below the last path or group, with the Tools bar's Stroke and Fill below it if no paint is there)
   ///
   /// - [layer]: The key `layer`: layer?
   /// - [kind]: The key `kind`: kind: group|rect|ellipse|star|polygon|path|fill|stroke|gfill|gstroke|trim|repeater|round|offset|pucker|twist|zigzag|wiggle|wiggler|merge|frontColor|bevelColor|sideColor|backColor
   /// - [group]: The key `group`: group?: uid|path
+  /// - [paint]: The key `paint`: paint?: bool
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -123,11 +127,17 @@ final class LayerCommands {
     Object? layer,
     required Object kind,
     Object? group,
+    bool? paint,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.addShapeItem',
-    <String, Object?>{'layer': layer, 'kind': kind, 'group': group},
+    <String, Object?>{
+      'layer': layer,
+      'kind': kind,
+      'group': group,
+      'paint': paint,
+    },
     extra: extra,
   );
 
@@ -1658,6 +1668,35 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Reset Camera Pose at Current Time.
+  ///
+  /// The engine describes its parameters as: {layer?, comp?, time?: seconds, frame?}: resets camera position, point of interest, orientation and rotation at the target time using the current lens
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [comp]: The key `comp`: comp?
+  /// - [time]: The key `time`: time?: seconds
+  /// - [frame]: The key `frame`: frame?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The engine's reply.
+  /// - Throws: Whatever the engine refuses the call with.
+  Future<Object?> resetCameraPose({
+    Object? layer,
+    Object? comp,
+    Object? time,
+    Object? frame,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.command(
+    _engine,
+    'layer.resetCameraPose',
+    <String, Object?>{
+      'layer': layer,
+      'comp': comp,
+      'time': time,
+      'frame': frame,
+    },
+    extra: extra,
+  );
+
   /// Reveal Expression Errors.
   ///
   /// The engine describes its parameters as: {comp?}
@@ -1765,9 +1804,9 @@ final class LayerCommands {
 
   /// Select Layers.
   ///
-  /// The engine describes its parameters as: {layers: \[id|name|#n\], add?, toggle?}
+  /// The engine describes its parameters as: {layers: \[id|@id|name|#n\] (kept in this order: the selection is ordered, and add or toggle appends), add?, toggle?}
   ///
-  /// - [layers]: The key `layers`: layers: \[id|name|#n\]
+  /// - [layers]: The key `layers`: layers: \[id|@id|name|#n\] (kept in this order: the selection is ordered, and add or toggle appends)
   /// - [add]: The key `add`: add?
   /// - [toggle]: The key `toggle`: toggle?
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
@@ -1894,10 +1933,10 @@ final class LayerCommands {
 
   /// Mask Mode.
   ///
-  /// The engine describes its parameters as: {layer?, mask: index|uid|name, mode?, inverted?}
+  /// The engine describes its parameters as: {layer?, mask: index|uid|@uid|name, mode?, inverted?}
   ///
   /// - [layer]: The key `layer`: layer?
-  /// - [mask]: The key `mask`: mask: index|uid|name
+  /// - [mask]: The key `mask`: mask: index|uid|@uid|name
   /// - [mode]: The key `mode`: mode?
   /// - [inverted]: The key `inverted`: inverted?
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
@@ -1905,7 +1944,7 @@ final class LayerCommands {
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> setMask({
     Object? layer,
-    required ItemReference mask,
+    required Object mask,
     Object? mode,
     Object? inverted,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -1977,10 +2016,12 @@ final class LayerCommands {
 
   /// Edit Text.
   ///
-  /// The engine describes its parameters as: {layer?, range?: \[start, end\] (characters; default all), text? (also renames a text layer whose name still follows its text), font?, style?, size?, fill?, stroke?, applyFill?, applyStroke?, strokeWidth?, tracking?, leading?: px|"auto", baselineShift? px, hScale? %, vScale? %, tsume? %, fauxBold?, fauxItalic?, allCaps?, smallCaps?, baseline?: normal|superscript|subscript, superscript?, subscript?, kerning?: metrics|optical|number, ligatures?, discretionaryLigatures? (OpenType), contextualAlternates?, stylisticAlternates?, stylisticSets?: \[1–20\], ss01?, ss02?, ss03?, ss04?, ss05?, ss06?, ss07?, ss08?, ss09?, ss10?, ss11?, ss12?, ss13?, ss14?, ss15?, ss16?, ss17?, ss18?, ss19?, ss20?, swash?, titling?, ordinals?, fractions?, allSmallCaps?, figureStyle?: default|lining|oldStyle, figureWidth?: default|proportional|tabular, figures?, variations?: {tag: value} (variable font axes; null resets), justify?: left|center|right|justifyLeft|justifyCenter|justifyRight|justifyAll, indentLeft?, indentRight?, indentFirst?, spaceBefore?, spaceAfter?, direction?: ltr|rtl, composer?: everyLine|singleLine, hangingPunctuation?, strokeOverFill?, lineJoin?: miter|round|bevel, box?: \[x,y,w,h\]|null (layer space), vertical?}
+  /// The engine describes its parameters as: {layer?, selected? (every selected, unlocked text layer, none if no layer qualifies; if `layer` names a layer outside the selection, only that layer; not with a range), layers?: \[layer\] (those of them that are unlocked text layers, whatever is selected; not with a range), range?: \[start, end\] (characters of one layer; default all), text? (also renames a text layer whose name still follows its text), font?, style?, size?, fill?, stroke?, applyFill?, applyStroke?, strokeWidth?, tracking?, leading?: px|"auto", baselineShift? px, hScale? %, vScale? %, tsume? %, fauxBold?, fauxItalic?, allCaps?, smallCaps?, baseline?: normal|superscript|subscript, superscript?, subscript?, kerning?: metrics|optical|number, ligatures?, discretionaryLigatures? (OpenType), contextualAlternates?, stylisticAlternates?, stylisticSets?: \[1–20\], ss01?, ss02?, ss03?, ss04?, ss05?, ss06?, ss07?, ss08?, ss09?, ss10?, ss11?, ss12?, ss13?, ss14?, ss15?, ss16?, ss17?, ss18?, ss19?, ss20?, swash?, titling?, ordinals?, fractions?, allSmallCaps?, figureStyle?: default|lining|oldStyle, figureWidth?: default|proportional|tabular, figures?, variations?: {tag: value} (variable font axes; null resets), justify?: left|center|right|justifyLeft|justifyCenter|justifyRight|justifyAll, indentLeft?, indentRight?, indentFirst?, spaceBefore?, spaceAfter?, direction?: ltr|rtl, composer?: everyLine|singleLine, hangingPunctuation?, strokeOverFill?, lineJoin?: miter|round|bevel, box?: \[x,y,w,h\]|null (layer space), vertical?}
   ///
   /// - [layer]: The key `layer`: layer?
-  /// - [range]: The key `range`: range?: \[start, end\] (characters; default all)
+  /// - [selected]: The key `selected`: selected? (every selected, unlocked text layer, none if no layer qualifies; if `layer` names a layer outside the selection, only that layer; not with a range)
+  /// - [layers]: The key `layers`: layers?: \[layer\] (those of them that are unlocked text layers, whatever is selected; not with a range)
+  /// - [range]: The key `range`: range?: \[start, end\] (characters of one layer; default all)
   /// - [text]: The key `text`: text? (also renames a text layer whose name still follows its text)
   /// - [font]: The key `font`: font?
   /// - [style]: The key `style`: style?
@@ -2056,6 +2097,8 @@ final class LayerCommands {
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> setText({
     Object? layer,
+    Object? selected,
+    Object? layers,
     Object? range,
     Object? text,
     Object? font,
@@ -2131,6 +2174,8 @@ final class LayerCommands {
   }) =>
       GeneratedCommandEntry.command(_engine, 'layer.setText', <String, Object?>{
         'layer': layer,
+        'selected': selected,
+        'layers': layers,
         'range': range,
         'text': text,
         'font': font,
@@ -2519,21 +2564,33 @@ final class LayerCommands {
 
   /// Transform.
   ///
-  /// The engine describes its parameters as: {layers?, op: reset|center|fit|fitWidth|fitHeight|flipH|flipV}
+  /// The engine describes its parameters as: {layer?, layers?, op: reset|center|fit|fitWidth|fitHeight|flipH|flipV|offsetPosition, delta? \[x,y,z\] (offsetPosition translates Position and every key in parent space), merge?}
   ///
+  /// - [layer]: The key `layer`: layer?
   /// - [layers]: The key `layers`: layers?
-  /// - [op]: The key `op`: op: reset|center|fit|fitWidth|fitHeight|flipH|flipV
+  /// - [op]: The key `op`: op: reset|center|fit|fitWidth|fitHeight|flipH|flipV|offsetPosition
+  /// - [delta]: The key `delta`: delta? \[x,y,z\] (offsetPosition translates Position and every key in parent space)
+  /// - [merge]: The key `merge`: merge?
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> transform({
+    Object? layer,
     Object? layers,
     required LayerTransformOp op,
+    Vec3? delta,
+    Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.transform',
-    <String, Object?>{'layers': layers, 'op': op},
+    <String, Object?>{
+      'layer': layer,
+      'layers': layers,
+      'op': op,
+      'delta': delta,
+      'merge': merge,
+    },
     extra: extra,
   );
 
@@ -4049,6 +4106,11 @@ final class LayerTransformOp implements JsonRepresentable {
 
   /// The value `flipV`.
   static const LayerTransformOp flipV = LayerTransformOp('flipV');
+
+  /// The value `offsetPosition`.
+  static const LayerTransformOp offsetPosition = LayerTransformOp(
+    'offsetPosition',
+  );
 
   @override
   String toJson() => word;

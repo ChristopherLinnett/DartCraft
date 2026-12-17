@@ -40,7 +40,7 @@
 {"jsonrpc":"2.0","id":40,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"renderQueue.list","params":{}}}}
 {"jsonrpc":"2.0","id":41,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
 {"jsonrpc":"2.0","id":"case: e_during","method":"ping"}
-{"jsonrpc":"2.0","id":43,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"renderQueue.add","params":{"comp":"C0","output":"b2.mp4","format":"h264"}}}}
+{"jsonrpc":"2.0","id":43,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"renderQueue.add","params":{"comp":"C0","output":"<container>/b2.mp4","format":"h264"}}}}
 {"jsonrpc":"2.0","id":44,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
 {"jsonrpc":"2.0","id":45,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
 {"jsonrpc":"2.0","id":46,"method":"tools/call","params":{"name":"history","arguments":{}}}

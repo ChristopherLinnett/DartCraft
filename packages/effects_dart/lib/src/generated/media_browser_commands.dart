@@ -122,21 +122,27 @@ final class MediaBrowserCommands {
 
   /// List Folder.
   ///
-  /// The engine describes its parameters as: {path?, importableOnly?}
+  /// The engine describes its parameters as: {path?, importableOnly?, collapseSequences?: each image sequence as one entry}
   ///
   /// - [path]: The key `path`: path?
   /// - [importableOnly]: The key `importableOnly`: importableOnly?
+  /// - [collapseSequences]: The key `collapseSequences`: collapseSequences?: each image sequence as one entry
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> list({
     Object? path,
     Object? importableOnly,
+    Object? collapseSequences,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'mediaBrowser.list',
-    <String, Object?>{'path': path, 'importableOnly': importableOnly},
+    <String, Object?>{
+      'path': path,
+      'importableOnly': importableOnly,
+      'collapseSequences': collapseSequences,
+    },
     extra: extra,
   );
 

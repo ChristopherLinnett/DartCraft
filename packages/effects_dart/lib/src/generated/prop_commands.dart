@@ -157,23 +157,30 @@ final class PropCommands {
 
   /// Reorder Property Group.
   ///
-  /// The engine describes its parameters as: {layer?, prop: uid, index (1-based among its siblings)}
+  /// The engine describes its parameters as: {layer?, prop: uid, parent?: destination shape Contents uid, index (1-based in destination; siblings when parent omitted)}
   ///
   /// - [layer]: The key `layer`: layer?
   /// - [prop]: The key `prop`: prop: uid
-  /// - [index]: The key `index`: index (1-based among its siblings)
+  /// - [parent]: The key `parent`: parent?: destination shape Contents uid
+  /// - [index]: The key `index`: index (1-based in destination; siblings when parent omitted)
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> moveGroup({
     Object? layer,
     required Object prop,
+    Object? parent,
     required Object index,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'prop.moveGroup',
-    <String, Object?>{'layer': layer, 'prop': prop, 'index': index},
+    <String, Object?>{
+      'layer': layer,
+      'prop': prop,
+      'parent': parent,
+      'index': index,
+    },
     extra: extra,
   );
 

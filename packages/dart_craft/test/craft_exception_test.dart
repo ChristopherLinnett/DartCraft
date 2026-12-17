@@ -14,6 +14,11 @@ final class ReportRow {
   final String parts;
 }
 
+/// What the parent's SDKs refuse a use of a template instance with once its project has been
+/// replaced, in their own words.
+const String _replacedProject =
+    "the project this instance was opened in has been replaced: the ids it holds now name another project's items, or nothing";
+
 /// One report of each kind, each sentence in the shape the core's own gives that kind.
 const List<ReportRow> rows = <ReportRow>[
   ReportRow(
@@ -109,6 +114,14 @@ const List<ReportRow> rows = <ReportRow>[
     InternalErrorException,
     'internal | the engine has shut down',
   ),
+  // The parent SDK's own sentence, which is both its message and its detail.
+  ReportRow(
+    'projectReplaced',
+    _replacedProject,
+    <String, Object?>{'detail': _replacedProject},
+    ProjectReplacedException,
+    'projectReplaced | $_replacedProject',
+  ),
   ReportRow(
     'reply-too-large',
     'the reply is 21 bytes, over the 20 bytes the bridge carries',
@@ -137,6 +150,7 @@ String partsOf(CraftException failure) => switch (failure) {
   ReplyTooLargeException(:final int size, :final int limit) =>
     'reply-too-large | $size | $limit',
   InternalErrorException(:final String detail) => 'internal | $detail',
+  ProjectReplacedException(:final String detail) => 'projectReplaced | $detail',
 };
 
 /// [row]'s report as it comes out of a platform channel: its three parts written and read back
@@ -251,6 +265,7 @@ void main() {
         const IoException('a detail', message: 'its words'),
         const GpuException('a detail', message: 'its words'),
         const InternalErrorException('a detail', message: 'its words'),
+        const ProjectReplacedException('a detail', message: 'its words'),
         const ReplyTooLargeException(size: 21, limit: 20, message: 'its words'),
       ]) {
         expect(

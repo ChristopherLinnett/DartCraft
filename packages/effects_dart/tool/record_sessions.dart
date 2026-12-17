@@ -6,6 +6,12 @@
 // answers, and a recipe is a session that keeps only those: it makes the scene the reply is read in
 // and does not keep the rest of what the engine answered.
 //
+// The command line reads and writes only absolute paths inside the roots it is given, so it is given
+// the folder it runs in as its one read and write root, and a recipe names a file of that folder as
+// the parent's conformance corpus does, by `containerMarker` where the folder goes, which the sender
+// writes as the folder's path before it sends the line. The replies hold that path where the engine
+// names such a file.
+//
 //   dart run tool/record_sessions.dart <built parent> <folder of the fixtures>
 //       [--only <name>[,<name>…]]
 //
@@ -52,6 +58,9 @@ import 'package:craft_gate/craft_gate.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import '../example/integration_test/conformance/corpus_files.dart'
+    show containerMarker;
+
 /// The file in the fixtures that lists every recording.
 const String indexFile = 'index.json';
 
@@ -70,7 +79,8 @@ Future<void> waitAfterMark() => Future<void>.delayed(markPause);
 /// How long the engine may take to answer one line, and to end once its input is closed.
 const Duration engineWait = Duration(minutes: 2);
 
-/// The file a session's recipe imports by name, which sits in the folder the engine runs in.
+/// The file a session's recipe imports by its path in the folder the engine runs in, which holds
+/// it.
 const String tinyPicture = 'tiny.png';
 
 /// How many bytes long each picture's file is made: the picture, and after it nothing that was ever
@@ -176,9 +186,10 @@ final class RecordingFailure implements Exception {
 
 /// Sends each of [steps], the lines of a recipe, to the engine `program mcp --empty`, run in a
 /// folder of its own that holds [tinyPicture], each of [pictures] and a configuration folder of its
-/// own, so nothing of the machine changes what it answers. Each line is sent once the one before
-/// was answered, and after an answer to a mark the sender calls [pause] and waits for it. Answers
-/// the engine's reply lines, one for each step, exactly as it wrote them.
+/// own, so nothing of the machine changes what it answers, and that is the one folder it may read
+/// and write. Each line is sent with [containerMarker] written as that folder's path, once the one
+/// before was answered, and after an answer to a mark the sender calls [pause] and waits for it.
+/// Answers the engine's reply lines, one for each step, exactly as it wrote them.
 ///
 /// The engine is ended through its own handle only, and only when it does not end by itself within
 /// [wait] of its input being closed.
@@ -201,11 +212,23 @@ Future<List<String>> replay(
     for (final String picture in <String>[tinyPicture, ...pictures]) {
       putPicture(File(p.join(work.path, picture)));
     }
+    // The folder's path as it stands inside a line's JSON strings, where a recipe names the folder.
+    final String quoted = jsonEncode(work.resolveSymbolicLinksSync());
+    final String folder = quoted.substring(1, quoted.length - 1);
     final Process engine;
     try {
       engine = await Process.start(
         program.path,
-        const <String>['mcp', '--empty'],
+        // A session without a window reads and writes nothing outside the roots it is given, so
+        // the folder it runs in is both.
+        const <String>[
+          'mcp',
+          '--empty',
+          '--automation-read-root',
+          '.',
+          '--automation-write-root',
+          '.',
+        ],
         workingDirectory: work.path,
         environment: <String, String>{
           'EFFECTCRAFT_CONFIG_DIR': p.join(work.path, 'config'),
@@ -227,7 +250,7 @@ Future<List<String>> replay(
     final List<String> answers = <String>[];
     try {
       for (final String step in steps) {
-        engine.stdin.writeln(step);
+        engine.stdin.writeln(step.replaceAll(containerMarker, folder));
         await engine.stdin.flush();
         final bool answered;
         try {

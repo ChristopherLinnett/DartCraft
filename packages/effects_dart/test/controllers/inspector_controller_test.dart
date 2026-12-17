@@ -330,7 +330,10 @@ void main() {
       expect(stepKeys, hasLength(1));
       expect(stepKeys.single, startsWith('effects_dart.'));
       await rig.undoRestores(before);
-      expect(rig.lastAnswer, <String, Object?>{'undone': 'Change Property'});
+      expect(rig.lastAnswer, <String, Object?>{
+        'steps': 1,
+        'undone': 'Change Property',
+      });
     });
 
     test('a drag that is cancelled is taken back by one undo of its '
@@ -351,7 +354,10 @@ void main() {
       expect(await scrub.cancel(), isTrue);
       await rig.unchanged(before);
       expect(scrub.answered, 1);
-      expect(rig.lastAnswer, <String, Object?>{'undone': 'Change Property'});
+      expect(rig.lastAnswer, <String, Object?>{
+        'steps': 1,
+        'undone': 'Change Property',
+      });
     });
 
     test('a drag that is cancelled, whose calls changed nothing, undoes '
@@ -671,7 +677,10 @@ void main() {
         (4.5, 90.0),
       ]);
       await rig.undoRestores(before);
-      expect(rig.lastAnswer, <String, Object?>{'undone': 'Edit Keyframe'});
+      expect(rig.lastAnswer, <String, Object?>{
+        'steps': 1,
+        'undone': 'Edit Keyframe',
+      });
     });
 
     test('dragged out of the time its layer shows: the drag\'s end answers '
@@ -761,6 +770,7 @@ void main() {
       expect(keys(rig.slice.value), <(double, Object?)>[(1.0, 10.0)]);
       await rig.undoRestores(before);
       expect(rig.lastAnswer, <String, Object?>{
+        'steps': 1,
         'undone': InspectorController.removeKeyframeStepName,
       });
     });
@@ -809,6 +819,7 @@ void main() {
         EngineCommandIds.editUndo,
       ]);
       expect(jsonDecode(commands.last.text), <String, Object?>{
+        'steps': 1,
         'undone': InspectorController.removeKeyframeStepName,
       });
     });
@@ -1356,7 +1367,7 @@ void main() {
           effect: 999,
         ),
         EngineCommandIds.effectRemove,
-        'invalid parameters for `effect.remove`: no such effect',
+        'invalid parameters for `effect.remove`: no such effect 999',
       );
     });
 
@@ -1373,7 +1384,7 @@ void main() {
           index: 1,
         ),
         EngineCommandIds.effectReorder,
-        'invalid parameters for `effect.reorder`: no such effect',
+        'invalid parameters for `effect.reorder`: no such effect 999',
       );
     });
 
