@@ -268,7 +268,8 @@ final class TimelineController extends DocumentController {
     }
     final List<int> dragged = List<int>.unmodifiable(layers);
     final String undoStep = DocumentGesture.undoStepKey();
-    return beginGesture<double>(
+    return beginGestureOf<double>(
+      this,
       from: 0,
       fit: (double seconds) => _frames(seconds, frameRate) / frameRate,
       held: held == null ? null : () async => await held(dragged) / frameRate,

@@ -91,11 +91,14 @@ final class DocumentGesture<T extends Object> {
   /// [held], when given, is the gesture's one read of what the engine holds of its value, for a
   /// gesture whose calls the engine can stop short of the value they send. The gesture reads it
   /// before its first call, beside the history a cancel goes back to, so a gesture cancelled or
-  /// disposed of before both are answered sends nothing; and once each call is answered and
-  /// counted, unless the gesture is cancelled or disposed of by then: [pending] shows what that
-  /// read answers in place of the value the call sent, while that is the latest value given. What
-  /// a read of it fails with ends the gesture as a refused call does, and the call before it stays
-  /// answered.
+  /// disposed of before both are answered sends nothing, and what that read fails with ends the
+  /// gesture as a refused call does. It reads it again once each call is answered and counted,
+  /// unless the gesture is cancelled or disposed of by then: [pending] shows what that read
+  /// answers in place of the value the call sent, while that is the latest value given. That read
+  /// says what the engine made of a call it took and is no part of the call, which stays answered
+  /// whatever the read answers. What it fails with ends the gesture as a refused call does, unless
+  /// the gesture was cancelled or disposed of by the time it fails: a cancel then takes the
+  /// gesture's step back as any cancel does, and a gesture disposed of holds no error from it.
   ///
   /// A gesture made over a document that has ended is born ended.
   DocumentGesture(
@@ -226,10 +229,10 @@ final class DocumentGesture<T extends Object> {
   /// and the value it started from once its step is taken back.
   ValueListenable<T?> get pending => _pending;
 
-  /// What a call of the gesture, or a read of its `held`, was refused with, or `null` when none
-  /// was: the engine's typed error, the transport's, or an [InternalErrorException] for one that
-  /// failed with anything else. A gesture one was refused for has ended, and [end] and [cancel]
-  /// throw the same error.
+  /// What a call of the gesture was refused with, or a read of its `held` that ended it as
+  /// [DocumentGesture.new] says, or `null` when none was: the engine's typed error, the
+  /// transport's, or an [InternalErrorException] for one that failed with anything else. A gesture
+  /// one was refused for has ended, and [end] and [cancel] throw the same error.
   ValueListenable<CraftException?> get error => _error;
 
   /// Completes once every call the gesture has sent so far to change the document has been
@@ -505,8 +508,8 @@ final class DocumentGesture<T extends Object> {
     return call;
   }
 
-  /// Makes one call with [value], and never throws: what it or a read of the gesture's is refused
-  /// with ends the gesture.
+  /// Makes one call with [value], and never throws: what it is refused with ends the gesture, and
+  /// so does what a read of `held` fails with, where [DocumentGesture.new] says it does.
   ///
   /// Before its first call the gesture reads where the history stands, which is what a cancel
   /// takes it back to, and what `held` reads. A gesture that was cancelled or disposed of while
@@ -539,9 +542,19 @@ final class DocumentGesture<T extends Object> {
       if (_held case final Future<T> Function() held
           when !_cancelledOrDisposed) {
         // A gesture that is cancelled shows the value it started from once its step is taken
-        // back, and one that is disposed of shows nothing, so neither reads: a read that failed
-        // would keep a cancel from taking back the step the call made.
-        final T now = await held();
+        // back, and one that is disposed of shows nothing, so neither has a use for the read.
+        final T now;
+        try {
+          now = await held();
+        } on Object {
+          // The call landed, and the read only says what the engine made of it: a cancel or a
+          // dispose that came while it was out has already said how the gesture ends, and a
+          // failure of the read is no refusal of the call to change that.
+          if (_cancelledOrDisposed) {
+            return;
+          }
+          rethrow;
+        }
         _heldAfterSent = now;
         if (!_unsent && _phase != _Phase.ended) {
           _show(now);

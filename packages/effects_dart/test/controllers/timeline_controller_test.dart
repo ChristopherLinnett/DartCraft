@@ -666,6 +666,48 @@ void main() {
       };
     }
 
+    /// Answers the lines [transport] holds, the oldest first, until the one that waits first is the
+    /// read of the composition alone.
+    Future<void> answerUntilTheCompositionReadWaits(
+      RecordingTransport transport,
+    ) async {
+      while (!readsTheCompositionAlone(transport.held.first.line)) {
+        transport.answerHeld();
+        await settle();
+      }
+    }
+
+    /// Begins the case [name] with a drag of A's in point to [first] and on to [second], each sent
+    /// in a frame of its own, and leaves the read after the second call waiting once that call is
+    /// answered; answers the rig, the layers before the drag and the drag.
+    Future<(Rig, CompositionLayers, DocumentGesture<double>)>
+    readAfterACallWaits(String name, double first, double second) async {
+      final Rig rig = Rig(name);
+      final CompositionLayers before = await rig.before();
+      final RecordingTransport transport = rig.session.transport;
+      final DocumentGesture<double> drag = trim(rig, <int>[a], true)
+        ..update(first);
+      await rig.frame();
+      drag.update(second);
+      transport.holdLines = true;
+      await rig.frame();
+      await answerUntilTheCompositionReadWaits(transport);
+      expect(drag.answered, 2, reason: 'the call landed before its read');
+      return (rig, before, drag);
+    }
+
+    /// Fails the read of the composition that waits first in [rig]'s transport with [refusal], and
+    /// answers every other line, as the session does.
+    Future<void> failTheReadThatWaits(Rig rig) async {
+      final RecordingTransport transport = rig.session.transport;
+      failCompositionRead(rig, 1);
+      transport.holdLines = false;
+      while (transport.held.isNotEmpty) {
+        transport.answerHeld();
+      }
+      await settle();
+    }
+
     test('disposed of while the read of where its points begin waits, hands '
         'the engine no call', () async {
       final Rig rig = Rig('drag an in point');
@@ -674,10 +716,7 @@ void main() {
         ..holdLines = true;
       final DocumentGesture<double> drag = trim(rig, <int>[a], true)..update(1);
       await rig.frame();
-      while (!readsTheCompositionAlone(transport.held.first.line)) {
-        transport.answerHeld();
-        await settle();
-      }
+      await answerUntilTheCompositionReadWaits(transport);
       drag.dispose();
       transport.holdLines = false;
       transport.answerHeld();
@@ -713,14 +752,40 @@ void main() {
       await rig.frame();
       final Future<bool> cancelled = drag.cancel();
       await settle();
-      failCompositionRead(rig, 1);
+      final int reads = transport.lines.where(readsTheCompositionAlone).length;
       transport.holdRequests = false;
       transport.answerHeldRequest();
       expect(await cancelled, isTrue);
+      expect(transport.lines.where(readsTheCompositionAlone), hasLength(reads));
       await rig.read();
       expect(drag.answered, 2);
       expect(rig.layers.value, before);
       rig.session.expectDone();
+    });
+
+    test('cancelled while its read after a call that landed waits, which then '
+        'fails, takes its step back, and its cancel completes', () async {
+      final (Rig rig, CompositionLayers before, DocumentGesture<double> drag) =
+          await readAfterACallWaits('cancel a trim past a stop', 20, 5);
+      final Future<bool> cancelled = drag.cancel();
+      await settle();
+      await failTheReadThatWaits(rig);
+      expect(await cancelled, isTrue);
+      expect(drag.error.value, isNull);
+      await rig.read();
+      expect(rig.layers.value, before);
+      rig.session.expectDone();
+    });
+
+    test('disposed of while its read after a call that landed waits, which '
+        'then fails, holds no error, and its end answers nothing', () async {
+      final (Rig rig, _, DocumentGesture<double> drag) =
+          await readAfterACallWaits('drag an in point', 1, 2);
+      drag.dispose();
+      await failTheReadThatWaits(rig);
+      expect(drag.error.value, isNull);
+      expect(await drag.end(), isNull);
+      await rig.read();
     });
   });
 

@@ -58,32 +58,14 @@ abstract base class DocumentController {
   };
 
   /// Begins a gesture of this controller over its document, paced by its frames: see
-  /// [DocumentGesture.new] for [send], [from], [fit] and [held]. The gesture ends with the
-  /// controller: a controller that is disposed of disposes of it, and one begun after that is
-  /// born ended.
+  /// [DocumentGesture.new] for [send], [from] and [fit]. The gesture ends with the controller: a
+  /// controller that is disposed of disposes of it, and one begun after that is born ended.
   @protected
   DocumentGesture<T> beginGesture<T extends Object>({
     required Future<String?> Function(T value) send,
     T? from,
     T Function(T value)? fit,
-    Future<T> Function()? held,
-  }) {
-    _open.removeWhere((DocumentGesture<Object> gesture) => gesture.hasEnded);
-    final DocumentGesture<T> gesture = DocumentGesture<T>(
-      document,
-      send: send,
-      frames: _frames,
-      from: from,
-      fit: fit,
-      held: held,
-    );
-    if (_disposed) {
-      gesture.dispose();
-    } else {
-      _open.add(gesture);
-    }
-    return gesture;
-  }
+  }) => beginGestureOf<T>(this, send: send, from: from, fit: fit);
 
   /// Whether [dispose] has ended the controller.
   @protected
@@ -101,4 +83,34 @@ abstract base class DocumentController {
     }
     _open.clear();
   }
+}
+
+/// Begins a gesture of [controller] as [DocumentController.beginGesture] says, given [held] too:
+/// see [DocumentGesture.new] for it and the rest. It is the one place that method and the
+/// package's own drags begin a gesture, and the package does not export it, so a drag that reads
+/// what the engine holds adds no parameter to the method a controller of an app's own overrides.
+DocumentGesture<T> beginGestureOf<T extends Object>(
+  DocumentController controller, {
+  required Future<String?> Function(T value) send,
+  T? from,
+  T Function(T value)? fit,
+  Future<T> Function()? held,
+}) {
+  controller._open.removeWhere(
+    (DocumentGesture<Object> gesture) => gesture.hasEnded,
+  );
+  final DocumentGesture<T> gesture = DocumentGesture<T>(
+    controller.document,
+    send: send,
+    frames: controller._frames,
+    from: from,
+    fit: fit,
+    held: held,
+  );
+  if (controller._disposed) {
+    gesture.dispose();
+  } else {
+    controller._open.add(gesture);
+  }
+  return gesture;
 }

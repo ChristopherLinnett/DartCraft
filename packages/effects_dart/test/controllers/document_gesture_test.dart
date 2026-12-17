@@ -159,6 +159,30 @@ final class LooseFrames implements FramePacer {
   }
 }
 
+/// A controller of an app's own, which makes its gestures as [DocumentController] says, through
+/// an override of [DocumentController.beginGesture] written as the class declares it.
+final class AppController extends DocumentController {
+  /// A controller of [document], whose gestures are paced by [frames].
+  AppController(super.document, {super.frames});
+
+  /// How many gestures the override began.
+  int begun = 0;
+
+  @override
+  DocumentGesture<T> beginGesture<T extends Object>({
+    required Future<String?> Function(T value) send,
+    T? from,
+    T Function(T value)? fit,
+  }) {
+    begun++;
+    return super.beginGesture<T>(send: send, from: from, fit: fit);
+  }
+
+  /// Begins a gesture whose calls ask nothing of the engine.
+  DocumentGesture<double> drag() =>
+      beginGesture<double>(send: (double value) async => null);
+}
+
 void main() {
   group('a gesture sends at most one call a frame', () {
     test('many values given in one frame are one call, with the latest of '
@@ -1220,6 +1244,24 @@ void main() {
       expect(gesture.hasEnded, isTrue);
       expect(DocumentDoor.of(h.document).isBurstOpen, isFalse);
       expect(frames.isAsked, isFalse);
+    });
+  });
+
+  group('a controller of an app\'s own', () {
+    test('makes its gestures through its override of beginGesture, written as '
+        'the class declares it, and they end with it', () async {
+      final ManualFrames frames = ManualFrames();
+      final AppController controller = AppController(
+        Harness().document,
+        frames: frames,
+      );
+      final DocumentGesture<double> drag = controller.drag()..update(1);
+      expect(frames.isAsked, isTrue);
+      controller.dispose();
+      expect(drag.hasEnded, isTrue);
+      expect(frames.isAsked, isFalse);
+      expect(controller.drag().hasEnded, isTrue, reason: 'born ended');
+      expect(controller.begun, 2);
     });
   });
 
