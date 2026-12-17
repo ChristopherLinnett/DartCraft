@@ -223,40 +223,32 @@ class PreviewMessage {
 }
 
 /// One frame put into a preview's texture: the token of the source Dart gave, the composition time in seconds, the
-/// moment in microseconds on the clock of Dart's `Timeline.now`, how many frames the preview had shown by then,
-/// and how many presents it had taken as its newest by then, shown or not, which orders what one preview says as
-/// [PreviewAnswerMessage] tells. The request it names is the one the preview draws again from then on.
+/// moment in microseconds on the clock of Dart's `Timeline.now`, and how many frames the preview had shown by then,
+/// which puts every frame one preview tells or answers in order.
 class PreviewShownMessage {
   PreviewShownMessage({
     required this.token,
     required this.seconds,
     required this.presentedMicros,
     required this.drawn,
-    required this.holds,
   });
 
   int token;
   double seconds;
   int presentedMicros;
   int drawn;
-  int holds;
 }
 
 /// What a preview answers a `show`, a `stop` or the question for its newest frame with: the frame answered, or
-/// `null` where there is none; the token of the request whose picture the preview draws again, the last it took,
-/// shown or not, or `null` while it has taken none; and how many presents it had taken as its newest by then, shown
-/// or not. Of two things one preview says, an answer or a frame, the one that had taken more presents is the newer,
-/// and an older one never overrides what a newer one names.
+/// `null` where there is none, and the tokens of the requests the preview has let go of. A request is let go of once
+/// nothing of the preview can name it any more: it is not the frame shown, the picture drawn again, the play under
+/// way, or a request that waits or is being drawn. Each is named once, in the first answer after it is let go of, and
+/// until then Dart keeps its source, so every frame the preview tells or answers names a source Dart holds.
 class PreviewAnswerMessage {
-  PreviewAnswerMessage({
-    required this.shown,
-    required this.redraw,
-    required this.holds,
-  });
+  PreviewAnswerMessage({required this.shown, required this.released});
 
   PreviewShownMessage? shown;
-  int? redraw;
-  int holds;
+  List<int> released;
 }
 
 /// How a preview plays: composition times in seconds, and whether each frame drawn is reported.

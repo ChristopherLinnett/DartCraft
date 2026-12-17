@@ -133,9 +133,8 @@ internal class Preview(
     /** The last request taken, shown or not: the picture a new size or a surface handed back draws again. */
     private var last: Ask? = null
 
-    /** How many presents the preview has taken as its newest, shown or not, which orders whatever it says: see
-     * [answer]. */
-    private var holds = 0L
+    /** The tokens Dart has handed this preview that no answer has named let go of yet: see [answer]. */
+    private val handed = sortedSetOf<Long>()
     private var drawnGeneration = -1
 
     /** The generation at which the texture's picture was last drawn again and the engine refused it; -1 before. */
@@ -182,6 +181,7 @@ internal class Preview(
     ): Replied<Long> {
         val starting = Play(token, source, PlayClock(how.from, how.framesPerSecond, how.rate, how.until, how.loop), how.reportShown)
         synchronized(state) {
+            handed += token
             refuseGone()
             if (surfaceGone) {
                 throw FlutterError("preview-lost", "the preview has no surface to play on until the app is back on the screen", null)
@@ -336,6 +336,8 @@ internal class Preview(
      * under [state].
      */
     private fun queue(ask: Ask): Boolean {
+        // A play's frame brings the play's own token, which the preview holds already.
+        handed += ask.token
         if (ended) return false.also { leave(ask, null) }
         if (engineGone) return false.also { leave(ask, notStarted(engineHandle)) }
         if (ask.play == null) {
@@ -502,14 +504,13 @@ internal class Preview(
             // did not arrive. What nobody asked for, a redraw, is not counted, as [replace] leaves it uncounted too.
             counts.replaced()
         }
-        holds += 1
         last = ask
         // A frame the surface showed is the preview's newest report: the store's own, the event posted, and the
         // answer of the request it names. A present that showed nothing is no one's report: the picture still
         // shown keeps its own, and its request answers with no frame, though it is the picture drawn again.
         val report =
             if (drawn.shown) {
-                PreviewShownMessage(ask.token, ask.seconds, drawn.presentedMicros, counts.drawn, holds)
+                PreviewShownMessage(ask.token, ask.seconds, drawn.presentedMicros, counts.drawn)
                     .also { shown = it }
             } else {
                 null
@@ -572,12 +573,16 @@ internal class Preview(
     }
 
     /**
-     * What a call is answered with: [frame], where it has one, beside the token of [last] and the count of presents
-     * taken by then. A present the surface showed nothing of moves [last] with no frame to name it, so the answer
-     * names it: Dart keeps the source of the request named last, and so can name the picture drawn again. Called
-     * under [state].
+     * What a call is answered with: [frame], where it has one, and the requests let go of, as the bridge's
+     * `PreviewAnswerMessage` defines them: here, the tokens handed over that are no longer [shown], [last], [play],
+     * [inFlight] or [waiting]. Called under [state].
      */
-    private fun answer(frame: PreviewShownMessage?) = PreviewAnswerMessage(frame, last?.token, holds)
+    private fun answer(frame: PreviewShownMessage?): PreviewAnswerMessage {
+        val held = setOf(shown?.token, last?.token, play?.token, inFlight?.token, waiting?.token)
+        val released = handed.filterNot(held::contains)
+        handed.removeAll(released.toSet())
+        return PreviewAnswerMessage(frame, released)
+    }
 
     /** [ask] was overtaken before it was drawn. What nobody asked, a redraw, is not counted. */
     private fun replace(ask: Ask) {

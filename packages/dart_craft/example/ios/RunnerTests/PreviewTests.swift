@@ -331,8 +331,7 @@ import UIKit
         let shown = try await show(preview, 1.5, token: 7)
         #expect(
             shown
-                == PreviewShownMessage(
-                    token: 7, seconds: 1.5, presentedMicros: 1_005_000, drawn: 1, holds: 1)
+                == PreviewShownMessage(token: 7, seconds: 1.5, presentedMicros: 1_005_000, drawn: 1)
         )
         // The content is 1080 by 1920: fitted inside 400 by 400 it is 225 by 400, with bars at its sides.
         let picture = try #require(pixels(preview))
@@ -352,10 +351,9 @@ import UIKit
         #expect(events.compactMap(\.shown) == [shown])
         #expect(events.compactMap { $0.stats?.drawn } == [1])
         #expect(sendsOffMain.value == 0)
-        // The frame shown names its own request as the one drawn again.
+        // The frame shown is held, so no request is let go of.
         #expect(
-            try await host.shownPreview(preview: preview.preview)
-                == PreviewAnswerMessage(shown: shown, redraw: 7, holds: 1))
+            try await host.shownPreview(preview: preview.preview) == PreviewAnswerMessage(shown: shown, released: []))
     }
 
     @Test(arguments: [
@@ -664,12 +662,32 @@ import UIKit
     @Test func aRequestThatArrivesAfterANewerOneIsNotDrawnOverIt() async throws {
         let preview = try await created()
         #expect(try await show(preview, 2, token: 9)?.seconds == 2)
-        // The late request answers with no frame, beside the request the preview draws again: the newer one.
+        // The late request answers with no frame, and is let go of in that answer: nothing of the preview holds it.
         #expect(
             try await host.showPreview(preview: preview.preview, token: 3, source: source(), seconds: 1)
-                == PreviewAnswerMessage(shown: nil, redraw: 9, holds: 1))
+                == PreviewAnswerMessage(shown: nil, released: [3]))
         #expect(pixels(preview)?.seconds(x: 100, y: 5) == 2)
         #expect(try await show(preview, 3, token: 10)?.seconds == 3)
+    }
+
+    @Test func anAnswerNamesEachRequestThePreviewHasLetGoOfOnceWhenItIsNeitherShownNorDrawnAgain() async throws {
+        let preview = try await created()
+        func released(_ token: Int64) async throws -> [Int64] {
+            try await host.showPreview(preview: preview.preview, token: token, source: source(), seconds: Double(token))
+                .released
+        }
+        #expect(try await released(1) == [])
+        // The second is shown and drawn again: the first has left both places.
+        #expect(try await released(2) == [1])
+        #expect(try await host.shownPreview(preview: preview.preview).released == [])
+        #expect(try await released(4) == [2])
+        #expect(try await host.stopPreview(preview: preview.preview, token: 5).released == [])
+        // A play that reaches the preview after the stop asked after it never starts, and the next answer lets it go.
+        let late = await failure {
+            _ = try await host.playPreview(preview: preview.preview, token: 3, source: source(), play: play())
+        }
+        #expect(late?.code == "preview-play-ended")
+        #expect(try await host.shownPreview(preview: preview.preview).released == [3])
     }
 
     // MARK: the generation
@@ -1083,12 +1101,35 @@ import UIKit
             notes.value.contains { $0.hasPrefix("a play ended (it was stopped): it put 1 frames into the texture") })
     }
 
+    @Test func aFrameOfAPlayThatLeavesUndrawnLeavesWhatThePreviewLetGoOfToTheNextAnswer() async throws {
+        let preview = try await created()
+        _ = try await show(preview, 1, token: 1)
+        let started = try await played(preview, token: 2)
+        pacers.vsync(Self.t0)
+        // The play's first frame is shown and drawn again: the show has left both places, and no answer has said so.
+        // The play's own answer is what is waited for: it carries no tokens, where asking for the newest frame would
+        // hand them over.
+        _ = try await started.value
+        let rendering = Gate()
+        engine.gate.value = rendering
+        pacers.vsync(Self.t0 + 100_000)
+        await rendering.arrival()
+        pacers.vsync(Self.t0 + 200_000)
+        // The stop ends the play, so the frame that waits leaves undrawn, with no call to answer, and the stop waits
+        // for the frame being drawn.
+        let stopping = Task { try await host.stopPreview(preview: preview.preview, token: 3).released }
+        try await eventually("the stop ends the play") { self.pacers.started.value[0].stopped.value }
+        engine.gate.value = nil
+        rendering.open()
+        #expect(try await stopping.value == [1])
+    }
+
     @Test func aStopWithNothingPlayingAnswersTheLastFrameDrawnAndWaitsForNoneThatIsBeingDrawn() async throws {
         let preview = try await created()
-        // Nothing drawn and nothing taken: no frame, and no request to draw again.
+        // Nothing drawn and nothing asked: no frame, and nothing to let go of.
         #expect(
             try await host.stopPreview(preview: preview.preview, token: nextToken())
-                == PreviewAnswerMessage(shown: nil, redraw: nil, holds: 0))
+                == PreviewAnswerMessage(shown: nil, released: []))
         let drawn = try await show(preview, 1)
         let rendering = Gate()
         engine.gate.value = rendering

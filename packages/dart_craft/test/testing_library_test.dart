@@ -1720,7 +1720,7 @@ void main() {
       ),
       (
         'a call answered as the native side answers it',
-        'final report = PreviewAnswerMessage(holds: 1);',
+        'final report = PreviewAnswerMessage(released: []);',
       ),
       (
         'a whole event told as the native side tells it',

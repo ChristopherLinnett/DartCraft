@@ -786,9 +786,8 @@ struct PreviewMessage: Hashable, CustomStringConvertible {
 }
 
 /// One frame put into a preview's texture: the token of the source Dart gave, the composition time in seconds, the
-/// moment in microseconds on the clock of Dart's `Timeline.now`, how many frames the preview had shown by then,
-/// and how many presents it had taken as its newest by then, shown or not, which orders what one preview says as
-/// [PreviewAnswerMessage] tells. The request it names is the one the preview draws again from then on.
+/// moment in microseconds on the clock of Dart's `Timeline.now`, and how many frames the preview had shown by then,
+/// which puts every frame one preview tells or answers in order.
 ///
 /// Generated class from Pigeon that represents data sent in messages.
 struct PreviewShownMessage: Hashable, CustomStringConvertible {
@@ -796,7 +795,6 @@ struct PreviewShownMessage: Hashable, CustomStringConvertible {
   var seconds: Double
   var presentedMicros: Int64
   var drawn: Int64
-  var holds: Int64
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -805,14 +803,12 @@ struct PreviewShownMessage: Hashable, CustomStringConvertible {
     let seconds = pigeonVar_list[1] as! Double
     let presentedMicros = pigeonVar_list[2] as! Int64
     let drawn = pigeonVar_list[3] as! Int64
-    let holds = pigeonVar_list[4] as! Int64
 
     return PreviewShownMessage(
       token: token,
       seconds: seconds,
       presentedMicros: presentedMicros,
-      drawn: drawn,
-      holds: holds
+      drawn: drawn
     )
   }
   func toList() -> [Any?] {
@@ -821,14 +817,13 @@ struct PreviewShownMessage: Hashable, CustomStringConvertible {
       seconds,
       presentedMicros,
       drawn,
-      holds,
     ]
   }
   static func == (lhs: PreviewShownMessage, rhs: PreviewShownMessage) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return BridgePigeonInternal.deepEquals(lhs.token, rhs.token) && BridgePigeonInternal.deepEquals(lhs.seconds, rhs.seconds) && BridgePigeonInternal.deepEquals(lhs.presentedMicros, rhs.presentedMicros) && BridgePigeonInternal.deepEquals(lhs.drawn, rhs.drawn) && BridgePigeonInternal.deepEquals(lhs.holds, rhs.holds)
+    return BridgePigeonInternal.deepEquals(lhs.token, rhs.token) && BridgePigeonInternal.deepEquals(lhs.seconds, rhs.seconds) && BridgePigeonInternal.deepEquals(lhs.presentedMicros, rhs.presentedMicros) && BridgePigeonInternal.deepEquals(lhs.drawn, rhs.drawn)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -837,62 +832,56 @@ struct PreviewShownMessage: Hashable, CustomStringConvertible {
     BridgePigeonInternal.deepHash(value: seconds, hasher: &hasher)
     BridgePigeonInternal.deepHash(value: presentedMicros, hasher: &hasher)
     BridgePigeonInternal.deepHash(value: drawn, hasher: &hasher)
-    BridgePigeonInternal.deepHash(value: holds, hasher: &hasher)
   }
 
   public var description: String {
-    return "PreviewShownMessage(token: \(String(describing: token)), seconds: \(String(describing: seconds)), presentedMicros: \(String(describing: presentedMicros)), drawn: \(String(describing: drawn)), holds: \(String(describing: holds)))"
+    return "PreviewShownMessage(token: \(String(describing: token)), seconds: \(String(describing: seconds)), presentedMicros: \(String(describing: presentedMicros)), drawn: \(String(describing: drawn)))"
   }
 }
 
 /// What a preview answers a `show`, a `stop` or the question for its newest frame with: the frame answered, or
-/// `null` where there is none; the token of the request whose picture the preview draws again, the last it took,
-/// shown or not, or `null` while it has taken none; and how many presents it had taken as its newest by then, shown
-/// or not. Of two things one preview says, an answer or a frame, the one that had taken more presents is the newer,
-/// and an older one never overrides what a newer one names.
+/// `null` where there is none, and the tokens of the requests the preview has let go of. A request is let go of once
+/// nothing of the preview can name it any more: it is not the frame shown, the picture drawn again, the play under
+/// way, or a request that waits or is being drawn. Each is named once, in the first answer after it is let go of, and
+/// until then Dart keeps its source, so every frame the preview tells or answers names a source Dart holds.
 ///
 /// Generated class from Pigeon that represents data sent in messages.
 struct PreviewAnswerMessage: Hashable, CustomStringConvertible {
   var shown: PreviewShownMessage? = nil
-  var redraw: Int64? = nil
-  var holds: Int64
+  var released: [Int64]
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
   static func fromList(_ pigeonVar_list: [Any?]) -> PreviewAnswerMessage? {
     let shown: PreviewShownMessage? = nilOrValue(pigeonVar_list[0])
-    let redraw: Int64? = nilOrValue(pigeonVar_list[1])
-    let holds = pigeonVar_list[2] as! Int64
+    let released = pigeonVar_list[1] as! [Int64]
 
     return PreviewAnswerMessage(
       shown: shown,
-      redraw: redraw,
-      holds: holds
+      released: released
     )
   }
   func toList() -> [Any?] {
     return [
       shown,
-      redraw,
-      holds,
+      released,
     ]
   }
   static func == (lhs: PreviewAnswerMessage, rhs: PreviewAnswerMessage) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return BridgePigeonInternal.deepEquals(lhs.shown, rhs.shown) && BridgePigeonInternal.deepEquals(lhs.redraw, rhs.redraw) && BridgePigeonInternal.deepEquals(lhs.holds, rhs.holds)
+    return BridgePigeonInternal.deepEquals(lhs.shown, rhs.shown) && BridgePigeonInternal.deepEquals(lhs.released, rhs.released)
   }
 
   func hash(into hasher: inout Hasher) {
     hasher.combine("PreviewAnswerMessage")
     BridgePigeonInternal.deepHash(value: shown, hasher: &hasher)
-    BridgePigeonInternal.deepHash(value: redraw, hasher: &hasher)
-    BridgePigeonInternal.deepHash(value: holds, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: released, hasher: &hasher)
   }
 
   public var description: String {
-    return "PreviewAnswerMessage(shown: \(String(describing: shown)), redraw: \(String(describing: redraw)), holds: \(String(describing: holds)))"
+    return "PreviewAnswerMessage(shown: \(String(describing: shown)), released: \(String(describing: released)))"
   }
 }
 

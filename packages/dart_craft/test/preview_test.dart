@@ -16,14 +16,11 @@ PreviewShownMessage _shown(
   double seconds = 1.5,
   int presentedMicros = 1000,
   required int drawn,
-  int? holds,
 }) => PreviewShownMessage(
   token: token,
   seconds: seconds,
   presentedMicros: presentedMicros,
   drawn: drawn,
-  // A preview that showed every present it took as newest has the two counts equal.
-  holds: holds ?? drawn,
 );
 
 PreviewEventMessage _event({
@@ -253,6 +250,31 @@ void main() {
       },
     );
 
+    test('an answer whose list of requests let go of holds what is no token is '
+        'a typed error', () async {
+      final controller = await created();
+      // The answer crosses under its own codec tag, so nothing refuses it before its list is read: the
+      // refusal must come from the element, where the answer is read.
+      host.handlers['showPreview'] = (arguments) => [
+        _CrossedAnswer(<Object?>[
+          null,
+          <Object?>['no token'],
+        ]),
+      ];
+      await expectLater(
+        controller.show(source, seconds: 1),
+        throwsA(
+          isA<InternalErrorException>().having(
+            (error) => error.message,
+            'message',
+            startsWith(
+              'the bridge answered a preview call in a way this version cannot read:',
+            ),
+          ),
+        ),
+      );
+    });
+
     test('an answer older than the report already taken does not replace it, '
         'and is still what its own call answers', () async {
       final controller = await created();
@@ -332,60 +354,14 @@ void main() {
       expect(await controller.show(source, seconds: 2), isNull);
       expect(controller.handle.shown.value!.seconds, 1);
       final second = host.callsOf('showPreview').last[1]! as int;
-      // A new size draws that picture again under its own token, and the surface shows it: the preview has
-      // taken two presents as newest since the first report and shown only the second of them.
+      // A new size draws that picture again under its own token, and the surface shows it.
       await host.rawPreviewReport(
         event: _event(
-          shown: _shown(
-            second,
-            seconds: 2,
-            presentedMicros: 2000,
-            drawn: 2,
-            holds: 3,
-          ),
+          shown: _shown(second, seconds: 2, presentedMicros: 2000, drawn: 2),
         ),
       );
       expect(controller.handle.shown.value!.seconds, 2);
       expect(controller.handle.shown.value!.presentedMicros, 2000);
-    });
-
-    test('what the preview counts as newest orders reports, not what it counts '
-        'as shown', () async {
-      final controller = await created();
-      host.onPreviewShow(
-        (show) => (seconds: show.seconds, presentedMicros: 1000),
-      );
-      await controller.show(source, seconds: 1);
-      final token = host.callsOf('showPreview').single[1]! as int;
-      // No real preview pairs the counts this way: a present taken as newest without showing moves the
-      // preview's own count and not its shown count, and tells no report of itself; only the door hands a
-      // frame over with that pairing, to say the own count is what orders reports and the shown count does
-      // not.
-      await host.rawPreviewReport(
-        event: _event(
-          shown: _shown(
-            token,
-            seconds: 3,
-            presentedMicros: 2000,
-            drawn: 1,
-            holds: 2,
-          ),
-        ),
-      );
-      expect(controller.handle.shown.value!.seconds, 3);
-      // And a report whose own count does not climb is no newer, whatever its shown count pretends.
-      await host.rawPreviewReport(
-        event: _event(
-          shown: _shown(
-            token,
-            seconds: 4,
-            presentedMicros: 3000,
-            drawn: 1,
-            holds: 2,
-          ),
-        ),
-      );
-      expect(controller.handle.shown.value!.seconds, 3);
     });
 
     test('a report naming a source no call or report holds any more is '
@@ -427,11 +403,14 @@ void main() {
       expect(newest?.presentedMicros, 2000);
     });
 
-    test('the sources of refused shows are let go of as their calls end', () async {
+    test('the sources of refused shows are let go of as the next answer names '
+        'them', () async {
       final controller = await created();
-      host.onPreviewShow(
-        (show) => (seconds: show.seconds, presentedMicros: 1000),
-      );
+      host
+        ..onPreviewShow(
+          (show) => (seconds: show.seconds, presentedMicros: 1000),
+        )
+        ..onPreviewShown((_) {});
       final shown = await controller.show(source, seconds: 1);
       host.onPreviewShow(
         (_) => throw NotFoundException(
@@ -445,6 +424,8 @@ void main() {
           refusedAs<NotFoundException>('no composition 9'),
         );
       }
+      // The next answer names the refused requests the native side let go of.
+      expect(await controller.currentShown(), shown);
       final heard = <PreviewShown?>[];
       controller.handle.shown.addListener(
         () => heard.add(controller.handle.shown.value),
@@ -452,12 +433,10 @@ void main() {
       // A real preview draws no frame of a request its engine refused, and holds none of them to draw
       // again; only the door names one, with a count newer than any told, to find whether its source
       // is still held.
-      var holds = 1;
+      var drawn = 1;
       for (final call in host.callsOf('showPreview').skip(1)) {
         await host.rawPreviewReport(
-          event: _event(
-            shown: _shown(call[1]! as int, drawn: 1, holds: ++holds),
-          ),
+          event: _event(shown: _shown(call[1]! as int, drawn: ++drawn)),
         );
       }
       expect(heard, isEmpty);
@@ -511,12 +490,10 @@ void main() {
       // A real preview draws again only the last request it took, and holds none before it; only the
       // door names the nine before it, each with a count newer than any told, to find whether its
       // source is still held.
-      var holds = 11;
+      var drawn = 1;
       for (final call in host.callsOf('showPreview').skip(1).take(9)) {
         await host.rawPreviewReport(
-          event: _event(
-            shown: _shown(call[1]! as int, drawn: 1, holds: ++holds),
-          ),
+          event: _event(shown: _shown(call[1]! as int, drawn: ++drawn)),
         );
       }
       expect(heard, isEmpty);
@@ -542,6 +519,167 @@ void main() {
         );
         expect(await controller.currentShown(), shown);
         expect(await controller.stop(), shown);
+      },
+    );
+
+    test('an answer that lets go of a request whose own answer is still on its '
+        'way leaves that answer its source', () async {
+      final controller = await created();
+      final answers = [
+        Completer<PreviewAnswerMessage>(),
+        Completer<PreviewAnswerMessage>(),
+      ];
+      var asked = 0;
+      host.handlers['showPreview'] = (arguments) async => [
+        await answers[asked++].future,
+      ];
+      final first = controller.show(source, seconds: 1);
+      final second = controller.show(PreviewSource(Uint8List(1)), seconds: 2);
+      await pumpEventQueue();
+      final [older, newer] = [
+        for (final call in host.callsOf('showPreview')) call[1]! as int,
+      ];
+      // The native side drew both, and the second's answer, which lets go of the first, came before the
+      // first's own, as answers on many threads can.
+      answers[1].complete(
+        PreviewAnswerMessage(
+          shown: _shown(newer, seconds: 2, drawn: 2),
+          released: [older],
+        ),
+      );
+      await second;
+      answers[0].complete(
+        PreviewAnswerMessage(shown: _shown(older, drawn: 1), released: []),
+      );
+      expect((await first)?.source, same(source));
+    });
+
+    test('an answer that lets go of the frame a stop answers, before the '
+        "stop's own answer, leaves the stop its source", () async {
+      final controller = await created();
+      host.onPreviewShow(
+        (show) => (seconds: show.seconds, presentedMicros: 1000),
+      );
+      final shown = await controller.show(source, seconds: 1);
+      final token = host.callsOf('showPreview').single[1]! as int;
+      final stopping = Completer<PreviewAnswerMessage>();
+      host.handlers['stopPreview'] = (arguments) async => [
+        await stopping.future,
+      ];
+      final stopped = controller.stop();
+      await pumpEventQueue();
+      // A newer show was drawn once the stop was answered, and its answer, which lets go of the frame the
+      // stop answered, came first.
+      host.handlers['showPreview'] = (arguments) async => [
+        PreviewAnswerMessage(
+          shown: _shown(arguments[1]! as int, drawn: 2),
+          released: [token],
+        ),
+      ];
+      await controller.show(PreviewSource(Uint8List(1)), seconds: 2);
+      stopping.complete(
+        PreviewAnswerMessage(
+          shown: _shown(token, seconds: 1, drawn: 1),
+          released: [],
+        ),
+      );
+      expect(await stopped, shown);
+    });
+
+    /// A preview whose first frame was shown and told, then the first frame of a play at rest that tells nobody of
+    /// its frames, then, where [thenSkippedShow] says so, a show the surface showed nothing of: the play's source.
+    Future<(PreviewController, PreviewSource)> untoldPlay({
+      bool thenSkippedShow = false,
+    }) async {
+      final controller = await created();
+      host
+        ..onPreviewShow(
+          (show) => (seconds: show.seconds, presentedMicros: 1000),
+        )
+        ..onPreviewPlay((_) => (startMicros: 2000))
+        ..onPreviewShown((_) {})
+        ..onPreviewStop((_) {});
+      await controller.show(source, seconds: 1);
+      final played = PreviewSource(Uint8List(1));
+      await controller.play(
+        played,
+        from: 2,
+        framesPerSecond: 24,
+        rate: 0,
+        reportShown: false,
+      );
+      if (thenSkippedShow) {
+        host.onPreviewShow((_) => null);
+        expect(
+          await controller.show(PreviewSource(Uint8List(2)), seconds: 3),
+          isNull,
+        );
+      }
+      return (controller, played);
+    }
+
+    test('a frame a play told nobody is what a stop and the newest report '
+        'answer after a play whose first frame showed nothing', () async {
+      final (controller, played) = await untoldPlay();
+      // The surface shows nothing of the next play's first frame: that play starts all the same, and what
+      // the surface shows is still the first play's frame.
+      host.onPreviewPlay((_) => (startMicros: 3000), firstShown: false);
+      await controller.play(
+        PreviewSource(Uint8List(2)),
+        from: 3,
+        framesPerSecond: 24,
+        rate: 0,
+      );
+      expect((await controller.currentShown())?.source, same(played));
+      expect((await controller.stop())?.source, same(played));
+    });
+
+    test('a frame a play told nobody, asked for after a show that answered '
+        'nothing, becomes the report', () async {
+      final (controller, played) = await untoldPlay(thenSkippedShow: true);
+      final newest = await controller.currentShown();
+      expect(newest?.source, same(played));
+      expect(controller.handle.shown.value, newest);
+    });
+
+    test('a stop after a show that answered nothing answers the frame a play '
+        'told nobody, and the newest report after it still does', () async {
+      final (controller, played) = await untoldPlay(thenSkippedShow: true);
+      expect((await controller.stop())?.source, same(played));
+      expect((await controller.currentShown())?.source, same(played));
+    });
+
+    test(
+      'the picture of a play none of whose frames showed is drawn again '
+      'with its source after two plays replace it before either starts',
+      () async {
+        final controller = await created();
+        host.onPreviewPlay((_) => (startMicros: 1000), firstShown: false);
+        final hidden = PreviewSource(Uint8List(1));
+        await controller.play(hidden, from: 1, framesPerSecond: 24, until: 1);
+        final starting = Completer<PreviewStarted>();
+        host.onPreviewPlay((_) => starting.future);
+        final replaced = controller.play(
+          PreviewSource(Uint8List(2)),
+          from: 2,
+          framesPerSecond: 24,
+        );
+        final replacing = controller.play(
+          PreviewSource(Uint8List(3)),
+          from: 3,
+          framesPerSecond: 24,
+        );
+        await expectLater(replaced, throwsA(isA<InternalErrorException>()));
+        // A new size draws the picture the preview holds again, the first play's, and the surface shows it.
+        await host.reportPreview(
+          const PreviewReport(
+            preview: 1,
+            shown: (seconds: 1, presentedMicros: 2000),
+          ),
+        );
+        expect(controller.handle.shown.value?.source, same(hidden));
+        starting.complete((startMicros: 3000));
+        await replacing;
       },
     );
 
@@ -1445,4 +1583,15 @@ void main() {
       expect(playback(from: 0.5, rate: -1).timeAt(after(2000000)), 0);
     });
   });
+}
+
+/// A preview call's answer crossing raw `fields` under the answer's own codec tag: what the codec writes for a message
+/// is its tag and then whatever its `encode` answers, so the fields can hold what no answer built here can.
+final class _CrossedAnswer extends PreviewAnswerMessage {
+  _CrossedAnswer(this._fields) : super(shown: null, released: const []);
+
+  final List<Object?> _fields;
+
+  @override
+  Object encode() => _fields;
 }

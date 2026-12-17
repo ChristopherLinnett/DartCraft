@@ -299,7 +299,7 @@ class PreviewTest : HostTesting() {
         val preview = created(540, 960)
         clock.set(START_MICROS + 5_000)
         val shown = show(preview, 1.5, token = 7)
-        assertEquals(PreviewShownMessage(7, 1.5, START_MICROS + 5_000, 1, 1), shown)
+        assertEquals(PreviewShownMessage(7, 1.5, START_MICROS + 5_000, 1), shown)
         // The texture is sized before the frame is written, and written once.
         assertEquals(listOf("callback", "size", "load", "post"), surface.calls)
         assertEquals(listOf(PixelSize(540, 960)), surface.sizes)
@@ -309,8 +309,8 @@ class PreviewTest : HostTesting() {
         assertEquals(listOf(shown), events.mapNotNull { it.shown })
         assertEquals(1L, events.mapNotNull { it.stats }.single().drawn)
         assertTrue(events.all { it.preview == preview.preview })
-        // The frame shown names its own request as the one drawn again.
-        assertEquals(PreviewAnswerMessage(shown, 7, 1), pigeon { host.shownPreview(preview.preview) })
+        // The frame shown is held, so no request is let go of.
+        assertEquals(PreviewAnswerMessage(shown, emptyList()), pigeon { host.shownPreview(preview.preview) })
     }
 
     @Test fun `the size in use is the asked size, scaled down to where the fitted content is at its own pixels`() {
@@ -479,8 +479,8 @@ class PreviewTest : HostTesting() {
     @Test fun `a request that reaches the native side after a newer one is not drawn over it`() {
         val preview = created()
         assertEquals(2.0, show(preview, 2.0, token = 9)!!.seconds, 0.0)
-        // The late request answers with no frame, beside the request the preview draws again: the newer one.
-        assertEquals(PreviewAnswerMessage(null, 9, 1), pigeon { host.showPreview(preview.preview, 3, source(), 1.0) })
+        // The late request answers with no frame, and is let go of in that answer: nothing of the preview holds it.
+        assertEquals(PreviewAnswerMessage(null, listOf(3L)), pigeon { host.showPreview(preview.preview, 3, source(), 1.0) })
         assertEquals(listOf(2.0), surface.posts.map { it.seconds })
         assertEquals(3.0, show(preview, 3.0, token = 10)!!.seconds, 0.0)
     }
@@ -1052,8 +1052,8 @@ class PreviewTest : HostTesting() {
 
     @Test fun `a stop with nothing playing answers the last frame drawn, as it was told, and waits for none that is being drawn`() {
         val preview = created()
-        // Nothing drawn and nothing taken: no frame, no request to draw again.
-        assertEquals(PreviewAnswerMessage(null, null, 0), pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) })
+        // Nothing drawn and nothing asked: no frame, and nothing to let go of.
+        assertEquals(PreviewAnswerMessage(null, emptyList()), pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) })
         val drawn = show(preview, 1.0)
         val rendering = Gate().also { surface.loadGate = it }
         val next = showing(preview, 2.0)
@@ -1956,15 +1956,12 @@ class PreviewTest : HostTesting() {
         // surface showed nothing, as a present does when no buffer frees for it within its second.
         door.presentAnswers.add(Presented.SKIPPED)
         // A frame that reached no visible surface is no one's report: its request answers with no frame, as one a newer
-        // request replaced does, and the picture the surface still shows keeps its own report. The answer names the
-        // request as the one the preview draws again, with the present it took counted.
-        assertEquals(PreviewAnswerMessage(null, 2, 2), pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) })
+        // request replaced does, and the picture the surface still shows keeps its own report.
+        assertEquals(PreviewAnswerMessage(null, emptyList()), pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) })
         assertEquals(2, door.presents.size)
-        val still = pigeon { asking.shownPreview(preview.preview) }
-        assertEquals(1L, still.shown!!.token)
-        assertEquals(1.0, still.shown!!.seconds, 0.0)
-        assertEquals(2L, still.redraw)
-        assertEquals(2L, still.holds)
+        val still = pigeon { asking.shownPreview(preview.preview) }.shown!!
+        assertEquals(1L, still.token)
+        assertEquals(1.0, still.seconds, 0.0)
         assertEquals(listOf(1L), events().mapNotNull { it.shown }.map { it.token })
         // The shown count stands at the frame the surface showed; nothing more is told at once: counts come with
         // the next send, once their second has passed.
@@ -1979,6 +1976,25 @@ class PreviewTest : HostTesting() {
         // One send carries the counts as they stand, the skipped present's replacement among them.
         assertEquals(listOf(1L, 2L), events().mapNotNull { it.stats?.drawn })
         assertEquals(1L, events().mapNotNull { it.stats }.last().replaced)
+    }
+
+    @Test fun `an answer names each request the preview has let go of once, when it is neither shown nor drawn again`() {
+        val door = GpuStandIn()
+        val (asking, noun) = gpuDoor(door)
+        val preview = created(of = pigeon { asking.startEngine(noun, options) }, on = asking)
+
+        fun released(token: Long) = pigeon { asking.showPreview(preview.preview, token, source(), token.toDouble()) }.released
+        assertEquals(emptyList<Long>(), released(1))
+        // The surface shows nothing of the second: the first is still shown, and the second is the picture drawn again.
+        door.presentAnswers.add(Presented.SKIPPED)
+        assertEquals(emptyList<Long>(), released(2))
+        assertEquals(emptyList<Long>(), pigeon { asking.shownPreview(preview.preview) }.released)
+        // The fourth is shown and drawn again: the first and the second have left both places.
+        assertEquals(listOf(1L, 2L), released(4))
+        assertEquals(emptyList<Long>(), pigeon { asking.stopPreview(preview.preview, 5) }.released)
+        // A play that reaches the preview after the stop asked after it never starts, and the next answer lets it go.
+        assertEquals("preview-play-ended", failure { asking.playPreview(preview.preview, 3, source(), play()) }.code)
+        assertEquals(listOf(3L), pigeon { asking.shownPreview(preview.preview) }.released)
     }
 
     @Test fun `the request whose present showed nothing is drawn again, and its shown redraw is reported`() {
@@ -1997,7 +2013,6 @@ class PreviewTest : HostTesting() {
         val redrawn = shownReport()!!
         assertEquals(2.0, redrawn.seconds, 0.0)
         assertEquals(2L, redrawn.drawn)
-        assertEquals(3L, redrawn.holds)
         // The skipped present told no report of itself: the shown events name the two frames the surface showed.
         assertEquals(listOf(1L, 2L), events().mapNotNull { it.shown }.map { it.token })
     }

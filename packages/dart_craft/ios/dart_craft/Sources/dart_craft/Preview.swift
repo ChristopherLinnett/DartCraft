@@ -179,8 +179,8 @@ final class Preview: @unchecked Sendable {
     private var waiting: Ask?
     /// The last request taken: the picture leaving and coming back to the screen, or a new size, draws again.
     private var last: Ask?
-    /// How many presents the preview has taken as its newest, which orders whatever it says: see `answer(_:)`.
-    private var holds: Int64 = 0
+    /// The tokens Dart has handed this preview that no answer has named let go of yet: see `answer(_:)`.
+    private var handed = Set<Int64>()
     private var drawnGeneration = -1
 
     /// The generation at which the texture's picture was last drawn again and the engine refused it; -1 before.
@@ -255,6 +255,7 @@ final class Preview: @unchecked Sendable {
                 from: how.from, framesPerSecond: how.framesPerSecond, rate: how.rate, until: how.until, loop: how.loop),
             reportShown: how.reportShown)
         try state.withLock {
+            handed.insert(token)
             try refuseGone()
             if offScreen {
                 throw PigeonError(
@@ -397,6 +398,8 @@ final class Preview: @unchecked Sendable {
     /// Takes `ask` in, and answers whether it is to be drawn now: otherwise it waits, or is replaced or answered.
     /// Called under `state`.
     private func queue(_ ask: Ask) -> Bool {
+        // A play's frame brings the play's own token, which the preview holds already.
+        handed.insert(ask.token)
         if ended {
             leave(ask, nil)
             return false
@@ -584,10 +587,8 @@ final class Preview: @unchecked Sendable {
                 Double(presentedMicros - ask.chosenAtMicros) > max($0.clock.periodMicros, Double($0.vsyncPeriodMicros))
             } ?? false
         counts.drew(atMicros: presentedMicros, millis: renderMillis, isLate: late)
-        holds += 1
         let report = PreviewShownMessage(
-            token: ask.token, seconds: ask.seconds, presentedMicros: presentedMicros, drawn: counts.drawn,
-            holds: holds)
+            token: ask.token, seconds: ask.seconds, presentedMicros: presentedMicros, drawn: counts.drawn)
         shown = report
         last = ask
         drawnGeneration = generation
@@ -635,16 +636,21 @@ final class Preview: @unchecked Sendable {
 
     /// Completes `ask` as left undrawn: failed with `error`, or replaced when there is none.
     private func leave(_ ask: Ask, _ error: PigeonError?) {
-        let outcome: Result<PreviewAnswerMessage, any Error> = error.map { .failure($0) } ?? .success(answer(nil))
-        ask.answer?.give(.success(Replied(result: outcome, ticket: ask.told)))
+        // An answer is made only for a call that waits for it: making one hands over the tokens the preview let go of,
+        // and one nobody is given would hand them to nobody.
+        ask.answer?.give(
+            .success(Replied(result: error.map { .failure($0) } ?? .success(answer(nil)), ticket: ask.told)))
         ask.left.give(.success(()))
     }
 
-    /// What a call is answered with: `frame`, where it has one, beside the token of `last` and the count of presents
-    /// taken by then. Dart keeps the source of the request named last, and so can name the picture drawn again. Called
-    /// under `state`.
+    /// What a call is answered with: `frame`, where it has one, and the requests let go of, as the bridge's
+    /// `PreviewAnswerMessage` defines them: here, the tokens handed over that are no longer `shown`, `last`, `play`,
+    /// `inFlight` or `waiting`. Called under `state`.
     private func answer(_ frame: PreviewShownMessage?) -> PreviewAnswerMessage {
-        PreviewAnswerMessage(shown: frame, redraw: last?.token, holds: holds)
+        let held = Set([shown?.token, last?.token, play?.token, inFlight?.token, waiting?.token].compactMap { $0 })
+        let released = handed.subtracting(held).sorted()
+        handed.subtract(released)
+        return PreviewAnswerMessage(shown: frame, released: released)
     }
 
     /// `ask` was overtaken before it was drawn. What nobody asked, a redraw, is not counted.
