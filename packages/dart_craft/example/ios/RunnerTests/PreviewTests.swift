@@ -75,7 +75,7 @@ import UIKit
 
     /// How many frames the preview made last has taken as drawn, which a draw tells a moment after it sets its buffer.
     private func taken() async throws -> Int64 {
-        try await host.shownPreview(preview: newest.value)?.drawn ?? 0
+        try await host.shownPreview(preview: newest.value).shown?.drawn ?? 0
     }
 
     /// A stand-in source: what it draws is `width` by `height` pixels.
@@ -99,7 +99,8 @@ import UIKit
         _ preview: PreviewMessage, _ seconds: Double, token: Int64? = nil, source: FlutterStandardTypedData? = nil
     ) async throws -> PreviewShownMessage? {
         try await host.showPreview(
-            preview: preview.preview, token: token ?? nextToken(), source: source ?? self.source(), seconds: seconds)
+            preview: preview.preview, token: token ?? nextToken(), source: source ?? self.source(), seconds: seconds
+        ).shown
     }
 
     /// The same call in a task of its own, for a test that holds it somewhere. Its token is taken before the task
@@ -240,7 +241,7 @@ import UIKit
     ) async throws {
         let preview = id ?? newest.value
         var asks = 4000
-        while !holds((try? await host.shownPreview(preview: preview)) ?? nil) {
+        while !holds((try? await host.shownPreview(preview: preview))?.shown) {
             asks -= 1
             if asks == 0 { throw Never_("\(what) on preview \(preview)") }
             try await Task.sleep(for: .milliseconds(2))
@@ -290,7 +291,7 @@ import UIKit
         #expect(textures.calls.value == ["register 41"] && textures.offMain.value == 0)
         #expect(textures.buffer(41) == nil)
         #expect(await events().isEmpty)
-        #expect(try await host.shownPreview(preview: preview.preview) == nil)
+        #expect(try await host.shownPreview(preview: preview.preview).shown == nil)
     }
 
     @Test func whatCannotBePreviewedIsRefusedByName() async throws {
@@ -351,7 +352,10 @@ import UIKit
         #expect(events.compactMap(\.shown) == [shown])
         #expect(events.compactMap { $0.stats?.drawn } == [1])
         #expect(sendsOffMain.value == 0)
-        #expect(try await host.shownPreview(preview: preview.preview) == shown)
+        // The frame shown names its own request as the one drawn again.
+        #expect(
+            try await host.shownPreview(preview: preview.preview)
+                == PreviewAnswerMessage(shown: shown, redraw: 7, holds: 1))
     }
 
     @Test(arguments: [
@@ -660,7 +664,10 @@ import UIKit
     @Test func aRequestThatArrivesAfterANewerOneIsNotDrawnOverIt() async throws {
         let preview = try await created()
         #expect(try await show(preview, 2, token: 9)?.seconds == 2)
-        #expect(try await show(preview, 1, token: 3) == nil)
+        // The late request answers with no frame, beside the request the preview draws again: the newer one.
+        #expect(
+            try await host.showPreview(preview: preview.preview, token: 3, source: source(), seconds: 1)
+                == PreviewAnswerMessage(shown: nil, redraw: 9, holds: 1))
         #expect(pixels(preview)?.seconds(x: 100, y: 5) == 2)
         #expect(try await show(preview, 3, token: 10)?.seconds == 3)
     }
@@ -803,7 +810,7 @@ import UIKit
         draws.hold()
         pacers.vsync(Self.t0 + 100_000)
         let token = nextToken()
-        let stopping = Task { try await host.stopPreview(preview: preview.preview, token: token) }
+        let stopping = Task { try await host.stopPreview(preview: preview.preview, token: token).shown }
         try await eventually("the play has ended") { self.pacers.started.value[0].stopped.value }
         draws.release()
         #expect(try await stopping.value?.seconds == 0)
@@ -1057,7 +1064,7 @@ import UIKit
         let stopped = Shared(false)
         let stopping = Task {
             defer { stopped.value = true }
-            return try await host.stopPreview(preview: preview.preview, token: nextToken())
+            return try await host.stopPreview(preview: preview.preview, token: nextToken()).shown
         }
         try await Task.sleep(for: .milliseconds(100))
         // The stop waits for the frame of the play that is being drawn, so that its answer is final.
@@ -1069,7 +1076,7 @@ import UIKit
         #expect(pacers.started.value[0].stopped.value)
         // A vsync that was already on its way finds the play over, and a play that tells no frames told none.
         #expect(try await !vsync(Self.t0 + 200_000, drawsFrame: false))
-        #expect(try await host.shownPreview(preview: preview.preview) == last)
+        #expect(try await host.shownPreview(preview: preview.preview).shown == last)
         #expect(await events().compactMap(\.shown).isEmpty)
         // The note is made when the play ends, with the frame that was still being drawn not yet counted.
         #expect(
@@ -1078,19 +1085,22 @@ import UIKit
 
     @Test func aStopWithNothingPlayingAnswersTheLastFrameDrawnAndWaitsForNoneThatIsBeingDrawn() async throws {
         let preview = try await created()
-        #expect(try await host.stopPreview(preview: preview.preview, token: nextToken()) == nil)
+        // Nothing drawn and nothing taken: no frame, and no request to draw again.
+        #expect(
+            try await host.stopPreview(preview: preview.preview, token: nextToken())
+                == PreviewAnswerMessage(shown: nil, redraw: nil, holds: 0))
         let drawn = try await show(preview, 1)
         let rendering = Gate()
         engine.gate.value = rendering
         let next = showing(preview, 2)
         await rendering.arrival()
-        #expect(try await host.stopPreview(preview: preview.preview, token: nextToken()) == drawn)
-        #expect(try await host.shownPreview(preview: preview.preview) == drawn)
+        #expect(try await host.stopPreview(preview: preview.preview, token: nextToken()).shown == drawn)
+        #expect(try await host.shownPreview(preview: preview.preview).shown == drawn)
         engine.gate.value = nil
         rendering.open()
         let second = try await next.value
         #expect(second?.drawn == 2)
-        #expect(try await host.stopPreview(preview: preview.preview, token: nextToken()) == second)
+        #expect(try await host.stopPreview(preview: preview.preview, token: nextToken()).shown == second)
     }
 
     @Test func aPlayThatAStopANewerPlayALossOrAnEndComesBeforeNeverStartsAndSaysWhich() async throws {
@@ -1109,7 +1119,7 @@ import UIKit
             #expect(
                 ended?.code == "preview-play-ended"
                     && ended?.message == "the play ended before its first frame was drawn: \(why)")
-            #expect(try await (try? host.shownPreview(preview: preview.preview)) ?? nil == nil)
+            #expect(try await (try? host.shownPreview(preview: preview.preview))?.shown == nil)
             await MainActor.run { previews.backOnScreen() }
         }
     }
@@ -1125,7 +1135,7 @@ import UIKit
         let stopped = Shared(false)
         let stopping = Task {
             defer { stopped.value = true }
-            return try await host.stopPreview(preview: preview.preview, token: nextToken())
+            return try await host.stopPreview(preview: preview.preview, token: nextToken()).shown
         }
         try await Task.sleep(for: .milliseconds(100))
         await MainActor.run { previews.leftScreen() }
@@ -1482,7 +1492,7 @@ import UIKit
         // A further frame is drawn, and has told its news, while the main thread holds: the stop's answer waits.
         try await moreFrames(than: drawn)
         let stopping = answeredHeard(heard) {
-            try await self.host.stopPreview(preview: preview.preview, token: self.nextToken())
+            try await self.host.stopPreview(preview: preview.preview, token: self.nextToken()).shown
         }
         // The test weighs the order itself, not the scheduler's: the stop has entered the preview — the play is
         // ended there and its pacer stood still — before the main thread is let go, and its answer is not heard
@@ -1553,7 +1563,7 @@ import UIKit
             }
             answers.change { $0.append(stale?.code ?? "no refusal") }
             let stopped = try? await self.host.stopPreview(preview: other.preview, token: playedToken)
-            answers.change { $0.append(stopped.map { "\($0.drawn)" } ?? "no answer") }
+            answers.change { $0.append((stopped?.shown).map { "\($0.drawn)" } ?? "no answer") }
             replied.value = true
         }
         #expect(try await answeredWithin(replied), "the replies that told no event answered while the main thread held")
@@ -1584,7 +1594,7 @@ import UIKit
         let answers = Shared<[String]>([])
         let stopping = Task {
             let stopped = try? await self.host.stopPreview(preview: preview.preview, token: playedToken)
-            answers.change { $0.append(stopped.map { "\($0.drawn)" } ?? "no answer") }
+            answers.change { $0.append((stopped?.shown).map { "\($0.drawn)" } ?? "no answer") }
             replied.value = true
         }
         #expect(
@@ -1740,7 +1750,7 @@ import UIKit
         let error = await failure { _ = try await show(preview, 2) }
         #expect(error?.code == "not-started" && error?.message == "no engine is running under handle \(handle)")
         // The newest report is still there to ask for, and the other engine's preview still draws.
-        #expect(try await host.shownPreview(preview: preview.preview)?.seconds == 0)
+        #expect(try await host.shownPreview(preview: preview.preview).shown?.seconds == 0)
         #expect(try await show(other, 3)?.seconds == 3)
         await MainActor.run { _ = host.detach() }
         #expect(textures.registered.value.isEmpty && textures.offMain.value == 0)

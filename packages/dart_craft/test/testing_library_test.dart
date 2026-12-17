@@ -1719,6 +1719,10 @@ void main() {
         'final report = PreviewShownMessage(token: t);',
       ),
       (
+        'a call answered as the native side answers it',
+        'final report = PreviewAnswerMessage(holds: 1);',
+      ),
+      (
         'a whole event told as the native side tells it',
         'final report = PreviewEventMessage(preview: 1);',
       ),

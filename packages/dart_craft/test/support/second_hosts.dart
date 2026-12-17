@@ -34,6 +34,7 @@ const _answering = {
 const _previewReports = {
   'PreviewMessage',
   'PreviewShownMessage',
+  'PreviewAnswerMessage',
   'PreviewEventMessage',
   'PreviewStatusMessage',
   'PreviewStatsMessage',

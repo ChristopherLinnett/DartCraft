@@ -21,6 +21,7 @@ import io.github.christopherlinnett.dartcraft.MAX_PREVIEW_SIDE
 import io.github.christopherlinnett.dartcraft.MainThread
 import io.github.christopherlinnett.dartcraft.ParentGpuFeeds
 import io.github.christopherlinnett.dartcraft.PixelSize
+import io.github.christopherlinnett.dartcraft.PreviewAnswerMessage
 import io.github.christopherlinnett.dartcraft.PreviewEventSender
 import io.github.christopherlinnett.dartcraft.PreviewFeed
 import io.github.christopherlinnett.dartcraft.PreviewFeedMessage
@@ -106,7 +107,7 @@ class PreviewTest : HostTesting() {
      * writes the surface, under the lock it posts that frame's news under, so a frame seen here has had its news posted.
      */
     private fun shownReport(of: PreviewMessage? = null): PreviewShownMessage? =
-        (of?.let { host to it.preview } ?: newest!!).let { (on, preview) -> pigeon { on.shownPreview(preview) } }
+        (of?.let { host to it.preview } ?: newest!!).let { (on, preview) -> pigeon { on.shownPreview(preview) }.shown }
 
     /** How many frames [of], or the preview made last where none is named, has taken as drawn, by its shown report. */
     private fun taken(of: PreviewMessage? = null): Long = shownReport(of)?.drawn ?: 0
@@ -127,7 +128,7 @@ class PreviewTest : HostTesting() {
         seconds: Double,
         token: Long = tokens.incrementAndGet(),
         source: ByteArray = source(),
-    ): PreviewShownMessage? = pigeon { host.showPreview(preview.preview, token, source, seconds) }
+    ): PreviewShownMessage? = pigeon { host.showPreview(preview.preview, token, source, seconds) }.shown
 
     /** The same call on a thread of its own, for a test that holds it somewhere. */
     private fun showing(
@@ -252,7 +253,7 @@ class PreviewTest : HostTesting() {
         assertEquals(listOf("callback"), surface.calls)
         assertEquals(listOf(PREVIEW_MAIN), surface.mainCalls)
         assertTrue(events().isEmpty())
-        assertNull(pigeon { host.shownPreview(preview.preview) })
+        assertNull(pigeon { host.shownPreview(preview.preview) }.shown)
     }
 
     @Test fun `an engine whose plugin answers no preview requests is refused by name`() {
@@ -308,7 +309,8 @@ class PreviewTest : HostTesting() {
         assertEquals(listOf(shown), events.mapNotNull { it.shown })
         assertEquals(1L, events.mapNotNull { it.stats }.single().drawn)
         assertTrue(events.all { it.preview == preview.preview })
-        assertEquals(shown, pigeon { host.shownPreview(preview.preview) })
+        // The frame shown names its own request as the one drawn again.
+        assertEquals(PreviewAnswerMessage(shown, 7, 1), pigeon { host.shownPreview(preview.preview) })
     }
 
     @Test fun `the size in use is the asked size, scaled down to where the fitted content is at its own pixels`() {
@@ -477,7 +479,8 @@ class PreviewTest : HostTesting() {
     @Test fun `a request that reaches the native side after a newer one is not drawn over it`() {
         val preview = created()
         assertEquals(2.0, show(preview, 2.0, token = 9)!!.seconds, 0.0)
-        assertNull(show(preview, 1.0, token = 3))
+        // The late request answers with no frame, beside the request the preview draws again: the newer one.
+        assertEquals(PreviewAnswerMessage(null, 9, 1), pigeon { host.showPreview(preview.preview, 3, source(), 1.0) })
         assertEquals(listOf(2.0), surface.posts.map { it.seconds })
         assertEquals(3.0, show(preview, 3.0, token = 10)!!.seconds, 0.0)
     }
@@ -1036,30 +1039,31 @@ class PreviewTest : HostTesting() {
         played(preview)
         vsync(T0)
         vsync(T0 + 100_000)
-        val last = pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) }
+        val last = pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) }.shown
         assertEquals(0.1, last!!.seconds, 0.0)
         assertTrue(pacers.started.single().stopped)
         // A vsync that was already on its way finds the play over.
         assertFalse(vsync(T0 + 200_000, drawsFrame = false))
         Thread.sleep(SETTLE_MILLIS)
         assertEquals(2, surface.posts.size)
-        assertEquals(last, pigeon { host.shownPreview(preview.preview) })
-        assertEquals(last, pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) })
+        assertEquals(last, pigeon { host.shownPreview(preview.preview) }.shown)
+        assertEquals(last, pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) }.shown)
     }
 
     @Test fun `a stop with nothing playing answers the last frame drawn, as it was told, and waits for none that is being drawn`() {
         val preview = created()
-        assertNull(pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) })
+        // Nothing drawn and nothing taken: no frame, no request to draw again.
+        assertEquals(PreviewAnswerMessage(null, null, 0), pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) })
         val drawn = show(preview, 1.0)
         val rendering = Gate().also { surface.loadGate = it }
         val next = showing(preview, 2.0)
         rendering.awaitArrival()
-        assertEquals(drawn, pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) })
-        assertEquals(drawn, pigeon { host.shownPreview(preview.preview) })
+        assertEquals(drawn, pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) }.shown)
+        assertEquals(drawn, pigeon { host.shownPreview(preview.preview) }.shown)
         surface.loadGate = null
         rendering.open()
         assertEquals(2L, next.answer()!!.drawn)
-        assertEquals(next.answer(), pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) })
+        assertEquals(next.answer(), pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) }.shown)
     }
 
     @Test fun `a play that a stop, a newer play, the loss of its surface or an end comes before never starts, and says which`() {
@@ -1078,7 +1082,7 @@ class PreviewTest : HostTesting() {
             val ended = runCatching { starting.answer() }.exceptionOrNull()!!.cause as FlutterError
             assertEquals("preview-play-ended", ended.code)
             assertEquals("the play ended before its first frame was drawn: $why", ended.message)
-            assertNull(pigeon { runCatching { host.shownPreview(preview.preview) }.getOrNull() })
+            assertNull(pigeon { runCatching { host.shownPreview(preview.preview) }.getOrNull()?.shown })
         }
     }
 
@@ -1105,7 +1109,7 @@ class PreviewTest : HostTesting() {
         val rendering = Gate().also { surface.loadGate = it }
         pacers.vsync(T0 + 100_000)
         rendering.awaitArrival()
-        val stopped = CompletableFuture.supplyAsync { pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) } }
+        val stopped = CompletableFuture.supplyAsync { pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) }.shown }
         Thread.sleep(SETTLE_MILLIS)
         assertFalse(stopped.isDone)
         surface.loadGate = null
@@ -1121,7 +1125,7 @@ class PreviewTest : HostTesting() {
         val rendering = Gate().also { surface.loadGate = it }
         pacers.vsync(T0 + 100_000)
         rendering.awaitArrival()
-        val stopped = CompletableFuture.supplyAsync { pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) } }
+        val stopped = CompletableFuture.supplyAsync { pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) }.shown }
         Thread.sleep(SETTLE_MILLIS)
         main.call { surface.watching!!.onSurfaceCleanup() }
         surface.loadGate = null
@@ -1139,7 +1143,7 @@ class PreviewTest : HostTesting() {
         vsync(T0)
         vsync(T0 + 100_000)
         assertTrue(events().mapNotNull { it.shown }.isEmpty())
-        assertEquals(0.1, pigeon { host.shownPreview(preview.preview) }!!.seconds, 0.0)
+        assertEquals(0.1, pigeon { host.shownPreview(preview.preview) }.shown!!.seconds, 0.0)
     }
 
     @Test fun `a frame of a play is late when it is put more than a play frame, or a display frame if longer, after its vsync`() {
@@ -1233,7 +1237,7 @@ class PreviewTest : HostTesting() {
         vsync(T0)
         draws.hold()
         pacers.vsync(T0 + 100_000)
-        val stopped = CompletableFuture.supplyAsync { pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) } }
+        val stopped = CompletableFuture.supplyAsync { pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) }.shown }
         eventually("the play has ended") { pacers.started.single().stopped }
         draws.release()
         assertEquals(0.0, stopped.answer()!!.seconds, 0.0)
@@ -1600,7 +1604,7 @@ class PreviewTest : HostTesting() {
         try {
             vsync(T0 + 2 * FRAME_MICROS)
             val lastFrame = taken()
-            val stopping = answeredHeard(heard) { pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) } }
+            val stopping = answeredHeard(heard) { pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) }.shown }
             answerWaitsForMain(stopping)
             val stopped = releaseAndWeigh(held, heard, stopping)
             assertEquals(lastFrame, stopped!!.drawn)
@@ -1649,7 +1653,7 @@ class PreviewTest : HostTesting() {
                 "preview-play-ended",
                 failureWithin { host.playPreview(other.preview, playedToken - 1, source(), play()) }.code,
             )
-            val stopped = CompletableFuture.supplyAsync { pigeon { host.stopPreview(other.preview, playedToken) } }.answer()
+            val stopped = CompletableFuture.supplyAsync { pigeon { host.stopPreview(other.preview, playedToken) }.shown }.answer()
             assertEquals(1L, stopped!!.drawn)
             held.open()
             assertEquals(2.0, heldReply.answer()!!.seconds, 0.0)
@@ -1674,7 +1678,7 @@ class PreviewTest : HostTesting() {
             // its way. The wait is bounded: a stop that waited wrongly on the held send fails the test by name.
             val stopped =
                 CompletableFuture
-                    .supplyAsync { pigeon { host.stopPreview(preview.preview, playedToken) } }
+                    .supplyAsync { pigeon { host.stopPreview(preview.preview, playedToken) }.shown }
                     .answer()
             assertEquals(2L, stopped!!.drawn)
         } finally {
@@ -1793,7 +1797,7 @@ class PreviewTest : HostTesting() {
         assertEquals("no engine is running under handle $engine", error.message)
         assertEquals("not-started", failure { host.playPreview(preview.preview, tokens.incrementAndGet(), source(), play()) }.code)
         // The newest report is still there to ask for, and the preview is still there to end.
-        assertEquals(0.0, pigeon { host.shownPreview(preview.preview) }!!.seconds, 0.0)
+        assertEquals(0.0, pigeon { host.shownPreview(preview.preview) }.shown!!.seconds, 0.0)
         assertEquals(3.0, show(other, 3.0)!!.seconds, 0.0)
         pigeon { host.endPreview(preview.preview) }
     }
@@ -1846,7 +1850,7 @@ class PreviewTest : HostTesting() {
         assertTrue(surfaces.made[0].released)
         assertEquals(listOf("release"), surfaces.made[0].calls)
         assertEquals(surfaces.made[1].textureId, preview.textureId)
-        assertEquals(1.0, pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }!!.seconds, 0.0)
+        assertEquals(1.0, pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }.shown!!.seconds, 0.0)
         assertEquals(1, surfaces.made[1].posts.size)
     }
 
@@ -1930,12 +1934,12 @@ class PreviewTest : HostTesting() {
         assertEquals(1, surfaces.made.size)
         assertEquals(preview.textureId, surfaces.made.single().textureId)
         // The first frame gives the surface its size, which replaces its window, so the engine attaches that one.
-        assertNotNull(pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) })
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }.shown)
         assertEquals(2, door.attaches.size)
         assertEquals(0, door.detaches.get())
         assertEquals(1, door.presents.size)
         // From then on a frame is one present: nothing attaches, nothing lets go, no frame is asked of the engine.
-        assertNotNull(pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) })
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown)
         assertEquals(2, door.presents.size)
         assertEquals(2, door.attaches.size)
         assertEquals(0, door.detaches.get())
@@ -1947,23 +1951,27 @@ class PreviewTest : HostTesting() {
         val door = GpuStandIn()
         val (asking, noun) = gpuDoor(door)
         val preview = created(of = pigeon { asking.startEngine(noun, options) }, on = asking)
-        assertNotNull(pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) })
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }.shown)
         // The surface now holds every buffer to its own use: the present renders the frame and answers that the
         // surface showed nothing, as a present does when no buffer frees for it within its second.
         door.presentAnswers.add(Presented.SKIPPED)
-        // A frame that reached no visible surface is no one's report: its request answers as one a newer request
-        // replaced, with nothing, and the picture the surface still shows keeps its own report.
-        assertNull(pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) })
+        // A frame that reached no visible surface is no one's report: its request answers with no frame, as one a newer
+        // request replaced does, and the picture the surface still shows keeps its own report. The answer names the
+        // request as the one the preview draws again, with the present it took counted.
+        assertEquals(PreviewAnswerMessage(null, 2, 2), pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) })
         assertEquals(2, door.presents.size)
-        assertEquals(1L, shownReport()!!.token)
-        assertEquals(1.0, shownReport()!!.seconds, 0.0)
+        val still = pigeon { asking.shownPreview(preview.preview) }
+        assertEquals(1L, still.shown!!.token)
+        assertEquals(1.0, still.shown!!.seconds, 0.0)
+        assertEquals(2L, still.redraw)
+        assertEquals(2L, still.holds)
         assertEquals(listOf(1L), events().mapNotNull { it.shown }.map { it.token })
         // The shown count stands at the frame the surface showed; nothing more is told at once: counts come with
         // the next send, once their second has passed.
         assertEquals(1L, taken())
         // The present after it is shown, and counts as drawn; the skipped frame stays counted as replaced.
         clock.addAndGet(1_000_000)
-        assertNotNull(pigeon { asking.showPreview(preview.preview, 3, source(), 3.0) })
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 3, source(), 3.0) }.shown)
         assertEquals(2L, taken())
         assertEquals(3L, shownReport()!!.token)
         // The second the skipped present waited for is over: its counts go with the send that now comes due.
@@ -1977,9 +1985,9 @@ class PreviewTest : HostTesting() {
         val door = GpuStandIn()
         val (asking, noun) = gpuDoor(door)
         val preview = created(of = pigeon { asking.startEngine(noun, options) }, on = asking)
-        assertNotNull(pigeon { asking.showPreview(preview.preview, 1, source(width = 1080, height = 1920), 1.0) })
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 1, source(width = 1080, height = 1920), 1.0) }.shown)
         door.presentAnswers.add(Presented.SKIPPED)
-        assertNull(pigeon { asking.showPreview(preview.preview, 2, source(width = 540, height = 960), 2.0) })
+        assertNull(pigeon { asking.showPreview(preview.preview, 2, source(width = 540, height = 960), 2.0) }.shown)
         // The surface still shows the first picture; the skipped request stands as the picture the preview draws
         // again, though it has no report of its own.
         assertEquals(1L, shownReport()!!.token)
@@ -1994,11 +2002,11 @@ class PreviewTest : HostTesting() {
         assertEquals(listOf(1L, 2L), events().mapNotNull { it.shown }.map { it.token })
     }
 
-    @Test fun `a frame of a play whose present showed nothing starts no play and tells nothing of itself`() {
+    @Test fun `a frame of a play whose present showed nothing starts the play and tells nothing of itself`() {
         val door = GpuStandIn()
         val (asking, noun) = gpuDoor(door)
         val preview = created(of = pigeon { asking.startEngine(noun, options) }, on = asking)
-        assertNotNull(pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) })
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }.shown)
         val played =
             CompletableFuture.supplyAsync {
                 pigeon { asking.playPreview(preview.preview, 3, source(), play(from = 1.0)) }
@@ -2006,17 +2014,41 @@ class PreviewTest : HostTesting() {
         eventually("the pacer starts") { pacers.started.size == 1 }
         door.presentAnswers.add(Presented.SKIPPED)
         assertTrue(vsync(T0, drawsFrame = false))
-        eventually("the play's first frame is presented") { door.presents.size == 2 }
-        Thread.sleep(SETTLE_MILLIS)
-        // The first frame reached no visible surface: it starts nothing, reports nothing, and leaves the earlier
-        // picture's report standing; the play is started by its first frame the surface showed.
-        assertFalse(played.isDone)
+        // The first frame reached no visible surface: it starts the play all the same, reports nothing, and leaves
+        // the earlier picture's report standing.
+        assertEquals(T0, played.answer())
+        assertEquals(2, door.presents.size)
         assertEquals(1L, shownReport()!!.token)
         assertEquals(listOf(1L), events().mapNotNull { it.shown }.map { it.token })
         assertTrue(vsync(T0 + 33_334))
-        assertEquals(T0, played.answer())
         assertEquals(3L, shownReport()!!.token)
         assertEquals(listOf(1L, 3L), events().mapNotNull { it.shown }.map { it.token })
+    }
+
+    @Test fun `a play none of whose presents showed anything starts at its first frame and tells none of them`() {
+        val door = GpuStandIn()
+        val (asking, noun) = gpuDoor(door)
+        val preview = created(of = pigeon { asking.startEngine(noun, options) }, on = asking)
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }.shown)
+        // From here on the surface shows nothing of any frame of the play, to its end.
+        repeat(3) { door.presentAnswers.add(Presented.SKIPPED) }
+        val played =
+            CompletableFuture.supplyAsync {
+                pigeon { asking.playPreview(preview.preview, 3, source(), play(until = 1.0)) }
+            }
+        eventually("the pacer starts") { pacers.started.size == 1 }
+        assertTrue(vsync(T0, drawsFrame = false))
+        eventually("the first frame is presented") { door.presents.size == 2 }
+        assertTrue(vsync(T0 + 500_000, drawsFrame = false))
+        eventually("the second frame is presented") { door.presents.size == 3 }
+        // The play reaches the end it holds: its pacer wants no more vsyncs, and nothing more is presented.
+        assertFalse(vsync(T0 + 1_000_000, drawsFrame = false))
+        eventually("the last frame is presented") { door.presents.size == 4 }
+        // The play started at its first frame, which the native side took though the surface showed nothing of it.
+        assertEquals(T0, played.answer())
+        // None of its frames is anyone's report: the earlier picture keeps its own, and no frame of the play is told.
+        assertEquals(1L, shownReport()!!.token)
+        assertEquals(listOf(1L), events().mapNotNull { it.shown }.map { it.token })
     }
 
     @Test fun `a wrapper of the engine written with by keeps the GPU feed`() {
@@ -2025,7 +2057,7 @@ class PreviewTest : HostTesting() {
         val (asking, noun) = gpuDoor(wrapper)
         val preview = created(of = pigeon { asking.startEngine(noun, options) }, on = asking)
         assertEquals(PreviewFeedMessage.GPU, preview.feed)
-        assertNotNull(pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) })
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }.shown)
         assertEquals(1, door.presents.size)
         assertEquals(0, door.frames.get())
     }
@@ -2074,7 +2106,7 @@ class PreviewTest : HostTesting() {
         // The device goes for one present's worth: the draw lets its preview go, attaches a window taken fresh, and
         // draws there, saying nothing outside: a failed present is the retry's own business until it runs out.
         door.presentFailures.add(GpuException("no device to preview on", "the GPU has no device to preview on"))
-        assertNotNull(pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) })
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown)
         assertEquals(2, door.presents.size)
         assertEquals(3, door.attaches.size)
         assertEquals(1, door.detaches.get())
@@ -2136,7 +2168,7 @@ class PreviewTest : HostTesting() {
         assertEquals(0, door.detaches.get())
         assertEquals(0, surfaces.made.single().forced.get())
         assertEquals(PreviewStateMessage.READY, states().last())
-        assertNotNull(pigeon { asking.showPreview(preview.preview, 3, source(), 3.0) })
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 3, source(), 3.0) }.shown)
     }
 
     @Test fun `a present refused after the surface was taken tries no other window, so nothing is attached while it is gone`() {
@@ -2147,7 +2179,7 @@ class PreviewTest : HostTesting() {
         val attaches = door.attaches.size
         door.presentFailures.add(GpuException("the consumer is gone", "the surface's consumer is gone"))
         door.duringPresent = { main.call { surface.watching!!.onSurfaceCleanup() } }
-        val drawing = CompletableFuture.supplyAsync { pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) } }
+        val drawing = CompletableFuture.supplyAsync { pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown }
         eventually("the cleanup met the present") { states().lastOrNull() == PreviewStateMessage.LOST }
         Thread.sleep(SETTLE_MILLIS)
         assertEquals(attaches, door.attaches.size)
@@ -2165,7 +2197,7 @@ class PreviewTest : HostTesting() {
         repeat(2) { door.presentFailures.add(GpuException("the consumer is gone", "the surface's consumer is gone")) }
         // The first present is refused as it would be anyway; the platform takes the surface during the retry's.
         door.duringPresent = { door.duringPresent = { main.call { surface.watching!!.onSurfaceCleanup() } } }
-        val drawing = CompletableFuture.supplyAsync { pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) } }
+        val drawing = CompletableFuture.supplyAsync { pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown }
         eventually("the cleanup met the retry") { states().lastOrNull() == PreviewStateMessage.LOST }
         Thread.sleep(SETTLE_MILLIS)
         assertEquals(0, surfaces.made.single().forced.get())
@@ -2190,7 +2222,7 @@ class PreviewTest : HostTesting() {
         // Nothing is being drawn now: a frame asked next is drawn at once, by one attach of its own. A picture asked
         // for again and again would be drawing still, and this frame would wait for it, and count its attaches too.
         door.refusesAttach = null
-        assertNotNull(pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) })
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown)
         assertEquals(4, door.attachAttempts.get() - before)
     }
 
@@ -2209,7 +2241,7 @@ class PreviewTest : HostTesting() {
         assertEquals(2, door.presentsBegun.get())
         assertEquals(0, surfaces.made.single().forced.get())
         door.presentBroken = null
-        assertNotNull(pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) })
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown)
         assertEquals(3, door.presentsBegun.get())
         assertNull(events().mapNotNull { it.status }.last().failure)
     }
@@ -2230,7 +2262,7 @@ class PreviewTest : HostTesting() {
         // Nothing stayed held: a new size answers, and once the engine answers again the next frame draws and clears it.
         assertEquals(size(270, 480), pigeon { asking.sizePreview(preview.preview, size(270, 480)) })
         door.presentNeverAnswers = false
-        assertNotNull(pigeon { asking.showPreview(preview.preview, 3, source(), 3.0) })
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 3, source(), 3.0) }.shown)
         assertEquals(PreviewStateMessage.READY, states().last())
         assertEquals(0, door.frames.get())
     }
@@ -2317,7 +2349,7 @@ class PreviewTest : HostTesting() {
         pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }
         try {
             stick(door)
-            val drawing = CompletableFuture.supplyAsync { runCatching { pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) } } }
+            val drawing = CompletableFuture.supplyAsync { runCatching { pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown } }
             if (door.presentNeverAnswers || door.presentDeaf) eventually("the present is stuck") { door.presentsBegun.get() == 2 }
             val began = System.nanoTime()
             main.begin { surface.watching!!.onSurfaceCleanup() }.get(WAIT_SECONDS, TimeUnit.SECONDS)
@@ -2349,7 +2381,7 @@ class PreviewTest : HostTesting() {
         val door = GpuStandIn()
         val (asking, noun) = gpuDoor(door)
         val handle = pigeon { asking.startEngine(noun, options) }
-        val previews = List(PREVIEWS_AT_A_DETACH) { index -> created(of = handle, on = asking).also { pigeon { asking.showPreview(it.preview, 1L + index, source(), 1.0) } } }
+        val previews = List(PREVIEWS_AT_A_DETACH) { index -> created(of = handle, on = asking).also { pigeon { asking.showPreview(it.preview, 1L + index, source(), 1.0) }.shown } }
         // The engine holds the first preview's window, not the newest's, so every preview the detach ends after that
         // one's, whichever they are, finds the engine's lock held by a detach that cannot answer.
         pigeon { asking.showPreview(previews.first().preview, 1L + PREVIEWS_AT_A_DETACH, source(), 2.0) }
@@ -2381,7 +2413,7 @@ class PreviewTest : HostTesting() {
             // All that would attach comes while that detach is under way: the surface handed back, which draws the
             // picture again, a frame Dart asks for, and a second preview of the same engine.
             main.call { taken.watching!!.onSurfaceAvailable() }
-            val drawing = CompletableFuture.supplyAsync { pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) } }
+            val drawing = CompletableFuture.supplyAsync { pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown }
             val second = CompletableFuture.supplyAsync { created(of = handle, on = asking) }
             eventually("the second preview's texture is made") { surfaces.made.size == 2 }
             assertFalse(drawing.isDone)
@@ -2464,7 +2496,7 @@ class PreviewTest : HostTesting() {
             Thread.sleep(SHORT_ANSWER_MILLIS + SETTLE_MILLIS)
             // The surface is handed back and a frame is asked, both of them behind the detach on the engine's lock.
             main.call { taken.watching!!.onSurfaceAvailable() }
-            val drawing = CompletableFuture.supplyAsync { pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) } }
+            val drawing = CompletableFuture.supplyAsync { pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown }
             workers.release()
             assertNotNull(drawing.answer())
             // Nothing was given up: the detach reaches the engine, and every attach of the time after the cleanup
@@ -2517,7 +2549,7 @@ class PreviewTest : HostTesting() {
         eventually("the detach is given up") { trace.notes.any { "did not detach the preview within" in it } }
         val second = created(of = handle, on = asking)
         assertEquals(PreviewFeedMessage.GPU, second.feed)
-        assertNotNull(pigeon { asking.showPreview(second.preview, 2, source(), 2.0) })
+        assertNotNull(pigeon { asking.showPreview(second.preview, 2, source(), 2.0) }.shown)
         assertEquals(PreviewStateMessage.READY, events().filter { it.preview == second.preview }.mapNotNull { it.status?.state }.last())
     }
 
@@ -2566,7 +2598,7 @@ class PreviewTest : HostTesting() {
         }
         // Once the engine lets go, the preview draws again.
         eventually("the detach answered") { "detached" in door.taken }
-        assertNotNull(pigeon { asking.showPreview(preview.preview, 3, source(), 3.0) })
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 3, source(), 3.0) }.shown)
         assertEquals(PreviewStateMessage.READY, states().last())
     }
 
@@ -2592,11 +2624,11 @@ class PreviewTest : HostTesting() {
         main.settle()
         // The held preview's first frame stops between its sizing and its present.
         val sized = Gate().also { gap.set(it) }
-        val asked = CompletableFuture.supplyAsync { pigeon { asking.showPreview(held.preview, 2, source(), 2.0) } }
+        val asked = CompletableFuture.supplyAsync { pigeon { asking.showPreview(held.preview, 2, source(), 2.0) }.shown }
         sized.awaitArrival()
         // The other preview takes the engine for a present of its own, and the held one goes on to wait behind it.
         val presenting = Gate().also { gate -> door.duringPresent = { gate.pass() } }
-        val otherShow = CompletableFuture.supplyAsync { pigeon { asking.showPreview(other.preview, 3, source(), 3.0) } }
+        val otherShow = CompletableFuture.supplyAsync { pigeon { asking.showPreview(other.preview, 3, source(), 3.0) }.shown }
         presenting.awaitArrival()
         sized.open()
         // The platform takes the held preview's surface before its draw has the engine.
@@ -2629,7 +2661,7 @@ class PreviewTest : HostTesting() {
             EngineRegistry.register(freshNoun) { _, _, _ -> fresh }
             val preview = created(of = pigeon { asking.startEngine(freshNoun, options) }, on = asking)
             assertEquals(PreviewFeedMessage.GPU, preview.feed)
-            assertNotNull(pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) })
+            assertNotNull(pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown)
             assertEquals(
                 listOf(PreviewStateMessage.READY),
                 events().filter { it.preview == preview.preview }.mapNotNull { it.status?.state },
@@ -2647,7 +2679,7 @@ class PreviewTest : HostTesting() {
         val preview = created(of = handle, on = asking)
         pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }
         val present = Gate().also { gate -> door.duringPresent = { gate.pass() } }
-        val drawing = CompletableFuture.supplyAsync { runCatching { pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) } } }
+        val drawing = CompletableFuture.supplyAsync { runCatching { pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown } }
         present.awaitArrival()
         pigeon { asking.shutDown(handle) }
         assertEquals(PreviewStateMessage.UNAVAILABLE, states().last())
@@ -2668,7 +2700,7 @@ class PreviewTest : HostTesting() {
         val preview = created(of = handle, on = asking)
         pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }
         val present = Gate().also { gate -> door.duringPresent = { gate.pass() } }
-        val drawing = CompletableFuture.supplyAsync { runCatching { pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) } } }
+        val drawing = CompletableFuture.supplyAsync { runCatching { pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown } }
         present.awaitArrival()
         pigeon { asking.shutDown(handle) }
         door.presentBroken = GpuException("the device is gone", "the device is gone")
@@ -2711,7 +2743,7 @@ class PreviewTest : HostTesting() {
             assertEquals(1, surfaces.made[1].textureId - surfaces.made[0].textureId)
             assertEquals(preview.textureId, surfaces.made[1].textureId)
             // The frame feed draws: a refused attach sends the preview to frames for its whole life, and once, in the log.
-            assertNotNull(pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) })
+            assertNotNull(pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }.shown)
             assertEquals(1, surfaces.made[1].posts.size)
             assertEquals(1, trace.notes.count { "refused the preview attach" in it })
         }
@@ -2726,7 +2758,7 @@ class PreviewTest : HostTesting() {
         assertEquals(2, surfaces.made.size)
         assertTrue(surfaces.made[0].released)
         assertEquals(surfaces.made[1].textureId, preview.textureId)
-        assertNotNull(pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) })
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }.shown)
         assertEquals(1, surfaces.made[1].posts.size)
         assertEquals(1, trace.notes.count { "has no GPU preview" in it })
     }
@@ -2757,7 +2789,7 @@ class PreviewTest : HostTesting() {
         assertEquals(0, door.detaches.get())
         assertSame(door.attaches.last(), door.held)
         assertEquals(PreviewStateMessage.LOST, events().filter { it.preview == first.preview }.mapNotNull { it.status?.state }.last())
-        assertNotNull(pigeon { asking.showPreview(second.preview, 3, source(), 3.0) })
+        assertNotNull(pigeon { asking.showPreview(second.preview, 3, source(), 3.0) }.shown)
         assertEquals(3, door.presents.size)
         main.call { surfaces.made[1].watching!!.onSurfaceCleanup() }
         // The second preview's own window was what the engine previews: that cleanup let it go, on the worker's

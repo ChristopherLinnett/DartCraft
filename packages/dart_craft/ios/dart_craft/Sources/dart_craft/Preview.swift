@@ -74,9 +74,9 @@ final class Preview: @unchecked Sendable {
         let token: Int64
         let source: Data
         let seconds: Double
-        /// Given what was drawn, nil when it was replaced, or the refusal, each with the ticket it was given with; a
-        /// play's frames and a redraw have none.
-        let answer: Answer<Replied<PreviewShownMessage?>>?
+        /// Given the answer of `answer(_:)`, whose frame is what was drawn or nil when nothing was, or the refusal,
+        /// each with the ticket it was given with; a play's frames and a redraw have none.
+        let answer: Answer<Replied<PreviewAnswerMessage>>?
         let play: Play?
         /// The vsync a play chose this frame at, in microseconds.
         let chosenAtMicros: Int64
@@ -86,7 +86,7 @@ final class Preview: @unchecked Sendable {
         var told: Int?
 
         init(
-            token: Int64, source: Data, seconds: Double, answer: Answer<Replied<PreviewShownMessage?>>? = nil,
+            token: Int64, source: Data, seconds: Double, answer: Answer<Replied<PreviewAnswerMessage>>? = nil,
             play: Play? = nil,
             chosenAtMicros: Int64 = 0
         ) {
@@ -177,9 +177,9 @@ final class Preview: @unchecked Sendable {
     private var engineGone = false
     private var inFlight: Ask?
     private var waiting: Ask?
+    /// The last request taken: the picture leaving and coming back to the screen, or a new size, draws again.
     private var last: Ask?
-    /// How many presents the preview has taken as its newest, shown or not. A report carries this count so that
-    /// Dart can tell, between two reports, that a present was taken as newest without the surface showing it.
+    /// How many presents the preview has taken as its newest, which orders whatever it says: see `answer(_:)`.
     private var holds: Int64 = 0
     private var drawnGeneration = -1
 
@@ -240,9 +240,9 @@ final class Preview: @unchecked Sendable {
 
     // MARK: what Dart asks
 
-    /// Draws `source` at `seconds`, and answers what was drawn, or nil when a newer request replaced it.
-    func show(token: Int64, source: Data, seconds: Double) async throws -> Replied<PreviewShownMessage?> {
-        let answer = Answer<Replied<PreviewShownMessage?>>()
+    /// Draws `source` at `seconds`, and answers what was drawn, or no frame when a newer request replaced it.
+    func show(token: Int64, source: Data, seconds: Double) async throws -> Replied<PreviewAnswerMessage> {
+        let answer = Answer<Replied<PreviewAnswerMessage>>()
         submit(Ask(token: token, source: source, seconds: seconds, answer: answer))
         return try await answer.value()
     }
@@ -284,7 +284,7 @@ final class Preview: @unchecked Sendable {
     /// Stops the play asked before the stop, waits for the frame of it that is being drawn, and answers the last frame
     /// drawn. `token` is higher than that of every request Dart made before the stop, and lower than that of every
     /// request made after it.
-    func stop(token: Int64) async throws -> Replied<PreviewShownMessage?> {
+    func stop(token: Int64) async throws -> Replied<PreviewAnswerMessage> {
         var stopped: Play?
         let drawing = try state.withLock { () -> Answer<Void>? in
             try refuseEnded()
@@ -298,14 +298,14 @@ final class Preview: @unchecked Sendable {
         try await drawing?.value()
         // A stop that ended a play answers with what that play's frames had told by the one it waited for; one that
         // matched no play has told nothing.
-        return state.withLock { Replied(result: .success(shown), ticket: stopped?.told) }
+        return state.withLock { Replied(result: .success(answer(shown)), ticket: stopped?.told) }
     }
 
-    /// The last frame drawn, or nil.
-    func newestShown() throws -> PreviewShownMessage? {
+    /// The last frame drawn, or no frame.
+    func newestShown() throws -> PreviewAnswerMessage {
         try state.withLock {
             try refuseEnded()
-            return shown
+            return answer(shown)
         }
     }
 
@@ -602,7 +602,7 @@ final class Preview: @unchecked Sendable {
             playing.started.give(
                 .success(Replied(result: .success(playing.startMicros ?? ask.chosenAtMicros), ticket: playing.told)))
         }
-        ask.answer?.give(.success(Replied(result: .success(report), ticket: ask.told)))
+        ask.answer?.give(.success(Replied(result: .success(answer(report)), ticket: ask.told)))
         ask.left.give(.success(()))
     }
 
@@ -635,9 +635,16 @@ final class Preview: @unchecked Sendable {
 
     /// Completes `ask` as left undrawn: failed with `error`, or replaced when there is none.
     private func leave(_ ask: Ask, _ error: PigeonError?) {
-        let outcome: Result<PreviewShownMessage?, any Error> = error.map { .failure($0) } ?? .success(nil)
+        let outcome: Result<PreviewAnswerMessage, any Error> = error.map { .failure($0) } ?? .success(answer(nil))
         ask.answer?.give(.success(Replied(result: outcome, ticket: ask.told)))
         ask.left.give(.success(()))
+    }
+
+    /// What a call is answered with: `frame`, where it has one, beside the token of `last` and the count of presents
+    /// taken by then. Dart keeps the source of the request named last, and so can name the picture drawn again. Called
+    /// under `state`.
+    private func answer(_ frame: PreviewShownMessage?) -> PreviewAnswerMessage {
+        PreviewAnswerMessage(shown: frame, redraw: last?.token, holds: holds)
     }
 
     /// `ask` was overtaken before it was drawn. What nobody asked, a redraw, is not counted.

@@ -406,6 +406,145 @@ void main() {
       expect(controller.handle.shown.value!.source, same(newer));
     });
 
+    test('the source of a first show that answered nothing is the one drawn '
+        'again, so the report of its redraw is taken', () async {
+      final controller = await created();
+      // The surface shows nothing of the first request: it answers with nothing, tells nothing, and
+      // stands as the picture the preview draws again.
+      host.onPreviewShow((_) => null);
+      expect(await controller.show(source, seconds: 1), isNull);
+      // A new size draws it again, and the surface shows it.
+      await host.reportPreview(
+        const PreviewReport(
+          preview: 1,
+          shown: (seconds: 1, presentedMicros: 2000),
+        ),
+      );
+      expect(controller.handle.shown.value?.source, same(source));
+      host.onPreviewShown((_) {});
+      final newest = await controller.currentShown();
+      expect(newest?.source, same(source));
+      expect(newest?.presentedMicros, 2000);
+    });
+
+    test('the sources of refused shows are let go of as their calls end', () async {
+      final controller = await created();
+      host.onPreviewShow(
+        (show) => (seconds: show.seconds, presentedMicros: 1000),
+      );
+      final shown = await controller.show(source, seconds: 1);
+      host.onPreviewShow(
+        (_) => throw NotFoundException(
+          'no composition 9',
+          message: 'no composition 9',
+        ),
+      );
+      for (var refused = 1; refused <= 10; refused++) {
+        await expectLater(
+          controller.show(PreviewSource(Uint8List(refused)), seconds: 2),
+          refusedAs<NotFoundException>('no composition 9'),
+        );
+      }
+      final heard = <PreviewShown?>[];
+      controller.handle.shown.addListener(
+        () => heard.add(controller.handle.shown.value),
+      );
+      // A real preview draws no frame of a request its engine refused, and holds none of them to draw
+      // again; only the door names one, with a count newer than any told, to find whether its source
+      // is still held.
+      var holds = 1;
+      for (final call in host.callsOf('showPreview').skip(1)) {
+        await host.rawPreviewReport(
+          event: _event(
+            shown: _shown(call[1]! as int, drawn: 1, holds: ++holds),
+          ),
+        );
+      }
+      expect(heard, isEmpty);
+      expect(controller.handle.shown.value, shown);
+    });
+
+    test(
+      'of shows that answered nothing, only the last is the one drawn again, '
+      'and the report of its redraw is taken',
+      () async {
+        final controller = await created();
+        host.onPreviewShow(
+          (show) => (seconds: show.seconds, presentedMicros: 1000),
+        );
+        await controller.show(source, seconds: 1);
+        host.onPreviewShow((_) => null);
+        final unseen = [
+          for (var each = 1; each <= 10; each++) PreviewSource(Uint8List(each)),
+        ];
+        for (final each in unseen) {
+          expect(await controller.show(each, seconds: 2), isNull);
+        }
+        await host.reportPreview(
+          const PreviewReport(
+            preview: 1,
+            shown: (seconds: 2, presentedMicros: 2000),
+          ),
+        );
+        expect(controller.handle.shown.value?.source, same(unseen.last));
+      },
+    );
+
+    test('of shows that answered nothing, the sources of all but the last are '
+        'let go of', () async {
+      final controller = await created();
+      host.onPreviewShow(
+        (show) => (seconds: show.seconds, presentedMicros: 1000),
+      );
+      final shown = await controller.show(source, seconds: 1);
+      host.onPreviewShow((_) => null);
+      for (var each = 1; each <= 10; each++) {
+        expect(
+          await controller.show(PreviewSource(Uint8List(each)), seconds: 2),
+          isNull,
+        );
+      }
+      final heard = <PreviewShown?>[];
+      controller.handle.shown.addListener(
+        () => heard.add(controller.handle.shown.value),
+      );
+      // A real preview draws again only the last request it took, and holds none before it; only the
+      // door names the nine before it, each with a count newer than any told, to find whether its
+      // source is still held.
+      var holds = 11;
+      for (final call in host.callsOf('showPreview').skip(1).take(9)) {
+        await host.rawPreviewReport(
+          event: _event(
+            shown: _shown(call[1]! as int, drawn: 1, holds: ++holds),
+          ),
+        );
+      }
+      expect(heard, isEmpty);
+      expect(controller.handle.shown.value, shown);
+    });
+
+    test(
+      'a show that answered nothing leaves the picture still shown as what a '
+      'stop and the newest report answer',
+      () async {
+        final controller = await created();
+        host.onPreviewShow(
+          (show) => (seconds: show.seconds, presentedMicros: 1000),
+        );
+        final shown = await controller.show(source, seconds: 1);
+        host
+          ..onPreviewShow((_) => null)
+          ..onPreviewShown((_) {})
+          ..onPreviewStop((_) {});
+        expect(
+          await controller.show(PreviewSource(Uint8List(1)), seconds: 2),
+          isNull,
+        );
+        expect(await controller.currentShown(), shown);
+        expect(await controller.stop(), shown);
+      },
+    );
+
     test('a play the engine ended by refusing a frame leaves the status ready '
         'with the typed failure, which the next frame drawn clears', () async {
       final controller = await created();

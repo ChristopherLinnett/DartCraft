@@ -194,9 +194,10 @@ final class _HeldPlay {
 final class _HeldPreview {
   int _drawn = 0;
 
-  /// How many presents the host took as its newest, shown or not: every frame this stand-in draws is shown, so
-  /// this only ever climbs with [_drawn]; a raw report handed over the host's door may say otherwise.
+  /// How many presents the host took as its newest, shown or not, and the token of the last of them: the picture it
+  /// draws again unasked. A show whose script draws nothing is one the surface showed nothing of, taken all the same.
   int _holds = 0;
+  int? _redraw;
   bool _isDrawing = false;
 
   /// Told whether it is drawn, the show that waits for the one that is being drawn; a newer one takes its place.
@@ -212,18 +213,26 @@ final class _HeldPreview {
   int get drawn => _drawn;
 
   /// Puts [frame], which was asked for under [token], into the texture.
-  PreviewShownMessage _draw(int token, PreviewDrawn frame) =>
-      _last = PreviewShownMessage(
-        token: token,
-        seconds: frame.seconds,
-        presentedMicros: frame.presentedMicros,
-        drawn: ++_drawn,
-        holds: ++_holds,
-      );
+  PreviewShownMessage _draw(int token, PreviewDrawn frame) {
+    _redraw = token;
+    return _last = PreviewShownMessage(
+      token: token,
+      seconds: frame.seconds,
+      presentedMicros: frame.presentedMicros,
+      drawn: ++_drawn,
+      holds: ++_holds,
+    );
+  }
 
-  /// Draws the frame [script] answers, asked for under [token], once no other is being drawn, and answers it: `null`
-  /// when a newer show took its turn or the script drew none.
-  Future<PreviewShownMessage?> show(
+  /// What a call is answered with: [frame], where it has one, beside the picture drawn again and the presents taken,
+  /// as a real preview answers.
+  PreviewAnswerMessage reply(PreviewShownMessage? frame) =>
+      PreviewAnswerMessage(shown: frame, redraw: _redraw, holds: _holds);
+
+  /// Draws the frame [script] answers, asked for under [token], once no other is being drawn, and answers with it:
+  /// with no frame when a newer show took its turn, or when the script drew none, which takes the request all the
+  /// same.
+  Future<PreviewAnswerMessage> show(
     int token,
     FutureOr<PreviewDrawn?> Function() script,
   ) async {
@@ -231,13 +240,18 @@ final class _HeldPreview {
       _waiting?.complete(false);
       final turn = _waiting = Completer<bool>();
       if (!await turn.future) {
-        return null;
+        return reply(null);
       }
     }
     _isDrawing = true;
     try {
       final frame = await script();
-      return frame == null ? null : _draw(token, frame);
+      if (frame == null) {
+        _holds++;
+        _redraw = token;
+        return reply(null);
+      }
+      return reply(_draw(token, frame));
     } finally {
       final next = _waiting;
       _waiting = null;
@@ -314,8 +328,8 @@ final class _HeldPreview {
       final drawn = _draw(playing.token, frame);
       return playing.reportShown ? drawn : null;
     }
-    return switch (_last) {
-      final before? => _draw(before.token, frame),
+    return switch (_redraw) {
+      final again? => _draw(again, frame),
       null => throw StateError(
         'the preview draws no frame unasked: nothing plays, and nothing was drawn that it would draw again',
       ),
@@ -706,7 +720,8 @@ final class StandInHost {
     );
   });
 
-  /// Says what [PreviewController.show] draws: the frame put into the texture, or `null` for none.
+  /// Says what [PreviewController.show] draws: the frame put into the texture, or `null` for one whose frame reached
+  /// no visible surface, which the show answers `null` for and which is the picture drawn again unasked from then on.
   ///
   /// It is asked of one show at a time, as a real preview draws: while its future has not completed the show is being
   /// drawn, and one asked meanwhile waits. A newer one takes the place of the one that waits, which is answered `null`
@@ -738,7 +753,8 @@ final class StandInHost {
   void onPreviewStop(FutureOr<void> Function(int preview) answer) =>
       _on('stopPreview', (arguments) async {
         final stopped = _previewStop(arguments);
-        final last = (_preview(stopped)..endPlay('it was stopped')).last;
+        final preview = _preview(stopped)..endPlay('it was stopped');
+        final last = preview.reply(preview.last);
         await answer(stopped);
         return last;
       });
@@ -748,7 +764,8 @@ final class StandInHost {
   void onPreviewShown(FutureOr<void> Function(int preview) answer) =>
       _on('shownPreview', (arguments) async {
         final asked = _previewShownCall(arguments);
-        final last = _preview(asked).last;
+        final preview = _preview(asked);
+        final last = preview.reply(preview.last);
         await answer(asked);
         return last;
       });
@@ -814,8 +831,8 @@ final class StandInHost {
   ///   under its number, because none was made under it or it has ended, and when it holds one while nothing hears
   ///   the preview events, which is so before anything has listened and again after [uninstall], which stops the
   ///   hearing and leaves the previews it holds.
-  /// - A frame throws a [StateError] when the preview has no play under way to draw it and has drawn nothing that
-  ///   it would draw again: there is none to report.
+  /// - A frame throws a [StateError] when the preview has no play under way to draw it and has taken no show whose
+  ///   picture it would draw again: there is none to report.
   /// - A report nothing that runs now can hear throws a [StateError]: the host's first preview was made in an
   ///   earlier test ([install]), or in a `runAsync` this call is outside of.
   /// - Told: the preview's listenables hear its status, its frame, its counts and its size, and the call completes

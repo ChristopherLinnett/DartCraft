@@ -331,9 +331,10 @@ final class PreviewController {
   int _nextToken = 0;
   int? _playing;
 
-  /// The request the newest report taken names, and the preview's own count of presents it had taken as its
-  /// newest by then: a report that does not advance that count is not newer, whatever its shown count says.
-  int? _newest;
+  /// What the native side said last, by token: the request it draws again and the frame `handle.shown` holds; and
+  /// how many presents it had taken by then, which orders what it says.
+  int? _redraw;
+  int? _framed;
   int _holds = 0;
   Future<void>? _sizing;
   Future<void>? _disposal;
@@ -351,7 +352,7 @@ final class PreviewController {
     _refuseDisposed();
     final token = _asked(source);
     try {
-      return _taken(
+      return _replied(
         await _unlessOvertaken(
           () => _previews._api.showPreview(_id, token, source.params, seconds),
           // Not drawn.
@@ -364,12 +365,14 @@ final class PreviewController {
   }
 
   /// Plays on the native side's own clock; completes when [from] is in the texture, with the clock a playhead
-  /// follows. Ends when the status leaves ready, at `stop`, or when drawing stops for any reason (a failed draw,
-  /// a new session, `dispose`); never resumes by itself. The playback answered does not say when the play ends:
-  /// `handle.status` does, and a play that ended because the engine refused a frame of it leaves the status
-  /// `ready` with that refusal as its error, which a listener of the status hears however soon a newer frame
-  /// clears it. [reportShown] false stops pushing `handle.shown` during the play. Rates of 0.5 and 2, [until] and
-  /// [loop] have been measured on the iPhone only, and a negative rate on neither phone.
+  /// follows, and so also when the frame reached no visible surface: such a frame is told to nobody, and
+  /// `handle.shown` keeps the picture before it. Ends when the status leaves ready, at `stop`, or when drawing
+  /// stops for any reason (a failed draw, a new session, `dispose`); never resumes by itself. The playback
+  /// answered does not say when the play ends: `handle.status` does, and a play that ended because the engine
+  /// refused a frame of it leaves the status `ready` with that refusal as its error, which a listener of the
+  /// status hears however soon a newer frame clears it. [reportShown] false stops pushing `handle.shown` during
+  /// the play. Rates of 0.5 and 2, [until] and [loop] have been measured on the iPhone only, and a negative rate
+  /// on neither phone.
   ///
   /// Throws an [InvalidParamsException] for a [framesPerSecond] that is not above zero, a number that is not finite,
   /// and a [from], [until] or [rate] that reaches a frame, or a speed, beyond what the native clocks hold, and a
@@ -451,7 +454,7 @@ final class PreviewController {
     _refuseDisposed();
     // A token of its own: every request made before the stop has a lower one, and every one made after a higher.
     final token = _nextToken++;
-    final shown = _taken(
+    final shown = _replied(
       await _unlessOvertaken(
         () => _previews._api.stopPreview(_id, token),
         null,
@@ -467,7 +470,7 @@ final class PreviewController {
   /// The newest report, on the app's own schedule.
   Future<PreviewShown?> currentShown() async {
     _refuseDisposed();
-    return _taken(
+    return _replied(
       await _unlessOvertaken(() => _previews._api.shownPreview(_id), null),
     );
   }
@@ -547,36 +550,38 @@ final class PreviewController {
     _forgetUnnamed();
   }
 
-  /// Drops every source no report can name any more: the one the newest report names and every request asked
-  /// after it stay, because any of them may be the picture the preview draws again before a newer report names
-  /// one — a request whose present showed nothing answers null and stands as the newest all the same — as do
-  /// the calls waiting for their answer and the play under way. Everything older waits behind a present
-  /// already told; a report naming one is not newer and is not taken either way.
+  /// Lets go of every source nothing can name any more: kept are those of the calls waiting for their answer, the
+  /// play under way, and the request and the frame the native side named last.
   void _forgetUnnamed() => _sources.removeWhere(
     (token, _) =>
         !_asking.contains(token) &&
         token != _playing &&
-        (_newest == null || token < _newest!),
+        token != _redraw &&
+        token != _framed,
   );
 
-  /// The report in [message], which becomes `handle.shown` when it is newer than what that holds.
-  PreviewShown? _taken(PreviewShownMessage? message) {
-    final source = message == null ? null : _sources[message.token];
-    if (message == null || source == null) {
-      return null;
-    }
-    final shown = PreviewShown(
-      source: source,
-      seconds: message.seconds,
-      presentedMicros: message.presentedMicros,
-    );
-    // The preview's own count of presents it took as newest orders reports: it advances for every one, shown
-    // or silent, so the newest report names the request the preview holds as its redraw target. The shown
-    // count says none of that: a present the surface showed nothing of leaves it where it stood.
-    if (message.holds > _holds) {
-      _holds = message.holds;
-      _newest = message.token;
-      handle._shown.value = shown;
+  PreviewShown? _replied(PreviewAnswerMessage? answer) =>
+      answer == null ? null : _taken(answer.holds, answer.redraw, answer.shown);
+
+  /// Takes what the native side said with [holds] presents taken, unless it had taken no more when it said what was
+  /// taken last: it draws [redraw] again, and [frame], where there is one, is what `handle.shown` holds. Answers
+  /// [frame], or null when there is none or its source is let go of.
+  PreviewShown? _taken(int holds, int? redraw, PreviewShownMessage? frame) {
+    final source = _sources[frame?.token];
+    final shown = source == null
+        ? null
+        : PreviewShown(
+            source: source,
+            seconds: frame!.seconds,
+            presentedMicros: frame.presentedMicros,
+          );
+    if (holds > _holds) {
+      _holds = holds;
+      _redraw = redraw;
+      if (shown != null) {
+        _framed = frame!.token;
+        handle._shown.value = shown;
+      }
       _forgetUnnamed();
     }
     return shown;
@@ -591,7 +596,10 @@ final class PreviewController {
     if (event.status case final status?) {
       handle._status.value = _status(status);
     }
-    _taken(event.shown);
+    if (event.shown case final frame?) {
+      // A frame names its own request as the one drawn again.
+      _taken(frame.holds, frame.token, frame);
+    }
     if (event.stats case final stats?) {
       handle._stats.value = PreviewStats(
         drawn: stats.drawn,

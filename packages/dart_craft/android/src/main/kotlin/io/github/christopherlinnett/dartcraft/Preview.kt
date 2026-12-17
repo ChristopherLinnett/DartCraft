@@ -45,10 +45,10 @@ internal class Preview(
         val source: ByteArray,
         val seconds: Double,
         /**
-         * Completed with what was drawn, null when it was replaced, or the refusal, each with the ticket it was completed
-         * with; a play's frames and a redraw have none.
+         * Completed with the answer of [answer], whose frame is what was drawn or null when nothing was, or with the
+         * refusal, each with the ticket it was completed with; a play's frames and a redraw have none.
          */
-        val answer: CompletableDeferred<Replied<PreviewShownMessage?>>? = null,
+        val answer: CompletableDeferred<Replied<PreviewAnswerMessage>>? = null,
         val play: Play? = null,
         /** The vsync a play chose this frame at, in microseconds. */
         val chosenAtMicros: Long = 0,
@@ -70,8 +70,8 @@ internal class Preview(
         val reportShown: Boolean,
     ) {
         /**
-         * Completed, with the vsync the play started at, when its first frame is in the texture, or with the refusal
-         * when the play ends before; either with the ticket it was completed with.
+         * Completed, with the vsync the play started at, when its first frame is taken, shown or not, or with the
+         * refusal when the play ends before; either with the ticket it was completed with.
          */
         val started = CompletableDeferred<Replied<Long>>()
         var pacer: Pacer? = null
@@ -130,10 +130,11 @@ internal class Preview(
     private var engineGone = false
     private var inFlight: Ask? = null
     private var waiting: Ask? = null
+    /** The last request taken, shown or not: the picture a new size or a surface handed back draws again. */
     private var last: Ask? = null
 
-    /** How many presents the preview has taken as its newest, shown or not. A report carries this count so that
-     * Dart can tell, between two reports, that a present was taken as newest without the surface showing it. */
+    /** How many presents the preview has taken as its newest, shown or not, which orders whatever it says: see
+     * [answer]. */
     private var holds = 0L
     private var drawnGeneration = -1
 
@@ -159,18 +160,21 @@ internal class Preview(
 
     // ---- what Dart asks
 
-    /** Draws [source] at [seconds], and answers what was drawn, or null when a newer request replaced it. */
+    /**
+     * Draws [source] at [seconds], and answers what was drawn, or no frame when a newer request replaced it or the
+     * surface showed nothing of it.
+     */
     suspend fun show(
         token: Long,
         source: ByteArray,
         seconds: Double,
-    ): Replied<PreviewShownMessage?> {
-        val answer = CompletableDeferred<Replied<PreviewShownMessage?>>()
+    ): Replied<PreviewAnswerMessage> {
+        val answer = CompletableDeferred<Replied<PreviewAnswerMessage>>()
         submit(Ask(token, source, seconds, answer))
         return answer.await()
     }
 
-    /** Plays [source] as [how] says, and answers the vsync it started at once its first frame is in the texture. */
+    /** Plays [source] as [how] says, and answers the vsync it started at once its first frame is taken, shown or not. */
     suspend fun play(
         token: Long,
         source: ByteArray,
@@ -203,14 +207,14 @@ internal class Preview(
      * drawn. [token] is higher than that of every request Dart made before the stop, and lower than that of every
      * request made after it.
      */
-    suspend fun stop(token: Long): Replied<PreviewShownMessage?> {
+    suspend fun stop(token: Long): Replied<PreviewAnswerMessage> {
         var stopped: Play? = null
         val drawing =
             synchronized(state) {
                 refuseEnded()
                 stoppedBefore = maxOf(stoppedBefore, token)
                 // A play asked after the stop can reach the preview before it: that play is not the stop's to end.
-                val playing = play?.takeIf { it.token < token } ?: return Replied(Result.success(shown), null)
+                val playing = play?.takeIf { it.token < token } ?: return Replied(Result.success(answer(shown)), null)
                 end(playing, "it was stopped")
                 stopped = playing
                 inFlight?.takeIf { it.play === playing }?.left
@@ -218,14 +222,14 @@ internal class Preview(
         drawing?.await()
         // A stop that ended a play answers with what that play's frames had told by the one it waited for; one that
         // matched no play has told nothing.
-        return synchronized(state) { Replied(Result.success(shown), stopped?.told) }
+        return synchronized(state) { Replied(Result.success(answer(shown)), stopped?.told) }
     }
 
-    /** The last frame drawn, or null. */
-    fun shown(): PreviewShownMessage? =
+    /** The last frame drawn, or no frame. */
+    fun shown(): PreviewAnswerMessage =
         synchronized(state) {
             refuseEnded()
-            shown
+            answer(shown)
         }
 
     /** Asks a texture of [size], and answers the size in use from now on. */
@@ -499,9 +503,10 @@ internal class Preview(
             counts.replaced()
         }
         holds += 1
+        last = ask
         // A frame the surface showed is the preview's newest report: the store's own, the event posted, and the
         // answer of the request it names. A present that showed nothing is no one's report: the picture still
-        // shown keeps its own, and its request answers as one a newer request replaced, with nothing.
+        // shown keeps its own, and its request answers with no frame, though it is the picture drawn again.
         val report =
             if (drawn.shown) {
                 PreviewShownMessage(ask.token, ask.seconds, drawn.presentedMicros, counts.drawn, holds)
@@ -509,7 +514,6 @@ internal class Preview(
             } else {
                 null
             }
-        last = ask
         drawnGeneration = drawn.generation
         if (!ended) {
             // A frame that landed just before the platform took the surface does not make the preview ready.
@@ -519,12 +523,13 @@ internal class Preview(
             if (report != null && (playing == null || (playing.reportShown && !playing.over))) post(event(shown = report), ask)
             statsChanged(ask)
         }
-        // A play starts at its first frame the surface showed: one that showed nothing answers nobody, the
-        // play's own answer among them.
-        if (playing != null && drawn.shown && !playing.started.isCompleted) {
+        // A play starts at its first frame taken, whatever the surface showed of it: a surface that shows nothing of
+        // any frame would otherwise leave the play's answer waiting for as long as the play runs, and for ever once it
+        // reaches an end it holds.
+        if (playing != null && !playing.started.isCompleted) {
             playing.started.complete(Replied(Result.success(playing.startMicros ?: ask.chosenAtMicros), playing.told))
         }
-        ask.answer?.complete(Replied(Result.success(report), ask.told))
+        ask.answer?.complete(Replied(Result.success(answer(report)), ask.told))
         ask.left.complete(Unit)
     }
 
@@ -562,9 +567,17 @@ internal class Preview(
         ask: Ask,
         error: FlutterError?,
     ) {
-        ask.answer?.complete(Replied(if (error == null) Result.success(null) else Result.failure(error), ask.told))
+        ask.answer?.complete(Replied(if (error == null) Result.success(answer(null)) else Result.failure(error), ask.told))
         ask.left.complete(Unit)
     }
+
+    /**
+     * What a call is answered with: [frame], where it has one, beside the token of [last] and the count of presents
+     * taken by then. A present the surface showed nothing of moves [last] with no frame to name it, so the answer
+     * names it: Dart keeps the source of the request named last, and so can name the picture drawn again. Called
+     * under [state].
+     */
+    private fun answer(frame: PreviewShownMessage?) = PreviewAnswerMessage(frame, last?.token, holds)
 
     /** [ask] was overtaken before it was drawn. What nobody asked, a redraw, is not counted. */
     private fun replace(ask: Ask) {
