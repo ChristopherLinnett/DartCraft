@@ -25,10 +25,12 @@ const String command = 'a.command';
 
 /// A gesture over a stand-in document, with frames a test begins by hand.
 final class Rig {
-  /// A rig whose gesture starts from [from] and makes its values with [fit].
+  /// A rig whose gesture starts from [from], makes its values with [fit] and is told what the
+  /// engine holds by [held].
   Rig({
     double? from,
     double Function(double value)? fit,
+    Future<double> Function()? held,
     int? heavyReadLength,
     FramePacer? pacer,
   }) : h = Harness(heavyReadLength: heavyReadLength) {
@@ -37,6 +39,7 @@ final class Rig {
       frames: pacer ?? frames,
       from: from,
       fit: fit,
+      held: held,
       send: (double value) async {
         await h.document.engine.exec(
           command,
@@ -154,6 +157,30 @@ final class LooseFrames implements FramePacer {
       callback();
     }
   }
+}
+
+/// A controller of an app's own, which makes its gestures as [DocumentController] says, through
+/// an override of [DocumentController.beginGesture] written as the class declares it.
+final class AppController extends DocumentController {
+  /// A controller of [document], whose gestures are paced by [frames].
+  AppController(super.document, {super.frames});
+
+  /// How many gestures the override began.
+  int begun = 0;
+
+  @override
+  DocumentGesture<T> beginGesture<T extends Object>({
+    required Future<String?> Function(T value) send,
+    T? from,
+    T Function(T value)? fit,
+  }) {
+    begun++;
+    return super.beginGesture<T>(send: send, from: from, fit: fit);
+  }
+
+  /// Begins a gesture whose calls ask nothing of the engine.
+  DocumentGesture<double> drag() =>
+      beginGesture<double>(send: (double value) async => null);
 }
 
 void main() {
@@ -414,6 +441,80 @@ void main() {
       expect(rig.frames.isAsked, isFalse);
       await end;
       expect(rig.sent, <Object?>[1.0]);
+    });
+  });
+
+  group('what a gesture told what the engine holds shows', () {
+    test('is what the engine holds once the call that sent the latest value '
+        'is answered, and stays while that value is given again', () async {
+      final Rig rig = Rig(held: () async => 0.5)..gesture.update(1);
+      expect(rig.gesture.pending.value, 1.0, reason: 'nothing is answered');
+      await rig.frame();
+      expect(rig.gesture.pending.value, 0.5);
+      rig.gesture.update(1);
+      expect(rig.gesture.pending.value, 0.5, reason: 'the value sent');
+      rig.gesture.update(2);
+      expect(rig.gesture.pending.value, 2.0, reason: 'a value to send');
+      expect(rig.sent, <Object?>[1.0]);
+    });
+
+    test('is the value sent while its call is out, never what the engine '
+        'held of a call before it', () async {
+      final Rig rig = Rig(held: () async => 0.5)..gesture.update(1);
+      await rig.frame();
+      rig.gesture.update(2);
+      rig.h.transport.holdRequests = true;
+      await rig.frame();
+      rig.gesture.update(2);
+      expect(rig.gesture.pending.value, 2.0);
+      rig.h.transport.answerHeldRequest();
+      await settle();
+      expect(rig.gesture.pending.value, 0.5);
+    });
+
+    test('is a later value that waits to be sent, not what the engine holds '
+        'once the call before it is answered', () async {
+      final Rig rig = Rig(held: () async => 0.5)..gesture.update(1);
+      rig.h.transport.holdRequests = true;
+      await rig.frame();
+      rig.gesture.update(3);
+      rig.h.transport.answerHeldRequest();
+      await settle();
+      expect(rig.gesture.pending.value, 3.0);
+    });
+
+    test('is what the engine held while a cancel ends the gesture, and the '
+        'value it started from once its step is undone', () async {
+      final Rig rig = Rig(from: 0, held: () async => 0.5)..gesture.update(1);
+      await rig.frame();
+      rig.gesture.update(2);
+      final List<double?> shown = <double?>[];
+      rig.gesture.pending.addListener(
+        () => shown.add(rig.gesture.pending.value),
+      );
+      rig.stepOnTop('sGesture');
+      expect(await rig.gesture.cancel(), isTrue);
+      expect(shown, <double?>[0.5, 0.0, null]);
+    });
+
+    test('is nothing once the gesture is disposed of, whatever is answered '
+        'after, and is not read again', () async {
+      int reads = 0;
+      final Rig rig = Rig(
+        held: () async {
+          reads++;
+          return 0.5;
+        },
+      )..gesture.update(1);
+      rig.h.transport.holdRequests = true;
+      await rig.frame();
+      expect(reads, 1, reason: 'read before the first call');
+      rig.gesture.dispose();
+      rig.h.transport.answerHeldRequest();
+      await settle();
+      expect(rig.gesture.answered, 1);
+      expect(rig.gesture.pending.value, isNull);
+      expect(reads, 1);
     });
   });
 
@@ -1143,6 +1244,24 @@ void main() {
       expect(gesture.hasEnded, isTrue);
       expect(DocumentDoor.of(h.document).isBurstOpen, isFalse);
       expect(frames.isAsked, isFalse);
+    });
+  });
+
+  group('a controller of an app\'s own', () {
+    test('makes its gestures through its override of beginGesture, written as '
+        'the class declares it, and they end with it', () async {
+      final ManualFrames frames = ManualFrames();
+      final AppController controller = AppController(
+        Harness().document,
+        frames: frames,
+      );
+      final DocumentGesture<double> drag = controller.drag()..update(1);
+      expect(frames.isAsked, isTrue);
+      controller.dispose();
+      expect(drag.hasEnded, isTrue);
+      expect(frames.isAsked, isFalse);
+      expect(controller.drag().hasEnded, isTrue, reason: 'born ended');
+      expect(controller.begun, 2);
     });
   });
 

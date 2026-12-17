@@ -301,7 +301,10 @@ final class RecordedSession {
       );
     }
     final SessionLine line = _lines[index];
-    final Object? asRecorded = _withRecordedStepKey(sentParams, line);
+    final Object? asRecorded = _withRecordedStepKey(
+      sentParams,
+      line.commandParams,
+    );
     if (line.command != command ||
         !jsonEquals(asRecorded, line.commandParams)) {
       throw TestFailure(
@@ -323,13 +326,38 @@ final class RecordedSession {
   }
 
   /// [params] with the key of the undo step a controller made up replaced by the one the recipe
-  /// wrote for the same step: a controller's key is new for every gesture, and a recipe's is
-  /// fixed. One key of a controller stands for one key of the recipe, and never for two.
-  Object? _withRecordedStepKey(Object? params, SessionLine line) {
+  /// wrote for the same step in [written], the parameters themselves or each step of the engine's
+  /// batch: a controller's key is new for every gesture, and a recipe's is fixed. One key of a
+  /// controller stands for one key of the recipe, and never for two.
+  Object? _withRecordedStepKey(Object? params, Object? written) {
+    if ((params, written)
+        case (
+          {'steps': final List<Object?> steps},
+          {'steps': final List<Object?> recordedSteps},
+        )
+        when steps.length == recordedSteps.length) {
+      return <String, Object?>{
+        ...params! as Map<String, Object?>,
+        'steps': <Object?>[
+          for (int at = 0; at < steps.length; at++)
+            switch ((steps[at], recordedSteps[at])) {
+              (
+                final Map<String, Object?> step,
+                {'params': final Object? writtenParams},
+              ) =>
+                <String, Object?>{
+                  ...step,
+                  'params': _withRecordedStepKey(step['params'], writtenParams),
+                },
+              (final Object? step, _) => step,
+            },
+        ],
+      };
+    }
     if (params case final Map<String, Object?> object
         when object[_mergeKey] is String) {
       final String made = object[_mergeKey]! as String;
-      final Object? recorded = switch (line.commandParams) {
+      final Object? recorded = switch (written) {
         {_mergeKey: final String key} => key,
         _ => null,
       };
