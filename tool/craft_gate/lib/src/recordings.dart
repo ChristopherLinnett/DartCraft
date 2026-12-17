@@ -2,6 +2,7 @@
 /// again.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -32,12 +33,24 @@ import 'shell.dart';
 /// surface) runs it in the repository's root before the generators and the
 /// gate, since a generator may read the recordings, with the folder of the
 /// built parent of the new pin as the argument before the last and the
-/// absolute path of the folder to write as the last. The engine's
+/// absolute path of the folder to write as the last, for each set that does
+/// not stand at the new engine ([Recording.notMadeFrom]). The engine's
 /// command line is the built parent's own ([builtParentCommandLine]), which
 /// the command finds through `Parent.madePart`, so no command holds a path of
 /// the parent. A move that keeps the engine commit runs none: the recordings
 /// are still the engine's.
 const recordingsSection = 'recordings';
+
+/// The file a set's command writes in the set's folder last, once every
+/// other file of the set is whole: a JSON object whose [recordingEngineKey]
+/// names the commit of the engine the set was made from. So a set whose
+/// index names an engine was made whole from it, and one its command left
+/// half made still names the engine it was made from before.
+const recordingIndex = 'index.json';
+
+/// The key of a set's [recordingIndex] that names the commit of the engine
+/// the set was made from.
+const recordingEngineKey = 'engine';
 
 /// One set of recordings of a repository's registry.
 final class Recording {
@@ -59,14 +72,46 @@ final class Recording {
   /// folder.
   final List<String> command;
 
+  /// The set's [recordingIndex], by its path from the repository's root.
+  String get index => p.posix.join(path, recordingIndex);
+
+  /// Why this set, in the repository at [root], does not stand at the engine
+  /// commit [engine], in words that name its [index], or null where it
+  /// stands: where its index names [engine] under [recordingEngineKey]. An
+  /// index that is missing, cannot be read, is no JSON object or names no
+  /// engine as text names none.
+  String? notMadeFrom(Directory root, String engine) {
+    String? named;
+    try {
+      if (jsonDecode(File(p.join(root.path, index)).readAsStringSync()) case {
+        recordingEngineKey: final String made,
+      }) {
+        named = made;
+      }
+    } on FormatException {
+      // Not JSON: it names no engine.
+    } on FileSystemException {
+      // Not there, or not text: it names no engine.
+    }
+    if (named == engine) return null;
+    final names = named == null
+        ? 'no engine under `$recordingEngineKey`'
+        : 'the engine $named';
+    return '$index names $names, not $engine';
+  }
+
   /// Makes this set again with [command], in [root], handed the folder of the
-  /// built parent [parent] and the folder to write. Answers nothing when it
-  /// ended well, and the words that say how it did not otherwise: a command
-  /// that cannot start is one, never a crash.
+  /// built parent [parent], whose engine is the commit [engine], and the
+  /// folder to write. Answers nothing when it ended well and the set stands
+  /// at [engine] ([notMadeFrom]), and the words that say how it did not
+  /// otherwise: a command that cannot start is one, never a crash, and so is
+  /// one that ends well and leaves an index that does not name [engine],
+  /// since such a set would never be seen to stand.
   Future<String?> record({
     required Directory root,
     required Shell shell,
     required Directory parent,
+    required String engine,
   }) async {
     final int code;
     try {
@@ -78,9 +123,11 @@ final class Recording {
     } on ProcessException catch (error) {
       return '${command.join(' ')} could not start: ${error.message}';
     }
-    return code == 0
+    if (code != 0) return '${command.join(' ')} failed with exit code $code';
+    final unmade = notMadeFrom(root, engine);
+    return unmade == null
         ? null
-        : '${command.join(' ')} failed with exit code $code';
+        : '${command.join(' ')} ended well, and $unmade';
   }
 }
 

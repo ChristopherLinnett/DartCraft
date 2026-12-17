@@ -49,7 +49,9 @@
 // (`example/integration_test/reply_shapes.dart`), and what holds the parsers to the recordings is
 // the gate's tests, so a field the engine renamed fails a parser by name there.
 // Nothing is written until every session and every recipe the run records has been answered whole,
-// so a recording that fails leaves the fixtures as they were.
+// so a recording that fails leaves the fixtures as they were, and the index is written last, so its
+// `engine` is what tells a move whether the fixtures stand at a new engine (`recordingIndex` of
+// `craft_gate`).
 
 import 'dart:async';
 import 'dart:convert';
@@ -62,9 +64,6 @@ import 'package:path/path.dart' as p;
 
 import '../example/integration_test/conformance/corpus_files.dart'
     show containerMarker;
-
-/// The file in the fixtures that lists every recording.
-const String indexFile = 'index.json';
 
 /// How long the sender waits after the engine answered a mark, a line whose id is text: the
 /// engine's tasks advance with time and not with calls, so a task one case started has ended by
@@ -580,7 +579,7 @@ Future<void> record(
   Duration wait = engineWait,
   Set<String> only = const <String>{},
 }) async {
-  final File indexAt = File(p.join(fixtures.path, indexFile));
+  final File indexAt = File(p.join(fixtures.path, recordingIndex));
   final Object? decoded;
   try {
     decoded = jsonDecode(indexAt.readAsStringSync());
@@ -646,10 +645,10 @@ Future<void> record(
   // The sessions a named run leaves keep the engine commit the index says they were recorded at, so
   // the commit it writes can only be that one. A move of the pin, which records every one, is the
   // run that moves it.
-  if (only.isNotEmpty && index['engine'] != engine) {
+  if (only.isNotEmpty && index[recordingEngineKey] != engine) {
     throw RecordingFailure(
       '--only records at the engine the fixtures were made at: the index says '
-      '${index['engine']} and the built parent gives $engine; a move of the pin records '
+      '${index[recordingEngineKey]} and the built parent gives $engine; a move of the pin records '
       'every session and recipe, which is the run that writes the engine',
     );
   }
@@ -756,7 +755,7 @@ Future<void> record(
       ..['crc32'] = numbers['crc32']
       ..['sha256'] = numbers['sha256'];
   }
-  index['engine'] = engine;
+  index[recordingEngineKey] = engine;
   _writeWhole(indexAt, indexText(index));
 }
 

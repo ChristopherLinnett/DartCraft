@@ -389,10 +389,11 @@ bool _sameRelease(Parent a, Parent b) =>
 /// 4. `parent.yaml` gets the commit and the version the parent gives at it;
 /// 5. where the move brings another engine commit than the one before it,
 ///    every set of recordings the repository registers
-///    ([recordingsSection]) is made again from the new parent's command line,
-///    which a parent built before it held one is refused for, by name, before
-///    anything is written; then every generator runs ([runGenerate]), after
-///    the recordings, since a generator may read them;
+///    ([recordingsSection]) that does not stand at the new engine
+///    ([Recording.notMadeFrom]) is made again from the new parent's command
+///    line, which a parent built before it held one is refused for, by name,
+///    before anything is written; then every generator runs ([runGenerate]),
+///    after the recordings, since a generator may read them;
 /// 6. every published package's changelog gets its entry, and then its
 ///    version its leftmost non-zero digit raised, the core package last and
 ///    every constraint on the core following its new version, and pub
@@ -422,14 +423,18 @@ bool _sameRelease(Parent a, Parent b) =>
 ///
 /// A failure before step 4 leaves the tree untouched. From step 4 on every
 /// step runs, so the move stands whole whatever fails, and each failed step
-/// is named at the end. The core's version is the last file a move edits, so
-/// a move that stopped before its end (a process killed, a machine that went
-/// down) leaves a pin the last commit does not hold beside the version the
-/// last commit gives: a run on that pin finishes the move from the last
-/// commit's pin, raising no package the stopped run had raised and writing
-/// no entry twice, and a run to any other commit, or a release, is refused
-/// while a move stands in the tree uncommitted, as a move is while a release
-/// does, so that every move and every release is a commit of its own.
+/// is named at the end, with the command that finishes the move once the
+/// cause is mended ([_failedLine]). The core's version is the last file a
+/// move edits, so a move that stopped before its end (a process killed, a
+/// machine that went down) leaves a pin the last commit does not hold beside
+/// the version the last commit gives: a run on that pin finishes the move
+/// from the last commit's pin, raising no package the stopped run had raised
+/// and writing no entry twice. A run on the pin of a whole move that stands
+/// uncommitted finishes it the same way where the output of a step does not
+/// stand ([_notStanding]), and changes nothing otherwise. A run to any other
+/// commit, or a release, is refused while a move stands in the tree
+/// uncommitted, as a move is while a release does, so that every move and
+/// every release is a commit of its own.
 ///
 /// Answers 0 for an update that stands, and for one that changed nothing;
 /// [breakingExit] for a surface change that breaks an app, where the next
@@ -692,8 +697,9 @@ Future<int> runUpdate(
       one.committedVersion = committed.versions[one.package.name];
     }
   }
-  // A run on the pin changes nothing. A move to it that stands uncommitted
-  // may have stopped while the gate judged it, so the gate is named.
+  // A run on the pin whose every step stood changes nothing. A move to it
+  // that stands uncommitted may have stopped while the gate judged it, so the
+  // gate is named.
   void unchanged() {
     say('update: ${pin.commit} is the pin already: nothing changed.');
     if (standing != null) {
@@ -705,8 +711,8 @@ Future<int> runUpdate(
     }
   }
 
-  // The pin the move goes from: the tree's, or for a move that stopped before
-  // its end, the last commit's.
+  // The pin the move goes from: the tree's, or for a move to the pin that
+  // stands uncommitted and is finished, the last commit's.
   final Parent from;
   final ParentCommit to;
   final bool finishing;
@@ -719,11 +725,37 @@ Future<int> runUpdate(
   );
   if (resolved == null) return 1;
   if (resolved.commit == pin.commit) {
-    if (unfinished == null) {
+    if (standing == null) {
       unchanged();
       return 0;
     }
-    from = unfinished;
+    // A whole move is finished where the output of a step of it does not
+    // stand, a step that failed and whose cause has been mended since; one
+    // whose every step stood is the pin already.
+    if (unfinished == null) {
+      final List<String> behind;
+      try {
+        behind = await _notStanding(
+          from: standing,
+          to: pin,
+          recordings: recordings.recordings,
+          root: root,
+          shell: shell,
+          environment: surroundings,
+        );
+      } on PinRefusal catch (refusal) {
+        say('update: ${refusal.message}: nothing changed.');
+        return 1;
+      }
+      if (behind.isEmpty) {
+        unchanged();
+        return 0;
+      }
+      for (final line in behind) {
+        say('update: $line');
+      }
+    }
+    from = standing;
     finishing = true;
   } else {
     if (refusedOverStanding()) return 1;
@@ -814,14 +846,12 @@ Future<int> runUpdate(
   // again from the new parent's command line when the engine the surface names
   // is another one, and the command line is asked for by name before anything
   // is written: a parent that holds none is a refusal with the tree as it was.
-  Directory? recordWith;
+  ({Directory parent, String engine})? recordAt;
   if (recordings.recordings.isNotEmpty) {
     try {
-      final builtFrom = from.built(surroundings);
-      final builtTo = moved.built(surroundings);
-      if (engineCommitIn(builtFrom) != engineCommitIn(builtTo)) {
-        moved.madePart(builtTo, builtParentCommandLine);
-        recordWith = builtTo;
+      recordAt = _recordsAt(from, moved, surroundings);
+      if (recordAt != null) {
+        moved.madePart(recordAt.parent, builtParentCommandLine);
       }
     } on PinRefusal catch (refusal) {
       say('update: ${refusal.message}: nothing changed.');
@@ -830,11 +860,15 @@ Future<int> runUpdate(
   }
 
   say(
-    finishing
+    !finishing
+        ? 'update: moving ${from.shortCommit} to ${moved.shortCommit}'
+        : unfinished != null
         ? 'update: the move from ${from.shortCommit} to ${moved.shortCommit} '
               'stopped before its end: its pin is written, and the version '
               '${edits.version} is the last commit\'s. Finishing it.'
-        : 'update: moving ${from.shortCommit} to ${moved.shortCommit}',
+        : 'update: the move from ${from.shortCommit} to ${moved.shortCommit} '
+              'stands uncommitted, its entries and versions written: '
+              'finishing the steps whose output does not stand.',
   );
   // Step 4: the one place the commit moves. From here the move stands. A move
   // that is finished writes its pin again, as the parent gives it.
@@ -854,21 +888,35 @@ Future<int> runUpdate(
   }
   say('update: wrote ${pin.file.path}');
   final failed = <String>[];
+  // Whether a step failed whose output a run of this command on the pin makes
+  // again once its cause is mended: a set of recordings, or the generators.
+  var finishedByRunningAgain = false;
 
   // Step 5. The recordings are made before the generators run, since a
   // generator may read them, as one that hands a device what the recordings
-  // hold does, and a recording is made from the new parent alone.
-  if (recordWith != null) {
+  // hold does, and a recording is made from the new parent alone. A set that
+  // stands at the new engine already, as one a move this run finishes made
+  // does, is left as it is.
+  if (recordAt case (:final parent, :final engine)?) {
     for (final recording in recordings.recordings) {
+      if (recording.notMadeFrom(root, engine) == null) {
+        say(
+          'update: ${recording.name} stands: ${recording.index} names '
+          '$engine already',
+        );
+        continue;
+      }
       say('update: making ${recording.name} again from the new engine');
       final failure = await recording.record(
         root: root,
         shell: shell,
-        parent: recordWith,
+        parent: parent,
+        engine: engine,
       );
       if (failure != null) {
         say('update: ${recording.name}: $failure');
         failed.add('record ${recording.name}');
+        finishedByRunningAgain = true;
       }
     }
   }
@@ -881,6 +929,7 @@ Future<int> runUpdate(
       ) !=
       0) {
     failed.add('generate');
+    finishedByRunningAgain = true;
   }
 
   // Step 6, whatever failed before: a move left without its entry and its
@@ -901,7 +950,12 @@ Future<int> runUpdate(
     );
     return 1;
   }
-  say('update: wrote ${edits.release.join(', ')}');
+  say(
+    edits.release.isEmpty
+        ? 'update: every entry and version the move writes stands: none is '
+              'written again.'
+        : 'update: wrote ${edits.release.join(', ')}',
+  );
   // A manifest edited after its lock was written reads to pub as one not yet
   // resolved, and the first `dart run` of the gate would resolve it again
   // under a generator, which the generated stage fails for the lock it
@@ -946,8 +1000,13 @@ Future<int> runUpdate(
 
   if (failed.isNotEmpty) {
     say(
-      'update: FAILED: ${failed.join(', ')}. The move stands in the tree as '
-      'written, to mend and gate again.',
+      _failedLine(
+        failed,
+        what: 'move',
+        finishedBy: finishedByRunningAgain
+            ? '$updateCommand ${moved.shortCommit}'
+            : null,
+      ),
     );
     return 1;
   }
@@ -991,10 +1050,11 @@ Future<int> runUpdate(
 ///
 /// A refusal ends with the tree as it was. From the pin's write on every step
 /// runs whatever fails, so a release stands whole, and each failed step is
-/// named. Nothing the command does publishes, tags or releases anything
-/// anywhere: it writes files of this repository and asks pub and the gate to
-/// judge them, `pub publish` only ever asked by the gate's `publish` stage, as
-/// a dry run.
+/// named, with the command that finishes the release once the cause is
+/// mended ([_failedLine]). Nothing the command does publishes, tags or
+/// releases anything anywhere: it writes files of this repository and asks
+/// pub and the gate to judge them, `pub publish` only ever asked by the
+/// gate's `publish` stage, as a dry run.
 Future<int> _release({
   required Parent? committed,
   required String version,
@@ -1155,6 +1215,9 @@ Future<int> _release({
   say('update: wrote ${pin.file.path}');
 
   final failed = <String>[];
+  // A pin that names the release over files a failed generator left behind is
+  // no release that stands, so the release run again writes them through.
+  var finishedByRunningAgain = false;
   if (await runGenerate(
         arguments: const [],
         root: root,
@@ -1164,6 +1227,7 @@ Future<int> _release({
       ) !=
       0) {
     failed.add('generate');
+    finishedByRunningAgain = true;
   }
   final outcome = await runGateStages(
     const [],
@@ -1178,8 +1242,13 @@ Future<int> _release({
   failed.addAll(_gateFailures(outcome));
   if (failed.isNotEmpty) {
     say(
-      'update: FAILED: ${failed.join(', ')}. The release stands in the tree '
-      'as written, to mend and gate again.',
+      _failedLine(
+        failed,
+        what: 'release',
+        finishedBy: finishedByRunningAgain
+            ? '$updateCommand --release $version'
+            : null,
+      ),
     );
     return 1;
   }
@@ -1195,6 +1264,71 @@ Iterable<String> _gateFailures(GateOutcome outcome) => outcome.code == 0
     : outcome.failed.isEmpty
     ? const ['gate']
     : outcome.failed.map((stage) => 'gate $stage');
+
+/// The line a move or a release ends with where the steps [failed] failed,
+/// [what] standing in the tree as written: it names each step, and the
+/// command that finishes [what] once the cause is mended. That is
+/// [finishedBy], the command run again on the same pin, where a step failed
+/// whose output such a run makes again, and otherwise the gate, which judges
+/// what every other step leaves.
+String _failedLine(
+  List<String> failed, {
+  required String what,
+  required String? finishedBy,
+}) {
+  final finish = finishedBy == null
+      ? '$gateCommand judges'
+      : '$finishedBy finishes';
+  return 'update: FAILED: ${failed.join(', ')}. The $what stands in the tree '
+      'as written: once the cause is mended, $finish it.';
+}
+
+/// Where the move from [from] to [to] makes a plugin's recordings again: the
+/// built parent of [to], with the commit of its engine, where that is another
+/// engine than [from]'s; null where the move keeps the engine, whose
+/// recordings stand. Throws a [PinRefusal] where either parent is not built
+/// or names no engine.
+({Directory parent, String engine})? _recordsAt(
+  Parent from,
+  Parent to,
+  Map<String, String> environment,
+) {
+  final builtFrom = from.built(environment);
+  final builtTo = to.built(environment);
+  final before = engineCommitIn(builtFrom);
+  final engine = engineCommitIn(builtTo);
+  return before == engine ? null : (parent: builtTo, engine: engine);
+}
+
+/// What does not stand of the whole move from [from] to [to], written in the
+/// repository at [root] and uncommitted, one line for each output of a step
+/// that does not: each of the [recordings] the move makes again
+/// ([_recordsAt]) that does not stand at the new engine
+/// ([Recording.notMadeFrom]); and, only where every one of them stands, each
+/// line [checkGenerators] answers of the generated files, since a run that
+/// makes a set again runs every generator after it anyway. None where every
+/// step stood. Throws a [PinRefusal] where the move makes recordings again
+/// and a parent's engine cannot be read.
+Future<List<String>> _notStanding({
+  required Parent from,
+  required Parent to,
+  required List<Recording> recordings,
+  required Directory root,
+  required Shell shell,
+  required Map<String, String> environment,
+}) async {
+  if (recordings.isNotEmpty) {
+    if (_recordsAt(from, to, environment) case (:final engine, parent: _)?) {
+      final behind = [
+        for (final recording in recordings)
+          if (recording.notMadeFrom(root, engine) case final why?)
+            '${recording.name}: $why',
+      ];
+      if (behind.isNotEmpty) return behind;
+    }
+  }
+  return checkGenerators(root: root, shell: shell, environment: environment);
+}
 
 /// The text of a `parent.yaml` with the pin's `release` block naming [maven]
 /// and [swift]: the two values replaced where they stand when the block is

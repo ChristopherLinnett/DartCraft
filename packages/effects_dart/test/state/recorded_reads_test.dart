@@ -3,6 +3,7 @@
 // integration test (`example/integration_test/state_engine_test.dart`) holds a real engine's
 // replies to what is found here. A field is never named in a test: the parsers name it.
 
+import 'package:craft_gate/craft_gate.dart' show recordingEngineKey;
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/generated/facade_counts.dart';
 import 'package:effects_dart/src/state/document_reads.dart';
@@ -156,7 +157,7 @@ void main() {
       "brings another engine fails here until every session's and recipe's "
       'lines are run again', () {
     expect(
-      recordingsIndex()['engine'],
+      recordingsIndex()[recordingEngineKey],
       FacadeCounts.pin,
       reason:
           'the pin brings another engine than the one the sessions and single '

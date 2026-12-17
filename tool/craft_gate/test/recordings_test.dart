@@ -151,19 +151,77 @@ void main() {
     });
   });
 
+  const recording = Recording(
+    name: 'sessions',
+    path: 'packages/plugin/test/fixtures',
+    command: ['dart', 'run', 'tool/record.dart'],
+  );
+
+  /// Writes [text] as the index of [recording] in the tree.
+  void index(String text) => tree.write(recording.index, text);
+
+  group('a set\'s index', () {
+    test('is the file the set\'s command writes in its folder', () {
+      expect(recording.index, 'packages/plugin/test/fixtures/index.json');
+    });
+
+    test('says the set stands where it names the engine under its key', () {
+      index('{"engine": "abc", "sessions": []}\n');
+      expect(recording.notMadeFrom(tree.root, 'abc'), isNull);
+    });
+
+    for (final (what, text, words) in [
+      (
+        'names another engine',
+        '{"engine": "old"}',
+        'names the engine old, not abc',
+      ),
+      (
+        'names the engine as no text',
+        '{"engine": 7}',
+        'names no engine under `engine`, not abc',
+      ),
+      (
+        'names none',
+        '{"sessions": []}',
+        'names no engine under `engine`, not abc',
+      ),
+      ('is no object', '["abc"]', 'names no engine under `engine`, not abc'),
+      ('is no JSON', '{"engine": ', 'names no engine under `engine`, not abc'),
+      ('is missing', null, 'names no engine under `engine`, not abc'),
+    ]) {
+      test('says the set does not stand where it $what, naming it', () {
+        if (text != null) index(text);
+        expect(
+          recording.notMadeFrom(tree.root, 'abc'),
+          'packages/plugin/test/fixtures/index.json $words',
+        );
+      });
+    }
+  });
+
   group('making a recording again', () {
-    const recording = Recording(
-      name: 'sessions',
-      path: 'packages/plugin/test/fixtures',
-      command: ['dart', 'run', 'tool/record.dart'],
+    /// A shell whose command writes the index of [recording] naming
+    /// [engine], as a set's command must, and ends 0.
+    RecordingShell indexing(String engine) => RecordingShell(
+      exitCodeOf: (_, _, _) {
+        index('{"engine": "$engine"}\n');
+        return 0;
+      },
     );
 
     test('runs the command in the root, handed the built parent and the '
-        'absolute folder to write, the folder last', () async {
-      final shell = RecordingShell();
+        'absolute folder to write, the folder last, and ends well where the '
+        'index it leaves names the engine', () async {
+      final shell = indexing('abc');
       final built = Directory('/parents/abcdef012345');
       expect(
-        await recording.record(root: tree.root, shell: shell, parent: built),
+        await recording.record(
+          root: tree.root,
+          shell: shell,
+          parent: built,
+          engine: 'abc',
+        ),
         isNull,
       );
       expect(shell.ran, hasLength(1));
@@ -175,6 +233,31 @@ void main() {
       expect(shell.ran.single.directory.path, tree.root.path);
     });
 
+    test(
+      'says a command that ends well and leaves an index that names '
+      'another engine, its own or the one before, did not make the set',
+      () async {
+        for (final (shell, named) in [
+          (indexing('other'), 'other'),
+          (RecordingShell(), 'old'),
+        ]) {
+          index('{"engine": "old"}\n');
+          expect(
+            await recording.record(
+              root: tree.root,
+              shell: shell,
+              parent: Directory('/p'),
+              engine: 'abc',
+            ),
+            'dart run tool/record.dart ended well, and '
+            'packages/plugin/test/fixtures/index.json names the engine $named, '
+            'not abc',
+            reason: named,
+          );
+        }
+      },
+    );
+
     test('says how a command that fails ended', () async {
       final shell = RecordingShell(exitCodeOf: (_, _, _) => 7);
       expect(
@@ -182,6 +265,7 @@ void main() {
           root: tree.root,
           shell: shell,
           parent: Directory('/p'),
+          engine: 'abc',
         ),
         'dart run tool/record.dart failed with exit code 7',
       );
@@ -197,6 +281,7 @@ void main() {
           root: tree.root,
           shell: shell,
           parent: Directory('/p'),
+          engine: 'abc',
         ),
         'dart run tool/record.dart could not start: No such file',
       );

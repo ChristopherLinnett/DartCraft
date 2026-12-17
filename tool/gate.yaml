@@ -95,9 +95,10 @@ generators:
     command: [dart, run, packages/effects_dart/tool/recorded_reads.dart]
 
 # How the plugin's recordings of the engine are made again. A move of the pin
-# that changes the engine commit runs each command in the repository's root,
-# before the generators, which may read the recordings, and the gate, with the
-# built parent of the new pin and then the folder to write as its last two
+# that changes the engine commit runs the command of each set whose index.json
+# does not name the new engine yet in the repository's root, before the
+# generators, which may read the recordings, and the gate, with the built
+# parent of the new pin and then the folder to write as its last two
 # arguments; a move that keeps the engine runs none.
 recordings:
   - name: engine-sessions

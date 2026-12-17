@@ -80,7 +80,7 @@ Directory scratchFixtures({int sessions = 2}) {
   );
   addTearDown(() => scratch.deleteSync(recursive: true));
   final Map<String, Object?> index =
-      jsonDecode(File('$fixtures/$indexFile').readAsStringSync())!
+      jsonDecode(File('$fixtures/$recordingIndex').readAsStringSync())!
           as Map<String, Object?>;
   final List<Object?> kept = (index['sessions']! as List<Object?>)
       .take(sessions)
@@ -126,7 +126,8 @@ Directory scratchFixtures({int sessions = 2}) {
     });
   }
   index['replies'] = singles;
-  File(p.join(scratch.path, indexFile)).writeAsStringSync(indexText(index));
+  File(p.join(scratch.path, recordingIndex))
+      .writeAsStringSync(indexText(index));
   return scratch;
 }
 
@@ -195,7 +196,7 @@ String call(int id) =>
 String mark(String name) => '{"jsonrpc":"2.0","id":"$name","method":"ping"}';
 
 Map<String, Object?> readIndex(Directory folder) =>
-    jsonDecode(File(p.join(folder.path, indexFile)).readAsStringSync())!
+    jsonDecode(File(p.join(folder.path, recordingIndex)).readAsStringSync())!
         as Map<String, Object?>;
 
 /// Every file of [folder] by its name, each as the bytes it holds: a run that was to leave a file
@@ -243,7 +244,7 @@ List<Object?> numbersOf(File file) {
 void main() {
   group('the index', () {
     test('is written as the file holds it, so a recording changes only what it records', () {
-      final String text = File('$fixtures/$indexFile').readAsStringSync();
+      final String text = File('$fixtures/$recordingIndex').readAsStringSync();
       expect(indexText(jsonDecode(text)! as Map<String, Object?>), text);
     });
 
@@ -716,12 +717,14 @@ void main() {
       };
       await record(engineFile(), fixtures, 'abc123', pause: noPause);
       final Map<String, Object?> index = readIndex(fixtures);
-      expect(index['engine'], 'abc123');
+      expect(index[recordingEngineKey], 'abc123');
       // Every note and every recipe stay as they were: only the engine, the numbers of each
       // session's replies and the single replies are the recording's to write.
       expect(<String>{...index.keys}, <String>{...indexBefore.keys});
       for (final String key in index.keys) {
-        if (key == 'engine' || key == 'sessions' || key == 'replies') {
+        if (key == recordingEngineKey ||
+            key == 'sessions' ||
+            key == 'replies') {
           continue;
         }
         expect(index[key], indexBefore[key], reason: key);
@@ -827,7 +830,7 @@ void main() {
       Future<void> recordWith(List<int> refused) {
         final Map<String, Object?> index = readIndex(fixtures);
         entryIn(index, 'recipes')[refusedKey] = refused;
-        File(p.join(fixtures.path, indexFile))
+        File(p.join(fixtures.path, recordingIndex))
             .writeAsStringSync(indexText(index));
         return record(engineFile(), fixtures, 'abc123', pause: noPause);
       }
@@ -855,7 +858,7 @@ void main() {
         final Directory fixtures = scratchFixtures(sessions: 1);
         final Map<String, Object?> index = readIndex(fixtures);
         entryIn(index, 'recipes')[refusedKey] = <int>[line];
-        File(p.join(fixtures.path, indexFile))
+        File(p.join(fixtures.path, recordingIndex))
             .writeAsStringSync(indexText(index));
         await expectLater(
           () => record(engineFile(), fixtures, 'abc123', pause: noPause),
@@ -901,12 +904,12 @@ void main() {
             (
               'the index has no list of $list',
               (Map<String, Object?> index) => index.remove(list),
-              '<folder>/$indexFile lists no $list',
+              '<folder>/$recordingIndex lists no $list',
             ),
           (
             'the index lists a recipe that is no entry',
             (Map<String, Object?> index) => index['recipes'] = <Object?>['a'],
-            '<folder>/$indexFile lists no recipes',
+            '<folder>/$recordingIndex lists no recipes',
           ),
           (
             'a session has no recipe',
@@ -1020,7 +1023,7 @@ void main() {
           final Directory fixtures = scratchFixtures(sessions: 2);
           final Map<String, Object?> index = readIndex(fixtures);
           spoil(index);
-          File(p.join(fixtures.path, indexFile))
+          File(p.join(fixtures.path, recordingIndex))
               .writeAsStringSync(indexText(index));
           final String before = filesOf(fixtures);
           await expectLater(
@@ -1099,25 +1102,27 @@ void main() {
           ),
         ),
       );
-      File(p.join(fixtures.path, indexFile)).writeAsStringSync('{');
+      File(p.join(fixtures.path, recordingIndex)).writeAsStringSync('{');
       await expectLater(
         () => record(engineFile(), fixtures, 'abc123', pause: noPause),
         throwsA(
           isA<RecordingFailure>().having(
             (RecordingFailure failure) => failure.message,
             'message',
-            '${p.join(fixtures.path, indexFile)} is no JSON',
+            '${p.join(fixtures.path, recordingIndex)} is no JSON',
           ),
         ),
       );
-      File(p.join(fixtures.path, indexFile)).deleteSync();
+      File(p.join(fixtures.path, recordingIndex)).deleteSync();
       await expectLater(
         () => record(engineFile(), fixtures, 'abc123', pause: noPause),
         throwsA(
           isA<RecordingFailure>().having(
             (RecordingFailure failure) => failure.message,
             'message',
-            startsWith('${p.join(fixtures.path, indexFile)} cannot be read: '),
+            startsWith(
+              '${p.join(fixtures.path, recordingIndex)} cannot be read: ',
+            ),
           ),
         ),
       );
@@ -1157,7 +1162,7 @@ void main() {
         'numbers of the entry it records the recorder\'s own', () async {
       final Directory fixtures = scratchFixtures();
       final Map<String, Object?> listed = readIndex(fixtures);
-      final String pinned = listed['engine']! as String;
+      final String pinned = listed[recordingEngineKey]! as String;
       // The recipe gains a line, as a change that adds cases leaves it, with no number written by
       // hand beside it.
       final Map<String, Object?> entry = entryNamed(
@@ -1182,14 +1187,14 @@ void main() {
       expect(after.keys.toSet(), files.keys.toSet());
       final String recorded = repliesFileOf(entry);
       for (final MapEntry<String, String> file in files.entries) {
-        if (file.key == recorded || file.key == indexFile) continue;
+        if (file.key == recorded || file.key == recordingIndex) continue;
         expect(after[file.key], file.value, reason: file.key);
       }
       expect(after[recorded], isNot(files[recorded]));
       // Every entry of the index but the one it recorded is as it stood: the other session whole,
       // the recipe it left with its single replies, and the commit of the engine.
       final Map<String, Object?> index = readIndex(fixtures);
-      expect(index['engine'], pinned);
+      expect(index[recordingEngineKey], pinned);
       expect(index['recipes'], listed['recipes']);
       expect(index['replies'], listed['replies']);
       expect(
@@ -1217,7 +1222,7 @@ void main() {
       await record(
         engineFile(),
         fixtures,
-        listed['engine']! as String,
+        listed[recordingEngineKey]! as String,
         pause: noPause,
         only: <String>{'scene', 'ct.inspector'},
       );
@@ -1230,7 +1235,7 @@ void main() {
       expect(after[replies], isNot(files[replies]));
       for (final MapEntry<String, String> file in files.entries) {
         if (file.key == replies ||
-            file.key == indexFile ||
+            file.key == recordingIndex ||
             scratchSingles.values.contains(file.key)) {
           continue;
         }
@@ -1273,7 +1278,7 @@ void main() {
           () => record(
             File('/nowhere/effectcraft-cli'),
             fixtures,
-            readIndex(fixtures)['engine']! as String,
+            readIndex(fixtures)[recordingEngineKey]! as String,
             pause: noPause,
             only: only.toSet(),
           ),
@@ -1293,7 +1298,7 @@ void main() {
         'commit of each', () async {
       final Directory fixtures = scratchFixtures();
       final String before = filesOf(fixtures);
-      final String commit = readIndex(fixtures)['engine']! as String;
+      final String commit = readIndex(fixtures)[recordingEngineKey]! as String;
       await expectLater(
         () => record(
           File('/nowhere/effectcraft-cli'),
@@ -1341,7 +1346,7 @@ void main() {
             () => record(
               engineFile(engineThatSaysItRan(ran)),
               fixtures,
-              readIndex(fixtures)['engine']! as String,
+              readIndex(fixtures)[recordingEngineKey]! as String,
               pause: noPause,
               only: <String>{'ct.timeline'},
             ),
@@ -1393,7 +1398,7 @@ void main() {
           '#!/bin/bash\ncp "${other.path}" "${steps.path}"\n$standInEngine',
         ),
         fixtures,
-        listed['engine']! as String,
+        listed[recordingEngineKey]! as String,
         pause: noPause,
         only: <String>{'ct.timeline'},
       );
@@ -1452,7 +1457,7 @@ void main() {
       final Map<String, Object?> listed = readIndex(fixtures);
       final Directory built = builtParent(
         standInEngine,
-        listed['engine']! as String,
+        listed[recordingEngineKey]! as String,
       );
       final Map<String, String> before = filesIn(fixtures);
       final ProcessResult result = await Process.run('dart', <String>[
@@ -1470,11 +1475,13 @@ void main() {
       // sessions' replies among them, is byte for byte as it was.
       final Map<String, String> after = filesIn(fixtures);
       for (final MapEntry<String, String> file in before.entries) {
-        if (file.key.startsWith('scene.') || file.key == indexFile) continue;
+        if (file.key.startsWith('scene.') || file.key == recordingIndex) {
+          continue;
+        }
         expect(after[file.key], file.value, reason: file.key);
       }
       final Map<String, Object?> index = readIndex(fixtures);
-      expect(index['engine'], listed['engine']);
+      expect(index[recordingEngineKey], listed[recordingEngineKey]);
       expect(index['sessions'], listed['sessions']);
       // And what it recorded holds the numbers of its files, the recipe's own lines among them.
       expect(
@@ -1500,7 +1507,7 @@ void main() {
         final Map<String, Object?> listed = readIndex(fixtures);
         final Directory built = builtParent(
           standInEngine,
-          listed['engine']! as String,
+          listed[recordingEngineKey]! as String,
         );
         final Map<String, String> before = filesIn(fixtures);
         final ProcessResult result = await Process.run('dart', <String>[
@@ -1532,7 +1539,7 @@ void main() {
       addTearDown(() => ran.parent.deleteSync(recursive: true));
       final Directory built = builtParent(
         engineThatSaysItRan(ran),
-        readIndex(fixtures)['engine']! as String,
+        readIndex(fixtures)[recordingEngineKey]! as String,
       );
       final ProcessResult result = await Process.run('dart', <String>[
         'run',
