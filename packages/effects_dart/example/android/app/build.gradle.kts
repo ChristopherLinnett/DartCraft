@@ -50,6 +50,9 @@ kotlin {
 }
 
 dependencies {
+    // EffectCraft's own engine, which the measuring program's GPU probe (GpuProbe.kt) starts and holds: the plugin keeps
+    // it out of what an app compiles against. Its version is the strict one the plugins' parent.gradle.kts sets.
+    implementation("io.github.christopherlinnett.craftbridge:effects")
     testImplementation("junit:junit:4.13.2")
     // The reader of compiled classes: the test of the plugin's native side reads what the plugin calls with it.
     testImplementation("org.ow2.asm:asm:9.9")

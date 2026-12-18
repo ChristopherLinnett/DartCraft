@@ -32,6 +32,12 @@
 //   A `playhead` row says, of each frame the play reported, how far the playhead an app draws from the play's own
 //   clock (`PreviewPlayback.timeAt`) stood from that frame at the moment it was put into the texture, in
 //   milliseconds of the composition's time and in its frames: the offset of that phone.
+// - `gpu`, on Android: the engine gives its GPU up while the preview draws on the GPU feed, and takes one again, the two
+//   calls the parent offers an app for leaving the foreground and coming back. Nothing in Dart asks them, so the
+//   example's own native probe (`GpuProbe.kt` beside its `MainActivity`) starts the engine of this launch and asks the
+//   parent's `suspendGpu` and `resumeGpu` of it; the launch must name the part by its route. A `gpu` row says, at each
+//   step, what a draw was answered and what the preview's status, feed and texture were, and the `gpuHeld` row what
+//   the steps came to.
 
 // The rows are this program's output.
 // ignore_for_file: avoid_print
@@ -46,12 +52,13 @@ import 'package:app_trip/app_trip.dart';
 import 'package:app_trip/preview_measures.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:flutter/widgets.dart';
 
 import '../integration_test/support.dart' show foldersIn, makeSolidComposition;
 
-/// The part this start runs, `turn`, `freeze`, `trips`, `memory` or `playhead`, so that one build installed once runs
-/// each: on Android the route the launch names (`am start ... --es route /freeze`); on iOS the word in the file
+/// The part this start runs, `turn`, `freeze`, `trips`, `memory`, `playhead` or `gpu`, so that one build installed once
+/// runs each: on Android the route the launch names (`am start ... --es route /freeze`); on iOS the word in the file
 /// `lc1b_part` of the app's temporary folder, put there before the launch (`devicectl device copy to ... --domain-type
 /// appDataContainer --destination tmp/lc1b_part`); and otherwise the define of the build.
 String _part() {
@@ -213,6 +220,7 @@ Future<void> main() async {
       'trips' => _trips(comp, controller),
       'memory' => _memory(comp, controller),
       'playhead' => _playhead(comp, controller),
+      'gpu' => _gpu(comp, controller),
       _ => _turns(comp, controller, statuses),
     };
     await controller.dispose();
@@ -547,6 +555,124 @@ Future<void> _playhead(ItemReference comp, PreviewController controller) async {
     }
   }
   _jankMillis = 0;
+}
+
+/// The example's own probe of the engine this launch started, on Android (`GpuProbe.kt` beside its `MainActivity`): it
+/// asks the parent's engine to give its GPU up and to take one again.
+const MethodChannel _gpuProbe = MethodChannel('effects_dart_example/gpu_probe');
+
+Future<void> _gpu(ItemReference comp, PreviewController controller) async {
+  if (!Platform.isAndroid) {
+    _row('gpu', <String, Object?>{
+      'step': 'not run',
+      'why': 'the GPU feed and the probe that gives the GPU up are Android\'s alone',
+    });
+    return;
+  }
+  _say.value =
+      'The engine gives its GPU up and takes one again.\nNo hand needed.';
+  final PreviewHandle handle = controller.handle;
+  final int texture = handle.textureId;
+  final List<Map<String, Object?>> steps = <Map<String, Object?>>[];
+
+  /// The preview as it stands after [step], with [answered] beside it, kept and printed as a row.
+  Map<String, Object?> stands(String step, Map<String, Object?> answered) {
+    final PreviewStatus status = handle.status.value;
+    final Map<String, Object?> row = <String, Object?>{
+      'step': step,
+      ...answered,
+      'state': status.state.name,
+      'error': ?status.error?.toString(),
+      'errorType': ?status.error?.runtimeType.toString(),
+      'feed': handle.feed.name,
+      'textureId': handle.textureId,
+    };
+    steps.add(row);
+    _row('gpu', row);
+    return row;
+  }
+
+  /// What a show at [seconds] is answered: the frame it drew, or the refusal it failed with.
+  Future<Map<String, Object?>> show(double seconds) async {
+    try {
+      return <String, Object?>{
+        'shown': _shown(
+          await controller.showComp(comp: comp, seconds: seconds),
+        ),
+      };
+    } on CraftException catch (refused) {
+      return <String, Object?>{'refused': '$refused'};
+    }
+  }
+
+  /// What the probe answers [method]: what the parent's call answered, or its refusal in its words.
+  Future<Map<String, Object?>> ask(String method) async {
+    try {
+      return <String, Object?>{
+        'answer': await _gpuProbe.invokeMethod<String>(method),
+      };
+    } on PlatformException catch (refused) {
+      return <String, Object?>{
+        'refused': '${refused.code}: ${refused.message}',
+      };
+    }
+  }
+
+  /// Waits until the preview's status is [state], for at most five seconds, and answers how long it took, or
+  /// `null` when it did not come: a status is told on its own channel, after the call that brought it may have
+  /// answered.
+  Future<int?> statusComes(PreviewState state) async {
+    final Stopwatch waited = Stopwatch()..start();
+    final Completer<void> come = Completer<void>();
+    void look() {
+      if (handle.status.value.state == state && !come.isCompleted) {
+        come.complete();
+      }
+    }
+
+    handle.status.addListener(look);
+    look();
+    try {
+      await come.future.timeout(const Duration(seconds: 5));
+      return waited.elapsedMilliseconds;
+    } on TimeoutException {
+      return null;
+    } finally {
+      handle.status.removeListener(look);
+    }
+  }
+
+  stands('drawn before', await show(0));
+  stands('suspendGpu', await ask('suspend'));
+  stands('drawn while suspended', await show(1));
+  final Map<String, Object?> lost = stands('lost told', <String, Object?>{
+    'afterMillis': await statusComes(PreviewState.lost),
+  });
+  final Map<String, Object?> again = stands(
+    'drawn again while suspended',
+    await show(1.5),
+  );
+  final Map<String, Object?> resumed = stands('resumeGpu', await ask('resume'));
+  final Map<String, Object?> after = stands(
+    'drawn after resume',
+    await show(2),
+  );
+  final Map<String, Object?> ready = stands('ready told', <String, Object?>{
+    'afterMillis': await statusComes(PreviewState.ready),
+  });
+  _row('gpuHeld', <String, Object?>{
+    'feed': handle.feed.name,
+    'lostUntilResume': <Map<String, Object?>>[lost, again, resumed].every(
+      (Map<String, Object?> row) => row['state'] == PreviewState.lost.name,
+    ),
+    'errorWhileSuspended': lost['error'],
+    'drawnAfterResume': after['shown'] != null,
+    'readyAfterResume':
+        ready['state'] == PreviewState.ready.name && ready['error'] == null,
+    'sameTexture': steps.every(
+      (Map<String, Object?> row) => row['textureId'] == texture,
+    ),
+  });
 }
 
 /// The app's lifecycle as it is told, and how long it was away from the screen.
