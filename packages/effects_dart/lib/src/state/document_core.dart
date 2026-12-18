@@ -315,7 +315,9 @@ final class _CompositionSource extends _IdSource<CompositionAnswer> {
       _rows[layer] ??= _seeded(_byId[layer]);
 
   /// Whether the composition was read and does not list [layer].
-  bool lacks(int layer) => last != null && !_byId.containsKey(layer);
+  bool lacks(int layer, {Set<int>? listed}) => listed != null
+      ? !listed.contains(layer)
+      : last != null && !_byId.containsKey(layer);
 
   @override
   Iterable<StateSlice<Object>> get slices => <StateSlice<Object>>[
@@ -342,10 +344,11 @@ final class _CompositionSource extends _IdSource<CompositionAnswer> {
     }
   }
 
-  /// Closes the rows of the layers the composition does not list.
-  void closeUnlistedRows(_Changes changes) {
+  /// Closes the rows of the layers the composition does not list, as [listed] when it is given
+  /// and as the last answer taken in otherwise.
+  void closeUnlistedRows(_Changes changes, {Set<int>? listed}) {
     _rows.removeWhere((int layer, StateSlice<LayerState> row) {
-      if (!lacks(layer)) {
+      if (!lacks(layer, listed: listed)) {
         return false;
       }
       changes.close(<StateSlice<Object>>[row]);
@@ -383,6 +386,13 @@ sealed class _LayerHeldSource<R extends Object> extends _IdSource<R> {
 
   /// Whether [value] is of something else than the first reply was.
   bool isOfAnother(R value) => (uid ??= uidOf(value)) != uidOf(value);
+
+  /// Whether [value] is of something else than a reply already taken in was: a first reply that
+  /// nothing vouches for yet settles nothing.
+  bool isKnownOfAnother(R value) {
+    final int? known = uid;
+    return known != null && known != uidOf(value);
+  }
 
   @override
   void answered(R value, _Changes changes) => changes.give(slice, value);
@@ -1204,9 +1214,11 @@ final class DocumentCore {
         }
       }
       if (!_identityRead) {
-        // What an id names is known only in the project it was read in, and this round did not
-        // read which that is: nothing that carries an id is taken in, and each slice that holds one
-        // keeps what it had and shows why.
+        // Two decisions, taken apart. What a successful read shows to be gone is retired whichever
+        // project it was read in, since an object that is not there is not there; and a value is
+        // taken in only with the identity of the project it was read in, which this round did not
+        // read: each slice that holds an id keeps what it had and shows why.
+        _retire(sources, answers, changes);
         _fail(
           sources,
           _identityFailure ?? _misread(_state.read.tool),
@@ -1295,17 +1307,60 @@ final class DocumentCore {
     }
   }
 
+  /// Closes the slices that [answers], read in a round that knows no identity, show to be gone:
+  /// what a composition's listing no longer holds, and what the engine says there is no such layer
+  /// or property of, or answers another layer's for. Nothing is taken in, and nothing is kept of
+  /// what was read, so that the round that does read an identity reads it all again.
+  void _retire(
+    List<_Source<Object>> sources,
+    Map<_Source<Object>, ReadOutcome> answers,
+    _Changes changes,
+  ) {
+    for (final _Source<Object> source in sources) {
+      if (source is! _CompositionSource || !_isOpen(source)) {
+        continue;
+      }
+      final ReadOutcome outcome = answers[source]!;
+      if (outcome is ReadAnswered && source.accepts(outcome.value)) {
+        _closeLayersUnlistedBy(
+          source,
+          changes,
+          listed: <int>{
+            for (final LayerState layer
+                in (outcome.value as CompositionAnswer).layers.layers)
+              layer.id,
+          },
+        );
+      }
+    }
+    for (final _Source<Object> source in sources) {
+      if (source is! _LayerHeldSource<Object> || !_isOpen(source)) {
+        continue;
+      }
+      final bool gone = switch (answers[source]!) {
+        ReadFailed(:final bool gone) => gone,
+        ReadAnswered(:final Object value) =>
+          source.accepts(value) && source.isKnownOfAnother(value),
+        ReadUnchanged() => false,
+      };
+      if (gone) {
+        _close(source, changes);
+      }
+    }
+  }
+
   /// Closes what is held of the layers [composition] was read not to list: their rows, their
   /// property trees and their properties.
   void _closeLayersUnlistedBy(
     _CompositionSource composition,
-    _Changes changes,
-  ) {
-    composition.closeUnlistedRows(changes);
+    _Changes changes, {
+    Set<int>? listed,
+  }) {
+    composition.closeUnlistedRows(changes, listed: listed);
     for (final _IdSource<Object> source in _idSources) {
       if (source is _LayerHeldSource<Object> &&
           source.comp == composition.comp &&
-          composition.lacks(source.layer)) {
+          composition.lacks(source.layer, listed: listed)) {
         _close(source, changes);
       }
     }

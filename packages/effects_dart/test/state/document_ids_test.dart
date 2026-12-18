@@ -119,6 +119,58 @@ void main() {
       expect(again.value!.name, 'R2');
     });
 
+    test('is closed by a listing that no longer holds it even in a round that '
+        'read no identity, so that a layer made later under the same id never '
+        'reaches it', () async {
+      h.engine
+        ..composition(recorded('facts2.ids_reuse.3.get_comp'))
+        ..project(recorded('facts2.ids_reuse.2.get_project'))
+        ..state(recorded('facts2.ids_reuse.1.get_state'))
+        ..history(recorded('facts2.ids_reuse.4.history'));
+      final CompositionSlices composition = h.document.composition(1);
+      final DocumentSlice<LayerState> row = composition.layer(370).row;
+      final ({
+        DocumentSlice<LayerPropertiesState> tree,
+        DocumentSlice<PropertyState> property,
+      })
+      held = heldOf(1, 370);
+      for (final DocumentSlice<Object> slice in <DocumentSlice<Object>>[
+        row,
+        held.tree,
+        held.property,
+        composition.layers,
+      ]) {
+        Calls(slice);
+      }
+      await settle();
+      expect(row.value!.name, 'R1');
+
+      // Its making is undone, and the round reads neither identity: the listing alone says the
+      // layer is gone, which is true whichever project it was read in.
+      h.engine
+        ..composition(recorded('facts2.ids_reuse.8.get_comp'))
+        ..state(asToolResult('no state', isError: true))
+        ..project(asToolResult('no project', isError: true))
+        ..layer(asToolResult('{}'), comp: 1, depth: 1, id: 370);
+      await h.edit();
+      expectClosed(row);
+      expectClosed(held.tree);
+      expectClosed(held.property);
+      expect(composition.layers.isClosed, isFalse);
+      expect(composition.layers.error.value, isNotNull);
+
+      // Another layer takes the id; the identities are read again and are the same.
+      h.engine
+        ..composition(recorded('facts2.ids_reuse.13.get_comp'))
+        ..project(recorded('facts2.ids_reuse.12.get_project'))
+        ..state(recorded('facts2.ids_reuse.11.get_state'));
+      await h.edit();
+      expectClosed(row, reason: 'what was retired stays retired');
+      expectClosed(held.tree);
+      expectClosed(held.property);
+      expect(composition.layers.error.value, isNull);
+    });
+
     test('a deleted layer gives its id to no one: the next one made has '
         'another, while an undone layer\'s goes to the next one made', () {
       int idNamed(String reply, String name) {
@@ -511,10 +563,17 @@ void main() {
           withLayers(recorded('facts.fields.2.get_comp'), 3),
         );
         await h.edit();
+        // What the listing of the replacement no longer holds is retired, whichever project it
+        // was read in; every other slice keeps what it held and shows why.
+        const Set<String> ofTheLayer = <String>{'row', 'tree', 'property'};
         for (final MapEntry<String, DocumentSlice<Object>> slice
             in held.entries) {
-          expect(slice.value.isClosed, isFalse, reason: slice.key);
-          expect(slice.value.error.value, isNotNull, reason: slice.key);
+          if (ofTheLayer.contains(slice.key)) {
+            expectClosed(slice.value, reason: slice.key);
+          } else {
+            expect(slice.value.isClosed, isFalse, reason: slice.key);
+            expect(slice.value.error.value, isNotNull, reason: slice.key);
+          }
         }
         expect(held['layers']!.value, before, reason: 'the old answer stays');
 
@@ -862,6 +921,54 @@ void main() {
       expect(held.tree.isClosed, isFalse);
       expect(held.property.value!.uid, 96);
     });
+
+    test(
+      'close, in a round that read no identity, when what they read is of '
+      'something else than what they held, and take in nothing otherwise',
+      () async {
+        final ({
+          DocumentSlice<LayerPropertiesState> tree,
+          DocumentSlice<PropertyState> property,
+        })
+        held = heldOf(1, 91);
+        Calls(held.tree);
+        Calls(held.property);
+        await settle();
+        final PropertyState before = held.property.value!;
+        h.engine
+          ..state(asToolResult('no state', isError: true))
+          ..project(asToolResult('no project', isError: true))
+          ..property(
+            withField(
+              recorded('facts.same.2.get_property'),
+              <Object>['value'],
+              <double>[1, 2, 3],
+            ),
+            comp: 1,
+            layer: 91,
+            path: 'transform/position',
+          );
+        await h.edit();
+        expect(held.property.isClosed, isFalse);
+        expect(
+          held.property.value,
+          before,
+          reason: 'the same uid: kept, not taken in',
+        );
+        expect(held.property.error.value, isNotNull);
+
+        h.engine.property(
+          withField(recorded('facts.same.2.get_property'), <Object>[
+            'uid',
+          ], 500),
+          comp: 1,
+          layer: 91,
+          path: 'transform/position',
+        );
+        await h.edit();
+        expectClosed(held.property);
+      },
+    );
 
     test('close when what they read comes to be of something else: a path can '
         'come to name another property, and an id another layer', () async {
