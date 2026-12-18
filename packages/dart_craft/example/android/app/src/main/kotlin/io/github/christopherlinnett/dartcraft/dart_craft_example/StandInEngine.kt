@@ -19,6 +19,7 @@ import io.github.christopherlinnett.craftbridge.ffi.core.RecoveryNote
 import io.github.christopherlinnett.dartcraft.BridgeEngine
 import io.github.christopherlinnett.dartcraft.CLibraryMemory
 import io.github.christopherlinnett.dartcraft.EngineRegistry
+import io.github.christopherlinnett.dartcraft.EngineReply
 import io.github.christopherlinnett.dartcraft.PreviewParams
 import io.github.christopherlinnett.dartcraft.PreviewRequests
 import io.github.christopherlinnett.dartcraft.utf8Length
@@ -77,7 +78,8 @@ val ioWorkerName: String by lazy {
  * - `work` (`ms`): holds the engine's thread for that long.
  * - `big` (`bytes`): answers a JSON string of about that size, which it keeps until another size is asked, so asking
  *   again costs the engine nothing, and a program that walks the sizes up never has the smaller ones in memory beside
- *   the one it measures.
+ *   the one it measures. It keeps the string as the bytes a request is answered with, as the parent's engine answers
+ *   a request in native memory; a job's result is made text of them each time it is asked, as the parent's is text.
  * - `hold` (`bytes`): keeps that many bytes of the engine's Java heap in use until another size is asked, so a program
  *   that measures large replies, or a test of one, has them made on a heap that has little room, as an app that holds
  *   much of its own has. It answers the bytes held.
@@ -147,9 +149,9 @@ class StandInEngine(
             Thread(work, STAND_IN_THREAD).apply { isDaemon = true }
         }
 
-    /** The size `big` was last asked for, and what it answered. */
-    private var bigBytes: Int? = null
-    private var bigText = ""
+    /** The size `big` was last asked for, and what it answered, as its bytes. */
+    private var bigSize: Int? = null
+    private var bigReply = ByteArray(0)
 
     /** What `hold` keeps, in chunks, so no one array has to be larger than a heap with little room can give. */
     private var held: List<ByteArray> = emptyList()
@@ -157,16 +159,16 @@ class StandInEngine(
     /** How many `edit` calls the engine has run: the stand-in's document, which a refused reply leaves changed. */
     private var edits = 0
 
-    private fun bigReply(bytes: Int): String {
-        if (bytes != bigBytes) {
+    private fun big(bytes: Int): ByteArray {
+        if (bytes != bigSize) {
             // Let go of before the next is made, so that the two are never held together, and not read into a variable
             // here, which a debug build would hold it by for as long as this function runs.
-            bigBytes = null
-            bigText = ""
-            bigText = bigString(bytes)
-            bigBytes = bytes
+            bigSize = null
+            bigReply = ByteArray(0)
+            bigReply = bigLetters(bytes)
+            bigSize = bytes
         }
-        return bigText
+        return bigReply
     }
 
     private val frames = HashMap<Pair<Int, Int>, ByteArray>()
@@ -199,15 +201,15 @@ class StandInEngine(
     override suspend fun request(
         method: String,
         params: String,
-    ): String {
+    ): EngineReply {
         // A test opening a gate, answered here and not on the engine's thread: a job waiting at a gate holds that thread.
         if (method == "openLatch") {
             val opening = JSONObject(params)
             latch(opening.getString("name")).open(opening.getInt("to"))
-            return "{}"
+            return StandInReply("{}".toByteArray(Charsets.UTF_8))
         }
         enteredSuspending()
-        return onEngineThread { answer(method, JSONObject(params), params) }
+        return onEngineThread { StandInReply(answer(method, JSONObject(params), params)) }
     }
 
     override suspend fun mcp(line: String): String? {
@@ -344,7 +346,7 @@ class StandInEngine(
         stop: AtomicBoolean,
         onProgress: ProgressHandler,
     ): String {
-        if (method != "count") return answer(method, params, text)
+        if (method != "count") return String(answer(method, params, text), Charsets.UTF_8)
         if (isShutDown) throw InternalErrorException("the engine has been shut down", "the engine has been shut down")
         val beats = params.optInt("beats")
         val pause = params.optLong("ms")
@@ -426,25 +428,36 @@ class StandInEngine(
         return bytes
     }
 
+    /** The reply to [method], as its UTF-8: `big` and `edit` answer the bytes `big` keeps, any other its text's. */
     private fun answer(
         method: String,
         params: JSONObject,
         text: String,
-    ): String {
+    ): ByteArray {
         if (isShutDown) throw InternalErrorException("the engine has been shut down", "the engine has been shut down")
         return when (method) {
+            "big" -> big(params.getInt("bytes"))
+            "edit" -> {
+                edits++
+                big(params.getInt("bytes"))
+            }
+            else -> textAnswer(method, params, text).toByteArray(Charsets.UTF_8)
+        }
+    }
+
+    private fun textAnswer(
+        method: String,
+        params: JSONObject,
+        text: String,
+    ): String =
+        when (method) {
             "echo" -> text
             "fail" -> throw refusal(params)
             "work" -> {
                 Thread.sleep(params.getLong("ms"))
                 """{"worked":${params.getLong("ms")}}"""
             }
-            "big" -> bigReply(params.getInt("bytes"))
             "hold" -> hold(params.getLong("bytes"))
-            "edit" -> {
-                edits++
-                bigReply(params.getInt("bytes"))
-            }
             "edits" -> """{"edits":$edits}"""
             "memory" -> {
                 val runtime = Runtime.getRuntime()
@@ -474,7 +487,6 @@ class StandInEngine(
             "makeFile" -> makeFile(params.getString("name"))
             else -> throw NotFoundException("no method $method", "no method $method")
         }
-    }
 
     private fun hold(bytes: Long): String {
         held = emptyList()
@@ -569,19 +581,15 @@ class StandInEngine(
         fun latch(name: String): JobLatch = latches.computeIfAbsent(name) { JobLatch() }
 
         /**
-         * A JSON string of [length] letters. It is made from bytes, as a reply read from the engine's native memory
-         * is, so that a reply of a size takes that size twice while it is made, the bytes and the text, and once from
-         * then on: the text of `repeat` is built in two copies of two bytes a letter, which would measure the
-         * stand-in's own memory and not the bridge's. The constructor of one byte a letter, deprecated for what it
-         * makes of text that is not ASCII, makes the text straight from the bytes. One that names a character set may
-         * decode them into an array of two bytes a letter first, as API 31's does for ISO 8859-1.
+         * A JSON string of [length] letters, as its UTF-8: the letters between two quotes, made straight as bytes, so a
+         * reply of a size takes that size once, as the parent's reply in native memory does, and no text of it is made
+         * for a request.
          */
-        @Suppress("DEPRECATION", "PLATFORM_CLASS_MAPPED_TO_KOTLIN")
-        private fun bigString(length: Int): String {
+        private fun bigLetters(length: Int): ByteArray {
             val letters = ByteArray(length + 2) { 'x'.code.toByte() }
             letters[0] = '"'.code.toByte()
             letters[length + 1] = '"'.code.toByte()
-            return java.lang.String(letters, 0) as String
+            return letters
         }
 
         /**
@@ -642,6 +650,27 @@ class StandInEngine(
             }
         }
     }
+}
+
+/**
+ * A reply of the stand-in's to a request: its UTF-8, which the bridge reads as it reads the parent's reply in native
+ * memory. The stand-in makes its replies in the Java heap, where a unit test, which has no native memory, can make
+ * them too, so closing one gives nothing back.
+ */
+class StandInReply(
+    private val bytes: ByteArray,
+) : EngineReply {
+    override val size: Long get() = bytes.size.toLong()
+
+    override fun read(
+        offset: Long,
+        into: ByteArray,
+        length: Int,
+    ) {
+        bytes.copyInto(into, 0, offset.toInt(), offset.toInt() + length)
+    }
+
+    override fun close() = Unit
 }
 
 /**

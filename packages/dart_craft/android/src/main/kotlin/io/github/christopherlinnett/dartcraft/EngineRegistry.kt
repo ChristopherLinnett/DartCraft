@@ -21,11 +21,14 @@ import java.util.concurrent.ConcurrentHashMap
  * told, by a typed error, what that plugin's engine does not do.
  */
 interface BridgeEngine {
-    /** Runs [method] with [params], both the engine's JSON text, and answers its JSON text. */
+    /**
+     * Runs [method] with [params], the engine's JSON text, and answers its JSON reply as UTF-8 the bridge reads out of
+     * it, which the bridge closes once it has (see [EngineReply]).
+     */
     suspend fun request(
         method: String,
         params: String,
-    ): String
+    ): EngineReply
 
     /** Hands the engine one line of an MCP transport; answers the line it replies with, or null for none. */
     suspend fun mcp(line: String): String?

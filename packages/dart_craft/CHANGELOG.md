@@ -5,6 +5,7 @@
 - Built against CraftBridge `c721fbefbd99`, moved from `53b7a11f6d17`. The API surface changed: 62 added, 0 removed, 23 changed, 1 breaking; the next release is a major version.
 - `ProjectReplacedException` is the refusal of kind `projectReplaced`, which the parent's SDK makes itself, before a call reaches the engine, when a value holding ids is used after the project it was opened in has been replaced; it carries the SDK's own sentence as its `detail`. It is a new kind of `CraftException`, so an app's `switch` over `CraftException` that names every type gains a case for it.
 - `PreviewController.setPixelSize` reads the native side's answer through the reader every other preview call's answer goes through: an answer of the wrong shape fails with `InternalErrorException`, and the size in use stays as it was.
+- On Android a request's reply above `nativeReplyBytes` crosses with no copy of it whole in the Java heap: the native side asks the parent's engine for the reply in native memory (`Engine.requestToNative`) and reads it from there into the block Dart takes over 32 KiB at a time, so the heap holds at most that piece of it at once; a smaller reply is read whole, as the bytes the channel carries. An `mcp` line's reply and a job's result are still the parent's `String`, the one form it answers them in. A plugin whose engine is not the parent's answers `BridgeEngine.request` with an `EngineReply`, the reply's UTF-8, which the bridge reads a part at a time and closes once read, where it answered a `String`.
 
 ## 0.8.0
 

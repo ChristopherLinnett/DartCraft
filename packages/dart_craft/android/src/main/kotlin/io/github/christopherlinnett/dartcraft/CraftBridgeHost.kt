@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * Every body runs inside [onIo]: each parent engine has one thread, which resumes every call made of it, and
  * whatever runs on that thread after a call answers holds every other call of the same engine back. A reply
- * encoded there, or on the platform thread, would be such work, so a body does none of it before the hop.
+ * read or encoded there, or on the platform thread, would be such work, so a body does none of it before the hop.
  *
  * A host ends the engines it started when it is [detach]ed, and no others: the engines of another Flutter engine
  * in the same process are theirs. An engine that has ended is remembered only as [EndedEngines] says: a second shut
@@ -105,7 +105,7 @@ class CraftBridgeHost(
         params: ByteArray,
     ): ReplyMessage =
         carryingBlock(session, REPLY_DETACHED, REPLY_ENDED) { block ->
-            // Decoding the parameters and encoding the reply are the work the hop is for.
+            // Decoding the parameters and reading the reply are the work the hop is for.
             replyOf(engineFor(handle).request(method, String(params, Charsets.UTF_8)), block)
         }
 
@@ -279,9 +279,23 @@ class CraftBridgeHost(
     }
 
     /**
-     * [text], an engine's reply or a job's result, as what crosses. A reply over [MAX_REPLY_BYTES] is refused before
-     * any of it is copied: no part of the bridge's path to Dart can refuse one itself once it is made. A reply of
-     * more than [NATIVE_REPLY_BYTES] is encoded into native memory, whose address goes in [block].
+     * [reply], a request's reply as its engine answered it, as what crosses, with [reply] closed once whatever this
+     * ends with. A reply over [MAX_REPLY_BYTES] is refused before any of it is read: no part of the bridge's path to
+     * Dart can refuse one itself once it is made. A reply of more than [NATIVE_REPLY_BYTES] is read into native memory,
+     * whose address goes in [block]; a smaller one is read whole, as the bytes the channel carries.
+     */
+    private fun replyOf(
+        reply: EngineReply,
+        block: AtomicLong,
+    ): ReplyMessage =
+        reply.use {
+            val size = it.refuseIfOver()
+            if (size > NATIVE_REPLY_BYTES) it.copiedTo(memory, size, block) else heldReply(it.bytes(size))
+        }
+
+    /**
+     * [text], an engine's `mcp` reply, a job's result or a recovery report, which are text, as what crosses: refused,
+     * put into native memory or carried as bytes as a request's reply is, the bytes encoded from the text.
      */
     private fun replyOf(
         text: String,

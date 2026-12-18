@@ -16,20 +16,19 @@ void main() {
   Future<(CraftEngine, Future<void> Function(CraftEngine))> start() =>
       startStandIn('a stand-in engine start for replies at the size limit');
 
-  /// The largest reply the tests ask the stand-in for, whose size is chosen here alone: over the limit, and as far
-  /// over it as the smallest heap the tests run on has room for. That is an emulator's 192 MiB, which has to hold the
-  /// reply twice while the stand-in makes it (the bytes it makes the text from, and the text) with [heldBeside] beside
-  /// them: five times the limit would leave nothing for the app.
+  /// The largest reply the tests ask the stand-in for, whose size is chosen here alone: four times the limit, far over
+  /// it. On Android the stand-in makes a request's reply once, as the bytes it answers with, and the native side
+  /// refuses it before it reads any of it, so the heap holds it once, with [heldBeside] beside it.
   const farOverTheLimit = 4 * maxReplyBytes;
 
-  /// What an Android app's heap holds meanwhile, as an app that holds much of its own does: a stand-in that takes more
-  /// than those two copies runs out on that heap and fails the test, rather than passing it in the last of the room.
+  /// What an Android app's heap holds meanwhile, as an app that holds much of its own does, so the replies are made on
+  /// a heap that has little room.
   const heldBeside = 2 * maxReplyBytes;
 
   /// An engine for a test that asks for a reply of the limit or over it, or `null`, with the test marked skipped, on
-  /// an Android whose app heap is under the [needed] bytes: the stand-in engine makes the reply's text in that heap,
-  /// in more than one copy of its own, so its allocation runs out there, and a heap of 48 MB (an API 29 emulator's)
-  /// is such a device.
+  /// an Android whose app heap is under the [needed] bytes: the stand-in engine makes the reply in that heap, and a
+  /// job's result as text besides, so its allocation runs out there, and a heap of 48 MB (an API 29 emulator's) is
+  /// such a device.
   Future<(CraftEngine, Future<void> Function(CraftEngine))?> startForTheLimit({
     int needed = 4 * maxReplyBytes,
   }) async {
@@ -83,7 +82,7 @@ void main() {
     'a reply over the limit is a typed error, and the next call answers',
     () async {
       final started = await startForTheLimit(
-        needed: 2 * farOverTheLimit + heldBeside,
+        needed: farOverTheLimit + heldBeside,
       );
       if (started == null) return;
       final (engine, shutDown) = started;

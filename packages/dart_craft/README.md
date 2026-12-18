@@ -46,12 +46,15 @@ way to Dart: on an Android emulator whose heap may grow to 192 MB replies throug
 the app, with an `OutOfMemoryError` no plugin code can catch; an iPhone 12 Pro, walking up the sizes, carried 384 MB,
 and the next, 448 MB, never answered. **A reply above 1 MiB (`nativeReplyBytes`) crosses as native memory, as a frame does,** so the
 channel's own copies of it, which on Android sit in a heap that may have little room and end the app with an error
-nobody can catch, are never made. On a Xiaomi 17 Pro Max (a 256 MiB heap, in release) a reply at the limit ended the app
-with 192 MiB of the heap held; it now comes back with 216 MiB held, and with 224 MiB it is a typed
-`InternalErrorException` and the app goes on. **One copy remains in the Android heap:** the parent's engine answers its
-reply as a `String`, so the reply is in the heap once, as that string, before this package sees it, and a heap too full
-for that one copy fails in the engine; the parent would have to answer bytes or native memory to remove it. Which
-allocation runs out first decides what an app meets: on an API 29 emulator's 48 MB heap, walking up the sizes, 12 MB
+nobody can catch, are never made. **On Android such a reply to a request is never whole in the Java heap:** the native
+side asks the parent's engine for it in native memory and reads it from there 32 KiB at a time, so on an API 34 emulator a
+reply of 16,717,843 bytes crossed with 86,352 bytes of the heap allocated, where the parent's text of the same reply
+took 33,456,472. **An `mcp` line's reply and a job's result are in the Android heap once:** the parent answers them only
+as a `String`, so each is in the heap as that string before this package sees it, and a heap too full for that one copy
+fails in the engine. On a Xiaomi 17 Pro Max (a 256 MiB heap, in release) a reply whose text the heap held ended the app
+at the limit with 192 MiB of the heap held before it crossed as native memory; it now comes back with 216 MiB held, and
+with 224 MiB it is a typed `InternalErrorException` and the app goes on. Which allocation runs out first decides what
+an app meets: on an API 29 emulator's 48 MB heap, walking up the sizes, 12 MB
 failed in the stand-in engine's own allocation of the reply, a typed `InternalErrorException` with the app going on. A failure's
 words cross too, so each of its texts is cut to `maxFailureTextBytes` (64 KiB), ending with a note that says so, and
 the failure keeps its kind. A frame is no reply: its pixels are memory Dart is handed, and only its address crosses,
