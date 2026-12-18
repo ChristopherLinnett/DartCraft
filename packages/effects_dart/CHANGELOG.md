@@ -3,6 +3,7 @@
 ## 0.9.0
 
 - Built against CraftBridge `c721fbefbd99`, moved from `53b7a11f6d17`. The API surface changed: 62 added, 0 removed, 23 changed, 1 breaking; the next release is a major version.
+- `TemplateInstance` takes the instance layer from the engine's `template.open`, which now answers it, and `TemplateInstance.setMedia` sends the engine's `template.setMedia`: the file is imported and the control set in one step of the engine's history, where it was two, and a file that does not import is refused in the engine's words. `engine.templates.open` no longer asks the wrapper composition for its layer, so the `InternalErrorException` that told an open standing after a failed lookup is gone.
 - A `DocumentGesture` disposed of publishes no failure that lands after the dispose, a refused call that was out at the dispose included: its `error` stays `null` and `end()` answers `null`, as `end()` says. A gesture not disposed of still ends with its failure.
 
 ## 0.8.0
