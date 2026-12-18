@@ -241,7 +241,7 @@ final class StandInHistory {
             'current': state == _line[_current],
             'depth': depth,
             'future': _line.indexOf(state) > _current,
-            'id': 's${identityHashCode(state)}',
+            'id': state.id,
             'index': index,
             'label': state.label,
             'line': _line.contains(state),
@@ -333,36 +333,78 @@ final class StandInHistory {
   };
 
   /// What a request of the engine's `exec` that runs [command] with [params] answers, or `null` for
-  /// a command that is none of the history's.
-  Object? command(String command, Map<String, Object?> params) =>
-      switch (command) {
-        EngineCommandIds.editUndo => <String, Object?>{
-          'steps': 1,
-          'undone': undo(),
-        },
-        EngineCommandIds.editRedo => <String, Object?>{
-          'redone': redo(),
-          'steps': 1,
-        },
-        EngineCommandIds.editHistoryGoto => <String, Object?>{
-          'label': goTo(params['index']! as int),
-        },
-        _ => null,
-      };
-
-  /// The stand-in's one refusal of [command], made in [reason]: what it throws for a command
-  /// it will not take now, and what its callers may hold an answer to without copying it.
-  static CommandFailedException refused(String command, String reason) {
-    final String words =
-        'command `$command` is not available right now: $reason';
-    return CommandFailedException(command, words, message: '$command: $words');
+  /// a command that is none of the history's. A jump names the state it goes to by its id, and
+  /// each of the three may name, as `expect`, the state the history must stand at: the engine
+  /// refuses it before it changes anything when the history stands elsewhere.
+  Object? command(String command, Map<String, Object?> params) {
+    if (!_commands.contains(command)) return null;
+    final String now = _line[_current].id;
+    if (params['expect'] case final Object expected when expected != now) {
+      throw refusedParams(command, elsewhere(expected, now));
+    }
+    return switch (command) {
+      EngineCommandIds.editUndo => <String, Object?>{
+        'steps': 1,
+        'undone': undo(),
+      },
+      EngineCommandIds.editRedo => <String, Object?>{
+        'redone': redo(),
+        'steps': 1,
+      },
+      _ => <String, Object?>{'label': goTo(_placeOf(command, params['id']))},
+    };
   }
+
+  /// The commands of the history, which [command] answers.
+  static const Set<String> _commands = <String>{
+    EngineCommandIds.editUndo,
+    EngineCommandIds.editRedo,
+    EngineCommandIds.editHistoryGoto,
+  };
+
+  /// Where the state of [id] is listed, for [command], which is refused when no state has it.
+  int _placeOf(String command, Object? id) {
+    final int place = _listed.indexWhere(
+      ((_State, int) one) => one.$1.id == id,
+    );
+    if (place < 0) {
+      throw refusedParams(command, 'no history state `$id`');
+    }
+    return place;
+  }
+
+  /// The stand-in's refusal of [command], made in [reason], for a command it will not take now:
+  /// what its callers may hold an answer to without copying it.
+  static CommandFailedException refused(String command, String reason) =>
+      _failure(
+        command,
+        'command `$command` is not available right now: $reason',
+      );
+
+  /// Why the engine refuses a call that names [expected] as the state its history stands at, which
+  /// stands at [current]: its words, measured with its own command line.
+  static String elsewhere(Object? expected, String current) =>
+      'expected state `$expected` but the current state is `$current`; nothing '
+      'was changed';
+
+  /// The stand-in's refusal of [command] for parameters that name a state, made in [reason], in the
+  /// words the engine refuses parameters with.
+  static CommandFailedException refusedParams(String command, String reason) =>
+      _failure(command, 'invalid parameters for `$command`: $reason');
+
+  static CommandFailedException _failure(String command, String words) =>
+      CommandFailedException(command, words, message: '$command: $words');
 }
 
 /// One state of a [StandInHistory]: what the step that made it is called, the state it was made from,
 /// none for the oldest the history keeps, and those made from it.
 final class _State {
   _State(this.label, this.parent);
+
+  /// The state's id, which no other state is ever given: the engine gives none twice.
+  final String id = 's${(_made++).toRadixString(16)}';
+
+  static int _made = 0;
 
   String label;
   _State? parent;

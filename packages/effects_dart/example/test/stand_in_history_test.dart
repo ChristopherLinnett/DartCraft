@@ -3,6 +3,7 @@
 // engine: its branches, and its states in order, `>` before one for each branch it lies in, `*` after
 // the one the document is in and `+` after one a redo reaches.
 
+import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'stand_in_engine.dart';
@@ -72,6 +73,63 @@ void main() {
       listed(history),
       '2: Original, New Composition, New Text Layer*, >New Solid, '
       '>New Null Object, >New Text Layer',
+    );
+  });
+
+  test('a call that names the state the history must stand at is refused, '
+      'changing nothing, where it stands elsewhere; a jump names its state by '
+      'its id; and no state is given an id another had', () {
+    final StandInHistory history = StandInHistory(<String>['Original'])
+      ..edit('New Solid');
+    String idOf(int place) =>
+        ((history.listing['states']! as List<Object?>)[place]!
+                as Map<String, Object?>)['id']!
+            as String;
+    final String original = idOf(0);
+    final String solid = idOf(1);
+    Matcher refusedIn(String command, String reason) => throwsA(
+      isA<CommandFailedException>().having(
+        (CommandFailedException e) => e.message,
+        'message',
+        StandInHistory.refusedParams(command, reason).message,
+      ),
+    );
+
+    for (final String command in <String>[
+      EngineCommandIds.editUndo,
+      EngineCommandIds.editRedo,
+      EngineCommandIds.editHistoryGoto,
+    ]) {
+      expect(
+        () => history.command(command, <String, Object?>{
+          'id': original,
+          'expect': original,
+        }),
+        refusedIn(command, StandInHistory.elsewhere(original, solid)),
+      );
+      expect(listed(history), '0: Original, New Solid*');
+    }
+    expect(
+      () => history.command(EngineCommandIds.editHistoryGoto, <String, Object?>{
+        'id': 'sNone',
+      }),
+      refusedIn(EngineCommandIds.editHistoryGoto, 'no history state `sNone`'),
+    );
+    expect(
+      history.command(EngineCommandIds.editHistoryGoto, <String, Object?>{
+        'id': original,
+        'expect': solid,
+      }),
+      <String, Object?>{'label': 'Original'},
+    );
+    expect(listed(history), '0: Original*, New Solid+');
+    // A state made where another was undone gets an id of its own, and the one left on a branch
+    // keeps its own.
+    history.edit('New Solid');
+    expect(listed(history), '1: Original, New Solid*, >New Solid');
+    expect(
+      <String>[idOf(0), idOf(1), idOf(2)],
+      <Object>[original, isNot(anyOf(original, solid)), solid],
     );
   });
 

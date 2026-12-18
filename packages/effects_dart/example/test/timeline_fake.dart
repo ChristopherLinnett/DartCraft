@@ -92,15 +92,22 @@ final class FakeLayer {
   };
 }
 
-/// A state of the history: the name of the step that made it, the key that folds the next call
-/// into it, and the layers it holds. The layers are values, so a state shares them with the one the
-/// next step changed without either moving.
+/// A state of the history: its id, the name of the step that made it, the key that folds the next
+/// call into it, and the layers it holds. The layers are values, so a state shares them with the
+/// one the next step changed without either moving.
 typedef _Step = ({
+  String id,
   String label,
   String? merge,
   List<FakeLayer> layers,
   int nextLayer,
 });
+
+/// The id of a state made now, which no other state is ever given: the engine gives none twice, and
+/// gives a state a new one when a call folds into it.
+String _newStateId() => 's${(_statesMade++).toRadixString(16)}';
+
+int _statesMade = 0;
 
 /// Everything the engine holds of a project, one value: its one composition, which is the active
 /// one throughout, its layers, the selection, the playhead, and the history with the steps ahead of
@@ -184,11 +191,12 @@ final class FakeComposition {
         nextLayer: _firstLayer + _layerStep * layers.length - 1,
         selected: const <int>[],
         timeSet: null,
-        history: const <_Step>[
+        history: <_Step>[
           (
+            id: _newStateId(),
             label: 'Original',
             merge: null,
-            layers: <FakeLayer>[],
+            layers: const <FakeLayer>[],
             nextLayer: _firstLayer,
           ),
         ],
@@ -335,7 +343,7 @@ final class FakeComposition {
     if (refusing[command] case final CraftException refusal) throw refusal;
     _screen(command, arguments);
     final _Answer answer = switch (command) {
-      EngineCommandIds.editUndo => _undo(_held),
+      EngineCommandIds.editUndo => _undo(_held, arguments['expect']),
       EngineCommandIds.engineBatch => _batch(_held, arguments),
       // A command that changes no layer makes no step, whatever it would be named.
       _ => _stepped(
@@ -355,7 +363,8 @@ final class FakeComposition {
 
   /// What the timeline sends, and so all this stands in for: the library's calls and the editor's.
   /// `TimelineController` sends `layer.timing`, `layer.arrange` and one batch, a split's
-  /// `[comp.open, edit.splitLayer]`, and its gestures a lone `edit.undo` to take a drag back; the
+  /// `[comp.open, edit.splitLayer]`, and its gestures a lone `edit.undo`, naming the state it
+  /// expects, to take a drag back; the
   /// timeline itself sends `layer.select` and `time.set`, and the editor's opening of a project
   /// `file.newProject` and `file.saveAs`.
   static const Map<String, _Sent> _sent = <String, _Sent>{
@@ -378,7 +387,7 @@ final class FakeComposition {
     ),
     // Without a time the engine refuses the call in words of its own, which `_setTime` gives.
     EngineCommandIds.timeSet: (takes: <String>{'time'}, needs: <String>{}),
-    EngineCommandIds.editUndo: (takes: <String>{}, needs: <String>{}),
+    EngineCommandIds.editUndo: (takes: <String>{'expect'}, needs: <String>{}),
     EngineCommandIds.engineBatch: (
       takes: <String>{'steps', 'label'},
       needs: <String>{'steps', 'label'},
@@ -485,6 +494,7 @@ final class FakeComposition {
     final _Held after = answer.held;
     if (listEquals(before.layers, after.layers)) return answer;
     final _Step made = (
+      id: _newStateId(),
       label: label,
       merge: merge,
       layers: after.layers,
@@ -494,6 +504,7 @@ final class FakeComposition {
       // The state a project starts in is the one the first step is made over.
       if (before.current == 0)
         (
+          id: before.history.first.id,
           label: 'Original',
           merge: null,
           layers: before.layers,
@@ -650,7 +661,16 @@ final class FakeComposition {
     );
   }
 
-  static _Answer _undo(_Held held) {
+  static _Answer _undo(_Held held, Object? expected) {
+    // The engine weighs the state the undo names first, and refuses, changing nothing, when the
+    // history stands elsewhere.
+    final String now = held.history[held.current].id;
+    if (expected != null && expected != now) {
+      throw _refusal(
+        'invalid parameters for `${EngineCommandIds.editUndo}`: '
+        '${StandInHistory.elsewhere(expected, now)}',
+      );
+    }
     // The engine refuses the undo of the first state and makes no step of it, so a caller hears
     // the same refusal here as it does from the engine.
     if (held.current == 0) {
@@ -793,7 +813,7 @@ final class FakeComposition {
             'current': at == _held.current,
             'depth': 0,
             'future': at > _held.current,
-            'id': 's$at',
+            'id': _held.history[at].id,
             'index': at,
             'label': _held.history[at].label,
             'line': true,

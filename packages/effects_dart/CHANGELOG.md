@@ -3,6 +3,7 @@
 ## 0.9.0
 
 - Built against CraftBridge `c721fbefbd99`, moved from `53b7a11f6d17`. The API surface changed: 62 added, 0 removed, 23 changed, 1 breaking; the next release is a major version.
+- `DocumentGesture.cancel` and `EffectsDocument.goTo` name the history state they expect through the engine's `expect`, and the engine's refusal when the history has moved on from it reaches the caller as its typed error, in its own words: a cancel's undo names the state its read of the history found on top, and a jump names its step's state and the one the `history` slice's value shows, by the ids of the last round that read the history, with no read of its own. Nothing counts the calls made beside them any more: a cancel that finds the history at the state its gesture began at answers that the document is as it was, and a jump made after a call that left the history where it stood goes ahead. The history says where a step stands and not whose it is; `DocumentGesture.cancel` says what follows from that.
 - A `DocumentGesture` disposed of publishes no failure that lands after the dispose, a refused call that was out at the dispose included: its `error` stays `null` and `end()` answers `null`, as `end()` says. A gesture not disposed of still ends with its failure.
 
 ## 0.8.0

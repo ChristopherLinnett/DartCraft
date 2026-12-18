@@ -157,9 +157,17 @@ void main() {
 
       testWidgets('a tap on a step goes to it, and the step the document is '
           'in goes nowhere', (WidgetTester tester) async {
-        final StandInEngine engine = engineOver(
-          StandInHistory(<String>['Original', 'New Solid', 'Move Layer']),
-        );
+        final StandInHistory history = StandInHistory(<String>[
+          'Original',
+          'New Solid',
+          'Move Layer',
+        ]);
+        // The ids the list was read with: the first state's, and the one the document is in.
+        final List<Object?> states =
+            history.listing['states']! as List<Object?>;
+        String idOf(int place) =>
+            (states[place]! as Map<String, Object?>)['id']! as String;
+        final StandInEngine engine = engineOver(history);
         await open(tester, engine, size);
         await press(tester, rowOf('Move Layer'));
         expect(
@@ -179,7 +187,7 @@ void main() {
               )
               .map((Map<String, Object?> run) => run['params']),
           <Object?>[
-            <String, Object?>{'index': 0},
+            <String, Object?>{'id': idOf(0), 'expect': idOf(2)},
           ],
         );
         expect(said(tester), 'Went to: Original');

@@ -14,7 +14,6 @@ import '../own_words.dart';
 import 'composition_values.dart';
 import 'document_core.dart';
 import 'document_found.dart';
-import 'document_reads.dart';
 import 'document_slice.dart';
 import 'editor_values.dart';
 import 'history_values.dart';
@@ -504,40 +503,37 @@ final class EffectsDocument {
   /// history panel's click on a state does. Every slice is read again after it, as after every
   /// call.
   ///
-  /// [step] is a step of [history]'s value as it stands, which names its state only in that value.
-  /// The document reads the engine's history first, and takes [step]'s place in it only while it is
-  /// still the history that value shows, with no other call made through [engine] since, so a click
-  /// on a list the history has moved on from takes the document to no other state. A jump to a
-  /// state on a branch makes that branch the working line, as the engine has it.
+  /// [step] is a step of [history]'s value as it stands. The jump names [step]'s state, and the
+  /// state that value shows the document in as the one it expects the history to stand at, both
+  /// by the ids the engine gave them in the last round that read the history. The engine refuses
+  /// it, changing nothing, when the history no longer stands at that state, so a click on a list
+  /// the history has moved on from takes the document to no other state. A jump to a state on a
+  /// branch makes that branch the working line, as the engine has it.
   ///
   /// Throws an [InvalidParamsException] that says so, and sends nothing, for a step that is not of
-  /// [history]'s value as it stands, one of a value an earlier round made among them, and for a
-  /// history the engine no longer lists as that value shows it; and a [CraftException] with
-  /// whatever the engine refuses the read or the call with.
+  /// [history]'s value as it stands, one of a value an earlier round made among them; and a
+  /// [CraftException] with whatever the engine refuses the call with, a [CommandFailedException]
+  /// in its own words where the history has moved on from that value or no longer holds [step]'s
+  /// state.
   Future<String> goTo(HistoryStep step) async {
-    final HistoryState? shown = history.value;
     final int place =
-        shown?.steps.indexWhere((HistoryStep each) => identical(each, step)) ??
+        history.value?.steps.indexWhere(
+          (HistoryStep each) => identical(each, step),
+        ) ??
         -1;
-    if (shown == null || place < 0) {
+    final HistoryAnswer? read = _core.lastHistory;
+    if (read == null || place < 0) {
       throw argumentRefusal(
         '$step is no step of the history as the document holds it now',
-      );
-    }
-    final int changes = _core.door.changesMade;
-    final HistoryAnswer now = await _core.readAlone(const ReadHistory());
-    // Compared as the jump is handed on, with nothing in between: the index is the read's, and
-    // names the state only as that read found the history.
-    if (now.state != shown || _core.door.changesMade != changes) {
-      throw argumentRefusal(
-        'the engine\'s history is no longer the one $step was shown in, so '
-        'the document was taken to no state',
       );
     }
     return _stepTaken(
       EngineCommandIds.editHistoryGoto,
       'label',
-      await _core.engine.edit.history.goto(index: now.indexes[place]),
+      await _core.engine.edit.history.goto(
+        id: read.ids[place],
+        expect: read.current,
+      ),
     );
   }
 

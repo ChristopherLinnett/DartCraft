@@ -238,6 +238,23 @@ void main() {
   /// The cell that shows [text].
   Finder cell(String text) => find.widgetWithText(NumberCell, text);
 
+  /// Puts a finger on [target] and moves it [by] pixels to the left five times, a pump of 20 ms
+  /// after each, and answers the finger, which is still down.
+  Future<TestGesture> dragLeft(
+    WidgetTester tester,
+    Finder target,
+    double by,
+  ) async {
+    final TestGesture finger = await tester.startGesture(
+      tester.getCenter(target),
+    );
+    for (var step = 0; step < 5; step++) {
+      await finger.moveBy(Offset(-by, 0));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    return finger;
+  }
+
   /// The view of the property at [path].
   Finder view(String path) => find.byWidgetPredicate(
     (Widget widget) => widget is PropertyView && widget.node.path == path,
@@ -1375,13 +1392,7 @@ void main() {
         find.text('1 s: 100'),
       ]) {
         final Rig rig = await open(tester, heavyReadLength: 0);
-        final TestGesture finger = await tester.startGesture(
-          tester.getCenter(target),
-        );
-        for (var step = 0; step < 5; step++) {
-          await finger.moveBy(const Offset(-10, 0));
-          await tester.pump(const Duration(milliseconds: 20));
-        }
+        final TestGesture finger = await dragLeft(tester, target, 10);
         rig.scene.select(<int>[]);
         await rig.document.refresh();
         await settle(tester);
@@ -1418,13 +1429,7 @@ void main() {
       ]) {
         final Rig rig = await open(tester, heavyReadLength: 0);
         rig.gate = Completer<void>();
-        final TestGesture finger = await tester.startGesture(
-          tester.getCenter(target),
-        );
-        for (var step = 0; step < 5; step++) {
-          await finger.moveBy(const Offset(-10, 0));
-          await tester.pump(const Duration(milliseconds: 20));
-        }
+        final TestGesture finger = await dragLeft(tester, target, 10);
         await finger.up();
         await tester.tap(find.text('Transform'));
         await tester.pumpAndSettle();
@@ -1452,13 +1457,7 @@ void main() {
         cell('100'),
         find.text('1 s: 100'),
       ]) {
-        final TestGesture finger = await tester.startGesture(
-          tester.getCenter(target),
-        );
-        for (var step = 0; step < 5; step++) {
-          await finger.moveBy(const Offset(-8, 0));
-          await tester.pump(const Duration(milliseconds: 20));
-        }
+        final TestGesture finger = await dragLeft(tester, target, 8);
         expect(rig.scene.steps, hasLength(1));
         await finger.cancel();
         await settle(tester);
@@ -1471,25 +1470,47 @@ void main() {
       await holdsNothingOpen(tester, rig);
     });
 
-    testWidgets('that is taken from the finger after a call beside it says '
-        'the document may not be as it was, and undoes nothing', (
-      WidgetTester tester,
-    ) async {
+    testWidgets('that is taken from the finger after an undo beside it takes '
+        'back the step it made since, which stands on the state it began '
+        'from', (WidgetTester tester) async {
       final Rig rig = await open(tester, heavyReadLength: 0);
-      final TestGesture finger = await tester.startGesture(
-        tester.getCenter(cell('100')),
-      );
-      for (var step = 0; step < 5; step++) {
-        await finger.moveBy(const Offset(-8, 0));
-        await tester.pump(const Duration(milliseconds: 20));
-      }
+      final TestGesture finger = await dragLeft(tester, cell('100'), 8);
       await settle(tester);
-      // A call that takes no turn, as the undo of the bar does.
+      // A call that takes no turn, as the undo of the bar does: it takes back the drag's step so
+      // far, and what the drag does after it is a step of its own.
       await rig.document.undo();
       await settle(tester);
       await finger.moveBy(const Offset(-8, 0));
       await settle(tester);
       expect(rig.scene.steps, <String>['Change Property']);
+      await finger.cancel();
+      await settle(tester);
+      expect(find.textContaining('may not be as it was'), findsNothing);
+      expect(
+        rig.sentOf(EngineCommandIds.editUndo),
+        hasLength(2),
+        reason: 'the bar\'s, and the drag\'s own',
+      );
+      expect(rig.scene.steps, isEmpty);
+      expect(cell('100'), findsOneWidget);
+      await holdsNothingOpen(tester, rig);
+    });
+
+    testWidgets('that is taken from the finger after a call beside it whose '
+        'step stands on the drag\'s says the document may not be as it was, '
+        'and undoes nothing', (WidgetTester tester) async {
+      final Rig rig = await open(tester, heavyReadLength: 0);
+      final TestGesture finger = await dragLeft(tester, cell('100'), 8);
+      await settle(tester);
+      // A call that takes no turn, made through the document as an app's own may be.
+      await rig.document.engine.prop.set_(
+        layer: sceneLayer,
+        path: blurrinessPath,
+        value: 5,
+        extra: <String, Object?>{'comp': sceneComposition},
+      );
+      await settle(tester);
+      expect(rig.scene.steps, <String>['Change Property', 'Change Property']);
       await finger.cancel();
       await settle(tester);
       expect(
@@ -1498,10 +1519,10 @@ void main() {
       );
       expect(
         rig.sentOf(EngineCommandIds.editUndo),
-        hasLength(1),
-        reason: 'the bar\'s, and none of the drag\'s',
+        isEmpty,
+        reason: 'an undo would take back the other call\'s step',
       );
-      expect(rig.scene.steps, <String>['Change Property']);
+      expect(rig.scene.steps, <String>['Change Property', 'Change Property']);
       await tester.tap(
         find.descendant(
           of: view(opacityPath),

@@ -235,23 +235,4 @@ void historyAndReads() {
       await DocumentLife.everythingRead(h.document);
     });
   });
-
-  test('the calls that can change a document are counted as each is handed '
-      'on, before it is answered, and a read is not', () async {
-    final Harness h = Harness();
-    Calls(h.document.project);
-    await settle();
-    expect(DocumentLife.changesMade(h.document), 0, reason: 'rounds');
-    h.transport.holdRequests = true;
-    final Future<Object?> held = h.document.engine.exec('a.command');
-    expect(DocumentLife.changesMade(h.document), 1);
-    h.transport.holdRequests = false;
-    h.transport.answerHeldRequest();
-    await held;
-    await h.document.engine.props(layer: const ItemReference.id(1));
-    await DocumentLife.history(h.document);
-    expect(DocumentLife.changesMade(h.document), 1);
-    await h.document.engine.mcp(undoLine);
-    expect(DocumentLife.changesMade(h.document), 2);
-  });
 }
