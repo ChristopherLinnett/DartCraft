@@ -126,17 +126,14 @@ final class PreviewScene {
 }
 
 /// What the texture shows in its middle and in its corner, stretched over the screen and read
-/// back with Flutter's own capture once a frame put into it has had time to reach the screen.
+/// back ([shownBoundary]) once a frame put into it has had time to reach the screen.
 Future<({Pixel middle, Pixel corner})> textureOf(
   WidgetTester tester,
   PreviewController controller,
 ) async {
   await mountFrame(
     tester,
-    Texture(
-      textureId: controller.handle.textureId,
-      filterQuality: FilterQuality.none,
-    ),
+    textureOnScreen(controller.handle.textureId),
     'the texture laid out on the screen',
   );
   await pumpFrame(
@@ -145,7 +142,7 @@ Future<({Pixel middle, Pixel corner})> textureOf(
     after: const Duration(milliseconds: 150),
   );
   final ui.Image screen = await answered(
-    captureImage(tester.element(find.byType(Texture))),
+    shownBoundary(tester).toImage(),
     'the screen, captured',
     endLate: (ui.Image late) => late.dispose(),
   );

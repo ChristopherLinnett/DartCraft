@@ -103,10 +103,7 @@ void main() {
     });
     await mountFrame(
       tester,
-      Texture(
-        textureId: preview.handle.textureId,
-        filterQuality: FilterQuality.none,
-      ),
+      textureOnScreen(preview.handle.textureId),
       'the preview\'s texture laid out on the screen',
     );
   }
@@ -114,7 +111,7 @@ void main() {
   /// The second of the composition the texture shows, read back from the screen.
   Future<double> shownInTexture(WidgetTester tester) async {
     final ui.Image screen = await answered(
-      captureImage(tester.element(find.byType(Texture))),
+      shownBoundary(tester).toImage(),
       'the screen, captured',
       endLate: (ui.Image late) => late.dispose(),
     );
@@ -368,10 +365,7 @@ void main() {
             while (busy.elapsed < const Duration(milliseconds: 40)) {}
             return texture!;
           },
-          child: Texture(
-            textureId: preview.handle.textureId,
-            filterQuality: FilterQuality.none,
-          ),
+          child: textureOnScreen(preview.handle.textureId),
         ),
         'the playhead\'s widget laid out on the screen',
       );

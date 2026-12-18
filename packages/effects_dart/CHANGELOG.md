@@ -4,7 +4,7 @@
 
 - Built against CraftBridge `c721fbefbd99`, moved from `53b7a11f6d17`. The API surface changed: 62 added, 0 removed, 23 changed, 1 breaking; the next release is a major version.
 - A `DocumentGesture` disposed of publishes no failure that lands after the dispose, a refused call that was out at the dispose included: its `error` stays `null` and `end()` answers `null`, as `end()` says. A gesture not disposed of still ends with its failure.
-- The example's `tool/measure_lifecycle.dart` measures a real engine's preview on a phone: a turn of the phone, a call across the freezer, trips off the screen with the memory, and a memory warning.
+- The example's `tool/measure_lifecycle.dart` measures a real engine's preview on a phone: a turn of the phone, a call across the freezer, trips off the screen with the memory, a memory warning, and the playhead's offset from the frame drawn. The integration tests read the texture back through its own repaint boundary, so they run in a profile build as in a debug one.
 
 ## 0.8.0
 

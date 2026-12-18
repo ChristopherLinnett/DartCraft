@@ -11,6 +11,8 @@ import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/foundation.dart' show ByteData, Uint8List;
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_waits/waits.dart';
 
@@ -225,6 +227,24 @@ Pixel pixelOf(FrameData frame, int x, int y) {
     a: frame.bytes[at + 3],
   );
 }
+
+/// The key of the repaint boundary [textureOnScreen] lays a texture out in.
+const Key textureBoundary = ValueKey<String>('the texture\'s repaint boundary');
+
+/// The texture [textureId] as a test lays it out, in a repaint boundary of its own, so that what
+/// it shows can be read back through [shownBoundary].
+Widget textureOnScreen(int textureId) => RepaintBoundary(
+  key: textureBoundary,
+  child: Texture(textureId: textureId, filterQuality: FilterQuality.none),
+);
+
+/// The repaint boundary [textureOnScreen] laid the texture out in. Its own `toImage` reads what
+/// the texture shows, as Flutter composited it, at one pixel to a point, from the layer that a
+/// profile build keeps as a debug one does; `captureImage` of `flutter_test` reads one that only
+/// a debug build keeps. So a test that reads the screen this way runs on a phone's profile build
+/// too.
+RenderRepaintBoundary shownBoundary(WidgetTester tester) =>
+    tester.renderObject<RenderRepaintBoundary>(find.byKey(textureBoundary));
 
 /// The pixels of [image] as the frame's own layout, read back after drawing it once: an image
 /// reaches the GPU when it is first drawn, and a read before that fails.

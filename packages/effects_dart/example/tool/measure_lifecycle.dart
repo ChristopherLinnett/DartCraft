@@ -28,6 +28,10 @@
 //   times for each warning the platform gives (on Android the trim levels 20 and 40), as `measureMemoryRunsShort`
 //   of `app_trip` reads them; beside the memory before the engine started and once it had drawn, which is the
 //   engine's share.
+// - `playhead`: the composition played at each of [plays], with the UI isolate idle and then busy 40 ms a frame.
+//   A `playhead` row says, of each frame the play reported, how far the playhead an app draws from the play's own
+//   clock (`PreviewPlayback.timeAt`) stood from that frame at the moment it was put into the texture, in
+//   milliseconds of the composition's time and in its frames: the offset of that phone.
 
 // The rows are this program's output.
 // ignore_for_file: avoid_print
@@ -46,9 +50,9 @@ import 'package:flutter/widgets.dart';
 
 import '../integration_test/support.dart' show foldersIn, makeSolidComposition;
 
-/// The part this start runs, `turn`, `freeze`, `trips` or `memory`, so that one build installed once runs each: on
-/// Android the route the launch names (`am start ... --es route /freeze`); on iOS the word in the file `lc1b_part` of
-/// the app's temporary folder, put there before the launch (`devicectl device copy to ... --domain-type
+/// The part this start runs, `turn`, `freeze`, `trips`, `memory` or `playhead`, so that one build installed once runs
+/// each: on Android the route the launch names (`am start ... --es route /freeze`); on iOS the word in the file
+/// `lc1b_part` of the app's temporary folder, put there before the launch (`devicectl device copy to ... --domain-type
 /// appDataContainer --destination tmp/lc1b_part`); and otherwise the define of the build.
 String _part() {
   final String route = PlatformDispatcher.instance.defaultRouteName;
@@ -78,6 +82,23 @@ const Duration settleAfter = Duration(seconds: 20);
 
 /// How many trips the `trips` part makes with a play, and as many at rest.
 const int tripCount = 100;
+
+/// The plays of the `playhead` part: forwards at the rates 1, 0.5 and 2, and at 1 across a loop of [loopSeconds].
+const List<(double rate, bool loop)> plays = <(double, bool)>[
+  (1, false),
+  (0.5, false),
+  (2, false),
+  (1, true),
+];
+
+/// Where the loop of the `playhead` part wraps, so that a play of [playSeconds] wraps more than once.
+const double loopSeconds = 2;
+
+/// How long each play of the `playhead` part runs.
+const double playSeconds = 4.5;
+
+/// How long the UI isolate is held each Flutter frame, in milliseconds: 0 while it is idle.
+int _jankMillis = 0;
 
 /// The composition's figures, as [makeSolidComposition] makes it.
 const CompositionState figures = CompositionState(
@@ -133,7 +154,15 @@ List<Map<String, Object?>> _statusesOf(PreviewController controller) {
 }
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  final WidgetsBinding binding = WidgetsFlutterBinding.ensureInitialized();
+  // The UI isolate is kept busy here, inside the app, and nowhere else on the phone.
+  binding.addPersistentFrameCallback((_) {
+    if (_jankMillis > 0) {
+      final Stopwatch spinning = Stopwatch()..start();
+      while (spinning.elapsedMilliseconds < _jankMillis) {}
+      binding.scheduleFrame();
+    }
+  });
   final String part = _part();
   _rows = File('${Directory.systemTemp.path}/lc1b_rows.jsonl');
   if (_rows.existsSync()) {
@@ -183,6 +212,7 @@ Future<void> main() async {
       'freeze' => _freeze(engine, comp, controller),
       'trips' => _trips(comp, controller),
       'memory' => _memory(comp, controller),
+      'playhead' => _playhead(comp, controller),
       _ => _turns(comp, controller, statuses),
     };
     await controller.dispose();
@@ -443,6 +473,80 @@ Future<void> _memory(ItemReference comp, PreviewController controller) async {
       });
     }
   }
+}
+
+Future<void> _playhead(ItemReference comp, PreviewController controller) async {
+  _say.value = 'Plays at three rates and a loop.\nNo hand needed.';
+  final PreviewHandle handle = controller.handle;
+  final double frame = 1000 / figures.frameRate;
+  for (final int jank in <int>[0, 40]) {
+    _jankMillis = jank;
+    SchedulerBinding.instance.scheduleFrame();
+    for (final (double rate, bool loop) in plays) {
+      await controller.showComp(comp: comp, seconds: 0);
+      final List<(int, PreviewShown)> reports = <(int, PreviewShown)>[];
+      void heard() {
+        if (handle.shown.value case final PreviewShown shown) {
+          reports.add((Timeline.now, shown));
+        }
+      }
+
+      final PreviewStats before = handle.stats.value;
+      handle.shown.addListener(heard);
+      final PreviewPlayback playback = await controller.playComp(
+        figures,
+        comp: comp,
+        rate: rate,
+        until: loop ? loopSeconds : null,
+        loop: loop,
+      );
+      await Future<void>.delayed(
+        Duration(milliseconds: (playSeconds * 1000).round()),
+      );
+      await controller.stop();
+      handle.shown.removeListener(heard);
+      // The counts are told at most once a second, the last a second at most after the last frame.
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      final PreviewStats after = handle.stats.value;
+      final double span = loopSeconds * 1000;
+      final List<double> offsets = <double>[
+        for (final (_, PreviewShown shown) in reports)
+          if (shown.presentedMicros >= playback.startMicros)
+            () {
+              final double ahead =
+                  (playback.timeAt(shown.presentedMicros) - shown.seconds) *
+                  1000;
+              // Across a wrap the clock has gone back to the start while the frame drawn is the last before it:
+              // the offset is the distance the other way round the loop.
+              return loop && ahead.abs() > span / 2
+                  ? ahead - ahead.sign * span
+                  : ahead;
+            }(),
+      ];
+      _row('playhead', <String, Object?>{
+        'jankMillis': jank,
+        'rate': rate,
+        'loop': loop,
+        'feed': handle.feed.name,
+        'reports': offsets.length,
+        'offsetMillis': spread(<num>[
+          for (final double offset in offsets) (offset * 10).round() / 10,
+        ]),
+        'offsetFrames': spread(<num>[
+          for (final double offset in offsets) (offset / frame).round(),
+        ]),
+        'reportLagMillis': spread(<num>[
+          for (final (int told, PreviewShown shown) in reports)
+            ((told - shown.presentedMicros) / 100).round() / 10,
+        ]),
+        'drawn': after.drawn - before.drawn,
+        'late': after.late - before.late,
+        'replaced': after.replaced - before.replaced,
+        'state': handle.status.value.state.name,
+      });
+    }
+  }
+  _jankMillis = 0;
 }
 
 /// The app's lifecycle as it is told, and how long it was away from the screen.
