@@ -76,8 +76,14 @@ final class Scene {
 
   /// What the engine's project and compositions call the scene's parts, by their names.
   static Future<Scene> read(CraftEngine core) async {
+    final EffectsEngine engine = pastTheDoor(core);
     final List<Object?> items = asList(
-      asMap(await command(core, EngineCommandIds.projectSummary))['items'],
+      asMap(
+        await answered(
+          engine.project.summary(),
+          'the project, asked of the engine',
+        ),
+      )['items'],
     );
     int item(String name) => asInt(
       asMap(items.singleWhere((Object? i) => asMap(i)['name'] == name))['id'],
@@ -85,9 +91,10 @@ final class Scene {
     Future<int> layer(int comp, String name) async {
       final List<Object?> layers = asList(
         asMap(
-          await command(core, EngineCommandIds.compInfo, <String, Object?>{
-            'comp': comp,
-          }),
+          await answered(
+            engine.comp.info(comp: ItemReference.id(comp)),
+            'composition $comp, asked of the engine',
+          ),
         )['layers'],
       );
       return asInt(
@@ -107,6 +114,17 @@ final class Scene {
     );
   }
 }
+
+/// The reply of the command [id], asked of the core's engine: past the document's door, so that
+/// asking is followed by no round.
+Future<Object?> command(
+  CraftEngine core,
+  String id, [
+  Map<String, Object?> params = const <String, Object?>{},
+]) => answered(
+  core.request(EngineMethods.exec, RunStep(id, params: params).toJson()),
+  'command $id, asked of the engine',
+);
 
 /// The engine's history as the test reads its listing, [reply], an answer of
 /// `edit.history.list`: the id of each state in its order, the one the document is in, and the one
@@ -283,10 +301,14 @@ void main() {
 
     Future<void> slicesEqualTheEngine(Slices slices, String moment) async {
       await eventually(() async {
-        expectEverySliceEquals(
-          slices,
-          await EngineAnswers.ask(core, scene.held),
-          moment,
+        final EngineAnswers answers = await EngineAnswers.ask(core, scene.held);
+        expectEverySliceEquals(slices, answers, moment);
+        // The comparison ties the project's time to whichever composition is active, so the
+        // scene's own checkpoint, Alpha active at 3 s, is held here.
+        expect(
+          answers.state['active_comp'],
+          scene.alpha,
+          reason: '$moment: the active composition is Alpha',
         );
         expect(
           slices.document.playhead.value!.times[scene.alpha],
@@ -303,9 +325,10 @@ void main() {
     Future<Slices> slicesAfterReplacement(Slices before) async {
       await eventually(() async {
         expect(
-          before.holdingAnId.where(
-            (String name) => !before.all[name]!.isClosed,
-          ),
+          <String>[
+            for (final HeldSlice held in before.holdingAnId)
+              if (!held.slice.isClosed) held.name,
+          ],
           isEmpty,
           reason: 'a round found another project and left these open',
         );
@@ -344,7 +367,10 @@ void main() {
     await answered(document.refresh(), 'the round after the save');
     // A save is the same project under a name, so the engine keeps its identity and no id changed.
     expect(
-      slices.holdingAnId.where((String name) => slices.all[name]!.isClosed),
+      <String>[
+        for (final HeldSlice held in slices.holdingAnId)
+          if (held.slice.isClosed) held.name,
+      ],
       isEmpty,
       reason: 'a save closed slices of the project it saved',
     );

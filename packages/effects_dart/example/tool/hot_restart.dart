@@ -156,7 +156,8 @@ Future<void> beforeTheRestart() async {
       layers: ItemReference.index(layer),
     );
   }
-  // The scene's composition is the active one again, as what the slices are compared with holds.
+  // The scene's composition is the active one again, as it is at every checkpoint of
+  // `state_engine_test.dart`, so the slices compared after the restart are of the same scene.
   await document.engine.comp.open(comp: ItemReference.id(scene.alpha));
   await document.refresh();
   // The engine's history is capped, so the export's step is told by its label and not by a count.
