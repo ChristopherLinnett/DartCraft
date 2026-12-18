@@ -8,7 +8,6 @@
 // each test file keeps only what is its own.
 
 import 'dart:developer' show Timeline;
-import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/engine_platforms.dart' show effectsNoun;
@@ -126,7 +125,7 @@ final class PreviewScene {
 }
 
 /// What the texture shows in its middle and in its corner, stretched over the screen and read
-/// back ([shownBoundary]) once a frame put into it has had time to reach the screen.
+/// back ([shownPixels]) once a frame put into it has had time to reach the screen.
 Future<({Pixel middle, Pixel corner})> textureOf(
   WidgetTester tester,
   PreviewController controller,
@@ -141,20 +140,11 @@ Future<({Pixel middle, Pixel corner})> textureOf(
     'the frame that takes the texture up onto the screen',
     after: const Duration(milliseconds: 150),
   );
-  final ui.Image screen = await answered(
-    shownBoundary(tester).toImage(),
-    'the screen, captured',
-    endLate: (ui.Image late) => late.dispose(),
+  final FrameData read = await shownPixels(tester);
+  return (
+    middle: pixelOf(read, read.width ~/ 2, read.height ~/ 2),
+    corner: pixelOf(read, 2, 2),
   );
-  try {
-    final FrameData read = await readBack(screen);
-    return (
-      middle: pixelOf(read, read.width ~/ 2, read.height ~/ 2),
-      corner: pixelOf(read, 2, 2),
-    );
-  } finally {
-    screen.dispose();
-  }
 }
 
 /// The first drawing [controller]'s preview puts into its texture after this moment. The wait

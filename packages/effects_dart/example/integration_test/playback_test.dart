@@ -6,7 +6,6 @@
 import 'dart:developer' show Timeline;
 import 'dart:io';
 import 'dart:math' show min;
-import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/widgets.dart';
@@ -110,18 +109,9 @@ void main() {
 
   /// The second of the composition the texture shows, read back from the screen.
   Future<double> shownInTexture(WidgetTester tester) async {
-    final ui.Image screen = await answered(
-      shownBoundary(tester).toImage(),
-      'the screen, captured',
-      endLate: (ui.Image late) => late.dispose(),
-    );
-    try {
-      final FrameData frame = await readBack(screen);
-      final Pixel middle = pixelOf(frame, frame.width ~/ 2, frame.height ~/ 2);
-      return length - middle.a * length / 255;
-    } finally {
-      screen.dispose();
-    }
+    final FrameData frame = await shownPixels(tester);
+    final Pixel middle = pixelOf(frame, frame.width ~/ 2, frame.height ~/ 2);
+    return length - middle.a * length / 255;
   }
 
   /// That the texture comes to show the frame at [seconds], which holds nothing from the end of the

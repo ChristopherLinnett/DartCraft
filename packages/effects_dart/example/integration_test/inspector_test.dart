@@ -503,10 +503,7 @@ void main() {
           change: () async {
             await inspected.tapIt(inInspector(find.byTooltip('Add effect')));
             await until(tester, find.byType(TextField));
-            await answered(
-              tester.enterText(find.byType(TextField), name),
-              'the effect\'s name typed into the field, its frame drawn',
-            );
+            type(tester, name);
             await until(tester, find.widgetWithText(ListTile, name));
             await inspected.tapIt(find.widgetWithText(ListTile, name));
             await waitFor(

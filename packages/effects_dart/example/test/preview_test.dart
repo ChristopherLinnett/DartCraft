@@ -18,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../test/support/preview_rig.dart';
+import '../integration_test/support.dart' show boundaryHolding;
 import 'drawing.dart';
 import 'inspector_scene.dart' show opacityPath;
 
@@ -155,6 +156,14 @@ void main() {
     ) async {
       await openAndShow(tester);
       expect(find.byType(Texture), findsOneWidget);
+      expect(
+        boundaryHolding(tester, find.byType(Texture)),
+        isNotNull,
+        reason:
+            'the integration test reads the picture back through the repaint '
+            'boundary that holds the texture alone, the one read a profile '
+            'build keeps',
+      );
       expect(textureShape(tester), closeTo(640 / 360, 0.01));
       // One preview, asked at the composition's own pixels.
       expect(rig.creates, hasLength(1));

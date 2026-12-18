@@ -228,23 +228,55 @@ Pixel pixelOf(FrameData frame, int x, int y) {
   );
 }
 
-/// The key of the repaint boundary [textureOnScreen] lays a texture out in.
-const Key textureBoundary = ValueKey<String>('the texture\'s repaint boundary');
-
 /// The texture [textureId] as a test lays it out, in a repaint boundary of its own, so that what
-/// it shows can be read back through [shownBoundary].
+/// it shows can be read back through [shownPixels].
 Widget textureOnScreen(int textureId) => RepaintBoundary(
-  key: textureBoundary,
   child: Texture(textureId: textureId, filterQuality: FilterQuality.none),
 );
 
-/// The repaint boundary [textureOnScreen] laid the texture out in. Its own `toImage` reads what
-/// the texture shows, as Flutter composited it, at one pixel to a point, from the layer that a
-/// profile build keeps as a debug one does; `captureImage` of `flutter_test` reads one that only
-/// a debug build keeps. So a test that reads the screen this way runs on a phone's profile build
-/// too.
-RenderRepaintBoundary shownBoundary(WidgetTester tester) =>
-    tester.renderObject<RenderRepaintBoundary>(find.byKey(textureBoundary));
+/// What the texture [texture] finds shows now, the one texture on the screen when it is left out,
+/// read back as Flutter composited it, with [pixelRatio] pixels to each point of the screen.
+///
+/// The texture is read through the repaint boundary that holds it and nothing else, as
+/// [textureOnScreen] and the example editor's preview pane lay it out, by the boundary's own
+/// `toImage`: that reads the layer a profile build keeps as a debug one does, where
+/// `captureImage` of `flutter_test` and a render object's `debugLayer` read one that only a debug
+/// build keeps. So a test that reads the screen this way runs on a phone's profile build too. A
+/// texture laid out in no such boundary fails here by name, in a debug build as in a profile one.
+Future<FrameData> shownPixels(
+  WidgetTester tester, {
+  Finder? texture,
+  double pixelRatio = 1,
+}) async {
+  final Finder shown = texture ?? find.byType(Texture);
+  final RenderRepaintBoundary? holder = boundaryHolding(tester, shown);
+  if (holder == null) {
+    throw TestFailure(
+      '$shown is laid out in no repaint boundary of its own, so what it shows '
+      'cannot be read back in a profile build',
+    );
+  }
+  final ui.Image screen = await answered(
+    holder.toImage(pixelRatio: pixelRatio),
+    'the screen, captured',
+    endLate: (ui.Image late) => late.dispose(),
+  );
+  try {
+    return await readBack(screen);
+  } finally {
+    screen.dispose();
+  }
+}
+
+/// The repaint boundary that holds the texture [texture] finds and nothing else, through which
+/// [shownPixels] reads what it shows, or `null` when the texture is laid out in none.
+RenderRepaintBoundary? boundaryHolding(WidgetTester tester, Finder texture) {
+  final RenderBox box = tester.renderObject<RenderBox>(texture);
+  final RenderObject? holder = box.parent;
+  return holder is RenderRepaintBoundary && holder.size == box.size
+      ? holder
+      : null;
+}
 
 /// The pixels of [image] as the frame's own layout, read back after drawing it once: an image
 /// reaches the GPU when it is first drawn, and a read before that fails.
