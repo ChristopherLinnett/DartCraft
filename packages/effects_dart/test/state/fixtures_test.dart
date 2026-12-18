@@ -410,6 +410,7 @@ void main() {
     // The engine's recorded answer to one line of three calls, and its recorded answers to the
     // same three calls made one by one, in the same state of the same document.
     final RecordedEngine engine = RecordedEngine()
+      ..asBridge = false
       ..state(recorded('facts.fields.0.get_state'))
       ..history(recorded('b2facts.e_after.0.history'))
       ..answers('get_comp', <String, Object?>{

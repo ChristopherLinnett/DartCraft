@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:craft_gate/craft_gate.dart';
@@ -48,7 +47,8 @@ import 'test_tree.dart';
 /// pack; the other rule names no path under a published package of this
 /// repository, so nothing else stands kept that pub drops.
 ///
-/// Every write the making of the copy does goes through one method, which
+/// Every write the making of the copy does, and every file a test seeds in
+/// it, goes through the copy's one writer, [TestTree.writeBytes], which
 /// refuses a path that climbs out of the copy or that stands on or runs
 /// through a link: a link would carry such a write to wherever its words
 /// point, outside the copy, while the listing still weighs only the link.
@@ -72,19 +72,24 @@ final class Packing {
           continue;
         }
         final held = File(p.join(root.path, file));
-        packing.writeBytes(file, held.readAsBytesSync());
-      }
-      for (final file in files) {
-        if (p.basename(file) == '.gitignore') {
-          packing._treeGitignores[file] = packing.copy.textOf(file);
-        }
+        packing.copy.writeBytes(file, held.readAsBytesSync());
       }
       for (final file in files) {
         if (p.basename(file) != '.pubignore') continue;
-        packing.write(
+        packing.copy.write(
           p.posix.join(p.posix.dirname(file), '.gitignore'),
           packing.copy.textOf(file),
         );
+      }
+      // Taken once the `.pubignore` files stand as `.gitignore` ones, so a
+      // folder that holds both is restored as pub reads it, by its
+      // `.pubignore` alone, and never by the `.gitignore` it replaced.
+      for (final file in files) {
+        if (p.basename(file) == '.gitignore' ||
+            p.basename(file) == '.pubignore') {
+          final rules = p.posix.join(p.posix.dirname(file), '.gitignore');
+          packing._treeGitignores[rules] = packing.copy.textOf(rules);
+        }
       }
     } catch (_) {
       packing.delete();
@@ -105,34 +110,6 @@ final class Packing {
 
   final Map<String, String> _treeGitignores = {};
 
-  /// Writes [bytes] at [file] inside the copy. Every write the making of
-  /// the copy does goes through this one method, which refuses a path that
-  /// climbs out of the copy and a path that stands on or runs through a
-  /// link: following a link would send the write wherever its words point,
-  /// outside the copy, while the listing weighs only the link.
-  void writeBytes(String file, List<int> bytes) {
-    final parts = p.posix.split(p.posix.normalize(file));
-    if (p.posix.isAbsolute(file) || parts.contains('..')) {
-      throw StateError('a making of the copy would write outside it: $file');
-    }
-    var stands = '';
-    for (final part in parts) {
-      stands = stands.isEmpty ? part : '$stands/$part';
-      if (isLink(copy.root, stands)) {
-        throw StateError(
-          'a making of the copy would write through a link: $file',
-        );
-      }
-    }
-    File(p.join(copy.root.path, file))
-      ..parent.createSync(recursive: true)
-      ..writeAsBytesSync(bytes);
-  }
-
-  /// Writes [text] at [file] inside the copy, under the one rule of
-  /// [writeBytes].
-  void write(String file, String text) => writeBytes(file, utf8.encode(text));
-
   /// What pub packs from a checkout: every file the copy lists under its
   /// own rules, the `.gitignore` files and the `.pubignore` ones both
   /// held, read from the copy's root down as pub reads them from a
@@ -152,11 +129,11 @@ final class Packing {
         if (!p.posix.isWithin(package, entry.key)) entry.key: entry.value,
     };
     for (final file in held.keys) {
-      write(file, '');
+      copy.write(file, '');
     }
     final listedNow = await listed();
     for (final entry in held.entries) {
-      write(entry.key, entry.value);
+      copy.write(entry.key, entry.value);
     }
     return listedNow;
   }

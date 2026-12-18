@@ -120,6 +120,7 @@ get_project items[].parent required null|number scene
 get_project items[].size required list scene
 get_project items[].type required text scene
 get_project path required null|text scene
+get_project projectEpoch required number scene
 get_property animated required bool scene
 get_property evaluated optional list|number scene
 get_property expression required null|text scene
@@ -145,6 +146,7 @@ get_property value.v.in_tangents optional list other
 get_property value.v.opacities optional list other
 get_property value.v.out_tangents optional list other
 get_property value.v.vertices optional list other
+get_state projectEpoch required number scene
 get_state state required object scene
 get_state state.active_comp required null|number scene
 get_state state.comp_selections required object scene
@@ -187,7 +189,7 @@ history states[].parent required null|number scene
 /// The first twelve characters of the CraftBridge commit the repository pins: the name of its built
 /// parent, which the Birthday Card the example's tests open is stamped with, so that a template put
 /// there for another parent is refused by name.
-const String pinnedParent = 'c721fbefbd99';
+const String pinnedParent = 'db4b1abd7291';
 
 /// The lines that make the scene of the recorded session `st4.scene`, one call of a tool on
 /// each, as the engine's command line was sent them.

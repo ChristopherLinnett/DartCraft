@@ -13,10 +13,13 @@ Map<String, Object?> listedSuite(String name) =>
 
 /// The same, under XCTest's style: what a file answers of an XCTestCase and
 /// the tests it declares, which every subclass of it runs as its own.
-Map<String, Object?> listedXCTestSuite(String name) =>
-    listedSuiteAs(name, 'XCTest');
+///
+/// The test stands at [line] of the file where that is given, as the server
+/// places a test by its location.
+Map<String, Object?> listedXCTestSuite(String name, {int? line}) =>
+    listedSuiteAs(name, 'XCTest', line: line);
 
-Map<String, Object?> listedSuiteAs(String name, String style) => {
+Map<String, Object?> listedSuiteAs(String name, String style, {int? line}) => {
   'id': name,
   'label': name,
   'style': style,
@@ -25,6 +28,14 @@ Map<String, Object?> listedSuiteAs(String name, String style) => {
       'id': '$name/aTest()',
       'label': 'aTest()',
       'style': style,
+      if (line != null)
+        'location': {
+          'uri': 'file:///craft-gate/0/File.swift',
+          'range': {
+            'start': {'line': line, 'character': 4},
+            'end': {'line': line, 'character': 20},
+          },
+        },
       'children': <Object?>[],
     },
   ],
@@ -101,14 +112,23 @@ const _somewhere = {
 /// A symbol named [name] of [kind], holding [children], as the nested answer
 /// of `textDocument/documentSymbol` writes one: with the place it stands at,
 /// which no symbol of a flat answer carries.
+///
+/// It covers lines [from] to [to] where those are given, as a symbol covers
+/// the lines of its text.
 Map<String, Object?> listedSymbol(
   String name,
   int kind, [
   List<Object?>? children,
+  (int, int)? lines,
 ]) => {
   'name': name,
   'kind': kind,
-  'range': _somewhere,
+  'range': lines == null
+      ? _somewhere
+      : {
+          'start': {'line': lines.$1, 'character': 0},
+          'end': {'line': lines.$2 + 1, 'character': 0},
+        },
   'selectionRange': _somewhere,
   'children': children,
 };
@@ -116,4 +136,5 @@ Map<String, Object?> listedSymbol(
 /// A class named [name] as a document symbols answer names one: the way the
 /// server writes a class of nothing, which is a leaf whose children are no
 /// children at all.
-Map<String, Object?> listedClass(String name) => listedSymbol(name, 5);
+Map<String, Object?> listedClass(String name, [(int, int)? lines]) =>
+    listedSymbol(name, 5, null, lines);

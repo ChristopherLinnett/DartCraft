@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:craft_gate/craft_gate.dart';
@@ -91,11 +92,31 @@ class TestTree {
   /// The repository's top folder.
   final Directory root;
 
-  /// Writes [text] into [file], making folders as needed.
-  void write(String file, String text) {
+  /// Writes [text] into [file], making folders as needed, under the one rule
+  /// of [writeBytes].
+  void write(String file, String text) => writeBytes(file, utf8.encode(text));
+
+  /// Writes [bytes] at [file] inside the tree, making folders as needed. This
+  /// is the one writer of the tree: it refuses a path that climbs out of the
+  /// tree and a path that stands on or runs through a link, since following
+  /// a link would send the write wherever its words point, outside the tree,
+  /// while a listing of the tree weighs only the link. A link is made by
+  /// [link], never by a write.
+  void writeBytes(String file, List<int> bytes) {
+    final parts = p.posix.split(p.posix.normalize(file));
+    if (p.posix.isAbsolute(file) || parts.contains('..')) {
+      throw StateError('a write would go outside the tree: $file');
+    }
+    var stands = '';
+    for (final part in parts) {
+      stands = stands.isEmpty ? part : '$stands/$part';
+      if (FileSystemEntity.isLinkSync(p.join(root.path, stands))) {
+        throw StateError('a write would go through a link: $file');
+      }
+    }
     File(p.join(root.path, file))
       ..parent.createSync(recursive: true)
-      ..writeAsStringSync(text);
+      ..writeAsBytesSync(bytes);
   }
 
   /// Makes [file] a symbolic link whose target is [target], word for word:

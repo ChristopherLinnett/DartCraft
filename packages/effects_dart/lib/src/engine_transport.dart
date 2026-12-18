@@ -16,6 +16,13 @@ import 'engine_job.dart';
 /// on `effects_dart`, stand in a transport of their own to run an `EffectsEngine` with no engine.
 /// A transport whose engine can be previewed is a `PreviewingTransport` beside it.
 ///
+/// A transport must pass on the engine's replies as they are, and a document reads the project's
+/// identity from them: every reply of the tools `get_state` and `get_project` carries
+/// `projectEpoch`, the whole number CraftBridge answers beside what the engine wrote, which changes
+/// whenever the engine replaces the project. A transport whose replies to those tools omit it is
+/// refused by the document in words that name the field, and the document takes in no composition,
+/// layer or property until the identity is read.
+///
 /// Every failure is a [CraftException], thrown from the returned future and never any other
 /// exception: the call that made the request hands it to its caller unchanged. A caller's own
 /// second parse of an [mcpJson] reply is the one way another comes: what it throws is thrown as

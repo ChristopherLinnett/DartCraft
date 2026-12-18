@@ -28,8 +28,12 @@ abstract final class EngineMethods {
   /// Replays a repro script.
   static const String replay = 'replay';
 
-  /// Opens a template as a live instance.
+  /// Opens a template as a live instance: answers the wrapper composition, the instance layer in it
+  /// and the font warnings.
   static const String templateOpen = 'template.open';
+
+  /// Sets a media control of an opened instance from a file, importing it in the same step.
+  static const String templateSetMedia = 'template.setMedia';
 
   /// Renders a template to a file, as a job.
   static const String templateRender = 'template.render';

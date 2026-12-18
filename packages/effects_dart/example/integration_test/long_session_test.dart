@@ -775,7 +775,10 @@ void main() {
       await waitUntil(
         () async => asList(
           asMap(
-            await command(session.core, EngineCommandIds.jobsList),
+            await answered(
+              pastTheDoor(session.core).jobs.list(),
+              'the jobs, asked of the engine',
+            ),
           )['finished'],
         ).isNotEmpty,
         'the import, finished as the engine lists it',

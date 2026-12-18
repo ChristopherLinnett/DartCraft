@@ -175,22 +175,6 @@ void historyAndReads() {
       ]);
     });
 
-    test('leaves the history a round compares its own with as the last round '
-        'read it, so a history found back at its first state still closes '
-        'what holds an id', () async {
-      final Harness h = Harness();
-      final DocumentSlice<CompositionLayers> layers = h.document
-          .composition(1)
-          .layers;
-      Calls(layers);
-      await settle();
-      expect(layers.value, isNotNull);
-      h.engine.history(recorded('facts.reopen.4.history'));
-      expect((await DocumentLife.history(h.document)).previous, isNull);
-      await h.edit();
-      expect(layers.isClosed, isTrue);
-    });
-
     test('throws what the read failed with', () async {
       final Harness h = Harness();
       const GpuException failure = GpuException('d', message: 'm');
@@ -234,24 +218,5 @@ void historyAndReads() {
       await everything;
       await DocumentLife.everythingRead(h.document);
     });
-  });
-
-  test('the calls that can change a document are counted as each is handed '
-      'on, before it is answered, and a read is not', () async {
-    final Harness h = Harness();
-    Calls(h.document.project);
-    await settle();
-    expect(DocumentLife.changesMade(h.document), 0, reason: 'rounds');
-    h.transport.holdRequests = true;
-    final Future<Object?> held = h.document.engine.exec('a.command');
-    expect(DocumentLife.changesMade(h.document), 1);
-    h.transport.holdRequests = false;
-    h.transport.answerHeldRequest();
-    await held;
-    await h.document.engine.props(layer: const ItemReference.id(1));
-    await DocumentLife.history(h.document);
-    expect(DocumentLife.changesMade(h.document), 1);
-    await h.document.engine.mcp(undoLine);
-    expect(DocumentLife.changesMade(h.document), 2);
   });
 }

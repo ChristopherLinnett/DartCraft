@@ -8,8 +8,8 @@ import 'own_words.dart';
 
 /// Why a call across the bridge was refused: one type for each kind of refusal, and nothing else
 /// ever reaches an app. Each says what an app can act on — a parameter to fix, something to make
-/// before calling again, a call to stop making, a disk to free — and a [CancelledException] is
-/// the answer of a call the engine was told to stop.
+/// before calling again, a call to stop making, a disk to free, a job to let end — and a
+/// [CancelledException] is the answer of a call the engine was told to stop.
 ///
 /// A failure's [message] is the sentence the core gives it, which is what an app shows its user.
 /// It is the core's own sentence, carried across the bridge as the native side read it from the
@@ -33,7 +33,7 @@ sealed class CraftException implements Exception {
   ///
   /// - [kind]: the kind word. Each kind the parent can answer with has one, named as the parent
   ///   names it: `invalidParams`, `commandFailed`, `notFound`, `unsupported`, `cancelled`, `io`,
-  ///   `gpu` and `internal`, the engine's, and `projectReplaced`, the parent SDK's own.
+  ///   `gpu`, `internal` and `busy`, the engine's, and `projectReplaced`, the parent SDK's own.
   /// - [message]: the sentence the core gives the failure, for every kind, which becomes the
   ///   exception's [CraftException.message] unchanged.
   /// - [details]: a map of the failure's own parts, read by key, whatever its key and value
@@ -97,6 +97,9 @@ sealed class CraftException implements Exception {
       'internal' => fromDetail(
         (String detail) => InternalErrorException(detail, message: message),
       ),
+      'busy' => fromDetail(
+        (String detail) => BusyException(detail, message: message),
+      ),
       'projectReplaced' => fromDetail(
         (String detail) => ProjectReplacedException(detail, message: message),
       ),
@@ -155,6 +158,10 @@ sealed class CraftException implements Exception {
     ),
     InternalErrorException(:final String detail) => (
       'internal',
+      <String, Object?>{'detail': detail},
+    ),
+    BusyException(:final String detail) => (
+      'busy',
       <String, Object?>{'detail': detail},
     ),
     ProjectReplacedException(:final String detail) => (
@@ -280,6 +287,16 @@ final class GpuException extends CraftException {
   const GpuException(this.detail, {required super.message});
 
   /// The device or surface that failed, in the driver's or the core's words.
+  final String detail;
+}
+
+/// The engine was running a long job, and the call had asked not to wait behind it: the call ran
+/// nothing, so it can be made again once the job has ended.
+final class BusyException extends CraftException {
+  /// The refusal, with [detail] naming the job the engine is running.
+  const BusyException(this.detail, {required super.message});
+
+  /// The job the engine is running, in the engine's words.
   final String detail;
 }
 

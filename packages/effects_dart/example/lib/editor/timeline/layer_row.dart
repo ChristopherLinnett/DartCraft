@@ -47,8 +47,8 @@ final class _LayerDrag extends FingerDrag {
   void move(Offset by, Offset at) =>
       gesture.update(_seconds += _secondsAt(by.dx));
 
-  /// Takes the drag back, and tells when it may not: another call was made beside the drag's, and
-  /// undoing would take that one's step back instead, so what the drag did stands.
+  /// Takes the drag back, and tells when it may not, as `DocumentGesture.cancel` says: what the
+  /// drag did then stands.
   @override
   Future<void> takeAway() async {
     if (!gesture.isLive) return ended(gesture.end);

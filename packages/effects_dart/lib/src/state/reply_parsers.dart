@@ -47,6 +47,7 @@ final class StateAnswer {
     required this.active,
     required this.selection,
     required this.playhead,
+    required this.projectEpoch,
   });
 
   /// The active composition and the open ones.
@@ -57,6 +58,10 @@ final class StateAnswer {
 
   /// Where the playhead is.
   final PlayheadState playhead;
+
+  /// The identity of the project the reply describes, which the engine's host answers with every
+  /// read of the state and which takes a new value each time the project is replaced.
+  final int projectEpoch;
 }
 
 /// What a read of the history holds, as far as the document reads it.
@@ -68,26 +73,25 @@ final class HistoryAnswer {
     required this.current,
     required this.previous,
     required this.state,
-    required this.indexes,
+    required this.ids,
   });
 
   /// The history as the document's `history` slice holds it: one parse of the engine's reply
   /// serves the slice and whoever reads where the history stands.
   final HistoryState state;
 
-  /// The engine's index of each state, in the order of [state]'s steps: what the engine's jump to
-  /// a state names it by. An index names a state only as the read that answered it found the
-  /// history, so it is used for the call made right after that read, and never kept.
-  final List<int> indexes;
+  /// The engine's id of each state, in the order of [state]'s steps: what the engine's jump to a
+  /// state names it by.
+  final List<String> ids;
 
   /// How many states the history lists.
   final int states;
 
-  /// The id of the state the document is in.
+  /// The id of the state the document is in: what a call names as the state it expects the history
+  /// to stand at.
   ///
-  /// The engine gives a state a new id when a call folds into it, and may give an id to another
-  /// state once the state that held it is gone, so an id names a state only while that state is in
-  /// the history.
+  /// The engine gives a state a new id when a call folds into it, and never gives an id to another
+  /// state, so two reads that answer one id found the document in the one state.
   final String current;
 
   /// The id of the state [current] was made from, which one undo goes back to, or `null` when
@@ -98,13 +102,20 @@ final class HistoryAnswer {
 /// What a read of the project holds: one value for each slice it backs.
 final class ProjectAnswer {
   /// The project with its [compositions].
-  const ProjectAnswer({required this.project, required this.compositions});
+  const ProjectAnswer({
+    required this.project,
+    required this.compositions,
+    required this.projectEpoch,
+  });
 
   /// The project and its items.
   final ProjectState project;
 
   /// The project's compositions.
   final CompositionsState compositions;
+
+  /// The identity of the project the reply describes, as [StateAnswer.projectEpoch] says.
+  final int projectEpoch;
 }
 
 /// What a read of a composition holds: its id, and one value for each slice it backs.
@@ -157,6 +168,28 @@ JobsAnswer readJobs(ReplyValue reply) => JobsAnswer(
   ),
 );
 
+/// The identity of the project a read of the state answered.
+///
+/// The engine's host answers it beside every read of the state, and without it no id can be told
+/// to belong to one project, so a reply that holds none is refused in words that say whose part it
+/// is: a transport an app stands in must pass on what the engine answered.
+int _projectEpoch(ReplyValue reply) {
+  final ReplyValue? epoch = reply.optional('projectEpoch');
+  if (epoch != null) {
+    return epoch.integer;
+  }
+  final InternalErrorException missing = answeredBadly(
+    reply.read,
+    absentFromReply,
+    'a whole number',
+    field: 'projectEpoch',
+  );
+  final String words =
+      '${missing.message}; a transport must pass on the engine\'s project '
+      'identity, which it answers with every read of the state';
+  throw InternalErrorException(words, message: words);
+}
+
 /// Reads the reply of the editor's state.
 StateAnswer readState(ReplyValue reply) {
   final ReplyValue state = reply['state'];
@@ -190,6 +223,7 @@ StateAnswer readState(ReplyValue reply) {
       composition: active,
       times: state['times'].byId(_integer),
     ),
+    projectEpoch: _projectEpoch(reply),
   );
 }
 
@@ -235,8 +269,8 @@ HistoryAnswer readHistory(ReplyValue reply) {
       current: states.indexOf(current),
       branches: reply['branches'].integer,
     ),
-    indexes: List<int>.unmodifiable(<int>[
-      for (final ReplyValue state in states) state['index'].integer,
+    ids: List<String>.unmodifiable(<String>[
+      for (final ReplyValue state in states) state['id'].text,
     ]),
   );
 }
@@ -259,6 +293,7 @@ ProjectAnswer readProject(ReplyValue reply) {
           if (item.item.type == _compositionType) _composition(item.reply),
       ]),
     ),
+    projectEpoch: _projectEpoch(reply),
   );
 }
 

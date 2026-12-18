@@ -40,6 +40,20 @@ List<String> filesStarting(Directory folder, String prefix) => <String>[
 /// makes it with.
 int framesOf(int seconds) => seconds * 30;
 
+/// What [call] is refused with, which must be a failure of the type [T]: [what] names the call, and
+/// a call that is taken fails the test in its words.
+Future<T> refusalOf<T extends CraftException>(
+  Future<Object?> call,
+  String what,
+) async {
+  try {
+    await answered(call, what);
+  } on T catch (refusal) {
+    return refusal;
+  }
+  fail('the engine took $what, where it was to refuse it');
+}
+
 /// Whether the job that answers [result] ended done, and `false` when it ended cancelled: the two
 /// ends a job asked to end may have. Any other end is thrown as it is, and so is a wait that
 /// outlasts [within], in [what]'s words.

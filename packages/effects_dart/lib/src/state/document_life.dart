@@ -14,7 +14,7 @@ import 'reply_parsers.dart';
 /// slices are the truth again, and takes its own step back when it is cancelled; a play is made of a
 /// composition as the engine holds it when it is asked. Nothing of the document's public face says
 /// that the document has ended under a gesture, when every slice has been read, where the history
-/// stands, which calls were made beside its own, or what the engine holds of a composition now.
+/// stands, or what the engine holds of a composition now.
 abstract final class DocumentLife {
   /// Whether [document] has ended, by its dispose or by a shut down asked of its engine, whether
   /// or not the engine has answered yet: `false` until it has, and `true` for good from then on,
@@ -41,9 +41,4 @@ abstract final class DocumentLife {
     EffectsDocument document,
     int? composition,
   ) => DocumentCore.of(document).readAlone(ReadComposition(composition));
-
-  /// How many calls that can change [document] were handed on through its engine so far, counted
-  /// as each is handed on: two readings tell how many were made in between.
-  static int changesMade(EffectsDocument document) =>
-      DocumentCore.of(document).door.changesMade;
 }

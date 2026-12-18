@@ -323,8 +323,7 @@ void main() {
     expect(scrubbed, inExclusiveRange(0, 100));
 
     // A drag that is taken from the finger leaves nothing of it. It is taken once the engine holds
-    // something of it, which no read of the history says: a cancel would find that read beside the
-    // drag, as a call of the engine, and take nothing back.
+    // something of it, which the engine's own read of the property says.
     final int before = await inspected.steps();
     final TestGesture taken = await inspected.press(cell, const Offset(-30, 0));
     await inspected.untilEngine(
