@@ -171,8 +171,8 @@ final class PropertyDrag<T extends Object> {
   Future<void> end() => _settle(_gesture.end);
 
   /// Takes back what the drag changed, as it was taken from the finger: by another app that came
-  /// in front, or by the system. A call that was made beside the drag, as an export's own step is,
-  /// is one the gesture cannot tell its own step from, and it then takes nothing back.
+  /// in front, or by the system. Which step that takes back is `DocumentGesture.cancel`'s to say;
+  /// where it takes back none, what the drag changed stands, and the person is told so.
   Future<void> cancel() => _settle(
     () async => await _gesture.cancel()
         ? null

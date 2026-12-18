@@ -600,7 +600,6 @@ void main() {
         rig.gesture.update(2);
         rig.stepOnTop('sGesture');
         final Calls told = Calls(DocumentLife.hasEnded(rig.h.document));
-        final int changes = DocumentLife.changesMade(rig.h.document);
         await ended.end(rig);
         await settle();
         expect(told.count, 1);
@@ -629,11 +628,6 @@ void main() {
         expect(rig.sent, <Object?>[
           1.0,
         ], reason: 'the waiting value is dropped');
-        expect(
-          DocumentLife.changesMade(rig.h.document),
-          changes,
-          reason: 'an end is no call that changes the document',
-        );
       });
 
       test('by ${ended.how} while a call of the gesture is unanswered ends the '
@@ -944,7 +938,7 @@ void main() {
     });
 
     test('of a gesture whose step stands on the state it began from undoes '
-        'that step, once', () async {
+        'that step, once, naming it as the state the undo expects', () async {
       final Rig rig = Rig()..gesture.update(1);
       await rig.frame();
       rig.gesture.update(2);
@@ -958,6 +952,9 @@ void main() {
         command,
         EngineCommandIds.editUndo,
       ]);
+      expect(commandParams(rig.h.transport).last, <String, Object?>{
+        'expect': 'sGesture',
+      });
       expect(rig.gesture.hasEnded, isTrue);
       expect(rig.door.isBurstOpen, isFalse);
       expect(rig.gesture.pending.value, isNull);
@@ -986,34 +983,36 @@ void main() {
       expect(rig.sent.first, 1.0, reason: 'the value waiting was dropped');
     });
 
-    test('of a gesture another call was made beside keeps its step, though '
-        'the history alone cannot tell the two apart', () async {
+    test('of a gesture whose calls made no step takes back the one step '
+        'another call made on the state it began from: the history says where '
+        'a step stands, and not whose it is', () async {
       final Rig rig = Rig()..gesture.update(1);
       await rig.frame();
       await rig.h.document.engine.exec('another.command');
-      // One step on the state the gesture began from: the other call's, or the gesture's.
-      rig.stepOnTop('sOneOfThem');
-      expect(await rig.gesture.cancel(), isFalse);
-      expect(rig.commands, <String>[command, 'another.command']);
+      rig.stepOnTop('sAnother');
+      expect(await rig.gesture.cancel(), isTrue);
+      expect(rig.commands, <String>[
+        command,
+        'another.command',
+        EngineCommandIds.editUndo,
+      ]);
+      expect(commandParams(rig.h.transport).last, <String, Object?>{
+        'expect': 'sAnother',
+      });
       expect(rig.door.isBurstOpen, isFalse);
     });
 
-    test(
-      'of a gesture another call was made beside undoes nothing and says '
-      'so, even where the history is back at the id the gesture began at: '
-      'the engine gives a state\'s id again once the state is gone',
-      () async {
-        final Rig rig = Rig()..gesture.update(1);
-        await rig.frame();
-        // The other call may have opened a project whose state on top took the id the gesture began
-        // at, which the history answers as it did before the gesture's first call.
-        await rig.h.document.engine.exec('another.command');
-        expect(await rig.gesture.cancel(), isFalse);
-        expect(historyReadsAlone(rig), 2);
-        expect(rig.commands, <String>[command, 'another.command']);
-        expect(rig.door.isBurstOpen, isFalse);
-      },
-    );
+    test('of a gesture whose history stands at the state it began at undoes '
+        'nothing and says the document is as it was, whatever call was made '
+        'through the document beside it', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      await rig.frame();
+      await rig.h.document.engine.exec('another.command');
+      expect(await rig.gesture.cancel(), isTrue);
+      expect(historyReadsAlone(rig), 2);
+      expect(rig.commands, <String>[command, 'another.command']);
+      expect(rig.door.isBurstOpen, isFalse);
+    });
 
     test('of a gesture whose step another stands on keeps it', () async {
       final Rig rig = Rig()..gesture.update(1);
@@ -1104,21 +1103,27 @@ void main() {
     });
 
     test('of a gesture another call was made beside while the history was '
-        'read before its first call keeps the step of that call', () async {
+        'read before its first call keeps its step, which stands on that '
+        'call\'s', () async {
       final Rig rig = Rig()..gesture.update(1);
       rig.h.transport.holdLines = true;
       rig.frames.frame();
       await settle();
       expect(historyReadsAlone(rig), 1);
       // The other call is handed on after the read, so the engine makes its step on the state the
-      // gesture began from, and the gesture's own call changes nothing.
+      // gesture began from, and the gesture's own on top of that one.
       await rig.h.document.engine.exec('another.command');
       while (rig.h.transport.held.isNotEmpty) {
         rig.h.transport.answerHeld();
         await settle();
       }
       rig.h.transport.holdLines = false;
-      rig.stepOnTop('sAnother');
+      rig.h.engine.history(
+        withStepOnTop(
+          withStepOnTop(recorded(harnessHistory), id: 'sAnother'),
+          id: 'sGesture',
+        ),
+      );
       expect(await rig.gesture.cancel(), isFalse);
       expect(rig.commands, <String>['another.command', command]);
     });

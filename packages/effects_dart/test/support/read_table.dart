@@ -36,7 +36,7 @@ Object? valuesOf(Object answer) => switch (answer) {
     answer.current,
     answer.previous,
     answer.state,
-    answer.indexes,
+    answer.ids,
   ],
   ProjectAnswer() => <Object?>[
     answer.project,

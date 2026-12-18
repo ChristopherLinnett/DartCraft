@@ -170,7 +170,11 @@ Future<List<String>> replay(
     bool refused = false;
     try {
       given = fake.run(arguments['id']! as String, <String, Object?>{
-        ...params,
+        // The ids of the history's states are the engine's, which the model does not give out, so
+        // the state an undo names as the one it expects is left out of what the model is sent.
+        for (final MapEntry<String, Object?>(:String key, :Object? value)
+            in params.entries)
+          if (key != 'expect') key: value,
         if (params['steps'] case final List<Object?> batch)
           'steps': <RunStep>[
             for (final Object? step in batch)
@@ -765,6 +769,56 @@ void main() {
       'command `edit.undo` is not available right now: nothing to undo',
     );
     expect(fake.steps, 0);
+  });
+
+  test('an undo that names another state than the one the history stands at '
+      'is refused in the engine\'s words before anything else is weighed, and '
+      'a call that folds into a state gives it a new id', () async {
+    final FakeComposition fake = FakeComposition.named(<String>['A']);
+    Future<String> now() async {
+      final Map<String, Object?> history =
+          (await fake.read(EngineTools.history, const <String, Object?>{}))!
+              as Map<String, Object?>;
+      final List<Object?> states = history['states']! as List<Object?>;
+      return (states[history['current']! as int]!
+              as Map<String, Object?>)['id']!
+          as String;
+    }
+
+    String undoNaming(String expected) => refusalOf(
+      () => fake.run(EngineCommandIds.editUndo, <String, Object?>{
+        'expect': expected,
+      }),
+    );
+    void move(double by) =>
+        fake.run(EngineCommandIds.layerTiming, <String, Object?>{
+          'layers': <int>[4],
+          'delta': by,
+          'merge': 'one',
+          'comp': FakeComposition.id,
+        });
+
+    // The engine's words, measured with its own command line.
+    String refusedFor(String expected, String current) =>
+        'invalid parameters for `edit.undo`: expected state `$expected` but the '
+        'current state is `$current`; nothing was changed';
+
+    final String first = await now();
+    expect(
+      undoNaming('sNone'),
+      refusedFor('sNone', first),
+      reason: 'weighed before there is nothing to undo',
+    );
+    move(1);
+    final String moved = await now();
+    move(1);
+    final String folded = await now();
+    expect(fake.steps, 1);
+    expect(<String>{first, moved, folded}, hasLength(3));
+    expect(undoNaming(moved), refusedFor(moved, folded));
+    expect((fake.steps, fake.layer(4).inPoint), (1, 2));
+    fake.run(EngineCommandIds.editUndo, <String, Object?>{'expect': folded});
+    expect((fake.steps, fake.layer(4).inPoint, await now()), (0, 0, first));
   });
 
   test(
