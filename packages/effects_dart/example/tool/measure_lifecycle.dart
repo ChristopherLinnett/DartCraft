@@ -1,8 +1,10 @@
-// What a real engine's preview does on a phone across its lifecycle: build the example in profile with this file
-// as its target (`flutter build apk --profile -t tool/measure_lifecycle.dart`, or `ios`), start it naming the part
-// to run (see [_part]), and read the rows it prints, each a line `LC1B <json>`, and the same lines in
-// `lc1b_rows.jsonl` in its temporary folder. Where a part needs a hand, the screen says what the hand is to do
-// next. The program ends itself with `LC1B DONE`, after the part is done or [handLimit] has passed.
+// What a real engine's preview does on a phone across its lifecycle: build the example in profile, for measuring,
+// with this file as its target (`flutter build apk --profile -P measuringBuild=true -t tool/measure_lifecycle.dart`,
+// or `flutter build ios --profile -t tool/measure_lifecycle.dart`), start it naming the part to run (see [_part]),
+// and read the rows it prints, each a line `LC1B <json>`, and the same lines in `lc1b_rows.jsonl` in its temporary
+// folder. Where a part needs a hand, the screen says what the hand is to do next. The program ends itself with
+// `LC1B DONE`, after the part is done or [handLimit] has passed; one deadline, [programLimit], bounds every call it
+// waits on, so a call that never answers ends it too, with an `overdue` row naming that call ([endMeasuring]).
 //
 // The engine is started with the GPU it prefers, so on Android the preview has the GPU feed where the phone offers
 // one; `start` names the feed it has. For the two parts a hand makes, the preview is asked for the whole of the
@@ -32,10 +34,11 @@
 //   A `playhead` row says, of each frame the play reported, how far the playhead an app draws from the play's own
 //   clock (`PreviewPlayback.timeAt`) stood from that frame at the moment it was put into the texture, in
 //   milliseconds of the composition's time and in its frames: the offset of that phone.
-// - `gpu`, on Android: the engine gives its GPU up while the preview draws on the GPU feed, and takes one again, the two
-//   calls the parent offers an app for leaving the foreground and coming back. Nothing in Dart asks them, so the
+// - `gpu`, on Android: the engine gives its GPU up while the preview draws on the GPU feed, and takes one again, the
+//   two calls the parent offers an app for leaving the foreground and coming back. Nothing in Dart asks them, so the
 //   example's own native probe (`GpuProbe.kt` beside its `MainActivity`) starts the engine of this launch and asks the
-//   parent's `suspendGpu` and `resumeGpu` of it; the launch must name the part by its route. A `gpu` row says, at each
+//   parent's `suspendGpu` and `resumeGpu` of it; only a build made for measuring (`-P measuringBuild=true`) launched
+//   with the part's route does so, and in any other build the probe refuses by name. A `gpu` row says, at each
 //   step, what a draw was answered and what the preview's status, feed and texture were, and the `gpuHeld` row what
 //   the steps came to.
 
@@ -74,6 +77,20 @@ String _part() {
 
 /// How long the hand is waited for before the program ends without it.
 const Duration handLimit = Duration(minutes: 14);
+
+/// What the program is given beyond [handLimit] to start the engine before a part and to end it after.
+const Duration endAllowance = Duration(minutes: 1);
+
+/// The one deadline of the program, over every call it waits on, a call in flight across a freeze, the last show
+/// and the end of the preview and the engine among them: a call that never answers ends the program here.
+final Duration programLimit = handLimit + endAllowance;
+
+/// The word the program's last line is, whatever ended it, which whoever started it waits for.
+const String doneWord = 'LC1B DONE';
+
+/// The beat of the `freeze` part: a timer of this period that runs later than [standstill] says the whole process
+/// stood still.
+const Duration beat = Duration(seconds: 1);
 
 /// A call that took longer than this is a row of its own.
 const Duration slowCall = Duration(seconds: 2);
@@ -160,6 +177,85 @@ List<Map<String, Object?>> _statusesOf(PreviewController controller) {
   return told;
 }
 
+/// The calls a measuring run is waiting on, each named while it is, so that a run its deadline ends can say which
+/// it was.
+final class Waits {
+  final List<_Wait> _pending = <_Wait>[];
+
+  /// The calls waited on now, the outermost first.
+  List<String> get pending => <String>[
+    for (final _Wait wait in _pending) wait.what,
+  ];
+
+  /// Makes [call] and waits for it, named [what] from before it is made until it has answered, so a call it makes
+  /// in its turn is named after it.
+  Future<T> on<T>(String what, Future<T> Function() call) async {
+    final _Wait wait = _Wait(what);
+    _pending.add(wait);
+    try {
+      return await call();
+    } finally {
+      _pending.remove(wait);
+    }
+  }
+}
+
+/// One call waited on, told from another of the same name by its identity.
+final class _Wait {
+  _Wait(this.what);
+
+  final String what;
+}
+
+/// Runs [measure] under one deadline, [limit], over every call it waits on, and ends as the program ends: with a
+/// `done` row when it ended within it, a `failed` row with what it threw, or an `overdue` row naming the calls it
+/// was still waiting on when the deadline came, the outermost first; and then, whatever came, with [doneWord]. A
+/// call that takes long, as one across a freeze does, is waited for to its end within the deadline.
+Future<void> endMeasuring(
+  Duration limit,
+  Future<void> Function(Waits waits) measure, {
+  void Function(String kind, Map<String, Object?> row) row = _row,
+  void Function(String line) say = print,
+}) async {
+  final Waits waits = Waits();
+  final Completer<List<String>?> ended = Completer<List<String>?>();
+  final Timer deadline = Timer(limit, () {
+    if (!ended.isCompleted) {
+      ended.complete(waits.pending);
+    }
+  });
+  unawaited(
+    measure(waits).then(
+      (_) {
+        if (!ended.isCompleted) {
+          ended.complete(null);
+        }
+      },
+      onError: (Object error, StackTrace stack) {
+        if (!ended.isCompleted) {
+          ended.completeError(error, stack);
+        }
+      },
+    ),
+  );
+  try {
+    final List<String>? overdue = await ended.future;
+    if (overdue == null) {
+      row('done', <String, Object?>{});
+    } else {
+      row('overdue', <String, Object?>{
+        'limitSeconds': limit.inMilliseconds / 1000,
+        'waitingOn': overdue,
+      });
+    }
+  } on Object catch (error) {
+    row('failed', <String, Object?>{'error': '$error'});
+  } finally {
+    deadline.cancel();
+  }
+  say(doneWord);
+}
+
 Future<void> main() async {
   final WidgetsBinding binding = WidgetsFlutterBinding.ensureInitialized();
   // The UI isolate is kept busy here, inside the app, and nowhere else on the phone.
@@ -176,21 +272,33 @@ Future<void> main() async {
     _rows.deleteSync();
   }
   runApp(const _Screen());
+  await endMeasuring(programLimit, (Waits waits) => _measure(part, waits));
+  _say.value = 'Done: thank you.';
+  // The last row has reached the log and the file, and whoever started the program waits for its end.
+  await Future<void>.delayed(const Duration(seconds: 2));
+  exit(0);
+}
+
+/// The engine started, the composition made and previewed, [part] measured, and the preview and the engine ended,
+/// each call named in [waits] while it is waited on.
+Future<void> _measure(String part, Waits waits) async {
   final bool byHand = part == 'turn' || part == 'freeze';
-  try {
-    if (!byHand) {
-      // No hand is there to keep the phone awake, and a phone that locks stops the app.
-      await keepScreenOn();
-    }
-    _row('memory', <String, Object?>{
-      'at': 'before the engine started',
-      ...await memoryNow(),
-    });
-    final Directory scratch = Directory.systemTemp.createTempSync('lc1b-');
-    final EffectsEngine engine = await EffectsEngine.start(
-      folders: foldersIn('${scratch.path}/container'),
-    );
-    final ItemReference comp = await makeSolidComposition(
+  if (!byHand) {
+    // No hand is there to keep the phone awake, and a phone that locks stops the app.
+    await waits.on('keepScreenOn', keepScreenOn);
+  }
+  _row('memory', <String, Object?>{
+    'at': 'before the engine started',
+    ...await waits.on('memoryNow', memoryNow),
+  });
+  final Directory scratch = Directory.systemTemp.createTempSync('lc1b-');
+  final EffectsEngine engine = await waits.on(
+    'the engine\'s start',
+    () => EffectsEngine.start(folders: foldersIn('${scratch.path}/container')),
+  );
+  final ItemReference comp = await waits.on(
+    'the composition',
+    () => makeSolidComposition(
       engine,
       figures.duration.round(),
       name: 'Lifecycle',
@@ -198,43 +306,40 @@ Future<void> main() async {
       height: figures.height,
       solidWidth: figures.width ~/ 2,
       solidHeight: figures.height ~/ 2,
-    );
-    final PreviewController controller = await engine.startPreview(
+    ),
+  );
+  final PreviewController controller = await waits.on(
+    'the preview\'s start',
+    () => engine.startPreview(
       pixelSize: byHand
           ? _window()
           : Size(figures.width.toDouble(), figures.height.toDouble()),
-    );
-    _texture.value = controller.handle.textureId;
-    _row('start', <String, Object?>{
-      'part': part,
-      'system':
-          '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
-      'feed': controller.handle.feed.name,
-      'textureId': controller.handle.textureId,
-      'window': _size(_window()),
-      'inUse': _size(controller.handle.pixelSize.value),
-    });
-    final List<Map<String, Object?>> statuses = _statusesOf(controller);
-    await switch (part) {
-      'freeze' => _freeze(engine, comp, controller),
+    ),
+  );
+  _texture.value = controller.handle.textureId;
+  _row('start', <String, Object?>{
+    'part': part,
+    'system': '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+    'feed': controller.handle.feed.name,
+    'textureId': controller.handle.textureId,
+    'window': _size(_window()),
+    'inUse': _size(controller.handle.pixelSize.value),
+  });
+  final List<Map<String, Object?>> statuses = _statusesOf(controller);
+  await waits.on(
+    'the part $part',
+    () => switch (part) {
+      'freeze' => _freeze(engine, comp, controller, waits),
       'trips' => _trips(comp, controller),
       'memory' => _memory(comp, controller),
       'playhead' => _playhead(comp, controller),
       'gpu' => _gpu(comp, controller),
       _ => _turns(comp, controller, statuses),
-    };
-    await controller.dispose();
-    await engine.shutDown();
-    scratch.deleteSync(recursive: true);
-    _row('done', <String, Object?>{});
-  } on Object catch (error) {
-    _row('failed', <String, Object?>{'error': '$error'});
-  }
-  _say.value = 'Done: thank you.';
-  print('LC1B DONE');
-  // The last row has reached the log and the file, and whoever started the program waits for its end.
-  await Future<void>.delayed(const Duration(seconds: 2));
-  exit(0);
+    },
+  );
+  await waits.on('the preview\'s end', controller.dispose);
+  await waits.on('the engine\'s shut down', engine.shutDown);
+  scratch.deleteSync(recursive: true);
 }
 
 /// Whether the window stands wider than it is tall.
@@ -337,6 +442,7 @@ Future<void> _freeze(
   EffectsEngine engine,
   ItemReference comp,
   PreviewController controller,
+  Waits waits,
 ) async {
   final DateTime until = DateTime.now().add(handLimit);
   final _Life life = _Life();
@@ -346,12 +452,12 @@ Future<void> _freeze(
       'Calls running.\nPress the power button, leave the screen dark '
       'for two minutes, then wake and unlock the phone.';
 
-  // A second's timer: one that runs late says the whole process stood still for the time it was late.
+  // A beat: one that runs late says the whole process stood still for the time it was late.
   final List<(int, int)> gaps = <(int, int)>[];
   DateTime last = DateTime.now();
-  final Timer beat = Timer.periodic(const Duration(seconds: 1), (_) {
+  final Timer beating = Timer.periodic(beat, (_) {
     final DateTime now = DateTime.now();
-    final Duration late = now.difference(last) - const Duration(seconds: 1);
+    final Duration late = now.difference(last) - beat;
     if (late > standstill) {
       gaps.add((last.millisecondsSinceEpoch, now.millisecondsSinceEpoch));
       _row('gap', <String, Object?>{
@@ -372,10 +478,13 @@ Future<void> _freeze(
     final DateTime began = DateTime.now();
     String outcome = 'answered';
     try {
-      await engine.frameBytes(
-        comp: comp,
-        time: (asked % 300) / 30,
-        maxSide: figures.height,
+      await waits.on(
+        'frameBytes call $asked',
+        () => engine.frameBytes(
+          comp: comp,
+          time: (asked % 300) / 30,
+          maxSide: figures.height,
+        ),
       );
     } on CraftException catch (error) {
       outcome = '${error.runtimeType}: $error';
@@ -398,26 +507,21 @@ Future<void> _freeze(
       break;
     }
   }
-  beat.cancel();
+  beating.cancel();
   WidgetsBinding.instance.removeObserver(life);
 
   // The call in flight across the longest gap, and what the calls after it did.
   final (int, int)? longest = gaps.isEmpty
       ? null
       : gaps.reduce((a, b) => (b.$2 - b.$1) > (a.$2 - a.$1) ? b : a);
-  // The calls run one after another, so the one in flight as the process came back is the one that began before
-  // the gap ended and ended with it or after.
-  final int across = longest == null
-      ? -1
-      : calls.indexWhere(
-          (Map<String, Object?> call) =>
-              (call['startMillis']! as int) < longest.$2 &&
-              (call['endMillis']! as int) >= longest.$2,
-        );
+  final int across = longest == null ? -1 : callAcross(longest, calls);
   final List<Map<String, Object?>> afterwards = across < 0
       ? const <Map<String, Object?>>[]
       : calls.sublist(across + 1);
-  final PreviewShown? shown = await controller.showComp(comp: comp, seconds: 2);
+  final PreviewShown? shown = await waits.on(
+    'the show after the thaw',
+    () => controller.showComp(comp: comp, seconds: 2),
+  );
   _row('thawed', <String, Object?>{
     'gaps': gaps.length,
     'longestGapSeconds': longest == null
@@ -434,6 +538,23 @@ Future<void> _freeze(
     'state': controller.handle.status.value.state.name,
   });
 }
+
+/// Which of [calls], made one after another, each with its `startMillis` and `endMillis`, was in flight across the
+/// standstill [gap], or -1 for none. [gap] runs from the beat that last ran on time to the late beat: the process
+/// stood still from before the next beat was due, within a [beat] of the gap's start, until it came back, within a
+/// beat of the gap's end, since a late beat runs as soon as the process can. So the call in flight is the one that
+/// began within the first of those beats or before it and ended within the last or after it, by its own times:
+/// whatever ran first once the process came back, its answer or the late beat. A gap is kept only for a beat later
+/// than [standstill], which is longer than a beat, so a gap is longer than two beats, and the call before the
+/// standstill and the call after it are each outside one of the two.
+int callAcross(
+  (int fromMillis, int toMillis) gap,
+  List<Map<String, Object?>> calls,
+) => calls.indexWhere(
+  (Map<String, Object?> call) =>
+      (call['startMillis']! as int) <= gap.$1 + beat.inMilliseconds &&
+      (call['endMillis']! as int) >= gap.$2 - beat.inMilliseconds,
+);
 
 Future<void> _trips(ItemReference comp, PreviewController controller) async {
   _say.value = 'Trips off the screen and back.\nNo hand needed.';

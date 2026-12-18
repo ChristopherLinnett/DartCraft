@@ -10,7 +10,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         // Before the plugins attach, which the call below does: the registry keeps the first starter of the process.
-        if (initialRoute == GpuProbe.ROUTE) GpuProbe.registerFirst()
+        if (probeTakesStarts(BuildConfig.MEASURING_BUILD, initialRoute)) GpuProbe.registerFirst()
         super.configureFlutterEngine(flutterEngine)
         GpuProbe.answer(flutterEngine.dartExecutor.binaryMessenger)
         // The app's own folders, which only the system can tell it: `AppFolders` in the editor asks.

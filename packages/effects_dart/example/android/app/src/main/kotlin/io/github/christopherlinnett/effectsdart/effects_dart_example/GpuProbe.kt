@@ -19,12 +19,24 @@ import kotlinx.coroutines.launch
  * back, which nothing in Dart can ask. Example code, which ships in no package.
  *
  * The core holds a started parent engine only inside its adapter, and the registry keeps the first starter
- * registered under a noun for the whole process. So a launch that runs the `gpu` part ([ROUTE]) registers the starter
- * here under the plugin's noun before the plugins attach: it starts the engine as the plugin's starter does, keeps the
- * parent's engine, and answers the core's adapter of it. The plugin's starter keeps its noun private, and its
- * registration holds nothing, so the start cannot be the plugin's own: this one is the same two calls. Every other
- * launch leaves the noun to the plugin, whose registration the example's tests hold.
+ * registered under a noun for the whole process. So the launch that runs the `gpu` part ([ROUTE]) of a build made for
+ * measuring registers the starter here under the plugin's noun before the plugins attach ([probeTakesStarts]): it
+ * starts the engine as the plugin's starter does, keeps the parent's engine, and answers the core's adapter of it. The
+ * plugin's starter keeps its noun private, and its registration holds nothing, so the start cannot be the plugin's own:
+ * this one is the same two calls. Every other launch, and every launch of an ordinary example build whatever route it
+ * names, leaves the noun to the plugin, whose registration the example's tests hold.
  */
+/**
+ * Whether a launch's engine starts go to the probe: only in a build made for measuring ([measuringBuild], the
+ * build's own flag, which the measuring command sets: `flutter build apk -P measuringBuild=true`), and there only for
+ * the launch that names the `gpu` part ([route]). A launch's route comes from outside the app, so an ordinary example
+ * build keeps the plugin's own starter whatever its launch names.
+ */
+fun probeTakesStarts(
+    measuringBuild: Boolean,
+    route: String?,
+): Boolean = measuringBuild && route == GpuProbe.ROUTE
+
 object GpuProbe {
     /** The route a launch that runs the `gpu` part is started with (`am start ... --es route /gpu`). */
     const val ROUTE = "/gpu"
@@ -68,8 +80,8 @@ object GpuProbe {
                 engine == null ->
                     result.error(
                         "no-engine",
-                        "no engine was started through the probe: launch the program with the route $ROUTE in a new " +
-                            "process",
+                        "no engine was started through the probe: build the program for measuring " +
+                            "(-P measuringBuild=true) and launch it with the route $ROUTE in a new process",
                         null,
                     )
                 else ->
