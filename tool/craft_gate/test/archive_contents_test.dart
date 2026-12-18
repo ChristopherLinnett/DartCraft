@@ -1,7 +1,7 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:craft_gate/craft_gate.dart';
+import 'package:html/parser.dart' as html;
 import 'package:markdown/markdown.dart' as md;
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -133,35 +133,28 @@ const archiveContents = <String, ArchiveContents>{
 /// whether a backquote, a space or punctuation ends it.
 final RegExp examplePaths = RegExp(r'example/[A-Za-z0-9_./-]*');
 
-/// The files [readme]'s relative links name, read with the Markdown parser
-/// itself so that every form of a destination is found: inline, titled,
-/// reference-style, an image's, an autolink. A destination that names a
-/// scheme names nothing of the archive, and one that is a fragment alone
-/// names a place in the README. The rest has its query and fragment taken
-/// off the end (`AGENTS.md#the-native-side` names `AGENTS.md`), is decoded
-/// (`my%20guide.md`) — an escape that is no text, as `%C0` is none, stays as
-/// written — and normalised
-/// (`./LICENSE` names `LICENSE`), which pub.dev resolves inside the
-/// archive's own README, and which therefore leads nowhere when the file it
-/// names is withheld.
+/// The files [readme]'s relative links name, read as pub.dev shows the
+/// README: rendered to HTML, whose every `href` and `src` is then read by the
+/// HTML parser, so that a link of any Markdown form (inline, titled,
+/// reference-style, an image's, an autolink) and a raw HTML anchor or image,
+/// which the renderer passes through as written, are found alike. A
+/// destination that names a scheme names nothing of the archive, and one that
+/// is a fragment alone names a place in the README. The rest has its query
+/// and fragment taken off the end (`AGENTS.md#the-native-side` names
+/// `AGENTS.md`), is decoded (`my%20guide.md`) — an escape that is no text, as
+/// `%C0` is none, stays as written — and normalised (`./LICENSE` names
+/// `LICENSE`, `./` names the package root, `.`), which pub.dev resolves
+/// inside the archive's own README, and which therefore leads nowhere when
+/// the file it names is withheld.
 List<String> linkedFiles(String readme) {
-  final document = md.Document(
-    extensionSet: md.ExtensionSet.gitHubFlavored,
-    encodeHtml: false,
+  final page = html.parseFragment(
+    md.markdownToHtml(readme, extensionSet: md.ExtensionSet.gitHubFlavored),
   );
-  final destinations = <String>[];
-  void walk(md.Node node) {
-    if (node is! md.Element) return;
-    final destination = node.tag == 'img'
-        ? node.attributes['src']
-        : node.attributes['href'];
-    if (destination != null) destinations.add(destination);
-    node.children?.forEach(walk);
-  }
-
-  document.parseLines(const LineSplitter().convert(readme)).forEach(walk);
   return [
-    for (final destination in destinations) ?_fileOfRelativeLink(destination),
+    for (final element in page.querySelectorAll('[href], [src]'))
+      for (final attribute in ['href', 'src'])
+        if (element.attributes[attribute] case final destination?)
+          ?_fileOfRelativeLink(destination),
   ];
 }
 
@@ -179,6 +172,13 @@ String? _fileOfRelativeLink(String destination) {
     return p.posix.normalize(path);
   }
 }
+
+/// Whether the archive, whose files are [packed] from the package's own root,
+/// holds what the normalised link [target] names: the package root, which
+/// always ships, a file, or a folder some file stands under.
+bool isShipped(String target, List<String> packed) =>
+    target == '.' ||
+    packed.any((file) => file == target || file.startsWith('$target/'));
 
 /// Stands each of [machineLocalFiles] in the copy of every published package
 /// of [folders], a map from a package's name to its folder in the copy. The
@@ -220,6 +220,26 @@ void main() {
       ),
       ['AGENTS.md', 'AGENTS.md', 'pic.png'],
     );
+  });
+
+  test('raw HTML links name their files as Markdown ones do', () {
+    expect(
+      linkedFiles(
+        'see <a href="AGENTS.md">rules</a> and <img src="./pic.png">\n'
+        '\n<a href="https://example.org/x">out</a> <a href="#top">up</a>\n',
+      ),
+      ['AGENTS.md', 'pic.png'],
+    );
+  });
+
+  test('a link to the package root is shipped, one to nothing is not', () {
+    const packed = ['lib/a.dart', 'README.md'];
+    expect(linkedFiles('[root](.) [root](./)\n'), ['.', '.']);
+    expect(isShipped('.', packed), isTrue);
+    expect(isShipped('lib', packed), isTrue);
+    expect(isShipped('README.md', packed), isTrue);
+    expect(isShipped('AGENTS.md', packed), isFalse);
+    expect(isShipped('li', packed), isFalse);
   });
 
   test('an autolink to a scheme names no file', () {
@@ -383,12 +403,7 @@ void main() {
 
           final deadLinks = [
             for (final target in linkedFiles(readme))
-              if (!packed.any(
-                (file) =>
-                    file == target ||
-                    file.startsWith(target.endsWith('/') ? target : '$target/'),
-              ))
-                target,
+              if (!isShipped(target, packed)) target,
           ];
           expect(
             deadLinks,

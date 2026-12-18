@@ -24,6 +24,9 @@ dev_dependencies:
   # Reads a README's links for the archive check, the parser pub.dev renders
   # a README with, at the version the workspace already resolves.
   markdown: ^7.3.1
+  # Reads the HTML a README renders to, for the same check, at the version
+  # the workspace already resolves.
+  html: ^0.15.7
   # A workspace member's dev dependencies join the shared resolution, where
   # flutter_test pins test_api to the SDK's own; every test above 1.33.x
   # wants a newer test_api than the Flutter SDK pins.
