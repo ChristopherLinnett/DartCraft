@@ -336,11 +336,16 @@ Future<bool> _testFilesHeld(
         place,
   ];
   if (unheld.isEmpty) return held;
-  final (:files, :classes, :xctest, :nested, :problem) = await testsDeclaredIn(
-    gate.shell,
-    [for (final place in unheld) File(p.join(project.folder.path, place))],
-    gate.root,
-  );
+  final (
+    :files,
+    :classes,
+    :xctest,
+    :nested,
+    :classesIn,
+    :problem,
+  ) = await testsDeclaredIn(gate.shell, [
+    for (final place in unheld) File(p.join(project.folder.path, place)),
+  ], gate.root);
   if (files == null) {
     gate.say(
       'gate: ios: ${app.name}: no test target builds '
@@ -411,11 +416,8 @@ Future<bool> suitesRan(
   final built = [
     for (final place in places) File(p.join(project.folder.path, place)),
   ];
-  final (:files, :classes, :xctest, :nested, :problem) = await testsDeclaredIn(
-    gate.shell,
-    built,
-    gate.root,
-  );
+  final (:files, :classes, :xctest, :nested, :classesIn, :problem) =
+      await testsDeclaredIn(gate.shell, built, gate.root);
   if (files == null) {
     gate.say(
       'gate: ios: ${app.name}: the suites its test targets build are not '
@@ -471,15 +473,34 @@ Future<bool> suitesRan(
   final runtimeNamed = await demangledNames(gate.shell, gate.root, {
     for (final id in unmatched) _suiteOf(id),
   });
+  // The module of a result is the name of the test target that builds the
+  // file, so a result is tied to a file only by that module and the class's
+  // whole path together, and only where exactly one file has both; the file
+  // is added to the line and nothing is ever matched by less.
+  final declaredBy = <String, Set<String>>{};
+  for (final (at, inFile) in classesIn!.indexed) {
+    for (final target in targets.where((each) => each.builds(places[at]))) {
+      for (final path in inFile) {
+        declaredBy
+            .putIfAbsent(
+              '${target.name}.${path.replaceAll('/', '.')}',
+              () => {},
+            )
+            .add(_named(gate, built[at]));
+      }
+    }
+  }
   final refusedInRun = <String>{};
   for (final id in unmatched) {
     final named = runtimeNamed[_suiteOf(id)];
     if (named != null) {
       if (refusedInRun.add(named)) {
+        final files = declaredBy[named] ?? const <String>{};
         gate.say(
           'gate: ios: ${app.name}: the run names $named by its runtime name: '
-          'an XCTest class nested in a type or an extension, which the gate '
-          'refuses; declare it at file scope',
+          'an XCTest class nested in a type or an extension'
+          '${files.length == 1 ? ', declared in ${files.single}' : ''}, which '
+          'the gate refuses; declare it at file scope',
         );
         held = false;
       }

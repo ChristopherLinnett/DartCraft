@@ -35,12 +35,14 @@ typedef DeclaredSuite = ({String name, Set<String> tests});
 /// or an extension, which a run names by their runtime names and so can be
 /// matched to no declared test: a class stands there where the server places
 /// an XCTest test inside it, and the tests of such a class are left out of
-/// the suites and of [xctest].
+/// the suites and of [xctest]. And, for each file, every class it declares,
+/// named as [classes] are.
 typedef DeclaredTests = ({
   List<List<DeclaredSuite>>? files,
   Set<String>? classes,
   Set<String>? xctest,
   List<Set<String>>? nested,
+  List<Set<String>>? classesIn,
   String? problem,
 });
 
@@ -71,6 +73,7 @@ Future<DeclaredTests> testsDeclaredIn(
     classes: null,
     xctest: null,
     nested: null,
+    classesIn: null,
     problem: problem,
   ),
   talk: (server) async {
@@ -83,11 +86,13 @@ Future<DeclaredTests> testsDeclaredIn(
       final classes = <String>{};
       final xctest = <String>{};
       final nested = <Set<String>>[];
+      final classesIn = <Set<String>>[];
       for (final file in files) {
         final document = server.open(file);
         final placed = <_PlacedClass>[];
         _addClasses(await server.symbolsOf(document), '', placed);
         classes.addAll([for (final each in placed) each.name]);
+        classesIn.add({for (final each in placed) each.name});
         final answer = await server.askOf(_testsRequest, document);
         final suites = <DeclaredSuite>[];
         final ofFile = <String>{};
@@ -111,6 +116,7 @@ Future<DeclaredTests> testsDeclaredIn(
         classes: classes,
         xctest: xctest,
         nested: nested,
+        classesIn: classesIn,
         problem: null,
       );
     }
@@ -119,6 +125,7 @@ Future<DeclaredTests> testsDeclaredIn(
       classes: null,
       xctest: null,
       nested: null,
+      classesIn: null,
       problem:
           'xcrun sourcekit-lsp does not offer $_testsRequest version '
           '$_testsVersion, which is what the gate reads',

@@ -3507,11 +3507,13 @@ void main() {
             'says nothing of this tree';
 
         /// What the stage says of the result of the run whose suite is a
-        /// runtime name that the demangler reads as [name].
-        String inRun(String name) =>
+        /// runtime name that the demangler reads as [name], and which [file]
+        /// of the tree declares where one does.
+        String inRun(String name, [String? file]) =>
             'gate: ios: craft_plugin_example: the run names $name by its '
-            'runtime name: an XCTest class nested in a type or an extension, '
-            'which the gate refuses; declare it at file scope';
+            'runtime name: an XCTest class nested in a type or an extension'
+            '${file == null ? '' : ', declared in example/ios/RunnerTests/$file'}'
+            ', which the gate refuses; declare it at file scope';
 
         int demanglings() => questions()
             .where((each) => each.startsWith('xcrun swift-demangle '))
@@ -3560,87 +3562,119 @@ void main() {
           await fails([
             refused('Outer/Nested'),
             refused('Holds/InType'),
-            inRun('RunnerTests.Outer.Nested'),
-            inRun('RunnerTests.Holds.InType'),
+            inRun('RunnerTests.Outer.Nested', 'Nested.swift'),
+            inRun('RunnerTests.Holds.InType', 'Nested.swift'),
+          ]);
+          expect(demanglings(), 1);
+        });
+
+        test('a nested XCTest subclass that declares no test of its own is '
+            'refused by its run result, which names the file that declares '
+            'the class, as one no file declares names none, and a result no '
+            'demangler reads is still warned of', () async {
+          repo.build();
+          testsOnDisk(['Sub.swift']);
+          machine
+            ..project = xcodeProject(tests: ['Sub.swift'])
+            ..declaredSymbols = {
+              'Sub.swift': [
+                listedSymbol(
+                  'Outer',
+                  SwiftSymbol.enumKind,
+                  [listedClass('Sub', (1, 1))],
+                  (0, 2),
+                ),
+              ],
+            }
+            ..demangled = {
+              '_TtCO10RunnerTests5Outer3Sub': 'RunnerTests.Outer.Sub',
+              '_TtCO10RunnerTests5Outer4Gone': 'RunnerTests.Outer.Gone',
+            }
+            ..ranSuites = []
+            ..ranTests = [
+              '_TtCO10RunnerTests5Outer3Sub/aTest()',
+              '_TtCO10RunnerTests5Outer3Sub/bTest()',
+              '_TtCO10RunnerTests5Outer4Gone/aTest()',
+              'Elsewhere/aTest()',
+            ];
+          await fails([
+            inRun('RunnerTests.Outer.Sub', 'Sub.swift'),
+            inRun('RunnerTests.Outer.Gone'),
+            foreign('Elsewhere/aTest()'),
           ]);
           expect(demanglings(), 1);
         });
 
         test(
-          'a nested XCTest subclass that declares no test of its own is '
-          'refused by its run result, whose superclass no file is read '
-          'for, and a result no demangler reads is still warned of',
+          'the same nested class of two modules is refused in the run '
+          'under each full name, with the file of the target of that '
+          'module, and one of a module no target builds names none',
           () async {
             repo.build();
-            testsOnDisk(['Sub.swift']);
+            testsOnDisk(['Nested.swift', 'Other.swift']);
+            final project = xcodeProject(tests: ['Nested.swift']);
+            (project['objects']! as Map<String, Object?>)
+              ..['F_Other.swift'] = {
+                'isa': 'PBXFileReference',
+                'lastKnownFileType': 'sourcecode.swift',
+                'path': 'Other.swift',
+                'sourceTree': '<group>',
+              }
+              ..['B_Other.swift'] = {
+                'isa': 'PBXBuildFile',
+                'fileRef': 'F_Other.swift',
+              }
+              ..['P_Other'] = {
+                'isa': 'PBXSourcesBuildPhase',
+                'files': ['B_Other.swift'],
+              }
+              ..['T_Other'] = {
+                'isa': 'PBXNativeTarget',
+                'name': 'OtherTests',
+                'productType': 'com.apple.product-type.bundle.unit-test',
+                'buildPhases': ['P_Other'],
+              };
+            final objects = project['objects']! as Map<String, Object?>;
+            (objects['G_RunnerTests']! as Map<String, Object?>)['children'] = [
+              'F_Nested.swift',
+              'F_Other.swift',
+            ];
+            (objects['ROOT']! as Map<String, Object?>)['targets'] = [
+              'T_Runner',
+              'T_Tests',
+              'T_Other',
+            ];
+            Object extension(String name, int at) => listedSymbol(
+              'Outer',
+              SwiftSymbol.extensionKind,
+              [listedClass(name, (at + 1, at + 3))],
+              (at, at + 4),
+            );
             machine
-              ..project = xcodeProject(tests: ['Sub.swift'])
+              ..project = project
               ..declaredSymbols = {
-                'Sub.swift': [
-                  listedSymbol(
-                    'Outer',
-                    SwiftSymbol.enumKind,
-                    [listedClass('Sub', (1, 1))],
-                    (0, 2),
-                  ),
-                ],
+                'Nested.swift': [extension('Nested', 0)],
+                'Other.swift': [extension('Nested', 0)],
               }
               ..demangled = {
-                '_TtCO10RunnerTests5Outer3Sub': 'RunnerTests.Outer.Sub',
+                '_TtCO10RunnerTests5Outer6Nested': 'RunnerTests.Outer.Nested',
+                '_TtCO10OtherTests5Outer6Nested': 'OtherTests.Outer.Nested',
+                '_TtCO5Third5Outer6Nested': 'Third.Outer.Nested',
               }
               ..ranSuites = []
               ..ranTests = [
-                '_TtCO10RunnerTests5Outer3Sub/aTest()',
-                '_TtCO10RunnerTests5Outer3Sub/bTest()',
-                'Elsewhere/aTest()',
+                '_TtCO10RunnerTests5Outer6Nested/aTest()',
+                '_TtCO10OtherTests5Outer6Nested/aTest()',
+                '_TtCO5Third5Outer6Nested/aTest()',
               ];
             await fails([
-              inRun('RunnerTests.Outer.Sub'),
-              foreign('Elsewhere/aTest()'),
+              inRun('RunnerTests.Outer.Nested', 'Nested.swift'),
+              inRun('OtherTests.Outer.Nested', 'Other.swift'),
+              inRun('Third.Outer.Nested'),
             ]);
             expect(demanglings(), 1);
           },
         );
-
-        test('the same nested class of two modules is refused in the run '
-            'under each full name, whichever module declares a file of the '
-            'tree', () async {
-          repo.build();
-          testsOnDisk(['Nested.swift']);
-          machine
-            ..project = xcodeProject(tests: ['Nested.swift'])
-            ..declaredXCTestSuites = {
-              'Nested.swift': ['Nested'],
-            }
-            ..declaredXCTestAt = {
-              'Nested.swift': {'Nested': 2},
-            }
-            ..declaredSymbols = {
-              'Nested.swift': [
-                listedSymbol(
-                  'Outer',
-                  SwiftSymbol.extensionKind,
-                  [listedClass('Nested', (1, 3))],
-                  (0, 4),
-                ),
-              ],
-            }
-            ..demangled = {
-              '_TtCO10RunnerTests5Outer6Nested': 'RunnerTests.Outer.Nested',
-              '_TtCO5Other5Outer6Nested': 'Other.Outer.Nested',
-            }
-            ..ranSuites = []
-            ..ranTests = [
-              '_TtCO10RunnerTests5Outer6Nested/aTest()',
-              '_TtCO5Other5Outer6Nested/aTest()',
-            ];
-          await fails([
-            refused('Outer/Nested'),
-            inRun('RunnerTests.Outer.Nested'),
-            inRun('Other.Outer.Nested'),
-          ]);
-          expect(demanglings(), 1);
-        });
 
         test('a nested class that holds no test is not refused beside a '
             'class of its name at file scope, whose suite is held to the '

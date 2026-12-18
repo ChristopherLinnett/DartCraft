@@ -112,6 +112,7 @@ void main() {
         :classes,
         :xctest,
         nested: _,
+        classesIn: _,
         :problem,
       ) = await testsDeclaredIn(shell, [
         swift('One.swift', ''),
@@ -132,7 +133,14 @@ void main() {
     test('is not known where it offers no list of tests, or one of a version '
         'the gate does not read', () async {
       for (final version in [null, 1, 3]) {
-        final (:files, :classes, :xctest, nested: _, :problem) = await read(
+        final (
+          :files,
+          :classes,
+          :xctest,
+          nested: _,
+          classesIn: _,
+          :problem,
+        ) = await read(
           (said) => languageServer(said, (_) => <Object?>[], version: version),
         );
         expect(files, isNull);
@@ -159,9 +167,8 @@ void main() {
           {'id': 'T', 'children': 'none'},
         ],
       ]) {
-        final (:files, :classes, :xctest, nested: _, :problem) = await read(
-          (said) => languageServer(said, (_) => answer),
-        );
+        final (:files, :classes, :xctest, nested: _, classesIn: _, :problem) =
+            await read((said) => languageServer(said, (_) => answer));
         expect(files, isNull, reason: '$answer');
         expect(
           problem,
@@ -194,16 +201,22 @@ void main() {
               '${said}a message with no length: Content-Type: x\r\n\r\n',
             ),
           ]) {
-        final (:files, :classes, :xctest, nested: _, :problem) = await read(
-          answers,
-        );
+        final (:files, :classes, :xctest, nested: _, classesIn: _, :problem) =
+            await read(answers);
         expect(files, isNull);
         expect(problem, why);
       }
     });
 
     test('is read whole however it is cut up on its way', () async {
-      final (:files, :classes, :xctest, nested: _, :problem) = await read(
+      final (
+        :files,
+        :classes,
+        :xctest,
+        nested: _,
+        classesIn: _,
+        :problem,
+      ) = await read(
         (said) =>
             languageServer(said, (_) => [listedSuite('Größe')]).asyncExpand(
               (message) => Stream.fromIterable([
@@ -219,7 +232,14 @@ void main() {
 
     test('names the classes the symbols answer holds, qualified where one '
         'stands in a type, and the XCTest tests beside the suites', () async {
-      final (:files, :classes, :xctest, nested: _, :problem) = await read(
+      final (
+        :files,
+        :classes,
+        :xctest,
+        nested: _,
+        classesIn: _,
+        :problem,
+      ) = await read(
         (said) => languageServer(
           said,
           (_) => [listedSuite('One'), listedXCTestSuite('Old')],
@@ -240,7 +260,14 @@ void main() {
 
     test('names a class an enum holds, and one a struct holds, under the '
         'type that holds it, by the protocol\'s own kinds', () async {
-      final (files: _, :classes, xctest: _, nested: _, :problem) = await read(
+      final (
+        files: _,
+        :classes,
+        xctest: _,
+        nested: _,
+        classesIn: _,
+        :problem,
+      ) = await read(
         (said) => languageServer(
           said,
           (_) => <Object?>[],
@@ -257,7 +284,14 @@ void main() {
     test('names a class an extension holds under the type it extends, a '
         'dotted one a segment for each type, and none with an empty '
         'segment', () async {
-      final (files: _, :classes, xctest: _, nested: _, :problem) = await read(
+      final (
+        files: _,
+        :classes,
+        xctest: _,
+        nested: _,
+        classesIn: _,
+        :problem,
+      ) = await read(
         (said) => languageServer(
           said,
           (_) => <Object?>[],
@@ -306,7 +340,8 @@ void main() {
         ),
       );
       // Only the class at file scope holds a test: nothing is refused.
-      final (:files, :classes, :xctest, :nested, :problem) = await asked(2);
+      final (:files, :classes, :xctest, :nested, :classesIn, :problem) =
+          await asked(2);
       expect(problem, isNull);
       expect(nested, [<String>{}]);
       expect(named(files!.single), {
@@ -347,7 +382,14 @@ void main() {
 
     test('is refused whole, by that name, where the server answers its '
         'symbols flat', () async {
-      final (:files, :classes, :xctest, nested: _, :problem) = await read(
+      final (
+        :files,
+        :classes,
+        :xctest,
+        nested: _,
+        classesIn: _,
+        :problem,
+      ) = await read(
         (said) => languageServer(
           said,
           (_) => <Object?>[],
@@ -382,7 +424,14 @@ void main() {
     test(
       'is not known where the symbols answer is no list, by that name',
       () async {
-        final (:files, :classes, :xctest, nested: _, :problem) = await read(
+        final (
+          :files,
+          :classes,
+          :xctest,
+          nested: _,
+          classesIn: _,
+          :problem,
+        ) = await read(
           (said) => languageServer(
             said,
             (_) => [listedSuite('One')],
@@ -407,6 +456,7 @@ void main() {
         :classes,
         :xctest,
         nested: _,
+        classesIn: _,
         :problem,
       ) = await testsDeclaredIn(
         RecordingShell(
@@ -425,6 +475,7 @@ void main() {
         :classes,
         :xctest,
         nested: _,
+        classesIn: _,
         :problem,
       ) = await testsDeclaredIn(
         SystemShell(
@@ -448,8 +499,18 @@ void main() {
 
   group('Apple\'s language server', skip: onMac, () {
     Future<List<Map<String, Set<String>>>> declared(List<File> files) async {
-      final (files: read, :classes, :xctest, nested: _, :problem) =
-          await testsDeclaredIn(SystemShell(), files, scratch);
+      final (
+        files: read,
+        :classes,
+        :xctest,
+        nested: _,
+        classesIn: _,
+        :problem,
+      ) = await testsDeclaredIn(
+        SystemShell(),
+        files,
+        scratch,
+      );
       expect(problem, isNull);
       return [for (final suites in read!) named(suites)];
     }
@@ -466,6 +527,7 @@ void main() {
         :classes,
         :xctest,
         nested: _,
+        classesIn: _,
         :problem,
       ) = await testsDeclaredIn(SystemShell(), [
         swift('T.swift', _source),
@@ -483,6 +545,7 @@ void main() {
         :classes,
         xctest: _,
         nested: _,
+        classesIn: _,
         :problem,
       ) = await testsDeclaredIn(SystemShell(), [
         swift(
@@ -523,7 +586,7 @@ void main() {
             '{ func testThree() {} } }\n'
             'final class Top: XCTestCase { func testFour() {} }\n',
           );
-        final (:files, :classes, :xctest, :nested, :problem) =
+        final (:files, :classes, :xctest, :nested, :classesIn, :problem) =
             await testsDeclaredIn(SystemShell(), [built], scratch);
         expect(problem, isNull);
         expect(classes, {
@@ -645,6 +708,7 @@ void main() {
         :classes,
         :xctest,
         nested: _,
+        classesIn: _,
         :problem,
       ) = await testsDeclaredIn(
         RecordingShell(
