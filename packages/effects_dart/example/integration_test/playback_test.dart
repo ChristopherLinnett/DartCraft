@@ -162,7 +162,10 @@ void main() {
     }
   }
 
-  /// Pumps frames for [wall], and holds the playhead after each to the moment the frame began.
+  /// Pumps frames for [wall], and holds the playhead after each to the moment the frame began. A
+  /// play that ended meanwhile, as one does when the app leaves the screen, leaves the playhead
+  /// where it stood while its clock reads on, so a failure says whether the play still ran and
+  /// what the preview's status was: an end tells itself apart from a playhead that lags.
   Future<void> runFor(
     WidgetTester tester,
     PreviewPlayback clock, [
@@ -176,12 +179,15 @@ void main() {
         'a frame of the play, $perPump on',
         after: perPump,
       );
+      final int after = Timeline.now;
       expect(
-        isOn(clock, playback.playhead.value, from: before, to: Timeline.now),
+        isOn(clock, playback.playhead.value, from: before, to: after),
         isTrue,
         reason:
             'the playhead, ${playback.playhead.value} s, is not between '
-            '${clock.timeAt(before)} and ${clock.timeAt(Timeline.now)} s',
+            '${clock.timeAt(before)} and ${clock.timeAt(after)} s, with the '
+            'play ${playback.isPlaying.value ? 'running' : 'ended'} and the '
+            'preview ${preview.handle.status.value}',
       );
     }
   }
