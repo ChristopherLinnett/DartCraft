@@ -1,5 +1,6 @@
 package io.github.christopherlinnett.dartcraft
 
+import io.github.christopherlinnett.craftbridge.core.BusyException
 import io.github.christopherlinnett.craftbridge.core.CancelledException
 import io.github.christopherlinnett.craftbridge.core.CommandFailedException
 import io.github.christopherlinnett.craftbridge.core.CraftException
@@ -79,5 +80,6 @@ private fun CraftException.report(): FlutterError =
         is IoException -> FlutterError("io", message, mapOf("detail" to detail))
         is GpuException -> FlutterError("gpu", message, mapOf("detail" to detail))
         is InternalErrorException -> FlutterError("internal", message, mapOf("detail" to detail))
+        is BusyException -> FlutterError("busy", message, mapOf("detail" to detail))
         is ProjectReplacedException -> FlutterError("projectReplaced", message, mapOf("detail" to detail))
     }
