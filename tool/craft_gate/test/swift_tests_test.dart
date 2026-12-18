@@ -575,14 +575,22 @@ void main() {
         // What the run reports of the XCTest classes in a type or an extension
         // is under no name the file declares, which is what the stage refuses
         // such a class for, and the demangler reads each such name as the
-        // path of the class the stage refuses.
+        // class's own path, module included, which the stage names it by.
         final declared = {for (final suite in files.single) ...suite.tests};
         final unmatched = ran.difference(declared);
         expect(unmatched, hasLength(3));
-        final paths = await demangledPaths(shell, scratch, {
+        final names = await demangledNames(shell, scratch, {
           for (final id in unmatched) id.substring(0, id.lastIndexOf('/')),
         });
-        expect(paths.values.toSet(), nested.single);
+        expect(names.values.toSet(), {
+          'ProbeTests.Outer.Nested',
+          'ProbeTests.Outer.Inner.Dotted',
+          'ProbeTests.Holds.InType',
+        });
+        expect(
+          names.values.map((each) => each.split('.').skip(1).join('/')).toSet(),
+          nested.single,
+        );
         expect(ran, contains('Top/testFour()'));
       },
     );
@@ -655,10 +663,10 @@ void main() {
   });
 
   test('the demangler is asked once for every name, and what it reads as a '
-      'path, less its module, is all that is attributed', () async {
+      'Swift name is answered whole, module included', () async {
     final asked = <List<String>>[];
     Future<Map<String, String>> demangled(String? Function(int) answer) =>
-        demangledPaths(
+        demangledNames(
           RecordingShell(
             readOf: (executable, arguments, _) {
               asked.add([executable, ...arguments]);
@@ -669,7 +677,7 @@ void main() {
           {'_TtCO1M5Outer6Nested', 'Plain/name'},
         );
     expect(await demangled((_) => 'M.Outer.Nested\nPlain/name\n'), {
-      '_TtCO1M5Outer6Nested': 'Outer/Nested',
+      '_TtCO1M5Outer6Nested': 'M.Outer.Nested',
     });
     expect(asked, [
       [
@@ -680,7 +688,7 @@ void main() {
         'Plain/name',
       ],
     ]);
-    // A tool that fails, or answers no line for a name, attributes nothing.
+    // A tool that fails, or answers no line for a name, names nothing.
     expect(await demangled((_) => null), isEmpty);
     expect(await demangled((_) => 'M.Outer.Nested\n'), isEmpty);
   });

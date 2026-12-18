@@ -3506,13 +3506,20 @@ void main() {
             'targets build: what ran there is another build, and its passing '
             'says nothing of this tree';
 
+        /// What the stage says of the result of the run whose suite is a
+        /// runtime name that the demangler reads as [name].
+        String inRun(String name) =>
+            'gate: ios: craft_plugin_example: the run names $name by its '
+            'runtime name: an XCTest class nested in a type or an extension, '
+            'which the gate refuses; declare it at file scope';
+
         int demanglings() => questions()
             .where((each) => each.startsWith('xcrun swift-demangle '))
             .length;
 
         test('an XCTest class inside a type or an extension is refused by '
-            'name, with its file, and the run\'s name for it, read by the '
-            'demangler once, is no other fault', () async {
+            'name, with its file, and again by what the run names it, the '
+            'demangler asked once', () async {
           repo.build();
           testsOnDisk(['Nested.swift', 'Kept.swift']);
           machine
@@ -3550,13 +3557,54 @@ void main() {
               '_TtCO10RunnerTests5Outer6Nested/aTest()',
               '_TtCO10RunnerTests5Holds6InType/aTest()',
             ];
-          await fails([refused('Outer/Nested'), refused('Holds/InType')]);
+          await fails([
+            refused('Outer/Nested'),
+            refused('Holds/InType'),
+            inRun('RunnerTests.Outer.Nested'),
+            inRun('RunnerTests.Holds.InType'),
+          ]);
           expect(demanglings(), 1);
         });
 
-        test('a result of the run no refused class accounts for is still '
-            'warned of beside the refusal, a runtime name that is another '
-            'type\'s and one that is none alike', () async {
+        test(
+          'a nested XCTest subclass that declares no test of its own is '
+          'refused by its run result, whose superclass no file is read '
+          'for, and a result no demangler reads is still warned of',
+          () async {
+            repo.build();
+            testsOnDisk(['Sub.swift']);
+            machine
+              ..project = xcodeProject(tests: ['Sub.swift'])
+              ..declaredSymbols = {
+                'Sub.swift': [
+                  listedSymbol(
+                    'Outer',
+                    SwiftSymbol.enumKind,
+                    [listedClass('Sub', (1, 1))],
+                    (0, 2),
+                  ),
+                ],
+              }
+              ..demangled = {
+                '_TtCO10RunnerTests5Outer3Sub': 'RunnerTests.Outer.Sub',
+              }
+              ..ranSuites = []
+              ..ranTests = [
+                '_TtCO10RunnerTests5Outer3Sub/aTest()',
+                '_TtCO10RunnerTests5Outer3Sub/bTest()',
+                'Elsewhere/aTest()',
+              ];
+            await fails([
+              inRun('RunnerTests.Outer.Sub'),
+              foreign('Elsewhere/aTest()'),
+            ]);
+            expect(demanglings(), 1);
+          },
+        );
+
+        test('the same nested class of two modules is refused in the run '
+            'under each full name, whichever module declares a file of the '
+            'tree', () async {
           repo.build();
           testsOnDisk(['Nested.swift']);
           machine
@@ -3579,18 +3627,17 @@ void main() {
             }
             ..demangled = {
               '_TtCO10RunnerTests5Outer6Nested': 'RunnerTests.Outer.Nested',
-              '_TtCO10RunnerTests5Other6Nested': 'RunnerTests.Other.Nested',
+              '_TtCO5Other5Outer6Nested': 'Other.Outer.Nested',
             }
             ..ranSuites = []
             ..ranTests = [
               '_TtCO10RunnerTests5Outer6Nested/aTest()',
-              '_TtCO10RunnerTests5Other6Nested/aTest()',
-              'Elsewhere/aTest()',
+              '_TtCO5Other5Outer6Nested/aTest()',
             ];
           await fails([
             refused('Outer/Nested'),
-            foreign('_TtCO10RunnerTests5Other6Nested/aTest()'),
-            foreign('Elsewhere/aTest()'),
+            inRun('RunnerTests.Outer.Nested'),
+            inRun('Other.Outer.Nested'),
           ]);
           expect(demanglings(), 1);
         });

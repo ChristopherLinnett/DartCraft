@@ -126,12 +126,11 @@ Future<DeclaredTests> testsDeclaredIn(
   },
 );
 
-/// The path of the type that Apple's demangler (`xcrun swift-demangle`) reads
-/// each of [names] as, without its module, written as the gate writes a class
-/// (`Outer/Nested`); one demangler run asks every name. A name it does not
-/// read as a Swift name is left out, and so are all of them where the tool
-/// does not answer a line for each.
-Future<Map<String, String>> demangledPaths(
+/// What Apple's demangler (`xcrun swift-demangle`) reads each of [names] as,
+/// module included (`Module.Outer.Nested`); one demangler run asks every
+/// name. A name it does not read as a Swift name is left out, and so are all
+/// of them where the tool does not answer a line for each.
+Future<Map<String, String>> demangledNames(
   Shell shell,
   Directory directory,
   Set<String> names,
@@ -148,7 +147,7 @@ Future<Map<String, String>> demangledPaths(
   if (lines.length != asked.length) return const {};
   return {
     for (final (at, name) in asked.indexed)
-      if (lines[at] != name) name: lines[at].split('.').skip(1).join('/'),
+      if (lines[at] != name) name: lines[at],
   };
 }
 

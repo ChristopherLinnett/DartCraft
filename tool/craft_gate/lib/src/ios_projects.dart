@@ -377,8 +377,10 @@ Future<bool> _testFilesHeld(
 /// by name instead, the tests that class itself holds (by where the language
 /// server places them, never by a name) with it: a run names it by its
 /// runtime name, which no reading of the file gives, so none of its tests
-/// could be held to the run. A result of the run is that class's only where
-/// Apple's demangler reads its runtime name as the class's own path.
+/// could be held to the run. And each result of the run whose suite is such a
+/// runtime name is refused under its own demangled name, module included,
+/// whether or not a file declares tests of it (a subclass that inherits all
+/// its tests declares none).
 ///
 /// A suite is asked after in each file that declares tests of it, so one that
 /// two files share, or two that share a name, are each held: what ran of the
@@ -461,17 +463,28 @@ Future<bool> suitesRan(
     for (final id in testsListed(read)!.difference(declared))
       if (!_inherits(id, classes!, xctest!)) id,
   ];
-  // A run names a class inside a type or an extension by its runtime name, so
-  // a result is one of the refused classes only where Apple's demangler gives
-  // that class's own path for it; every other result is still another build's.
-  final refusedPaths = {for (final each in refused) ...each};
-  final attributed = refusedPaths.isEmpty
-      ? const <String, String>{}
-      : await demangledPaths(gate.shell, gate.root, {
-          for (final id in unmatched) _suiteOf(id),
-        });
+  // A run names a class inside a type or an extension by its runtime name,
+  // whatever declares it and whatever its module, so a result whose suite
+  // Apple's demangler reads as a Swift name is itself a refusal, under the
+  // name the demangler gives it. The demangler is asked for that wording only:
+  // no result is ever left unsaid.
+  final runtimeNamed = await demangledNames(gate.shell, gate.root, {
+    for (final id in unmatched) _suiteOf(id),
+  });
+  final refusedInRun = <String>{};
   for (final id in unmatched) {
-    if (refusedPaths.contains(attributed[_suiteOf(id)])) continue;
+    final named = runtimeNamed[_suiteOf(id)];
+    if (named != null) {
+      if (refusedInRun.add(named)) {
+        gate.say(
+          'gate: ios: ${app.name}: the run names $named by its runtime name: '
+          'an XCTest class nested in a type or an extension, which the gate '
+          'refuses; declare it at file scope',
+        );
+        held = false;
+      }
+      continue;
+    }
     gate.say(
       'gate: ios: ${app.name}: the test $id, listed by the result bundle '
       'of the run, is declared in no Swift file its test targets build: what '
