@@ -119,8 +119,13 @@ final class _Node {
   final String text;
   final List<_Node> children;
 
-  /// What kind of node it is: the word after the opening bracket.
-  String get kind => text.substring(1).split(RegExp(r'[ )]')).first;
+  /// What kind of node it is: the word after the opening bracket, and after
+  /// the `label=` the compiler puts before it on a child it names
+  /// (`processed_init=call_expr`, `expression=`, `result=`, `conditions=`).
+  String get kind {
+    final word = text.substring(1).split(RegExp(r'[ )]')).first;
+    return word.substring(word.lastIndexOf('=') + 1);
+  }
 
   /// This node's descendants, in the order the file holds them. The compiler
   /// prints the initializer of a `let` twice, as its `original_init` and as

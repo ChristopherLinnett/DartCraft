@@ -51,6 +51,11 @@ func held() async throws -> JSONValue {
     return answer
 }
 
+func direct() -> JSONValue {
+    let answer = given(["k": 1])
+    return answer
+}
+
 func none() {}
 ''';
 
@@ -79,6 +84,7 @@ void main() {
         expect((await keysOf('other')).keys, {'unrelated'});
         expect((await keysOf('over')).keys, {'comp'});
         expect((await keysOf('held')).keys, {'comp', 'time'});
+        expect((await keysOf('direct')).keys, {'k'});
       },
       skip: onMac,
     );
