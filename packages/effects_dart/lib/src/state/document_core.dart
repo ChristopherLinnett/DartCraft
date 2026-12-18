@@ -543,6 +543,10 @@ final class DocumentCore {
   /// What the round's reads of the identity failed with, `null` when they did not, for the slices
   /// whose answers the round withholds.
   CraftException? _identityFailure;
+
+  /// The slices a round leaves for a later read, which a round that reads no identity gives its
+  /// error as it does the slices it reads.
+  List<_IdSource<Object>> _deferred = const <_IdSource<Object>>[];
   late final _JobsSource _jobs;
   late final _StateSource _state;
   late final _HistorySource _history;
@@ -1030,6 +1034,7 @@ final class DocumentCore {
     _identityFailure = null;
     final ({List<_Source<Object>> first, List<_IdSource<Object>> heavy}) plan =
         _plan();
+    _deferred = plan.heavy;
     if (_disposed) {
       // A listener the plan told of a slice it let go of disposed of the document.
       return RoundEnd.leftForLater;
@@ -1182,7 +1187,10 @@ final class DocumentCore {
         // keeps what it had and shows why.
         final CraftException withheld =
             _identityFailure ?? _misread(_state.read.tool);
-        for (final _Source<Object> source in sources) {
+        for (final _Source<Object> source in <_Source<Object>>[
+          ...sources,
+          ..._deferred,
+        ]) {
           if (source is _IdSource<Object> && _isOpen(source)) {
             changes.read(source.slices, withheld);
           }

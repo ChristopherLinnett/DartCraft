@@ -183,7 +183,9 @@ void main() {
         throwsA(
           internalError(
             '`get_state`: the engine replied with nothing for `projectEpoch` '
-            'where a whole number was expected',
+            'where a whole number was expected; a transport must pass on the '
+            "engine's project identity, which it answers with every read of "
+            'the state',
           ),
         ),
         reason: 'a recording of the engine\'s own command line holds none',
@@ -386,7 +388,9 @@ void main() {
         throwsA(
           internalError(
             '`get_project`: the engine replied with nothing for `projectEpoch` '
-            'where a whole number was expected',
+            'where a whole number was expected; a transport must pass on the '
+            "engine's project identity, which it answers with every read of "
+            'the state',
           ),
         ),
         reason: 'a recording of the engine\'s own command line holds none',

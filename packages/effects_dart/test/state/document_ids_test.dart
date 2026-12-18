@@ -2,6 +2,8 @@
 // engine gives an id out again after an undo, in a new project and in an opened one, though
 // not after a deletion.
 
+import 'dart:async';
+
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -522,6 +524,48 @@ void main() {
         expectAllClosed();
       },
     );
+
+    test('and the slices a burst holds back are given the error too, and no '
+        'read of them is sent', () async {
+      final Harness big = Harness(heavyReadLength: 0);
+      final DocumentSlice<CompositionLayers> layers = big.document
+          .composition(1)
+          .layers;
+      Calls(layers);
+      await settle();
+      expect(layers.value, isNotNull);
+      final CompositionLayers before = layers.value!;
+      final Completer<void> dragEnded = Completer<void>();
+      final Future<void> burst = big.document.burst(() => dragEnded.future);
+      big.engine
+        ..state(asToolResult('no state', isError: true))
+        ..project(asToolResult('no project', isError: true));
+      await big.edit();
+      expect(layers.error.value, isNotNull);
+      expect(layers.value, before);
+      expect(layers.isClosed, isFalse);
+      expect(big.rounds.last, isNot(contains(readComposition)));
+      dragEnded.complete();
+      await burst;
+    });
+
+    test('and a transport whose replies omit the identity is told what it owes', () async {
+      final Harness bare = Harness();
+      bare.engine.asBridge = false;
+      Calls(bare.document.project);
+      await settle();
+      expect(
+        bare.document.project.error.value,
+        isA<InternalErrorException>().having(
+          (InternalErrorException failure) => failure.message,
+          'message',
+          '`get_project`: the engine replied with nothing for `projectEpoch` '
+              'where a whole number was expected; a transport must pass on the '
+              "engine's project identity, which it answers with every read of "
+              'the state',
+        ),
+      );
+    });
 
     test('and before any identity was read, none: a slice asked for holds '
         'nothing and shows why, until a round reads one', () async {

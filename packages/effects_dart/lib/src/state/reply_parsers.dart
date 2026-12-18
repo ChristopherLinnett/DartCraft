@@ -169,6 +169,28 @@ JobsAnswer readJobs(ReplyValue reply) => JobsAnswer(
   ),
 );
 
+/// The identity of the project a read of the state answered.
+///
+/// The engine's host answers it beside every read of the state, and without it no id can be told
+/// to belong to one project, so a reply that holds none is refused in words that say whose part it
+/// is: a transport an app stands in must pass on what the engine answered.
+int _projectEpoch(ReplyValue reply) {
+  final ReplyValue? epoch = reply.optional('projectEpoch');
+  if (epoch != null) {
+    return epoch.integer;
+  }
+  final InternalErrorException missing = answeredBadly(
+    reply.read,
+    absentFromReply,
+    'a whole number',
+    field: 'projectEpoch',
+  );
+  final String words =
+      '${missing.message}; a transport must pass on the engine\'s project '
+      'identity, which it answers with every read of the state';
+  throw InternalErrorException(words, message: words);
+}
+
 /// Reads the reply of the editor's state.
 StateAnswer readState(ReplyValue reply) {
   final ReplyValue state = reply['state'];
@@ -202,7 +224,7 @@ StateAnswer readState(ReplyValue reply) {
       composition: active,
       times: state['times'].byId(_integer),
     ),
-    projectEpoch: reply['projectEpoch'].integer,
+    projectEpoch: _projectEpoch(reply),
   );
 }
 
@@ -272,7 +294,7 @@ ProjectAnswer readProject(ReplyValue reply) {
           if (item.item.type == _compositionType) _composition(item.reply),
       ]),
     ),
-    projectEpoch: reply['projectEpoch'].integer,
+    projectEpoch: _projectEpoch(reply),
   );
 }
 
