@@ -159,12 +159,32 @@ void main() {
       expect(composition.layers.isClosed, isFalse);
       expect(composition.layers.error.value, isNotNull);
 
+      // A row asked for in the gap holds nothing of the retired layer and no error, and listening
+      // to it starts a read, which finds the layer is not listed and closes it.
+      final DocumentSlice<LayerState> asked = composition.layer(370).row;
+      expect(asked.value, isNull);
+      expect(asked.error.value, isNull);
+      final int lines = h.transport.lines.length;
+      Calls(asked);
+      await settle();
+      expect(h.transport.lines.length, greaterThan(lines));
+      expectClosed(asked);
+
       // Another layer takes the id; the identities are read again and are the same.
       h.engine
         ..composition(recorded('facts2.ids_reuse.13.get_comp'))
         ..project(recorded('facts2.ids_reuse.12.get_project'))
         ..state(recorded('facts2.ids_reuse.11.get_state'));
       await h.edit();
+      final DocumentSlice<LayerState> successor = composition.layer(370).row;
+      Calls(successor);
+      await settle();
+      expect(
+        successor.value!.name,
+        'R2',
+        reason: 'the successor, never the removed layer',
+      );
+      expectClosed(asked, reason: 'what was retired stays retired');
       expectClosed(row, reason: 'what was retired stays retired');
       expectClosed(held.tree);
       expectClosed(held.property);

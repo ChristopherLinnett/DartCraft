@@ -345,8 +345,18 @@ final class _CompositionSource extends _IdSource<CompositionAnswer> {
   }
 
   /// Closes the rows of the layers the composition does not list, as [listed] when it is given
-  /// and as the last answer taken in otherwise.
+  /// and as the last answer taken in otherwise, and forgets the value held of each, so that the
+  /// seed of a row asked for later is never a retired layer's. This composition's row store is the
+  /// only one: trees and properties start empty.
   void closeUnlistedRows(_Changes changes, {Set<int>? listed}) {
+    if (listed != null) {
+      // A listing no value was taken in from still says which layers are gone, and what is held
+      // of a layer that is gone seeds nothing: a row asked for next starts empty and reads.
+      _byId = <int, LayerState>{
+        for (final MapEntry<int, LayerState> held in _byId.entries)
+          if (listed.contains(held.key)) held.key: held.value,
+      };
+    }
     _rows.removeWhere((int layer, StateSlice<LayerState> row) {
       if (!lacks(layer, listed: listed)) {
         return false;
