@@ -57,31 +57,36 @@ const Map<String, Object?> noJobs = <String, Object?>{
 };
 
 /// What an engine answers the editor's state, with composition [active] open, and no composition at
-/// all where none is given.
-Map<String, Object?> stateAnswer({int? active}) => <String, Object?>{
-  'state': <String, Object?>{
-    'active_comp': active,
-    'open_comps': <Object?>[?active],
-    'recent_comps': <Object?>[],
-    'selected_layers': <Object?>[],
-    'selected_props': <Object?>[],
-    'selected_keys': <Object?>[],
-    'selected_vertices': <Object?>[],
-    'comp_selections': <String, Object?>{},
-    'project_selection': <Object?>[],
-    'times': <String, Object?>{},
-  },
-};
+/// all where none is given, in the project of identity [projectEpoch].
+Map<String, Object?> stateAnswer({int? active, int projectEpoch = 1}) =>
+    <String, Object?>{
+      'projectEpoch': projectEpoch,
+      'state': <String, Object?>{
+        'active_comp': active,
+        'open_comps': <Object?>[?active],
+        'recent_comps': <Object?>[],
+        'selected_layers': <Object?>[],
+        'selected_props': <Object?>[],
+        'selected_keys': <Object?>[],
+        'selected_vertices': <Object?>[],
+        'comp_selections': <String, Object?>{},
+        'project_selection': <Object?>[],
+        'times': <String, Object?>{},
+      },
+    };
 
 /// What an engine answers a project of [layerCount] layers in its one composition, called
-/// [compName], and nothing at all where it gives no composition.
+/// [compName], and nothing at all where it gives no composition, in the project of identity
+/// [projectEpoch].
 Map<String, Object?> projectAnswer({
+  int projectEpoch = 1,
   String? compName = 'Composition 1',
   int layerCount = 2,
   bool dirty = false,
   String? path,
   List<Object?> media = const <Object?>[],
 }) => <String, Object?>{
+  'projectEpoch': projectEpoch,
   'activeComp': compName == null ? null : openComp,
   'bitDepth': '8 bpc',
   'dirty': dirty,
@@ -609,6 +614,7 @@ void main() {
     /// What the news engine answers of the project now that it is heard.
     Object? newsProject({required int? active, required int layerCount}) =>
         projectAnswer(
+          projectEpoch: history.projectEpoch,
           compName: active == null ? null : 'Composition 1',
           layerCount: layerCount,
         );
@@ -663,7 +669,7 @@ void main() {
         EngineTools.getState =>
           failState
               ? refusing('no state for you')
-              : stateAnswer(active: active),
+              : stateAnswer(active: active, projectEpoch: history.projectEpoch),
         EngineTools.getProject =>
           projectGone
               ? refusing('the project is gone')
@@ -735,8 +741,12 @@ void main() {
           tools: (String tool, Map<String, Object?> arguments) =>
               switch (tool) {
                 EngineTools.commandRun => noJobs,
-                EngineTools.getState => stateAnswer(active: openComp),
+                EngineTools.getState => stateAnswer(
+                  active: openComp,
+                  projectEpoch: history.projectEpoch,
+                ),
                 EngineTools.getProject => projectAnswer(
+                  projectEpoch: history.projectEpoch,
                   layerCount: order.length + 1,
                 ),
                 EngineTools.getComp => <String, Object?>{
@@ -800,8 +810,12 @@ void main() {
         },
         tools: (String tool, Map<String, Object?> arguments) => switch (tool) {
           EngineTools.commandRun => noJobs,
-          EngineTools.getState => stateAnswer(active: made),
+          EngineTools.getState => stateAnswer(
+            active: made,
+            projectEpoch: history.projectEpoch,
+          ),
           EngineTools.getProject => projectAnswer(
+            projectEpoch: history.projectEpoch,
             compName: made == null ? null : 'Composition 1',
             layerCount: names.length,
           ),
@@ -1956,8 +1970,12 @@ void main() {
               switch (tool) {
                 EngineTools.commandRun => noJobs,
                 EngineTools.history => history.listing,
-                EngineTools.getState => stateAnswer(active: openComp),
+                EngineTools.getState => stateAnswer(
+                  active: openComp,
+                  projectEpoch: history.projectEpoch,
+                ),
                 EngineTools.getProject => projectAnswer(
+                  projectEpoch: history.projectEpoch,
                   layerCount: texts.length,
                 ),
                 EngineTools.getComp => <String, Object?>{
@@ -2772,6 +2790,7 @@ void main() {
 
     /// What the project's own read answers now.
     Map<String, Object?> projectNow() => projectAnswer(
+      projectEpoch: history.projectEpoch,
       path: projectPath,
       dirty: dirty,
       media: <Object?>[if (mediaListed) mediaItem()],
@@ -2945,7 +2964,10 @@ void main() {
           historyRefused != null
               ? throw StandInRefusal(historyRefused!)
               : history.listing,
-        EngineTools.getState => stateAnswer(active: openComp),
+        EngineTools.getState => stateAnswer(
+          active: openComp,
+          projectEpoch: history.projectEpoch,
+        ),
         EngineTools.getProject => switch ((projectRefused, projectHeld)) {
           (final String words, _) => throw StandInRefusal(words),
           (null, final Future<Object?> held) => held.then((_) => projectNow()),

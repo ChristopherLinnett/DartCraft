@@ -46,11 +46,9 @@ final class _Changes {
   /// The first failure among the reads.
   CraftException? firstFailure;
 
-  /// Whether the history was found back at its single root state.
-  bool historyReset = false;
-
-  /// Whether the project was found at another path.
-  bool pathChanged = false;
+  /// Whether a read answered another project identity than the one the document last read: the
+  /// engine replaced the project, so every id a slice holds may name something else.
+  bool projectReplaced = false;
 
   /// Notes that [slices] were read with [failure], `null` when they were answered.
   void read(Iterable<StateSlice<Object>> slices, CraftException? failure) {
@@ -93,6 +91,20 @@ final class _Changes {
       }
       slice.announce();
     }
+  }
+}
+
+/// The identity of the project the engine last answered, which is all the document holds of it:
+/// the engine gives every project one, and another one whenever it replaces the project.
+final class _ProjectIdentity {
+  int? _last;
+
+  /// Takes in [epoch], which a read just answered, and says whether it is another than the last
+  /// one answered. The first answer is no replacement: nothing was held before it.
+  bool replacedBy(int epoch) {
+    final bool replaced = _last != null && _last != epoch;
+    _last = epoch;
+    return replaced;
   }
 }
 
@@ -178,7 +190,7 @@ final class _Export {
 }
 
 final class _StateSource extends _Source<StateAnswer> {
-  _StateSource(void Function() ask)
+  _StateSource(void Function() ask, this._identity)
     : active = StateSlice<ActiveCompositionState>(ask),
       selection = StateSlice<SelectionState>(ask),
       playhead = StateSlice<PlayheadState>(ask),
@@ -187,6 +199,7 @@ final class _StateSource extends _Source<StateAnswer> {
   final StateSlice<ActiveCompositionState> active;
   final StateSlice<SelectionState> selection;
   final StateSlice<PlayheadState> playhead;
+  final _ProjectIdentity _identity;
 
   @override
   Iterable<StateSlice<Object>> get slices => <StateSlice<Object>>[
@@ -197,6 +210,7 @@ final class _StateSource extends _Source<StateAnswer> {
 
   @override
   void answered(StateAnswer value, _Changes changes) {
+    changes.projectReplaced |= _identity.replacedBy(value.projectEpoch);
     changes
       ..give(active, value.active)
       ..give(selection, value.selection)
@@ -216,24 +230,19 @@ final class _HistorySource extends _Source<HistoryAnswer> {
   Iterable<StateSlice<Object>> get slices => <StateSlice<Object>>[history];
 
   @override
-  void answered(HistoryAnswer value, _Changes changes) {
-    // A history that held more than its root and now holds the root alone was reset, which is
-    // what opening a project does. One that has only ever held its root says nothing.
-    final int before = last?.states ?? 0;
-    changes
-      ..historyReset = before > 1 && value.states == 1
-      ..give(history, value.state);
-  }
+  void answered(HistoryAnswer value, _Changes changes) =>
+      changes.give(history, value.state);
 }
 
 final class _ProjectSource extends _Source<ProjectAnswer> {
-  _ProjectSource(void Function() ask)
+  _ProjectSource(void Function() ask, this._identity)
     : project = StateSlice<ProjectState>(ask),
       compositions = StateSlice<CompositionsState>(ask),
       super(const ReadProject());
 
   final StateSlice<ProjectState> project;
   final StateSlice<CompositionsState> compositions;
+  final _ProjectIdentity _identity;
 
   @override
   Iterable<StateSlice<Object>> get slices => <StateSlice<Object>>[
@@ -252,12 +261,8 @@ final class _ProjectSource extends _Source<ProjectAnswer> {
 
   @override
   void answered(ProjectAnswer value, _Changes changes) {
-    // Only the path the round before read is compared: a path read long ago vouches for no slice
-    // that is open now.
-    final ProjectAnswer? before = last;
+    changes.projectReplaced |= _identity.replacedBy(value.projectEpoch);
     changes
-      ..pathChanged =
-          before != null && before.project.path != value.project.path
       ..give(project, value.project)
       ..give(compositions, value.compositions);
   }
@@ -310,7 +315,9 @@ final class _CompositionSource extends _IdSource<CompositionAnswer> {
       _rows[layer] ??= _seeded(_byId[layer]);
 
   /// Whether the composition was read and does not list [layer].
-  bool lacks(int layer) => last != null && !_byId.containsKey(layer);
+  bool lacks(int layer, {Set<int>? listed}) => listed != null
+      ? !listed.contains(layer)
+      : last != null && !_byId.containsKey(layer);
 
   @override
   Iterable<StateSlice<Object>> get slices => <StateSlice<Object>>[
@@ -337,10 +344,21 @@ final class _CompositionSource extends _IdSource<CompositionAnswer> {
     }
   }
 
-  /// Closes the rows of the layers the composition does not list.
-  void closeUnlistedRows(_Changes changes) {
+  /// Closes the rows of the layers the composition does not list, as [listed] when it is given
+  /// and as the last answer taken in otherwise, and forgets the value held of each, so that the
+  /// seed of a row asked for later is never a retired layer's. This composition's row store is the
+  /// only one: trees and properties start empty.
+  void closeUnlistedRows(_Changes changes, {Set<int>? listed}) {
+    if (listed != null) {
+      // A listing no value was taken in from still says which layers are gone, and what is held
+      // of a layer that is gone seeds nothing: a row asked for next starts empty and reads.
+      _byId = <int, LayerState>{
+        for (final MapEntry<int, LayerState> held in _byId.entries)
+          if (listed.contains(held.key)) held.key: held.value,
+      };
+    }
     _rows.removeWhere((int layer, StateSlice<LayerState> row) {
-      if (!lacks(layer)) {
+      if (!lacks(layer, listed: listed)) {
         return false;
       }
       changes.close(<StateSlice<Object>>[row]);
@@ -378,6 +396,13 @@ sealed class _LayerHeldSource<R extends Object> extends _IdSource<R> {
 
   /// Whether [value] is of something else than the first reply was.
   bool isOfAnother(R value) => (uid ??= uidOf(value)) != uidOf(value);
+
+  /// Whether [value] is of something else than a reply already taken in was: a first reply that
+  /// nothing vouches for yet settles nothing.
+  bool isKnownOfAnother(R value) {
+    final int? known = uid;
+    return known != null && known != uidOf(value);
+  }
 
   @override
   void answered(R value, _Changes changes) => changes.give(slice, value);
@@ -471,9 +496,9 @@ final class DocumentCore {
     );
     engine = EffectsEngine(door);
     _jobs = _JobsSource(_askForRound);
-    _state = _StateSource(_askForRound);
+    _state = _StateSource(_askForRound, _identity);
     _history = _HistorySource(_askForRound);
-    _project = _ProjectSource(_askForRound);
+    _project = _ProjectSource(_askForRound, _identity);
     // The exports a found engine lists join the slice as one started in this isolate does: each
     // shows through every progress report still to come and the end its result carries, and each
     // end asks for the round that reads what it left. A job of another method is none of them.
@@ -528,6 +553,20 @@ final class DocumentCore {
   /// The engine whose calls the document sees.
   late final EffectsEngine engine;
 
+  final _ProjectIdentity _identity = _ProjectIdentity();
+
+  /// Whether the round that runs has read the project's identity, which an answer that carries
+  /// ids is taken in only after: an id names an object of one project, and an answer read
+  /// without knowing which project it was read in may belong to a replacement that reuses the id.
+  bool _identityRead = false;
+
+  /// What the round's reads of the identity failed with, `null` when they did not, for the slices
+  /// whose answers the round withholds.
+  CraftException? _identityFailure;
+
+  /// The slices a round leaves for a later read, which a round that reads no identity gives its
+  /// error as it does the slices it reads.
+  List<_IdSource<Object>> _deferred = const <_IdSource<Object>>[];
   late final _JobsSource _jobs;
   late final _StateSource _state;
   late final _HistorySource _history;
@@ -846,8 +885,7 @@ final class DocumentCore {
   /// Makes [read] alone, outside any round, and answers what it holds.
   ///
   /// The read asks for no round, and is no round's: what a round compares its own reads with stays
-  /// what the last round read, so that a history found back at its first state, for one, is still
-  /// found so by the next round.
+  /// what the last round read.
   ///
   /// Throws a [CraftException] when the read fails.
   Future<R> readAlone<R extends Object>(DocumentRead<R> read) async {
@@ -1012,8 +1050,11 @@ final class DocumentCore {
         return RoundEnd.leftForLater;
       }
     }
+    _identityRead = false;
+    _identityFailure = null;
     final ({List<_Source<Object>> first, List<_IdSource<Object>> heavy}) plan =
         _plan();
+    _deferred = plan.heavy;
     if (_disposed) {
       // A listener the plan told of a slice it let go of disposed of the document.
       return RoundEnd.leftForLater;
@@ -1113,6 +1154,30 @@ final class DocumentCore {
     }
   }
 
+  /// Gives [failure] to the slices a round that could not fill them leaves as they were: those of
+  /// [sources], and every open id slice the round left for a later read, which no line of this
+  /// round holds. Every way a round fails goes through here, so that no path keeps a list of its
+  /// own; [onlyIds] leaves the slices of reads that hold no id to the failures of their own reads.
+  void _fail(
+    List<_Source<Object>> sources,
+    CraftException failure,
+    _Changes changes, {
+    bool onlyIds = false,
+  }) {
+    for (final _Source<Object> source in <_Source<Object>>[
+      ...sources,
+      ..._deferred,
+    ]) {
+      if (source is _IdSource<Object>) {
+        if (_isOpen(source)) {
+          changes.read(source.slices, failure);
+        }
+      } else if (!onlyIds) {
+        changes.read(source.slices, failure);
+      }
+    }
+  }
+
   /// Makes the reads of [sources] in one line and takes in what they answered: values, failures
   /// and closed slices, and then tells the listeners. Answers the first failure, or `null`.
   ///
@@ -1132,9 +1197,8 @@ final class DocumentCore {
         for (final _Source<Object> source in sources) source.asked,
       ]);
     } on CraftException catch (failure) {
-      for (final _Source<Object> source in sources) {
-        changes.read(source.slices, failure);
-      }
+      _identityFailure ??= failure;
+      _fail(sources, failure, changes);
     }
     if (_disposed) {
       return null;
@@ -1153,31 +1217,49 @@ final class DocumentCore {
         if (source is! _IdSource<Object>) {
           final bool answered = _settle(source, answers[source]!, changes);
           projectAnswered |= answered && identical(source, _project);
-        }
-      }
-      if (closesByListing) {
-        _closeUnlisted(projectAnswered ? _project.listed : null, changes);
-      }
-      // A composition before what is held of its layers, which it lists.
-      for (final _Source<Object> source in sources) {
-        if (source is _CompositionSource &&
-            _isOpen(source) &&
-            _settle(source, answers[source]!, changes)) {
-          _closeLayersUnlistedBy(source, changes);
-        }
-      }
-      final PlayheadState? playhead = sources.contains(_state)
-          ? _state.last?.playhead
-          : null;
-      for (final _Source<Object> source in sources) {
-        if (source is _LayerHeldSource<Object> && _isOpen(source)) {
-          if (atAnotherTime != null &&
-              source is _TreeSource &&
-              source.isAtAnotherTime(answers[source]!, playhead)) {
-            atAnotherTime.add(source);
-            continue;
+          if (identical(source, _state) || identical(source, _project)) {
+            _identityRead |= answered;
+            _identityFailure ??= changes.failures[source.slices.first];
           }
-          _settle(source, answers[source]!, changes);
+        }
+      }
+      if (!_identityRead) {
+        // Two decisions, taken apart. What a successful read shows to be gone is retired whichever
+        // project it was read in, since an object that is not there is not there; and a value is
+        // taken in only with the identity of the project it was read in, which this round did not
+        // read: each slice that holds an id keeps what it had and shows why.
+        _retire(sources, answers, changes);
+        _fail(
+          sources,
+          _identityFailure ?? _misread(_state.read.tool),
+          changes,
+          onlyIds: true,
+        );
+      } else {
+        if (closesByListing) {
+          _closeUnlisted(projectAnswered ? _project.listed : null, changes);
+        }
+        // A composition before what is held of its layers, which it lists.
+        for (final _Source<Object> source in sources) {
+          if (source is _CompositionSource &&
+              _isOpen(source) &&
+              _settle(source, answers[source]!, changes)) {
+            _closeLayersUnlistedBy(source, changes);
+          }
+        }
+        final PlayheadState? playhead = sources.contains(_state)
+            ? _state.last?.playhead
+            : null;
+        for (final _Source<Object> source in sources) {
+          if (source is _LayerHeldSource<Object> && _isOpen(source)) {
+            if (atAnotherTime != null &&
+                source is _TreeSource &&
+                source.isAtAnotherTime(answers[source]!, playhead)) {
+              atAnotherTime.add(source);
+              continue;
+            }
+            _settle(source, answers[source]!, changes);
+          }
         }
       }
       if (sources.contains(_jobs)) {
@@ -1223,13 +1305,55 @@ final class DocumentCore {
     }
   }
 
-  /// Closes the slices whose id the round just read no longer lists: all of them when the document
-  /// may be another one, and otherwise those of a composition that is not among [listed], the
-  /// compositions the project lists, when the round read them.
+  /// Closes the slices whose id the round just read no longer lists: all of them when the engine
+  /// answered another project's identity, and otherwise those of a composition that is not among
+  /// [listed], the compositions the project lists, when the round read them.
   void _closeUnlisted(Set<int>? listed, _Changes changes) {
-    final bool another = changes.historyReset || changes.pathChanged;
     for (final _IdSource<Object> source in _idSources) {
-      if (another || (listed != null && !listed.contains(source.comp))) {
+      if (changes.projectReplaced ||
+          (listed != null && !listed.contains(source.comp))) {
+        _close(source, changes);
+      }
+    }
+  }
+
+  /// Closes the slices that [answers], read in a round that knows no identity, show to be gone:
+  /// what a composition's listing no longer holds, and what the engine says there is no such layer
+  /// or property of, or answers another layer's for. Nothing is taken in, and nothing is kept of
+  /// what was read, so that the round that does read an identity reads it all again.
+  void _retire(
+    List<_Source<Object>> sources,
+    Map<_Source<Object>, ReadOutcome> answers,
+    _Changes changes,
+  ) {
+    for (final _Source<Object> source in sources) {
+      if (source is! _CompositionSource || !_isOpen(source)) {
+        continue;
+      }
+      final ReadOutcome outcome = answers[source]!;
+      if (outcome is ReadAnswered && source.accepts(outcome.value)) {
+        _closeLayersUnlistedBy(
+          source,
+          changes,
+          listed: <int>{
+            for (final LayerState layer
+                in (outcome.value as CompositionAnswer).layers.layers)
+              layer.id,
+          },
+        );
+      }
+    }
+    for (final _Source<Object> source in sources) {
+      if (source is! _LayerHeldSource<Object> || !_isOpen(source)) {
+        continue;
+      }
+      final bool gone = switch (answers[source]!) {
+        ReadFailed(:final bool gone) => gone,
+        ReadAnswered(:final Object value) =>
+          source.accepts(value) && source.isKnownOfAnother(value),
+        ReadUnchanged() => false,
+      };
+      if (gone) {
         _close(source, changes);
       }
     }
@@ -1239,13 +1363,14 @@ final class DocumentCore {
   /// property trees and their properties.
   void _closeLayersUnlistedBy(
     _CompositionSource composition,
-    _Changes changes,
-  ) {
-    composition.closeUnlistedRows(changes);
+    _Changes changes, {
+    Set<int>? listed,
+  }) {
+    composition.closeUnlistedRows(changes, listed: listed);
     for (final _IdSource<Object> source in _idSources) {
       if (source is _LayerHeldSource<Object> &&
           source.comp == composition.comp &&
-          composition.lacks(source.layer)) {
+          composition.lacks(source.layer, listed: listed)) {
         _close(source, changes);
       }
     }

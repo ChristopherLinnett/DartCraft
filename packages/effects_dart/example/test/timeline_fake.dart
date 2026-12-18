@@ -218,8 +218,14 @@ final class FakeComposition {
   /// The composition's resolution, which no row shows.
   set resolution(String name) => _held = _held._again(resolution: name);
 
-  /// Where the project is saved.
+  /// Where the project is saved: the same project, saved under another name.
   set path(String path) => _held = _held._again(path: path);
+
+  int _projectEpoch = 1;
+
+  /// Replaces the project as the engine does when it opens a file, starts or closes a project or
+  /// reverts: the reads of the state answer another identity from now on.
+  void replaceProject() => _projectEpoch++;
 
   /// The layers from the top one down, a list no one can change in place.
   ///
@@ -768,6 +774,7 @@ final class FakeComposition {
 
   Object? _read(String tool) => switch (tool) {
     EngineTools.getState => <String, Object?>{
+      'projectEpoch': _projectEpoch,
       'state': <String, Object?>{
         'active_comp': id,
         'open_comps': <int>[id],
@@ -802,6 +809,7 @@ final class FakeComposition {
       ],
     },
     EngineTools.getProject => <String, Object?>{
+      'projectEpoch': _projectEpoch,
       'activeComp': id,
       'bitDepth': '8 bpc',
       'dirty': steps > 0,

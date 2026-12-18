@@ -8,6 +8,8 @@ import 'package:effects_dart/effects_dart.dart';
 
 import '../../test/support/engine_life.dart';
 import '../../test/support/mcp_json.dart';
+import '../../test/support/recorded_engine.dart'
+    show answersProjectEpoch, withProjectEpoch;
 
 /// A stand-in for an engine: it keeps what each call sends, as the text an
 /// encoder writes, and answers it as it was made to.
@@ -114,14 +116,18 @@ final class StandInEngine implements EngineTransport {
       final Map<String, Object?> params =
           request['params']! as Map<String, Object?>;
       try {
+        final String tool = params['name']! as String;
+        final Object? answered = await answering(
+          tool,
+          params['arguments']! as Map<String, Object?>,
+        );
         reply.add(
           toolAnswer(
             request['id'],
             jsonEncode(
-              await answering(
-                params['name']! as String,
-                params['arguments']! as Map<String, Object?>,
-              ),
+              answersProjectEpoch(tool) && answered is Map<String, Object?>
+                  ? withProjectEpoch(answered)
+                  : answered,
             ),
           ),
         );
@@ -315,11 +321,16 @@ final class StandInHistory {
     return target.label;
   }
 
+  /// The identity of the project the history is of, which the stand-in's reads of the state answer
+  /// as CraftBridge adds it to what the engine wrote: another project has another.
+  int projectEpoch = 1;
+
   /// What another project in this one's place does, the same one opened again from its file among
-  /// them: the history begins again, in one state.
+  /// them: the history begins again, in one state, and the project has another identity.
   void startedAnew() {
     _line = _statesCalled(<String>[oldest]);
     _current = 0;
+    projectEpoch++;
   }
 
   /// What the engine's tool [name] answers, as `tools` of a [StandInEngine] asks it.

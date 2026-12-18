@@ -47,6 +47,7 @@ final class StateAnswer {
     required this.active,
     required this.selection,
     required this.playhead,
+    required this.projectEpoch,
   });
 
   /// The active composition and the open ones.
@@ -57,6 +58,10 @@ final class StateAnswer {
 
   /// Where the playhead is.
   final PlayheadState playhead;
+
+  /// The identity of the project the reply describes, which the engine's host answers with every
+  /// read of the state and which takes a new value each time the project is replaced.
+  final int projectEpoch;
 }
 
 /// What a read of the history holds, as far as the document reads it.
@@ -98,13 +103,20 @@ final class HistoryAnswer {
 /// What a read of the project holds: one value for each slice it backs.
 final class ProjectAnswer {
   /// The project with its [compositions].
-  const ProjectAnswer({required this.project, required this.compositions});
+  const ProjectAnswer({
+    required this.project,
+    required this.compositions,
+    required this.projectEpoch,
+  });
 
   /// The project and its items.
   final ProjectState project;
 
   /// The project's compositions.
   final CompositionsState compositions;
+
+  /// The identity of the project the reply describes, as [StateAnswer.projectEpoch] says.
+  final int projectEpoch;
 }
 
 /// What a read of a composition holds: its id, and one value for each slice it backs.
@@ -157,6 +169,28 @@ JobsAnswer readJobs(ReplyValue reply) => JobsAnswer(
   ),
 );
 
+/// The identity of the project a read of the state answered.
+///
+/// The engine's host answers it beside every read of the state, and without it no id can be told
+/// to belong to one project, so a reply that holds none is refused in words that say whose part it
+/// is: a transport an app stands in must pass on what the engine answered.
+int _projectEpoch(ReplyValue reply) {
+  final ReplyValue? epoch = reply.optional('projectEpoch');
+  if (epoch != null) {
+    return epoch.integer;
+  }
+  final InternalErrorException missing = answeredBadly(
+    reply.read,
+    absentFromReply,
+    'a whole number',
+    field: 'projectEpoch',
+  );
+  final String words =
+      '${missing.message}; a transport must pass on the engine\'s project '
+      'identity, which it answers with every read of the state';
+  throw InternalErrorException(words, message: words);
+}
+
 /// Reads the reply of the editor's state.
 StateAnswer readState(ReplyValue reply) {
   final ReplyValue state = reply['state'];
@@ -190,6 +224,7 @@ StateAnswer readState(ReplyValue reply) {
       composition: active,
       times: state['times'].byId(_integer),
     ),
+    projectEpoch: _projectEpoch(reply),
   );
 }
 
@@ -259,6 +294,7 @@ ProjectAnswer readProject(ReplyValue reply) {
           if (item.item.type == _compositionType) _composition(item.reply),
       ]),
     ),
+    projectEpoch: _projectEpoch(reply),
   );
 }
 
