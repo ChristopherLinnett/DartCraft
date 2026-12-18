@@ -336,15 +336,11 @@ Future<bool> _testFilesHeld(
         place,
   ];
   if (unheld.isEmpty) return held;
-  final (
-    :files,
-    :classes,
-    :xctest,
-    nested: _,
-    :problem,
-  ) = await testsDeclaredIn(gate.shell, [
-    for (final place in unheld) File(p.join(project.folder.path, place)),
-  ], gate.root);
+  final (:files, :classes, :xctest, :nested, :problem) = await testsDeclaredIn(
+    gate.shell,
+    [for (final place in unheld) File(p.join(project.folder.path, place))],
+    gate.root,
+  );
   if (files == null) {
     gate.say(
       'gate: ios: ${app.name}: no test target builds '
@@ -354,7 +350,10 @@ Future<bool> _testFilesHeld(
     return false;
   }
   for (final (at, declared) in files.indexed) {
-    if (declared.isEmpty) continue;
+    // The suites leave out the tests of a class inside a type or an extension,
+    // which only the run comparison does without: a file holds tests where it
+    // declares a suite or such a class.
+    if (declared.isEmpty && nested![at].isEmpty) continue;
     gate.say(
       'gate: ios: ${app.name}: ${file(unheld[at])} holds tests and is built by '
       'no test target of ${_named(gate, project.file)}, so no run of them is '

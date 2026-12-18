@@ -3372,6 +3372,36 @@ void main() {
           await fails([unbuilt('Missing.swift')]);
         });
 
+        test('an unbuilt file whose only tests are an XCTest class inside a '
+            'type or an extension is a file that holds tests, as it is where '
+            'the class stands at file scope', () async {
+          repo.build();
+          testsOnDisk(['Built.swift', 'Missing.swift']);
+          machine
+            ..project = xcodeProject(tests: ['Built.swift'])
+            ..declaredSuites = {
+              'Built.swift': ['BuiltTests'],
+            }
+            ..declaredXCTestSuites = {
+              'Missing.swift': ['Nested'],
+            }
+            ..declaredXCTestAt = {
+              'Missing.swift': {'Nested': 2},
+            }
+            ..declaredSymbols = {
+              'Missing.swift': [
+                listedSymbol(
+                  'Outer',
+                  SwiftSymbol.extensionKind,
+                  [listedClass('Nested', (1, 3))],
+                  (0, 4),
+                ),
+              ],
+            }
+            ..ranSuites = ['BuiltTests'];
+          await fails([unbuilt('Missing.swift')]);
+        });
+
         test('a file the project lists and no target builds is no more '
             'built than one it does not list', () async {
           repo.build();
