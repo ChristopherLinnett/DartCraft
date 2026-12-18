@@ -47,6 +47,7 @@ final class StateAnswer {
     required this.active,
     required this.selection,
     required this.playhead,
+    required this.projectEpoch,
   });
 
   /// The active composition and the open ones.
@@ -57,6 +58,10 @@ final class StateAnswer {
 
   /// Where the playhead is.
   final PlayheadState playhead;
+
+  /// The identity of the project the reply describes, which the engine's host answers with every
+  /// read of the state and which takes a new value each time the project is replaced.
+  final int projectEpoch;
 }
 
 /// What a read of the history holds, as far as the document reads it.
@@ -98,13 +103,20 @@ final class HistoryAnswer {
 /// What a read of the project holds: one value for each slice it backs.
 final class ProjectAnswer {
   /// The project with its [compositions].
-  const ProjectAnswer({required this.project, required this.compositions});
+  const ProjectAnswer({
+    required this.project,
+    required this.compositions,
+    required this.projectEpoch,
+  });
 
   /// The project and its items.
   final ProjectState project;
 
   /// The project's compositions.
   final CompositionsState compositions;
+
+  /// The identity of the project the reply describes, as [StateAnswer.projectEpoch] says.
+  final int projectEpoch;
 }
 
 /// What a read of a composition holds: its id, and one value for each slice it backs.
@@ -190,6 +202,7 @@ StateAnswer readState(ReplyValue reply) {
       composition: active,
       times: state['times'].byId(_integer),
     ),
+    projectEpoch: reply['projectEpoch'].integer,
   );
 }
 
@@ -259,6 +272,7 @@ ProjectAnswer readProject(ReplyValue reply) {
           if (item.item.type == _compositionType) _composition(item.reply),
       ]),
     ),
+    projectEpoch: reply['projectEpoch'].integer,
   );
 }
 

@@ -57,7 +57,7 @@ List<RecordedReply> recordedReplies() {
           replies.add((
             where: file,
             read: read,
-            json: jsonDecode(textOf(text)),
+            json: jsonDecode(textOf(asBridgeAnswers(tool, text))),
             inSession: false,
             inScene: false,
           ));

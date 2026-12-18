@@ -2,6 +2,7 @@
 
 ## 0.9.0
 
+- A replaced project is told by the engine and no longer inferred: every round reads `projectEpoch`, the identity CraftBridge answers beside the state and the project, and every slice that holds an id closes when it changes, which opening a file (the one already open too), starting or closing a project and reverting give. A save under another name, an undo and a redo keep the identity, so they close nothing; the history found back at its first state and the project found at another path close nothing either.
 - Built against CraftBridge `c721fbefbd99`, moved from `53b7a11f6d17`. The API surface changed: 62 added, 0 removed, 23 changed, 1 breaking; the next release is a major version.
 - A `DocumentGesture` disposed of publishes no failure that lands after the dispose, a refused call that was out at the dispose included: its `error` stays `null` and `end()` answers `null`, as `end()` says. A gesture not disposed of still ends with its failure.
 

@@ -878,17 +878,17 @@ void main() {
       await everyReplyIsAsRecorded(moment);
     }
 
-    // A save and a reopen may have made another document of it, as far as the document can tell,
-    // so the round that finds it closes every slice that holds an id: the slices of what follows
-    // are asked for once that round has closed the ones before.
-    Future<Slices> slicesAfterAnother(Slices before) async {
+    // The engine replaces the project when it opens a file, and the round that finds the new
+    // identity closes every slice that holds an id: the slices of what follows are asked for once
+    // that round has closed the ones before.
+    Future<Slices> slicesAfterReplacement(Slices before) async {
       await eventually(() async {
         expect(
           before.holdingAnId.where(
             (String name) => !before.all[name]!.isClosed,
           ),
           isEmpty,
-          reason: 'a round found another document and left these open',
+          reason: 'a round found another project and left these open',
         );
       });
       return Slices(document, scene);
@@ -918,10 +918,16 @@ void main() {
     // After a save, which names the document, and after it is opened again.
     final String file = '$container/Alpha.ecproj';
     await answered(engine.file.saveAs(path: file), 'the saved document');
-    slices = await slicesAfterAnother(slices);
+    await answered(document.refresh(), 'the round after the save');
+    // A save is the same project under a name, so the engine keeps its identity and no id changed.
+    expect(
+      slices.holdingAnId.where((String name) => slices.all[name]!.isClosed),
+      isEmpty,
+      reason: 'a save closed slices of the project it saved',
+    );
     await slicesEqualTheEngine(slices, 'after a save');
     await answered(engine.file.open(path: file), 'the opened document');
-    slices = await slicesAfterAnother(slices);
+    slices = await slicesAfterReplacement(slices);
     await slicesEqualTheEngine(slices, 'after a reopen');
 
     expect(
@@ -939,6 +945,88 @@ void main() {
       );
     });
   }, timeout: testLimit);
+
+  boundedTest(
+    'the engine tells a replaced project by the identity it answers: opening '
+    'the project that is open, in a row, closes every slice that holds an id, '
+    'and a save under another name closes none',
+    () async {
+      final Directory scratch = Directory.systemTemp.createTempSync('lr13-');
+      addTearDown(() => scratch.deleteSync(recursive: true));
+      final String container = '${scratch.path}/container';
+      final EffectsDocument document = await made(
+        EffectsDocument.start(folders: foldersIn(container)),
+        'the started document',
+        end: (held) => held.dispose(),
+      );
+      final EffectsEngine engine = document.engine;
+      Future<int> makeComposition(String what) async => asInt(
+        asMap(
+          await answered(
+            engine.comp.new_(
+              name: 'Held',
+              width: 640,
+              height: 360,
+              frameRate: 30,
+              duration: 2,
+            ),
+            what,
+          ),
+        )['comp'],
+      );
+      int comp = await makeComposition('the made composition');
+
+      /// The slice of the composition's figures, listened to and read once.
+      Future<DocumentSlice<CompositionState>> held() async {
+        final DocumentSlice<CompositionState> slice = document
+            .composition(comp)
+            .settings;
+        slice.addListener(() {});
+        await answered(document.refresh(), 'the round that reads the slice');
+        expect(slice.isClosed, isFalse);
+        expect(slice.value, isNotNull);
+        return slice;
+      }
+
+      DocumentSlice<CompositionState> slice = await held();
+      final String file = '$container/Held.ecproj';
+      await answered(engine.file.saveAs(path: file), 'the saved project');
+      await answered(document.refresh(), 'the round after the save');
+      expect(slice.isClosed, isFalse, reason: 'a save keeps the identity');
+      await answered(
+        engine.file.saveAs(path: '$container/Renamed.ecproj'),
+        'the project saved under another name',
+      );
+      await answered(document.refresh(), 'the round after the second save');
+      expect(
+        slice.isClosed,
+        isFalse,
+        reason: 'so does a save under another name',
+      );
+
+      // The same file opened again and again: each opening is a new project, whose history, path
+      // and compositions are the last one's.
+      for (int opening = 1; opening <= 2; opening++) {
+        await answered(engine.file.open(path: file), 'the opening $opening');
+        await answered(document.refresh(), 'the round after opening $opening');
+        expect(slice.isClosed, isTrue, reason: 'opening $opening replaced it');
+        slice = await held();
+      }
+      for (int starting = 1; starting <= 2; starting++) {
+        await answered(engine.file.newProject(), 'the new project $starting');
+        await answered(
+          document.refresh(),
+          'the round after new project $starting',
+        );
+        expect(slice.isClosed, isTrue, reason: 'new project $starting');
+        comp = await makeComposition(
+          'the composition of new project $starting',
+        );
+        slice = await held();
+      }
+    },
+    timeout: testLimit,
+  );
 
   boundedTest(
     'the bridge\'s own reads, props, get, frame, timings, commands and '

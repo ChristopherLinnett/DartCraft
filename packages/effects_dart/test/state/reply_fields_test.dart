@@ -172,6 +172,24 @@ void main() {
       );
     });
 
+    test('holds the identity of the project the engine answered, and refuses '
+        'a reply that holds none', () {
+      expect(
+        parse(read, withField(line, <Object>['projectEpoch'], 7)).projectEpoch,
+        7,
+      );
+      expect(
+        () => read.parse(ReplyValue(read.tool, jsonOf(line))),
+        throwsA(
+          internalError(
+            '`get_state`: the engine replied with nothing for `projectEpoch` '
+            'where a whole number was expected',
+          ),
+        ),
+        reason: 'a recording of the engine\'s own command line holds none',
+      );
+    });
+
     test('reads every field by its name', () {
       expectReadByName(read, line, <List<Object>, String>{
         <Object>['state']: 'an object',
@@ -355,6 +373,24 @@ void main() {
       expectReadWhenPresent(read, line, <List<Object>>[
         <Object>['items', 2, 'size'],
       ], (ProjectAnswer answer) => answer.project);
+    });
+
+    test('holds the identity of the project the engine answered, and refuses '
+        'a reply that holds none', () {
+      expect(
+        parse(read, withField(line, <Object>['projectEpoch'], 7)).projectEpoch,
+        7,
+      );
+      expect(
+        () => read.parse(ReplyValue(read.tool, jsonOf(line))),
+        throwsA(
+          internalError(
+            '`get_project`: the engine replied with nothing for `projectEpoch` '
+            'where a whole number was expected',
+          ),
+        ),
+        reason: 'a recording of the engine\'s own command line holds none',
+      );
     });
 
     test('holds the path of a project that is saved', () {

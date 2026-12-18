@@ -52,6 +52,13 @@ final class PreviewRig {
   /// The path the project was last saved at, or `null` for one never saved.
   String? path;
 
+  /// The identity of the project, which CraftBridge answers beside the reads of the state.
+  int projectEpoch = 1;
+
+  /// Replaces the project as the engine does when it opens a file, starts a project or reverts:
+  /// the reads of the state answer another identity from now on.
+  void replaceProject() => projectEpoch++;
+
   /// Every call of the preview, in the words a test weighs: what was asked of it, in order.
   final List<String> asked = <String>[];
 
@@ -214,7 +221,8 @@ final class PreviewRig {
           EngineCommandIds.renderQueueFormats:
         // Reading a project in, saving it, starting one clean, or asking the engine's export
         // formats: no change to weigh. The formats ride a command because the engine answers
-        // commands, not because it changes anything.
+        // commands, not because it changes anything. A test that has the project replaced says so
+        // with [replaceProject].
         break;
       default:
         writes++;
@@ -242,9 +250,15 @@ final class PreviewRig {
       'params': {'name': final String name, 'arguments': _},
     }) {
       return switch (name) {
-        EngineTools.getState => _said(id, state),
+        EngineTools.getState => _said(
+          id,
+          asBridgeAnswers(name, state, epoch: projectEpoch),
+        ),
         EngineTools.history => _said(id, history),
-        EngineTools.getProject => _said(id, project),
+        EngineTools.getProject => _said(
+          id,
+          asBridgeAnswers(name, project, epoch: projectEpoch),
+        ),
         EngineTools.getComp => _said(id, composition),
         EngineTools.commandRun => _said(id, jobs),
         _ => () {

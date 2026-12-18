@@ -46,11 +46,9 @@ final class _Changes {
   /// The first failure among the reads.
   CraftException? firstFailure;
 
-  /// Whether the history was found back at its single root state.
-  bool historyReset = false;
-
-  /// Whether the project was found at another path.
-  bool pathChanged = false;
+  /// Whether a read answered another project identity than the one the document last read: the
+  /// engine replaced the project, so every id a slice holds may name something else.
+  bool projectReplaced = false;
 
   /// Notes that [slices] were read with [failure], `null` when they were answered.
   void read(Iterable<StateSlice<Object>> slices, CraftException? failure) {
@@ -93,6 +91,20 @@ final class _Changes {
       }
       slice.announce();
     }
+  }
+}
+
+/// The identity of the project the engine last answered, which is all the document holds of it:
+/// the engine gives every project one, and another one whenever it replaces the project.
+final class _ProjectIdentity {
+  int? _last;
+
+  /// Takes in [epoch], which a read just answered, and says whether it is another than the last
+  /// one answered. The first answer is no replacement: nothing was held before it.
+  bool replacedBy(int epoch) {
+    final bool replaced = _last != null && _last != epoch;
+    _last = epoch;
+    return replaced;
   }
 }
 
@@ -178,7 +190,7 @@ final class _Export {
 }
 
 final class _StateSource extends _Source<StateAnswer> {
-  _StateSource(void Function() ask)
+  _StateSource(void Function() ask, this._identity)
     : active = StateSlice<ActiveCompositionState>(ask),
       selection = StateSlice<SelectionState>(ask),
       playhead = StateSlice<PlayheadState>(ask),
@@ -187,6 +199,7 @@ final class _StateSource extends _Source<StateAnswer> {
   final StateSlice<ActiveCompositionState> active;
   final StateSlice<SelectionState> selection;
   final StateSlice<PlayheadState> playhead;
+  final _ProjectIdentity _identity;
 
   @override
   Iterable<StateSlice<Object>> get slices => <StateSlice<Object>>[
@@ -197,6 +210,7 @@ final class _StateSource extends _Source<StateAnswer> {
 
   @override
   void answered(StateAnswer value, _Changes changes) {
+    changes.projectReplaced |= _identity.replacedBy(value.projectEpoch);
     changes
       ..give(active, value.active)
       ..give(selection, value.selection)
@@ -216,24 +230,19 @@ final class _HistorySource extends _Source<HistoryAnswer> {
   Iterable<StateSlice<Object>> get slices => <StateSlice<Object>>[history];
 
   @override
-  void answered(HistoryAnswer value, _Changes changes) {
-    // A history that held more than its root and now holds the root alone was reset, which is
-    // what opening a project does. One that has only ever held its root says nothing.
-    final int before = last?.states ?? 0;
-    changes
-      ..historyReset = before > 1 && value.states == 1
-      ..give(history, value.state);
-  }
+  void answered(HistoryAnswer value, _Changes changes) =>
+      changes.give(history, value.state);
 }
 
 final class _ProjectSource extends _Source<ProjectAnswer> {
-  _ProjectSource(void Function() ask)
+  _ProjectSource(void Function() ask, this._identity)
     : project = StateSlice<ProjectState>(ask),
       compositions = StateSlice<CompositionsState>(ask),
       super(const ReadProject());
 
   final StateSlice<ProjectState> project;
   final StateSlice<CompositionsState> compositions;
+  final _ProjectIdentity _identity;
 
   @override
   Iterable<StateSlice<Object>> get slices => <StateSlice<Object>>[
@@ -252,12 +261,8 @@ final class _ProjectSource extends _Source<ProjectAnswer> {
 
   @override
   void answered(ProjectAnswer value, _Changes changes) {
-    // Only the path the round before read is compared: a path read long ago vouches for no slice
-    // that is open now.
-    final ProjectAnswer? before = last;
+    changes.projectReplaced |= _identity.replacedBy(value.projectEpoch);
     changes
-      ..pathChanged =
-          before != null && before.project.path != value.project.path
       ..give(project, value.project)
       ..give(compositions, value.compositions);
   }
@@ -471,9 +476,9 @@ final class DocumentCore {
     );
     engine = EffectsEngine(door);
     _jobs = _JobsSource(_askForRound);
-    _state = _StateSource(_askForRound);
+    _state = _StateSource(_askForRound, _identity);
     _history = _HistorySource(_askForRound);
-    _project = _ProjectSource(_askForRound);
+    _project = _ProjectSource(_askForRound, _identity);
     // The exports a found engine lists join the slice as one started in this isolate does: each
     // shows through every progress report still to come and the end its result carries, and each
     // end asks for the round that reads what it left. A job of another method is none of them.
@@ -528,6 +533,7 @@ final class DocumentCore {
   /// The engine whose calls the document sees.
   late final EffectsEngine engine;
 
+  final _ProjectIdentity _identity = _ProjectIdentity();
   late final _JobsSource _jobs;
   late final _StateSource _state;
   late final _HistorySource _history;
@@ -846,8 +852,7 @@ final class DocumentCore {
   /// Makes [read] alone, outside any round, and answers what it holds.
   ///
   /// The read asks for no round, and is no round's: what a round compares its own reads with stays
-  /// what the last round read, so that a history found back at its first state, for one, is still
-  /// found so by the next round.
+  /// what the last round read.
   ///
   /// Throws a [CraftException] when the read fails.
   Future<R> readAlone<R extends Object>(DocumentRead<R> read) async {
@@ -1223,13 +1228,13 @@ final class DocumentCore {
     }
   }
 
-  /// Closes the slices whose id the round just read no longer lists: all of them when the document
-  /// may be another one, and otherwise those of a composition that is not among [listed], the
-  /// compositions the project lists, when the round read them.
+  /// Closes the slices whose id the round just read no longer lists: all of them when the engine
+  /// answered another project's identity, and otherwise those of a composition that is not among
+  /// [listed], the compositions the project lists, when the round read them.
   void _closeUnlisted(Set<int>? listed, _Changes changes) {
-    final bool another = changes.historyReset || changes.pathChanged;
     for (final _IdSource<Object> source in _idSources) {
-      if (another || (listed != null && !listed.contains(source.comp))) {
+      if (changes.projectReplaced ||
+          (listed != null && !listed.contains(source.comp))) {
         _close(source, changes);
       }
     }

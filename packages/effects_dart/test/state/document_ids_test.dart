@@ -400,24 +400,20 @@ void main() {
       }
     }
 
-    test('when the project is found at another path: the document may be '
-        'another one', () async {
+    test('when the engine answers another project identity: the project was '
+        'replaced', () async {
       await listen();
-      h.engine.project(
-        savedAt(recorded('facts.fields.1.get_project'), 'folder/a.ecproj'),
-      );
+      h.engine.replaceProject();
       await h.edit();
       expectAllClosed();
-      // The slices that hold no id go on.
+      // The slices that hold no id go on, and are not told: what they hold is the same.
       expect(h.document.project.isClosed, isFalse);
-      expect(h.document.project.value!.path, 'folder/a.ecproj');
-      expect((project.count, selection.count), (2, 1));
+      expect((project.count, selection.count), (1, 1));
       // The round after reads nothing of what closed.
       await h.edit();
       expect(h.rounds.last, <String>[...eagerReads, 'get_project {}']);
-      expect((project.count, selection.count), (2, 1));
 
-      // What is asked for now is read at the new path, and stays.
+      // What is asked for now is read in the new project, and stays.
       final DocumentSlice<CompositionLayers> again = h.document
           .composition(1)
           .layers;
@@ -429,13 +425,32 @@ void main() {
       expect(again.value!.layers, hasLength(7));
     });
 
-    test('and one asked for after the call that saved has answered and before '
-        'the round that finds the new path has ended, since it holds an id '
-        'of the document as it was', () async {
+    test('again by each replacement, a second new project in a row among them, '
+        'whose replies are the first one\'s word for word', () async {
       await listen();
-      h.engine.project(
-        savedAt(recorded('facts.fields.1.get_project'), 'folder/a.ecproj'),
-      );
+      h.engine.replaceProject();
+      await h.edit();
+      expectAllClosed();
+
+      final DocumentSlice<CompositionLayers> first = h.document
+          .composition(1)
+          .layers;
+      final Calls told = Calls(first);
+      await settle();
+      expect(first.value, isNotNull);
+      expect(told.count, 1);
+      // Nothing in what the engine answers differs but the identity.
+      h.engine.replaceProject();
+      await h.edit();
+      expectClosed(first);
+      expect(told.count, 2);
+    });
+
+    test('and one asked for after the call that replaced the project has '
+        'answered and before the round that finds it has ended, since it '
+        'holds an id of the document as it was', () async {
+      await listen();
+      h.engine.replaceProject();
       // A tree no round has read yet, at a depth nothing listened to.
       h.engine.layer(asLayer(treeAtThePlayhead, 91), comp: 1, depth: 2);
       await h.document.engine.exec('a.command');
@@ -448,7 +463,7 @@ void main() {
       expectClosed(early);
       expect(told.count, greaterThan(0));
 
-      // Asked for once that round has ended, it is read at the new path and stays.
+      // Asked for once that round has ended, it is read in the new project and stays.
       await h.document.refresh();
       final DocumentSlice<LayerPropertiesState> again = h.document
           .composition(1)
@@ -462,10 +477,8 @@ void main() {
       expect(again.value, isNotNull);
 
       // An app that awaits the refresh straight after the call asks for the slice of the document
-      // as it is, whatever it saved under, and never meets the closing.
-      h.engine.project(
-        savedAt(recorded('facts.fields.1.get_project'), 'folder/b.ecproj'),
-      );
+      // as it is, and never meets the closing.
+      h.engine.replaceProject();
       await h.document.engine.exec('a.command');
       await h.document.refresh();
       final DocumentSlice<LayerPropertiesState> late = h.document
@@ -479,41 +492,70 @@ void main() {
       expect(late.value, isNotNull);
     });
 
-    test('when the history is found back at its single first state, which is '
-        'how a project that was opened shows', () async {
+    test(
+      'once, whichever read of the round finds the replacement first: one '
+      'whose state read failed closes what was held, and the round that '
+      'reads the state again closes nothing that was asked for since',
+      () async {
+        await listen();
+        h.engine.replaceProject();
+        h.engine.state(asToolResult('refused', isError: true));
+        await h.edit();
+        expect(h.document.selection.error.value, isNotNull);
+        // The read of the project found it.
+        expectAllClosed();
+
+        final DocumentSlice<CompositionLayers> asked = h.document
+            .composition(1)
+            .layers;
+        Calls(asked);
+        await settle();
+        h.engine.state(recorded('facts.fields.0.get_state'));
+        await h.edit();
+        expect(h.document.selection.error.value, isNull);
+        expect(asked.isClosed, isFalse);
+        expect(asked.value, isNotNull);
+      },
+    );
+
+    test('and by the read of the state when the read of the project is the one '
+        'that failed in the round', () async {
       await listen();
-      // The same project, by the replies it gives, with the history a reopened one has.
-      h.engine.history(recorded('facts.reopen.4.history'));
+      h.engine.replaceProject();
+      h.engine.project(asToolResult('refused', isError: true));
       await h.edit();
+      expect(h.document.project.error.value, isNotNull);
       expectAllClosed();
-      expect((project.count, selection.count), (1, 1));
     });
 
-    test('but not by a path read for the first time, nor by one read before '
-        'the project stopped being read', () async {
-      // The project is read at no path, and then nobody listens to it or to anything with an id.
-      final Calls first = Calls(h.document.project);
-      await settle();
-      first.stop();
-      await h.document.refresh();
-      expect(h.rounds.last, eagerReads);
-      // It is saved meanwhile. Whoever listens now reads it at its path for the first time.
-      h.engine.project(
-        savedAt(recorded('facts.fields.1.get_project'), 'folder/a.ecproj'),
-      );
+    test(
+      'but not by a save, under another name or for the first time: the '
+      'project is the same one, and its ids still name what they named',
+      () async {
+        await listen();
+        h.engine.project(
+          savedAt(recorded('facts.fields.1.get_project'), 'folder/a.ecproj'),
+        );
+        await h.edit();
+        expectAllOpen();
+        expect(h.document.project.value!.path, 'folder/a.ecproj');
+        h.engine.project(
+          savedAt(recorded('facts.fields.1.get_project'), 'folder/b.ecproj'),
+        );
+        await h.edit();
+        expectAllOpen();
+        expect(h.document.project.value!.path, 'folder/b.ecproj');
+      },
+    );
+
+    test('but not by a history, whatever it holds: not by one found back at '
+        'its single first state, nor by one that grows', () async {
       await listen();
+      h.engine.history(recorded('facts.reopen.4.history'));
       await h.edit();
       expectAllOpen();
-      expect(h.document.project.value!.path, 'folder/a.ecproj');
-    });
-
-    test('but not by a history that has only ever held its first state, nor by '
-        'one that grows', () async {
-      h.engine.history(recorded('facts.reopen.4.history'));
-      await listen();
       h.engine.history(recorded('facts.reopen.10.history'));
       await h.edit();
-      expectAllOpen();
       h.engine.history(recorded('facts.fields.3.history'));
       await h.edit();
       h.engine.history(recorded('facts2.ids_reuse.4.history'));
