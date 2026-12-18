@@ -107,11 +107,17 @@ void main() {
               : <Object?>[],
         ),
       );
-      final (:files, :classes, :xctest, :problem) = await testsDeclaredIn(
-        shell,
-        [swift('One.swift', ''), swift('None.swift', '')],
-        scratch,
-      );
+      final (
+        :files,
+        :classes,
+        :xctest,
+        nested: _,
+        classesIn: _,
+        :problem,
+      ) = await testsDeclaredIn(shell, [
+        swift('One.swift', ''),
+        swift('None.swift', ''),
+      ], scratch);
       expect(problem, isNull);
       expect(files!.map(named), [
         {
@@ -127,7 +133,14 @@ void main() {
     test('is not known where it offers no list of tests, or one of a version '
         'the gate does not read', () async {
       for (final version in [null, 1, 3]) {
-        final (:files, :classes, :xctest, :problem) = await read(
+        final (
+          :files,
+          :classes,
+          :xctest,
+          nested: _,
+          classesIn: _,
+          :problem,
+        ) = await read(
           (said) => languageServer(said, (_) => <Object?>[], version: version),
         );
         expect(files, isNull);
@@ -154,9 +167,8 @@ void main() {
           {'id': 'T', 'children': 'none'},
         ],
       ]) {
-        final (:files, :classes, :xctest, :problem) = await read(
-          (said) => languageServer(said, (_) => answer),
-        );
+        final (:files, :classes, :xctest, nested: _, classesIn: _, :problem) =
+            await read((said) => languageServer(said, (_) => answer));
         expect(files, isNull, reason: '$answer');
         expect(
           problem,
@@ -189,14 +201,22 @@ void main() {
               '${said}a message with no length: Content-Type: x\r\n\r\n',
             ),
           ]) {
-        final (:files, :classes, :xctest, :problem) = await read(answers);
+        final (:files, :classes, :xctest, nested: _, classesIn: _, :problem) =
+            await read(answers);
         expect(files, isNull);
         expect(problem, why);
       }
     });
 
     test('is read whole however it is cut up on its way', () async {
-      final (:files, :classes, :xctest, :problem) = await read(
+      final (
+        :files,
+        :classes,
+        :xctest,
+        nested: _,
+        classesIn: _,
+        :problem,
+      ) = await read(
         (said) =>
             languageServer(said, (_) => [listedSuite('Größe')]).asyncExpand(
               (message) => Stream.fromIterable([
@@ -212,7 +232,14 @@ void main() {
 
     test('names the classes the symbols answer holds, qualified where one '
         'stands in a type, and the XCTest tests beside the suites', () async {
-      final (:files, :classes, :xctest, :problem) = await read(
+      final (
+        :files,
+        :classes,
+        :xctest,
+        nested: _,
+        classesIn: _,
+        :problem,
+      ) = await read(
         (said) => languageServer(
           said,
           (_) => [listedSuite('One'), listedXCTestSuite('Old')],
@@ -233,7 +260,14 @@ void main() {
 
     test('names a class an enum holds, and one a struct holds, under the '
         'type that holds it, by the protocol\'s own kinds', () async {
-      final (files: _, :classes, xctest: _, :problem) = await read(
+      final (
+        files: _,
+        :classes,
+        xctest: _,
+        nested: _,
+        classesIn: _,
+        :problem,
+      ) = await read(
         (said) => languageServer(
           said,
           (_) => <Object?>[],
@@ -245,6 +279,84 @@ void main() {
       );
       expect(problem, isNull);
       expect(classes, {'Held/OfEnum', 'Boxed/OfStruct'});
+    });
+
+    test('names a class an extension holds under the type it extends, a '
+        'dotted one a segment for each type, and none with an empty '
+        'segment', () async {
+      final (
+        files: _,
+        :classes,
+        xctest: _,
+        nested: _,
+        classesIn: _,
+        :problem,
+      ) = await read(
+        (said) => languageServer(
+          said,
+          (_) => <Object?>[],
+          classesOf: (_) => [
+            listedSymbol('Outer', SwiftSymbol.extensionKind, [
+              listedClass('Nested'),
+            ]),
+            listedSymbol('Outer.Inner', SwiftSymbol.extensionKind, [
+              listedSymbol('Deeper', SwiftSymbol.structKind, [
+                listedClass('Deepest'),
+              ]),
+            ]),
+            listedSymbol('Held', SwiftSymbol.enumKind, [
+              listedSymbol('run()', 6, [listedClass('Local')]),
+            ]),
+          ],
+        ),
+      );
+      expect(problem, isNull);
+      expect(classes, {
+        'Outer/Nested',
+        'Outer/Inner/Deeper/Deepest',
+        'Held/Local',
+      });
+    });
+
+    test('refuses a class inside a type or an extension only for the tests '
+        'its own text holds, by where the server places them, never by a '
+        'name: a class of the same name at file scope keeps its own', () async {
+      Future<DeclaredTests> asked(int line) => read(
+        (said) => languageServer(
+          said,
+          (_) => [
+            listedXCTestSuite('Same', line: 2),
+            if (line != 2) listedXCTestSuite('Same', line: line),
+          ],
+          classesOf: (_) => [
+            listedClass('Same', (1, 3)),
+            listedSymbol(
+              'Outer',
+              SwiftSymbol.enumKind,
+              [listedClass('Same', (5, 7))],
+              (4, 8),
+            ),
+          ],
+        ),
+      );
+      // Only the class at file scope holds a test: nothing is refused.
+      final (:files, :classes, :xctest, :nested, :classesIn, :problem) =
+          await asked(2);
+      expect(problem, isNull);
+      expect(nested, [<String>{}]);
+      expect(named(files!.single), {
+        'Same': {'Same/aTest()'},
+      });
+      expect(xctest, {'Same/aTest()'});
+      // Both hold one: the nested class is refused with its test, the class at
+      // file scope keeps its own.
+      final both = await asked(6);
+      expect(both.nested, [
+        {'Outer/Same'},
+      ]);
+      expect(named(both.files!.single), {
+        'Same': {'Same/aTest()'},
+      });
     });
 
     test('says of the initialize, as it is answered, that it reads the '
@@ -270,7 +382,14 @@ void main() {
 
     test('is refused whole, by that name, where the server answers its '
         'symbols flat', () async {
-      final (:files, :classes, :xctest, :problem) = await read(
+      final (
+        :files,
+        :classes,
+        :xctest,
+        nested: _,
+        classesIn: _,
+        :problem,
+      ) = await read(
         (said) => languageServer(
           said,
           (_) => <Object?>[],
@@ -305,7 +424,14 @@ void main() {
     test(
       'is not known where the symbols answer is no list, by that name',
       () async {
-        final (:files, :classes, :xctest, :problem) = await read(
+        final (
+          :files,
+          :classes,
+          :xctest,
+          nested: _,
+          classesIn: _,
+          :problem,
+        ) = await read(
           (said) => languageServer(
             said,
             (_) => [listedSuite('One')],
@@ -325,7 +451,14 @@ void main() {
 
     test('is not known of a file that is not there, which is named', () async {
       final none = File(p.join(scratch.path, 'None.swift'));
-      final (:files, :classes, :xctest, :problem) = await testsDeclaredIn(
+      final (
+        :files,
+        :classes,
+        :xctest,
+        nested: _,
+        classesIn: _,
+        :problem,
+      ) = await testsDeclaredIn(
         RecordingShell(
           converseOf: (_, _, said) => languageServer(said, (_) => <Object?>[]),
         ),
@@ -337,7 +470,14 @@ void main() {
     });
 
     test('is not known where the server does not start', () async {
-      final (:files, :classes, :xctest, :problem) = await testsDeclaredIn(
+      final (
+        :files,
+        :classes,
+        :xctest,
+        nested: _,
+        classesIn: _,
+        :problem,
+      ) = await testsDeclaredIn(
         SystemShell(
           starter:
               (
@@ -359,7 +499,14 @@ void main() {
 
   group('Apple\'s language server', skip: onMac, () {
     Future<List<Map<String, Set<String>>>> declared(List<File> files) async {
-      final (files: read, :classes, :xctest, :problem) = await testsDeclaredIn(
+      final (
+        files: read,
+        :classes,
+        :xctest,
+        nested: _,
+        classesIn: _,
+        :problem,
+      ) = await testsDeclaredIn(
         SystemShell(),
         files,
         scratch,
@@ -375,11 +522,16 @@ void main() {
 
     test('names the classes a file gives, and the tests of its classes that '
         'are XCTest ones: the pair inheritance runs on', () async {
-      final (:files, :classes, :xctest, :problem) = await testsDeclaredIn(
-        SystemShell(),
-        [swift('T.swift', _source)],
-        scratch,
-      );
+      final (
+        :files,
+        :classes,
+        :xctest,
+        nested: _,
+        classesIn: _,
+        :problem,
+      ) = await testsDeclaredIn(SystemShell(), [
+        swift('T.swift', _source),
+      ], scratch);
       expect(problem, isNull);
       expect(files, hasLength(1));
       expect(classes, {'OnMain', 'OldTests', 'AsyncTests', 'OldBase', 'Word'});
@@ -388,20 +540,123 @@ void main() {
 
     test('names the classes an enum and a struct hold under the type that '
         'holds them, asked of the server itself', () async {
-      final (files: _, :classes, xctest: _, :problem) = await testsDeclaredIn(
-        SystemShell(),
-        [
-          swift(
-            'Held.swift',
-            'enum Holds { class Nested: XCTestCase { func testOne() {} } }\n'
-                'struct Boxes { class Nested: XCTestCase { func testTwo() {} } }\n',
-          ),
-        ],
-        scratch,
-      );
+      final (
+        files: _,
+        :classes,
+        xctest: _,
+        nested: _,
+        classesIn: _,
+        :problem,
+      ) = await testsDeclaredIn(SystemShell(), [
+        swift(
+          'Held.swift',
+          'enum Holds { class Nested: XCTestCase { func testOne() {} } }\n'
+              'struct Boxes { class Nested: XCTestCase { func testTwo() {} } }\n',
+        ),
+      ], scratch);
       expect(problem, isNull);
       expect(classes, {'Holds/Nested', 'Boxes/Nested'});
     });
+
+    test(
+      'is what a real run reports for a Swift Testing suite in an extension, '
+      'and names the XCTest classes in a type or an extension a run names by '
+      'their runtime names',
+      () async {
+        final package = Directory(p.join(scratch.path, 'Probe'))..createSync();
+        File(p.join(package.path, 'Package.swift')).writeAsStringSync(
+          '// swift-tools-version:5.9\n'
+          'import PackageDescription\n'
+          'let package = Package(name: "Probe", '
+          'targets: [.testTarget(name: "ProbeTests")])\n',
+        );
+        final tests = Directory(p.join(package.path, 'Tests', 'ProbeTests'))
+          ..createSync(recursive: true);
+        final built = File(p.join(tests.path, 'Probe.swift'))
+          ..writeAsStringSync(
+            'import Testing\n'
+            'import XCTest\n'
+            'enum Outer { enum Inner {} }\n'
+            'extension Outer { struct Added { @Test func a() {} } }\n'
+            'extension Outer { final class Nested: XCTestCase '
+            '{ func testOne() {} } }\n'
+            'extension Outer.Inner { final class Dotted: XCTestCase '
+            '{ func testTwo() {} } }\n'
+            'enum Holds { final class InType: XCTestCase '
+            '{ func testThree() {} } }\n'
+            'final class Top: XCTestCase { func testFour() {} }\n',
+          );
+        final (:files, :classes, :xctest, :nested, :classesIn, :problem) =
+            await testsDeclaredIn(SystemShell(), [built], scratch);
+        expect(problem, isNull);
+        expect(classes, {
+          'Outer/Nested',
+          'Outer/Inner/Dotted',
+          'Holds/InType',
+          'Top',
+        });
+        expect(nested!.single, {
+          'Outer/Nested',
+          'Outer/Inner/Dotted',
+          'Holds/InType',
+        });
+
+        final shell = SystemShell();
+        final run = await shell.capture('xcodebuild', [
+          'test',
+          '-hideShellScriptEnvironment',
+          '-scheme',
+          'Probe-Package',
+          '-destination',
+          'platform=macOS',
+          '-derivedDataPath',
+          p.join(scratch.path, 'derived'),
+          '-resultBundlePath',
+          p.join(scratch.path, 'run.xcresult'),
+        ], directory: package);
+        expect(run.exitCode, 0, reason: run.stdout);
+        final read = jsonDecode(
+          (await shell.read('xcrun', [
+            'xcresulttool',
+            'get',
+            'test-results',
+            'tests',
+            '--schema-version',
+            '0.1.0',
+            '--path',
+            p.join(scratch.path, 'run.xcresult'),
+            '--compact',
+          ], directory: scratch))!,
+        );
+
+        // The suite the stage compares: a test the file declares is one the
+        // run reports, by the same name, when the suite stands in an extension.
+        final ran = testsThatRan(read)!;
+        final added = named(files!.single)['Outer/Added']!;
+        expect(added, {'Outer/Added/a()'});
+        expect(added.any(ran.contains), isTrue);
+        // What the run reports of the XCTest classes in a type or an extension
+        // is under no name the file declares, which is what the stage refuses
+        // such a class for, and the demangler reads each such name as the
+        // class's own path, module included, which the stage names it by.
+        final declared = {for (final suite in files.single) ...suite.tests};
+        final unmatched = ran.difference(declared);
+        expect(unmatched, hasLength(3));
+        final names = await demangledNames(shell, scratch, {
+          for (final id in unmatched) id.substring(0, id.lastIndexOf('/')),
+        });
+        expect(names.values.toSet(), {
+          'ProbeTests.Outer.Nested',
+          'ProbeTests.Outer.Inner.Dotted',
+          'ProbeTests.Holds.InType',
+        });
+        expect(
+          names.values.map((each) => each.split('.').skip(1).join('/')).toSet(),
+          nested.single,
+        );
+        expect(ran, contains('Top/testFour()'));
+      },
+    );
 
     test('tells the files of one run apart, a file of support among '
         'them', () async {
@@ -448,7 +703,14 @@ void main() {
       (const ToolGone(), ''),
       (const ToolNotEnded(4242), ', and process 4242 may still be at work'),
     ]) {
-      final (:files, :classes, :xctest, :problem) = await testsDeclaredIn(
+      final (
+        :files,
+        :classes,
+        :xctest,
+        nested: _,
+        classesIn: _,
+        :problem,
+      ) = await testsDeclaredIn(
         RecordingShell(
           converseOf: (executable, _, _) =>
               throw ToolTimedOut(executable, const Duration(minutes: 2), left),
@@ -462,6 +724,37 @@ void main() {
         'xcrun sourcekit-lsp did not answer and end within 120 seconds$atWork',
       );
     }
+  });
+
+  test('the demangler is asked once for every name, and what it reads as a '
+      'Swift name is answered whole, module included', () async {
+    final asked = <List<String>>[];
+    Future<Map<String, String>> demangled(String? Function(int) answer) =>
+        demangledNames(
+          RecordingShell(
+            readOf: (executable, arguments, _) {
+              asked.add([executable, ...arguments]);
+              return answer(arguments.length - 2);
+            },
+          ),
+          scratch,
+          {'_TtCO1M5Outer6Nested', 'Plain/name'},
+        );
+    expect(await demangled((_) => 'M.Outer.Nested\nPlain/name\n'), {
+      '_TtCO1M5Outer6Nested': 'M.Outer.Nested',
+    });
+    expect(asked, [
+      [
+        'xcrun',
+        'swift-demangle',
+        '--compact',
+        '_TtCO1M5Outer6Nested',
+        'Plain/name',
+      ],
+    ]);
+    // A tool that fails, or answers no line for a name, names nothing.
+    expect(await demangled((_) => null), isEmpty);
+    expect(await demangled((_) => 'M.Outer.Nested\n'), isEmpty);
   });
 
   group('the tests a run made', () {

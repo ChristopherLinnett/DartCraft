@@ -1,9 +1,7 @@
 // Templates: the engine's `template.open` and `template.render`, which are methods of its method
 // table and no commands, so they extend the generated `templates` namespace rather than the
-// engine, and an opened template's controls, which are set and read through the commands of the
-// `essential` namespace.
-
-import 'dart:convert';
+// engine, and an opened template's controls, which are set through the commands of the
+// `essential` namespace and, for a media control, through the method `template.setMedia`.
 
 import 'package:dart_craft/dart_craft.dart';
 import 'package:flutter/foundation.dart' show immutable;
@@ -13,7 +11,6 @@ import 'engine_job.dart';
 import 'engine_methods.dart';
 import 'generated/facade.dart';
 import 'item_reference.dart';
-import 'reply_shape.dart';
 import 'state/json_value.dart';
 import 'state/reply_value.dart';
 
@@ -33,8 +30,8 @@ import 'state/reply_value.dart';
 /// is copied into one of them first, and a media file is too.
 extension TemplateCalls on TemplatesCommands {
   /// Opens the `.ectemplate` file at [template] as a live instance, and answers it as a
-  /// [TemplateInstance]: the composition it plays in, and the warnings of the fonts the device
-  /// lacks.
+  /// [TemplateInstance]: the composition it plays in, the layer of it that is the instance, and the
+  /// warnings of the fonts the device lacks, all as the engine's `template.open` answers them.
   ///
   /// [values] sets controls as the instance is made, the same values the engine's `template.open`
   /// takes: a control's name, found in any case, and the text, number or colour to set, or the
@@ -52,10 +49,7 @@ extension TemplateCalls on TemplatesCommands {
   /// [CraftException] for whatever else the engine refuses: an [IoException] for a template
   /// outside the folders the engine was started in, a [CommandFailedException] for a value that
   /// does not suit its control, an [InvalidParamsException] for a media control given anything
-  /// but a file's path. An [InternalErrorException] when the open itself answered and the lookup
-  /// of the instance layer then failed: its sentence names the composition the open made and
-  /// says that the open stands in the project as a step of its history of its own, which an undo
-  /// takes back while it is still the newest.
+  /// but a file's path.
   Future<TemplateInstance> open(
     String template, {
     Map<String, Object?> values = const <String, Object?>{},
@@ -65,49 +59,17 @@ extension TemplateCalls on TemplatesCommands {
       _fields(template, values),
     );
     final ReplyValue answer = ReplyValue(EngineMethods.templateOpen, reply);
-    final int compId = answer['comp'].wholeNumber;
-    final ItemReference comp = ItemReference.id(compId);
+    final ItemReference comp = ItemReference.id(answer['comp'].wholeNumber);
     final ReplyValue? warnings = answer.optional('warnings');
     final List<Object?> fontWarnings = warnings == null || warnings.isNull
         ? const <Object?>[]
         : List<Object?>.unmodifiable(
             warnings.each((ReplyValue warning) => warning.json),
           );
-    // `essential.set` names the layer a control sits on, and `template.open` answers only the
-    // wrapper composition; the wrapper is the template's duplicate emptied of layers and holds
-    // exactly one, the instance, so the wrapper's one layer is the instance's.
-    //
-    // By now the engine has made the open and its undo step stands in the project, so whatever
-    // the lookup of that layer then answers — a refusal or an answer of the wrong shape — is
-    // told as a failure of the lookup, not of the open: the open stands, and an undo takes it
-    // back.
-    int layerId;
-    try {
-      final ReplyValue wrapper = ReplyValue(
-        EngineCommandIds.compInfo,
-        await engine.comp.info(comp: comp),
-      );
-      final List<ReplyValue> layers = wrapper['layers'].each(
-        (ReplyValue layer) => layer,
-      );
-      if (layers.isEmpty) {
-        throw answeredBadly(
-          EngineCommandIds.compInfo,
-          wrapper['layers'].value,
-          'a list that holds the instance layer',
-          field: 'layers',
-        );
-      }
-      layerId = layers.first['id'].wholeNumber;
-    } on CraftException catch (found) {
-      throw _openStands(compId, found);
-    }
-    return TemplateInstance._(
-      engine,
-      comp,
-      ItemReference.id(layerId),
-      fontWarnings,
+    final ItemReference layer = ItemReference.id(
+      answer['instance'].wholeNumber,
     );
+    return TemplateInstance._(engine, comp, layer, fontWarnings);
   }
 
   /// Opens the template at [template] afresh and renders its instance to a file, through the
@@ -198,47 +160,22 @@ final class TemplateInstance {
     extra: _place,
   );
 
-  /// Sets the media control named [control] to the image or video file at [path]: the engine
-  /// imports the file into the project first, as its own template runner imports a media
-  /// control's file, and then points the control at what it imported. The file lies in one of the
-  /// folders the engine was started in. Answers what the engine answered.
+  /// Sets the media control named [control] to the image or video file at [path], through the
+  /// engine's `template.setMedia`: the engine imports the file and points the control at what it
+  /// imported as one step of its history, as it applies a media value given to [TemplateCalls.open].
+  /// The file lies in one of the folders the engine was started in. Answers what the engine
+  /// answered, whose `item` is the item the import made.
   ///
-  /// The import and the set are two calls, and the engine takes whatever else it is asked between
-  /// them. The import is a step of its own, so it stands when the control then refuses it. The set
-  /// names the item the import made, and the engine refuses it once that item is gone: with an undo
-  /// of the import, and so with one past the open, and with another project in this one's place. So
-  /// what comes between turns the set to no other instance that has been given these ids, unless the
-  /// item's id has been given out again too.
-  ///
-  /// Throws a [CommandFailedException] of the command `file.import`, in the words of the engine's
-  /// template runner, when the file does not import or imports as no footage, a
-  /// [NotFoundException] when no control bears that name, and another [CraftException] for
-  /// whatever else the engine refuses.
-  Future<Object?> setMedia(String control, String path) async {
-    // What names a reply by key never refuses the call: a reply without the key, or one that is
-    // no object, reads as the call not naming it, and so as a file that did not import.
-    final Map<String, Object?> imported =
-        asJsonObject(await _engine.file.import_(paths: <String>[path])) ??
-        const <String, Object?>{};
-    final Object? failures = imported['errors'];
-    if (failures is List<Object?> && failures.isNotEmpty) {
-      throw _importRefused(
-        'control `$control`: cannot import $path: ${jsonEncode(failures.first)}',
-      );
-    }
-    final Object? items = imported['items'];
-    if (items is! List<Object?> || items.isEmpty) {
-      throw _importRefused(
-        'control `$control`: $path did not import as footage',
-      );
-    }
-    return _engine.essential.set_(
-      layer: layer,
-      control: ItemReference.name(control),
-      item: items.first,
-      extra: _place,
-    );
-  }
+  /// Throws a [CommandFailedException] when the file does not import or imports as no footage, a
+  /// [NotFoundException] when no control bears that name, and another [CraftException] for whatever
+  /// else the engine refuses, each in the engine's words.
+  Future<Object?> setMedia(String control, String path) =>
+      _engine.request(EngineMethods.templateSetMedia, <String, Object?>{
+        'layer': layer,
+        'control': control,
+        'path': path,
+        ..._place,
+      });
 
   /// Reads the controls the instance has, in the template's order, with the value each holds now:
   /// the template's own, or what [set] and [setMedia] put there.
@@ -323,23 +260,4 @@ final class TemplateControl {
 
   @override
   String toString() => 'TemplateControl($name, $type, $value)';
-}
-
-/// A media control's file the engine did not import, in the words the engine's own template runner
-/// refuses one with: no engine call answers this failure itself, so its detail is its message too.
-CommandFailedException _importRefused(String words) =>
-    CommandFailedException(EngineCommandIds.fileImport, words, message: words);
-
-/// The failure of the lookup of the instance layer of an open the engine answered, where [found]
-/// is what the lookup answered. The engine had made the composition before it answered, so the
-/// caller is told besides that the open stands in the project as composition [compId], a step of
-/// the history of its own, and that an undo takes it back while it is still the newest: an undo
-/// takes back the newest step, which is another edit's once one follows. No engine call answers that
-/// an earlier one stood: this package does, and its internal failure is how its own findings read.
-InternalErrorException _openStands(int compId, CraftException found) {
-  final String words =
-      '${found.message}; the open stands in the project as composition '
-      '$compId, a step of the history of its own, which an undo takes back while it is still the '
-      'newest';
-  return InternalErrorException(words, message: words);
 }

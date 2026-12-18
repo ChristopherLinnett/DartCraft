@@ -19,11 +19,30 @@ import 'package:path/path.dart' as p;
 
 import 'shell.dart';
 
+/// A place in a file, as the protocol gives one: a line and a character on it,
+/// each counted from zero.
+typedef SwiftPlace = ({int line, int character});
+
+/// The text a symbol covers, from its first place to the one after its last.
+typedef SwiftRange = ({SwiftPlace start, SwiftPlace end});
+
+/// Whether [place] is inside [range].
+bool swiftRangeHolds(SwiftRange range, SwiftPlace place) {
+  int order(SwiftPlace a, SwiftPlace b) => a.line != b.line
+      ? a.line.compareTo(b.line)
+      : a.character.compareTo(b.character);
+  return order(range.start, place) <= 0 && order(place, range.end) < 0;
+}
+
 /// A symbol a Swift file declares, as the server's nested answer to
 /// `textDocument/documentSymbol` gives it.
 final class SwiftSymbol {
-  /// The symbol [name] of [kind], with [children] declared inside it.
-  const SwiftSymbol(this.name, this.kind, this.children);
+  /// The symbol [name] of [kind], with [children] declared inside it, and the
+  /// [range] of the file it covers where the server gives one.
+  const SwiftSymbol(this.name, this.kind, this.children, [this.range]);
+
+  /// The text it covers, with everything declared inside it.
+  final SwiftRange? range;
 
   /// Its name as the server gives it: a function's, and an enum case's that
   /// carries values, with its argument labels after it (`Io(detail:)`), as
@@ -42,6 +61,11 @@ final class SwiftSymbol {
   /// as a class's.
   static const classKind = 5;
 
+  /// An extension, which the protocol has no kind for: the Swift server
+  /// answers it as a namespace, named by the type it extends as the file
+  /// writes it (`Outer.Inner`).
+  static const extensionKind = 3;
+
   /// An enum.
   static const enumKind = 10;
 
@@ -55,6 +79,17 @@ final class SwiftSymbol {
   /// class, an enum or a struct. No other kind holds a type that way.
   bool get isType =>
       kind == classKind || kind == enumKind || kind == structKind;
+
+  /// The name a symbol written inside it stands under, or null where it
+  /// stands under none: a type's own name, and an extension's, which is the
+  /// type it extends. A run names a class in an extension as it names one in
+  /// the extended type, so the extension adds the extended type's segments and
+  /// no empty one. A dotted name is a path through types, one segment each.
+  String? get nestsUnder => switch (kind) {
+    _ when isType => name,
+    extensionKind => name.replaceAll('.', '/'),
+    _ => null,
+  };
 }
 
 /// What [symbolsDeclaredIn] answers: the symbols each file declares, in the
@@ -254,12 +289,29 @@ List<SwiftSymbol>? _symbolsIn(Object? items) {
         final Object written => _symbolsIn(written),
       };
       if (children == null) return null;
-      symbols.add(SwiftSymbol(name, kind, children));
+      symbols.add(SwiftSymbol(name, kind, children, _rangeOf(item['range'])));
     } else {
       return null;
     }
   }
   return symbols;
+}
+
+/// The range the server writes as [range], or null where it writes none.
+SwiftRange? _rangeOf(Object? range) {
+  if (range case {'start': final Object? start, 'end': final Object? end}) {
+    final (from, to) = (swiftPlaceOf(start), swiftPlaceOf(end));
+    if (from != null && to != null) return (start: from, end: to);
+  }
+  return null;
+}
+
+/// The place the server writes as [place], or null where it writes none.
+SwiftPlace? swiftPlaceOf(Object? place) {
+  if (place case {'line': final int line, 'character': final int character}) {
+    return (line: line, character: character);
+  }
+  return null;
 }
 
 /// A conversation with a language server over its input and its output, as
