@@ -29,11 +29,15 @@ typedef DeclaredSuite = ({String name, Set<String> tests});
 /// those files, and the tests of XCTest style among the declared ones — for
 /// a run of XCTest lists a test a class inherits under that class, which no
 /// file declares a test of, and only XCTest inherits tests at all. Class
-/// names stand qualified as a suite's does (`Outer/Inner`).
+/// names stand qualified as a suite's does (`Outer/Inner`). Last stand, for
+/// each file in the order asked, the XCTest classes it declares inside a type
+/// or an extension, which a run names by their runtime names and so can be
+/// matched to no declared test.
 typedef DeclaredTests = ({
   List<List<DeclaredSuite>>? files,
   Set<String>? classes,
   Set<String>? xctest,
+  List<Set<String>>? nested,
   String? problem,
 });
 
@@ -59,8 +63,13 @@ Future<DeclaredTests> testsDeclaredIn(
 ) => askSwiftServer(
   shell,
   directory,
-  unknown: (problem) =>
-      (files: null, classes: null, xctest: null, problem: problem),
+  unknown: (problem) => (
+    files: null,
+    classes: null,
+    xctest: null,
+    nested: null,
+    problem: problem,
+  ),
   talk: (server) async {
     if (server.offers case {
       'capabilities': {
@@ -70,31 +79,58 @@ Future<DeclaredTests> testsDeclaredIn(
       final declared = <List<DeclaredSuite>>[];
       final classes = <String>{};
       final xctest = <String>{};
+      final nested = <Set<String>>[];
       for (final file in files) {
         final document = server.open(file);
         final answer = await server.askOf(_testsRequest, document);
         final suites = <DeclaredSuite>[];
-        if (!_collect(answer, null, suites, xctest)) {
+        final ofFile = <String>{};
+        if (!_collect(answer, null, suites, ofFile)) {
           throw FormatException(
             'its $_testsRequest of ${document.name} answered no list of '
             'tests',
           );
         }
         declared.add(suites);
-        _addClasses(await server.symbolsOf(document), '', classes);
+        xctest.addAll(ofFile);
+        final inFile = <String>{};
+        _addClasses(await server.symbolsOf(document), '', inFile);
+        classes.addAll(inFile);
+        nested.add(_nestedTests(inFile, ofFile));
       }
-      return (files: declared, classes: classes, xctest: xctest, problem: null);
+      return (
+        files: declared,
+        classes: classes,
+        xctest: xctest,
+        nested: nested,
+        problem: null,
+      );
     }
     return (
       files: null,
       classes: null,
       xctest: null,
+      nested: null,
       problem:
           'xcrun sourcekit-lsp does not offer $_testsRequest version '
           '$_testsVersion, which is what the gate reads',
     );
   },
 );
+
+/// The classes of [classes] written inside a type or an extension that
+/// declare a test of [xctest]. The server names the tests of such a class by
+/// the class alone (`Nested/testOne()`), so a class matches by its last
+/// segment.
+Set<String> _nestedTests(Set<String> classes, Set<String> xctest) {
+  final suites = {
+    for (final id in xctest) id.substring(0, id.lastIndexOf('/')),
+  };
+  return {
+    for (final name in classes)
+      if (name.contains('/') && suites.contains(name.split('/').last)) name,
+  };
+}
 
 /// Adds to [classes] the classes of [symbols], each named under [within]
 /// (empty, or ending in a slash) where it is in a type or an extension.

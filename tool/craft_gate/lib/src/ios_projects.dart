@@ -336,11 +336,15 @@ Future<bool> _testFilesHeld(
         place,
   ];
   if (unheld.isEmpty) return held;
-  final (:files, :classes, :xctest, :problem) = await testsDeclaredIn(
-    gate.shell,
-    [for (final place in unheld) File(p.join(project.folder.path, place))],
-    gate.root,
-  );
+  final (
+    :files,
+    :classes,
+    :xctest,
+    nested: _,
+    :problem,
+  ) = await testsDeclaredIn(gate.shell, [
+    for (final place in unheld) File(p.join(project.folder.path, place)),
+  ], gate.root);
   if (files == null) {
     gate.say(
       'gate: ios: ${app.name}: no test target builds '
@@ -369,6 +373,10 @@ Future<bool> _testFilesHeld(
 /// the run may list no test these files did not declare, or what ran there is
 /// another tree's build — that is said too, with the test's name and the
 /// app's.
+///
+/// An XCTest class a file declares inside a type or an extension is refused
+/// by name instead: a run names it by its runtime name, which no reading of
+/// the file gives, so none of its tests could be held to the run.
 ///
 /// A suite is asked after in each file that declares tests of it, so one that
 /// two files share, or two that share a name, are each held: what ran of the
@@ -399,7 +407,7 @@ Future<bool> suitesRan(
   final built = [
     for (final place in places) File(p.join(project.folder.path, place)),
   ];
-  final (:files, :classes, :xctest, :problem) = await testsDeclaredIn(
+  final (:files, :classes, :xctest, :nested, :problem) = await testsDeclaredIn(
     gate.shell,
     built,
     gate.root,
@@ -424,9 +432,20 @@ Future<bool> suitesRan(
     for (final suites in files)
       for (final suite in suites) ...suite.tests,
   };
+  final refused = nested!;
   var held = true;
   for (final (at, suites) in files.indexed) {
+    for (final nesting in refused[at]) {
+      gate.say(
+        'gate: ios: ${app.name}: the XCTest class $nesting, declared in '
+        '${_named(gate, built[at])}, stands inside a type or an extension, '
+        'which a run names by its runtime name, so no test of it can be '
+        'matched to what the run reports: declare it at file scope',
+      );
+      held = false;
+    }
     for (final (:name, :tests) in suites) {
+      if (refused[at].any((each) => each.split('/').last == name)) continue;
       if (tests.any(ran.contains)) continue;
       gate.say(
         'gate: ios: ${app.name}: the '
@@ -439,6 +458,10 @@ Future<bool> suitesRan(
   }
   for (final id in testsListed(read)!.difference(declared)) {
     if (_inherits(id, classes!, xctest!)) continue;
+    if (id.startsWith(_runtimeNamed) &&
+        refused.any((each) => each.isNotEmpty)) {
+      continue;
+    }
     gate.say(
       'gate: ios: ${app.name}: the test $id, listed by the result bundle '
       'of the run, is declared in no Swift file its test targets build: what '
@@ -448,6 +471,12 @@ Future<bool> suitesRan(
   }
   return held;
 }
+
+/// What a run's name of a class inside a type or an extension starts with:
+/// Swift's runtime name of a class. Where a file is refused for such a class,
+/// what the run lists under that name is that class's, which the refusal
+/// already says.
+const _runtimeNamed = '_TtC';
 
 /// Whether the listed test [id] is one a declared class inherits rather than
 /// declares: a run of XCTest lists each class by the tests it runs under it,

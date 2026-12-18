@@ -288,6 +288,11 @@ final class _Machine {
   /// The classes the language server's document symbols answer of a file.
   Map<String, List<String>> declaredClasses = {};
 
+  /// The document symbols the language server answers of a file where they
+  /// are not all classes at the top: what stands here replaces [declaredClasses]
+  /// for that file.
+  Map<String, List<Object?>> declaredSymbols = {};
+
   /// What the language server lists in a file beside [declaredSuites], by the
   /// file's name, and the version of its answers, null where it offers none.
   Map<String, Object?> listed = {};
@@ -689,10 +694,12 @@ final class _Machine {
             listedXCTestSuite(suite),
         ],
     version: listingVersion,
-    classesOf: (file) => [
-      for (final name in declaredClasses[file] ?? const <String>[])
-        listedClass(name),
-    ],
+    classesOf: (file) =>
+        declaredSymbols[file] ??
+        [
+          for (final name in declaredClasses[file] ?? const <String>[])
+            listedClass(name),
+        ],
   );
 
   String? read(String executable, List<String> arguments, Directory _) =>
@@ -3438,6 +3445,42 @@ void main() {
               ..skippedSuites = [if (skipped) 'LeftTests'];
             await fails([notRun('suite', 'LeftTests', 'Left.swift')]);
           }
+        });
+
+        test('an XCTest class inside a type or an extension is refused by '
+            'name, with its file, and the run\'s name for it is no other '
+            'fault', () async {
+          repo.build();
+          testsOnDisk(['Nested.swift', 'Kept.swift']);
+          machine
+            ..project = xcodeProject(tests: ['Nested.swift', 'Kept.swift'])
+            ..declaredXCTestSuites = {
+              'Nested.swift': ['Nested', 'InType'],
+              'Kept.swift': ['Kept'],
+            }
+            ..declaredSymbols = {
+              'Nested.swift': [
+                listedSymbol('Outer', SwiftSymbol.extensionKind, [
+                  listedClass('Nested'),
+                ]),
+                listedSymbol('Holds', SwiftSymbol.enumKind, [
+                  listedClass('InType'),
+                ]),
+              ],
+              'Kept.swift': [listedClass('Kept')],
+            }
+            ..ranSuites = ['Kept']
+            ..ranTests = [
+              '_TtCO10RunnerTests5Outer6Nested/aTest()',
+              '_TtCO10RunnerTests5Holds6InType/aTest()',
+            ];
+          String refused(String name) =>
+              'gate: ios: craft_plugin_example: the XCTest class $name, '
+              'declared in example/ios/RunnerTests/Nested.swift, stands '
+              'inside a type or an extension, which a run names by its '
+              'runtime name, so no test of it can be matched to what the run '
+              'reports: declare it at file scope';
+          await fails([refused('Outer/Nested'), refused('Holds/InType')]);
         });
 
         test('a suite in another, one of a name another has too, and a test '
