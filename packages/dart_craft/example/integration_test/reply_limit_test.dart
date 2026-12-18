@@ -25,22 +25,38 @@ void main() {
   /// a heap that has little room.
   const heldBeside = 2 * maxReplyBytes;
 
+  /// The most of the app heap the test of replies over the limit holds at once: [heldBeside], and the largest reply it
+  /// asks for, which the stand-in makes once it has let go of the one before.
+  const overTheLimitHolds = heldBeside + farOverTheLimit + 1;
+
+  /// The most of the app heap a test of one reply at the limit holds at once, taken as four times the limit: the
+  /// stand-in makes the reply as bytes, an mcp line also arrives as bytes and is made text whose reply is text again,
+  /// and a job's result is made text of the bytes. On an API 34 emulator each of these tests passed with 72 MiB free,
+  /// short of this and [headroom] together.
+  const atTheLimitHolds = 4 * maxReplyBytes;
+
+  /// The room a test leaves free beside what it holds, for what the app and the bridge allocate while it runs.
+  const headroom = maxReplyBytes;
+
   /// An engine for a test that asks for a reply of the limit or over it, or `null`, with the test marked skipped, on
-  /// an Android whose app heap is under the [needed] bytes: the stand-in engine makes the reply in that heap, and a
-  /// job's result as text besides, so its allocation runs out there, and a heap of 48 MB (an API 29 emulator's) is
-  /// such a device.
+  /// an Android whose app heap has less free, when the test starts, than the test [holds] at once with [headroom]
+  /// beside it: the stand-in engine makes the replies in that heap, so its allocation would run out there, as it does
+  /// on a heap of 48 MB (an API 29 emulator's).
   Future<(CraftEngine, Future<void> Function(CraftEngine))?> startForTheLimit({
-    int needed = 4 * maxReplyBytes,
+    int holds = atTheLimitHolds,
   }) async {
     final (engine, shutDown) = await start();
     final memory = await answered(
       engine.request('memory', {}),
       'the app heap\'s own room, asked before the reply sizes',
     ) as Map?;
-    final heap = memory?['heapMax'];
-    if (heap is int && heap < needed) {
+    final heapMax = memory?['heapMax'];
+    final heapUsed = memory?['heapUsed'];
+    final needed = holds + headroom;
+    if (heapMax is int && heapUsed is int && heapMax - heapUsed < needed) {
       markTestSkipped(
-        'the app heap is $heap bytes, under the $needed the test needs',
+        'the app heap has ${heapMax - heapUsed} bytes free, under the $needed '
+        'the test needs',
       );
       await answered(
         shutDown(engine),
@@ -81,9 +97,7 @@ void main() {
   boundedTest(
     'a reply over the limit is a typed error, and the next call answers',
     () async {
-      final started = await startForTheLimit(
-        needed: farOverTheLimit + heldBeside,
-      );
+      final started = await startForTheLimit(holds: overTheLimitHolds);
       if (started == null) return;
       final (engine, shutDown) = started;
       if (Platform.isAndroid) {

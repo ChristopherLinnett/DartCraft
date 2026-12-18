@@ -87,9 +87,10 @@ val ioWorkerName: String by lazy {
  *   reply the bridge refuses shows the change was made all the same.
  * - `edits`: answers the count of the document's edits, under `edits`.
  * - `memory`: answers what the runtime holds, in bytes: the most its heap may grow to under `heapMax`, and what it
- *   holds now under `heapUsed`, and under `chunksHeld` how many megabytes `hold` keeps: nothing else reads them, and
- *   a release build drops what is never read. It is how a program that measures large replies says what sets its
- *   limit.
+ *   holds now under `heapUsed`, read once the runtime has been asked to collect, so what an engine before let go of
+ *   is not counted as held, and under `chunksHeld` how many megabytes `hold` keeps: nothing else reads them, and a
+ *   release build drops what is never read. It is how a program that measures large replies says what sets its
+ *   limit, and how a test of one asks what is free.
  * - `utf8Check`: compares the bridge's count of a text's UTF-8 with what this runtime's own encoder makes (see
  *   [StandInEngine.utf8Check]): `samples` is how many, `below` those the count puts under the encoder's and `inexact`
  *   the well-formed ones it does not count to the byte. The encoder is Android's on a device and the JVM's in a unit
@@ -461,6 +462,7 @@ class StandInEngine(
             "edits" -> """{"edits":$edits}"""
             "memory" -> {
                 val runtime = Runtime.getRuntime()
+                runtime.gc()
                 """{"heapMax":${runtime.maxMemory()},"heapUsed":${runtime.totalMemory() - runtime.freeMemory()},"chunksHeld":${held.size}}"""
             }
             "utf8Check" -> utf8Check()
