@@ -1024,6 +1024,27 @@ void main() {
         );
         slice = await held();
       }
+
+      // Two new projects in a row, with nothing made in either: the engine alone tells them
+      // apart, by the identity it answers, and not a composition that is gone.
+      final CraftEngine core = (await answered(
+        CraftEngine.running(noun: effectsNoun),
+        'the running engines',
+      )).single;
+      Future<int> epoch() async => asInt(
+        asMap(await askTool(core.mcp, EngineTools.getState))['projectEpoch'],
+      );
+      final List<int> epochs = <int>[await epoch()];
+      for (int starting = 1; starting <= 2; starting++) {
+        await answered(engine.file.newProject(), 'the empty project $starting');
+        epochs.add(await epoch());
+      }
+      expect(epochs.toSet(), hasLength(3), reason: 'epochs $epochs');
+      await answered(
+        engine.file.saveAs(path: '$container/Empty.ecproj'),
+        'a save',
+      );
+      expect(await epoch(), epochs.last, reason: 'a save keeps the identity');
     },
     timeout: testLimit,
   );

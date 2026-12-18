@@ -534,6 +534,15 @@ final class DocumentCore {
   late final EffectsEngine engine;
 
   final _ProjectIdentity _identity = _ProjectIdentity();
+
+  /// Whether the round that runs has read the project's identity, which an answer that carries
+  /// ids is taken in only after: an id names an object of one project, and an answer read
+  /// without knowing which project it was read in may belong to a replacement that reuses the id.
+  bool _identityRead = false;
+
+  /// What the round's reads of the identity failed with, `null` when they did not, for the slices
+  /// whose answers the round withholds.
+  CraftException? _identityFailure;
   late final _JobsSource _jobs;
   late final _StateSource _state;
   late final _HistorySource _history;
@@ -1017,6 +1026,8 @@ final class DocumentCore {
         return RoundEnd.leftForLater;
       }
     }
+    _identityRead = false;
+    _identityFailure = null;
     final ({List<_Source<Object>> first, List<_IdSource<Object>> heavy}) plan =
         _plan();
     if (_disposed) {
@@ -1137,6 +1148,7 @@ final class DocumentCore {
         for (final _Source<Object> source in sources) source.asked,
       ]);
     } on CraftException catch (failure) {
+      _identityFailure ??= failure;
       for (final _Source<Object> source in sources) {
         changes.read(source.slices, failure);
       }
@@ -1158,31 +1170,48 @@ final class DocumentCore {
         if (source is! _IdSource<Object>) {
           final bool answered = _settle(source, answers[source]!, changes);
           projectAnswered |= answered && identical(source, _project);
-        }
-      }
-      if (closesByListing) {
-        _closeUnlisted(projectAnswered ? _project.listed : null, changes);
-      }
-      // A composition before what is held of its layers, which it lists.
-      for (final _Source<Object> source in sources) {
-        if (source is _CompositionSource &&
-            _isOpen(source) &&
-            _settle(source, answers[source]!, changes)) {
-          _closeLayersUnlistedBy(source, changes);
-        }
-      }
-      final PlayheadState? playhead = sources.contains(_state)
-          ? _state.last?.playhead
-          : null;
-      for (final _Source<Object> source in sources) {
-        if (source is _LayerHeldSource<Object> && _isOpen(source)) {
-          if (atAnotherTime != null &&
-              source is _TreeSource &&
-              source.isAtAnotherTime(answers[source]!, playhead)) {
-            atAnotherTime.add(source);
-            continue;
+          if (identical(source, _state) || identical(source, _project)) {
+            _identityRead |= answered;
+            _identityFailure ??= changes.failures[source.slices.first];
           }
-          _settle(source, answers[source]!, changes);
+        }
+      }
+      if (!_identityRead) {
+        // What an id names is known only in the project it was read in, and this round did not
+        // read which that is: nothing that carries an id is taken in, and each slice that holds one
+        // keeps what it had and shows why.
+        final CraftException withheld =
+            _identityFailure ?? _misread(_state.read.tool);
+        for (final _Source<Object> source in sources) {
+          if (source is _IdSource<Object> && _isOpen(source)) {
+            changes.read(source.slices, withheld);
+          }
+        }
+      } else {
+        if (closesByListing) {
+          _closeUnlisted(projectAnswered ? _project.listed : null, changes);
+        }
+        // A composition before what is held of its layers, which it lists.
+        for (final _Source<Object> source in sources) {
+          if (source is _CompositionSource &&
+              _isOpen(source) &&
+              _settle(source, answers[source]!, changes)) {
+            _closeLayersUnlistedBy(source, changes);
+          }
+        }
+        final PlayheadState? playhead = sources.contains(_state)
+            ? _state.last?.playhead
+            : null;
+        for (final _Source<Object> source in sources) {
+          if (source is _LayerHeldSource<Object> && _isOpen(source)) {
+            if (atAnotherTime != null &&
+                source is _TreeSource &&
+                source.isAtAnotherTime(answers[source]!, playhead)) {
+              atAnotherTime.add(source);
+              continue;
+            }
+            _settle(source, answers[source]!, changes);
+          }
         }
       }
       if (sources.contains(_jobs)) {

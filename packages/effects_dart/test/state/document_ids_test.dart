@@ -493,6 +493,61 @@ void main() {
     });
 
     test(
+      'and a round that reads no identity takes in no answer that carries an '
+      'id: what was held stays, with the round\'s error, and the replacement '
+      'that reused the ids meanwhile is found by the first identity read '
+      'after',
+      () async {
+        await listen();
+        final CompositionLayers before =
+            (held['layers']!.value! as CompositionLayers);
+        h.engine.replaceProject();
+        h.engine.state(asToolResult('no state', isError: true));
+        h.engine.project(asToolResult('no project', isError: true));
+        // The replacement's composition, under the same id, with other layers.
+        h.engine.composition(
+          withLayers(recorded('facts.fields.2.get_comp'), 3),
+        );
+        await h.edit();
+        for (final MapEntry<String, DocumentSlice<Object>> slice
+            in held.entries) {
+          expect(slice.value.isClosed, isFalse, reason: slice.key);
+          expect(slice.value.error.value, isNotNull, reason: slice.key);
+        }
+        expect(held['layers']!.value, before, reason: 'the old answer stays');
+
+        h.engine.state(recorded('facts.fields.0.get_state'));
+        h.engine.project(recorded('facts.fields.1.get_project'));
+        await h.edit();
+        expectAllClosed();
+      },
+    );
+
+    test('and before any identity was read, none: a slice asked for holds '
+        'nothing and shows why, until a round reads one', () async {
+      final Harness fresh = Harness();
+      fresh.engine
+        ..state(asToolResult('no state', isError: true))
+        ..project(asToolResult('no project', isError: true));
+      final DocumentSlice<CompositionLayers> layers = fresh.document
+          .composition(1)
+          .layers;
+      Calls(layers);
+      await settle();
+      expect(layers.value, isNull);
+      expect(layers.error.value, isNotNull);
+      expect(layers.isClosed, isFalse);
+
+      fresh.engine
+        ..state(recorded('facts.fields.0.get_state'))
+        ..project(recorded('facts.fields.1.get_project'));
+      await fresh.edit();
+      expect(layers.value, isNotNull);
+      expect(layers.error.value, isNull);
+      expect(layers.isClosed, isFalse);
+    });
+
+    test(
       'once, whichever read of the round finds the replacement first: one '
       'whose state read failed closes what was held, and the round that '
       'reads the state again closes nothing that was asked for since',
