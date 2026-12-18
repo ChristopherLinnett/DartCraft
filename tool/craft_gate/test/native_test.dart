@@ -285,8 +285,23 @@ final class _Machine {
   /// way, every subclass of it runs as its own.
   Map<String, List<String>> declaredXCTestSuites = {};
 
+  /// The line of its file at which the language server places the test of
+  /// each XCTest-style suite of [declaredXCTestSuites], by the file's name
+  /// and the suite's; a suite named in neither has no place.
+  Map<String, Map<String, int>> declaredXCTestAt = {};
+
   /// The classes the language server's document symbols answer of a file.
   Map<String, List<String>> declaredClasses = {};
+
+  /// What `swift-demangle` answers for the runtime names of a run's classes:
+  /// a name it is given that stands here is answered with the value, and any
+  /// other is answered as it stands, as the tool answers a name that is none.
+  Map<String, String> demangled = {};
+
+  /// The document symbols the language server answers of a file where they
+  /// are not all classes at the top: what stands here replaces [declaredClasses]
+  /// for that file.
+  Map<String, List<Object?>> declaredSymbols = {};
 
   /// What the language server lists in a file beside [declaredSuites], by the
   /// file's name, and the version of its answers, null where it offers none.
@@ -686,48 +701,53 @@ final class _Machine {
           for (final suite in declaredSuites[file] ?? const <String>[])
             listedSuite(suite),
           for (final suite in declaredXCTestSuites[file] ?? const <String>[])
-            listedXCTestSuite(suite),
+            listedXCTestSuite(suite, line: declaredXCTestAt[file]?[suite]),
         ],
     version: listingVersion,
-    classesOf: (file) => [
-      for (final name in declaredClasses[file] ?? const <String>[])
-        listedClass(name),
-    ],
+    classesOf: (file) =>
+        declaredSymbols[file] ??
+        [
+          for (final name in declaredClasses[file] ?? const <String>[])
+            listedClass(name),
+        ],
   );
 
-  String? read(String executable, List<String> arguments, Directory _) =>
-      switch ('$executable ${arguments.join(' ')}') {
-        final asked when asked.startsWith('xcrun xcresulttool get ') =>
-          _resultBundle(arguments),
-        'flutter config --machine' =>
-          !flutterAnswers
-              ? null
-              : flutterConfig ??
-                    jsonEncode({
-                      'android-sdk': ?sdk,
-                      'android-studio-dir': '/machine/studio',
-                      'jdk-dir': ?jdk,
-                    }),
-        final asked when asked.startsWith('/usr/bin/plutil -convert json ') =>
-          project == null ? null : jsonEncode(project),
-        'xcodebuild -version' => xcode ? 'Xcode 26.6\n' : null,
-        'xcodebuild -showsdks -json' => jsonEncode([
-          {'platform': 'macosx', 'canonicalName': 'macOS 26.5'},
-          if (platform) ...[
-            {'platform': 'iphoneos', 'canonicalName': 'iOS 26.5'},
-            {'platform': 'iphonesimulator', 'canonicalName': 'iOS 26.5'},
-          ],
-        ]),
-        'flutter --version --machine' => jsonEncode({
-          'flutterRoot': flutterRoot,
-        }),
-        'xcrun --find swift-format' =>
-          swiftFormat ? '/machine/swift-format\n' : null,
-        'swiftlint version' => swiftLint ? '0.65.1\n' : null,
-        'xcrun simctl list --json' =>
-          !simctlAnswers || lostListings-- > 0 ? null : simctl ?? _simctl,
-        final other => throw StateError('no test scripts a read of: $other'),
-      };
+  String? read(
+    String executable,
+    List<String> arguments,
+    Directory _,
+  ) => switch ('$executable ${arguments.join(' ')}') {
+    final asked when asked.startsWith('xcrun xcresulttool get ') =>
+      _resultBundle(arguments),
+    final asked when asked.startsWith('xcrun swift-demangle --compact ') =>
+      '${[for (final name in arguments.skip(2)) demangled[name] ?? name].join('\n')}\n',
+    'flutter config --machine' =>
+      !flutterAnswers
+          ? null
+          : flutterConfig ??
+                jsonEncode({
+                  'android-sdk': ?sdk,
+                  'android-studio-dir': '/machine/studio',
+                  'jdk-dir': ?jdk,
+                }),
+    final asked when asked.startsWith('/usr/bin/plutil -convert json ') =>
+      project == null ? null : jsonEncode(project),
+    'xcodebuild -version' => xcode ? 'Xcode 26.6\n' : null,
+    'xcodebuild -showsdks -json' => jsonEncode([
+      {'platform': 'macosx', 'canonicalName': 'macOS 26.5'},
+      if (platform) ...[
+        {'platform': 'iphoneos', 'canonicalName': 'iOS 26.5'},
+        {'platform': 'iphonesimulator', 'canonicalName': 'iOS 26.5'},
+      ],
+    ]),
+    'flutter --version --machine' => jsonEncode({'flutterRoot': flutterRoot}),
+    'xcrun --find swift-format' =>
+      swiftFormat ? '/machine/swift-format\n' : null,
+    'swiftlint version' => swiftLint ? '0.65.1\n' : null,
+    'xcrun simctl list --json' =>
+      !simctlAnswers || lostListings-- > 0 ? null : simctl ?? _simctl,
+    final other => throw StateError('no test scripts a read of: $other'),
+  };
 }
 
 /// The machine's three iOS simulators, as a refusal lists them: each with
@@ -3352,6 +3372,36 @@ void main() {
           await fails([unbuilt('Missing.swift')]);
         });
 
+        test('an unbuilt file whose only tests are an XCTest class inside a '
+            'type or an extension is a file that holds tests, as it is where '
+            'the class stands at file scope', () async {
+          repo.build();
+          testsOnDisk(['Built.swift', 'Missing.swift']);
+          machine
+            ..project = xcodeProject(tests: ['Built.swift'])
+            ..declaredSuites = {
+              'Built.swift': ['BuiltTests'],
+            }
+            ..declaredXCTestSuites = {
+              'Missing.swift': ['Nested'],
+            }
+            ..declaredXCTestAt = {
+              'Missing.swift': {'Nested': 2},
+            }
+            ..declaredSymbols = {
+              'Missing.swift': [
+                listedSymbol(
+                  'Outer',
+                  SwiftSymbol.extensionKind,
+                  [listedClass('Nested', (1, 3))],
+                  (0, 4),
+                ),
+              ],
+            }
+            ..ranSuites = ['BuiltTests'];
+          await fails([unbuilt('Missing.swift')]);
+        });
+
         test('a file the project lists and no target builds is no more '
             'built than one it does not list', () async {
           repo.build();
@@ -3438,6 +3488,224 @@ void main() {
               ..skippedSuites = [if (skipped) 'LeftTests'];
             await fails([notRun('suite', 'LeftTests', 'Left.swift')]);
           }
+        });
+
+        /// What the stage says of the XCTest class [name] of Nested.swift.
+        String refused(String name) =>
+            'gate: ios: craft_plugin_example: the XCTest class $name, '
+            'declared in example/ios/RunnerTests/Nested.swift, stands '
+            'inside a type or an extension, which a run names by its '
+            'runtime name, so no test of it can be matched to what the run '
+            'reports: declare it at file scope';
+
+        /// What the stage says of the listed test [id], which no file of the
+        /// test targets declares.
+        String foreign(String id) =>
+            'gate: ios: craft_plugin_example: the test $id, listed by the '
+            'result bundle of the run, is declared in no Swift file its test '
+            'targets build: what ran there is another build, and its passing '
+            'says nothing of this tree';
+
+        /// What the stage says of the result of the run whose suite is a
+        /// runtime name that the demangler reads as [name], and which [file]
+        /// of the tree declares where one does.
+        String inRun(String name, [String? file]) =>
+            'gate: ios: craft_plugin_example: the run names $name by its '
+            'runtime name: an XCTest class nested in a type or an extension'
+            '${file == null ? '' : ', declared in example/ios/RunnerTests/$file'}'
+            ', which the gate refuses; declare it at file scope';
+
+        int demanglings() => questions()
+            .where((each) => each.startsWith('xcrun swift-demangle '))
+            .length;
+
+        test('an XCTest class inside a type or an extension is refused by '
+            'name, with its file, and again by what the run names it, the '
+            'demangler asked once', () async {
+          repo.build();
+          testsOnDisk(['Nested.swift', 'Kept.swift']);
+          machine
+            ..project = xcodeProject(tests: ['Nested.swift', 'Kept.swift'])
+            ..declaredXCTestSuites = {
+              'Nested.swift': ['Nested', 'InType'],
+              'Kept.swift': ['Kept'],
+            }
+            ..declaredXCTestAt = {
+              'Nested.swift': {'Nested': 2, 'InType': 7},
+            }
+            ..declaredSymbols = {
+              'Nested.swift': [
+                listedSymbol(
+                  'Outer',
+                  SwiftSymbol.extensionKind,
+                  [listedClass('Nested', (1, 3))],
+                  (0, 4),
+                ),
+                listedSymbol(
+                  'Holds',
+                  SwiftSymbol.enumKind,
+                  [listedClass('InType', (6, 8))],
+                  (5, 9),
+                ),
+              ],
+              'Kept.swift': [listedClass('Kept')],
+            }
+            ..demangled = {
+              '_TtCO10RunnerTests5Outer6Nested': 'RunnerTests.Outer.Nested',
+              '_TtCO10RunnerTests5Holds6InType': 'RunnerTests.Holds.InType',
+            }
+            ..ranSuites = ['Kept']
+            ..ranTests = [
+              '_TtCO10RunnerTests5Outer6Nested/aTest()',
+              '_TtCO10RunnerTests5Holds6InType/aTest()',
+            ];
+          await fails([
+            refused('Outer/Nested'),
+            refused('Holds/InType'),
+            inRun('RunnerTests.Outer.Nested', 'Nested.swift'),
+            inRun('RunnerTests.Holds.InType', 'Nested.swift'),
+          ]);
+          expect(demanglings(), 1);
+        });
+
+        test('a nested XCTest subclass that declares no test of its own is '
+            'refused by its run result, which names the file that declares '
+            'the class, as one no file declares names none, and a result no '
+            'demangler reads is still warned of', () async {
+          repo.build();
+          testsOnDisk(['Sub.swift']);
+          machine
+            ..project = xcodeProject(tests: ['Sub.swift'])
+            ..declaredSymbols = {
+              'Sub.swift': [
+                listedSymbol(
+                  'Outer',
+                  SwiftSymbol.enumKind,
+                  [listedClass('Sub', (1, 1))],
+                  (0, 2),
+                ),
+              ],
+            }
+            ..demangled = {
+              '_TtCO10RunnerTests5Outer3Sub': 'RunnerTests.Outer.Sub',
+              '_TtCO10RunnerTests5Outer4Gone': 'RunnerTests.Outer.Gone',
+            }
+            ..ranSuites = []
+            ..ranTests = [
+              '_TtCO10RunnerTests5Outer3Sub/aTest()',
+              '_TtCO10RunnerTests5Outer3Sub/bTest()',
+              '_TtCO10RunnerTests5Outer4Gone/aTest()',
+              'Elsewhere/aTest()',
+            ];
+          await fails([
+            inRun('RunnerTests.Outer.Sub', 'Sub.swift'),
+            inRun('RunnerTests.Outer.Gone'),
+            foreign('Elsewhere/aTest()'),
+          ]);
+          expect(demanglings(), 1);
+        });
+
+        test(
+          'the same nested class of two modules is refused in the run '
+          'under each full name, with the file of the target of that '
+          'module, and one of a module no target builds names none',
+          () async {
+            repo.build();
+            testsOnDisk(['Nested.swift', 'Other.swift']);
+            final project = xcodeProject(tests: ['Nested.swift']);
+            (project['objects']! as Map<String, Object?>)
+              ..['F_Other.swift'] = {
+                'isa': 'PBXFileReference',
+                'lastKnownFileType': 'sourcecode.swift',
+                'path': 'Other.swift',
+                'sourceTree': '<group>',
+              }
+              ..['B_Other.swift'] = {
+                'isa': 'PBXBuildFile',
+                'fileRef': 'F_Other.swift',
+              }
+              ..['P_Other'] = {
+                'isa': 'PBXSourcesBuildPhase',
+                'files': ['B_Other.swift'],
+              }
+              ..['T_Other'] = {
+                'isa': 'PBXNativeTarget',
+                'name': 'OtherTests',
+                'productType': 'com.apple.product-type.bundle.unit-test',
+                'buildPhases': ['P_Other'],
+              };
+            final objects = project['objects']! as Map<String, Object?>;
+            (objects['G_RunnerTests']! as Map<String, Object?>)['children'] = [
+              'F_Nested.swift',
+              'F_Other.swift',
+            ];
+            (objects['ROOT']! as Map<String, Object?>)['targets'] = [
+              'T_Runner',
+              'T_Tests',
+              'T_Other',
+            ];
+            Object extension(String name, int at) => listedSymbol(
+              'Outer',
+              SwiftSymbol.extensionKind,
+              [listedClass(name, (at + 1, at + 3))],
+              (at, at + 4),
+            );
+            machine
+              ..project = project
+              ..declaredSymbols = {
+                'Nested.swift': [extension('Nested', 0)],
+                'Other.swift': [extension('Nested', 0)],
+              }
+              ..demangled = {
+                '_TtCO10RunnerTests5Outer6Nested': 'RunnerTests.Outer.Nested',
+                '_TtCO10OtherTests5Outer6Nested': 'OtherTests.Outer.Nested',
+                '_TtCO5Third5Outer6Nested': 'Third.Outer.Nested',
+              }
+              ..ranSuites = []
+              ..ranTests = [
+                '_TtCO10RunnerTests5Outer6Nested/aTest()',
+                '_TtCO10OtherTests5Outer6Nested/aTest()',
+                '_TtCO5Third5Outer6Nested/aTest()',
+              ];
+            await fails([
+              inRun('RunnerTests.Outer.Nested', 'Nested.swift'),
+              inRun('OtherTests.Outer.Nested', 'Other.swift'),
+              inRun('Third.Outer.Nested'),
+            ]);
+            expect(demanglings(), 1);
+          },
+        );
+
+        test('a nested class that holds no test is not refused beside a '
+            'class of its name at file scope, whose suite is held to the '
+            'run as ever', () async {
+          repo.build();
+          testsOnDisk(['Same.swift']);
+          machine
+            ..project = xcodeProject(tests: ['Same.swift'])
+            ..declaredXCTestSuites = {
+              'Same.swift': ['Same'],
+            }
+            ..declaredXCTestAt = {
+              'Same.swift': {'Same': 2},
+            }
+            ..declaredSymbols = {
+              'Same.swift': [
+                listedClass('Same', (1, 3)),
+                listedSymbol(
+                  'Outer',
+                  SwiftSymbol.enumKind,
+                  [listedClass('Same', (5, 5))],
+                  (4, 6),
+                ),
+              ],
+            }
+            ..ranSuites = ['Same'];
+          expect(await run(['ios'], repo.withSimulator('UDID-AIR')), 0);
+          expect(demanglings(), 0);
+          said.clear();
+          machine.ranSuites = [];
+          await fails([notRun('suite', 'Same', 'Same.swift')]);
         });
 
         test('a suite in another, one of a name another has too, and a test '

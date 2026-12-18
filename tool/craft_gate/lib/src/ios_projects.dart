@@ -336,11 +336,16 @@ Future<bool> _testFilesHeld(
         place,
   ];
   if (unheld.isEmpty) return held;
-  final (:files, :classes, :xctest, :problem) = await testsDeclaredIn(
-    gate.shell,
-    [for (final place in unheld) File(p.join(project.folder.path, place))],
-    gate.root,
-  );
+  final (
+    :files,
+    :classes,
+    :xctest,
+    :nested,
+    :classesIn,
+    :problem,
+  ) = await testsDeclaredIn(gate.shell, [
+    for (final place in unheld) File(p.join(project.folder.path, place)),
+  ], gate.root);
   if (files == null) {
     gate.say(
       'gate: ios: ${app.name}: no test target builds '
@@ -350,7 +355,10 @@ Future<bool> _testFilesHeld(
     return false;
   }
   for (final (at, declared) in files.indexed) {
-    if (declared.isEmpty) continue;
+    // The suites leave out the tests of a class inside a type or an extension,
+    // which only the run comparison does without: a file holds tests where it
+    // declares a suite or such a class.
+    if (declared.isEmpty && nested![at].isEmpty) continue;
     gate.say(
       'gate: ios: ${app.name}: ${file(unheld[at])} holds tests and is built by '
       'no test target of ${_named(gate, project.file)}, so no run of them is '
@@ -369,6 +377,15 @@ Future<bool> _testFilesHeld(
 /// the run may list no test these files did not declare, or what ran there is
 /// another tree's build — that is said too, with the test's name and the
 /// app's.
+///
+/// An XCTest class a file declares inside a type or an extension is refused
+/// by name instead, the tests that class itself holds (by where the language
+/// server places them, never by a name) with it: a run names it by its
+/// runtime name, which no reading of the file gives, so none of its tests
+/// could be held to the run. And each result of the run whose suite is such a
+/// runtime name is refused under its own demangled name, module included,
+/// whether or not a file declares tests of it (a subclass that inherits all
+/// its tests declares none).
 ///
 /// A suite is asked after in each file that declares tests of it, so one that
 /// two files share, or two that share a name, are each held: what ran of the
@@ -399,11 +416,8 @@ Future<bool> suitesRan(
   final built = [
     for (final place in places) File(p.join(project.folder.path, place)),
   ];
-  final (:files, :classes, :xctest, :problem) = await testsDeclaredIn(
-    gate.shell,
-    built,
-    gate.root,
-  );
+  final (:files, :classes, :xctest, :nested, :classesIn, :problem) =
+      await testsDeclaredIn(gate.shell, built, gate.root);
   if (files == null) {
     gate.say(
       'gate: ios: ${app.name}: the suites its test targets build are not '
@@ -424,8 +438,18 @@ Future<bool> suitesRan(
     for (final suites in files)
       for (final suite in suites) ...suite.tests,
   };
+  final refused = nested!;
   var held = true;
   for (final (at, suites) in files.indexed) {
+    for (final nesting in refused[at]) {
+      gate.say(
+        'gate: ios: ${app.name}: the XCTest class $nesting, declared in '
+        '${_named(gate, built[at])}, stands inside a type or an extension, '
+        'which a run names by its runtime name, so no test of it can be '
+        'matched to what the run reports: declare it at file scope',
+      );
+      held = false;
+    }
     for (final (:name, :tests) in suites) {
       if (tests.any(ran.contains)) continue;
       gate.say(
@@ -437,8 +461,51 @@ Future<bool> suitesRan(
       held = false;
     }
   }
-  for (final id in testsListed(read)!.difference(declared)) {
-    if (_inherits(id, classes!, xctest!)) continue;
+  final unmatched = [
+    for (final id in testsListed(read)!.difference(declared))
+      if (!_inherits(id, classes!, xctest!)) id,
+  ];
+  // A run names a class inside a type or an extension by its runtime name,
+  // whatever declares it and whatever its module, so a result whose suite
+  // Apple's demangler reads as a Swift name is itself a refusal, under the
+  // name the demangler gives it. The demangler is asked for that wording only:
+  // no result is ever left unsaid.
+  final runtimeNamed = await demangledNames(gate.shell, gate.root, {
+    for (final id in unmatched) _suiteOf(id),
+  });
+  // The module of a result is the name of the test target that builds the
+  // file, so a result is tied to a file only by that module and the class's
+  // whole path together, and only where exactly one file has both; the file
+  // is added to the line and nothing is ever matched by less.
+  final declaredBy = <String, Set<String>>{};
+  for (final (at, inFile) in classesIn!.indexed) {
+    for (final target in targets.where((each) => each.builds(places[at]))) {
+      for (final path in inFile) {
+        declaredBy
+            .putIfAbsent(
+              '${target.name}.${path.replaceAll('/', '.')}',
+              () => {},
+            )
+            .add(_named(gate, built[at]));
+      }
+    }
+  }
+  final refusedInRun = <String>{};
+  for (final id in unmatched) {
+    final named = runtimeNamed[_suiteOf(id)];
+    if (named != null) {
+      if (refusedInRun.add(named)) {
+        final files = declaredBy[named] ?? const <String>{};
+        gate.say(
+          'gate: ios: ${app.name}: the run names $named by its runtime name: '
+          'an XCTest class nested in a type or an extension'
+          '${files.length == 1 ? ', declared in ${files.single}' : ''}, which '
+          'the gate refuses; declare it at file scope',
+        );
+        held = false;
+      }
+      continue;
+    }
     gate.say(
       'gate: ios: ${app.name}: the test $id, listed by the result bundle '
       'of the run, is declared in no Swift file its test targets build: what '
@@ -447,6 +514,12 @@ Future<bool> suitesRan(
     held = false;
   }
   return held;
+}
+
+/// The suite of the listed test [id]: all of it before its last slash.
+String _suiteOf(String id) {
+  final at = id.lastIndexOf('/');
+  return at < 0 ? id : id.substring(0, at);
 }
 
 /// Whether the listed test [id] is one a declared class inherits rather than

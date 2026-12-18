@@ -2854,7 +2854,7 @@ void main() {
           Object? took([Object? _]) {
             openSteps.forEach(history.edit);
             behindTheOpen();
-            return <String, Object?>{'comp': 7};
+            return <String, Object?>{'comp': 7, 'instance': 8};
           }
 
           // The steps an open makes stand once the open is answered: none while it waits.
@@ -2862,13 +2862,6 @@ void main() {
         }
         if (history.command(command, params) case final Object answered) {
           return answered;
-        }
-        if (command == EngineCommandIds.compInfo) {
-          return <String, Object?>{
-            'layers': <Object?>[
-              {'id': 8},
-            ],
-          };
         }
         // A control is read and set on the layer of an instance alone, named in its composition:
         // what the engine answers a layer that holds none, as the text layer of another.

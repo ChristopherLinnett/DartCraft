@@ -12,6 +12,7 @@
 /// suite.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'shell.dart';
@@ -29,11 +30,19 @@ typedef DeclaredSuite = ({String name, Set<String> tests});
 /// those files, and the tests of XCTest style among the declared ones — for
 /// a run of XCTest lists a test a class inherits under that class, which no
 /// file declares a test of, and only XCTest inherits tests at all. Class
-/// names stand qualified as a suite's does (`Outer/Inner`).
+/// names stand qualified as a suite's does (`Outer/Inner`). Last stand, for
+/// each file in the order asked, the XCTest classes it declares inside a type
+/// or an extension, which a run names by their runtime names and so can be
+/// matched to no declared test: a class stands there where the server places
+/// an XCTest test inside it, and the tests of such a class are left out of
+/// the suites and of [xctest]. And, for each file, every class it declares,
+/// named as [classes] are.
 typedef DeclaredTests = ({
   List<List<DeclaredSuite>>? files,
   Set<String>? classes,
   Set<String>? xctest,
+  List<Set<String>>? nested,
+  List<Set<String>>? classesIn,
   String? problem,
 });
 
@@ -59,8 +68,14 @@ Future<DeclaredTests> testsDeclaredIn(
 ) => askSwiftServer(
   shell,
   directory,
-  unknown: (problem) =>
-      (files: null, classes: null, xctest: null, problem: problem),
+  unknown: (problem) => (
+    files: null,
+    classes: null,
+    xctest: null,
+    nested: null,
+    classesIn: null,
+    problem: problem,
+  ),
   talk: (server) async {
     if (server.offers case {
       'capabilities': {
@@ -70,25 +85,47 @@ Future<DeclaredTests> testsDeclaredIn(
       final declared = <List<DeclaredSuite>>[];
       final classes = <String>{};
       final xctest = <String>{};
+      final nested = <Set<String>>[];
+      final classesIn = <Set<String>>[];
       for (final file in files) {
         final document = server.open(file);
+        final placed = <_PlacedClass>[];
+        _addClasses(await server.symbolsOf(document), '', placed);
+        classes.addAll([for (final each in placed) each.name]);
+        classesIn.add({for (final each in placed) each.name});
         final answer = await server.askOf(_testsRequest, document);
         final suites = <DeclaredSuite>[];
-        if (!_collect(answer, null, suites, xctest)) {
+        final ofFile = <String>{};
+        final refused = <String>{};
+        if (!_collect(answer, null, suites, ofFile, (item) {
+          final owner = _ownerOf(placed, item);
+          if (owner != null) refused.add(owner);
+          return owner != null;
+        })) {
           throw FormatException(
             'its $_testsRequest of ${document.name} answered no list of '
             'tests',
           );
         }
         declared.add(suites);
-        _addClasses(await server.symbolsOf(document), '', classes);
+        xctest.addAll(ofFile);
+        nested.add(refused);
       }
-      return (files: declared, classes: classes, xctest: xctest, problem: null);
+      return (
+        files: declared,
+        classes: classes,
+        xctest: xctest,
+        nested: nested,
+        classesIn: classesIn,
+        problem: null,
+      );
     }
     return (
       files: null,
       classes: null,
       xctest: null,
+      nested: null,
+      classesIn: null,
       problem:
           'xcrun sourcekit-lsp does not offer $_testsRequest version '
           '$_testsVersion, which is what the gate reads',
@@ -96,17 +133,69 @@ Future<DeclaredTests> testsDeclaredIn(
   },
 );
 
-/// Adds to [classes] the classes of [symbols], each named under [within]
-/// where it is in a type it declares.
+/// What Apple's demangler (`xcrun swift-demangle`) reads each of [names] as,
+/// module included (`Module.Outer.Nested`); one demangler run asks every
+/// name. A name it does not read as a Swift name is left out, and so are all
+/// of them where the tool does not answer a line for each.
+Future<Map<String, String>> demangledNames(
+  Shell shell,
+  Directory directory,
+  Set<String> names,
+) async {
+  final asked = names.toList();
+  if (asked.isEmpty) return const {};
+  final answer = await shell.read('xcrun', [
+    'swift-demangle',
+    '--compact',
+    ...asked,
+  ], directory: directory);
+  if (answer == null) return const {};
+  final lines = const LineSplitter().convert(answer);
+  if (lines.length != asked.length) return const {};
+  return {
+    for (final (at, name) in asked.indexed)
+      if (lines[at] != name) name: lines[at],
+  };
+}
+
+/// A class of a file with the name it stands under and the symbol that
+/// places it.
+typedef _PlacedClass = ({String name, SwiftSymbol symbol});
+
+/// The class that holds the test [item] by where the server places it: the
+/// innermost class whose range holds the test's first place, and the name of
+/// that class where it is written inside a type or an extension, which is
+/// the one a run names by its runtime name. Null for a test no class holds,
+/// one in a class at file scope, or one the server gives no place.
+String? _ownerOf(List<_PlacedClass> classes, Map<Object?, Object?> item) {
+  final start = switch (item['location']) {
+    {'range': {'start': final Object? start}} => swiftPlaceOf(start),
+    _ => null,
+  };
+  if (start == null) return null;
+  _PlacedClass? owner;
+  for (final each in classes) {
+    final range = each.symbol.range;
+    if (range != null && swiftRangeHolds(range, start)) owner = each;
+  }
+  return owner != null && owner.name.contains('/') ? owner.name : null;
+}
+
+/// Adds to [classes] the classes of [symbols], in the order the file
+/// declares them, each named under [within] (empty, or ending in a slash)
+/// where it is in a type or an extension.
 void _addClasses(
   List<SwiftSymbol> symbols,
   String within,
-  Set<String> classes,
+  List<_PlacedClass> classes,
 ) {
   for (final symbol in symbols) {
-    final inside = symbol.isType ? '$within${symbol.name}' : within;
-    if (symbol.kind == SwiftSymbol.classKind) classes.add(inside);
-    _addClasses(symbol.children, '$inside/', classes);
+    final name = symbol.nestsUnder;
+    final inside = name == null ? within : '$within$name';
+    if (symbol.kind == SwiftSymbol.classKind) {
+      classes.add((name: inside, symbol: symbol));
+    }
+    _addClasses(symbol.children, name == null ? within : '$inside/', classes);
   }
 }
 
@@ -115,21 +204,26 @@ void _addClasses(
 /// server writes. A test's identifier ends with its parameter list, and a
 /// suite's never does. Of [xctest] it adds the identifier of every test the
 /// server gives XCTest's style, the tests that run of every subclass of the
-/// class that declares them.
+/// class that declares them. A test of that style that [refuses] — one a
+/// class inside a type or an extension holds — is left out of both: a run
+/// reports it under a name no reading of the file gives.
 bool _collect(
   Object? items,
   String? within,
   List<DeclaredSuite> suites,
   Set<String> xctest,
+  bool Function(Map<Object?, Object?> test) refuses,
 ) {
   if (items is! List<Object?>) return false;
   final tests = <String>{};
   for (final item in items) {
     if (item case {'id': final String id, 'children': final Object? children}) {
       if (!id.endsWith(')')) {
-        if (!_collect(children, id, suites, xctest)) return false;
+        if (!_collect(children, id, suites, xctest, refuses)) return false;
       } else {
-        if (item['style'] == _xctestStyle) xctest.add(id);
+        final isXCTest = item['style'] == _xctestStyle;
+        if (isXCTest && refuses(item)) continue;
+        if (isXCTest) xctest.add(id);
         if (within == null) {
           suites.add((name: id, tests: {id}));
         } else {

@@ -12,21 +12,18 @@ import 'support/engine_life.dart';
 import 'support/expectations.dart';
 import 'support/recording_transport.dart';
 
-/// What `template.open` answers: the wrapper composition and the warnings of a font the device
-/// lacks.
+/// What `template.open` answers: the wrapper composition, the layer of it that is the instance, and
+/// the warnings of a font the device lacks.
 const Map<String, Object?> openAnswer = <String, Object?>{
   'comp': 3,
+  'instance': 7,
   'warnings': <Object?>[
     <String, Object?>{'font': 'Zippy'},
   ],
 };
 
-/// What `comp.info` answers of the wrapper: its one layer, the instance.
-const Map<String, Object?> wrapperAnswer = <String, Object?>{
-  'layers': <Object?>[
-    <String, Object?>{'id': 7},
-  ],
-};
+/// What `template.setMedia` answers: the item the import made, as `essential.set` answers it.
+const Map<String, Object?> setMediaAnswer = <String, Object?>{'item': 163.0};
 
 /// What `essential.instance` answers: three controls, one of each kind.
 const Map<String, Object?> instanceAnswer = <String, Object?>{
@@ -74,11 +71,11 @@ const String photoPath = '/container/photo.png';
 RecordingTransport standIn({
   Map<String, Object?> methods = const <String, Object?>{
     'template.open': openAnswer,
+    'template.setMedia': setMediaAnswer,
   },
   Map<String, Object?> commands = const <String, Object?>{},
 }) {
   final Map<String, Object?> byCommand = <String, Object?>{
-    'comp.info': wrapperAnswer,
     'essential.set': 'ok',
     'essential.instance': instanceAnswer,
     ...commands,
@@ -120,53 +117,25 @@ Matcher step(String command, Map<String, Object?> params) =>
 /// Matches the `exec` requests of exactly these steps, in order.
 Matcher steps(List<Matcher> expected) => orderedEquals(expected);
 
-/// Matches the failure of a media control's file that did not import: the `file.import` command
-/// refused, with exactly [words] as both its detail and its message.
-Matcher notImported(String words) => isA<CommandFailedException>()
-    .having((CommandFailedException e) => e.command, 'command', 'file.import')
-    .having((CommandFailedException e) => e.detail, 'detail', words)
-    .having((CommandFailedException e) => e.message, 'message', words)
-    .having((CommandFailedException e) => e.step, 'step', isNull);
-
 Future<TemplateInstance> opened(RecordingTransport transport) =>
     EffectsEngine(transport).templates.open(templatePath);
 
 void main() {
   group('open', () {
-    test('sends the template alone, and no values when there are none, then '
-        'finds the instance layer of the wrapper it answered', () async {
+    test('sends the template alone, and no values when there are none, and '
+        'asks nothing else: the instance layer is the one the engine '
+        'answered', () async {
       final RecordingTransport transport = standIn();
       final TemplateInstance card = await opened(transport);
-      expect(transport.requests.first.method, 'template.open');
+      expect(transport.requests.map((Sent request) => request.method), <String>[
+        'template.open',
+      ], reason: 'no command is sent to find the instance layer');
       expect(jsonDecode(transport.requests.first.json), <String, Object?>{
         'template': templatePath,
       });
-      expect(
-        commandsSent(transport),
-        steps(<Matcher>[
-          step('comp.info', <String, Object?>{'comp': 3}),
-        ]),
-      );
       expect(card.comp, const ItemReference.id(3));
       expect(card.layer, const ItemReference.id(7));
       expect(card.warnings, openAnswer['warnings']);
-    });
-
-    test('takes the first layer of the wrapper as the instance, as the '
-        'parent\'s SDKs do', () async {
-      final TemplateInstance card = await opened(
-        standIn(
-          commands: <String, Object?>{
-            'comp.info': <String, Object?>{
-              'layers': <Object?>[
-                <String, Object?>{'id': 7},
-                <String, Object?>{'id': 8},
-              ],
-            },
-          },
-        ),
-      );
-      expect(card.layer, const ItemReference.id(7));
     });
 
     test('sends the values it is given', () async {
@@ -185,19 +154,13 @@ void main() {
         'wrote them `3` or `3.0`', () async {
       final RecordingTransport transport = standIn(
         methods: <String, Object?>{
-          'template.open': <String, Object?>{'comp': 3.0},
-        },
-        commands: <String, Object?>{
-          'comp.info': <String, Object?>{
-            'layers': <Object?>[
-              <String, Object?>{'id': 7.0},
-            ],
-          },
+          'template.open': <String, Object?>{'comp': 3.0, 'instance': 7.0},
         },
       );
       final TemplateInstance card = await opened(transport);
       await card.set('Name', 'Sam');
       expect(card.comp, const ItemReference.id(3));
+      expect(card.layer, const ItemReference.id(7));
       expect(card.warnings, isEmpty);
       expect(
         commandsSent(transport).last,
@@ -220,19 +183,31 @@ void main() {
           ),
           (
             'an answer that names no composition',
-            <String, Object?>{},
+            <String, Object?>{'instance': 7},
             '`template.open`: the engine replied with nothing for `comp` where a '
                 'whole number was expected',
           ),
           (
             'a composition that is no whole number',
-            <String, Object?>{'comp': 3.5},
+            <String, Object?>{'comp': 3.5, 'instance': 7},
             '`template.open`: the engine replied with a number for `comp` where a '
                 'whole number was expected',
           ),
           (
+            'an answer that names no instance',
+            <String, Object?>{'comp': 3},
+            '`template.open`: the engine replied with nothing for `instance` where a '
+                'whole number was expected',
+          ),
+          (
+            'an instance that is no whole number',
+            <String, Object?>{'comp': 3, 'instance': 'seven'},
+            '`template.open`: the engine replied with text for `instance` where a '
+                'whole number was expected',
+          ),
+          (
             'warnings that are no list',
-            <String, Object?>{'comp': 3, 'warnings': 'Zippy'},
+            <String, Object?>{'comp': 3, 'instance': 7, 'warnings': 'Zippy'},
             '`template.open`: the engine replied with text for `warnings` where a '
                 'list was expected',
           ),
@@ -244,70 +219,6 @@ void main() {
         await expectLater(opened(transport), throwsA(internalError(words)));
       });
     }
-
-    // What the failure of the lookup says besides its own reason, once the open has answered
-    // composition 3 as every stand-in here answers it.
-    const String openStands =
-        '; the open stands in the project as composition 3, a step of the history of its own, '
-        'which an undo takes back while it is still the newest';
-
-    for (final (String why, Object? reply, String reason)
-        in <(String, Object?, String)>[
-          (
-            'a wrapper that holds no layer',
-            <String, Object?>{'layers': <Object?>[]},
-            '`comp.info`: the engine replied with a list for `layers` where a list '
-                'that holds the instance layer was expected',
-          ),
-          (
-            'a wrapper that lists no layers',
-            <String, Object?>{},
-            '`comp.info`: the engine replied with nothing for `layers` where a '
-                'list was expected',
-          ),
-          (
-            'a layer that names no id',
-            <String, Object?>{
-              'layers': <Object?>[<String, Object?>{}],
-            },
-            '`comp.info`: the engine replied with nothing for `layers[0].id` '
-                'where a whole number was expected',
-          ),
-        ]) {
-      test('tells the caller the open stands when $why', () async {
-        final RecordingTransport transport = standIn(
-          commands: <String, Object?>{'comp.info': reply},
-        );
-        await expectLater(
-          opened(transport),
-          throwsA(internalError('$reason$openStands')),
-        );
-      });
-    }
-
-    test('tells the caller the open stands when the lookup of the layer is '
-        'refused', () async {
-      const CraftException refused = NotFoundException(
-        'no composition 3',
-        message: 'no composition 3',
-      );
-      final RecordingTransport transport = RecordingTransport(
-        answerRequest: (String method, Map<String, Object?> params) {
-          if (method == 'template.open') {
-            return openAnswer;
-          }
-          throw refused;
-        },
-      );
-      await expectLater(
-        opened(transport),
-        throwsA(internalError('no composition 3$openStands')),
-      );
-      expect(transport.requests.map((Sent request) => request.method), <String>[
-        'template.open',
-        'exec',
-      ], reason: 'the open was answered, and it was the lookup that failed');
-    });
 
     test('refuses a value that is not JSON by where it sits, and sends '
         'nothing', () async {
@@ -333,7 +244,11 @@ void main() {
       ),
       const IoException('outside the folders', message: 'io'),
       const InvalidParamsException('`values` must be an object', message: 'x'),
-      const CommandFailedException('file.import', 'd', message: 'failed'),
+      const CommandFailedException(
+        'essential.importTemplate',
+        'd',
+        message: 'failed',
+      ),
     ]) {
       test('lets the engine\'s refusal reach the caller as it is: '
           '${failure.runtimeType}', () async {
@@ -359,7 +274,7 @@ void main() {
       await card.set('Opacity', 40);
       await card.set('Accent Color', const HexColor('#ff8800'));
       expect(
-        commandsSent(transport).skip(1).toList(),
+        commandsSent(transport),
         steps(<Matcher>[
           step('essential.set', <String, Object?>{
             'layer': 7,
@@ -383,20 +298,14 @@ void main() {
       );
     });
 
-    test(
-      'finds the instance layer once, when the template is opened',
-      () async {
-        final RecordingTransport transport = standIn();
-        final TemplateInstance card = await opened(transport);
-        await card.set('Name', 'Sam');
-        await card.set('Name', 'Wilma');
-        expect(commandIds(transport), <String>[
-          'comp.info',
-          'essential.set',
-          'essential.set',
-        ]);
-      },
-    );
+    test('names the layer the open answered, and asks the engine for no other '
+        'layer', () async {
+      final RecordingTransport transport = standIn();
+      final TemplateInstance card = await opened(transport);
+      await card.set('Name', 'Sam');
+      await card.set('Name', 'Wilma');
+      expect(commandIds(transport), <String>['essential.set', 'essential.set']);
+    });
 
     test('leaves a null value out, and sends one that is `jsonNull`', () async {
       final RecordingTransport transport = standIn();
@@ -405,9 +314,7 @@ void main() {
       await card.set('Name', jsonNull);
       expect(
         <Object?>[
-          for (final Map<String, Object?> sent in commandsSent(
-            transport,
-          ).skip(1))
+          for (final Map<String, Object?> sent in commandsSent(transport))
             sent['params'],
         ],
         <Object?>[
@@ -436,120 +343,50 @@ void main() {
   });
 
   group('setMedia', () {
-    const Map<String, Object?> imported = <String, Object?>{
-      'comps': <Object?>[],
-      'errors': <Object?>[],
-      'items': <Object?>[163.0],
-    };
-
-    test('imports the file, then points the control at what was imported, '
-        'whether the engine wrote the item `163` or `163.0`', () async {
-      final RecordingTransport transport = standIn(
-        commands: <String, Object?>{'file.import': imported},
-      );
-      final TemplateInstance card = await opened(transport);
-      expect(await card.setMedia('Photo', photoPath), 'ok');
-      expect(
-        commandsSent(transport).skip(1).toList(),
-        steps(<Matcher>[
-          step('file.import', <String, Object?>{
-            'paths': <String>[photoPath],
-          }),
-          step('essential.set', <String, Object?>{
-            'layer': 7,
-            'control': 'Photo',
-            'item': 163,
-            'comp': 3,
-          }),
-        ]),
-      );
-    });
-
-    test('refuses a file the engine could not import in the words of its own '
-        'template runner, with the error as the JSON it came in, and sets '
-        'nothing', () async {
-      final RecordingTransport transport = standIn(
-        commands: <String, Object?>{
-          'file.import': <String, Object?>{
-            'errors': <Object?>['$photoPath: unsupported media'],
-            'items': <Object?>[],
-          },
-        },
-      );
-      final TemplateInstance card = await opened(transport);
-      await expectLater(
-        card.setMedia('Photo', photoPath),
-        throwsA(
-          notImported(
-            'control `Photo`: cannot import $photoPath: '
-            '"$photoPath: unsupported media"',
-          ),
-        ),
-      );
-      expect(commandIds(transport), <String>['comp.info', 'file.import']);
-    });
-
-    test('refuses an error that is no text as the JSON it is', () async {
-      final RecordingTransport transport = standIn(
-        commands: <String, Object?>{
-          'file.import': <String, Object?>{
-            'errors': <Object?>[
-              <String, Object?>{'path': photoPath},
-            ],
-          },
-        },
-      );
-      final TemplateInstance card = await opened(transport);
-      await expectLater(
-        card.setMedia('Photo', photoPath),
-        throwsA(
-          notImported(
-            'control `Photo`: cannot import $photoPath: {"path":"$photoPath"}',
-          ),
-        ),
-      );
-    });
-
-    for (final (String why, Object? reply) in <(String, Object?)>[
-      (
-        'no items',
-        <String, Object?>{'errors': <Object?>[], 'items': <Object?>[]},
-      ),
-      ('no items key', <String, Object?>{}),
-      ('an answer that is no object', 'imported'),
-    ]) {
-      test('refuses a file that imports as no footage ($why) in the same '
-          'words, and sets nothing', () async {
-        final RecordingTransport transport = standIn(
-          commands: <String, Object?>{'file.import': reply},
-        );
-        final TemplateInstance card = await opened(transport);
-        await expectLater(
-          card.setMedia('Photo', photoPath),
-          throwsA(
-            notImported(
-              'control `Photo`: $photoPath did not import as footage',
-            ),
-          ),
-        );
-        expect(commandIds(transport), <String>['comp.info', 'file.import']);
-      });
-    }
-
-    test('lets the engine\'s refusal of the import reach the caller as it '
-        'is', () async {
+    test('sends the one template.setMedia, naming the instance, the control '
+        'and the file, and answers what the engine answered', () async {
       final RecordingTransport transport = standIn();
       final TemplateInstance card = await opened(transport);
-      const IoException refusal = IoException(
-        'outside the folders',
-        message: 'io',
-      );
-      transport.failure = refusal;
-      await expectLater(
-        card.setMedia('Photo', photoPath),
-        throwsA(same(refusal)),
-      );
+      expect(await card.setMedia('Photo', photoPath), setMediaAnswer);
+      expect(transport.requests.map((Sent request) => request.method), <String>[
+        'template.open',
+        'template.setMedia',
+      ], reason: 'the engine imports the file itself: no import is sent');
+      expect(jsonDecode(transport.requests.last.json), <String, Object?>{
+        'layer': 7,
+        'control': 'Photo',
+        'path': photoPath,
+        'comp': 3,
+      });
     });
+
+    for (final CraftException refusal in <CraftException>[
+      const CommandFailedException(
+        'template.setMedia',
+        'the engine\'s own words for a file that did not import',
+        message: 'the engine\'s own words for a file that did not import',
+      ),
+      const NotFoundException(
+        'no control named `Nope` (controls: Name, Photo)',
+        message: 'not found',
+      ),
+      const IoException('outside the folders', message: 'io'),
+    ]) {
+      test('lets the engine\'s refusal reach the caller as it is, and tries '
+          'nothing else: ${refusal.runtimeType}', () async {
+        final RecordingTransport transport = standIn();
+        final TemplateInstance card = await opened(transport);
+        transport.failure = refusal;
+        await expectLater(
+          card.setMedia('Photo', photoPath),
+          throwsA(same(refusal)),
+        );
+        expect(
+          transport.requests.map((Sent request) => request.method),
+          <String>['template.open', 'template.setMedia'],
+        );
+      });
+    }
   });
 
   group('controls', () {
