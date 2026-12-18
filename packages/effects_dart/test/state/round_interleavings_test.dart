@@ -72,23 +72,29 @@ final class WalkedEngine {
   /// The ids of the tasks a read of the jobs has applied.
   final List<String> applied = <String>[];
 
-  static final String _state = withField(
+  static final String _state = asBridgeAnswers(
+    'get_state',
     withField(
-      recorded('facts.fields.0.get_state'),
-      <Object>['state', 'times'],
-      <String, Object?>{'1': marker},
+      withField(
+        recorded('facts.fields.0.get_state'),
+        <Object>['state', 'times'],
+        <String, Object?>{'1': marker},
+      ),
+      <Object>['app', 'commands'],
+      serialMarker,
     ),
-    <Object>['app', 'commands'],
-    serialMarker,
   );
-  static final String _project = withField(
-    withField(recorded('facts.fields.1.get_project'), <Object>[
-      'items',
-      0,
-      'name',
-    ], 'V$marker'),
-    <Object>['time'],
-    serialMarker,
+  static final String _project = asBridgeAnswers(
+    'get_project',
+    withField(
+      withField(recorded('facts.fields.1.get_project'), <Object>[
+        'items',
+        0,
+        'name',
+      ], 'V$marker'),
+      <Object>['time'],
+      serialMarker,
+    ),
   );
   static final String _composition = withField(
     withField(recorded('facts.fields.2.get_comp'), <Object>[

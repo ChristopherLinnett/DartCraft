@@ -2,9 +2,10 @@
 // engine through the plugin equals what the engine answers when it is asked another way, after an
 // edit, an undo, a redo, a save and a reopen; every field a read of the state layer reads is in the
 // replies of the engine at the pin, as the recordings the gate's stand-ins answer with hold it;
-// and the bridge's own reads change nothing. Nothing in this file asks which platform it runs on,
-// so it is, with `engine_test.dart` and `state_jobs_test.dart`, the test of every platform the
-// package starts an engine on.
+// the bridge's own reads change nothing; and the engine refuses, changing nothing, a jump and a
+// cancel's undo that name a state its history has moved on from. Nothing in this file asks which
+// platform it runs on, so it is, with `engine_test.dart` and `state_jobs_test.dart`, the test of
+// every platform the package starts an engine on.
 //
 // What the comparison can and cannot tell. The engine's MCP tools are its commands under another
 // name (`get_state` is `editor.state`, `get_project` is `project.summary`, `get_comp` is
@@ -23,9 +24,11 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'dart:ui' show Size;
 
 import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart/src/core_transport.dart';
 import 'package:effects_dart/src/engine_methods.dart';
 import 'package:effects_dart/src/engine_platforms.dart';
 import 'package:effects_dart/src/state/document_reads.dart';
@@ -150,6 +153,76 @@ Future<Object?> command(
   core.request(EngineMethods.exec, RunStep(id, params: params).toJson()),
   'command $id, asked of the engine',
 );
+
+/// The engine's history as the test reads its listing, [reply], an answer of
+/// `edit.history.list`: the id of each state in its order, the one the document is in, and the one
+/// that was made from, `null` for the first.
+({List<String> ids, String current, String? previous}) historyOf(
+  Object? reply,
+) {
+  final Map<String, Object?> listing = asMap(reply);
+  final List<Object?> states = asList(listing['states']);
+  final List<String> ids = <String>[
+    for (final Object? state in states) asMap(state)['id']! as String,
+  ];
+  final Map<String, Object?> current = asMap(states[asInt(listing['current'])]);
+  final Object? parent = current['parent'];
+  return (
+    ids: ids,
+    current: current['id']! as String,
+    previous: parent == null ? null : ids[asInt(parent)],
+  );
+}
+
+/// The engine's transport, which hands on everything as it is but the first undo it is sent:
+/// before that it makes [_another] past the document, as another holder of the engine whose call
+/// lands between a read of the history and the undo does.
+final class _MovesBeforeUndo implements EngineTransport {
+  _MovesBeforeUndo(this._core, this._another) : _engine = CoreTransport(_core);
+
+  final CraftEngine _core;
+  final CoreTransport _engine;
+  final RunStep _another;
+  bool _moved = false;
+
+  @override
+  Future<Object?> request(String method, Map<String, Object?> params) async {
+    if (!_moved &&
+        method == EngineMethods.exec &&
+        params['command'] == EngineCommandIds.editUndo) {
+      _moved = true;
+      await command(_core, _another.command, _another.params);
+    }
+    return _engine.request(method, params);
+  }
+
+  @override
+  Future<String?> mcp(String line) => _engine.mcp(line);
+
+  @override
+  Future<Object?> mcpJson(
+    Object? message, {
+    Object? Function(Object? reply)? thenParse,
+  }) => _engine.mcpJson(message, thenParse: thenParse);
+
+  @override
+  Future<EngineJob> startJob(String method, Map<String, Object?> params) =>
+      _engine.startJob(method, params);
+
+  @override
+  Future<FrameData> frame(Map<String, Object?> params, FrameLayout layout) =>
+      _engine.frame(params, layout);
+
+  @override
+  Future<ui.Image> frameImage(Map<String, Object?> params) =>
+      _engine.frameImage(params);
+
+  @override
+  Future<Recovery> recovery() => _engine.recovery();
+
+  @override
+  Future<void> shutDown() => _engine.shutDown();
+}
 
 /// What the engine answers about the document, each in a call of its own, none of them the
 /// document's round.
@@ -878,17 +951,17 @@ void main() {
       await everyReplyIsAsRecorded(moment);
     }
 
-    // A save and a reopen may have made another document of it, as far as the document can tell,
-    // so the round that finds it closes every slice that holds an id: the slices of what follows
-    // are asked for once that round has closed the ones before.
-    Future<Slices> slicesAfterAnother(Slices before) async {
+    // The engine replaces the project when it opens a file, and the round that finds the new
+    // identity closes every slice that holds an id: the slices of what follows are asked for once
+    // that round has closed the ones before.
+    Future<Slices> slicesAfterReplacement(Slices before) async {
       await eventually(() async {
         expect(
           before.holdingAnId.where(
             (String name) => !before.all[name]!.isClosed,
           ),
           isEmpty,
-          reason: 'a round found another document and left these open',
+          reason: 'a round found another project and left these open',
         );
       });
       return Slices(document, scene);
@@ -918,10 +991,16 @@ void main() {
     // After a save, which names the document, and after it is opened again.
     final String file = '$container/Alpha.ecproj';
     await answered(engine.file.saveAs(path: file), 'the saved document');
-    slices = await slicesAfterAnother(slices);
+    await answered(document.refresh(), 'the round after the save');
+    // A save is the same project under a name, so the engine keeps its identity and no id changed.
+    expect(
+      slices.holdingAnId.where((String name) => slices.all[name]!.isClosed),
+      isEmpty,
+      reason: 'a save closed slices of the project it saved',
+    );
     await slicesEqualTheEngine(slices, 'after a save');
     await answered(engine.file.open(path: file), 'the opened document');
-    slices = await slicesAfterAnother(slices);
+    slices = await slicesAfterReplacement(slices);
     await slicesEqualTheEngine(slices, 'after a reopen');
 
     expect(
@@ -939,6 +1018,109 @@ void main() {
       );
     });
   }, timeout: testLimit);
+
+  boundedTest(
+    'the engine tells a replaced project by the identity it answers: opening '
+    'the project that is open, in a row, closes every slice that holds an id, '
+    'and a save under another name closes none',
+    () async {
+      final Directory scratch = Directory.systemTemp.createTempSync('lr13-');
+      addTearDown(() => scratch.deleteSync(recursive: true));
+      final String container = '${scratch.path}/container';
+      final EffectsDocument document = await made(
+        EffectsDocument.start(folders: foldersIn(container)),
+        'the started document',
+        end: (held) => held.dispose(),
+      );
+      final EffectsEngine engine = document.engine;
+      Future<int> makeComposition(String what) async => asInt(
+        asMap(
+          await answered(
+            engine.comp.new_(
+              name: 'Held',
+              width: 640,
+              height: 360,
+              frameRate: 30,
+              duration: 2,
+            ),
+            what,
+          ),
+        )['comp'],
+      );
+      int comp = await makeComposition('the made composition');
+
+      /// The slice of the composition's figures, listened to and read once.
+      Future<DocumentSlice<CompositionState>> held() async {
+        final DocumentSlice<CompositionState> slice = document
+            .composition(comp)
+            .settings;
+        slice.addListener(() {});
+        await answered(document.refresh(), 'the round that reads the slice');
+        expect(slice.isClosed, isFalse);
+        expect(slice.value, isNotNull);
+        return slice;
+      }
+
+      DocumentSlice<CompositionState> slice = await held();
+      final String file = '$container/Held.ecproj';
+      await answered(engine.file.saveAs(path: file), 'the saved project');
+      await answered(document.refresh(), 'the round after the save');
+      expect(slice.isClosed, isFalse, reason: 'a save keeps the identity');
+      await answered(
+        engine.file.saveAs(path: '$container/Renamed.ecproj'),
+        'the project saved under another name',
+      );
+      await answered(document.refresh(), 'the round after the second save');
+      expect(
+        slice.isClosed,
+        isFalse,
+        reason: 'so does a save under another name',
+      );
+
+      // The same file opened again and again: each opening is a new project, whose history, path
+      // and compositions are the last one's.
+      for (int opening = 1; opening <= 2; opening++) {
+        await answered(engine.file.open(path: file), 'the opening $opening');
+        await answered(document.refresh(), 'the round after opening $opening');
+        expect(slice.isClosed, isTrue, reason: 'opening $opening replaced it');
+        slice = await held();
+      }
+      for (int starting = 1; starting <= 2; starting++) {
+        await answered(engine.file.newProject(), 'the new project $starting');
+        await answered(
+          document.refresh(),
+          'the round after new project $starting',
+        );
+        expect(slice.isClosed, isTrue, reason: 'new project $starting');
+        comp = await makeComposition(
+          'the composition of new project $starting',
+        );
+        slice = await held();
+      }
+
+      // Two new projects in a row, with nothing made in either: the engine alone tells them
+      // apart, by the identity it answers, and not a composition that is gone.
+      final CraftEngine core = (await answered(
+        CraftEngine.running(noun: effectsNoun),
+        'the running engines',
+      )).single;
+      Future<int> epoch() async => asInt(
+        asMap(await askTool(core.mcp, EngineTools.getState))['projectEpoch'],
+      );
+      final List<int> epochs = <int>[await epoch()];
+      for (int starting = 1; starting <= 2; starting++) {
+        await answered(engine.file.newProject(), 'the empty project $starting');
+        epochs.add(await epoch());
+      }
+      expect(epochs.toSet(), hasLength(3), reason: 'epochs $epochs');
+      await answered(
+        engine.file.saveAs(path: '$container/Empty.ecproj'),
+        'a save',
+      );
+      expect(await epoch(), epochs.last, reason: 'a save keeps the identity');
+    },
+    timeout: testLimit,
+  );
 
   boundedTest(
     'the bridge\'s own reads, props, get, frame, timings, commands and '
@@ -1181,6 +1363,144 @@ void main() {
     },
     timeout: testLimit,
   );
+
+  group('the engine refuses, changing nothing, a call that names a state its '
+      'history has moved on from', () {
+    /// A started document, which ends its engine as the test ends, the core's own engine, the one
+    /// the document started, and the made composition's id with its one layer's.
+    Future<({EffectsDocument document, CraftEngine core, int comp, int layer})>
+    started() async {
+      final Directory scratch = Directory.systemTemp.createTempSync('moved-');
+      addTearDown(() => scratch.deleteSync(recursive: true));
+      final EffectsDocument document = await made(
+        EffectsDocument.start(folders: foldersIn('${scratch.path}/container')),
+        'the started document',
+        end: (held) => held.dispose(),
+      );
+      final CraftEngine core = (await answered(
+        CraftEngine.running(noun: effectsNoun),
+        'the running engines',
+      )).single;
+      final int comp = asInt(
+        asMap(
+          await command(core, EngineCommandIds.compNew, <String, Object?>{
+            'name': 'Moved',
+            'width': 640,
+            'height': 360,
+            'frameRate': 30,
+            'duration': 4,
+          }),
+        )['comp'],
+      );
+      final int layer = asInt(
+        asMap(
+          await command(core, EngineCommandIds.layerNewSolid, <String, Object?>{
+            'name': 'Fill',
+          }),
+        )['layer'],
+      );
+      return (document: document, core: core, comp: comp, layer: layer);
+    }
+
+    /// An edit made past the document, which no round of it reads.
+    const RunStep another = RunStep(
+      EngineCommandIds.layerNewSolid,
+      params: <String, Object?>{'name': 'Past the document'},
+    );
+
+    boundedTest('a jump to a step of the history slice\'s value, after an edit '
+        'no round read', () async {
+      final (:document, :core, comp: _, layer: _) = await started();
+      final DocumentSlice<HistoryState> history = document.history;
+      void listener() {}
+      history.addListener(listener);
+      addTearDown(() => history.removeListener(listener));
+      await answered(document.refresh(), 'the refreshed document');
+      final HistoryState shown = history.value!;
+      final ({List<String> ids, String current, String? previous}) read =
+          historyOf(await command(core, EngineCommandIds.editHistoryList));
+      expect(read.ids, hasLength(shown.steps.length));
+
+      await command(core, another.command, another.params);
+      final Object? moved = await command(
+        core,
+        EngineCommandIds.editHistoryList,
+      );
+      expect(history.value, same(shown), reason: 'no round read the edit');
+
+      final CommandFailedException refusal =
+          await refusalOf<CommandFailedException>(
+            document.goTo(shown.steps.first),
+            'the jump to the first state',
+          );
+      expect(refusal.command, EngineCommandIds.editHistoryGoto);
+      // The engine's own words for a jump to that state that expects the one the value shows.
+      expect(
+        refusal.message,
+        (await refusalOf<CommandFailedException>(
+          command(core, EngineCommandIds.editHistoryGoto, <String, Object?>{
+            'id': read.ids.first,
+            'expect': read.current,
+          }),
+          'the same jump, asked of the engine',
+        )).message,
+      );
+      expect(
+        await command(core, EngineCommandIds.editHistoryList),
+        moved,
+        reason: 'the refused jump changed nothing',
+      );
+    }, timeout: testLimit);
+
+    boundedTestWidgets('a cancel\'s undo of a drag\'s step, after an edit '
+        'that reached the engine between the cancel\'s read of the history '
+        'and its undo', (WidgetTester tester) async {
+      final (document: _, :core, :comp, :layer) = await started();
+      final EffectsDocument moving = EffectsDocument(
+        _MovesBeforeUndo(core, another),
+      );
+      addTearDown(
+        () => answered(moving.dispose(), 'the document over the hook, ended'),
+      );
+      final TimelineController timeline = TimelineController(moving);
+      addTearDown(timeline.dispose);
+      final DocumentGesture<double> drag = timeline.beginMove(
+        composition: comp,
+        layers: <int>[layer],
+        frameRate: 30,
+      )..update(1);
+      await pumpUntil(
+        tester,
+        () => drag.answered == 1,
+        'the drag\'s call, answered',
+      );
+      final ({List<String> ids, String current, String? previous}) dragged =
+          historyOf(await command(core, EngineCommandIds.editHistoryList));
+
+      final CommandFailedException refusal =
+          await refusalOf<CommandFailedException>(
+            drag.cancel(),
+            'the cancel of the drag',
+          );
+      expect(refusal.command, EngineCommandIds.editUndo);
+      expect(drag.error.value, same(refusal));
+      // The engine's own words for the undo that expects the state the drag's step made.
+      expect(
+        refusal.message,
+        (await refusalOf<CommandFailedException>(
+          command(core, EngineCommandIds.editUndo, <String, Object?>{
+            'expect': dragged.current,
+          }),
+          'the same undo, asked of the engine',
+        )).message,
+      );
+      // The drag's step stands, and the edit made past the document on it: nothing was undone.
+      final ({List<String> ids, String current, String? previous}) after =
+          historyOf(await command(core, EngineCommandIds.editHistoryList));
+      expect(after.previous, dragged.current);
+      expect(after.ids, hasLength(dragged.ids.length + 1));
+    }, timeout: testLimit);
+  });
 }
 
 /// The uid of the mask in the property tree of [answer]: the one group the engine marks as a mask.

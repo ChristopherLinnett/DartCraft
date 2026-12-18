@@ -43,8 +43,9 @@
 // does, fails by the name of the line.
 //
 // The replies are written as the engine wrote them, but for the folder it ran in (above), and
-// nothing else in them is normalised: the ids of the history's states are addresses and the tasks'
-// `seconds` are timings, which differ in every run of the same recipe. What holds the recordings to
+// nothing else in them is normalised: the tasks' `seconds` are timings, which differ in every run
+// of the same recipe, and the engine counts the ids of the history's states up through a session,
+// so a line that names one names it as the reply before it gave it. What holds the recordings to
 // the engine is the shape of a reply, never its values
 // (`example/integration_test/reply_shapes.dart`), and what holds the parsers to the recordings is
 // the gate's tests, so a field the engine renamed fails a parser by name there.

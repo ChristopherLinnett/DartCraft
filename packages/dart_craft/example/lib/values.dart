@@ -45,6 +45,7 @@ String _whatToDo(CraftException refusal) => switch (refusal) {
   GpuException() => 'choose another GPU: ${refusal.message}',
   ReplyTooLargeException() => 'ask for it in parts: ${refusal.message}',
   InternalErrorException() => 'report this: ${refusal.message}',
+  BusyException() => 'ask again once the job has ended: ${refusal.message}',
   ProjectReplacedException() =>
     'open it again in the project open now: ${refusal.message}',
 };
