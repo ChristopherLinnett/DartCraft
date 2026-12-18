@@ -121,7 +121,7 @@ List<String> _drawingIn(LibraryElement library) => [
 ];
 
 /// An issue or a pull request as GitHub links one in text: `#` and its number after a repository's name
-/// (`craftbridge#512`, `owner/name#7`) or standing alone (`#77`). After a slash it is an engine's path
+/// (`name#12`, `owner/name#12`) or standing alone (`#12`). After a slash it is an engine's path
 /// (`effects/#1`), which names none.
 final _namedIssue = RegExp(r'(?:\b[A-Za-z][\w.-]*|(?<![^\s(\[]))#\d+\b');
 
@@ -209,9 +209,9 @@ void main() {
       await resolvedLibrary('test/support/issue_in_doc.dart', _issuesNamedBy),
       [
         'issue_in_doc.dart names #5',
-        'Waiting names craftbridge#512',
-        'Waiting names #77',
-        'Waiting.counted names DartCraft#289',
+        'Waiting names parent#12',
+        'Waiting names #34',
+        'Waiting.counted names name#56',
       ],
     );
   });

@@ -4,9 +4,9 @@
 /// A library that waits on #5.
 library;
 
-/// Waits on craftbridge#512 and on #77.
+/// Waits on parent#12 and on #34.
 class Waiting {
-  /// Counted once ChristopherLinnett/DartCraft#289 is merged.
+  /// Counted once owner/name#56 is merged.
   int counted = 0;
 
   /// The engine's path `effects/#1/blurriness`, which names no issue.
