@@ -1134,6 +1134,30 @@ final class DocumentCore {
     }
   }
 
+  /// Gives [failure] to the slices a round that could not fill them leaves as they were: those of
+  /// [sources], and every open id slice the round left for a later read, which no line of this
+  /// round holds. Every way a round fails goes through here, so that no path keeps a list of its
+  /// own; [onlyIds] leaves the slices of reads that hold no id to the failures of their own reads.
+  void _fail(
+    List<_Source<Object>> sources,
+    CraftException failure,
+    _Changes changes, {
+    bool onlyIds = false,
+  }) {
+    for (final _Source<Object> source in <_Source<Object>>[
+      ...sources,
+      ..._deferred,
+    ]) {
+      if (source is _IdSource<Object>) {
+        if (_isOpen(source)) {
+          changes.read(source.slices, failure);
+        }
+      } else if (!onlyIds) {
+        changes.read(source.slices, failure);
+      }
+    }
+  }
+
   /// Makes the reads of [sources] in one line and takes in what they answered: values, failures
   /// and closed slices, and then tells the listeners. Answers the first failure, or `null`.
   ///
@@ -1154,9 +1178,7 @@ final class DocumentCore {
       ]);
     } on CraftException catch (failure) {
       _identityFailure ??= failure;
-      for (final _Source<Object> source in sources) {
-        changes.read(source.slices, failure);
-      }
+      _fail(sources, failure, changes);
     }
     if (_disposed) {
       return null;
@@ -1185,16 +1207,12 @@ final class DocumentCore {
         // What an id names is known only in the project it was read in, and this round did not
         // read which that is: nothing that carries an id is taken in, and each slice that holds one
         // keeps what it had and shows why.
-        final CraftException withheld =
-            _identityFailure ?? _misread(_state.read.tool);
-        for (final _Source<Object> source in <_Source<Object>>[
-          ...sources,
-          ..._deferred,
-        ]) {
-          if (source is _IdSource<Object> && _isOpen(source)) {
-            changes.read(source.slices, withheld);
-          }
-        }
+        _fail(
+          sources,
+          _identityFailure ?? _misread(_state.read.tool),
+          changes,
+          onlyIds: true,
+        );
       } else {
         if (closesByListing) {
           _closeUnlisted(projectAnswered ? _project.listed : null, changes);

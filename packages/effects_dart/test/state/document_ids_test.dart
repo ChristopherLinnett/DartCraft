@@ -549,6 +549,35 @@ void main() {
       await burst;
     });
 
+    test(
+      'and so is a round whose whole line fails in the transport: a slice '
+      'a burst holds back carries that failure, and keeps its value',
+      () async {
+        final Harness big = Harness(heavyReadLength: 0);
+        final DocumentSlice<CompositionLayers> layers = big.document
+            .composition(1)
+            .layers;
+        Calls(layers);
+        await settle();
+        final CompositionLayers before = layers.value!;
+        final Completer<void> dragEnded = Completer<void>();
+        final Future<void> burst = big.document.burst(() => dragEnded.future);
+        const GpuException failure = GpuException('d', message: 'm');
+        big.transport.failure = failure;
+        await expectLater(
+          big.document.engine.exec('a.command'),
+          throwsA(same(failure)),
+        );
+        await settle();
+        expect(layers.error.value, same(failure));
+        expect(layers.value, before);
+        expect(layers.isClosed, isFalse);
+        big.transport.failure = null;
+        dragEnded.complete();
+        await burst;
+      },
+    );
+
     test('and a transport whose replies omit the identity is told what it owes', () async {
       final Harness bare = Harness();
       bare.engine.asBridge = false;
