@@ -27,14 +27,9 @@ import 'package:effects_dart/src/engine_platforms.dart' show effectsNoun;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../integration_test/state_engine_test.dart'
-    show
-        EngineAnswers,
-        Scene,
-        Slices,
-        eventually,
-        expectEverySliceEquals,
-        makeScene;
+import '../integration_test/every_slice.dart'
+    show EngineAnswers, Slices, eventually, expectEverySliceEquals;
+import '../integration_test/state_engine_test.dart' show Scene, makeScene;
 import '../integration_test/state_jobs_test.dart' show WatchedExport;
 import '../integration_test/support.dart'
     show
@@ -161,7 +156,8 @@ Future<void> beforeTheRestart() async {
       layers: ItemReference.index(layer),
     );
   }
-  // The scene's composition is the active one again, as what the slices are compared with holds.
+  // The scene's composition is the active one again, as it is at every checkpoint of
+  // `state_engine_test.dart`, so the slices compared after the restart are of the same scene.
   await document.engine.comp.open(comp: ItemReference.id(scene.alpha));
   await document.refresh();
   // The engine's history is capped, so the export's step is told by its label and not by a count.
@@ -331,7 +327,7 @@ Future<void> afterTheRestart(EffectsDocument document) async {
       beta: marker['beta']! as int,
       front: marker['front']! as int,
       betaFill: marker['betaFill']! as int,
-    ),
+    ).held,
   );
   final ExportState moving = await watched.until(
     (ExportState state) =>
@@ -441,7 +437,7 @@ Future<void> runsToItsEnd(
   await eventually(() async {
     expectEverySliceEquals(
       slices,
-      await EngineAnswers.ask(core, slices.scene),
+      await EngineAnswers.ask(core, slices.held),
       'after the restart',
     );
   });
