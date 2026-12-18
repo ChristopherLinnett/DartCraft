@@ -6,7 +6,8 @@
 // so it is, with `engine_test.dart` and `state_jobs_test.dart`, the test of every platform the
 // package starts an engine on.
 //
-// What the comparison can and cannot tell is said once, in `every_slice.dart`.
+// What the comparison can and cannot tell is said once, in `every_slice.dart`, which this file and
+// `long_session_test.dart` share.
 
 import 'dart:convert';
 import 'dart:io';

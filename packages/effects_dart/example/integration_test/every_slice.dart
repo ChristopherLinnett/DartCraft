@@ -1,7 +1,8 @@
 // Every slice of a document held to what the engine answers when it is asked another way: the
 // engine's answers, asked past the document's door; the slices a test listens to; and the two
-// compared field by field. `state_engine_test.dart` holds its recorded scene to it. Nothing here
-// asks which platform it runs on.
+// compared field by field. `state_engine_test.dart` holds its recorded scene to it, and
+// `long_session_test.dart` everything the engine lists after each step of a long edit session.
+// Nothing here asks which platform it runs on.
 //
 // What the comparison can and cannot tell. The engine's MCP tools are its commands under another
 // name (`get_state` is `editor.state`, `get_project` is `project.summary`, `get_comp` is
