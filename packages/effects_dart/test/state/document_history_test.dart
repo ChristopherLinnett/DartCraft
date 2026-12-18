@@ -160,8 +160,8 @@ void main() {
       final HistoryState before = rig.document.history.value!;
       expect(before.canRedo, isFalse);
 
-      // As a history panel's click on the third state does: the document reads the history
-      // first, and sends the index that state has in it.
+      // As a history panel's click on the third state does: the document names that state, and
+      // the one the value shows it in, by the ids of the last round that read the history.
       expect(await rig.document.goTo(before.steps[2]), 'New Solid');
       await rig.expectEverySliceIsTheEngines();
       final HistoryState jumped = rig.document.history.value!;
@@ -333,6 +333,13 @@ void main() {
 
   group('a jump to a state through the document goes only to a state of the '
       'history as the engine still lists it', () {
+    const String line = 'facts.fields.3.history';
+
+    /// What the engine answers a jump to the first state with.
+    const Map<String, Object?> wentToFirst = <String, Object?>{
+      'current': 0,
+      'label': 'Original',
+    };
     late Harness h;
     late HistoryState shown;
 
@@ -350,31 +357,57 @@ void main() {
         .where((List<String> calls) => calls.single.startsWith('history'))
         .length;
 
+    /// The id [history], a reply line of the history, gives the state at [place] of its listing.
+    String idAt(String history, int place) =>
+        ((jsonOf(history)['states']! as List<Object?>)[place]!
+                as Map<String, Object?>)['id']!
+            as String;
+
+    /// What a jump to the first state of [history] is sent with: that state's id, and the one the
+    /// history stands at as the state the jump expects.
+    Map<String, Object?> jumpToFirst(String history) => <String, Object?>{
+      'id': idAt(history, 0),
+      'expect': historyStates(history).$1,
+    };
+
     test(
-      'takes the place its step has in the history the engine lists, read '
-      'right before the jump, and answers the label the engine says',
+      'names its step\'s state, and the state the value shows the document in '
+      'as the one it expects, by the ids of the round that read the value, '
+      'reads nothing more, and answers the label the engine says',
       () async {
-        h.transport.reply = <String, Object?>{
-          'current': 0,
-          'label': 'Original',
-        };
+        h.transport.reply = wentToFirst;
         expect(await h.document.goTo(shown.steps.first), 'Original');
-        expect(historyReads(), 1);
+        expect(historyReads(), 0);
         expectSent(h.transport, (
           'exec',
           <String, Object?>{
             'command': 'edit.history.goto',
-            'params': <String, Object?>{'index': 0},
+            'params': jumpToFirst(recorded(line)),
           },
         ));
       },
     );
 
+    test('names the ids of the last round that read the history, where it '
+        'found a value equal to the one shown: a call that folds into a state '
+        'gives it a new id, and changes nothing the value shows', () async {
+      final String folded = withField(recorded(line), <Object>[
+        'states',
+        jsonOf(recorded(line))['current']!,
+        'id',
+      ], 'sFolded');
+      h.engine.history(folded);
+      await h.edit();
+      expect(h.document.history.value, same(shown));
+      h.transport.reply = wentToFirst;
+      await h.document.goTo(shown.steps.first);
+      expect(commandParams(h.transport).last, jumpToFirst(folded));
+      expect(jumpToFirst(folded)['expect'], 'sFolded');
+    });
+
     test('refuses a step of a value an earlier round made, and sends '
         'nothing', () async {
-      h.engine.history(
-        withStepOnTop(recorded('facts.fields.3.history'), id: 'sNext'),
-      );
+      h.engine.history(withStepOnTop(recorded(line), id: 'sNext'));
       await h.edit();
       final int lines = h.transport.lines.length;
       final int requests = h.transport.requests.length;
@@ -388,47 +421,42 @@ void main() {
       expect(h.transport.requests, hasLength(requests));
     });
 
-    test('refuses where the engine\'s history is no longer the one the value '
-        'shows, and sends no jump', () async {
+    test('leaves a jump on a history that moved on with no round since to the '
+        'engine, naming the state the value shows, and throws the engine\'s '
+        'refusal as it is', () async {
       // The history moved with no round since, as a task that lands or another holder of the
       // engine moves it.
-      h.engine.history(
-        withStepOnTop(recorded('facts.fields.3.history'), id: 'sElse'),
+      h.engine.history(withStepOnTop(recorded(line), id: 'sElse'));
+      const CommandFailedException refusal = CommandFailedException(
+        EngineCommandIds.editHistoryGoto,
+        'the engine\'s refusal',
+        message: 'the engine\'s refusal',
       );
+      h.transport.answerRequest = (String method, Map<String, Object?> _) {
+        throw refusal;
+      };
       await expectLater(
         h.document.goTo(shown.steps.first),
-        throwsA(
-          isA<InvalidParamsException>().having(
-            (InvalidParamsException e) => e.message,
-            'message',
-            contains('no longer the one'),
-          ),
-        ),
+        throwsA(same(refusal)),
       );
-      expect(historyReads(), 1);
-      expect(h.transport.requests, isEmpty);
+      expect(historyReads(), 0);
+      expect(commandParams(h.transport), <Map<String, Object?>>[
+        jumpToFirst(recorded(line)),
+      ]);
     });
 
-    test('refuses where a call was made through the document while the '
-        'history was read, and sends no jump', () async {
-      h.transport.holdLines = true;
-      final Future<void> refused = expectLater(
-        h.document.goTo(shown.steps.first),
-        throwsA(isA<InvalidParamsException>()),
-      );
-      await settle();
-      expect(h.transport.held, hasLength(1));
+    test('sends the jump after a call made through the document that left '
+        'the history where it stood: the engine checks the state the jump '
+        'expects, and nothing counts the calls', () async {
       await h.document.engine.exec('another.command');
       await settle();
-      h.transport.holdLines = false;
-      while (h.transport.held.isNotEmpty) {
-        h.transport.answerHeld();
-        await settle();
-      }
-      await refused;
+      expect(h.document.history.value, same(shown));
+      h.transport.reply = wentToFirst;
+      expect(await h.document.goTo(shown.steps.first), 'Original');
       expect(commandParams(h.transport), <Map<String, Object?>>[
         <String, Object?>{},
-      ], reason: 'the other call alone, and no jump');
+        jumpToFirst(recorded(line)),
+      ]);
     });
   });
 
@@ -458,9 +486,8 @@ void main() {
       expect(rig.document.history.value, second);
     });
 
-    test('a state\'s id given to another state, as the engine does once the '
-        'state that held it is gone, changes nothing the slice shows by the '
-        'id: it follows the labels', () async {
+    test('nothing the slice shows is a state\'s id: it follows the labels, '
+        'whatever ids the states hold', () async {
       final Harness h = Harness();
       final String line = recorded('facts.fields.3.history');
       final Calls calls = Calls(h.document.history);

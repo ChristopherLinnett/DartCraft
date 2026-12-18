@@ -73,8 +73,7 @@ String sentTo(String name) {
 }
 
 /// The ids of the state the history [line] stands at and of the one it was made from (`null` for
-/// the first), found by the indexes the history names them with: the engine writes them as
-/// addresses that differ in every run.
+/// the first), found by the indexes the history names them with.
 (String, String?) historyStates(String line) {
   final Map<String, Object?> history = jsonOf(line);
   final List<Map<String, Object?>> states =

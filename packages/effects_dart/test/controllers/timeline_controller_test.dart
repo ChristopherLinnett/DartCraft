@@ -547,12 +547,14 @@ void main() {
       rig.session.expectDone();
     });
 
-    test('unless another change was made beside it, which a drag that changed '
-        'nothing does not take back in its place', () async {
+    test('taking back, where the drag changed nothing, the step another '
+        'change made on the state the drag began from: the history says where '
+        'a step stands, and not whose it is', () async {
       final Rig rig = Rig(
         'cancel a drag that changed nothing beside another change',
       );
-      await rig.before();
+      final CompositionLayers before = await rig.before();
+      expect(order(before), <int>[c, b, a]);
       final DocumentGesture<double> drag = rig.timeline.beginTrimIn(
         composition: main_,
         layers: <int>[a],
@@ -564,10 +566,15 @@ void main() {
         layers: <int>[c],
         to: LayerArrangeTo.back,
       );
-      expect(await drag.cancel(), isFalse);
+      expect(await drag.cancel(), isTrue);
       await rig.read();
-      expect(order(rig.layers.value), <int>[b, a, c]);
+      expect(rig.layers.value, before);
       rig.session.expectDone();
+      expect(rig.session.answered.map((Answered one) => one.command), <String>[
+        EngineCommandIds.layerTiming,
+        EngineCommandIds.layerArrange,
+        EngineCommandIds.editUndo,
+      ], reason: 'the session holds the undo to the state its recipe names');
     });
   });
 

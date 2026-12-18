@@ -99,7 +99,7 @@
 {"jsonrpc":"2.0","id":99,"method":"tools/call","params":{"name":"get_comp","arguments":{"comp":1}}}
 {"jsonrpc":"2.0","id":100,"method":"tools/call","params":{"name":"get_layer","arguments":{"comp":1,"layer":4,"depth":2}}}
 {"jsonrpc":"2.0","id":101,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":4,"path":"transform/opacity"}}}
-{"jsonrpc":"2.0","id":102,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"edit.history.goto","params":{"index":2}}}}
+{"jsonrpc":"2.0","id":102,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"edit.history.goto","params":{"id":"s2","expect":"s7"}}}}
 {"jsonrpc":"2.0","id":103,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
 {"jsonrpc":"2.0","id":104,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
 {"jsonrpc":"2.0","id":105,"method":"tools/call","params":{"name":"history","arguments":{}}}

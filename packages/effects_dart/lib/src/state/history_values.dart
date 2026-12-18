@@ -48,9 +48,8 @@ final class HistoryStep {
 /// The undo history as the engine last listed it.
 ///
 /// The value is whole and new each round: nothing in it is an address to hold on to. The engine's
-/// list is capped, and a state's index and id are given again once the state that held them is gone,
-/// so a [HistoryStep] is a place in this value and in no other: ask a later value where the
-/// document stands.
+/// list is capped, and a state's index is its place in one listing alone, so a [HistoryStep] is a
+/// place in this value and in no other: ask a later value where the document stands.
 @immutable
 final class HistoryState {
   /// The history of [steps], in which the document is in the step at [current].

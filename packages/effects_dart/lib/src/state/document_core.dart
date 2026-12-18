@@ -660,6 +660,11 @@ final class DocumentCore {
   /// What the last read of the jobs answered, or `null` before the first.
   JobsAnswer? get lastJobs => _jobs.last;
 
+  /// What the last round that read the history answered, or `null` before the first: [history]'s
+  /// value is its `state`, or a value equal to it, and its ids are the engine's for that value's
+  /// steps.
+  HistoryAnswer? get lastHistory => _history.last;
+
   /// How long after a read of the jobs was answered the next one is sent, while a task runs.
   static const Duration jobsPollGap = Duration(milliseconds: 100);
 

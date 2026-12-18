@@ -73,26 +73,25 @@ final class HistoryAnswer {
     required this.current,
     required this.previous,
     required this.state,
-    required this.indexes,
+    required this.ids,
   });
 
   /// The history as the document's `history` slice holds it: one parse of the engine's reply
   /// serves the slice and whoever reads where the history stands.
   final HistoryState state;
 
-  /// The engine's index of each state, in the order of [state]'s steps: what the engine's jump to
-  /// a state names it by. An index names a state only as the read that answered it found the
-  /// history, so it is used for the call made right after that read, and never kept.
-  final List<int> indexes;
+  /// The engine's id of each state, in the order of [state]'s steps: what the engine's jump to a
+  /// state names it by.
+  final List<String> ids;
 
   /// How many states the history lists.
   final int states;
 
-  /// The id of the state the document is in.
+  /// The id of the state the document is in: what a call names as the state it expects the history
+  /// to stand at.
   ///
-  /// The engine gives a state a new id when a call folds into it, and may give an id to another
-  /// state once the state that held it is gone, so an id names a state only while that state is in
-  /// the history.
+  /// The engine gives a state a new id when a call folds into it, and never gives an id to another
+  /// state, so two reads that answer one id found the document in the one state.
   final String current;
 
   /// The id of the state [current] was made from, which one undo goes back to, or `null` when
@@ -270,8 +269,8 @@ HistoryAnswer readHistory(ReplyValue reply) {
       current: states.indexOf(current),
       branches: reply['branches'].integer,
     ),
-    indexes: List<int>.unmodifiable(<int>[
-      for (final ReplyValue state in states) state['index'].integer,
+    ids: List<String>.unmodifiable(<String>[
+      for (final ReplyValue state in states) state['id'].text,
     ]),
   );
 }
