@@ -284,6 +284,46 @@ void main() {
       });
     });
 
+    test('refuses a class inside a type or an extension only for the tests '
+        'its own text holds, by where the server places them, never by a '
+        'name: a class of the same name at file scope keeps its own', () async {
+      Future<DeclaredTests> asked(int line) => read(
+        (said) => languageServer(
+          said,
+          (_) => [
+            listedXCTestSuite('Same', line: 2),
+            if (line != 2) listedXCTestSuite('Same', line: line),
+          ],
+          classesOf: (_) => [
+            listedClass('Same', (1, 3)),
+            listedSymbol(
+              'Outer',
+              SwiftSymbol.enumKind,
+              [listedClass('Same', (5, 7))],
+              (4, 8),
+            ),
+          ],
+        ),
+      );
+      // Only the class at file scope holds a test: nothing is refused.
+      final (:files, :classes, :xctest, :nested, :problem) = await asked(2);
+      expect(problem, isNull);
+      expect(nested, [<String>{}]);
+      expect(named(files!.single), {
+        'Same': {'Same/aTest()'},
+      });
+      expect(xctest, {'Same/aTest()'});
+      // Both hold one: the nested class is refused with its test, the class at
+      // file scope keeps its own.
+      final both = await asked(6);
+      expect(both.nested, [
+        {'Outer/Same'},
+      ]);
+      expect(named(both.files!.single), {
+        'Same': {'Same/aTest()'},
+      });
+    });
+
     test('says of the initialize, as it is answered, that it reads the '
         'symbols nested', () async {
       Map<String, Object?>? told;
@@ -534,11 +574,15 @@ void main() {
         expect(added.any(ran.contains), isTrue);
         // What the run reports of the XCTest classes in a type or an extension
         // is under no name the file declares, which is what the stage refuses
-        // such a class for.
+        // such a class for, and the demangler reads each such name as the
+        // path of the class the stage refuses.
         final declared = {for (final suite in files.single) ...suite.tests};
-        final runtimeNamed = ran.where((id) => id.startsWith('_TtC'));
-        expect(runtimeNamed, hasLength(3));
-        expect(runtimeNamed.toSet().intersection(declared), isEmpty);
+        final unmatched = ran.difference(declared);
+        expect(unmatched, hasLength(3));
+        final paths = await demangledPaths(shell, scratch, {
+          for (final id in unmatched) id.substring(0, id.lastIndexOf('/')),
+        });
+        expect(paths.values.toSet(), nested.single);
         expect(ran, contains('Top/testFour()'));
       },
     );
@@ -608,6 +652,37 @@ void main() {
         'xcrun sourcekit-lsp did not answer and end within 120 seconds$atWork',
       );
     }
+  });
+
+  test('the demangler is asked once for every name, and what it reads as a '
+      'path, less its module, is all that is attributed', () async {
+    final asked = <List<String>>[];
+    Future<Map<String, String>> demangled(String? Function(int) answer) =>
+        demangledPaths(
+          RecordingShell(
+            readOf: (executable, arguments, _) {
+              asked.add([executable, ...arguments]);
+              return answer(arguments.length - 2);
+            },
+          ),
+          scratch,
+          {'_TtCO1M5Outer6Nested', 'Plain/name'},
+        );
+    expect(await demangled((_) => 'M.Outer.Nested\nPlain/name\n'), {
+      '_TtCO1M5Outer6Nested': 'Outer/Nested',
+    });
+    expect(asked, [
+      [
+        'xcrun',
+        'swift-demangle',
+        '--compact',
+        '_TtCO1M5Outer6Nested',
+        'Plain/name',
+      ],
+    ]);
+    // A tool that fails, or answers no line for a name, attributes nothing.
+    expect(await demangled((_) => null), isEmpty);
+    expect(await demangled((_) => 'M.Outer.Nested\n'), isEmpty);
   });
 
   group('the tests a run made', () {
