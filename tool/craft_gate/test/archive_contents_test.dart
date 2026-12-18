@@ -28,20 +28,24 @@ final class ArchiveContents {
 
 /// Files the machine writes into a package while one works on the repository
 /// and no commit lists — build output, a `local.properties`, an editor's
-/// `.iml` — as paths from each package's own root, the same for every package
+/// `.iml`, the `Package.resolved` Swift Package Manager records — as paths from each package's own root, the same for every package
 /// since the machine writes the same files into each. One stands in the copy
 /// at each path before it is listed, so the lines that withhold such files
 /// are weighed rather than assumed: withhold one less and the listing names
 /// the file and the check fails. A package's `.pubignore` replaces its
-/// `.gitignore` for pub, so a rule only the `.gitignore` held is lost from
-/// the archive unless the `.pubignore` says it again, which this list
-/// catches.
+/// `.gitignore` for pub, and a copy without git reads no rule above the
+/// package, so a rule only a `.gitignore` held, the package's or the
+/// repository's, is lost from the archive unless the `.pubignore` says it
+/// again, which this list catches. The repository's rules that name a path
+/// with a segment beginning in `.` need no line: pub packs no such path.
 const machineLocalFiles = [
   'build/made-by-the-machine.txt',
   'android/build/made-by-the-machine.txt',
   'example/build/made-by-the-machine.txt',
   'example/android/local.properties',
   'made-by-the-machine.iml',
+  'ios/Package.resolved',
+  'example/ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved',
 ];
 
 /// Every published package whose archive is held here, each with its own

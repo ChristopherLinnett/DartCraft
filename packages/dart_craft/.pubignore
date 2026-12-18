@@ -13,6 +13,10 @@ local.properties
 # repository's rules, which a copy without git does not read, so this file
 # says it again.
 *.iml
+# What Swift Package Manager records of a person's own iOS build, beside a
+# plugin's manifest and in an app's workspaces: theirs, gitignored by the
+# repository's rules, which a copy without git does not read.
+Package.resolved
 
 # The one Pigeon definition of the bridge: the repository's generators read
 # it, and nothing in an app does.

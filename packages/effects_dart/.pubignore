@@ -15,6 +15,10 @@ local.properties
 # An editor's project file: machine-local, and ignored by the package's
 # .gitignore, which this file replaces for pub, so this file says it again.
 *.iml
+# What Swift Package Manager records of a person's own iOS build, beside a
+# plugin's manifest and in an app's workspaces: theirs, gitignored by the
+# repository's rules, which a copy without git does not read.
+Package.resolved
 
 # The rules for working on this package: they speak to the people working on
 # the repository and run to over a hundred kilobytes.
