@@ -25,11 +25,19 @@ void main() {
     boundedTestWidgets(
       'a composition of a known colour is that colour, with nothing '
       'around it, in the texture and in a transparent frame at the texture\'s '
-      'size, with the engine\'s GPU ${gpu.name}',
+      'size, with the engine\'s GPU ${gpu.name}, which draws into the texture '
+      'on the GPU where the engine has one',
       (WidgetTester tester) async {
         final PreviewScene scene = await PreviewScene.start(gpu);
         final ItemReference comp = await scene.compositionOf();
         final PreviewController controller = await scene.previewing();
+        // An engine started with a GPU draws into the texture itself, and one started on the CPU has its frames
+        // copied there; either way the texture is held below to the engine's frame of the same request, which is
+        // what the frame feed puts there.
+        expect(
+          controller.handle.feed,
+          gpu == GpuChoice.cpuOnly ? PreviewFeed.frame : PreviewFeed.gpu,
+        );
         final PreviewShown? shown = await answered(
           controller.showComp(comp: comp, seconds: 0.5),
           'the shown frame',
@@ -79,8 +87,8 @@ void main() {
             isNotNull,
           );
         }
-        // Both frames reached the texture, through a present its surface showed on Android's GPU feed and
-        // through a buffer the frame feed put there on iOS, so both are counted; nothing was overtaken
+        // Both frames reached the texture, through a present its surface or its buffer showed on the GPU feed
+        // and through a buffer the frame feed put there, so both are counted; nothing was overtaken
         // meanwhile, since each show was answered before the next was asked. That a frame which never
         // reached the texture is not counted is what the native tests with a stand-in answer, on a surface
         // or a pool whose every buffer the test holds.

@@ -225,13 +225,13 @@ final class PreviewStats {
     this.renderMillis = 0,
   });
 
-  /// Frames put into the texture. On a `gpu` feed, only frames the engine's `present` answered that its surface
-  /// showed: a frame the present rendered onto a surface that showed nothing counts in [replaced].
+  /// Frames put into the texture. On a `gpu` feed, only frames the engine's `present` answered it showed: a frame the
+  /// present rendered onto a surface that showed nothing, or drew none of, counts in [replaced].
   final int drawn;
 
   /// Requests replaced before they were drawn: a `show` overtaken by a newer one, a frame a play chose while
   /// another was drawing, a frame dropped because Flutter still held every buffer, or a frame a `gpu` present
-  /// rendered onto a surface that showed nothing.
+  /// rendered onto a surface that showed nothing, or drew none of.
   final int replaced;
 
   /// Frames of a play put into the texture more than one play-frame period after the vsync they were chosen at:
@@ -240,8 +240,9 @@ final class PreviewStats {
   final int late;
 
   /// Median over the last second of the native time from starting a frame to handing it to the texture: the
-  /// whole cost on a `frame` feed; on a `gpu` feed up to the answer of the engine's `present`, which submits the
-  /// frame before the GPU has drawn it, so the GPU's work shows later in Flutter's raster (see [PreviewHandle.feed]).
+  /// whole cost on a `frame` feed; on a `gpu` feed up to the answer of the engine's `present`, which on Android
+  /// submits the frame before the GPU has drawn it, so the GPU's work shows later in Flutter's raster, and on iOS
+  /// answers once the GPU has written the frame (see [PreviewHandle.feed]).
   final double renderMillis;
 
   @override
@@ -269,8 +270,8 @@ final class PreviewHandle {
   /// For Flutter's own `Texture(textureId: ...)`; stable for the handle's life, through every resize.
   final int textureId;
 
-  /// What fills the texture, fixed for the handle's life: always `frame` on iOS; on Android `gpu` for an engine
-  /// with a GPU once the parent can write the composition's alpha, `frame` otherwise.
+  /// What fills the texture, fixed for the handle's life: `gpu` for an engine started with a GPU that draws into the
+  /// texture with the composition's alpha, `frame` otherwise.
   final PreviewFeed feed;
 
   final ValueNotifier<Size> _pixelSize;
@@ -463,8 +464,8 @@ final class PreviewController {
   /// Asks a texture size in physical pixels, at most [maxPreviewSide] a side and [maxPreviewPixels] in all: a larger
   /// size fails with an [InvalidParamsException] naming it and the limit, and the size in use is left as it was. The
   /// size in use is `handle.pixelSize`. The next frame is drawn at it into the same texture. Completes when the size
-  /// in use is set. On a `gpu` feed whose engine has answered nothing for 30 seconds the size is left as it was, and this
-  /// fails with a [GpuException], as a frame that waited as long does.
+  /// in use is set. On Android, a `gpu` feed whose engine has answered nothing for 30 seconds leaves the size as it
+  /// was, and this fails with a [GpuException], as a frame that waited as long does.
   Future<void> setPixelSize(Size pixelSize) async {
     _refuseDisposed();
     // One at a time, in the order they were asked: the native side answers a channel's calls on many threads,

@@ -76,15 +76,16 @@ let corePools: PoolMaker = { size in
     return (status, created)
 }
 
-/// The frame feed's buffers: a pool of its own for each preview, of the size the texture has in use, 32-bit BGRA,
-/// IOSurface-backed and Metal-compatible, which is what Flutter draws without a copy.
+/// A preview's buffers, whichever feed fills them: a pool of its own for each preview, of the size the texture has in
+/// use, 32-bit BGRA, IOSurface-backed and Metal-compatible, which is what Flutter draws without a copy and what the
+/// engine draws into on the GPU.
 ///
 /// The pool never grows past `threshold` buffers. Flutter holds a buffer while it shows it, so a consumer that has
 /// stopped releasing would otherwise make the pool grow with every frame; at the threshold a frame gets no buffer
 /// and is dropped, and nothing waits for Flutter.
 ///
-/// One draw at a time uses it, so nothing guards it.
-struct PreviewBuffers {
+/// One draw at a time uses it, the preview's and its feed's alike, so nothing guards it.
+final class PreviewBuffers: @unchecked Sendable {
     /// The most buffers a preview's pool allocates.
     static let threshold = 4
 
@@ -104,7 +105,7 @@ struct PreviewBuffers {
     var made: Int { places.count }
 
     /// A buffer of `size` pixels, or nil when every buffer of the pool is still held.
-    mutating func take(_ size: PixelSize) throws -> CVPixelBuffer? {
+    func take(_ size: PixelSize) throws -> CVPixelBuffer? {
         let current: CVPixelBufferPool
         if let held = pool, self.size == size {
             current = held
@@ -133,7 +134,7 @@ struct PreviewBuffers {
     /// Copies `frame`, premultiplied BGRA rows, into the middle of `buffer`, which is `size` pixels, and answers
     /// whether the buffer was new. A buffer is cleared to transparent when it is new or when it last held a frame
     /// somewhere else.
-    mutating func fill(_ buffer: CVPixelBuffer, _ size: PixelSize, with frame: EngineFrame) throws -> Bool {
+    func fill(_ buffer: CVPixelBuffer, _ size: PixelSize, with frame: EngineFrame) throws -> Bool {
         guard CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess,
             let base = CVPixelBufferGetBaseAddress(buffer)
         else { throw PreviewBufferFailure(what: "a pool buffer has no memory to write", status: kCVReturnError) }

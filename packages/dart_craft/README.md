@@ -151,17 +151,18 @@ await preview.dispose();
   all (the pixels a frame the native boundary carries holds): a larger one fails with an `InvalidParamsException` that
   names the size and both limits, and nothing is allocated for it.
 - **The feed** (`handle.feed`) is `frame`, where the engine renders each frame into the texture at the size in
-  use, so a smaller texture is a cheaper frame, and `gpu` on Android, where the engine draws into the texture
-  itself with the composition's alpha, for an engine started with a GPU whose plugin gave the core its preview
-  requests. An app watches `handle.stats` and lowers its asked size when `replaced` or `late` rise; on a `gpu`
-  feed `renderMillis` ends when the engine's `present` answers, which is once the frame is submitted, so the GPU's own
-  drawing shows later in what Flutter composites.
+  use, so a smaller texture is a cheaper frame, and `gpu`, where the engine draws into the texture itself on the GPU
+  with the composition's alpha, for an engine started with a GPU whose plugin gave the core its preview requests and,
+  on iOS, the parent's preview into a pixel buffer. An app watches `handle.stats` and lowers its asked size when
+  `replaced` or `late` rise; on a `gpu` feed `renderMillis` ends when the engine's `present` answers, which on Android
+  is once the frame is submitted, so the GPU's own drawing shows later in what Flutter composites, and on iOS once the
+  GPU has written the frame.
 - **Lost and back:** when the platform takes the app off the screen the status is `lost` with no error, and a play
   ends. The native side then draws nothing, and keeps the last request: when the platform hands the surface back it
   draws that request again by itself, with no call from Dart, and the status returns to `ready`. A play is the app's
-  to start again, and the redraw never restarts it. A `gpu` feed whose surface or device goes without notice, or
-  whose engine does not answer a frame within 30 seconds, is `lost` too, with a typed error, and the next frame
-  drawn clears it; a feed whose engine gave its GPU up stays `lost` until a device and a surface are back, and
+  to start again, and the redraw never restarts it. A `gpu` feed whose surface or device goes without notice, or,
+  on Android, whose engine does not answer a frame within 30 seconds, is `lost` too, with a typed error, and the next
+  frame drawn clears it; a feed whose engine gave its GPU up stays `lost` until a device and a surface are back, and
   never falls back to the frame feed. What an app is told is the newest of each kind and cannot reach Dart while the
   app is suspended, so on its return an app may hear `lost` and `ready` together. A request made while the app is off
   the screen waits, and is drawn and answered once it is back.
@@ -169,8 +170,9 @@ await preview.dispose();
   background: a memory trim reaches the app's own memory path and touches no surface, so a trip's surface is
   handed back once, with the app's return.
   **iOS** goes `lost` at `didEnterBackground` and redraws at `willEnterForeground`; the display link of a play is
-  stopped when the play ends. The frame feed needs no GPU, so the parent's own `BackgroundController`, which gives
-  the GPU up and takes it back for an engine, is neither used nor fought. A rotation fires no callback of the
+  stopped when the play ends. The parent's own `BackgroundController` gives an engine's GPU up in the background and
+  takes it back on the return, and lets go of the buffer a `gpu` feed drew into last; the redraw's present attaches
+  a fresh one, so the preview adds no background handling of its own. A rotation fires no callback of the
   platform's: the texture changes only through the new size the app asks for, and the next frame is drawn at it.
 - **A frozen app:** Android freezes a cached app's process, and then no call of an app's, in either direction, makes
   progress; no library can prevent that. A call in flight when the process is frozen is answered once it is
@@ -190,7 +192,8 @@ A Craft plugin writes its native side as a registration and nothing else: under 
 starts the parent's own engine and answers it through the core's adapter, which holds what the platforms differ in
 (frames, the recovery report, and a job that is cancelled with the task that awaits it). In Kotlin the adapter is
 `Engine.asBridgeEngine()`; in Swift the plugin hands the engine's six generic calls (`requestJSON`, `mcp`, `frameJSON`,
-`jobJSON`, `recovery`, `shutDown`) to a `ParentEngineDoor`, whose `asBridgeEngine()` answers the engine, and
+`jobJSON`, `recovery`, `shutDown`) and the two of its preview into a pixel buffer (`previewShownJSON`, `endPreview`)
+to a `ParentEngineDoor`, whose `asBridgeEngine()` answers the engine, and
 `EngineGpu.parentChoice` is the parent's own name for the GPU choice. So a plugin holds no conversion, no error mapping,
 no JSON and no engine logic.
 
@@ -209,8 +212,8 @@ is the plugin author's choice:
 | answers no such method | `asBridgeEngine(previewRequests)`, with a `PreviewRequests` of the plugin's own: `previewParams`, which builds one frame's request from a source and a time and answers the content's pixel size |
 | is not to be previewed | `asBridgeEngine()`: a preview of it is refused by name |
 
-On Android a previewed engine has the GPU feed, and a wrapper of it written with Kotlin's `by` keeps it. Nothing else is
-registered.
+A previewed engine has the GPU feed: on Android with the engine itself, and a wrapper of it written with Kotlin's `by`
+keeps it; on iOS through the two preview calls the plugin hands its door. Nothing else is registered.
 
 **The example** is `example/`: the smallest app that starts an engine, calls it and shows a preview of it.
 `example/README.md` is where a developer starts from.

@@ -22,6 +22,8 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
     private struct Held: Sendable {
         let noun: String
         let engine: any BridgeEngine
+        /// Whether the engine was started with a GPU, which decides whether a preview of it may draw on one.
+        let gpu: EngineGpu
         /// What the engine's `recovery` answered at its start, kept for after its end.
         let recovery: KeptRecovery
     }
@@ -83,7 +85,8 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
             let engine = try await starter(folders, gpu)
             // The parent's report never changes, so it is read once, here: a shut down then asks nothing of an engine
             // but its end, and an engine that is failing or slow to answer cannot hold the end up.
-            let started = Held(noun: noun, engine: engine, recovery: KeptRecovery { try engine.recovery() })
+            let started = Held(
+                noun: noun, engine: engine, gpu: gpu, recovery: KeptRecovery { try engine.recovery() })
             let handle = Self.nextHandle.withLock { next -> Int64 in
                 next += 1
                 return next
@@ -255,8 +258,10 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
 
     func createPreview(session: Int64, handle: Int64, size: PreviewSizeMessage) async throws -> PreviewMessage {
         try await bridged {
-            try await self.previews.create(
-                asking: session, handle: handle, engine: self.engine(handle), asked: PixelSize(size))
+            let held = try Self.held(handle, in: self.state)
+            return try await self.previews.create(
+                asking: session, handle: handle, engine: held.engine, cpuOnly: held.gpu == .cpuOnly,
+                asked: PixelSize(size))
         }
     }
 
@@ -346,8 +351,12 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
     }
 
     private static func engine(_ handle: Int64, in state: OSAllocatedUnfairLock<State>) throws -> any BridgeEngine {
+        try held(handle, in: state).engine
+    }
+
+    private static func held(_ handle: Int64, in state: OSAllocatedUnfairLock<State>) throws -> Held {
         guard let held = state.withLock({ $0.engines[handle] }) else { throw notStarted(handle) }
-        return held.engine
+        return held
     }
 }
 

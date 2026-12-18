@@ -3,6 +3,7 @@
 ## 0.12.0
 
 - Built against CraftBridge `65618abd14c6`, moved from `9c67a660b9b6`. The API surface is unchanged.
+- The plugin hands the core the parent's preview into a pixel buffer, so an iOS preview of an engine started with a GPU draws into its texture on the GPU (`handle.feed` is `gpu`), as on Android.
 
 ## 0.11.0
 

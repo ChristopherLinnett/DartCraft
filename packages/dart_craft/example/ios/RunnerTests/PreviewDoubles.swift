@@ -1,4 +1,5 @@
 import CoreVideo
+import CraftBridge
 import Flutter
 import Foundation
 
@@ -355,5 +356,54 @@ struct Pixels {
     func seconds(x: Int, y: Int) -> Double {
         let pixel = self[x, y]
         return Double((Int(pixel[1]) << 8) | Int(pixel[2])) / 1000
+    }
+}
+
+/// The parent's preview into a pixel buffer as a test stands in for it, through the two calls a door is handed: it
+/// notes what each present was handed and each end, paints `colour` into a buffer it draws, and answers each present as
+/// the test queued in `answers`, drawing and answering `.shown` when nothing is queued.
+final class StandInBufferPreview: @unchecked Sendable {
+    /// What a drawn buffer holds in every pixel, as blue, green, red and alpha.
+    static let colour: [UInt8] = [0x10, 0x20, 0x30, 0xff]
+
+    let presents = Shared<[(params: String, buffer: CVPixelBuffer)]>([])
+    let ends = Shared(0)
+    let answers = Shared<[Result<Presented, CraftError>]>([])
+
+    var present: ParentEngineDoor.BufferPreviewCall {
+        { [self] params, buffer in
+            presents.change { $0.append((params, buffer)) }
+            let answer: Result<Presented, CraftError> = answers.change {
+                $0.isEmpty ? .success(.shown) : $0.removeFirst()
+            }
+            if case .success(.shown) = answer { Self.paint(buffer) }
+            return try answer.get()
+        }
+    }
+
+    var end: ParentEngineDoor.EndPreviewCall { { [self] in ends.change { $0 += 1 } } }
+
+    /// An engine whose door is handed this preview's calls, as `previewInto` and `endPreview` say, whose frame is two
+    /// by two transparent pixels, and whose preview's requests `requests` answers.
+    func engine(requests: any PreviewRequests, previewInto: Bool = true, endPreview: Bool = true) -> any BridgeEngine {
+        let unexpected = CraftError.Internal(detail: "a call the test did not expect")
+        return ParentEngineDoor(
+            request: { _, _ in throw unexpected }, mcp: { _ in throw unexpected },
+            frame: { _, _ in FrameBytes(width: 2, height: 2, format: .bgra8Premultiplied, data: Data(count: 16)) },
+            job: { _, _, _ in throw unexpected }, recovery: { throw unexpected }, shutDown: {},
+            previewInto: previewInto ? present : nil, endPreview: endPreview ? end : nil
+        ).asBridgeEngine(previewRequests: requests)
+    }
+
+    private static func paint(_ buffer: CVPixelBuffer) {
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return }
+        let stride = CVPixelBufferGetBytesPerRow(buffer)
+        for row in 0..<CVPixelBufferGetHeight(buffer) {
+            for column in 0..<CVPixelBufferGetWidth(buffer) {
+                (base + row * stride + column * 4).copyMemory(from: colour, byteCount: 4)
+            }
+        }
     }
 }

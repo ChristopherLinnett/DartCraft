@@ -7,8 +7,11 @@ import os
 /// stand-ins of its own. Each preview has a texture of its own, registered and let go on the main thread, where
 /// Flutter insists a texture is, and drawn from tasks that are on no actor.
 ///
-/// **Every preview has the frame feed** on iOS: the engine's own frame, with the composition's alpha, copied into
-/// a pooled buffer.
+/// **The feed is chosen when a preview is made, and never again,** as on Android. It is the frame feed (the engine's
+/// own frame, with the composition's alpha, copied into a pooled buffer) for an engine started without a GPU and for
+/// one whose plugin handed its door no buffer preview. Otherwise the engine is asked to present into a buffer first
+/// (`GpuPreview.takes`): if it draws, or refuses only the frame, the preview has the GPU feed (`GpuFeed`), and if it
+/// refuses the buffer or has no GPU, the frame feed. Nothing here asks an engine to find a device.
 ///
 /// **A session** is one Dart isolate's previews. A preview asked under a session this host has not seen ends every
 /// preview of the one before: a Dart that restarted holds none of them any more, and their textures, plays and
@@ -80,9 +83,10 @@ final class PreviewHost: @unchecked Sendable {
         for preview in held() { preview.backOnScreen() }
     }
 
-    /// Makes a preview of `engine`, held under `handle`, asking a texture of `asked`, for the Dart isolate `asking`
-    /// names.
-    func create(asking: Int64, handle: Int64, engine: any BridgeEngine, asked: PixelSize) async throws -> PreviewMessage
+    /// Makes a preview of `engine`, held under `handle` and started without a GPU when `cpuOnly`, asking a texture of
+    /// `asked`, for the Dart isolate `asking` names.
+    func create(asking: Int64, handle: Int64, engine: any BridgeEngine, cpuOnly: Bool, asked: PixelSize) async throws
+        -> PreviewMessage
     {
         // A host with no texture registry, as a unit test's is, has nowhere to register a preview's texture.
         guard let textures else {
@@ -111,8 +115,10 @@ final class PreviewHost: @unchecked Sendable {
             return next
         }
         let preview = Preview(
-            id: id, engineHandle: handle, engine: engine, requests: requests, textures: textures, asked: asked,
-            events: events, main: main, pacers: pacers, now: now, trace: trace, draws: draws, pools: pools)
+            id: id, engineHandle: handle,
+            feed: try await feed(of: engine, preview: id, cpuOnly: cpuOnly, asked: asked), requests: requests,
+            textures: textures, asked: asked, events: events, main: main, pacers: pacers, now: now, trace: trace,
+            draws: draws, pools: pools)
         await onMain { preview.register() }
         // The session moved on while this preview was being made: it belongs to an isolate that is gone.
         let current = state.withLock { held -> Bool in
@@ -125,6 +131,24 @@ final class PreviewHost: @unchecked Sendable {
             throw unknownPreview(id)
         }
         return preview.message
+    }
+
+    /// The feed of the preview `preview` of `engine`, as the type says.
+    private func feed(of engine: any BridgeEngine, preview: Int64, cpuOnly: Bool, asked: PixelSize) async throws
+        -> any PreviewFeed
+    {
+        if !cpuOnly {
+            if let gpu = (engine as? any GpuPreviewing)?.gpuPreview {
+                if try await gpu.takes(asked, pools: pools, preview: preview, trace: trace) {
+                    return GpuFeed(gpu: gpu, preview: preview, trace: trace)
+                }
+            } else {
+                trace(
+                    preview, "the engine under this preview has no GPU preview of its own, so this preview draws frames"
+                )
+            }
+        }
+        return FrameFeed(preview: preview, engine: engine, trace: trace)
     }
 
     /// The preview held under `id`, or the refusal that names it.

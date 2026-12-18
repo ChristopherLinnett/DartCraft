@@ -3,6 +3,7 @@
 ## 0.12.0
 
 - Built against CraftBridge `65618abd14c6`, moved from `9c67a660b9b6`. The API surface is unchanged.
+- An iOS preview of an engine started with a GPU draws into its texture on the GPU (`PreviewFeed.gpu`), through the parent's preview into a pixel buffer, whose two calls a plugin hands `ParentEngineDoor` as `previewInto` and `endPreview`: each frame is a free buffer of the preview's own pool, which the engine draws into and the texture is then given. The feed is chosen once, as the preview is made, by the engine's first present into a buffer: an engine started on the CPU, a door without those calls, and a first present the engine refuses for want of a device or for the buffer draw frames, as every iOS preview did before.
 
 ## 0.11.0
 
