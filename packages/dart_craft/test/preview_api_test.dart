@@ -120,6 +120,24 @@ List<String> _drawingIn(LibraryElement library) => [
         if (_draws(imported)) '${own.uri} imports ${imported.uri}',
 ];
 
+/// An issue or a pull request as GitHub links one in text: `#` and its number after a repository's name
+/// (`craftbridge#512`, `owner/name#7`) or standing alone (`#77`). After a slash it is an engine's path
+/// (`effects/#1`), which names none.
+final _namedIssue = RegExp(r'(?:\b[A-Za-z][\w.-]*|(?<![^\s(\[]))#\d+\b');
+
+/// Each issue or pull request the docs of [element], and of every element it declares, name: one line for each,
+/// with the element's name inside [within].
+List<String> _issuesNamedIn(Element element, [String within = '']) {
+  final name = '$within${element.displayName}';
+  return [
+    for (final found in _namedIssue.allMatches(
+      element.documentationComment ?? '',
+    ))
+      '$name names ${found[0]}',
+    for (final child in element.children) ..._issuesNamedIn(child, '$name.'),
+  ];
+}
+
 void main() {
   late LibraryElement library;
   late LibraryElement testing;
@@ -170,6 +188,38 @@ void main() {
       'libraries imports where Flutter keeps them', () {
     expect(_drawingIn(library), isEmpty);
     expect(_drawingIn(testing), isEmpty);
+  });
+
+  // A comment says why the code is as it is, and never names an issue or a pull request: a doc that waits on one
+  // describes what the code will do once it lands, not what it does.
+  test('no doc of what the libraries export names an issue or a pull '
+      'request', () {
+    expect([
+      for (final exported in [library, testing]) ...[
+        ..._namedIssue
+            .allMatches(exported.documentationComment ?? '')
+            .map((found) => '${exported.uri} names ${found[0]}'),
+        for (final element in exported.exportNamespace.definedNames2.values)
+          ..._issuesNamedIn(element),
+      ],
+    ], isEmpty);
+  });
+
+  test('an issue a doc names is found, by its repository or alone, and an '
+      'engine\'s path is none', () async {
+    expect(
+      await resolvedLibrary('test/support/issue_in_doc.dart', (found) {
+        return [
+          for (final element in found.exportNamespace.definedNames2.values)
+            ..._issuesNamedIn(element),
+        ];
+      }),
+      [
+        'Waiting names craftbridge#512',
+        'Waiting names #77',
+        'Waiting.counted names DartCraft#289',
+      ],
+    );
   });
 
   test('a library with a widget of its own is found, by the widget and by '

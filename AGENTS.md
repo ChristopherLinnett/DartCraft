@@ -61,7 +61,7 @@ A call into native code never crashes the app. Everything a parent SDK can refus
 
 ## 8. Words
 
-- A comment says why the code is as it is. It never tells history, and never names an issue or a pull request.
+- A comment says why the code is as it is. It never tells history, and never names an issue or a pull request: `packages/dart_craft/test/preview_api_test.dart` holds every doc of what the core's library and its library for tests export to that, read through the analyzer.
 - Nothing public holds a personal detail: no name, address or account beyond the repository's own.
 - A commit and a pull request carry no attribution line.
 - Every asset is original or openly licensed, and listed with its author, source and licence beside it.
