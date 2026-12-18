@@ -1,4 +1,8 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:craft_gate/craft_gate.dart';
+import 'package:markdown/markdown.dart' as md;
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -129,32 +133,156 @@ const archiveContents = <String, ArchiveContents>{
 /// whether a backquote, a space or punctuation ends it.
 final RegExp examplePaths = RegExp(r'example/[A-Za-z0-9_./-]*');
 
-/// Each relative target of a README's Markdown link: a link with no scheme,
-/// which pub.dev resolves inside the archive's own README and which
-/// therefore leads nowhere when the file it names is withheld.
-final RegExp relativeLinks = RegExp(r'\]\(([^)#:\s]*)(?:#[^)\s]*)?\)');
+/// The files [readme]'s relative links name, read with the Markdown parser
+/// itself so that every form of a destination is found: inline, titled,
+/// reference-style, an image's, an autolink. A destination that names a
+/// scheme names nothing of the archive, and one that is a fragment alone
+/// names a place in the README. The rest has its query and fragment taken
+/// off the end (`AGENTS.md#the-native-side` names `AGENTS.md`), is decoded
+/// (`my%20guide.md`) — an escape that is no text, as `%C0` is none, stays as
+/// written — and normalised
+/// (`./LICENSE` names `LICENSE`), which pub.dev resolves inside the
+/// archive's own README, and which therefore leads nowhere when the file it
+/// names is withheld.
+List<String> linkedFiles(String readme) {
+  final document = md.Document(
+    extensionSet: md.ExtensionSet.gitHubFlavored,
+    encodeHtml: false,
+  );
+  final destinations = <String>[];
+  void walk(md.Node node) {
+    if (node is! md.Element) return;
+    final destination = node.tag == 'img'
+        ? node.attributes['src']
+        : node.attributes['href'];
+    if (destination != null) destinations.add(destination);
+    node.children?.forEach(walk);
+  }
 
-/// The files [readme]'s relative links name, a fragment taken off the end of
-/// each: `AGENTS.md#the-native-side` names `AGENTS.md`. A link of a fragment
-/// alone names a place in the README itself and no file.
-List<String> linkedFiles(String readme) => [
-  for (final match in relativeLinks.allMatches(readme))
-    if (match[1]!.isNotEmpty) match[1]!,
-];
+  document.parseLines(const LineSplitter().convert(readme)).forEach(walk);
+  return [
+    for (final destination in destinations) ?_fileOfRelativeLink(destination),
+  ];
+}
+
+/// The file a link [destination] names inside the archive, or null for one
+/// that names no file of it.
+String? _fileOfRelativeLink(String destination) {
+  final uri = Uri.tryParse(destination);
+  if (uri != null && (uri.hasScheme || uri.hasAuthority)) return null;
+  final cut = destination.indexOf(RegExp('[#?]'));
+  final path = cut < 0 ? destination : destination.substring(0, cut);
+  if (path.isEmpty) return null;
+  try {
+    return p.posix.normalize(Uri.decodeFull(path));
+  } on FormatException {
+    return p.posix.normalize(path);
+  }
+}
+
+/// Stands each of [machineLocalFiles] in the copy of every published package
+/// of [folders], a map from a package's name to its folder in the copy. The
+/// machine writes these while one works, and no commit lists them; they stand
+/// in the copy before either listing, as they stand in a real checkout and a
+/// real export, so the lines that withhold them bite.
+void seedMachineLocalFiles(Packing packing, Map<String, String> folders) {
+  for (final folder in folders.entries) {
+    if (!archiveContents.containsKey(folder.key)) continue;
+    for (final file in machineLocalFiles) {
+      packing.copy.write(
+        '${folder.value}/$file',
+        'made by the machine, listed by no commit\n',
+      );
+    }
+  }
+}
 
 /// The two contexts pub packs in: where it reads the repository it lies in,
 /// and where it reads no repository at all, as the gate's clean copy is one.
 const packingContexts = ['from a checkout', 'from a copy without git'];
 
 void main() {
-  test('a link names its file whether or not a fragment follows it', () {
+  test('a link names its file whatever form the link takes', () {
     expect(
       linkedFiles(
         '[a](AGENTS.md#the-native-side) [b](#section) [c](example) '
-        '[d](https://example.org/x#y) [e](docs/guide.md#top)',
+        '[d](https://example.org/x#y) [e](docs/guide.md#top)\n',
       ),
       ['AGENTS.md', 'example', 'docs/guide.md'],
     );
+  });
+
+  test('a titled link and a reference-style link name their files', () {
+    expect(
+      linkedFiles(
+        '[rules](AGENTS.md "Rules") and [again][r] and ![i](pic.png \'T\')\n'
+        '\n[r]: AGENTS.md#top "Rules"\n',
+      ),
+      ['AGENTS.md', 'AGENTS.md', 'pic.png'],
+    );
+  });
+
+  test('an autolink to a scheme names no file', () {
+    expect(
+      linkedFiles('<https://example.org/AGENTS.md> and <AGENTS.md>\n'),
+      isEmpty,
+    );
+  });
+
+  test(
+    'a link is read normalised and decoded, a bad escape kept as written',
+    () {
+      expect(
+        linkedFiles(
+          '[a](./LICENSE) [b](my%20guide.md) [c](docs/../NOTICE) [d](bad%zz.md) [e](bad%C0.md)\n',
+        ),
+        ['LICENSE', 'my guide.md', 'NOTICE', 'bad%zz.md', 'bad%C0.md'],
+      );
+    },
+  );
+
+  group('the machine-local files are seeded only inside the copy', () {
+    late Directory outside;
+    late File victim;
+    late TestTree tree;
+
+    setUp(() {
+      tree = TestTree.bare();
+      addTearDown(() {
+        if (tree.root.existsSync()) tree.root.deleteSync(recursive: true);
+      });
+      outside = Directory.systemTemp.createTempSync('craft-gate-seed-');
+      addTearDown(() => outside.deleteSync(recursive: true));
+      victim = File(p.join(outside.path, 'untouched.txt'))
+        ..writeAsStringSync('untouched\n');
+      tree.write('pkg/pubspec.yaml', 'name: pkg\n');
+    });
+
+    test('through a link along the parent of a seeded path', () async {
+      tree.link('pkg/example', outside.path);
+      tree.commit();
+      final seeded = await Packing.of(tree.root, SystemShell());
+      addTearDown(seeded.delete);
+      expect(
+        () => seedMachineLocalFiles(seeded, {'effects_dart': 'pkg'}),
+        throwsStateError,
+      );
+      expect(outside.listSync().map((e) => p.basename(e.path)), [
+        'untouched.txt',
+      ]);
+    });
+
+    test('through a link at a seeded path', () async {
+      tree.link('pkg/ios/Package.resolved', victim.path);
+      tree.commit();
+      final seeded = await Packing.of(tree.root, SystemShell());
+      addTearDown(seeded.delete);
+      expect(
+        () => seedMachineLocalFiles(seeded, {'effects_dart': 'pkg'}),
+        throwsStateError,
+      );
+      expect(victim.readAsStringSync(), 'untouched\n');
+    });
   });
 
   final shell = SystemShell();
@@ -170,18 +298,7 @@ void main() {
           p.split(p.relative(package.directory.path, from: root.path)),
         ),
     };
-    // The machine writes these while one works, and no commit lists them;
-    // they stand in the copy before either listing, as they stand in a real
-    // checkout and a real export, so the lines that withhold them bite.
-    for (final folder in folders.entries) {
-      if (!archiveContents.containsKey(folder.key)) continue;
-      for (final file in machineLocalFiles) {
-        packing.copy.write(
-          '${folder.value}/$file',
-          'made by the machine, listed by no commit\n',
-        );
-      }
-    }
+    seedMachineLocalFiles(packing, folders);
   });
 
   tearDownAll(() => packing.delete());
