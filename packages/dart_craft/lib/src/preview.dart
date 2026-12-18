@@ -226,9 +226,7 @@ final class PreviewStats {
   });
 
   /// Frames put into the texture. On a `gpu` feed, only frames the engine's `present` answered that its surface
-  /// showed: a frame the present rendered onto a surface that showed nothing counts in [replaced]. The parent's
-  /// iOS SDK does not answer a present yet — craftbridge#512 — so until that answer reaches this pin, a frame that
-  /// a present there skipped would still count here as drawn.
+  /// showed: a frame the present rendered onto a surface that showed nothing counts in [replaced].
   final int drawn;
 
   /// Requests replaced before they were drawn: a `show` overtaken by a newer one, a frame a play chose while

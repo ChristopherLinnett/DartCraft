@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:craft_gate/craft_gate.dart' show recordingIndex;
+import 'package:effects_dart/src/generated/engine_tools.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The folder the recorded replies are in. Every opening of a fixture goes through it, here and
@@ -130,10 +131,56 @@ String changed(String line, void Function(Map<String, Object?> json) change) {
   return asToolResult(jsonEncode(_inKeyOrder(json)));
 }
 
+/// The key CraftBridge answers the project's identity under.
+const String projectEpochKey = 'projectEpoch';
+
+/// Whether CraftBridge answers the project's identity beside what [tool] answers: the two reads of
+/// the state (`craftbridge-effects/src/mcp.rs` at the pin, `READS_STATE`).
+bool answersProjectEpoch(String tool) =>
+    tool == EngineTools.getState || tool == EngineTools.getProject;
+
+/// [answer], what the engine's own command line wrote for a read of the state, as CraftBridge
+/// answers it: the command line has no project identity to answer, and CraftBridge adds
+/// `projectEpoch` beside what the engine wrote. It is [epoch] when one is given, and otherwise
+/// the answer's own, or 1 when it holds none.
+Map<String, Object?> withProjectEpoch(
+  Map<String, Object?> answer, {
+  int? epoch,
+}) => <String, Object?>{
+  ...answer,
+  projectEpochKey: epoch ?? answer[projectEpochKey] ?? 1,
+};
+
+/// [line], the reply line of the engine's own command line to a call of [tool], as CraftBridge
+/// answers it ([withProjectEpoch]). A reply of another tool and a refusal are left as they are.
+String asBridgeAnswers(String tool, String line, {int? epoch}) {
+  if (!answersProjectEpoch(tool)) {
+    return line;
+  }
+  if (jsonDecode(line) case {'result': {'isError': true}}) {
+    return line;
+  }
+  return changed(line, (Map<String, Object?> json) {
+    json.addAll(withProjectEpoch(json, epoch: epoch));
+  });
+}
+
 /// A stand-in engine fed recorded replies: it answers each tool call of a line with the reply line
 /// a test gave it for that call, as one batch when the line is one.
 final class RecordedEngine {
   final Map<String, String> _replies = <String, String>{};
+
+  /// The identity of the project the stand-in answers its reads of the state with, as CraftBridge
+  /// answers it: [replaceProject] gives it another.
+  int projectEpoch = 1;
+
+  /// Whether the stand-in answers as CraftBridge does, with the project's identity. A test of
+  /// what the engine's own command line wrote, byte for byte, turns it off.
+  bool asBridge = true;
+
+  /// Replaces the project as the engine does when it opens a file, starts a project or reverts:
+  /// every read of the state answers another identity from now on.
+  void replaceProject() => projectEpoch++;
 
   /// The calls the stand-in was sent and has no reply for, which a test must leave empty.
   final List<String> unanswered = <String>[];
@@ -212,7 +259,10 @@ final class RecordedEngine {
       final String key = _key(tool, arguments);
       final String? reply = _replies[key];
       if (reply != null) {
-        return reIdentified(reply, id);
+        return reIdentified(
+          asBridge ? asBridgeAnswers(tool, reply, epoch: projectEpoch) : reply,
+          id,
+        );
       }
       unanswered.add(key);
       return '{"id":$id,"jsonrpc":"2.0","error":{"code":-32602,'

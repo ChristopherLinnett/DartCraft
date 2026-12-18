@@ -286,7 +286,7 @@ final class Slices {
       <String, DocumentSlice<Object>>{};
 
   /// What each slice that holds an id holds, by its name: a composition's id, or a row, a tree or
-  /// a property. A round that finds another document closes every one of them.
+  /// a property. A round that finds the project replaced closes every one of them.
   final Map<String, Object> _holding = <String, Object>{};
 
   /// The uid the engine answered each tree and property with when the test began to hold it: what
@@ -433,8 +433,7 @@ final class Slices {
 
 /// Fails unless each slice holds what [answers] say, field by field, naming [moment] and the slice,
 /// and each slice of what they no longer hold is closed: every slice that holds an id, when
-/// [anotherDocument] says the round may have found another document, as a save to a new path and
-/// an open do.
+/// [anotherDocument] says the step replaced the project, as an open does and a save does not.
 void expectEverySliceEquals(
   Slices slices,
   EngineAnswers answers,

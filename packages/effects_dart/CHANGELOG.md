@@ -1,8 +1,14 @@
 # Changelog
 
+## 0.10.0
+
+- Built against CraftBridge `db4b1abd7291`, moved from `c721fbefbd99`. The API surface is unchanged.
+
 ## 0.9.0
 
+- A replaced project is told by the engine and no longer inferred: every round reads `projectEpoch`, the identity CraftBridge answers beside the state and the project, and every slice that holds an id closes when it changes, which opening a file (the one already open too), starting or closing a project and reverting give. A save under another name, an undo and a redo keep the identity, so they close nothing; the history found back at its first state and the project found at another path close nothing either. An `EngineTransport` must pass on `projectEpoch` in its replies to `get_state` and `get_project`, as CraftBridge answers it: a reply without it is an `InternalErrorException` that names the field, and the document takes in no answer that carries an id until it reads the identity. A round that reads no identity takes in no answer that carries an id: the slices that hold one keep their value and show the round's error, and before the first identity is read none is published.
 - Built against CraftBridge `c721fbefbd99`, moved from `53b7a11f6d17`. The API surface changed: 62 added, 0 removed, 23 changed, 1 breaking; the next release is a major version.
+- `TemplateInstance` takes the instance layer from the engine's `template.open`, which now answers it, and `TemplateInstance.setMedia` sends the engine's `template.setMedia`: the file is imported and the control set in one step of the engine's history, where it was two, and a file that does not import is refused in the engine's words. `engine.templates.open` no longer asks the wrapper composition for its layer, so the `InternalErrorException` that told an open standing after a failed lookup is gone.
 - A `DocumentGesture` disposed of publishes no failure that lands after the dispose, a refused call that was out at the dispose included: its `error` stays `null` and `end()` answers `null`, as `end()` says. A gesture not disposed of still ends with its failure.
 
 ## 0.8.0

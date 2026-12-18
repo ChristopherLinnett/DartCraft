@@ -175,22 +175,6 @@ void historyAndReads() {
       ]);
     });
 
-    test('leaves the history a round compares its own with as the last round '
-        'read it, so a history found back at its first state still closes '
-        'what holds an id', () async {
-      final Harness h = Harness();
-      final DocumentSlice<CompositionLayers> layers = h.document
-          .composition(1)
-          .layers;
-      Calls(layers);
-      await settle();
-      expect(layers.value, isNotNull);
-      h.engine.history(recorded('facts.reopen.4.history'));
-      expect((await DocumentLife.history(h.document)).previous, isNull);
-      await h.edit();
-      expect(layers.isClosed, isTrue);
-    });
-
     test('throws what the read failed with', () async {
       final Harness h = Harness();
       const GpuException failure = GpuException('d', message: 'm');

@@ -566,16 +566,15 @@ final class EffectsDocument {
 
 /// The slices of one composition, held by its id.
 ///
-/// Each closes when a round does not find the composition among the project's any more, when the
-/// project is found at another path, or when the history is found back at its single first state,
-/// which is how a project that was opened shows: the document may then be another one. A project
-/// saved for the first time, or under another name, is found at another path too, and nothing
-/// tells that from another project opened: every slice that holds an id closes then, and what is
-/// asked of the document after it is read at the new path.
+/// Each closes when a round does not find the composition among the project's any more, or when
+/// the engine answers another project's identity than the round before: the engine gives an id
+/// out again whenever it replaces the project, which opening a file, starting or closing a
+/// project and reverting do, even to the project that was already open. A save, a save under
+/// another name, an undo and a redo keep the project's identity, so no slice closes for them.
 ///
-/// That is the round that follows the save or the open, which has not ended when the call that
-/// made it answers. A slice asked for in between holds an id of the document as it was, so that
-/// round closes it too: an app that opens or saves and then asks for slices awaits
+/// That is the round that follows the open, which has not ended when the call that made it
+/// answers. A slice asked for in between holds an id of the document as it was, so that round
+/// closes it too: an app that opens a project and then asks for slices awaits
 /// [EffectsDocument.refresh] first, or takes a closed slice's replacement as any other.
 final class CompositionSlices {
   const CompositionSlices._(this._core, this.id);

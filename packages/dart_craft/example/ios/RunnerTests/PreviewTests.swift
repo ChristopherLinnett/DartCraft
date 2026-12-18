@@ -398,11 +398,13 @@ import UIKit
             held.append(try #require(textures.buffer(preview.textureId)))
         }
         #expect(Set(held.map { ObjectIdentifier($0) }).count == PreviewBuffers.threshold)
-        // Every buffer of the pool is out: the frame is dropped, its request answers as one replaced, and it counts.
+        // Every buffer of the pool is out: the frame is dropped, its request answers as one replaced, and it counts
+        // there and not as drawn, since nothing of it reached the texture.
         #expect(try await show(preview, 9) == nil)
         #expect(pixels(preview)?.seconds(x: 100, y: 5) == 3)
         await main.advance(1000)
-        #expect(await events().compactMap(\.stats).last?.replaced == 1)
+        let stats = await events().compactMap(\.stats).last
+        #expect(stats?.replaced == 1 && stats?.drawn == Int64(PreviewBuffers.threshold))
         #expect(notes.value.filter { $0.contains("of the pool made") }.count == PreviewBuffers.threshold)
         held.removeAll()
         #expect(try await show(preview, 5)?.seconds == 5)

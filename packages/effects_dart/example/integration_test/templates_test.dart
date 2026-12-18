@@ -110,15 +110,6 @@ Matcher commandRefused(String command, String detail) =>
           '$command: $detail',
         );
 
-/// Matches the refusal of a media file that did not import, which the package makes in the words
-/// of the engine's own template runner: the command `file.import`, with [words] as both its
-/// detail and its message.
-Matcher importRefused(String words) => isA<CommandFailedException>()
-    .having((CommandFailedException e) => e.step, 'step', isNull)
-    .having((CommandFailedException e) => e.command, 'command', 'file.import')
-    .having((CommandFailedException e) => e.detail, 'detail', words)
-    .having((CommandFailedException e) => e.message, 'message', words);
-
 /// Matches a typed refusal of a kind that holds its detail, with exactly [detail].
 Matcher refusedAs<T extends CraftException>(String detail) => isA<T>().having(
   (T e) => switch (e) {
@@ -339,8 +330,8 @@ void main() {
     );
 
     boundedTest(
-      'refuses a media file that does not import, in the words of the '
-      'engine\'s own template runner, and sets nothing',
+      'refuses a media file the engine cannot use, in the engine\'s words, '
+      'and sets nothing',
       () async {
         final TemplateInstance card = await openCard(
           engine,
@@ -357,10 +348,11 @@ void main() {
             'media set to a file that is not media',
           ),
           throwsA(
-            importRefused(
+            commandRefused(
+              'file.import',
               'control `Photo`: cannot import ${notMedia.path}: '
-              '"${notMedia.path}: unsupported media: notmedia.txt: '
-              'unrecognised format"',
+                  '"${notMedia.path}: unsupported media: notmedia.txt: '
+                  'unrecognised format"',
             ),
           ),
         );
@@ -370,10 +362,11 @@ void main() {
             'media set to a file that is not there',
           ),
           throwsA(
-            importRefused(
+            commandRefused(
+              'file.import',
               'control `Photo`: cannot import ${absent.path}: '
-              '"${absent.path}: I/O error: ${absent.path}: No such file or '
-              'directory (os error 2)"',
+                  '"${absent.path}: I/O error: ${absent.path}: No such file '
+                  'or directory (os error 2)"',
             ),
           ),
         );
@@ -436,183 +429,74 @@ void main() {
       timeout: testLimit,
     );
 
-    Future<void> undoAll() async {
-      Future<num> steps() async => switch (await answered(
-        engine.edit.history.list(),
-        'the edit history',
-      )) {
-        {'current': final num current} => current,
-        final Object? other => fail('the history answered $other'),
-      };
-      while (await steps() > 0) {
-        await answered(engine.edit.undo(), 'an undo');
-      }
-    }
-
-    Future<TemplateInstance> open() => answered(
-      engine.templates.open(folders.template.path),
-      'the template opened',
-    );
-
-    String saved() => '${folders.container}/saved.ecproj';
-
-    // `TemplateInstance.setMedia` is an import and a set of the item it made, and what the docs of it
-    // say of the calls the engine takes between the two is the engine's own refusal of that set.
-    group('refuses the set of an item whose import was followed by', () {
-      /// Declares the test of the set refused after an import that [between] follows, with
-      /// [words] in the engine's refusal: [between] is the call the test is named [what] for.
-      void refusesAfter(
-        String what,
-        Future<TemplateInstance?> Function() between,
-        String words,
-      ) {
-        boundedTest(what, () async {
-          final TemplateInstance card = await open();
-          await answered(
-            engine.file.saveAs(path: saved()),
-            'the project saved before the import',
-          );
-          final Object? imported = await answered(
-            engine.file.import_(paths: <String>[red.path]),
-            'the red picture imported',
-          );
-          final Object? item = switch (imported) {
-            {'items': [final Object? item]} => item,
-            _ => fail('the import answered $imported'),
-          };
-          final TemplateInstance? again = await between();
-          if (again != null) {
-            expect(
-              (again.comp, again.layer),
-              (card.comp, card.layer),
-              reason: 'the engine gave the ids of the first open out again',
-            );
-          }
-          Future<Object?> photo() async => controlNamed(
+    boundedTest(
+      'sets a media control in one step of the engine\'s history, which '
+      'one undo takes back',
+      () async {
+        final TemplateInstance card = await answered(
+          engine.templates.open(folders.template.path),
+          'the template opened',
+        );
+        Future<List<Object?>> states() async => switch (await answered(
+          engine.edit.history.list(),
+          'the edit history',
+        )) {
+          {'states': final List<Object?> states} => states,
+          final Object? other => fail('the history answered $other'),
+        };
+        final int before = (await states()).length;
+        final Object? answer = await answered(
+          card.setMedia('Photo', red.path),
+          'the media set',
+        );
+        final num redItem = await itemNamed(engine, 'red.png');
+        expect(answer, isA<Map<String, Object?>>());
+        expect((answer! as Map<String, Object?>)['item'], redItem);
+        final List<Object?> after = await states();
+        expect(after.length, before + 1);
+        expect(
+          controlNamed(
             await answered(card.controls(), 'the controls'),
             'Photo',
-          ).value;
-          final Object? before = words == 'no composition'
-              ? null
-              : await photo();
-          await expectLater(
-            answered(
-              engine.essential.set_(
-                layer: card.layer,
-                control: const ItemReference.name('Photo'),
-                item: item,
-                extra: <String, Object?>{'comp': card.comp},
-              ),
-              'a set of the photo control',
-            ),
-            throwsA(
-              isA<CraftException>().having(
-                (CraftException refusal) => refusal.message,
-                'message',
-                contains(words),
-              ),
-            ),
-          );
-          if (before != null) expect(await photo(), before);
-        }, timeout: testLimit);
-      }
+          ).value,
+          redItem,
+        );
+        await answered(engine.edit.undo(), 'the undo');
+        expect(
+          controlNamed(
+            await answered(card.controls(), 'the controls'),
+            'Photo',
+          ).value,
+          isNot(redItem),
+          reason: 'one undo takes the import and the set back together',
+        );
+      },
+      timeout: testLimit,
+    );
 
-      refusesAfter('an undo past the open', () async {
-        await undoAll();
-        return null;
-      }, 'no composition');
-      refusesAfter('the same, and another open', () async {
-        await undoAll();
-        return open();
-      }, 'replacement media must be footage with video');
-      refusesAfter('a new project', () async {
-        await answered(engine.file.newProject(), 'a new project made');
-        return null;
-      }, 'no composition');
-      refusesAfter('a new project, and another open', () async {
-        await answered(engine.file.newProject(), 'a new project made');
-        return open();
-      }, 'replacement media must be footage with video');
-      refusesAfter(
-        'the project opened as it was saved before the import',
-        () async {
-          await answered(
-            engine.file.open(path: saved()),
-            'the saved project opened',
-          );
-          return null;
-        },
-        'replacement media must be footage with video',
-      );
-    });
-
-    // The one case the refusals above leave, and the one exception the docs of `setMedia` name:
-    // a project in which the import's item id has been given out again. The engine took every
-    // refusal above from what the footage behind the number was; here the number itself comes
-    // back, on another footage, and the set that a pending fill sends lands on what it names now.
-    boundedTest('lets a set naming a reused item id land on the footage the id holds by then', () async {
-      final TemplateInstance card = await open();
-      final Object? firstImport = await answered(
-        engine.file.import_(paths: <String>[red.path]),
-        'the red picture imported',
-      );
-      final Object? firstItem = switch (firstImport) {
-        {'items': [final Object? item]} => item,
-        final Object? other => fail('the import answered $other'),
-      };
-      await answered(
-        engine.essential.set_(
-          layer: card.layer,
-          control: const ItemReference.name('Photo'),
-          item: firstItem,
-          extra: <String, Object?>{'comp': card.comp},
-        ),
-        'the photo control set',
-      );
-
-      // The open is undone and the template opened again, as in the refusals above; what differs
-      // is the import after it, which the engine gives the undone import's id again.
-      await undoAll();
-      final TemplateInstance again = await open();
-      expect(
-        (again.comp, again.layer),
-        (card.comp, card.layer),
-        reason: 'the engine gave the ids of the first open out again',
-      );
-      final Object? secondImport = await answered(
-        engine.file.import_(paths: <String>[blue.path]),
-        'the blue picture imported',
-      );
-      final Object? secondItem = switch (secondImport) {
-        {'items': [final Object? item]} => item,
-        final Object? other => fail('the import answered $other'),
-      };
-      expect(
-        secondItem,
-        firstItem,
-        reason: 'the engine gave the item id of the undone import out again',
-      );
-
-      // The set names the number, not the footage it first saw: it lands, on what the number
-      // names by then, which is all the docs of `setMedia` promise of a reused id.
-      await answered(
-        engine.essential.set_(
-          layer: card.layer,
-          control: const ItemReference.name('Photo'),
-          item: firstItem,
-          extra: <String, Object?>{'comp': card.comp},
-        ),
-        'the photo control set again',
-      );
-      expect(
-        controlNamed(
-          await answered(card.controls(), 'the controls'),
-          'Photo',
-        ).value,
-        await itemNamed(engine, 'blue.png'),
-        reason: 'the set wrote the footage the reused id had been given to',
-      );
-    }, timeout: testLimit);
+    boundedTest(
+      'answers the instance layer that is the wrapper\'s one layer',
+      () async {
+        final TemplateInstance card = await answered(
+          engine.templates.open(folders.template.path),
+          'the template opened',
+        );
+        final Object? wrapper = await answered(
+          engine.comp.info(comp: card.comp),
+          'the wrapper',
+        );
+        final List<Object?> layers = switch (wrapper) {
+          {'layers': final List<Object?> layers} => layers,
+          final Object? other => fail('comp.info answered $other'),
+        };
+        expect(layers, hasLength(1));
+        expect(
+          (layers.single! as Map<String, Object?>)['id'],
+          card.layer.toJson(),
+        );
+      },
+      timeout: testLimit,
+    );
 
     boundedTest('refuses a call of the template methods that the typed calls do not '
         'make, through the generic doors, in the engine\'s words', () async {
@@ -1058,12 +942,11 @@ void main() {
       await answered(document.refresh(), 'the refreshed document');
       expect(steps().length, greaterThan(before));
       expect(steps().last, 'Change Property');
+      final int beforeMedia = steps().length;
       await answered(card.setMedia('Photo', red.path), 'the media set');
       await answered(document.refresh(), 'the refreshed document');
-      expect(steps().sublist(steps().length - 2), <String>[
-        'Import',
-        'Replace Media',
-      ]);
+      expect(steps().length, beforeMedia + 1);
+      expect(steps().last, 'Replace Media');
     }, timeout: testLimit);
 
     boundedTest(
