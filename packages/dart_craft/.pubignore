@@ -9,6 +9,10 @@ build/
 # This machine's Android SDK path: machine-local, gitignored, and read by no
 # app that depends on this package; a copy without git would ship it whole.
 local.properties
+# An editor's project file: machine-local, gitignored in a checkout by the
+# repository's rules, which a copy without git does not read, so this file
+# says it again.
+*.iml
 
 # The one Pigeon definition of the bridge: the repository's generators read
 # it, and nothing in an app does.

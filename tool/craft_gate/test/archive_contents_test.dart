@@ -5,8 +5,8 @@ import 'package:test/test.dart';
 import 'packed_tree.dart';
 import 'test_tree.dart';
 
-/// What one published package's archive withholds, and what it must ship,
-/// and what only the machine writes beside them. All are paths from the
+/// What one published package's archive withholds and what it must ship.
+/// Both are paths from the
 /// package's own root: a path ending in `/` names a folder and every file
 /// under it, and any other path names that exact file — except on
 /// [excluded], where a bare name with no `/` before its last character
@@ -15,11 +15,7 @@ import 'test_tree.dart';
 /// once and `build/` from every `build` folder at once, as gitignore and
 /// pub read a rule of no slash.
 final class ArchiveContents {
-  const ArchiveContents({
-    required this.excluded,
-    required this.required,
-    required this.machineLocal,
-  });
+  const ArchiveContents({required this.excluded, required this.required});
 
   /// The paths the archive may not hold: what exists only for working on the
   /// repository, held out by the package's own `.pubignore`.
@@ -28,14 +24,25 @@ final class ArchiveContents {
   /// The paths the archive must hold: what an app that depends on the
   /// package, and the example it ships, read or build.
   final List<String> required;
-
-  /// Files the machine writes into the package while one works on the
-  /// repository and no commit lists — build output, a `local.properties`.
-  /// One stands in the copy at each path before it is listed, so the lines
-  /// that withhold such files are weighed rather than assumed: withhold one
-  /// less and the listing names the file and the check fails.
-  final List<String> machineLocal;
 }
+
+/// Files the machine writes into a package while one works on the repository
+/// and no commit lists — build output, a `local.properties`, an editor's
+/// `.iml` — as paths from each package's own root, the same for every package
+/// since the machine writes the same files into each. One stands in the copy
+/// at each path before it is listed, so the lines that withhold such files
+/// are weighed rather than assumed: withhold one less and the listing names
+/// the file and the check fails. A package's `.pubignore` replaces its
+/// `.gitignore` for pub, so a rule only the `.gitignore` held is lost from
+/// the archive unless the `.pubignore` says it again, which this list
+/// catches.
+const machineLocalFiles = [
+  'build/made-by-the-machine.txt',
+  'android/build/made-by-the-machine.txt',
+  'example/build/made-by-the-machine.txt',
+  'example/android/local.properties',
+  'made-by-the-machine.iml',
+];
 
 /// Every published package whose archive is held here, each with its own
 /// lists. A package joins this data and nothing of the check changes: the
@@ -75,12 +82,6 @@ const archiveContents = <String, ArchiveContents>{
           'dartcraft/dart_craft_example/SurfaceProbe.kt',
       'example/ios/Runner/ExampleProbe.swift',
     ],
-    machineLocal: [
-      'build/made-by-the-machine.txt',
-      'android/build/made-by-the-machine.txt',
-      'example/build/made-by-the-machine.txt',
-      'example/android/local.properties',
-    ],
   ),
   'effects_dart': ArchiveContents(
     excluded: [
@@ -116,12 +117,6 @@ const archiveContents = <String, ArchiveContents>{
           'effectsdart/effects_dart_example/MainActivity.kt',
       'example/ios/Runner/AppDelegate.swift',
     ],
-    machineLocal: [
-      'build/made-by-the-machine.txt',
-      'android/build/made-by-the-machine.txt',
-      'example/build/made-by-the-machine.txt',
-      'example/android/local.properties',
-    ],
   ),
 };
 
@@ -130,16 +125,34 @@ const archiveContents = <String, ArchiveContents>{
 /// whether a backquote, a space or punctuation ends it.
 final RegExp examplePaths = RegExp(r'example/[A-Za-z0-9_./-]*');
 
-/// Each relative target of a README's Markdown link: a link with no scheme
-/// and no fragment, which pub.dev resolves inside the archive's own README
-/// and which therefore leads nowhere when the file it names is withheld.
-final RegExp relativeLinks = RegExp(r'\]\(([^)#:\s]+)\)');
+/// Each relative target of a README's Markdown link: a link with no scheme,
+/// which pub.dev resolves inside the archive's own README and which
+/// therefore leads nowhere when the file it names is withheld.
+final RegExp relativeLinks = RegExp(r'\]\(([^)#:\s]*)(?:#[^)\s]*)?\)');
+
+/// The files [readme]'s relative links name, a fragment taken off the end of
+/// each: `AGENTS.md#the-native-side` names `AGENTS.md`. A link of a fragment
+/// alone names a place in the README itself and no file.
+List<String> linkedFiles(String readme) => [
+  for (final match in relativeLinks.allMatches(readme))
+    if (match[1]!.isNotEmpty) match[1]!,
+];
 
 /// The two contexts pub packs in: where it reads the repository it lies in,
 /// and where it reads no repository at all, as the gate's clean copy is one.
 const packingContexts = ['from a checkout', 'from a copy without git'];
 
 void main() {
+  test('a link names its file whether or not a fragment follows it', () {
+    expect(
+      linkedFiles(
+        '[a](AGENTS.md#the-native-side) [b](#section) [c](example) '
+        '[d](https://example.org/x#y) [e](docs/guide.md#top)',
+      ),
+      ['AGENTS.md', 'example', 'docs/guide.md'],
+    );
+  });
+
   final shell = SystemShell();
   late Packing packing;
   late Map<String, String> folders;
@@ -156,10 +169,11 @@ void main() {
     // The machine writes these while one works, and no commit lists them;
     // they stand in the copy before either listing, as they stand in a real
     // checkout and a real export, so the lines that withhold them bite.
-    for (final entry in archiveContents.entries) {
-      for (final file in entry.value.machineLocal) {
+    for (final folder in folders.entries) {
+      if (!archiveContents.containsKey(folder.key)) continue;
+      for (final file in machineLocalFiles) {
         packing.copy.write(
-          '${folders[entry.key]!}/$file',
+          '${folder.value}/$file',
           'made by the machine, listed by no commit\n',
         );
       }
@@ -207,7 +221,7 @@ void main() {
           );
 
           final withheld = [
-            for (final path in contents.excluded)
+            for (final path in [...contents.excluded, ...machineLocalFiles])
               for (final file in packed)
                 if (_names(path, file, bareNameAnywhere: true))
                   '$path holds $file',
@@ -247,8 +261,7 @@ void main() {
           );
 
           final deadLinks = [
-            for (final target
-                in relativeLinks.allMatches(readme).map((match) => match[1]!))
+            for (final target in linkedFiles(readme))
               if (!packed.any(
                 (file) =>
                     file == target ||

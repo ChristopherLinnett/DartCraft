@@ -12,6 +12,9 @@ build/
 # This machine's Android SDK path: machine-local, gitignored, and read by no
 # app that depends on this package; a copy without git would ship it whole.
 local.properties
+# An editor's project file: machine-local, and ignored by the package's
+# .gitignore, which this file replaces for pub, so this file says it again.
+*.iml
 
 # The rules for working on this package: they speak to the people working on
 # the repository and run to over a hundred kilobytes.
