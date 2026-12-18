@@ -1,0 +1,26 @@
+# The archive holds only what an app that depends on this package, and its
+# example, need to build and run. What exists only for working on the
+# repository stands below, each line with its reason. The folders whose
+# whole content is repository work (test/, tool/, example/tool/,
+# example/test/tool/, example/integration_test/) hold a .pubignore of their
+# own, so that no list of their files is kept.
+
+# A machine's build folder: git ignores it, so no checkout ships it, but a
+# copy without git reads no gitignore rule and would ship a whole second
+# copy of the package.
+build/
+# This machine's Android SDK path: machine-local, gitignored, and read by no
+# app that depends on this package; a copy without git would ship it whole.
+local.properties
+
+# The rules for working on this package: they speak to the people working on
+# the repository and run to over a hundred kilobytes.
+/AGENTS.md
+
+# The example's own Dart test suite: the example compiles without it.
+/example/test/
+# The example's JVM unit tests: an app's Gradle build runs none of them.
+/example/android/app/src/test/
+# The example's XCTest suite: Xcode builds it only to test, and Flutter
+# builds the app target alone.
+/example/ios/RunnerTests/

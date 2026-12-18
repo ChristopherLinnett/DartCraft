@@ -82,12 +82,58 @@ const archiveContents = <String, ArchiveContents>{
       'example/android/local.properties',
     ],
   ),
+  'effects_dart': ArchiveContents(
+    excluded: [
+      'AGENTS.md',
+      'test/',
+      'tool/',
+      'build/',
+      'local.properties',
+      'example/test/',
+      'example/integration_test/',
+      'example/tool/',
+      'example/android/app/src/test/',
+      'example/ios/RunnerTests/',
+    ],
+    required: [
+      'pubspec.yaml',
+      'README.md',
+      'CHANGELOG.md',
+      'LICENSE',
+      'NOTICE',
+      'lib/',
+      'android/',
+      'ios/',
+      'android/generated/craftbridge.properties',
+      'ios/effects_dart/Package.swift',
+      'example/',
+      'example/pubspec.yaml',
+      'example/lib/main.dart',
+      'example/lib/tour.dart',
+      'example/android/',
+      'example/ios/Runner/',
+      'example/android/app/src/main/kotlin/io/github/christopherlinnett/'
+          'effectsdart/effects_dart_example/MainActivity.kt',
+      'example/ios/Runner/AppDelegate.swift',
+    ],
+    machineLocal: [
+      'build/made-by-the-machine.txt',
+      'android/build/made-by-the-machine.txt',
+      'example/build/made-by-the-machine.txt',
+      'example/android/local.properties',
+    ],
+  ),
 };
 
 /// Each path beginning `example/` that a README names: a word starting at
 /// `example/` and holding nothing a path of this repository holds nowhere,
 /// whether a backquote, a space or punctuation ends it.
 final RegExp examplePaths = RegExp(r'example/[A-Za-z0-9_./-]*');
+
+/// Each relative target of a README's Markdown link: a link with no scheme
+/// and no fragment, which pub.dev resolves inside the archive's own README
+/// and which therefore leads nowhere when the file it names is withheld.
+final RegExp relativeLinks = RegExp(r'\]\(([^)#:\s]+)\)');
 
 /// The two contexts pub packs in: where it reads the repository it lies in,
 /// and where it reads no repository at all, as the gate's clean copy is one.
@@ -198,6 +244,22 @@ void main() {
             unshipped,
             isEmpty,
             reason: 'the README names paths the archive does not ship',
+          );
+
+          final deadLinks = [
+            for (final target
+                in relativeLinks.allMatches(readme).map((match) => match[1]!))
+              if (!packed.any(
+                (file) =>
+                    file == target ||
+                    file.startsWith(target.endsWith('/') ? target : '$target/'),
+              ))
+                target,
+          ];
+          expect(
+            deadLinks,
+            isEmpty,
+            reason: 'the README links to paths the archive does not ship',
           );
         },
       );

@@ -75,16 +75,21 @@ final class Packing {
         packing.writeBytes(file, held.readAsBytesSync());
       }
       for (final file in files) {
-        if (p.basename(file) == '.gitignore') {
-          packing._treeGitignores[file] = packing.copy.textOf(file);
-        }
-      }
-      for (final file in files) {
         if (p.basename(file) != '.pubignore') continue;
         packing.write(
           p.posix.join(p.posix.dirname(file), '.gitignore'),
           packing.copy.textOf(file),
         );
+      }
+      // Taken once the `.pubignore` files stand as `.gitignore` ones, so a
+      // folder that holds both is restored as pub reads it, by its
+      // `.pubignore` alone, and never by the `.gitignore` it replaced.
+      for (final file in files) {
+        if (p.basename(file) == '.gitignore' ||
+            p.basename(file) == '.pubignore') {
+          final rules = p.posix.join(p.posix.dirname(file), '.gitignore');
+          packing._treeGitignores[rules] = packing.copy.textOf(rules);
+        }
       }
     } catch (_) {
       packing.delete();
