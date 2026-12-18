@@ -97,16 +97,17 @@ Future<DeclaredTests> testsDeclaredIn(
 );
 
 /// Adds to [classes] the classes of [symbols], each named under [within]
-/// where it is in a type it declares.
+/// (empty, or ending in a slash) where it is in a type or an extension.
 void _addClasses(
   List<SwiftSymbol> symbols,
   String within,
   Set<String> classes,
 ) {
   for (final symbol in symbols) {
-    final inside = symbol.isType ? '$within${symbol.name}' : within;
+    final name = symbol.nestsUnder;
+    final inside = name == null ? within : '$within$name';
     if (symbol.kind == SwiftSymbol.classKind) classes.add(inside);
-    _addClasses(symbol.children, '$inside/', classes);
+    _addClasses(symbol.children, name == null ? within : '$inside/', classes);
   }
 }
 

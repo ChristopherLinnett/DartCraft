@@ -247,6 +247,36 @@ void main() {
       expect(classes, {'Held/OfEnum', 'Boxed/OfStruct'});
     });
 
+    test('names a class an extension holds under the type it extends, a '
+        'dotted one a segment for each type, and none with an empty '
+        'segment', () async {
+      final (files: _, :classes, xctest: _, :problem) = await read(
+        (said) => languageServer(
+          said,
+          (_) => <Object?>[],
+          classesOf: (_) => [
+            listedSymbol('Outer', SwiftSymbol.extensionKind, [
+              listedClass('Nested'),
+            ]),
+            listedSymbol('Outer.Inner', SwiftSymbol.extensionKind, [
+              listedSymbol('Deeper', SwiftSymbol.structKind, [
+                listedClass('Deepest'),
+              ]),
+            ]),
+            listedSymbol('Held', SwiftSymbol.enumKind, [
+              listedSymbol('run()', 6, [listedClass('Local')]),
+            ]),
+          ],
+        ),
+      );
+      expect(problem, isNull);
+      expect(classes, {
+        'Outer/Nested',
+        'Outer/Inner/Deeper/Deepest',
+        'Held/Local',
+      });
+    });
+
     test('says of the initialize, as it is answered, that it reads the '
         'symbols nested', () async {
       Map<String, Object?>? told;
@@ -401,6 +431,96 @@ void main() {
       );
       expect(problem, isNull);
       expect(classes, {'Holds/Nested', 'Boxes/Nested'});
+    });
+
+    test('names a class an extension holds as a real run names it: as it '
+        'names one in the type, never with an empty segment', () async {
+      final package = Directory(p.join(scratch.path, 'Probe'))..createSync();
+      File(p.join(package.path, 'Package.swift')).writeAsStringSync(
+        '// swift-tools-version:5.9\n'
+        'import PackageDescription\n'
+        'let package = Package(name: "Probe", '
+        'targets: [.testTarget(name: "ProbeTests")])\n',
+      );
+      final tests = Directory(p.join(package.path, 'Tests', 'ProbeTests'))
+        ..createSync(recursive: true);
+      final built = File(p.join(tests.path, 'Probe.swift'))
+        ..writeAsStringSync(
+          'import XCTest\n'
+          'enum Outer { enum Inner {} }\n'
+          'extension Outer { final class Nested: XCTestCase '
+          '{ func testOne() {} } }\n'
+          'extension Outer.Inner { final class Dotted: XCTestCase '
+          '{ func testTwo() {} } }\n'
+          'enum Holds { final class InType: XCTestCase '
+          '{ func testThree() {} } }\n'
+          'final class Top: XCTestCase { func testFour() {} }\n',
+        );
+      final (:files, :classes, :xctest, :problem) = await testsDeclaredIn(
+        SystemShell(),
+        [built],
+        scratch,
+      );
+      expect(problem, isNull);
+      expect(classes, {
+        'Outer/Nested',
+        'Outer/Inner/Dotted',
+        'Holds/InType',
+        'Top',
+      });
+
+      final shell = SystemShell();
+      final run = await shell.capture('xcodebuild', [
+        'test',
+        '-hideShellScriptEnvironment',
+        '-scheme',
+        'Probe-Package',
+        '-destination',
+        'platform=macOS',
+        '-derivedDataPath',
+        p.join(scratch.path, 'derived'),
+        '-resultBundlePath',
+        p.join(scratch.path, 'run.xcresult'),
+      ], directory: package);
+      expect(run.exitCode, 0, reason: run.stdout);
+      final listed = testsListed(
+        jsonDecode(
+          (await shell.read('xcrun', [
+            'xcresulttool',
+            'get',
+            'test-results',
+            'tests',
+            '--schema-version',
+            '0.1.0',
+            '--path',
+            p.join(scratch.path, 'run.xcresult'),
+            '--compact',
+          ], directory: scratch))!,
+        ),
+      )!;
+
+      // The run reports a class a type or an extension holds by its runtime
+      // name, `_TtC` and the module, then each type of the way in, as its
+      // length and its name: the gate's own segments, in the gate's order.
+      // A class at the top is reported by its own name.
+      String runName(String gateName) => gateName.contains('/')
+          ? gateName.split('/').map((each) => '${each.length}$each').join()
+          : gateName;
+      for (final name in classes!) {
+        final suites = {
+          for (final id in listed) id.substring(0, id.lastIndexOf('/')),
+        };
+        expect(
+          suites.where(
+            (suite) => name.contains('/')
+                ? suite.startsWith('_TtC') && suite.endsWith(runName(name))
+                : suite == name,
+          ),
+          hasLength(1),
+          reason: '$name, among the suites $suites',
+        );
+      }
+      expect(listed, hasLength(classes.length));
     });
 
     test('tells the files of one run apart, a file of support among '

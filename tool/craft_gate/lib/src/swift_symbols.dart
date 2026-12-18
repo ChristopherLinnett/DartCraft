@@ -42,6 +42,11 @@ final class SwiftSymbol {
   /// as a class's.
   static const classKind = 5;
 
+  /// An extension, which the protocol has no kind for: the Swift server
+  /// answers it as a namespace, named by the type it extends as the file
+  /// writes it (`Outer.Inner`).
+  static const extensionKind = 3;
+
   /// An enum.
   static const enumKind = 10;
 
@@ -55,6 +60,17 @@ final class SwiftSymbol {
   /// class, an enum or a struct. No other kind holds a type that way.
   bool get isType =>
       kind == classKind || kind == enumKind || kind == structKind;
+
+  /// The name a symbol written inside it stands under, or null where it
+  /// stands under none: a type's own name, and an extension's, which is the
+  /// type it extends. A run names a class in an extension as it names one in
+  /// the extended type, so the extension adds the extended type's segments and
+  /// no empty one. A dotted name is a path through types, one segment each.
+  String? get nestsUnder => switch (kind) {
+    _ when isType => name,
+    extensionKind => name.replaceAll('.', '/'),
+    _ => null,
+  };
 }
 
 /// What [symbolsDeclaredIn] answers: the symbols each file declares, in the
