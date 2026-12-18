@@ -24,3 +24,13 @@ Future<void> runShortOfMemory({int? androidLevel}) =>
     _trip.invokeMethod<Object?>(Platform.isAndroid ? 'trim' : 'memoryWarning', {
       'level': androidLevel ?? 40,
     });
+
+/// What the app holds, as the platform counts it: on Android, in kilobytes, `totalPss`, `graphics`, `javaHeap` and
+/// `nativeHeap`; on iOS `footprintKb`, the physical footprint the system holds against the app's memory limit.
+Future<Map<String, Object?>> memoryNow() async => <String, Object?>{
+  ...?await _trip.invokeMapMethod<String, Object?>('memory'),
+};
+
+/// Keeps the screen on for as long as the app shows, so that a measurement no hand watches is not stopped by a
+/// phone that locks.
+Future<void> keepScreenOn() => _trip.invokeMethod<Object?>('keepScreenOn');

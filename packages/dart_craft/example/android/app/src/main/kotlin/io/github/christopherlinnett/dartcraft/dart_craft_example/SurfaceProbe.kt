@@ -2,11 +2,9 @@ package io.github.christopherlinnett.dartcraft.dart_craft_example
 
 import android.app.Activity
 import android.graphics.Color
-import android.os.Debug
 import android.os.Handler
 import android.os.Looper
 import android.view.Surface
-import android.view.WindowManager
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -19,13 +17,10 @@ import io.github.christopherlinnett.dartcraft.PACER_THREAD_NAME
  * never makes such a write, since its previews stop writing before a cleanup returns; this is how the failure it
  * guards against is seen at all.
  *
- * `memory` answers what the app holds, in kilobytes, as the system counts it: `totalPss`, `graphics`, `javaHeap`
- * and `nativeHeap`.
- *
- * `pacerThreads` answers how many preview pacer threads are alive. `keepScreenOn` keeps the screen on for as long
- * as the activity shows. `closedReader` makes the producer and writes it once. Each time the platform takes the
- * surface and hands it back, the probe writes the surface it held from before and a surface asked for afresh, and
- * keeps what each write did. `closedReaderResult` answers what it kept and lets the producer go.
+ * `pacerThreads` answers how many preview pacer threads are alive. `closedReader` makes the producer and writes it
+ * once. Each time the platform takes the surface and hands it back, the probe writes the surface it held from before
+ * and a surface asked for afresh, and keeps what each write did. `closedReaderResult` answers what it kept and lets
+ * the producer go.
  */
 class SurfaceProbe(
     private val flutterEngine: FlutterEngine,
@@ -74,24 +69,7 @@ class SurfaceProbe(
                 held = null
                 result.success(seen.toList())
             }
-            "memory" -> {
-                val info = Debug.MemoryInfo()
-                Debug.getMemoryInfo(info)
-                result.success(
-                    mapOf(
-                        "totalPss" to info.totalPss,
-                        "graphics" to (info.getMemoryStat("summary.graphics")?.toIntOrNull() ?: -1),
-                        "javaHeap" to (info.getMemoryStat("summary.java-heap")?.toIntOrNull() ?: -1),
-                        "nativeHeap" to (info.getMemoryStat("summary.native-heap")?.toIntOrNull() ?: -1),
-                    ),
-                )
-            }
             "pacerThreads" -> result.success(Thread.getAllStackTraces().keys.count { it.isAlive && it.name == PACER_THREAD_NAME })
-            // The screen stays on while a measurement runs: a phone that locks suspends the app.
-            "keepScreenOn" -> {
-                activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                result.success(true)
-            }
             else -> result.notImplemented()
         }
     }
