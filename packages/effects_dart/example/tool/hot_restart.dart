@@ -27,14 +27,9 @@ import 'package:effects_dart/src/engine_platforms.dart' show effectsNoun;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../integration_test/state_engine_test.dart'
-    show
-        EngineAnswers,
-        Scene,
-        Slices,
-        eventually,
-        expectEverySliceEquals,
-        makeScene;
+import '../integration_test/every_slice.dart'
+    show EngineAnswers, Slices, eventually, expectEverySliceEquals;
+import '../integration_test/state_engine_test.dart' show Scene, makeScene;
 import '../integration_test/state_jobs_test.dart' show WatchedExport;
 import '../integration_test/support.dart'
     show
@@ -331,7 +326,7 @@ Future<void> afterTheRestart(EffectsDocument document) async {
       beta: marker['beta']! as int,
       front: marker['front']! as int,
       betaFill: marker['betaFill']! as int,
-    ),
+    ).held,
   );
   final ExportState moving = await watched.until(
     (ExportState state) =>
@@ -441,7 +436,7 @@ Future<void> runsToItsEnd(
   await eventually(() async {
     expectEverySliceEquals(
       slices,
-      await EngineAnswers.ask(core, slices.scene),
+      await EngineAnswers.ask(core, slices.held),
       'after the restart',
     );
   });
