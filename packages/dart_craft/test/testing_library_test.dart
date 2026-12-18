@@ -33,6 +33,7 @@ const _refusals = <CraftException>[
   IoException('/c/a.mp4: full', message: 'i/o: /c/a.mp4: full'),
   GpuException('no device', message: 'gpu: no device'),
   InternalErrorException('a panic', message: 'internal: a panic'),
+  BusyException('export', message: 'busy: export'),
   ProjectReplacedException('gone', message: 'project replaced: gone'),
   ReplyTooLargeException(size: 20, limit: 10, message: 'too long to carry'),
 ];
@@ -54,6 +55,7 @@ Object _told(CraftException failure) => (
     IoException(:final detail) => detail,
     GpuException(:final detail) => detail,
     InternalErrorException(:final detail) => detail,
+    BusyException(:final detail) => detail,
     ProjectReplacedException(:final detail) => detail,
     ReplyTooLargeException(:final size, :final limit) => (size, limit),
   },

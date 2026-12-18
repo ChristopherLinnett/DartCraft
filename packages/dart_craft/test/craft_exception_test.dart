@@ -19,6 +19,11 @@ final class ReportRow {
 const String _replacedProject =
     "the project this instance was opened in has been replaced: the ids it holds now name another project's items, or nothing";
 
+/// What the core answers a preview call that asked not to wait behind a running export with, in its own
+/// words, which are both its sentence and its detail.
+const String _busyExporting =
+    'the engine is running `export`, and this call asked not to wait behind it';
+
 /// One report of each kind, each sentence in the shape the core's own gives that kind.
 const List<ReportRow> rows = <ReportRow>[
   ReportRow(
@@ -114,6 +119,13 @@ const List<ReportRow> rows = <ReportRow>[
     InternalErrorException,
     'internal | the engine has shut down',
   ),
+  ReportRow(
+    'busy',
+    _busyExporting,
+    <String, Object?>{'detail': _busyExporting},
+    BusyException,
+    'busy | $_busyExporting',
+  ),
   // The parent SDK's own sentence, which is both its message and its detail.
   ReportRow(
     'projectReplaced',
@@ -150,6 +162,7 @@ String partsOf(CraftException failure) => switch (failure) {
   ReplyTooLargeException(:final int size, :final int limit) =>
     'reply-too-large | $size | $limit',
   InternalErrorException(:final String detail) => 'internal | $detail',
+  BusyException(:final String detail) => 'busy | $detail',
   ProjectReplacedException(:final String detail) => 'projectReplaced | $detail',
 };
 
@@ -265,6 +278,7 @@ void main() {
         const IoException('a detail', message: 'its words'),
         const GpuException('a detail', message: 'its words'),
         const InternalErrorException('a detail', message: 'its words'),
+        const BusyException('a detail', message: 'its words'),
         const ProjectReplacedException('a detail', message: 'its words'),
         const ReplyTooLargeException(size: 21, limit: 20, message: 'its words'),
       ]) {
