@@ -373,6 +373,8 @@ final class StandInBufferPreview: @unchecked Sendable {
     let answers = Shared<[Result<Presented, CraftError>]>([])
     let endFailures = Shared<[CraftError]>([])
     let holding = Shared<Gate?>(nil)
+    /// Where an end waits, once it has been asked, when a test set a gate.
+    let endHolding = Shared<Gate?>(nil)
     let events = Shared<[String]>([])
     private let target = Shared<CVPixelBuffer?>(nil)
 
@@ -399,6 +401,7 @@ final class StandInBufferPreview: @unchecked Sendable {
         { [self] in
             ends.change { $0 += 1 }
             events.change { $0.append("end") }
+            await endHolding.value?.pass()
             if let failure = endFailures.change({ $0.isEmpty ? nil : $0.removeFirst() }) { throw failure }
             target.value = nil
         }

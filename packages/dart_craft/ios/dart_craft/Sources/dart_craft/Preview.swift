@@ -638,28 +638,31 @@ final class Preview: @unchecked Sendable {
         let error = crossing(failure)
         // A buffer that cannot be had, or drawn into, changes the state. A request the engine refuses fails by itself,
         // which is all a `show` has to say; a play that was under way has no call left to fail, so the refusal that
-        // ended it is the status's error, and the next frame drawn clears it.
+        // ended it is the status's error, and the next frame shown clears it.
         let lost = failure is PreviewBufferFailure || feed.loses(failure)
         if lost && !ended && !engineGone { tell(.lost, error, serving: ask) }
         if let playing = ask.play {
             let ongoing = playing.started.isGiven && !playing.over
             end(playing, "a frame of it could not be drawn: \(error.message ?? error.code)", error)
-            if ongoing && !lost && !ended && status.state == .ready {
-                tell(.ready, error, serving: ask)
-            }
+            if ongoing && !lost && !ended && status.state == .ready { told(error, serving: ask) }
         }
         if ask.isRedraw {
             // Drawn again only when the surface changes again, never at once: an engine that keeps refusing would
             // otherwise be asked for the same picture as fast as it can refuse.
             redrawFailedAt = seen
-            // Nobody asked for this picture, so the status is the one place its refusal can be told, as a play's is:
-            // the texture is there to draw into, and the next frame drawn clears it.
-            if !lost && !ended && !engineGone && !offScreen {
-                tell(.ready, error, serving: ask)
-            }
+            // Nobody asked for this picture, so the status is the one place its refusal can be told, as a play's is,
+            // and the next frame shown clears it.
+            if !lost && !ended && !engineGone && !offScreen { told(error, serving: ask) }
             trace(id, "the texture's picture could not be drawn again: \(error.message ?? error.code)")
         }
         leave(ask, ended ? nil : error)
+    }
+
+    /// Tells `error` as the status's, keeping the state the preview has, for `serving`: only a frame shown makes a
+    /// preview ready, so a refusal leaves a lost preview lost and a ready one ready, each with the refusal to say why.
+    /// Called under `state`.
+    private func told(_ error: PigeonError, serving: Ask) {
+        tell(status.state, error, serving: serving)
     }
 
     /// Completes `ask` as left undrawn: failed with `error`, or replaced when there is none.

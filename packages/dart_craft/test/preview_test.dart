@@ -1443,32 +1443,30 @@ void main() {
       expect(host.previewEnds, hasLength(1));
     });
 
-    test('a dispose the native side refused is asked of it again by the '
-        'next, and once one succeeds nothing more is asked', () async {
-      final controller = await created();
-      const words = 'the engine could not let its preview go';
-      var refusals = 1;
-      host.onPreviewEnd((_) {
-        if (refusals > 0) {
-          refusals--;
-          throw const GpuException(words, message: words);
-        }
-      });
-      await expectLater(controller.dispose(), refusedAs<GpuException>(words));
-      expect(
-        controller.handle.status.value,
-        const PreviewStatus(PreviewState.disposed),
-      );
-      await expectLater(
-        controller.show(source, seconds: 1),
-        refusedAs<InternalErrorException>(
-          'disposed: the preview has been disposed',
-        ),
-      );
-      await controller.dispose();
-      await controller.dispose();
-      expect(host.previewEnds, [1, 1]);
-    });
+    test(
+      'a dispose the native side refused fails with its refusal once, '
+      'and a later dispose finds the preview disposed and asks nothing',
+      () async {
+        final controller = await created();
+        const words = 'the engine could not let its preview go';
+        host.onPreviewEnd(
+          (_) => throw const GpuException(words, message: words),
+        );
+        await expectLater(controller.dispose(), refusedAs<GpuException>(words));
+        expect(
+          controller.handle.status.value,
+          const PreviewStatus(PreviewState.disposed),
+        );
+        await expectLater(
+          controller.show(source, seconds: 1),
+          refusedAs<InternalErrorException>(
+            'disposed: the preview has been disposed',
+          ),
+        );
+        await controller.dispose();
+        expect(host.previewEnds, [1]);
+      },
+    );
 
     test('a request the dispose overtook answers null, whatever the native '
         'side made of it', () async {

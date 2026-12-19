@@ -342,9 +342,6 @@ final class PreviewController {
   Future<void>? _sizing;
   Future<void>? _disposal;
 
-  /// Whether [dispose] has been asked, whatever came of it: from then on every other call is refused.
-  bool _disposed = false;
-
   /// Draws [source] at [seconds]; latest wins natively. Completes with what was drawn, or null when a newer
   /// request replaced it, when the frame reached no visible surface, or when the preview was disposed before
   /// it was drawn.
@@ -367,10 +364,11 @@ final class PreviewController {
     }
   }
 
-  /// Plays on the native side's own clock; completes when [from] is in the texture, with the clock a playhead
-  /// follows, and so also when the frame reached no visible surface: such a frame is told to nobody, and
-  /// `handle.shown` keeps the picture before it. Ends when the status leaves ready, at `stop`, or when drawing
-  /// stops for any reason (a failed draw, a new session, `dispose`); never resumes by itself. The playback
+  /// Plays on the native side's own clock; completes, with the clock a playhead follows, when the frame at [from] is
+  /// taken, shown or not: a `gpu` present may show none of it, and a surface that never shows would otherwise leave
+  /// this waiting for ever. Such a frame is told to nobody, and `handle.shown` keeps the picture before it: what the
+  /// texture shows, `handle.status` and [PreviewStats.drawn] say. Ends when the status leaves ready, at `stop`, or
+  /// when drawing stops for any reason (a failed draw, a new session, `dispose`); never resumes by itself. The playback
   /// answered does not say when the play ends: `handle.status` does, and a play that ended because the engine
   /// refused a frame of it leaves the status `ready` with that refusal as its error, which a listener of the
   /// status hears however soon a newer frame clears it. [reportShown] false stops pushing `handle.shown` during
@@ -480,7 +478,7 @@ final class PreviewController {
     _sizing = asked.future;
     try {
       await earlier;
-      if (_disposed) {
+      if (_disposal != null) {
         return;
       }
       final inUse = await _unlessOvertaken<PreviewSizeMessage?>(
@@ -490,7 +488,7 @@ final class PreviewController {
         ),
         null,
       );
-      if (inUse != null && !_disposed) {
+      if (inUse != null && _disposal == null) {
         handle._pixelSize.value = _size(inUse);
       }
     } finally {
@@ -500,9 +498,8 @@ final class PreviewController {
 
   /// Ends every play and lets the texture go; later calls answer a typed error. Completes once the native side has
   /// ended the preview, which on iOS includes the engine letting go of its preview into a buffer when this was the
-  /// engine's last preview on the GPU, and fails with the native side's refusal of that. Disposing again after a
-  /// dispose that failed asks the native side again; after one that succeeded, or one still under way, it does
-  /// nothing more.
+  /// engine's last preview on the GPU, and fails with the native side's refusal of that, once: the preview is
+  /// disposed either way, and disposing again does nothing more.
   ///
   /// A call asked before the dispose and not answered by then answers as if it had not been done: `show`, `stop`
   /// and `currentShown` with null, `setPixelSize` with the size left as it was; a `play` that had not started
@@ -510,24 +507,22 @@ final class PreviewController {
   Future<void> dispose() => _disposal ??= _dispose();
 
   Future<void> _dispose() async {
-    if (!_disposed) {
-      _disposed = true;
-      handle._status.value = const PreviewStatus(PreviewState.disposed);
-      // From here on nothing the native side tells or answers names this preview or a source of its.
-      _previews._controllers.remove(_id);
-      _sources.clear();
-    }
+    handle._status.value = const PreviewStatus(PreviewState.disposed);
+    // From here on nothing the native side tells or answers names this preview or a source of its.
+    _previews._controllers.remove(_id);
+    _sources.clear();
     try {
       await _previews._crossing(() => _previews._api.endPreview(_id));
     } on Object {
-      // The native side's end failed, and the next dispose asks it again.
-      _disposal = null;
+      // The refusal is told by this dispose alone: the native side holds nothing of the preview any more, so a later
+      // dispose finds it disposed.
+      _disposal = Future<void>.value();
       rethrow;
     }
   }
 
   void _refuseDisposed() {
-    if (_disposed) {
+    if (_disposal != null) {
       throw ownWords('disposed: the preview has been disposed');
     }
   }
@@ -538,7 +533,7 @@ final class PreviewController {
     try {
       return await _previews._crossing(call);
     } on CraftException {
-      if (_disposed) {
+      if (_disposal != null) {
         return overtaken;
       }
       rethrow;

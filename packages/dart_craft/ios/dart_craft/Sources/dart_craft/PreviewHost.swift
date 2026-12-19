@@ -14,14 +14,15 @@ import os
 /// refuses the buffer, has no GPU or the buffer cannot be made, the frame feed. Nothing here asks an engine to find a
 /// device.
 ///
-/// **A preview's end is one path** (`finish`): the preview closes and lets its texture go, a GPU preview's draw under
-/// way is waited for, and the engine's preview is let go as `EngineGpuPreviews` says. A Dart call's end completes on
-/// the parent's answer, and a refusal of it is the call's error; the next end of the same preview asks the parent
-/// again.
+/// **A preview's end is one path** (`ending`): the preview closes and lets its texture go at once, and a GPU
+/// preview's draw under way is waited for, and the engine's preview let go, in that engine's own turn, as
+/// `EngineGpuPreviews` says. A Dart call's end completes on the parent's answer, and a refusal of it is the call's
+/// error, once.
 ///
 /// **A session** is one Dart isolate's previews. A preview asked under a session this host has not seen ends every
 /// preview of the one before: a Dart that restarted holds none of them any more, and their textures, plays and
-/// pacer threads would otherwise outlive it.
+/// pacer threads would otherwise outlive it. Their textures go at once, and the rest of each end runs in its engine's
+/// own turn, so the new preview waits for none of it but, on the same engine, for its first present's turn.
 ///
 /// **The app leaving the screen** is told to every preview: nothing is drawn in the background, and what a texture
 /// held is drawn again when the app is coming back.
@@ -29,9 +30,6 @@ final class PreviewHost: @unchecked Sendable {
     private struct State {
         var previews: [Int64: Preview] = [:]
         var session: Int64?
-        /// The previews that have ended whose engine refused to let its preview go, by id: their engine's handle and
-        /// its preview, which the next end of the same preview asks again.
-        var owed: [Int64: (engine: Int64, gpu: GpuPreview)] = [:]
     }
 
     /// One count for the process, so an id is never two previews' even across Flutter engines.
@@ -106,13 +104,11 @@ final class PreviewHost: @unchecked Sendable {
         let earlier = state.withLock { held -> [Preview] in
             if held.session == asking { return [] }
             held.session = asking
-            // What the Dart before owed is nobody's to ask again: the previews the new one makes attach their own.
-            held.owed.removeAll()
             defer { held.previews.removeAll() }
             return Array(held.previews.values)
         }
         if !earlier.isEmpty {
-            for preview in earlier { await finishNoting(preview) }
+            await endedNoting(earlier)
             trace(0, "a new session ended \(earlier.count) previews of the one before")
         }
         guard let requests = engine as? any PreviewRequests else {
@@ -136,7 +132,7 @@ final class PreviewHost: @unchecked Sendable {
             return held.session == asking
         }
         guard current else {
-            await finishNoting(preview)
+            await endedNoting([preview])
             throw unknownPreview(id)
         }
         return preview.message
@@ -185,51 +181,46 @@ final class PreviewHost: @unchecked Sendable {
     }
 
     /// Ends the preview under `id`, as the type says: completes once the engine has let its preview go where it was the
-    /// last of the engine's GPU previews, and fails with the engine's refusal of that. An end of a preview whose engine
-    /// refused asks the engine again.
+    /// last of the engine's GPU previews, and fails with the engine's refusal of that.
     func end(_ id: Int64) async throws {
-        let ending = state.withLock { held -> (preview: Preview?, owed: (engine: Int64, gpu: GpuPreview)?) in
-            (held.previews.removeValue(forKey: id), held.owed[id])
-        }
-        if let preview = ending.preview {
-            try await finish(preview)
-        } else if let owed = ending.owed {
-            try await gpuPreviews.endAgain(owed.engine, end: owed.gpu.end)
-            state.withLock { _ = $0.owed.removeValue(forKey: id) }
-        } else {
-            throw unknownPreview(id)
-        }
+        guard let preview = state.withLock({ $0.previews.removeValue(forKey: id) }) else { throw unknownPreview(id) }
+        try await ending([preview])[0].value.get()
     }
 
-    /// Ends `preview`, which nothing holds any more: it closes and lets its texture go, and a GPU preview's draw under
-    /// way is waited for before its engine counts it out, so no present of it reaches the engine after the engine's
-    /// preview was let go. Rethrows the engine's refusal to let it go, and keeps what is owed for the next end.
-    private func finish(_ preview: Preview) async throws {
-        preview.close()
-        await onMain { preview.release() }
-        guard let gpu = preview.engineGpu else { return }
-        await preview.drawEnded()
-        do {
-            try await gpuPreviews.left(preview.engineHandle, end: gpu.end)
-        } catch {
-            state.withLock { $0.owed[preview.id] = (preview.engineHandle, gpu) }
-            throw error
+    /// Ends `previews`, which nothing holds any more: each closes, their textures go at once, and each GPU preview's
+    /// end is asked of its engine's turn, in order, before this answers, where its draw under way is waited for before
+    /// the engine counts it out, so no present of it reaches the engine after the engine's preview was let go. The
+    /// tasks answer each preview's end, a GPU preview's with the engine's refusal to let its preview go; another's at
+    /// once.
+    private func ending(_ previews: [Preview]) async -> [Task<Result<Void, any Error>, Never>] {
+        for preview in previews { preview.close() }
+        let ends = previews.map { preview -> Task<Result<Void, any Error>, Never> in
+            guard let gpu = preview.engineGpu else { return Task { .success(()) } }
+            return gpuPreviews.leaving(preview.engineHandle, after: { await preview.drawEnded() }, end: gpu.end)
         }
+        await onMain {
+            for preview in previews { preview.release() }
+        }
+        return ends
     }
 
-    /// Ends `preview` as `finish` does, for an end no Dart call waits for: a refusal is noted.
-    private func finishNoting(_ preview: Preview) async {
-        do {
-            try await finish(preview)
-        } catch {
-            trace(preview.id, "letting the engine's preview go as the preview ended failed: \(error)")
+    /// Ends `previews` as `ending` does, for an end no Dart call waits for: their textures are gone when this answers,
+    /// and a refusal of the engine is noted once it comes.
+    private func endedNoting(_ previews: [Preview]) async {
+        let ends = await ending(previews)
+        for (preview, end) in zip(previews, ends) {
+            let (trace, id) = (trace, preview.id)
+            Task {
+                if case .failure(let error) = await end.value {
+                    trace(id, "letting the engine's preview go as the preview ended failed: \(error)")
+                }
+            }
         }
     }
 
     /// The engine under `handle` has ended: its previews can draw nothing more, and nothing of it is to be let go.
     func engineEnded(_ handle: Int64) {
         gpuPreviews.engineEnded(handle)
-        state.withLock { held in held.owed = held.owed.filter { $0.value.engine != handle } }
         for preview in held() where preview.engineHandle == handle { preview.engineEnded() }
     }
 

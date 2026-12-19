@@ -113,10 +113,15 @@ struct GpuFeed: PreviewFeed {
 /// draws on, its play included. Until the parent gives each preview a target of its own, it may hold the last buffer
 /// of a preview that has ended until a surviving preview's next present attaches its own: one buffer at most.
 ///
+/// A refusal of the end is the end's error, once, and nothing keeps it: what the parent still holds is that one
+/// buffer, which it lets go itself at the engine's next attach, as it gives its GPU up in the background, or as the
+/// engine ends, so nothing is asked of it again. An end the engine's own end overtook is no failure.
+///
 /// The parent orders its end apart from the turn its presents take, so the end must not land between a preview's
-/// attach and its present: a preview's first present, which chooses its feed, and the end of the engine's preview are
-/// steps of one turn for each engine, each run once the step asked before it has ended. A preview's own presents need
-/// no turn, since its end waits for its own draw (`Preview.drawEnded`), and no other GPU preview is left by then.
+/// attach and its present: the end of a preview, which waits for its own draw under way, and a preview's first
+/// present, which chooses its feed, are steps of one turn for each engine, each run once the step asked of that engine
+/// before it has ended, and an engine's steps never wait for another engine's. A preview's own presents need no turn,
+/// since its end waits for its own draw (`Preview.drawEnded`).
 final class EngineGpuPreviews: @unchecked Sendable {
     private struct Held {
         /// The GPU previews of the engine that have not ended.
@@ -135,33 +140,20 @@ final class EngineGpuPreviews: @unchecked Sendable {
             guard await takes() else { return false }
             state.withLock { $0[engine, default: Held()].previews += 1 }
             return true
-        }
+        }.value
     }
 
-    /// Counts a GPU preview of `engine` out, and when it was the last, lets the engine's preview go through `end`,
-    /// in the engine's turn, rethrowing the parent's refusal; an engine that has ended is asked nothing.
-    func left(_ engine: Int64, end: @escaping ParentEngineDoor.EndPreviewCall) async throws {
-        try await ended(engine, end: end) { $0.previews -= 1 }
-    }
-
-    /// Asks again for the end a `left` of `engine` was refused, unless the engine has ended or a GPU preview of it has
-    /// been made since, whose presents attach buffers of its own.
-    func endAgain(_ engine: Int64, end: @escaping ParentEngineDoor.EndPreviewCall) async throws {
-        try await ended(engine, end: end) { _ in }
-    }
-
-    /// The engine has ended: nothing of it is to be let go any more.
-    func engineEnded(_ engine: Int64) {
-        state.withLock { $0[engine, default: Held()].ended = true }
-    }
-
-    private func ended(
-        _ engine: Int64, end: @escaping ParentEngineDoor.EndPreviewCall,
-        _ count: @escaping @Sendable (inout Held) -> Void
-    ) async throws {
-        let outcome = await inTurn(engine) { [state] () -> Result<Void, any Error> in
+    /// Asks, in the engine's turn and at once, for a GPU preview of `engine` to be counted out once `drawEnded` has
+    /// answered, and when it was the last, for the engine's preview to be let go through `end`; an engine that has
+    /// ended is asked nothing. The task answers the parent's refusal, which is the end's error.
+    func leaving(
+        _ engine: Int64, after drawEnded: @escaping @Sendable () async -> Void,
+        end: @escaping ParentEngineDoor.EndPreviewCall
+    ) -> Task<Result<Void, any Error>, Never> {
+        inTurn(engine) { [state] () -> Result<Void, any Error> in
+            await drawEnded()
             let last = state.withLock { held -> Bool in
-                count(&held[engine, default: Held()])
+                held[engine, default: Held()].previews -= 1
                 let now = held[engine, default: Held()]
                 return now.previews == 0 && !now.ended
             }
@@ -170,17 +162,24 @@ final class EngineGpuPreviews: @unchecked Sendable {
                 try await end()
                 return .success(())
             } catch {
-                return .failure(error)
+                // The engine's own end, asked while this one was on its way, lets go of everything the parent held:
+                // an end it overtook has nothing left to fail at.
+                return state.withLock { $0[engine, default: Held()].ended } ? .success(()) : .failure(error)
             }
         }
-        try outcome.get()
     }
 
-    /// Runs `step` once every step asked of `engine` before it has ended, and answers what it answered.
-    private func inTurn<Answer: Sendable>(_ engine: Int64, _ step: @escaping @Sendable () async -> Answer) async
-        -> Answer
+    /// The engine has ended: nothing of it is to be let go any more.
+    func engineEnded(_ engine: Int64) {
+        state.withLock { $0[engine, default: Held()].ended = true }
+    }
+
+    /// Asks `step` of `engine`'s turn at once, to run once every step asked of that engine before it has ended, and
+    /// answers the task that runs it.
+    private func inTurn<Answer: Sendable>(_ engine: Int64, _ step: @escaping @Sendable () async -> Answer)
+        -> Task<Answer, Never>
     {
-        let mine = state.withLock { held -> Task<Answer, Never> in
+        state.withLock { held -> Task<Answer, Never> in
             let before = held[engine, default: Held()].last
             let mine = Task {
                 await before?.value
@@ -189,6 +188,5 @@ final class EngineGpuPreviews: @unchecked Sendable {
             held[engine, default: Held()].last = Task { _ = await mine.value }
             return mine
         }
-        return await mine.value
     }
 }

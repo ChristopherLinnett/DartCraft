@@ -187,8 +187,9 @@ await preview.dispose();
   listener of the status hears both however close together they come. `PreviewPlayback` is the play's clock and says
   nothing of its end: the status does. A `show` the engine refuses fails by itself and leaves the status as it was.
   The picture drawn again at a new size or on the app's return has no call either: when the engine refuses it and
-  the surface is not what failed, the refusal is the error of a `ready` status in the same way, and the picture is
-  not asked for again until the size or the surface changes again.
+  the surface is not what failed, the refusal is the status's error in the same way, and the picture is not asked
+  for again until the size or the surface changes again. On Android that status is `ready`; on iOS it keeps the
+  state the preview had, since only a frame shown makes a preview ready, so a preview left `lost` stays `lost`.
 - **After a hot restart** the first preview the new Dart isolate makes ends every preview of the isolate before.
 
 A Craft plugin writes its native side as a registration and nothing else: under its app's noun it registers a starter that
