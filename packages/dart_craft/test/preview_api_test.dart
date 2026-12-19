@@ -18,9 +18,10 @@ const _recorded = {
     'static PreviewState disposed',
   ],
   'PreviewStatus': [
-    'PreviewStatus(PreviewState state, {CraftException? error})',
+    'PreviewStatus(PreviewState state, {CraftException? error, PreviewFeed? feed})',
     'PreviewState state',
     'CraftException? error',
+    'PreviewFeed? feed',
     'int get hashCode',
     'bool ==(Object other)',
     'String toString()',

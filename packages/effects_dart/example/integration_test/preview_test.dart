@@ -1,8 +1,9 @@
 // The typed preview of a composition on a device, against a real engine: a composition of a known colour read from
 // the texture and from a transparent frame at the texture's size, every argument of a play, what a preview refuses,
-// and a composition resized while it is previewed. Nothing in this file asks which platform it runs on.
+// and a composition resized while it is previewed. Only the feed that drew a frame asks which platform it runs on.
 
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:effects_dart/effects_dart.dart';
@@ -25,16 +26,32 @@ void main() {
     boundedTestWidgets(
       'a composition of a known colour is that colour, with nothing '
       'around it, in the texture and in a transparent frame at the texture\'s '
-      'size, with the engine\'s GPU ${gpu.name}',
+      'size, with the engine\'s GPU ${gpu.name}, which draws into the texture '
+      'on the GPU where the engine has one',
       (WidgetTester tester) async {
         final PreviewScene scene = await PreviewScene.start(gpu);
         final ItemReference comp = await scene.compositionOf();
         final PreviewController controller = await scene.previewing();
+        // An engine started on the CPU has its frames copied into the texture. One started with a GPU draws into it
+        // itself on iOS, where the parent always has its preview into a buffer; on Android the engine may refuse the
+        // preview's surface, and the preview draws frames. Either way the texture is held below to the engine's
+        // frame of the same request, which is what the frame feed puts there.
+        final Object drawnBy = gpu == GpuChoice.cpuOnly
+            ? PreviewFeed.frame
+            : Platform.isIOS
+            ? PreviewFeed.gpu
+            : anyOf(PreviewFeed.gpu, PreviewFeed.frame);
+        expect(controller.handle.feed, drawnBy);
         final PreviewShown? shown = await answered(
           controller.showComp(comp: comp, seconds: 0.5),
           'the shown frame',
         );
         expect(shown?.seconds, 0.5);
+        expect(
+          controller.handle.status.value.feed,
+          drawnBy,
+          reason: 'the feed that drew the frame read below',
+        );
         final Size pixels = controller.handle.pixelSize.value;
         expect(pixels, previewPixels);
 
@@ -79,8 +96,8 @@ void main() {
             isNotNull,
           );
         }
-        // Both frames reached the texture, through a present its surface showed on Android's GPU feed and
-        // through a buffer the frame feed put there on iOS, so both are counted; nothing was overtaken
+        // Both frames reached the texture, through a present its surface or its buffer showed on the GPU feed
+        // and through a buffer the frame feed put there, so both are counted; nothing was overtaken
         // meanwhile, since each show was answered before the next was asked. That a frame which never
         // reached the texture is not counted is what the native tests with a stand-in answer, on a surface
         // or a pool whose every buffer the test holds.
