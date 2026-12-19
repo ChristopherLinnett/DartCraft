@@ -41,9 +41,6 @@ final Listing everything = (
       }.contains(path),
 );
 
-/// The extra of a call that acts in the composition [comp].
-Map<String, Object?> inComp(int comp) => <String, Object?>{'comp': comp};
-
 /// Frames that come as the event loop turns: a drag sends its next value as soon as the engine has
 /// answered its last, as on a screen whose frames come faster than the engine answers.
 final class EveryTurn implements FramePacer {
@@ -103,32 +100,24 @@ final class Session {
   ) => step(name, () async => asInt(asMap(await making())[key]));
 
   /// Waits until every slice equals what the engine answers and each slice of what the engine no
-  /// longer holds has closed, each slice that holds an id where [anotherDocument] says the step may
-  /// have made another document of it, and fails naming [moment] and the last difference. Then
-  /// holds a slice of everything the engine lists that none holds, and waits for those in turn.
+  /// longer holds has closed, each slice that holds an id where [anotherDocument] says the step
+  /// replaced the project, as an open and a new project do and a save under any name does not, and
+  /// fails naming [moment] and the last difference. Then holds a slice of everything the engine
+  /// lists that none holds, and waits for those in turn.
   Future<void> settle(String moment, {bool anotherDocument = false}) async {
-    EngineAnswers? agreed;
-    await eventually(() async {
-      final EngineAnswers answers = await EngineAnswers.ask(
-        core,
-        slices.held,
-        everything: everything,
-      );
-      expectEverySliceEquals(
+    final EngineAnswers agreed = await agreeing(
+      slices,
+      core,
+      moment,
+      everything: everything,
+      anotherDocument: anotherDocument,
+    );
+    if (slices.holdEverything(agreed)) {
+      await agreeing(
         slices,
-        answers,
-        moment,
-        anotherDocument: anotherDocument,
-      );
-      agreed = answers;
-    });
-    if (slices.holdEverything(agreed!)) {
-      await eventually(
-        () async => expectEverySliceEquals(
-          slices,
-          await EngineAnswers.ask(core, slices.held, everything: everything),
-          '$moment, with the slices held after it',
-        ),
+        core,
+        '$moment, with the slices held after it',
+        everything: everything,
       );
     }
   }
@@ -272,43 +261,34 @@ void main() {
       'Inner nested in Main',
       'layer',
       () => answered(
-        engine.layer.addItem(
-          item: ItemReference.id(inner),
-          extra: inComp(main),
-        ),
+        engine.layer.addItem(item: ItemReference.id(inner)),
         'the made layer',
       ),
     );
     await playheadAt(2, 'Main\'s playhead put at 2 s');
     await session.step(
       'Main\'s work area set',
-      () => answered(
-        engine.comp.workArea(start: 1, end: 8, extra: inComp(main)),
-        'the work area set',
-      ),
+      () =>
+          answered(engine.comp.workArea(start: 1, end: 8), 'the work area set'),
     );
     await session.step(
       'Front parented to the null',
       () => answered(
-        engine.layer.setParent(
-          layers: <int>[front],
-          parent: handle,
-          extra: inComp(main),
-        ),
+        engine.layer.setParent(layers: <int>[front], parent: handle),
         'the parent set',
       ),
     );
     await session.step(
       'Back renamed',
       () => answered(
-        engine.layer.rename(layer: back, name: 'Backdrop', extra: inComp(main)),
+        engine.layer.rename(layer: back, name: 'Backdrop'),
         'the renamed layer',
       ),
     );
     await session.step(
       'two layers selected',
       () => answered(
-        engine.layer.select(layers: <int>[back, front], extra: inComp(main)),
+        engine.layer.select(layers: <int>[back, front]),
         'the selection',
       ),
     );
@@ -426,6 +406,21 @@ void main() {
       },
     );
 
+    // A value of a layer of Main set through the inspector, as one step.
+    Future<void> setValue(String name, int layer, String path, Object value) =>
+        session.step(
+          name,
+          () => answered(
+            inspector.setValue(
+              composition: main,
+              layer: layer,
+              path: path,
+              value: value,
+            ),
+            'the value set',
+          ),
+        );
+
     // Values, keyframes on both clocks and one moved, on a layer of each kind.
     for (final (int at, int layer) in <int>[
       front,
@@ -433,41 +428,17 @@ void main() {
       handle,
       nested,
     ].indexed) {
-      await session.step(
-        'the opacity of $layer set',
-        () => answered(
-          inspector.setValue(
-            composition: main,
-            layer: layer,
-            path: opacity,
-            value: 40 + at,
-          ),
-          'the value set',
-        ),
-      );
-      await session.step(
-        'the position of $layer set',
-        () => answered(
-          inspector.setValue(
-            composition: main,
-            layer: layer,
-            path: position,
-            value: <num>[100 + 10 * at, 80, 0],
-          ),
-          'the value set',
-        ),
-      );
-      await session.step(
+      await setValue('the opacity of $layer set', layer, opacity, 40 + at);
+      await setValue('the position of $layer set', layer, position, <num>[
+        100 + 10 * at,
+        80,
+        0,
+      ]);
+      await setValue(
         'the rotation of $layer set',
-        () => answered(
-          inspector.setValue(
-            composition: main,
-            layer: layer,
-            path: rotation,
-            value: 15 * (at + 1),
-          ),
-          'the value set',
-        ),
+        layer,
+        rotation,
+        15 * (at + 1),
       );
       await session.step(
         'a keyframe of the scale of $layer, on its own clock',
@@ -525,17 +496,11 @@ void main() {
       ),
     );
     final AddedEffect blur = await blurFront('a blur added to Front');
-    await session.step(
+    await setValue(
       'the blur\'s blurriness set',
-      () => answered(
-        inspector.setValue(
-          composition: main,
-          layer: front,
-          path: '${blur.path}/blurriness',
-          value: 12,
-        ),
-        'the value set',
-      ),
+      front,
+      '${blur.path}/blurriness',
+      12,
     );
     final AddedEffect second = await blurFront('a second blur added');
     await session.step(
@@ -648,7 +613,7 @@ void main() {
       await session.step(
         'the title made to say "$words"',
         () => answered(
-          engine.layer.setText(layer: title, text: words, extra: inComp(main)),
+          engine.layer.setText(layer: title, text: words),
           'the text set',
         ),
       );
@@ -656,19 +621,12 @@ void main() {
     final int caption = await session.make(
       'a second text layer made',
       'layer',
-      () => answered(
-        engine.layer.newText(text: 'Caption', extra: inComp(main)),
-        'the made layer',
-      ),
+      () => answered(engine.layer.newText(text: 'Caption'), 'the made layer'),
     );
     await session.step(
       'the caption made to say something else',
       () => answered(
-        engine.layer.setText(
-          layer: caption,
-          text: 'Every slice',
-          extra: inComp(main),
-        ),
+        engine.layer.setText(layer: caption, text: 'Every slice'),
         'the text set',
       ),
     );
@@ -684,17 +642,11 @@ void main() {
         nested,
         caption,
       ]) {
-        await session.step(
+        await setValue(
           'round $round, the opacity of $layer set',
-          () => answered(
-            inspector.setValue(
-              composition: main,
-              layer: layer,
-              path: opacity,
-              value: 15 * round + layer % 13,
-            ),
-            'the value set',
-          ),
+          layer,
+          opacity,
+          15 * round + layer % 13,
         );
       }
     }
@@ -720,28 +672,14 @@ void main() {
         () => answered(document.undo(), 'the undo'),
       );
     }
-    await session.step(
-      'an edit that branches the history',
-      () => answered(
-        inspector.setValue(
-          composition: main,
-          layer: back,
-          path: rotation,
-          value: 45,
-        ),
-        'the value set',
-      ),
-    );
+    await setValue('an edit that branches the history', back, rotation, 45);
 
     // An id the engine gives out again: a layer made and its making undone, and another made in
     // its place, under its id.
     final int undone = await session.make(
       'a layer made to be undone',
       'layer',
-      () => answered(
-        engine.layer.newText(text: 'Undone', extra: inComp(main)),
-        'the made layer',
-      ),
+      () => answered(engine.layer.newText(text: 'Undone'), 'the made layer'),
     );
     final DocumentSlice<LayerState> undoneRow =
         session.slices.rows[(comp: main, layer: undone)]!;
@@ -752,10 +690,7 @@ void main() {
     final int again = await session.make(
       'another layer made under the same id',
       'layer',
-      () => answered(
-        engine.layer.newText(text: 'Again', extra: inComp(main)),
-        'the made layer',
-      ),
+      () => answered(engine.layer.newText(text: 'Again'), 'the made layer'),
     );
     expect(again, undone, reason: 'the engine gave the undone layer\'s id out');
     expect(
@@ -785,26 +720,19 @@ void main() {
       );
     });
 
-    // Saves, a reopen of the first file and the second opened after it, each another document
-    // as far as the document can tell, and edits between them.
+    // Saves, which keep the project under any name, so every slice stays open; then the first file
+    // opened and the second after it, each of which replaces the project; and edits between them.
     final String first = '$container/First.ecproj';
     final String later = '$container/Later.ecproj';
     await session.step(
       'saved as a file',
       () => answered(engine.file.saveAs(path: first), 'the save'),
-      anotherDocument: true,
     );
-    await session.step(
+    await setValue(
       'the rotation of Front set after the save',
-      () => answered(
-        inspector.setValue(
-          composition: main,
-          layer: front,
-          path: rotation,
-          value: 33,
-        ),
-        'the value set',
-      ),
+      front,
+      rotation,
+      33,
     );
     await session.step(
       'saved to its own file',
@@ -813,15 +741,11 @@ void main() {
     await session.make(
       'a solid made after the save',
       'layer',
-      () => answered(
-        engine.layer.newSolid(name: 'Late', extra: inComp(main)),
-        'the made layer',
-      ),
+      () => answered(engine.layer.newSolid(name: 'Late'), 'the made layer'),
     );
     await session.step(
       'saved as another file',
       () => answered(engine.file.saveAs(path: later), 'the save'),
-      anotherDocument: true,
     );
     await session.step(
       'the first file opened',
@@ -829,17 +753,11 @@ void main() {
       anotherDocument: true,
     );
     for (int edit = 1; edit <= 10; edit++) {
-      await session.step(
+      await setValue(
         'edit $edit of the first file',
-        () => answered(
-          inspector.setValue(
-            composition: main,
-            layer: edit.isEven ? front : title,
-            path: position,
-            value: <num>[20 * edit, 30 + edit, 0],
-          ),
-          'the value set',
-        ),
+        edit.isEven ? front : title,
+        position,
+        <num>[20 * edit, 30 + edit, 0],
       );
     }
     await session.undoAndRedoAll();

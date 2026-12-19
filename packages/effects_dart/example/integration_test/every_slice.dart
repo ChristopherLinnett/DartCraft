@@ -973,3 +973,30 @@ Future<void> eventually(Future<void> Function() check) async {
     }
   }
 }
+
+/// Waits until every slice of [slices] equals what the engine, [core], answers of what they hold,
+/// and of everything else it lists with [everything], as [expectEverySliceEquals] holds them with
+/// [anotherDocument], and answers those answers. Fails naming [moment] once [roundPatience] is up.
+Future<EngineAnswers> agreeing(
+  Slices slices,
+  CraftEngine core,
+  String moment, {
+  Listing? everything,
+  bool anotherDocument = false,
+}) async {
+  late EngineAnswers answers;
+  await eventually(() async {
+    answers = await EngineAnswers.ask(
+      core,
+      slices.held,
+      everything: everything,
+    );
+    expectEverySliceEquals(
+      slices,
+      answers,
+      moment,
+      anotherDocument: anotherDocument,
+    );
+  });
+  return answers;
+}

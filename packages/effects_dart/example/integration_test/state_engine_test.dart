@@ -300,22 +300,20 @@ void main() {
     }
 
     Future<void> slicesEqualTheEngine(Slices slices, String moment) async {
-      await eventually(() async {
-        final EngineAnswers answers = await EngineAnswers.ask(core, scene.held);
-        expectEverySliceEquals(slices, answers, moment);
-        // The comparison ties the project's time to whichever composition is active, so the
-        // scene's own checkpoint, Alpha active at 3 s, is held here.
-        expect(
-          answers.state['active_comp'],
-          scene.alpha,
-          reason: '$moment: the active composition is Alpha',
-        );
-        expect(
-          slices.document.playhead.value!.times[scene.alpha],
-          ticksInThreeSeconds,
-          reason: '$moment: the tick: ticks of 3 s',
-        );
-      });
+      final EngineAnswers answers = await agreeing(slices, core, moment);
+      // The comparison ties the project's time to whichever composition is active, so the
+      // scene's own checkpoint, Alpha active at 3 s, is held here, on the answers the slices were
+      // just found to equal.
+      expect(
+        answers.state['active_comp'],
+        scene.alpha,
+        reason: '$moment: the active composition is Alpha',
+      );
+      expect(
+        slices.document.playhead.value!.times[scene.alpha],
+        ticksInThreeSeconds,
+        reason: '$moment: the tick: ticks of 3 s',
+      );
       await everyReplyIsAsRecorded(moment);
     }
 
