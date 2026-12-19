@@ -27,8 +27,7 @@ import 'package:effects_dart/src/engine_platforms.dart' show effectsNoun;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../integration_test/every_slice.dart'
-    show EngineAnswers, Slices, eventually, expectEverySliceEquals;
+import '../integration_test/every_slice.dart' show Slices, agreeing;
 import '../integration_test/state_engine_test.dart' show Scene, makeScene;
 import '../integration_test/state_jobs_test.dart' show WatchedExport;
 import '../integration_test/support.dart'
@@ -434,13 +433,7 @@ Future<void> runsToItsEnd(
     filesStarting(outputFolder(), '${outputBase}_'),
     hasLength(framesOf(exportSeconds)),
   );
-  await eventually(() async {
-    expectEverySliceEquals(
-      slices,
-      await EngineAnswers.ask(core, slices.held),
-      'after the restart',
-    );
-  });
+  await agreeing(slices, core, 'after the restart');
   say('EQUAL every slice is the engine\'s own answer');
   expect((await EffectsDocument.running()).single, same(document));
   await document.dispose();

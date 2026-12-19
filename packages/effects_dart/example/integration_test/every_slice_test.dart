@@ -74,26 +74,6 @@ started() async {
   return (document: document, core: core, comp: comp, layer: layer);
 }
 
-/// Waits until every slice of [slices] equals what the engine answers of what they hold, naming
-/// [moment], and answers those answers.
-Future<EngineAnswers> agreeing(
-  Slices slices,
-  CraftEngine core,
-  String moment, {
-  Listing? everything,
-}) async {
-  late EngineAnswers answers;
-  await eventually(() async {
-    answers = await EngineAnswers.ask(
-      core,
-      slices.held,
-      everything: everything,
-    );
-    expectEverySliceEquals(slices, answers, moment);
-  });
-  return answers;
-}
-
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
