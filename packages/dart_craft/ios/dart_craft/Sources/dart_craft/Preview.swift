@@ -110,10 +110,10 @@ final class Preview: @unchecked Sendable {
         let source: Data
         let clock: PlayClock
         let reportShown: Bool
-        /// Given the answer of `released(_:)` beside the vsync the play started at, when its first frame is in the
-        /// texture, or the refusal once it has ended with none there; either with the ticket it was given with.
+        /// Given the answer of `released(_:)` beside the vsync the play started at, when its first frame is taken,
+        /// shown or not, or the refusal once it has ended with none taken; either with the ticket it was given with.
         let started = Answer<Replied<PreviewStartMessage>>()
-        /// What the play is refused with, set when it ends before its first frame is in the texture.
+        /// What the play is refused with, set when it ends before its first frame is taken.
         var refusal: PigeonError?
         var pacer: (any PreviewPacer)?
         var startMicros: Int64?
@@ -251,8 +251,8 @@ final class Preview: @unchecked Sendable {
         return try await answer.value()
     }
 
-    /// Plays `source` as `how` says, and answers the vsync it started at once its first frame is in the texture, or its
-    /// refusal: see `Play.started`.
+    /// Plays `source` as `how` says, and answers the vsync it started at once its first frame is taken, shown or not, or
+    /// its refusal: see `Play.started`.
     func play(token: Int64, source: Data, how: PreviewPlayMessage) async throws -> Replied<PreviewStartMessage> {
         let starting = Play(
             token: token, source: source,
@@ -644,7 +644,7 @@ final class Preview: @unchecked Sendable {
         if let playing = ask.play {
             let ongoing = playing.started.isGiven && !playing.over
             end(playing, "a frame of it could not be drawn: \(error.message ?? error.code)", error)
-            if ongoing && !lost && !ended && status.state == .ready { told(error, serving: ask) }
+            if ongoing && !lost && !ended && !engineGone && !offScreen { told(error, serving: ask) }
         }
         if ask.isRedraw {
             // Drawn again only when the surface changes again, never at once: an engine that keeps refusing would
@@ -760,7 +760,7 @@ final class Preview: @unchecked Sendable {
                 + "\(Double(playing.longestGapMicros) / 1000) ms")
     }
 
-    /// Refuses `playing` if it has ended before its first frame was in the texture. Called under `state`.
+    /// Refuses `playing` if it has ended before its first frame was taken. Called under `state`.
     private func refuse(_ playing: Play) {
         if let refusal = playing.refusal {
             playing.started.give(.success(Replied(result: .failure(refusal), ticket: playing.told)))

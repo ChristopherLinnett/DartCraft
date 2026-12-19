@@ -9,8 +9,8 @@
 //
 // The engine is started with the GPU it prefers, so the preview has the GPU feed where the phone offers one, and the
 // frame feed where its platform falls back: on Android when the engine refuses to attach the preview's surface, before
-// anything is presented; on iOS when the pool or the first buffer cannot be made, or the engine refuses its first
-// present into that buffer. `start` names the feed it has. For the two parts a hand makes, the preview is asked for
+// anything is presented; on iOS when the pool or the first buffer cannot be made, or the engine refuses the first
+// present for its GPU or the buffer. `start` names the feed it was made on. For the two parts a hand makes, the preview is asked for
 // the whole of the window in physical pixels, as an app that fills the screen with it does; for the others, for the
 // composition's own 1080 x 1920. `memory` rows are what the app holds as the platform counts it (`memoryNow` of
 // `app_trip`).

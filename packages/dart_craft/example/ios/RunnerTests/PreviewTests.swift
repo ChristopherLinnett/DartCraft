@@ -1977,32 +1977,103 @@ import UIKit
     private static let setUpFailed = "the GPU preview could not be set up"
 
     @Test(arguments: FeedCase.all)
-    func aPreviewsFeedIsChosenOnceAsItIsMadeByTheEnginesFirstPresentIntoABufferOfItsOwn(_ feedCase: FeedCase)
+    func aPreviewIsMadeOnItsFeedWithNoGpuWorkAndItsFirstPresentDecidesOnceWhetherItStaysOnTheGpu(_ feedCase: FeedCase)
         async throws
     {
         let standIn = StandInBufferPreview()
-        if let first = feedCase.first { standIn.answers.value = [first.answer] }
         let made = try await gpuPreview(
             standIn, gpu: feedCase.cpuOnly ? .cpuOnly : .preferred, previewInto: feedCase.previewInto,
             endPreview: feedCase.endPreview)
-        #expect(made.feed == feedCase.feed)
-        let first = standIn.presents.value
-        #expect(first.count == (feedCase.asksFirst ? 1 : 0))
-        if let present = first.first {
-            // The engine's own empty request, into a 32-bit BGRA buffer over an IOSurface of the size asked, which no
-            // texture is given.
-            #expect(present.params == GpuPreview.firstRequest)
-            #expect(CVPixelBufferGetPixelFormatType(present.buffer) == kCVPixelFormatType_32BGRA)
-            #expect(CVPixelBufferGetIOSurface(present.buffer) != nil)
-            #expect(CVPixelBufferGetWidth(present.buffer) == 540 && CVPixelBufferGetHeight(present.buffer) == 960)
+        // Making the preview asked nothing of the engine.
+        #expect(made.feed == feedCase.feed && standIn.presents.value.isEmpty)
+        if let first = feedCase.first { standIn.answers.value = [first.answer] }
+        var firstShown: PreviewShownMessage?
+        let refused = await failure { firstShown = try await show(made, 1) }
+        switch feedCase.firstShow {
+        case .shown: #expect(firstShown?.seconds == 1 && refused == nil)
+        case .nothing: #expect(firstShown == nil && refused == nil)
+        case .refused(let kind): #expect(refused?.code == kind)
         }
-        #expect(textures.buffer(made.textureId) == nil)
-        // The feed chosen draws the next frame: a present of the request on the GPU feed, the engine's frame else.
-        _ = try await show(made, 1)
-        #expect(standIn.presents.value.count == first.count + (feedCase.feed == .gpu ? 1 : 0))
+        // The feed the first present decided draws the next frame: a present on the GPU feed, the engine's frame else.
+        #expect(try await show(made, 2)?.seconds == 2)
+        #expect(standIn.presents.value.count == feedCase.presents)
         #expect(textures.buffer(made.textureId) != nil)
-        let refused = notes.value.filter { $0.hasPrefix(Self.setUpFailed) }
-        #expect(refused.count == (feedCase.asksFirst && feedCase.feed == .frame ? 1 : 0))
+        #expect(notes.value.filter { $0.hasPrefix(Self.setUpFailed) }.count == (feedCase.moves ? 1 : 0))
+    }
+
+    @Test func aPreviewIsMadeWhileItsEnginesPresentNeverAnswers() async throws {
+        let standIn = StandInBufferPreview()
+        let engine = try await gpuEngine(standIn)
+        let first = try await created(of: engine)
+        let gate = Gate()
+        standIn.holding.value = gate
+        let drawing = showing(first, 1)
+        await gate.arrival()
+        let answered = Shared(false)
+        let making = Task {
+            defer { answered.value = true }
+            return try await created(of: engine)
+        }
+        let unheld = try await answeredWithin(answered)
+        // A create held behind the present is let through, so the test fails by name and does not hang.
+        if !unheld { gate.open() }
+        #expect(unheld)
+        #expect(try await making.value.feed == .gpu)
+        gate.open()
+        _ = try? await drawing.value
+    }
+
+    @Test func aPreviewsFirstPresentWaitsForAnEndOfItsEnginesPreviewAskedBeforeIt() async throws {
+        let standIn = StandInBufferPreview()
+        let engine = try await gpuEngine(standIn)
+        let old = try await created(of: engine)
+        let gate = Gate()
+        standIn.endHolding.value = gate
+        let ending = Task { try await host.endPreview(preview: old.preview) }
+        await gate.arrival()
+        standIn.endHolding.value = nil
+        let new = try await created(of: engine)
+        standIn.events.value = []
+        let drawing = showing(new, 1)
+        // A first present that did not wait for the end would attach under it within this while; the order the
+        // stand-in writes is what is held, and the while only gives that present its chance.
+        for _ in 0..<250 where !standIn.events.value.contains("attach") { try await Task.sleep(for: .milliseconds(4)) }
+        gate.open()
+        try await ending.value
+        #expect(try await drawing.value?.seconds == 1)
+        #expect(Array(standIn.events.value.prefix(3)) == ["end", "attach", "presented"])
+    }
+
+    @Test func anEngineThatEndsWhileAPreviewOfItIsMadeLeavesNoPreviewBehind() async throws {
+        let standIn = StandInBufferPreview()
+        let engine = try await gpuEngine(standIn)
+        let posted = main.posted.value
+        let free = try await holdMain()
+        let making = Task { try await created(of: engine) }
+        do {
+            try await eventually("the preview waits for the main thread") { self.main.posted.value > posted }
+            try await host.shutDown(handle: engine)
+        } catch {
+            free.signal()
+            throw error
+        }
+        free.signal()
+        let refusal = await failure { _ = try await making.value }
+        #expect(refusal?.code == "not-started")
+        #expect(textures.registered.value.isEmpty && standIn.presents.value.isEmpty)
+    }
+
+    @Test func aPlaysRefusalAfterAFirstFrameThatShowedNothingIsToldWhileThePreviewIsStillStarting() async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn)
+        standIn.answers.value = [.success(.skipped), .failure(.NotFound(detail: "no composition is active"))]
+        let started = try await played(made)
+        _ = pacers.vsync(Self.t0)
+        _ = try await started.value
+        _ = pacers.vsync(Self.t0 + 33_334)
+        try await eventually("the play's refusal is told") { self.told.value.compactMap(\.status).last?.failure != nil }
+        let told = await events().compactMap(\.status).last
+        #expect(told?.state == .starting && told?.failure?.kind == "notFound")
     }
 
     @Test func aGpuFeedsFrameIsTheEnginesPresentOfItsRequestIntoABufferOfThePoolThatTheTextureThenHolds()
@@ -2043,16 +2114,19 @@ import UIKit
     @Test func aRefusalOfTheGpuLosesTheGpuFeedsPreviewWithItAndTheNextFrameDrawnClearsIt() async throws {
         let standIn = StandInBufferPreview()
         let made = try await gpuPreview(standIn)
+        // The first present keeps the GPU feed; the refusal comes after it.
+        _ = try await show(made, 1)
+        let first = try #require(textures.buffer(made.textureId))
         standIn.answers.value = [.failure(CraftError.Gpu(detail: "no device to preview on"))]
-        let error = await failure { _ = try await show(made, 1) }
+        let error = await failure { _ = try await show(made, 2) }
         #expect(error?.code == "gpu")
-        #expect(textures.buffer(made.textureId) == nil)
+        #expect(ObjectIdentifier(try #require(textures.buffer(made.textureId))) == ObjectIdentifier(first))
         let told = await events().compactMap(\.status).last
         #expect(told?.state == .lost && told?.failure?.kind == "gpu")
-        _ = try await show(made, 2)
+        _ = try await show(made, 3)
         let after = await events().compactMap(\.status).last
         #expect(after?.state == .ready && after?.failure == nil)
-        #expect(textures.buffer(made.textureId) != nil)
+        #expect(standIn.presents.value.count == 3)
     }
 
     @Test func endingAGpuFeedsPreviewLetsTheEnginesPreviewGoOnceBeforeItAnswersAndAFrameFeedsAsksNothing()
@@ -2072,14 +2146,15 @@ import UIKit
     @Test func aPresentThatDrawsNothingAfterARefusalKeepsTheFailureAndOnlyAShownFrameClearsIt() async throws {
         let standIn = StandInBufferPreview()
         let made = try await gpuPreview(standIn)
+        _ = try await show(made, 1)
         standIn.answers.value = [.failure(.Gpu(detail: "the device is gone")), .success(.skipped)]
-        _ = await failure { _ = try await show(made, 1) }
+        _ = await failure { _ = try await show(made, 2) }
         #expect(await events().compactMap(\.status).last?.state == .lost)
-        #expect(try await show(made, 2) == nil)
+        #expect(try await show(made, 3) == nil)
         // The engine answered and drew nothing: the texture is as it was, and so is what Dart is told of it.
         let kept = await events().compactMap(\.status).last
         #expect(kept?.state == .lost && kept?.failure?.kind == "gpu")
-        _ = try await show(made, 3)
+        _ = try await show(made, 4)
         let shown = await events().compactMap(\.status).last
         #expect(shown?.state == .ready && shown?.failure == nil)
     }
@@ -2208,28 +2283,19 @@ import UIKit
         #expect(told?.state == .lost && told?.failure?.kind == "notFound")
     }
 
-    @Test func aPoolThatCannotMakeTheFirstPresentsBufferGivesAPreviewThatDrawsFrames() async throws {
-        let standIn = StandInBufferPreview()
-        pools.make(PixelSize(width: 540, height: 960), as: PixelSize(width: Int(Int32.max), height: 1))
-        let made = try await gpuPreview(standIn)
-        #expect(made.feed == .frame && standIn.presents.value.isEmpty)
-        #expect(notes.value.contains { $0.hasPrefix(Self.setUpFailed) })
-    }
-
     @Test func aGpuFeedNotesEachBufferItsPoolMakesTheFirstTimeItIsHandedOut() async throws {
         let standIn = StandInBufferPreview()
         let made = try await gpuPreview(standIn)
         for second in 1...6 { _ = try await show(made, Double(second)) }
-        // The first present's buffer is of a pool of its own, which no texture is given.
-        let drawnInto = standIn.presents.value.dropFirst().compactMap { CVPixelBufferGetIOSurface($0.buffer) }
+        let drawnInto = standIn.presents.value.compactMap { CVPixelBufferGetIOSurface($0.buffer) }
         let surfaces = Set(drawnInto.map { IOSurfaceGetID($0.takeUnretainedValue()) })
         let noted = notes.value.filter { $0.contains("of the pool made for") }
         #expect(!surfaces.isEmpty && noted.count == surfaces.count)
     }
 }
 
-/// What decides a preview's feed as it is made: how its engine was started, which of the two calls of the parent's
-/// preview into a buffer its door was handed, and what the engine answers the first present with.
+/// What decides a preview's feed: how its engine was started, which of the two calls of the parent's preview into a
+/// buffer its door was handed, and what the engine answers the first present with.
 struct FeedCase: Sendable, CustomTestStringConvertible {
     /// What the first present answers: drawn and shown when the case says nothing.
     enum First: Sendable {
@@ -2241,9 +2307,17 @@ struct FeedCase: Sendable, CustomTestStringConvertible {
             case .skipped: .success(.skipped)
             case .refused(kind: "gpu"): .failure(.Gpu(detail: "no device to preview on"))
             case .refused(kind: "invalidParams"): .failure(.InvalidParams(detail: "the buffer is no 32-bit BGRA"))
+            case .refused(kind: "internal"): .failure(.Internal(detail: "the surface could not be made"))
             case .refused: .failure(.NotFound(detail: "no composition is active"))
             }
         }
+    }
+
+    /// What the first show comes to.
+    enum Show: Sendable {
+        case shown
+        case nothing
+        case refused(String)
     }
 
     var what: String
@@ -2252,21 +2326,34 @@ struct FeedCase: Sendable, CustomTestStringConvertible {
     var endPreview = true
     var first: First?
     var feed: PreviewFeedMessage
-    /// Whether the engine is asked for a first present at all.
-    var asksFirst: Bool { !cpuOnly && previewInto && endPreview }
+    var firstShow = Show.shown
+    /// The presents the engine is asked for over two shows.
+    var presents: Int
+    /// Whether the first present moves the preview to the frame feed.
+    var moves = false
 
     var testDescription: String { what }
 
     static let all = [
-        FeedCase(what: "an engine on the GPU that draws its first present", feed: .gpu),
-        FeedCase(what: "one whose first present draws nothing", first: .skipped, feed: .gpu),
-        FeedCase(what: "one that refuses the first present's frame", first: .refused(kind: "notFound"), feed: .gpu),
-        FeedCase(what: "one with no device for its first present", first: .refused(kind: "gpu"), feed: .frame),
+        FeedCase(what: "an engine on the GPU that draws its first present", feed: .gpu, presents: 2),
         FeedCase(
-            what: "one that refuses the first present's buffer", first: .refused(kind: "invalidParams"), feed: .frame),
-        FeedCase(what: "an engine started on the CPU", cpuOnly: true, feed: .frame),
-        FeedCase(what: "a door with no buffer preview", previewInto: false, feed: .frame),
-        FeedCase(what: "a door with no end to its buffer preview", endPreview: false, feed: .frame),
+            what: "one whose first present draws nothing", first: .skipped, feed: .gpu, firstShow: .nothing, presents: 2
+        ),
+        FeedCase(
+            what: "one that refuses the first present's frame", first: .refused(kind: "notFound"), feed: .gpu,
+            firstShow: .refused("notFound"), presents: 2),
+        FeedCase(
+            what: "one with no device for its first present", first: .refused(kind: "gpu"), feed: .gpu, presents: 1,
+            moves: true),
+        FeedCase(
+            what: "one that refuses the first present's buffer", first: .refused(kind: "invalidParams"), feed: .gpu,
+            presents: 1, moves: true),
+        FeedCase(
+            what: "one that fails its first present within", first: .refused(kind: "internal"), feed: .gpu, presents: 1,
+            moves: true),
+        FeedCase(what: "an engine started on the CPU", cpuOnly: true, feed: .frame, presents: 0),
+        FeedCase(what: "a door with no buffer preview", previewInto: false, feed: .frame, presents: 0),
+        FeedCase(what: "a door with no end to its buffer preview", endPreview: false, feed: .frame, presents: 0),
     ]
 }
 

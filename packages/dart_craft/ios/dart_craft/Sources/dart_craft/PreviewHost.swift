@@ -7,12 +7,10 @@ import os
 /// stand-ins of its own. Each preview has a texture of its own, registered and let go on the main thread, where
 /// Flutter insists a texture is, and drawn from tasks that are on no actor.
 ///
-/// **The feed is chosen when a preview is made, and never again,** as on Android. It is the frame feed (the engine's
-/// own frame, with the composition's alpha, copied into a pooled buffer) for an engine started without a GPU and for
-/// one whose plugin handed its door no buffer preview. Otherwise the engine is asked to present into a buffer first
-/// (`GpuPreview.takes`): if it draws, or refuses only the frame, the preview has the GPU feed (`GpuFeed`), and if it
-/// refuses the buffer, has no GPU or the buffer cannot be made, the frame feed. Nothing here asks an engine to find a
-/// device.
+/// **Making a preview asks nothing of its engine.** It is made on the frame feed (the engine's own frame, with the
+/// composition's alpha, copied into a pooled buffer) for an engine started without a GPU and for one whose plugin
+/// handed its door no buffer preview, and on the GPU feed (`GpuFeed`) otherwise, whose first present decides, once,
+/// whether it stays there, as its doc says. Nothing here asks an engine to find a device.
 ///
 /// **A preview's end is one path** (`ending`): the preview closes and lets its texture go at once, and a GPU
 /// preview's draw under way is waited for, and the engine's preview let go, in that engine's own turn, as
@@ -30,6 +28,8 @@ final class PreviewHost: @unchecked Sendable {
     private struct State {
         var previews: [Int64: Preview] = [:]
         var session: Int64?
+        /// The engines that have ended, so a preview made of one as it ended is refused rather than held.
+        var endedEngines: Set<Int64> = []
     }
 
     /// One count for the process, so an id is never two previews' even across Flutter engines.
@@ -120,44 +120,46 @@ final class PreviewHost: @unchecked Sendable {
             return next
         }
         let preview = Preview(
-            id: id, engineHandle: handle,
-            feed: await feed(of: engine, handle: handle, preview: id, cpuOnly: cpuOnly, asked: asked),
-            requests: requests,
-            textures: textures, asked: asked, events: events, main: main, pacers: pacers, now: now, trace: trace,
-            draws: draws, pools: pools)
-        await onMain { preview.register() }
-        // The session moved on while this preview was being made: it belongs to an isolate that is gone.
-        let current = state.withLock { held -> Bool in
-            if held.session == asking { held.previews[id] = preview }
-            return held.session == asking
+            id: id, engineHandle: handle, feed: feed(of: engine, handle: handle, preview: id, cpuOnly: cpuOnly),
+            requests: requests, textures: textures, asked: asked, events: events, main: main, pacers: pacers, now: now,
+            trace: trace, draws: draws, pools: pools)
+        // Registered and held in one step of the main thread, where a newer session lets the previews it ends go: a
+        // preview whose session moved on, or whose engine ended, while it was made is let go in that step and refused,
+        // having drawn nothing.
+        let refusal = await onMain { [state, gpuPreviews] () -> PigeonError? in
+            preview.register()
+            let refusal = state.withLock { held -> PigeonError? in
+                if held.session != asking { return unknownPreview(id) }
+                if held.endedEngines.contains(handle) { return notStarted(handle) }
+                held.previews[id] = preview
+                if preview.engineGpu != nil { gpuPreviews.join(handle) }
+                return nil
+            }
+            if refusal != nil {
+                preview.close()
+                preview.release()
+            }
+            return refusal
         }
-        guard current else {
-            await endedNoting([preview])
-            throw unknownPreview(id)
-        }
+        if let refusal { throw refusal }
         return preview.message
     }
 
     /// The feed of the preview `preview` of `engine`, held under `handle`, as the type says.
-    private func feed(of engine: any BridgeEngine, handle: Int64, preview: Int64, cpuOnly: Bool, asked: PixelSize)
-        async -> any PreviewFeed
-    {
+    private func feed(of engine: any BridgeEngine, handle: Int64, preview: Int64, cpuOnly: Bool) -> any PreviewFeed {
+        let frames = FrameFeed(preview: preview, engine: engine, trace: trace)
         if !cpuOnly {
             if let gpu = (engine as? any GpuPreviewing)?.gpuPreview {
-                let (pools, trace) = (pools, trace)
-                let takes = await gpuPreviews.joined(handle) {
-                    await gpu.takes(asked, pools: pools, preview: preview, trace: trace)
-                }
-                if takes {
-                    return GpuFeed(gpu: gpu, preview: preview, trace: trace)
-                }
+                return GpuFeed(
+                    gpu: gpu, frames: frames, preview: preview, trace: trace,
+                    endsSettled: { [gpuPreviews] in await gpuPreviews.settled(handle) })
             } else {
                 trace(
                     preview, "the engine under this preview has no GPU preview of its own, so this preview draws frames"
                 )
             }
         }
-        return FrameFeed(preview: preview, engine: engine, trace: trace)
+        return frames
     }
 
     /// The preview held under `id`, or the refusal that names it.
@@ -221,6 +223,7 @@ final class PreviewHost: @unchecked Sendable {
     /// The engine under `handle` has ended: its previews can draw nothing more, and nothing of it is to be let go.
     func engineEnded(_ handle: Int64) {
         gpuPreviews.engineEnded(handle)
+        state.withLock { _ = $0.endedEngines.insert(handle) }
         for preview in held() where preview.engineHandle == handle { preview.engineEnded() }
     }
 
@@ -239,13 +242,10 @@ final class PreviewHost: @unchecked Sendable {
 
     private func held() -> [Preview] { state.withLock { Array($0.previews.values) } }
 
-    /// Runs `work` on the main thread, as `main` runs it, and waits for it.
-    private func onMain(_ work: @escaping @Sendable () -> Void) async {
-        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
-            main(0) {
-                work()
-                done.resume()
-            }
+    /// Runs `work` on the main thread, as `main` runs it, and waits for what it answers.
+    private func onMain<Answer: Sendable>(_ work: @escaping @Sendable () -> Answer) async -> Answer {
+        await withCheckedContinuation { (done: CheckedContinuation<Answer, Never>) in
+            main(0) { done.resume(returning: work()) }
         }
     }
 }

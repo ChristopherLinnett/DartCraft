@@ -272,8 +272,10 @@ final class PreviewHandle {
   /// For Flutter's own `Texture(textureId: ...)`; stable for the handle's life, through every resize.
   final int textureId;
 
-  /// What fills the texture, fixed for the handle's life: `gpu` for an engine started with a GPU that draws into the
-  /// texture with the composition's alpha, `frame` otherwise.
+  /// What fills the texture, as the preview was made: `gpu` for an engine started with a GPU that draws into the
+  /// texture with the composition's alpha, `frame` otherwise. On iOS `gpu` is the feed the first frame tries: where the
+  /// engine refuses that frame for its GPU or its buffer, the preview draws it, and every frame after, by `frame`,
+  /// which this does not change; that frame's status and [PreviewStats.drawn] tell it as any other.
   final PreviewFeed feed;
 
   final ValueNotifier<Size> _pixelSize;
