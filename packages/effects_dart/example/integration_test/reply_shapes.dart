@@ -4,8 +4,8 @@
 // a saved file, the times and the names of a run are different in every run of an engine.
 //
 // This library is shared by the gate's test of the recordings (`test/state/`) and by the
-// integration test that holds the recordings to a real engine, and it imports nothing of the
-// package, so that both can read it.
+// integration tests that hold the recordings to a real engine, and it imports nothing of the
+// package, so that all of them can read it.
 
 /// The kind of [value]: the word a shape holds for it. A whole number and a fraction are both a
 /// `number`: a shape says what a reply is made of, never how the engine wrote a number of it.
@@ -124,6 +124,35 @@ List<String> shapeDifferences(
     }
   });
   return differences;
+}
+
+/// How [live], the shape of the reply a real engine gave a call, differs from [recorded], the shape
+/// of the reply the recordings hold for the same call, which a stand-in answers it with: each field
+/// one of them holds and the other does not, and each field found as other kinds, as a line that
+/// names the field. Empty when the two are made of the same fields, each of the same kinds.
+List<String> shapeMismatches(
+  Map<String, Set<String>> recorded,
+  Map<String, Set<String>> live,
+) {
+  List<String> sorted(Set<String> kinds) => kinds.toList()..sort();
+  final List<String> mismatches = <String>[];
+  for (final String path in <String>{
+    ...recorded.keys,
+    ...live.keys,
+  }.toList()..sort()) {
+    final Set<String>? was = recorded[path];
+    final Set<String>? found = live[path];
+    if (found == null) {
+      mismatches.add('`$path` is missing');
+    } else if (was == null) {
+      mismatches.add('`$path` is not in the recording');
+    } else if (was.length != found.length || !was.containsAll(found)) {
+      mismatches.add(
+        '`$path` is ${sorted(found)} where the recording holds ${sorted(was)}',
+      );
+    }
+  }
+  return mismatches;
 }
 
 /// The fields of [recorded] the recording of the scene holds and [seen], every path the replies of
