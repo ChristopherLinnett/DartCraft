@@ -150,22 +150,24 @@ await preview.dispose();
   own pixels when the asked size is larger. A size is at most `maxPreviewSide` pixels a side and `maxPreviewPixels` in
   all (the pixels a frame the native boundary carries holds): a larger one fails with an `InvalidParamsException` that
   names the size and both limits, and nothing is allocated for it.
-- **The feed** (`handle.feed`) is `frame`, where the engine renders each frame into the texture at the size in
-  use, so a smaller texture is a cheaper frame, and `gpu`, where the engine draws into the texture itself on the GPU
-  with the composition's alpha, for an engine started with a GPU whose plugin gave the core its preview requests and,
-  on iOS, the parent's preview into a pixel buffer. An app watches `handle.stats` and lowers its asked size when
-  `replaced` or `late` rise; on a `gpu` feed `renderMillis` ends when the engine's `present` answers, which on Android
-  is once the frame is submitted, so the GPU's own drawing shows later in what Flutter composites, and on iOS once the
-  GPU has written the frame.
-- **Lost and back:** when the platform takes the app off the screen the status is `lost` with no error, and a play
-  ends. The native side then draws nothing, and keeps the last request: when the platform hands the surface back it
-  draws that request again by itself, with no call from Dart, and the status returns to `ready`. A play is the app's
-  to start again, and the redraw never restarts it. A `gpu` feed whose surface or device goes without notice, or,
-  on Android, whose engine does not answer a frame within 30 seconds, is `lost` too, with a typed error, and the next
-  frame drawn clears it; a feed whose engine gave its GPU up stays `lost` until a device and a surface are back, and
-  never falls back to the frame feed. What an app is told is the newest of each kind and cannot reach Dart while the
-  app is suspended, so on its return an app may hear `lost` and `ready` together. A request made while the app is off
-  the screen waits, and is drawn and answered once it is back.
+- **The feed** (`handle.feed`) is the one a preview starts on: `frame`, where the engine renders each frame into the
+  texture at the size in use, so a smaller texture is a cheaper frame, and `gpu`, where the engine draws into the
+  texture itself on the GPU with the composition's alpha, for an engine started with a GPU whose plugin gave the core
+  its preview requests and, on iOS, the parent's preview into a pixel buffer. On iOS a `gpu` preview whose first present
+  fails for anything but the frame itself draws that frame and every later one as frames, and `handle.feed` does not
+  change: `handle.status.value.feed` names the feed that drew the last frame shown, on both platforms. An app watches
+  `handle.stats` and lowers its asked size when `replaced` or `late` rise; on a `gpu` feed `renderMillis` ends when the
+  engine's `present` answers, which on Android is once the frame is submitted, so the GPU's own drawing shows later in
+  what Flutter composites, and on iOS once the GPU has written the frame.
+- **Lost and back:** when the platform takes the app off the screen the status is `lost` with no error, and a play ends.
+  The native side then draws nothing, and keeps the last request: when the platform hands the surface back it draws that
+  request again by itself, with no call from Dart, and the status returns to `ready`. A play is the app's to start
+  again, and the redraw never restarts it. A `gpu` feed whose surface or device goes without notice, or, on Android,
+  whose engine does not answer a frame within 30 seconds, is `lost` too, with a typed error, and the next frame drawn
+  clears it; a feed whose engine gave its GPU up stays `lost` until a device and a surface are back, and is never moved
+  to the frame feed by it: only an iOS preview's first present moves a preview to frames. What an app is told is the
+  newest of each kind and cannot reach Dart while the app is suspended, so on its return an app may hear `lost` and
+  `ready` together. A request made while the app is off the screen waits, and is drawn and answered once it is back.
 - **Android** takes the surface when the activity stops, and nothing takes it again while the app is in the
   background: a memory trim reaches the app's own memory path and touches no surface, so a trip's surface is
   handed back once, with the app's return.
@@ -183,7 +185,8 @@ await preview.dispose();
   `gpu` feed's 30 seconds for the engine's answer: a frame asked across a freeze that long fails as the typed `lost`
   error that bound names, and the next frame draws.
 - **A refused frame ends a play:** when the engine refuses a frame of a play that was under way, the play ends and
-  `handle.status` stays `ready` with the typed error the engine refused with; the next frame drawn clears it, and a
+  `handle.status` carries the typed error the engine refused with, keeping its state: `ready` on Android, and on iOS
+  whatever the preview had, since only a frame shown makes it `ready`; the next frame shown clears it, and a
   listener of the status hears both however close together they come. `PreviewPlayback` is the play's clock and says
   nothing of its end: the status does. A `show` the engine refuses fails by itself and leaves the status as it was.
   The picture drawn again at a new size or on the app's return has no call either: when the engine refuses it and

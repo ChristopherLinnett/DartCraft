@@ -2,6 +2,7 @@ import CoreVideo
 import CraftBridge
 import Flutter
 import Foundation
+import IOSurface
 
 @testable import Runner
 @testable import dart_craft
@@ -311,6 +312,10 @@ struct ScriptedEngine: BridgeEngine, PreviewRequests {
     var picture = EngineFrame(width: 2, height: 2, format: .bgra8Premultiplied, data: Data(count: 16))
     /// Held at when set: a frame the engine has begun and not answered, until the test lets it through.
     var rendering: Gate?
+    /// What building a preview's request is refused with, when a test set it.
+    var refusal: CraftError?
+    /// Held at when set: a request the engine has built and not answered, until the test lets it through.
+    var building: Gate?
 
     func request(_ method: String, params: String) async throws -> String { "{}" }
     func mcp(_ line: String) async throws -> String? { nil }
@@ -320,7 +325,11 @@ struct ScriptedEngine: BridgeEngine, PreviewRequests {
         await rendering?.pass()
         return picture
     }
-    func previewParams(source: Data, seconds: Double, width: Int, height: Int) async throws -> PreviewParams { params }
+    func previewParams(source: Data, seconds: Double, width: Int, height: Int) async throws -> PreviewParams {
+        if let refusal { throw refusal }
+        await building?.pass()
+        return params
+    }
 }
 
 /// An engine as a plugin with no preview wrote it.
@@ -368,19 +377,22 @@ final class StandInBufferPreview: @unchecked Sendable {
     /// What a drawn buffer holds in every pixel, as blue, green, red and alpha.
     static let colour: [UInt8] = [0x10, 0x20, 0x30, 0xff]
 
-    let presents = Shared<[(params: String, buffer: CVPixelBuffer)]>([])
+    /// Each present's request and the surface it drew into, holding no buffer, so the pool can hand each out again.
+    let presents = Shared<[(params: String, surface: IOSurfaceID?)]>([])
     let ends = Shared(0)
     let answers = Shared<[Result<Presented, CraftError>]>([])
     let endFailures = Shared<[CraftError]>([])
     let holding = Shared<Gate?>(nil)
     /// Where an end waits, once it has been asked and before it lets the target go, when a test set a gate.
     let endHolding = Shared<Gate?>(nil)
+    /// What the engine's own end is refused with, when a test set it.
+    let shutDownFailure = Shared<CraftError?>(nil)
     let events = Shared<[String]>([])
     private let target = Shared<CVPixelBuffer?>(nil)
 
     var present: ParentEngineDoor.BufferPreviewCall {
         { [self] params, buffer in
-            presents.change { $0.append((params, buffer)) }
+            presents.change { $0.append((params, Self.surface(of: buffer))) }
             target.value = buffer
             events.change { $0.append("attach") }
             await holding.value?.pass()
@@ -414,9 +426,15 @@ final class StandInBufferPreview: @unchecked Sendable {
         return ParentEngineDoor(
             request: { _, _ in throw unexpected }, mcp: { _ in throw unexpected },
             frame: { _, _ in FrameBytes(width: 2, height: 2, format: .bgra8Premultiplied, data: Data(count: 16)) },
-            job: { _, _, _ in throw unexpected }, recovery: { throw unexpected }, shutDown: {},
+            job: { _, _, _ in throw unexpected }, recovery: { throw unexpected },
+            shutDown: { [shutDownFailure] in if let failure = shutDownFailure.value { throw failure } },
             previewInto: previewInto ? present : nil, endPreview: endPreview ? end : nil
         ).asBridgeEngine(previewRequests: requests)
+    }
+
+    /// The id of the IOSurface under `buffer`, if it has one.
+    static func surface(of buffer: CVPixelBuffer) -> IOSurfaceID? {
+        CVPixelBufferGetIOSurface(buffer).map { IOSurfaceGetID($0.takeUnretainedValue()) }
     }
 
     private static func paint(_ buffer: CVPixelBuffer) {

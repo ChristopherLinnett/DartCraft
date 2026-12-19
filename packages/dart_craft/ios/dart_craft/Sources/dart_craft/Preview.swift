@@ -139,15 +139,21 @@ final class Preview: @unchecked Sendable {
 
     private enum Outcome {
         /// `shown` says whether the buffer holds the frame: a GPU feed's engine can answer that it drew none, and the
-        /// texture is then given nothing.
-        case drawn(presentedMicros: Int64, renderMillis: Double, generation: Int, shown: Bool)
-        /// The app left the screen, the size changed or the preview ended before the buffer was set: nothing landed.
+        /// texture is then given nothing. `by` is the feed that drew it.
+        case drawn(presentedMicros: Int64, renderMillis: Double, generation: Int, shown: Bool, by: PreviewFeedMessage)
+        /// The app left the screen, the size changed or the preview ended before the engine was asked or before the
+        /// buffer was set: nothing landed.
         case skipped
         /// Flutter still held every buffer of the pool: the frame was dropped, and nothing waited. `generation` is the
         /// one the frame was drawn for.
         case dropped(generation: Int)
         /// `seen` is the generation the draw began at.
         case failed(any Error, seen: Int)
+    }
+
+    /// A failure of the feed's own, as its present or its buffer failed, apart from one of building the request.
+    private struct FeedFailure: Error {
+        let failure: any Error
     }
 
     let id: Int64
@@ -176,6 +182,8 @@ final class Preview: @unchecked Sendable {
     /// The size of the buffers the texture was last given; nil until the first draw.
     private var textureSize: PixelSize?
     private var status = PreviewStatusMessage(state: .starting, failure: nil)
+    /// The feed that drew the last frame shown, which the status names; nil until one is shown.
+    private var drewBy: PreviewFeedMessage?
     private var offScreen = false
     private var ended = false
     private var engineGone = false
@@ -532,9 +540,18 @@ final class Preview: @unchecked Sendable {
         }
         guard let holding else { return .skipped }
         let spared = spare.flatMap { $0.size == target ? $0.buffer : nil }
-        guard let filled = try await feed.fill(request.params, size: target, spare: spared, from: buffers) else {
-            return .dropped(generation: holding)
+        // Read again by the feed in the step that asks the engine, so a draw the preview's end, the app leaving or a new
+        // size overtook asks nothing of it.
+        let current: DrawCurrent = { [self] in state.withLock { !ended && !offScreen && generation == holding } }
+        let filled: FilledBuffer?
+        do {
+            filled = try await feed.fill(request.params, size: target, spare: spared, from: buffers, current: current)
+        } catch is DrawNoLongerCurrent {
+            return .skipped
+        } catch {
+            throw FeedFailure(failure: error)
         }
+        guard let filled else { return .dropped(generation: holding) }
         // A frame the engine drew none of puts nothing into the texture: what the texture shows stays as it was.
         if filled.shown {
             let buffer = filled.buffer
@@ -551,14 +568,15 @@ final class Preview: @unchecked Sendable {
         let presented = now()
         return .drawn(
             presentedMicros: presented, renderMillis: Double(presented - began) / 1000, generation: holding,
-            shown: filled.shown)
+            shown: filled.shown, by: filled.by)
     }
 
     /// Takes `outcome` as what became of `ask`, and answers what to draw next.
     private func settle(_ ask: Ask, _ outcome: Outcome) -> Ask? {
         state.withLock {
             switch outcome {
-            case .drawn(let presentedMicros, let renderMillis, let generation, let shown):
+            case .drawn(let presentedMicros, let renderMillis, let generation, let shown, let by):
+                if shown { drewBy = by }
                 drew(ask, presentedMicros, renderMillis, generation, shown: shown)
             case .skipped:
                 // A frame of a play that has ended has its `stop` waiting for it, and the app may never come back.
@@ -634,12 +652,15 @@ final class Preview: @unchecked Sendable {
         ask.left.give(.success(()))
     }
 
-    private func failed(_ ask: Ask, _ failure: any Error, _ seen: Int) {
+    private func failed(_ ask: Ask, _ thrown: any Error, _ seen: Int) {
+        let fromFeed = (thrown as? FeedFailure)?.failure
+        let failure = fromFeed ?? thrown
         let error = crossing(failure)
-        // A buffer that cannot be had, or drawn into, changes the state. A request the engine refuses fails by itself,
-        // which is all a `show` has to say; a play that was under way has no call left to fail, so the refusal that
-        // ended it is the status's error, and the next frame shown clears it.
-        let lost = failure is PreviewBufferFailure || feed.loses(failure)
+        // A buffer that cannot be had, or drawn into, changes the state, as does a present the feed says loses it; a
+        // failure to build the request is never a loss. A request the engine refuses fails by itself, which is all a
+        // `show` has to say; a play that was under way has no call left to fail, so the refusal that ended it is the
+        // status's error, and the next frame shown clears it.
+        let lost = failure is PreviewBufferFailure || fromFeed.map(feed.loses) == true
         if lost && !ended && !engineGone { tell(.lost, error, serving: ask) }
         if let playing = ask.play {
             let ongoing = playing.started.isGiven && !playing.over
@@ -789,7 +810,7 @@ final class Preview: @unchecked Sendable {
 
     /// Sets the status and tells Dart when it changed, for `serving` where a request's draw is what changed it.
     private func tell(_ to: PreviewStateMessage, _ error: PigeonError?, serving: Ask? = nil) {
-        let next = PreviewStatusMessage(state: to, failure: error.map(previewFailure))
+        let next = PreviewStatusMessage(state: to, failure: error.map(previewFailure), feed: drewBy)
         if next == status { return }
         status = next
         post(event(status: next), serving: serving)

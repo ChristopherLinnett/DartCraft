@@ -1081,16 +1081,19 @@ class PreviewFailureMessage {
   }
 }
 
-/// A preview's state, and the failure that caused it when one did.
+/// A preview's state, the failure that caused it when one did, and the feed that drew its last frame shown, null
+/// until one is.
 class PreviewStatusMessage {
-  PreviewStatusMessage({required this.state, this.failure});
+  PreviewStatusMessage({required this.state, this.failure, this.feed});
 
   PreviewStateMessage state;
 
   PreviewFailureMessage? failure;
 
+  PreviewFeedMessage? feed;
+
   List<Object?> _toList() {
-    return <Object?>[state, failure];
+    return <Object?>[state, failure, feed];
   }
 
   Object encode() {
@@ -1102,6 +1105,7 @@ class PreviewStatusMessage {
     return PreviewStatusMessage(
       state: result[0]! as PreviewStateMessage,
       failure: result[1] as PreviewFailureMessage?,
+      feed: result[2] as PreviewFeedMessage?,
     );
   }
 
@@ -1115,7 +1119,8 @@ class PreviewStatusMessage {
       return true;
     }
     return _deepEquals(state, other.state) &&
-        _deepEquals(failure, other.failure);
+        _deepEquals(failure, other.failure) &&
+        _deepEquals(feed, other.feed);
   }
 
   @override
@@ -1124,7 +1129,7 @@ class PreviewStatusMessage {
 
   @override
   String toString() {
-    return 'PreviewStatusMessage(state: $state, failure: $failure)';
+    return 'PreviewStatusMessage(state: $state, failure: $failure, feed: $feed)';
   }
 }
 

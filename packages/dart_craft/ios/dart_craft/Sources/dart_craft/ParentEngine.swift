@@ -69,8 +69,10 @@ public struct ParentEngineDoor: Sendable {
     let gpuPreview: GpuPreview?
 
     /// A door made of the engine's six calls and, where the engine previews into a pixel buffer, the two of that
-    /// preview, `previewInto` and its end, `endPreview`. A preview of an engine whose door has both draws on the GPU
-    /// into its texture; one whose door lacks either draws the engine's frames.
+    /// preview, `previewInto` and its end, `endPreview`. A preview of an engine started with a GPU whose door has both
+    /// starts on the GPU feed, which draws into its texture until its first present fails for anything but the frame
+    /// and moves it to frames (`GpuFeed`); one started on the CPU, or whose door lacks either, draws the engine's
+    /// frames.
     public init(
         request: @escaping RequestCall, mcp: @escaping McpCall, frame: @escaping FrameCall, job: @escaping JobCall,
         recovery: @escaping RecoveryCall, shutDown: @escaping ShutDownCall, previewInto: BufferPreviewCall? = nil,

@@ -2,7 +2,7 @@ import CoreVideo
 import Foundation
 
 /// How one preview's buffers are filled. A preview has one feed for its whole life, which `PreviewHost.create` chooses
-/// when it makes the preview, as Android's host does.
+/// when it makes the preview, as Android's host does; the GPU feed's first present may move its drawing to frames.
 ///
 /// This is the one seam between a preview and what draws it: the frame feed, where the engine renders each frame to
 /// bytes that are copied into a buffer, and the GPU feed (`GpuFeed`), where the engine draws into the buffer itself.
@@ -13,9 +13,12 @@ protocol PreviewFeed: Sendable {
 
     /// Fills a buffer of `size` pixels with the frame the request `params` asks for, and answers it, with whether it
     /// holds that frame; or nil when every buffer of `buffers` is still held. `spare` is a buffer of `size` the caller
-    /// has already taken from `buffers`, which is filled in place of another.
-    func fill(_ params: String, size: PixelSize, spare: CVPixelBuffer?, from buffers: PreviewBuffers) async throws
-        -> FilledBuffer?
+    /// has already taken from `buffers`, which is filled in place of another. The engine is asked only while the draw is
+    /// `current`, read in the same step as the call that asks it, and `DrawNoLongerCurrent` is thrown otherwise.
+    func fill(
+        _ params: String, size: PixelSize, spare: CVPixelBuffer?, from buffers: PreviewBuffers,
+        current: @escaping DrawCurrent
+    ) async throws -> FilledBuffer?
 
     /// Whether `failure`, which `fill` threw, says that the buffers cannot be drawn into: the preview is then `lost`
     /// until a frame is drawn again, as when its pool cannot make a buffer. Any other failure is the request's own.
@@ -38,11 +41,20 @@ extension PreviewBuffers {
     }
 }
 
-/// A buffer a feed filled, and whether it holds the frame asked for: a GPU feed's engine can answer that it drew none.
+/// A buffer a feed filled, whether it holds the frame asked for, as a GPU feed's engine can answer that it drew none,
+/// and the feed that drew it, which the status names once it is shown.
 struct FilledBuffer {
     let buffer: CVPixelBuffer
     let shown: Bool
+    let by: PreviewFeedMessage
 }
+
+/// Whether a draw is still its preview's to make: the preview has not ended, the app is on the screen, and nothing has
+/// moved the generation the draw holds. Read where it is safe to call from any thread.
+typealias DrawCurrent = @Sendable () -> Bool
+
+/// A draw that was no longer current when its feed was about to ask the engine for it: nothing was asked.
+struct DrawNoLongerCurrent: Error {}
 
 /// The frame feed: the engine's own `frame`, in premultiplied BGRA, copied into the middle of a buffer of the pool.
 /// The frame is rendered before a buffer is taken, so the pool is held for the copy alone.
@@ -53,9 +65,11 @@ struct FrameFeed: PreviewFeed {
 
     var kind: PreviewFeedMessage { .frame }
 
-    func fill(_ params: String, size: PixelSize, spare: CVPixelBuffer?, from buffers: PreviewBuffers) async throws
-        -> FilledBuffer?
-    {
+    func fill(
+        _ params: String, size: PixelSize, spare: CVPixelBuffer?, from buffers: PreviewBuffers,
+        current: @escaping DrawCurrent
+    ) async throws -> FilledBuffer? {
+        guard current() else { throw DrawNoLongerCurrent() }
         let frame = try await engine.frame(params: params, format: .bgra8Premultiplied)
         guard frame.format == .bgra8Premultiplied, frame.holdsPixelRows else {
             let words =
@@ -65,7 +79,7 @@ struct FrameFeed: PreviewFeed {
         }
         guard let buffer = try buffers.buffer(size, spare: spare, preview: preview, trace: trace) else { return nil }
         try buffers.fill(buffer, size, with: frame)
-        return FilledBuffer(buffer: buffer, shown: true)
+        return FilledBuffer(buffer: buffer, shown: true, by: .frame)
     }
 
     func loses(_ failure: any Error) -> Bool { false }

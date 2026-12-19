@@ -182,8 +182,16 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
                 let engine = taken.engine
                 let end = Task<Void, any Error> {
                     self.jobs.engineEnded(handle)
-                    self.previews.engineEnded(handle)
-                    try await engine.shutDown()
+                    // A preview's end that meets this one completes on what the parent answers it.
+                    let ended = Answer<Void>()
+                    self.previews.engineEnded(handle, engineEnd: ended)
+                    do {
+                        try await engine.shutDown()
+                    } catch {
+                        ended.give(.failure(error))
+                        throw error
+                    }
+                    ended.give(.success(()))
                 }
                 held.ended.remember(handle, recovery: taken.recovery, end: end)
                 return end
@@ -261,7 +269,8 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
             let held = try Self.held(handle, in: self.state)
             return try await self.previews.create(
                 asking: session, handle: handle, engine: held.engine, cpuOnly: held.gpu == .cpuOnly,
-                asked: PixelSize(size))
+                asked: PixelSize(size),
+                running: { [state = self.state] in state.withLock { $0.engines[handle] != nil } })
         }
     }
 

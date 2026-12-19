@@ -754,18 +754,19 @@ void main() {
     });
 
     test(
-      'the status carries its state and the typed failure behind it',
+      'the status carries its state, the typed failure behind it and the feed '
+      'that drew the last frame shown',
       () async {
         final controller = await created();
         await host.reportPreview(
           const PreviewReport(
             preview: 1,
-            status: PreviewStatus(PreviewState.ready),
+            status: PreviewStatus(PreviewState.ready, feed: PreviewFeed.frame),
           ),
         );
         expect(
           controller.handle.status.value,
-          const PreviewStatus(PreviewState.ready),
+          const PreviewStatus(PreviewState.ready, feed: PreviewFeed.frame),
         );
         await host.reportPreview(
           PreviewReport(

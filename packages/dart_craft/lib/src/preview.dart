@@ -68,30 +68,35 @@ enum PreviewState {
   disposed,
 }
 
-/// A state, and the typed error that caused it, when one did.
+/// A state, the typed error that caused it, when one did, and the feed that drew the last frame shown.
 final class PreviewStatus {
-  /// The status [state], caused by [error] when something failed.
-  const PreviewStatus(this.state, {this.error});
+  /// The status [state], caused by [error] when something failed, after a frame [feed] drew.
+  const PreviewStatus(this.state, {this.error, this.feed});
 
   /// Where the preview stands.
   final PreviewState state;
 
-  /// What caused the state, or `null` when nothing failed, as when the platform took the app off the screen; on
-  /// [PreviewState.ready], the refusal that ended a play that was under way, or of the picture drawn again.
+  /// What caused the state, or `null` when nothing failed, as when the platform took the app off the screen; or the
+  /// refusal that ended a play that was under way, or of the picture drawn again, with the state the preview had,
+  /// which on Android is [PreviewState.ready] and on iOS any, since only a frame shown makes it ready.
   final CraftException? error;
+
+  /// The feed that drew the last frame the texture showed, or `null` before one is shown: the proof of how a frame
+  /// was drawn, where [PreviewHandle.feed] is the feed the preview started on.
+  final PreviewFeed? feed;
 
   @override
   bool operator ==(Object other) =>
       other is PreviewStatus &&
       other.state == state &&
-      identical(other.error, error);
+      identical(other.error, error) &&
+      other.feed == feed;
 
   @override
-  int get hashCode => Object.hash(state, error);
+  int get hashCode => Object.hash(state, error, feed);
 
   @override
-  String toString() =>
-      error == null ? 'PreviewStatus($state)' : 'PreviewStatus($state, $error)';
+  String toString() => 'PreviewStatus(${[state, ?error, ?feed].join(', ')})';
 }
 
 /// What fills a preview's texture, which decides what its size costs.
@@ -272,10 +277,10 @@ final class PreviewHandle {
   /// For Flutter's own `Texture(textureId: ...)`; stable for the handle's life, through every resize.
   final int textureId;
 
-  /// What fills the texture, as the preview was made: `gpu` for an engine started with a GPU that draws into the
-  /// texture with the composition's alpha, `frame` otherwise. On iOS `gpu` is the feed the first frame tries: where the
-  /// engine refuses that frame for its GPU or its buffer, the preview draws it, and every frame after, by `frame`,
-  /// which this does not change; that frame's status and [PreviewStats.drawn] tell it as any other.
+  /// The feed the preview started on: `gpu` for an engine started with a GPU that draws into the texture with the
+  /// composition's alpha, `frame` otherwise. On iOS `gpu` is the feed the first frame tries: where that present fails
+  /// for anything but the frame itself, the preview draws it, and every frame after, by `frame`, which this does not
+  /// change. [PreviewStatus.feed] names the feed that drew the last frame shown.
   final PreviewFeed feed;
 
   final ValueNotifier<Size> _pixelSize;
@@ -372,8 +377,9 @@ final class PreviewController {
   /// texture shows, `handle.status` and [PreviewStats.drawn] say. Ends when the status leaves ready, at `stop`, or
   /// when drawing stops for any reason (a failed draw, a new session, `dispose`); never resumes by itself. The playback
   /// answered does not say when the play ends: `handle.status` does, and a play that ended because the engine
-  /// refused a frame of it leaves the status `ready` with that refusal as its error, which a listener of the
-  /// status hears however soon a newer frame clears it. [reportShown] false stops pushing `handle.shown` during
+  /// refused a frame of it leaves that refusal as the status's error, which a listener of the status hears however
+  /// soon a newer frame clears it: with `ready` on Android, and on iOS with the state the preview has, since only a
+  /// frame shown makes it `ready`. [reportShown] false stops pushing `handle.shown` during
   /// the play. Rates of 0.5 and 2, [until] and [loop] have been measured on the iPhone only, and a negative rate
   /// on neither phone.
   ///
@@ -683,10 +689,7 @@ final class Previews {
     final controller = PreviewController._(
       this,
       made.preview,
-      PreviewHandle._(made.textureId, switch (made.feed) {
-        PreviewFeedMessage.frame => PreviewFeed.frame,
-        PreviewFeedMessage.gpu => PreviewFeed.gpu,
-      }, _size(made.size)),
+      PreviewHandle._(made.textureId, _feed(made.feed), _size(made.size)),
     );
     _controllers[made.preview] = controller;
     return controller;
@@ -716,8 +719,14 @@ PreviewSizeMessage _sizeMessage(Size size) => PreviewSizeMessage(
 Size _size(PreviewSizeMessage size) =>
     Size(size.width.toDouble(), size.height.toDouble());
 
+PreviewFeed _feed(PreviewFeedMessage feed) => switch (feed) {
+  PreviewFeedMessage.frame => PreviewFeed.frame,
+  PreviewFeedMessage.gpu => PreviewFeed.gpu,
+};
+
 PreviewStatus _status(PreviewStatusMessage status) {
   final failure = status.failure;
+  final feed = status.feed;
   return PreviewStatus(
     switch (status.state) {
       PreviewStateMessage.starting => PreviewState.starting,
@@ -736,6 +745,7 @@ PreviewStatus _status(PreviewStatusMessage status) {
               'step': ?failure.step,
             },
           ),
+    feed: feed == null ? null : _feed(feed),
   );
 }
 
