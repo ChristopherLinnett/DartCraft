@@ -1,8 +1,10 @@
 package io.github.christopherlinnett.dartcraft.dart_craft_example
 
 import io.github.christopherlinnett.craftbridge.core.Folders
+import io.github.christopherlinnett.dartcraft.BridgeEngine
 import io.github.christopherlinnett.dartcraft.CraftBridgeApi
 import io.github.christopherlinnett.dartcraft.EngineRegistry
+import io.github.christopherlinnett.dartcraft.EngineReply
 import io.github.christopherlinnett.dartcraft.FoldersMessage
 import io.github.christopherlinnett.dartcraft.FrameFormatMessage
 import io.github.christopherlinnett.dartcraft.PreviewEventSender
@@ -354,35 +356,56 @@ class BridgeHostTest : HostTesting() {
         }
     }
 
-    @Test fun `a reply is encoded on neither the engine's thread nor the caller's`() {
+    @Test fun `a reply is read or encoded on neither the engine's thread nor the caller's`() {
         val encodedOn = CopyOnWriteArrayList<String>()
         val host =
             host {
                 encodedOn.add(Thread.currentThread().name)
                 it.toByteArray(Charsets.UTF_8)
             }
-        val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
+        val handle = pigeon { host.startEngine(WATCHED_NOUN, options) }
         pigeon { host.request(SESSION, handle, "echo", json("{}")) }
         pigeon { host.mcp(SESSION, handle, json("line")) }
-        assertEquals(2, encodedOn.size)
+        // A request's reply is read out of the engine's, and an mcp line's, which is text, is encoded.
+        val readOn = WatchedEngine.newest!!.replies.single().readOn
+        assertEquals(1, readOn.size)
+        assertEquals(1, encodedOn.size)
         // Held by how an IO worker's name begins, as in the test above: the engine's thread and the caller's are
         // none.
-        for (name in encodedOn) {
-            assertTrue("a reply was encoded on $name, which is no IO worker", name.startsWith(ioWorkerName))
+        for (name in readOn + encodedOn) {
+            assertTrue("a reply was read or encoded on $name, which is no IO worker", name.startsWith(ioWorkerName))
         }
     }
 
-    @Test fun `a 1 KB call answers at once while a 10 MB reply is being encoded`() {
+    @Test fun `a 1 KB call answers at once while a 10 MB reply is being read`() {
         // The bytes of a 10 MB reply take the acceptance phone about ten milliseconds and this machine's JVM fewer,
-        // so a call that waits behind them still answers within the 50 ms allowed here. The encoding is slowed
-        // until the wait cannot be missed on any machine, as a larger or a costlier reply would make it.
-        val host =
-            host {
-                if (it.length > 1_000_000) Thread.sleep(300)
-                it.toByteArray(Charsets.UTF_8)
+        // so a call that waits behind them still answers within the 50 ms allowed here. The reading is slowed until
+        // the wait cannot be missed on any machine, as a larger or a costlier reply would make it.
+        EngineRegistry.register("slow-reads") { _, _, _ ->
+            val inner = StandInEngine()
+            object : BridgeEngine by inner {
+                override suspend fun request(
+                    method: String,
+                    params: String,
+                ): EngineReply {
+                    val reply = inner.request(method, params)
+                    if (reply.size <= 1_000_000) return reply
+                    return object : EngineReply by reply {
+                        override fun read(
+                            offset: Long,
+                            into: ByteArray,
+                            length: Int,
+                        ) {
+                            if (offset == 0L) Thread.sleep(300)
+                            reply.read(offset, into, length)
+                        }
+                    }
+                }
             }
-        val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        // The 10 MB string is built on the engine's thread once, so what follows costs the engine nothing.
+        }
+        val host = host()
+        val handle = pigeon { host.startEngine("slow-reads", options) }
+        // The 10 MB reply is made on the engine's thread once, so what follows costs the engine nothing.
         pigeon { host.request(SESSION, handle, "big", json("""{"bytes":10000000}""")) }
         val small = json("""{"s":"${"y".repeat(1000)}"}""")
         var answeredIn = Long.MAX_VALUE

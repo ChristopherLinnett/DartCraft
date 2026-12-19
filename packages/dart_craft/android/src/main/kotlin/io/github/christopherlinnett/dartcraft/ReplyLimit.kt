@@ -12,10 +12,10 @@ const val MAX_REPLY_BYTES = 16 * 1024 * 1024
 
 /**
  * The most bytes of reply that cross as bytes, the same number as Swift's `nativeReplyBytes` and Dart's
- * `nativeReplyBytes` (a test holds the three to one number). A longer reply is encoded into native memory in
- * pieces and crosses as the address of that memory, as a frame does, so that its bytes never sit in the Java heap
- * whole: bytes the channel carries are held there several times over, where nothing can catch the failure of a
- * heap that has too little room.
+ * `nativeReplyBytes` (a test holds the three to one number). A longer reply is put into native memory in pieces,
+ * read from the engine's own or encoded from its text, and crosses as the address of that memory, as a frame does, so
+ * that its bytes never sit in the Java heap whole: bytes the channel carries are held there several times over, where
+ * nothing can catch the failure of a heap that has too little room.
  */
 const val NATIVE_REPLY_BYTES = 1024 * 1024
 
@@ -36,6 +36,16 @@ fun String.refuseIfOver(limit: Int = MAX_REPLY_BYTES): Long? {
     // A character is at least one byte and at most three, so only a reply between these two bounds is counted.
     if (length.toLong() * MAX_BYTES_PER_CHAR <= limit) return null
     val size = utf8Length()
+    if (size > limit) throw replyTooLarge(size, limit)
+    return size
+}
+
+/**
+ * Refuses this reply, as a text is refused, when it is more than [limit] bytes: before a byte of it is read. Answers
+ * its size, which is asked of the reply once.
+ */
+internal fun EngineReply.refuseIfOver(limit: Int = MAX_REPLY_BYTES): Long {
+    val size = size
     if (size > limit) throw replyTooLarge(size, limit)
     return size
 }

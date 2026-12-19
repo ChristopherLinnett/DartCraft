@@ -42,7 +42,10 @@ abstract class HostTesting {
     /** A call that never answers fails its test by name, where it would otherwise hold the whole run. */
     @get:Rule val limit: Timeout = Timeout.seconds(TEST_LIMIT_SECONDS)
 
-    @Before fun register() = StandInEngine.register()
+    @Before fun register() {
+        StandInEngine.register()
+        WatchedEngine.register()
+    }
 
     protected fun host(
         events: JobEventSender = JobEventSender(),

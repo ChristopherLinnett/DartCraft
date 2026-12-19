@@ -1,9 +1,11 @@
 package io.github.christopherlinnett.dartcraft
 
 import android.view.Surface
+import com.sun.jna.Pointer
 import io.github.christopherlinnett.craftbridge.core.Engine
 import io.github.christopherlinnett.craftbridge.core.ProgressHandler
 import io.github.christopherlinnett.craftbridge.ffi.core.FrameBytes
+import io.github.christopherlinnett.craftbridge.ffi.core.NativeReply
 import io.github.christopherlinnett.craftbridge.ffi.core.Presented
 import io.github.christopherlinnett.craftbridge.ffi.core.PreviewAlpha
 import io.github.christopherlinnett.craftbridge.ffi.core.PixelFormat
@@ -29,16 +31,19 @@ fun Engine.asBridgeEngine(previewRequests: PreviewRequests): BridgeEngine = Prev
  * so the plugin writes none, and the engine's GPU preview comes with it (see [asBridgeEngine]).
  */
 fun Engine.asPreviewingBridgeEngine(): BridgeEngine =
+    // A frame's request is read here and never crosses to Dart, so it is asked for as the text it is read as.
     PreviewingEngine(this, EnginePreviewRequests { method, params -> request(method, params) })
 
 /** The parent's engine as the bridge calls an engine, with its GPU preview. */
 private open class ParentEngine(
     private val engine: Engine,
 ) : BridgeEngine {
+    // The parent's door for a reply that is carried on as native memory: its text door would make the reply a
+    // `String`, whole in the Java heap, before the bridge could read any of it.
     override suspend fun request(
         method: String,
         params: String,
-    ): String = engine.request(method, params)
+    ): EngineReply = ParentReply(engine.requestToNative(method, params))
 
     override suspend fun mcp(line: String): String? = engine.mcp(line)
 
@@ -72,6 +77,28 @@ private class ParentGpuCalls(
     override suspend fun present(params: String): Presented = engine.presentShown(params)
 
     override suspend fun detach() = engine.detachPreview()
+}
+
+/**
+ * The parent's reply in native memory, read where it lies. Its size and address are asked as they are needed, so
+ * making this asks the reply nothing and cannot fail: the bridge, which closes what it was answered, is handed it
+ * whatever the reply holds.
+ */
+private class ParentReply(
+    private val reply: NativeReply,
+) : EngineReply {
+    override val size: Long get() = reply.size().toLong()
+
+    /** Where the reply's bytes begin, which does not move while the reply is open: asked once, at the first read. */
+    private val start by lazy { Pointer(reply.address().toLong()) }
+
+    override fun read(
+        offset: Long,
+        into: ByteArray,
+        length: Int,
+    ) = start.read(offset, into, 0, length)
+
+    override fun close() = reply.close()
 }
 
 /** The parent's engine with its preview requests answered by the plugin's own [previewRequests]. */
