@@ -3,6 +3,8 @@
 ## 0.10.0
 
 - Built against CraftBridge `db4b1abd7291`, moved from `c721fbefbd99`. The API surface is unchanged.
+- The example's `tool/measure_lifecycle.dart` measures a real engine's preview on a phone: a turn of the phone, a call across the freezer, trips off the screen with the memory, a memory warning, the playhead's offset from the frame drawn, and, on Android, the engine's GPU given up and taken again through the example's own probe of the engine. The integration tests read the texture back through its own repaint boundary, so they run in a profile build as in a debug one.
+- The example editor's preview pane lays its texture out in a repaint boundary of its own, and every integration test reads a texture back through the one shared read, so the editor's preview test runs in a profile build too; the inspector's test types an effect's name as the keyboard's edit reaches the field, which a profile build delivers as a debug one does.
 
 ## 0.9.0
 

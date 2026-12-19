@@ -7,6 +7,11 @@ import UIKit
 /// `return` post what the system posts as the app enters the background and is about to come back, to the app's
 /// own notification center, and `memoryWarning` posts what the system posts on a memory warning, which Flutter's
 /// own observers answer.
+///
+/// Beside the trip, what the examples' measuring programs read of the app and ask of its screen: `memory` answers the
+/// app's physical footprint in kilobytes (`footprintKb`, -1 when the system does not answer it), what the system holds
+/// against the app's memory limit, and `keepScreenOn` keeps the screen on while the app runs, since a phone that
+/// locks suspends the app.
 public final class AppTripPlugin: NSObject, FlutterPlugin {
     /// The plugin's one channel: the trip's asks, and nothing else is answered on it.
     private static let channelName = "app_trip/trip"
@@ -40,8 +45,26 @@ public final class AppTripPlugin: NSObject, FlutterPlugin {
                     name: UIApplication.didReceiveMemoryWarningNotification, object: UIApplication.shared)
             }
             result(true)
+        case "memory":
+            let bytes = Self.footprintBytes()
+            result(["footprintKb": bytes < 0 ? -1 : bytes / 1024])
+        case "keepScreenOn":
+            MainActor.assumeIsolated { UIApplication.shared.isIdleTimerDisabled = true }
+            result(true)
         default:
             result(FlutterMethodNotImplemented)
         }
+    }
+
+    /// The app's physical footprint in bytes, or -1 when the system does not answer it.
+    private static func footprintBytes() -> Int64 {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let status = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return status == KERN_SUCCESS ? Int64(info.phys_footprint) : -1
     }
 }

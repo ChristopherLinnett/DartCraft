@@ -172,11 +172,14 @@ await preview.dispose();
   stopped when the play ends. The frame feed needs no GPU, so the parent's own `BackgroundController`, which gives
   the GPU up and takes it back for an engine, is neither used nor fought. A rotation fires no callback of the
   platform's: the texture changes only through the new size the app asks for, and the next frame is drawn at it.
-- **A frozen app:** Android freezes a cached app's process, and then no call of an app's, in either direction, makes
-  progress; no library can prevent that. A call in flight when the process is frozen is answered once it is
-  thawed, because nothing in the bridge gives up on it by a clock, and so the next call is. The one bound that
-  can lapse while the process is frozen is the `gpu` feed's 30 seconds for the engine's answer: a frame asked
-  across a freeze that long fails as the typed `lost` error that bound names, and the next frame draws.
+- **A frozen app:** Android freezes the process of an app that is off the screen: a cached app's, and on some phones any
+  app's within seconds of its screen going off (the acceptance Xiaomi, HyperOS on Android 17, froze it half a second to
+  five seconds after). Then no call of an app's, in either direction, makes progress; no library can prevent that. A
+  call in flight when the process is frozen is answered once it is thawed, because nothing in the bridge gives up on it
+  by a clock, and so the next call is. A preview is `lost` by then, since the platform took its surface as the app left
+  the screen, and it draws again on the app's return. The one bound that can lapse while the process is frozen is the
+  `gpu` feed's 30 seconds for the engine's answer: a frame asked across a freeze that long fails as the typed `lost`
+  error that bound names, and the next frame draws.
 - **A refused frame ends a play:** when the engine refuses a frame of a play that was under way, the play ends and
   `handle.status` stays `ready` with the typed error the engine refused with; the next frame drawn clears it, and a
   listener of the status hears both however close together they come. `PreviewPlayback` is the play's clock and says

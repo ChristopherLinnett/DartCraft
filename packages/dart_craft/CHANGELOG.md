@@ -5,6 +5,7 @@
 - Built against CraftBridge `db4b1abd7291`, moved from `c721fbefbd99`. The API surface is unchanged.
 - `BusyException` is the refusal of kind `busy`, which the engine answers a call that asked not to wait behind a long job it was running: the call ran nothing, and its `detail` names the job in the engine's words. It is a new kind of `CraftException`, so an app's `switch` over `CraftException` that names every type gains a case for it.
 - `PreviewStats.drawn`'s doc names no exception for iOS: an iOS preview has the frame feed alone, which asks the engine for no `present` and counts as drawn only a frame it put into the texture, so the parent's iOS answer to a present, which this pin brings, changes nothing there.
+- The README's paragraph on a frozen app says what the acceptance Xiaomi showed: an app off the screen is frozen within seconds there, not only once cached, and its preview is `lost` before the freeze, so a call in flight is answered after the thaw and the preview draws again on the return. The example's measuring program reads the app's memory and keeps the screen on through `app_trip`, whose `preview_measures.dart` now holds the trips and the memory warning both examples measure.
 
 ## 0.9.0
 
