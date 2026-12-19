@@ -79,9 +79,11 @@ void main() {
             isNotNull,
           );
         }
-        // Both presents showed their frames, so both are counted; nothing was overtaken meanwhile, since each
-        // show was answered before the next was asked. That a skipped present is not counted is what a
-        // JVM test with a stand-in answers the question for, on a surface the test holds every buffer of.
+        // Both frames reached the texture, through a present its surface showed on Android's GPU feed and
+        // through a buffer the frame feed put there on iOS, so both are counted; nothing was overtaken
+        // meanwhile, since each show was answered before the next was asked. That a frame which never
+        // reached the texture is not counted is what the native tests with a stand-in answer, on a surface
+        // or a pool whose every buffer the test holds.
         await pumpUntil(
           tester,
           () => controller.handle.stats.value.drawn == 2,

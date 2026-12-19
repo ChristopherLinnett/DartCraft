@@ -34,7 +34,13 @@ const String _mergeKey = 'merge';
 
 /// One line of a session: what was sent and what the engine answered.
 final class SessionLine {
-  SessionLine._(this.number, this.sent, this.reply);
+  SessionLine._(this.number, this.sent, String answered)
+    : reply = asBridgeAnswers(_toolOf(sent), answered);
+
+  static String _toolOf(Map<String, Object?> sent) => switch (sent) {
+    {'params': {'name': final String name}} => name,
+    _ => '',
+  };
 
   /// The line's number in the session's files, from one.
   final int number;
@@ -42,7 +48,7 @@ final class SessionLine {
   /// The message that was sent, decoded.
   final Map<String, Object?> sent;
 
-  /// The line the engine answered, as it wrote it.
+  /// The line the engine answered, as it wrote it and CraftBridge answers it.
   final String reply;
 
   /// The name the line marks, `case: …` or `setup: …`, or `null` for a line that is a call.

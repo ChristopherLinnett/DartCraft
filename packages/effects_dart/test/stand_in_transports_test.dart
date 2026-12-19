@@ -1,7 +1,8 @@
 // Every stand-in transport answers a message handed over as JSON the one way: through the helper
 // the tests share, which is held here to what `EngineTransport.mcpJson` promises. It answers what
 // its engine's start did, ends its engine, starts a job and renders a frame the one way too: through
-// the helpers of those.
+// the helpers of those. A transport over a real engine stands in for none of it, and hands each on
+// to the engine's own transport as it was given.
 
 import 'dart:async';
 import 'dart:io';
@@ -26,6 +27,10 @@ enum Answers {
 
   /// By throwing, and nothing else, before any future.
   byThrowing,
+
+  /// By handing the call to the same member of another transport, with what it was given and
+  /// nothing else: a transport over a real engine, which stands in for none of it.
+  handedOn,
 
   /// In some way of its own.
   itsOwnWay,
@@ -92,10 +97,40 @@ Answers _answers(ClassDeclaration standIn, String name) {
         if (answer is ThrowExpression) {
           return Answers.byThrowing;
         }
+        if (answer is MethodInvocation &&
+            answer.target is SimpleIdentifier &&
+            answer.methodName.name == name &&
+            _asGiven(member.parameters, answer.argumentList)) {
+          return Answers.handedOn;
+        }
       }
     }
   }
   return Answers.itsOwnWay;
+}
+
+/// Whether [arguments] are [parameters] as they were given, in their order: a positional one by
+/// its name, and a named one under its name, by its name.
+bool _asGiven(FormalParameterList? parameters, ArgumentList arguments) {
+  final List<FormalParameter> given =
+      parameters?.parameters ?? const <FormalParameter>[];
+  final List<Argument> passed = arguments.arguments;
+  if (given.length != passed.length) {
+    return false;
+  }
+  for (int at = 0; at < given.length; at++) {
+    final String? name = given[at].name?.lexeme;
+    final Argument argument = passed[at];
+    final Expression value = argument.argumentExpression;
+    final bool namedAsGiven =
+        argument is NamedArgument && argument.name.lexeme == name;
+    if (given[at].isNamed != namedAsGiven ||
+        value is! SimpleIdentifier ||
+        value.name != name) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /// Every stand-in transport of the tests and of the example, each by its file and its name with
@@ -149,23 +184,32 @@ void main() {
     const String throwsAtOnce =
         'test/effects_engine_test.dart: ThrowingTransport';
 
+    // The one over a real engine, which stands in for none of it: it hands every call on to the
+    // engine's own transport, and makes something happen between two of them.
+    const Set<String> overARealEngine = <String>{
+      'example/integration_test/state_engine_test.dart: _MovesBeforeUndo',
+    };
+
     const List<String> known = <String>[
       ...compiledApart,
+      ...overARealEngine,
       throwsAtOnce,
       'test/support/recording_transport.dart: RecordingTransport',
       'test/one_package_test.dart: MissingLayer',
       'test/state/document_failures_test.dart: BrokenTransport',
     ];
 
-    test('answers a message handed over as JSON through the one helper, or '
-        'with nothing where it answers no line: none decodes a line its own '
-        'way', () {
+    test('answers a message handed over as JSON through the one helper, with '
+        'nothing where it answers no line, or by handing it on to a real '
+        'engine: none decodes a line its own way', () {
       expect(standIns.keys, containsAll(known));
       standIns.forEach((String standIn, Answers answers) {
         expect(
           answers,
           answersNoLine.contains(standIn)
               ? Answers.withNothing
+              : overARealEngine.contains(standIn)
+              ? Answers.handedOn
               : Answers.throughTheHelper,
           reason: standIn,
         );
@@ -179,9 +223,10 @@ void main() {
       'frame',
       'frameImage',
     ]) {
-      test('answers $member through the one helper, or by throwing where it '
-          'is asked for none or breaks the contract: none has an engine\'s '
-          'start, end, job or frame of its own', () {
+      test('answers $member through the one helper, by throwing where it is '
+          'asked for none or breaks the contract, or by handing it on to a '
+          'real engine: none has an engine\'s start, end, job or frame of its '
+          'own', () {
         final Map<String, Answers> answers = everyStandIn(member);
         expect(answers.keys, standIns.keys);
         expect(answers.keys, containsAll(known));
@@ -190,6 +235,8 @@ void main() {
             answer,
             compiledApart.contains(standIn) || standIn == throwsAtOnce
                 ? Answers.byThrowing
+                : overARealEngine.contains(standIn)
+                ? Answers.handedOn
                 : Answers.throughTheHelper,
             reason: standIn,
           );
@@ -227,6 +274,31 @@ final class E implements EngineTransport {
 }
 final class F implements Other {}
 const String held = 'final class G implements EngineTransport {}';
+final class H implements EngineTransport {
+  @override
+  Future<Object?> mcpJson(Object? message, {Object? Function(Object? reply)? thenParse}) =>
+      _engine.mcpJson(message, thenParse: thenParse);
+}
+final class I implements EngineTransport {
+  @override
+  Future<Object?> mcpJson(Object? message, {Object? Function(Object? reply)? thenParse}) =>
+      _engine.mcpJson(message);
+}
+final class J implements EngineTransport {
+  @override
+  Future<Object?> mcpJson(Object? message, {Object? Function(Object? reply)? thenParse}) =>
+      _engine.mcpJson(message, thenParse: other);
+}
+final class K implements EngineTransport {
+  @override
+  Future<Object?> mcpJson(Object? message, {Object? Function(Object? reply)? thenParse}) =>
+      _engine.mcp(message);
+}
+final class L implements EngineTransport {
+  @override
+  Future<Object?> mcpJson(Object? message, {Object? Function(Object? reply)? thenParse}) =>
+      _engine.mcpJson(thenParse, thenParse: message);
+}
 '''),
         <String, Answers>{
           'A': Answers.throughTheHelper,
@@ -235,6 +307,11 @@ const String held = 'final class G implements EngineTransport {}';
           'D': Answers.itsOwnWay,
           'E': Answers.itsOwnWay,
           'G': Answers.itsOwnWay,
+          'H': Answers.handedOn,
+          'I': Answers.itsOwnWay,
+          'J': Answers.itsOwnWay,
+          'K': Answers.itsOwnWay,
+          'L': Answers.itsOwnWay,
         },
       );
     });

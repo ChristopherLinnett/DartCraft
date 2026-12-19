@@ -147,6 +147,7 @@ String kindOf(CraftException error) => switch (error) {
   GpuException() => 'Gpu',
   ReplyTooLargeException() => 'ReplyTooLarge',
   InternalErrorException() => 'Internal',
+  BusyException() => 'Busy',
   ProjectReplacedException() => 'ProjectReplaced',
 };
 

@@ -341,8 +341,7 @@ final class TimelineController extends DocumentController {
           // opened its undo step, and the engine folds steps that join that step into it: a batch
           // folds only the steps it opened itself into one of its own, and closes the key only
           // then (`fold`, `crates/engine/src/cmd/batch.rs:122-130` at the pinned EffectCraft).
-          // It is one call, as the gesture counts one for each value it sends, which is how its
-          // cancel tells its own calls from another's.
+          // It is one call, as a gesture's `send` makes one for each value it sends.
           await engine.engine.batch(
             steps: <RunStep>[
               for (final MapEntry<int, List<int>> each in toGo.entries)

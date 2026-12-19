@@ -1,11 +1,26 @@
 # Changelog
 
+## 0.12.0
+
+- Built against CraftBridge `65618abd14c6`, moved from `9c67a660b9b6`. The API surface is unchanged.
+- On Android a request's reply above `nativeReplyBytes` crosses with no copy of it whole in the Java heap: the native side asks the parent's engine for the reply in native memory (`Engine.requestToNative`) and reads it from there into the block Dart takes over 32 KiB at a time, so the heap holds at most that piece of it at once; a smaller reply is read whole, as the bytes the channel carries. An `mcp` line's reply and a job's result are still the parent's `String`, the one form it answers them in. A plugin whose engine is not the parent's answers `BridgeEngine.request` with an `EngineReply`, the reply's UTF-8, which the bridge reads a part at a time and closes once read, where it answered a `String`.
+
+## 0.11.0
+
+- Built against CraftBridge `9c67a660b9b6`, moved from `db4b1abd7291`. The API surface is unchanged.
+
+## 0.10.0
+
+- Built against CraftBridge `db4b1abd7291`, moved from `c721fbefbd99`. The API surface is unchanged.
+- `BusyException` is the refusal of kind `busy`, which the engine answers a call that asked not to wait behind a long job it was running: the call ran nothing, and its `detail` names the job in the engine's words. It is a new kind of `CraftException`, so an app's `switch` over `CraftException` that names every type gains a case for it.
+- `PreviewStats.drawn`'s doc names no exception for iOS: an iOS preview has the frame feed alone, which asks the engine for no `present` and counts as drawn only a frame it put into the texture, so the parent's iOS answer to a present, which this pin brings, changes nothing there.
+- The README's paragraph on a frozen app says what the acceptance Xiaomi showed: an app off the screen is frozen within seconds there, not only once cached, and its preview is `lost` before the freeze, so a call in flight is answered after the thaw and the preview draws again on the return. The example's measuring program reads the app's memory and keeps the screen on through `app_trip`, whose `preview_measures.dart` now holds the trips and the memory warning both examples measure.
+
 ## 0.9.0
 
 - Built against CraftBridge `c721fbefbd99`, moved from `53b7a11f6d17`. The API surface changed: 62 added, 0 removed, 23 changed, 1 breaking; the next release is a major version.
 - `ProjectReplacedException` is the refusal of kind `projectReplaced`, which the parent's SDK makes itself, before a call reaches the engine, when a value holding ids is used after the project it was opened in has been replaced; it carries the SDK's own sentence as its `detail`. It is a new kind of `CraftException`, so an app's `switch` over `CraftException` that names every type gains a case for it.
 - `PreviewController.setPixelSize` reads the native side's answer through the reader every other preview call's answer goes through: an answer of the wrong shape fails with `InternalErrorException`, and the size in use stays as it was.
-- On Android a request's reply above `nativeReplyBytes` crosses with no copy of it whole in the Java heap: the native side asks the parent's engine for the reply in native memory (`Engine.requestToNative`) and reads it from there into the block Dart takes over 32 KiB at a time, so the heap holds at most that piece of it at once; a smaller reply is read whole, as the bytes the channel carries. An `mcp` line's reply and a job's result are still the parent's `String`, the one form it answers them in. A plugin whose engine is not the parent's answers `BridgeEngine.request` with an `EngineReply`, the reply's UTF-8, which the bridge reads a part at a time and closes once read, where it answered a `String`.
 
 ## 0.8.0
 

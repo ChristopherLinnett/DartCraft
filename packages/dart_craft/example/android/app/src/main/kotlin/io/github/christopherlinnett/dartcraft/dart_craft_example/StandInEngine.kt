@@ -1,5 +1,6 @@
 package io.github.christopherlinnett.dartcraft.dart_craft_example
 
+import io.github.christopherlinnett.craftbridge.core.BusyException
 import io.github.christopherlinnett.craftbridge.core.CancelledException
 import io.github.christopherlinnett.craftbridge.core.CommandFailedException
 import io.github.christopherlinnett.craftbridge.core.CraftException
@@ -570,6 +571,7 @@ class StandInEngine(
             "io" -> IoException(detail, words)
             "gpu" -> GpuException(detail, words)
             "internal" -> InternalErrorException(detail, words)
+            "busy" -> BusyException(detail, words)
             "projectReplaced" -> ProjectReplacedException(detail, words)
             else -> throw IllegalArgumentException("the stand-in has no kind $kind")
         }

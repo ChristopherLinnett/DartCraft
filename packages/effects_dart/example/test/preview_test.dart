@@ -18,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../test/support/preview_rig.dart';
+import '../integration_test/support.dart' show boundaryHolding;
 import 'drawing.dart';
 import 'inspector_scene.dart' show opacityPath;
 
@@ -155,6 +156,14 @@ void main() {
     ) async {
       await openAndShow(tester);
       expect(find.byType(Texture), findsOneWidget);
+      expect(
+        boundaryHolding(tester, find.byType(Texture)),
+        isNotNull,
+        reason:
+            'the integration test reads the picture back through the repaint '
+            'boundary that holds the texture alone, the one read a profile '
+            'build keeps',
+      );
       expect(textureShape(tester), closeTo(640 / 360, 0.01));
       // One preview, asked at the composition's own pixels.
       expect(rig.creates, hasLength(1));
@@ -224,9 +233,9 @@ void main() {
       final DocumentSlice<CompositionState> held = rig.document
           .composition(rig.comp)
           .settings;
-      // The project found at another path, as a save under another name finds it: the document
-      // closes every slice that holds an id, and the composition keeps its id and stays active.
-      rig.path = '/elsewhere/Stage.ecp';
+      // The project replaced by another that holds the same composition id: the document closes
+      // every slice that holds an id, and the composition keeps its id and stays active.
+      rig.replaceProject();
       await tester.runAsync(() => rig.document.refresh());
       expect(held.isClosed, isTrue);
       expect(rig.document.activeComposition.value?.active, rig.comp);
@@ -239,29 +248,33 @@ void main() {
       expect(playPress(tester), isNotNull);
     });
 
-    testWidgets('a composition asked for between a save elsewhere and the '
-        'round that reads it there is followed at the new path', (
-      WidgetTester tester,
-    ) async {
-      await rig.start();
-      final ProjectSession session = await begin(tester, 'Stage');
-      // Something reads the project where it stands before the save.
-      void heard() {}
-      rig.document.project.addListener(heard);
-      addTearDown(() => rig.document.project.removeListener(heard));
-      await tester.runAsync(rig.document.refresh);
-      // The pane asks for the figures after the save, and the round that reads them is the one
-      // that finds the new path, which closes them before they are read.
-      rig.path = '/elsewhere/Stage.ecp';
-      await show(tester, session);
-      endPaneFirst(tester);
-      await drawUntil(tester, () => find.byType(Texture).evaluate().isNotEmpty);
-      expect(rig.asked.first, 'create 640x360');
-      rig.width = 320;
-      rig.height = 240;
-      await tester.runAsync(() => rig.document.refresh());
-      await drawUntil(tester, () => rig.asked.contains('size 320x240'));
-    });
+    testWidgets(
+      'a composition asked for between the project\'s replacement and '
+      'the round that reads it there is followed in the new project',
+      (WidgetTester tester) async {
+        await rig.start();
+        final ProjectSession session = await begin(tester, 'Stage');
+        // Something reads the project where it stands before the save.
+        void heard() {}
+        rig.document.project.addListener(heard);
+        addTearDown(() => rig.document.project.removeListener(heard));
+        await tester.runAsync(rig.document.refresh);
+        // The pane asks for the figures after the replacement, and the round that reads them is the
+        // one that finds the new identity, which closes them before they are read.
+        rig.replaceProject();
+        await show(tester, session);
+        endPaneFirst(tester);
+        await drawUntil(
+          tester,
+          () => find.byType(Texture).evaluate().isNotEmpty,
+        );
+        expect(rig.asked.first, 'create 640x360');
+        rig.width = 320;
+        rig.height = 240;
+        await tester.runAsync(() => rig.document.refresh());
+        await drawUntil(tester, () => rig.asked.contains('size 320x240'));
+      },
+    );
 
     testWidgets('where no composition is open there is no preview to make', (
       WidgetTester tester,

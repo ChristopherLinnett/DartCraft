@@ -49,7 +49,9 @@ channel's own copies of it, which on Android sit in a heap that may have little 
 nobody can catch, are never made. **On Android such a reply to a request is never whole in the Java heap:** the native
 side asks the parent's engine for it in native memory and reads it from there 32 KiB at a time, so on an API 34 emulator a
 reply of 16,717,843 bytes crossed with 86,352 bytes of the heap allocated, where the parent's text of the same reply
-took 33,456,472. **An `mcp` line's reply and a job's result are in the Android heap once:** the parent answers them only
+took 33,456,472. On a Xiaomi 17 Pro Max (a 256 MiB heap, in release) it crossed with 69,944 to 119,160 bytes allocated,
+where the text took 33,456,488, and with 248 MiB of the heap held it still crossed, where the text ran out of memory
+with 224 MiB held. **An `mcp` line's reply and a job's result are in the Android heap once:** the parent answers them only
 as a `String`, so each is in the heap as that string before this package sees it, and a heap too full for that one copy
 fails in the engine. On a Xiaomi 17 Pro Max (a 256 MiB heap, in release) a reply whose text the heap held ended the app
 at the limit with 192 MiB of the heap held before it crossed as native memory; it now comes back with 216 MiB held, and
@@ -175,11 +177,14 @@ await preview.dispose();
   stopped when the play ends. The frame feed needs no GPU, so the parent's own `BackgroundController`, which gives
   the GPU up and takes it back for an engine, is neither used nor fought. A rotation fires no callback of the
   platform's: the texture changes only through the new size the app asks for, and the next frame is drawn at it.
-- **A frozen app:** Android freezes a cached app's process, and then no call of an app's, in either direction, makes
-  progress; no library can prevent that. A call in flight when the process is frozen is answered once it is
-  thawed, because nothing in the bridge gives up on it by a clock, and so the next call is. The one bound that
-  can lapse while the process is frozen is the `gpu` feed's 30 seconds for the engine's answer: a frame asked
-  across a freeze that long fails as the typed `lost` error that bound names, and the next frame draws.
+- **A frozen app:** Android freezes the process of an app that is off the screen: a cached app's, and on some phones any
+  app's within seconds of its screen going off (the acceptance Xiaomi, HyperOS on Android 17, froze it half a second to
+  five seconds after). Then no call of an app's, in either direction, makes progress; no library can prevent that. A
+  call in flight when the process is frozen is answered once it is thawed, because nothing in the bridge gives up on it
+  by a clock, and so the next call is. A preview is `lost` by then, since the platform took its surface as the app left
+  the screen, and it draws again on the app's return. The one bound that can lapse while the process is frozen is the
+  `gpu` feed's 30 seconds for the engine's answer: a frame asked across a freeze that long fails as the typed `lost`
+  error that bound names, and the next frame draws.
 - **A refused frame ends a play:** when the engine refuses a frame of a play that was under way, the play ends and
   `handle.status` stays `ready` with the typed error the engine refused with; the next frame drawn clears it, and a
   listener of the status hears both however close together they come. `PreviewPlayback` is the play's clock and says

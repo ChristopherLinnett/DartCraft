@@ -1,7 +1,7 @@
 // A frame and an export send the keys the parent's SDKs send: read from the parent at the pinned
 // commit, so a key the parent renames fails here by name, and not on a device. The Swift is read as
-// the built parent's Swift package holds it; the Kotlin is compiled in the built parent, so its
-// effects library's classes are read with the JDK's own `javap`.
+// the built parent's Swift package holds it, by the Swift compiler's own parse of it; the Kotlin is
+// compiled in the built parent, so its effects library's classes are read with the JDK's own `javap`.
 
 import 'dart:convert';
 import 'dart:io';
@@ -15,22 +15,22 @@ import 'support/built_parent.dart';
 import 'support/recording_transport.dart';
 import 'support/workbench.dart';
 
-/// The keys the parent's Swift call [function] writes into the request it makes: the quoted names
-/// before the colons of the dictionary its `given(` is handed.
-Set<String> keysOfSwift(String source, String function) {
-  final RegExpMatch? call = RegExp(
-    '$function.*?given\\(\\s*\\[(.*?)\\]\\s*[,)]',
-    dotAll: true,
-  ).firstMatch(source);
-  if (call == null) {
-    fail('the parent\'s Swift holds no `$function` that builds its request');
-  }
-  return <String>{
-    for (final RegExpMatch key in RegExp(
-      r'"(\w+)"\s*:',
-    ).allMatches(call.group(1)!))
-      key.group(1)!,
-  };
+/// The keys the parent's Swift function [function] writes into the request it makes: the string keys
+/// of the dictionary its `given(` is handed, as the Swift compiler's own parse of the file gives them.
+Future<Set<String>> keysOfSwift(String function) async {
+  final GivenKeys read = await givenKeysIn(
+    SystemShell(),
+    File(
+      p.join(
+        builtParent().path,
+        builtParentSwiftPackage,
+        'Sources/CraftBridgeEffects/EngineCalls.swift',
+      ),
+    ),
+    function,
+    workspaceRoot,
+  );
+  return read.keys ?? fail(read.problem!);
 }
 
 /// The texts the method [method] loads, in what `javap -c -p` prints of its class: the keys a
@@ -97,20 +97,6 @@ Future<String> parentKotlinClass(String className) async {
 }
 
 void main() {
-  late String swift;
-
-  setUpAll(() {
-    if (runWithoutParent() == null) {
-      swift = File(
-        p.join(
-          builtParent().path,
-          builtParentSwiftPackage,
-          'Sources/CraftBridgeEffects/EngineCalls.swift',
-        ),
-      ).readAsStringSync();
-    }
-  });
-
   /// The forms of the typed frame call, each asked for with every argument: they send one request.
   final Map<String, Future<Object?> Function(EffectsEngine)> frameForms =
       <String, Future<Object?> Function(EffectsEngine)>{
@@ -169,9 +155,7 @@ void main() {
   }
 
   test('a frame in every form names every key the parent\'s Swift `frame` names, and no other', () async {
-    await expectEveryFormSends(
-      keysOfSwift(swift, r'public func frame\(\s*comp:'),
-    );
+    await expectEveryFormSends(await keysOfSwift('frame'));
   }, skip: runWithoutParent());
 
   test(
@@ -208,11 +192,8 @@ void main() {
   test(
     'a preview names every key the parent\'s Swift `previewRequest` names, and '
     'no other',
-    () {
-      expect(
-        previewRequestKeys(),
-        keysOfSwift(swift, r'public func previewRequest\('),
-      );
+    () async {
+      expect(previewRequestKeys(), await keysOfSwift('previewRequest'));
     },
     skip: runWithoutParent(),
   );
@@ -242,36 +223,25 @@ void main() {
       );
       expect(
         (transport.life.jobs.single).params.keys.toSet(),
-        keysOfSwift(swift, r'func exportRequest\('),
+        await keysOfSwift('exportRequest'),
       );
     },
     skip: runWithoutParent(),
   );
 
-  test('the reader finds the keys of a Swift call, and fails on a call that '
-      'is not there', () {
-    const String source = '''
-public func frame(comp: ItemReference? = nil, at time: Double? = nil) {
-    try await frame(
-        params: given([
-            "comp": comp?.jsonValue,
-            "time": time?.jsonValue,
-            "frame": frameNumber.map { .number(Double(\$0)) },
-        ]),
-        format: format
-    )
-}
-''';
-    expect(keysOfSwift(source, r'public func frame\(\s*comp:'), <String>{
-      'comp',
-      'time',
-      'frame',
-    });
+  test('the reader of the parent\'s Swift fails by name on a function the parent does '
+      'not hold', () {
     expect(
-      () => keysOfSwift(source, r'func other\('),
-      throwsA(isA<TestFailure>()),
+      keysOfSwift('noSuchRequest'),
+      throwsA(
+        isA<TestFailure>().having(
+          (TestFailure failure) => failure.message,
+          'message',
+          contains('declares 0 functions named `noSuchRequest`'),
+        ),
+      ),
     );
-  });
+  }, skip: runWithoutParent());
 
   test('the reader finds the texts a Kotlin method loads, and no other '
       'method\'s, and fails on a method that is not there', () {

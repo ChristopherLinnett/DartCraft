@@ -33,6 +33,35 @@ void main() {
     );
   });
 
+  test(
+    'Packing restores the rules of a folder outside the package as pub '
+    'reads them, its .pubignore and never the .gitignore it replaced',
+    () async {
+      final tree = TestTree();
+      addTearDown(() {
+        if (tree.root.existsSync()) tree.root.deleteSync(recursive: true);
+      });
+      tree.write('pkg/lib/pkg.dart', 'void main() {}\n');
+      tree.write('other/.gitignore', 'unrelated.txt\n');
+      tree.write('other/.pubignore', 'withheld.txt\n');
+      tree.write('other/withheld.txt', 'x\n');
+      tree.commit();
+      final packing = await Packing.of(tree.root, SystemShell());
+      addTearDown(packing.delete);
+      expect(await packing.listed(), isNot(contains('other/withheld.txt')));
+      expect(
+        await packing.listedWithoutRepoRules('pkg'),
+        contains('other/withheld.txt'),
+        reason: 'a rule outside the package holds while pub reads it alone',
+      );
+      expect(
+        await packing.listed(),
+        isNot(contains('other/withheld.txt')),
+        reason: 'the listing without repository rules left the copy changed',
+      );
+    },
+  );
+
   test('Packing gives its own writes no way out of the copy through a '
       'tracked link', () async {
     final tree = TestTree();

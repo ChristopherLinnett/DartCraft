@@ -25,15 +25,24 @@ final List<DocumentRead<Object>> sampleReads = everyRead(
 /// values, where the answer is only the wrapper that carries them.
 Object? valuesOf(Object answer) => switch (answer) {
   JobsAnswer() => <Object?>[answer.running, answer.finished],
-  StateAnswer() => <Object?>[answer.active, answer.selection, answer.playhead],
+  StateAnswer() => <Object?>[
+    answer.active,
+    answer.selection,
+    answer.playhead,
+    answer.projectEpoch,
+  ],
   HistoryAnswer() => <Object?>[
     answer.states,
     answer.current,
     answer.previous,
     answer.state,
-    answer.indexes,
+    answer.ids,
   ],
-  ProjectAnswer() => <Object?>[answer.project, answer.compositions],
+  ProjectAnswer() => <Object?>[
+    answer.project,
+    answer.compositions,
+    answer.projectEpoch,
+  ],
   CompositionAnswer() => <Object?>[
     answer.id,
     answer.settings,

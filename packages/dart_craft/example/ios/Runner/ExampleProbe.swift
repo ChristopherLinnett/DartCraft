@@ -2,9 +2,8 @@ import Flutter
 import UIKit
 import dart_craft
 
-/// What the example's measuring program asks the platform itself: how much memory the app holds, as the system
-/// counts it against the app's limit, how many preview pacer threads are alive, that the screen stays on while a
-/// measurement runs, and the script of commands it was launched with, in the environment variable `CORE56_SCRIPT`.
+/// What the example's measuring program asks the platform itself: how many preview pacer threads are alive, and the
+/// script of commands it was launched with, in the environment variable `CORE56_SCRIPT`.
 ///
 /// `linkStart` makes a display link on a thread of its own, as a play's pacer does, `linkTicks` answers how many
 /// vsyncs it has been told and `linkTimes` when each came, in microseconds on the clock of Dart's
@@ -15,7 +14,6 @@ enum ExampleProbe {
         FlutterMethodChannel(name: "dart_craft_example/probe", binaryMessenger: messenger).setMethodCallHandler {
             call, result in
             switch call.method {
-            case "footprint": result(footprintBytes())
             case "pacerThreads": result(pacerThreads())
             // What the program was launched to do, which only the platform's side can read.
             case "script": result(ProcessInfo.processInfo.environment["CORE56_SCRIPT"])
@@ -27,24 +25,9 @@ enum ExampleProbe {
             case "linkStop":
                 linkCounter.stop()
                 result(true)
-            case "keepScreenOn":
-                UIApplication.shared.isIdleTimerDisabled = true
-                result(true)
             default: result(FlutterMethodNotImplemented)
             }
         }
-    }
-
-    /// The app's physical footprint in bytes: what the system holds against the app's memory limit.
-    private static func footprintBytes() -> Int64 {
-        var info = task_vm_info_data_t()
-        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
-        let status = withUnsafeMutablePointer(to: &info) { pointer in
-            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
-            }
-        }
-        return status == KERN_SUCCESS ? Int64(info.phys_footprint) : -1
     }
 }
 

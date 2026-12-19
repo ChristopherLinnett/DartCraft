@@ -570,7 +570,12 @@ class PreviewPicture extends StatelessWidget {
                   // The composition comes with its own alpha: whatever is behind it shows through
                   // its holes, and the stage's own surface is the pane's to lay.
                   color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  child: Texture(textureId: preview.handle.textureId),
+                  // In a repaint boundary that holds the texture alone, whose own `toImage` reads
+                  // what the picture shows, without the surface behind it, in a profile build as in
+                  // a debug one: how the integration test of this pane reads it on a phone.
+                  child: RepaintBoundary(
+                    child: Texture(textureId: preview.handle.textureId),
+                  ),
                 ),
               ),
             );

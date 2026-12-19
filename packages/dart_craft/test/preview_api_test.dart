@@ -120,6 +120,30 @@ List<String> _drawingIn(LibraryElement library) => [
         if (_draws(imported)) '${own.uri} imports ${imported.uri}',
 ];
 
+/// An issue or a pull request as GitHub links one in text: `#` and its number after a repository's name
+/// (`name#12`, `owner/name#12`) or standing alone (`#12`). After a slash it is an engine's path
+/// (`effects/#1`), which names none.
+final _namedIssue = RegExp(r'(?:\b[A-Za-z][\w.-]*|(?<![^\s(\[]))#\d+\b');
+
+/// Each issue or pull request [doc] names, one line for each, with the [name] of what it documents.
+Iterable<String> _issuesIn(String? doc, String name) =>
+    _namedIssue.allMatches(doc ?? '').map((found) => '$name names ${found[0]}');
+
+/// Each issue or pull request the docs of [element], named [name], and of every element it declares name.
+List<String> _issuesNamedIn(Element element, String name) => [
+  ..._issuesIn(element.documentationComment, name),
+  for (final child in element.children)
+    ..._issuesNamedIn(child, '$name.${child.displayName}'),
+];
+
+/// Each issue or pull request named by the doc of [library] itself, by its file's name, and by the docs of
+/// everything it exports.
+List<String> _issuesNamedBy(LibraryElement library) => [
+  ..._issuesIn(library.documentationComment, library.uri.pathSegments.last),
+  for (final element in library.exportNamespace.definedNames2.values)
+    ..._issuesNamedIn(element, element.displayName),
+];
+
 void main() {
   late LibraryElement library;
   late LibraryElement testing;
@@ -170,6 +194,26 @@ void main() {
       'libraries imports where Flutter keeps them', () {
     expect(_drawingIn(library), isEmpty);
     expect(_drawingIn(testing), isEmpty);
+  });
+
+  // A comment says why the code is as it is, and never names an issue or a pull request: a doc that waits on one
+  // describes what the code will do once it lands, not what it does.
+  test('no doc of the public libraries, or of what they export, names an '
+      'issue or a pull request', () {
+    expect([..._issuesNamedBy(library), ..._issuesNamedBy(testing)], isEmpty);
+  });
+
+  test('an issue a doc names is found, by its repository or alone, and an '
+      'engine\'s path is none', () async {
+    expect(
+      await resolvedLibrary('test/support/issue_in_doc.dart', _issuesNamedBy),
+      [
+        'issue_in_doc.dart names #5',
+        'Waiting names parent#12',
+        'Waiting names #34',
+        'Waiting.counted names name#56',
+      ],
+    );
   });
 
   test('a library with a widget of its own is found, by the widget and by '

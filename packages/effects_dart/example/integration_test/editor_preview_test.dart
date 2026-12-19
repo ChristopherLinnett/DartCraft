@@ -8,7 +8,6 @@
 import 'dart:developer' show Timeline;
 import 'dart:io';
 import 'dart:math' show max, min;
-import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart_example/editor/common/project_store.dart';
@@ -28,14 +27,13 @@ import 'package:effects_dart_example/editor/text/template_offers.dart'
     show cardName;
 import 'package:effects_dart_example/editor/timeline/playhead.dart'
     show PlayheadLine;
-import 'package:flutter/rendering.dart' show OffsetLayer;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:integration_waits/waits.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'editor_steps.dart';
-import 'support.dart' show Pixel, controlNamed, pixelOf, readBack;
+import 'support.dart' show Pixel, controlNamed, pixelOf, shownPixels;
 
 /// The figures of the composition this file makes.
 const int width = 640;
@@ -198,24 +196,9 @@ void main() {
     Future<T> onScreen<T>(
       T Function(FrameData read) look, {
       double pixelRatio = 1,
-    }) async {
-      // Flutter's `captureImage` reads one pixel to a point, which takes no ratio. The texture's box
-      // is a repaint boundary of its own, so its layer holds the texture alone.
-      final RenderObject box = tester.renderObject(texture);
-      final ui.Image screen = await answered(
-        (box.debugLayer! as OffsetLayer).toImage(
-          box.paintBounds,
-          pixelRatio: pixelRatio,
-        ),
-        'the screen, captured',
-        endLate: (ui.Image late) => late.dispose(),
-      );
-      try {
-        return look(await readBack(screen));
-      } finally {
-        screen.dispose();
-      }
-    }
+    }) async => look(
+      await shownPixels(tester, texture: texture, pixelRatio: pixelRatio),
+    );
 
     /// The texture's middle row as it shows now, at [rowPlaces] places along it.
     Future<List<Pixel>> middleRow() => onScreen(

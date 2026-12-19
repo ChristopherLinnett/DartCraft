@@ -148,7 +148,7 @@
 {"jsonrpc":"2.0","id":148,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":4,"path":"transform/opacity"}}}
 {"jsonrpc":"2.0","id":149,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":4,"path":"transform/rotation"}}}
 {"jsonrpc":"2.0","id":150,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":4,"path":"transform/scale"}}}
-{"jsonrpc":"2.0","id":151,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"edit.undo","params":{}}}}
+{"jsonrpc":"2.0","id":151,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"edit.undo","params":{"expect":"sb"}}}}
 {"jsonrpc":"2.0","id":152,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
 {"jsonrpc":"2.0","id":153,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
 {"jsonrpc":"2.0","id":154,"method":"tools/call","params":{"name":"history","arguments":{}}}

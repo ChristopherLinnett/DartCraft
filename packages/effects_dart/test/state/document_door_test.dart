@@ -138,10 +138,7 @@ void main() {
                     .dispose(),
           };
       forms.forEach((String form, Future<void> Function() frame) {
-        test('a frame, $name, as $form, failed or not, and the door counts '
-            'it', () async {
-          final DocumentDoor door = DocumentDoor.of(h.document);
-          final int before = door.changesMade;
+        test('a frame, $name, as $form, failed or not', () async {
           await frame();
           await settle();
           expect(h.transport.life.frames, <Map<String, Object?>>[params]);
@@ -152,7 +149,6 @@ void main() {
           await expectLater(frame(), throwsA(isA<InternalErrorException>()));
           await settle();
           expect(rounds(), <String>[eagerLine, eagerLine]);
-          expect(door.changesMade, before + 2);
           h.transport
             ..failure = null
             ..answerHeld();

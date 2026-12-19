@@ -128,14 +128,11 @@ void main() {
 
   /// The engine's words for refusing [call]: the message of the typed failure it answers it
   /// with, which no test copies out.
-  Future<String> refused(Future<String> Function() call) async {
-    try {
-      await answered(call(), 'the step that was to be refused');
-    } on CraftException catch (failure) {
-      return failure.message;
-    }
-    throw StateError('the engine took a step where it was to refuse');
-  }
+  Future<String> refused(Future<String> Function() call) async =>
+      (await refusalOf<CraftException>(
+        call(),
+        'the step that was to be refused',
+      )).message;
 
   final Finder undo = find.widgetWithIcon(IconButton, Icons.undo);
   final Finder redo = find.widgetWithIcon(IconButton, Icons.redo);

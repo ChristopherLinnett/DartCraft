@@ -68,5 +68,7 @@ private func report(of error: any Error) -> PigeonError {
         return PigeonError(code: "gpu", message: words, details: ["detail": detail])
     case .Internal(let detail):
         return PigeonError(code: "internal", message: words, details: ["detail": detail])
+    case .Busy(let detail):
+        return PigeonError(code: "busy", message: words, details: ["detail": detail])
     }
 }

@@ -1000,7 +1000,11 @@ void main() {
     testWidgets('a project that is saved elsewhere, or is another, has its '
         'timeline', (WidgetTester tester) async {
       await show(tester);
-      await elsewhere(tester, () => fake.path = '/projects/other.ecproj');
+      await elsewhere(tester, () {
+        fake
+          ..path = '/projects/other.ecproj'
+          ..replaceProject();
+      });
       await settle(tester);
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expectRows(tester, <String>['A', 'B', 'C']);
@@ -1026,7 +1030,7 @@ void main() {
         await settle(tester);
         await elsewhere(tester, () {
           fake
-            ..path = '/projects/other.ecproj'
+            ..replaceProject()
             ..layers = <FakeLayer>[FakeLayer(28, 'Other')];
         });
         fake.commands.clear();
@@ -1844,7 +1848,7 @@ void main() {
             in <(String, VoidCallback, List<String>)>[
               (
                 'the project is another',
-                () => fake.path = '/projects/other.ecproj',
+                () => fake.replaceProject(),
                 <String>[
                   'Split',
                   'A',
@@ -1922,7 +1926,7 @@ void main() {
         ]) {
           await show(tester);
           final TestGesture finger = await tester.startGesture(at());
-          fake.path = '/projects/other.ecproj';
+          fake.replaceProject();
           await tester.runAsync(document.refresh);
           await finger.moveBy(const Offset(40, 0));
           // The frame a drag would send its first value in.
@@ -2642,7 +2646,7 @@ void main() {
             (
               'the project is another',
               (TestGesture finger) async {
-                fake.path = '/projects/other.ecproj';
+                fake.replaceProject();
                 await tester.runAsync(document.refresh);
                 // Before the frame that shows the other project's timeline, and after it.
                 await finger.moveBy(const Offset(40, 0));

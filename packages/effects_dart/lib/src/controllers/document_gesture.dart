@@ -205,13 +205,6 @@ final class DocumentGesture<T extends Object> {
   /// made none: what a cancel takes the history back to.
   String? _startedAt;
 
-  /// How many calls that can change the document had been made through its engine as the
-  /// gesture's first call was made.
-  int _changesAtStart = 0;
-
-  /// How many calls the gesture has handed to [_send].
-  int _sends = 0;
-
   int _answered = 0;
 
   /// What an [end] answers with: the words the last call that was answered was answered with to
@@ -300,22 +293,23 @@ final class DocumentGesture<T extends Object> {
   /// with one undo; the burst ends, and the document reads again. It completes once [pending] is
   /// `null` again, and answers whether the document is as it was when the gesture began.
   ///
-  /// The engine says which step is the gesture's by its history, read before the gesture's first
-  /// call and again now:
+  /// The engine's history says which step is the gesture's. It is read before the gesture's first
+  /// call and again now, and the engine never gives a state's id to another state:
   ///
   /// - a gesture that sent nothing made no step, and nothing is read or undone: `true`;
-  /// - a gesture whose calls all left the document as it was, with no call but its own made
-  ///   through the document since its first, made no step, and nothing is undone: `true`;
-  /// - a gesture whose step stands on the state it began from, with no call but its own made
-  ///   through the document since its first, has that step undone: `true`;
-  /// - a gesture beside which another call was made through the document's engine undoes nothing:
-  ///   `false`, and the slices then hold what the engine holds. An undo could take back that
-  ///   call's step instead of the gesture's or with it, and the engine gives a state's id again
-  ///   once the state that held it is gone, so after such a call, one that opened a project among
-  ///   them, the history may show the state the gesture began at with nothing of the gesture's
-  ///   left. A change made some other way, through another holder of the engine or by a background
-  ///   task that lands, is seen only when its step stands on the gesture's own; one that replaces
-  ///   the history is not seen, and the gesture may take its step for its own.
+  /// - a gesture whose history stands at the state it began at has nothing to take back, whether
+  ///   its calls left the document as it was or its step was taken back meanwhile: `true`;
+  /// - a gesture whose history stands one step on from the state it began at has that step undone:
+  ///   `true`. The undo names the state this read found the history at, and the engine refuses it,
+  ///   changing nothing, when the history has moved on from that state by the time the undo
+  ///   reaches it: the cancel then throws that refusal;
+  /// - a gesture whose history stands anywhere else undoes nothing: `false`, and the slices then
+  ///   hold what the engine holds. Another step stands between the state the gesture began at and
+  ///   the one the history stands at, or the history no longer holds that state.
+  ///
+  /// The history says where a step stands and not whose it is: where the gesture's calls made no
+  /// step and another call made one on the state the gesture began at, that step is the one taken
+  /// back.
   ///
   /// The step taken back stays in the engine's history as the one a redo brings back, and becomes
   /// a branch of it with the next change: the engine has no call that drops a step. A gesture that
@@ -413,9 +407,10 @@ final class DocumentGesture<T extends Object> {
     }
   }
 
-  /// Takes the gesture's own undo step back when the history shows it is the one on top and no
-  /// call but the gesture's own was made since its first, and answers whether the document is as
-  /// it was when the gesture began. Never throws: what it is refused with is the gesture's error.
+  /// Takes the gesture's own undo step back when the history shows it on top of the state the
+  /// gesture began at, naming the state on top as the one the undo expects, and answers whether
+  /// the document is as it was when the gesture began. Never throws: what it is refused with is
+  /// the gesture's error.
   Future<bool> _takeBack() async {
     final String? startedAt = _startedAt;
     if (startedAt == null) {
@@ -426,22 +421,17 @@ final class DocumentGesture<T extends Object> {
       if (_phase != _Phase.closing) {
         return false;
       }
-      // Counted before either id is compared, and as the undo is handed on, with nothing in
-      // between: a call made after the reading reaches the engine after the undo. The engine gives
-      // a state's id again once the state that held it is gone, so after another call, one that
-      // opened a project among them, the state on top may hold the id the gesture began at with
-      // nothing of the gesture's left. Only the gesture's own calls keep every state the ids name.
-      if (DocumentLife.changesMade(_document) != _changesAtStart + _sends) {
-        return false;
-      }
       if (now.current == startedAt) {
-        // Every call left the document as it was, so the engine made no step to take back.
+        // The document is in the state the gesture began at, which no other state shares an id
+        // with: there is no step to take back.
         return true;
       }
       if (now.previous != startedAt) {
         return false;
       }
-      await _making(_document.engine.edit.undo());
+      // A call that reaches the engine between this read and the undo moves the history on from
+      // the state the read found, and the engine then refuses the undo, changing nothing.
+      await _making(_document.engine.edit.undo(expect: now.current));
       return true;
     } on CraftException catch (failure) {
       _fail(failure);
@@ -519,7 +509,6 @@ final class DocumentGesture<T extends Object> {
   Future<void> _call(T value, T? before) async {
     try {
       if (_startedAt == null) {
-        _changesAtStart = DocumentLife.changesMade(_document);
         final String startedAt = (await DocumentLife.history(_document))
             .current;
         await _held?.call();
@@ -532,7 +521,6 @@ final class DocumentGesture<T extends Object> {
         }
         _startedAt = startedAt;
       }
-      _sends++;
       final String? said = await _send(value);
       if (_phase != _Phase.ended) {
         // An ending has already said what the gesture answers with at its end; an

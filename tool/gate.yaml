@@ -17,7 +17,9 @@
 # name of a package of this repository that the scored one takes: it then
 # applies only while pub.dev does not hold that package at the version its
 # manifest gives, so the gate stops allowing the point by itself once that is
-# published, and the release that publishes it edits nothing here.
+# published, and the release that publishes it edits nothing here. Every
+# allowance of effects_dart below is removed by one release: the publication
+# of dart_craft 0.9.0, the version effects_dart 0.9.0 takes.
 pana:
   dart_craft: []
   effects_dart:
