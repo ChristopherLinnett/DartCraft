@@ -7,8 +7,8 @@
 // waits on, so a call that never answers ends it too, with an `overdue` row naming that call ([endMeasuring]).
 // `LC1B DONE` is its last line: no row comes after it, whatever answers late.
 //
-// The engine is started with the GPU it prefers, so on Android the preview has the GPU feed where the phone offers
-// one; `start` names the feed it has. For the two parts a hand makes, the preview is asked for the whole of the
+// The engine is started with the GPU it prefers, so the preview has the GPU feed where the phone offers one; `start`
+// names the feed it has. For the two parts a hand makes, the preview is asked for the whole of the
 // window in physical pixels, as an app that fills the screen with it does; for the others, for the composition's
 // own 1080 x 1920. `memory` rows are what the app holds as the platform counts it (`memoryNow` of `app_trip`).
 //
@@ -732,7 +732,7 @@ Future<void> _gpu(
   if (!Platform.isAndroid) {
     run.row('gpu', <String, Object?>{
       'step': 'not run',
-      'why': 'the GPU feed and the probe that gives the GPU up are Android\'s alone',
+      'why': 'the probe that gives the GPU up is Android\'s alone',
     });
     return;
   }
