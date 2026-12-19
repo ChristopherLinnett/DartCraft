@@ -81,13 +81,23 @@ final class Session {
   int steps = 0;
 
   /// Takes the step [name] by [action], and then holds every slice to the engine, as [settle] does.
+  /// A failure of [action]'s own is named by the step, as one of the comparison's is.
   Future<T> step<T>(
     String name,
     Future<T> Function() action, {
     bool anotherDocument = false,
   }) async {
-    final T done = await action();
-    await settle('step ${++steps}, $name', anotherDocument: anotherDocument);
+    final String moment = 'step ${++steps}, $name';
+    final T done;
+    try {
+      done = await action();
+    } on TestFailure catch (failure, stack) {
+      Error.throwWithStackTrace(
+        TestFailure('$moment: ${failure.message}'),
+        stack,
+      );
+    }
+    await settle(moment, anotherDocument: anotherDocument);
     return done;
   }
 
@@ -786,23 +796,25 @@ void main() {
           output: '${out.path}/shot.png',
           format: RenderQueueAddFormat.png,
         )..ignore();
-        // A frame counted: the read below is sent while the engine renders the export.
-        while ((exporter.status.value.progress?.done ?? 0) == 0) {
-          expect(
-            exporter.status.value.isActive,
-            isTrue,
-            reason: 'the export ended before a read could be sent during it',
-          );
+        // A frame counted, or the export over: the engine is rendering it, or it ended too soon.
+        while ((exporter.status.value.progress?.done ?? 0) == 0 &&
+            exporter.status.value.isActive) {
           await nextChangeOf(
             exporter.status,
             what: 'the export controller\'s status, told next',
           );
         }
+        // The read is sent in the same turn as this check, with nothing awaited between them, so it
+        // leaves while the export is under way. An export that is over has a final status that
+        // keeps its last progress, and a read sent after it proves nothing.
+        expect(
+          exporter.status.value.isActive,
+          isTrue,
+          reason: 'the export ended before a read could be sent during it',
+        );
+        final Future<Object?> read = engine.jobs.list();
         final List<Object?> answers = await Future.wait(<Future<Object?>>[
-          answered(
-            engine.jobs.list(),
-            'the read of the jobs sent while the export renders',
-          ),
+          answered(read, 'the read of the jobs sent while the export renders'),
           answered(ending, 'the export, at its end'),
         ]);
         return answers.last! as ExportStatus;
