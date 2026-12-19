@@ -101,8 +101,24 @@ final class PreviewBuffers: @unchecked Sendable {
     /// through it.
     private var places: [IOSurfaceID: String] = [:]
 
+    /// The buffers the pool of the size in use has handed out, by the buffer's surface, which is what tells a buffer the
+    /// pool made from one it hands out again.
+    private var handedOut: Set<IOSurfaceID> = []
+
     /// How many buffers the pool of the size in use has made.
-    var made: Int { places.count }
+    var made: Int { handedOut.count }
+
+    /// Whether the pool made `buffer` for the take that handed it out: true the first time it is handed out, which a
+    /// feed notes as one of the rare things that happen to a preview.
+    func isNew(_ buffer: CVPixelBuffer) -> Bool {
+        guard let surface = CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue() else { return false }
+        let id = IOSurfaceGetID(surface)
+        if handedOut.contains(id) { return false }
+        // A pool that lets idle buffers go makes new ones later: the gone ones are let go with them.
+        if handedOut.count >= Self.threshold * 4 { handedOut = [] }
+        handedOut.insert(id)
+        return true
+    }
 
     /// A buffer of `size` pixels, or nil when every buffer of the pool is still held.
     func take(_ size: PixelSize) throws -> CVPixelBuffer? {
@@ -118,6 +134,7 @@ final class PreviewBuffers: @unchecked Sendable {
             pool = created
             self.size = size
             places = [:]
+            handedOut = []
             current = created
         }
         var buffer: CVPixelBuffer?
@@ -131,10 +148,9 @@ final class PreviewBuffers: @unchecked Sendable {
         return buffer
     }
 
-    /// Copies `frame`, premultiplied BGRA rows, into the middle of `buffer`, which is `size` pixels, and answers
-    /// whether the buffer was new. A buffer is cleared to transparent when it is new or when it last held a frame
-    /// somewhere else.
-    func fill(_ buffer: CVPixelBuffer, _ size: PixelSize, with frame: EngineFrame) throws -> Bool {
+    /// Copies `frame`, premultiplied BGRA rows, into the middle of `buffer`, which is `size` pixels. A buffer is
+    /// cleared to transparent when it is new or when it last held a frame somewhere else.
+    func fill(_ buffer: CVPixelBuffer, _ size: PixelSize, with frame: EngineFrame) throws {
         guard CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess,
             let base = CVPixelBufferGetBaseAddress(buffer)
         else { throw PreviewBufferFailure(what: "a pool buffer has no memory to write", status: kCVReturnError) }
@@ -158,7 +174,7 @@ final class PreviewBuffers: @unchecked Sendable {
         let firstRow = max(0, -top)
         let columns = min(frame.width - firstColumn, size.width - max(0, left))
         let rows = min(frame.height - firstRow, size.height - max(0, top))
-        guard columns > 0, rows > 0 else { return isNew }
+        guard columns > 0, rows > 0 else { return }
         frame.data.withUnsafeBytes { source in
             guard let from = source.baseAddress else { return }
             for row in 0..<rows {
@@ -168,7 +184,6 @@ final class PreviewBuffers: @unchecked Sendable {
                     columns * Self.bytesPerPixel)
             }
         }
-        return isNew
     }
 
     static let bytesPerPixel = 4

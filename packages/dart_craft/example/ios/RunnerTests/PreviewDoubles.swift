@@ -359,9 +359,11 @@ struct Pixels {
     }
 }
 
-/// The parent's preview into a pixel buffer as a test stands in for it, through the two calls a door is handed: it
-/// notes what each present was handed and each end, paints `colour` into a buffer it draws, and answers each present as
-/// the test queued in `answers`, drawing and answering `.shown` when nothing is queued.
+/// The parent's preview into a pixel buffer as a test stands in for it, through the two calls a door is handed, with
+/// the parent's one preview target: a present attaches its buffer, waits at `holding` where a test set a gate, and is
+/// refused as the parent refuses one when the target was let go meanwhile; an end lets the target go. It paints
+/// `colour` into a buffer it draws, answers each present as the test queued in `answers` and each end as queued in
+/// `endFailures`, drawing and succeeding when nothing is queued, and writes what happened, in order, into `events`.
 final class StandInBufferPreview: @unchecked Sendable {
     /// What a drawn buffer holds in every pixel, as blue, green, red and alpha.
     static let colour: [UInt8] = [0x10, 0x20, 0x30, 0xff]
@@ -369,19 +371,38 @@ final class StandInBufferPreview: @unchecked Sendable {
     let presents = Shared<[(params: String, buffer: CVPixelBuffer)]>([])
     let ends = Shared(0)
     let answers = Shared<[Result<Presented, CraftError>]>([])
+    let endFailures = Shared<[CraftError]>([])
+    let holding = Shared<Gate?>(nil)
+    let events = Shared<[String]>([])
+    private let target = Shared<CVPixelBuffer?>(nil)
 
     var present: ParentEngineDoor.BufferPreviewCall {
         { [self] params, buffer in
             presents.change { $0.append((params, buffer)) }
+            target.value = buffer
+            events.change { $0.append("attach") }
+            await holding.value?.pass()
+            guard let held = target.value, held === buffer else {
+                events.change { $0.append("refused") }
+                throw CraftError.Gpu(detail: "no surface")
+            }
             let answer: Result<Presented, CraftError> = answers.change {
                 $0.isEmpty ? .success(.shown) : $0.removeFirst()
             }
             if case .success(.shown) = answer { Self.paint(buffer) }
+            events.change { $0.append("presented") }
             return try answer.get()
         }
     }
 
-    var end: ParentEngineDoor.EndPreviewCall { { [self] in ends.change { $0 += 1 } } }
+    var end: ParentEngineDoor.EndPreviewCall {
+        { [self] in
+            ends.change { $0 += 1 }
+            events.change { $0.append("end") }
+            if let failure = endFailures.change({ $0.isEmpty ? nil : $0.removeFirst() }) { throw failure }
+            target.value = nil
+        }
+    }
 
     /// An engine whose door is handed this preview's calls, as `previewInto` and `endPreview` say, whose frame is two
     /// by two transparent pixels, and whose preview's requests `requests` answers.

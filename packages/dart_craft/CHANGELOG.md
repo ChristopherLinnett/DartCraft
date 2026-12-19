@@ -3,7 +3,8 @@
 ## 0.12.0
 
 - Built against CraftBridge `65618abd14c6`, moved from `9c67a660b9b6`. The API surface is unchanged.
-- An iOS preview of an engine started with a GPU draws into its texture on the GPU (`PreviewFeed.gpu`), through the parent's preview into a pixel buffer, whose two calls a plugin hands `ParentEngineDoor` as `previewInto` and `endPreview`: each frame is a free buffer of the preview's own pool, which the engine draws into and the texture is then given. The feed is chosen once, as the preview is made, by the engine's first present into a buffer: an engine started on the CPU, a door without those calls, and a first present the engine refuses for want of a device or for the buffer draw frames, as every iOS preview did before.
+- An iOS preview of an engine started with a GPU draws into its texture on the GPU (`PreviewFeed.gpu`), through the parent's preview into a pixel buffer, whose two calls a plugin hands `ParentEngineDoor` as `previewInto` and `endPreview`: each frame is a free buffer of the preview's own pool, which the engine draws into and the texture is then given. The feed is chosen once, as the preview is made, by the engine's first present into a buffer: an engine started on the CPU, a door without those calls, a first present the engine refuses for want of a device or for the buffer, and a buffer that cannot be made draw frames, as every iOS preview did before. Only a frame shown clears a GPU preview's failure. The end of a GPU preview waits for its own draw under way, and lets the engine's preview go only as the engine's last GPU preview ends, so another preview of the engine draws on.
+- `PreviewController.dispose` completes once the native side has ended the preview, and fails with its refusal; a dispose after one that failed asks the native side again, as one after a dispose that succeeded still does not. `StandInHost.onPreviewEnd` asks its answer again for a preview whose end it refused.
 
 ## 0.11.0
 

@@ -386,12 +386,22 @@ final class Preview: @unchecked Sendable {
         events.forget(id)
     }
 
-    /// Lets the texture go, and the engine let go of what its feed holds of the preview. Called on the main thread,
-    /// once, after `close`. No frame is announced after it: a frame's announcement is handed to the main thread under
-    /// the lock `close` takes, so every one of them is in the main thread's queue before this is.
+    /// Lets the texture go. Called on the main thread, once, after `close`. No frame is announced after it: a
+    /// frame's announcement is handed to the main thread under the lock `close` takes, so every one of them is in the
+    /// main thread's queue before this is.
     func release() {
         textures.unregister(textureId)
-        feed.end()
+    }
+
+    /// The engine's own preview this preview's feed draws through, which its end may have to let go of; nil for the
+    /// frame feed.
+    var engineGpu: GpuPreview? { feed.engineGpu }
+
+    /// Waits for the draw that was under way as the preview ended, if any, to leave it: after that nothing of this
+    /// preview reaches the engine, since an ended preview begins no draw. Called after `close`.
+    func drawEnded() async {
+        let drawing = state.withLock { inFlight?.left }
+        _ = try? await drawing?.value()
     }
 
     // MARK: requests
@@ -606,8 +616,9 @@ final class Preview: @unchecked Sendable {
         last = ask
         drawnGeneration = generation
         if !ended {
-            // A frame that landed just as the app left the screen does not make the preview ready.
-            if !offScreen && !engineGone { tell(.ready, nil, serving: ask) }
+            // Only a frame the texture took makes the preview ready, and clears a failure: one the engine drew none of
+            // leaves the texture, and so the status, as they were. Nor does a frame that landed just as the app left.
+            if isShown && !offScreen && !engineGone { tell(.ready, nil, serving: ask) }
             // The answer of `stop` is final: a frame of a play that has ended is told to nobody.
             if let report, playing.map({ $0.reportShown && !$0.over }) ?? true {
                 post(event(shown: report), serving: ask)

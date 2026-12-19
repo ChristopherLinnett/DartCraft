@@ -21,8 +21,21 @@ protocol PreviewFeed: Sendable {
     /// until a frame is drawn again, as when its pool cannot make a buffer. Any other failure is the request's own.
     func loses(_ failure: any Error) -> Bool
 
-    /// Lets the engine let go of what it holds of this preview. Called once, on the main thread, as the preview ends.
-    func end()
+    /// The engine's own preview the feed draws through, which the preview's end may have to let go of
+    /// (`EngineGpuPreviews`); nil for a feed that leaves the engine holding nothing of the preview.
+    var engineGpu: GpuPreview? { get }
+}
+
+extension PreviewBuffers {
+    /// `spare`, or a buffer of `size` from the pool, nil when Flutter holds every one. A buffer the pool made for it is
+    /// noted for `preview` the first time it is handed out, one of the rare things a preview notes: both feeds take
+    /// their buffers here, so the note has one place.
+    func buffer(_ size: PixelSize, spare: CVPixelBuffer?, preview: Int64, trace: PreviewTrace) throws -> CVPixelBuffer?
+    {
+        guard let buffer = try spare ?? take(size) else { return nil }
+        if isNew(buffer) { trace(preview, "buffer \(made) of the pool made for \(size.width) x \(size.height)") }
+        return buffer
+    }
 }
 
 /// A buffer a feed filled, and whether it holds the frame asked for: a GPU feed's engine can answer that it drew none.
@@ -50,14 +63,12 @@ struct FrameFeed: PreviewFeed {
                 + "premultiplied BGRA: \(frame.data.count) bytes of \(frame.format)"
             throw PigeonError(code: "internal", message: words, details: ["detail": words])
         }
-        guard let buffer = try spare ?? buffers.take(size) else { return nil }
-        if try buffers.fill(buffer, size, with: frame) {
-            trace(preview, "buffer \(buffers.made) of the pool made for \(size.width) x \(size.height)")
-        }
+        guard let buffer = try buffers.buffer(size, spare: spare, preview: preview, trace: trace) else { return nil }
+        try buffers.fill(buffer, size, with: frame)
         return FilledBuffer(buffer: buffer, shown: true)
     }
 
     func loses(_ failure: any Error) -> Bool { false }
 
-    func end() {}
+    var engineGpu: GpuPreview? { nil }
 }

@@ -477,6 +477,9 @@ final class StandInHost {
   int _previewsMade = 0;
   final Map<int, _HeldPreview> _previews = {};
 
+  /// The previews whose last end was refused, which the next end of the same preview asks again.
+  final Set<int> _endsRefused = {};
+
   /// What each host method answers, by its name in the bridge: the arguments the call carried, and the list Pigeon's
   /// reply carries, one value for a result and the three of [failure] for a refusal. A method with no handler
   /// answers nothing, as a channel nobody listens on does.
@@ -820,13 +823,21 @@ final class StandInHost {
 
   /// Says when the end of the preview it is handed is answered, or what it is refused with. The preview is over as it
   /// is asked: a show that waits is answered `null`, and a call that reaches the host later is refused, as a real host
-  /// refuses one of a preview it does not hold.
+  /// refuses one of a preview it does not hold. An end it refuses is asked again by the next end of the same preview,
+  /// as an iOS host asks its engine again to let go of the preview it refused to.
   void onPreviewEnd(FutureOr<void> Function(int preview) answer) =>
       _on('endPreview', (arguments) async {
         final ended = _previewEnd(arguments);
-        _preview(ended).end();
-        _previews.remove(ended);
-        await answer(ended);
+        if (!_endsRefused.remove(ended)) {
+          _preview(ended).end();
+          _previews.remove(ended);
+        }
+        try {
+          await answer(ended);
+        } on Object {
+          _endsRefused.add(ended);
+          rethrow;
+        }
         return null;
       });
 

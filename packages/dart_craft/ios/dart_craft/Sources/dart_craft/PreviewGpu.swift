@@ -1,6 +1,7 @@
 import CoreVideo
 import CraftBridge
 import Foundation
+import os
 
 /// An engine's own preview into a pixel buffer on the GPU: the two calls of the parent's door a plugin handed over
 /// (`ParentEngineDoor`), the buffer preview in JSON text and its end.
@@ -32,25 +33,29 @@ struct GpuPreview: Sendable {
     /// once as the preview is made, into a buffer of a pool of its own that is put into no texture, as Android's
     /// host offers the engine a preview's surface before the preview is answered.
     ///
-    /// The engine refuses a buffer, or a GPU it has not, before it draws anything: `CraftError.Gpu` when it has no
-    /// device (it renders on the CPU, or gave its GPU up in the background) and `CraftError.InvalidParams` for a buffer
-    /// it cannot draw into. Either is no, which `trace` notes for `preview`. Any other answer is yes: the engine took
-    /// the buffer, and what it refused, if anything, was the frame, as a request for a composition the project does
-    /// not hold is.
-    func takes(_ size: PixelSize, pools: @escaping PoolMaker, preview: Int64, trace: PreviewTrace) async throws -> Bool
-    {
-        guard let buffer = try PreviewBuffers(pools: pools).take(size) else { return false }
+    /// Only an answer, or the engine's refusal of the frame itself (as of a composition the project does not hold),
+    /// is yes: the engine took the buffer. Whatever else fails in setting the GPU feed up is no, and the preview draws
+    /// frames, which `trace` notes for `preview`: a pool or a buffer that cannot be made, which says nothing of whether
+    /// a frame would fit; the engine's `CraftError.Gpu`, when it has no device (it renders on the CPU, or gave its GPU
+    /// up in the background); its `CraftError.InvalidParams`, for a buffer it cannot draw into; and any other failure.
+    func takes(_ size: PixelSize, pools: @escaping PoolMaker, preview: Int64, trace: PreviewTrace) async -> Bool {
         do {
+            guard let buffer = try PreviewBuffers(pools: pools).take(size) else { return false }
             _ = try await presented(Self.firstRequest, into: buffer)
             return true
-        } catch let refusal as CraftError {
-            switch refusal {
-            case .Gpu, .InvalidParams:
-                trace(preview, "the engine refused to preview into a buffer, so this preview draws frames: \(refusal)")
-                return false
-            default:
-                return true
-            }
+        } catch let refusal as CraftError where !Self.refusesTheGpu(refusal) {
+            return true
+        } catch {
+            trace(preview, "the GPU preview could not be set up, so this preview draws frames: \(error)")
+            return false
+        }
+    }
+
+    /// Whether `refusal` is the engine's refusal of the GPU or of the buffer, rather than of the frame.
+    private static func refusesTheGpu(_ refusal: CraftError) -> Bool {
+        switch refusal {
+        case .Gpu, .InvalidParams: true
+        default: false
         }
     }
 }
@@ -77,8 +82,8 @@ protocol GpuPreviewing {
 ///
 /// What the engine holds of a preview is the parent's to manage: it lets the buffer go when it gives its GPU up in the
 /// background (its `BackgroundController`), and the next present attaches a fresh one, so this feed adds no lifecycle
-/// of its own. A refusal of the GPU's (`CraftError.Gpu`) loses the preview, with that refusal, until a frame is drawn
-/// again.
+/// of its own; the preview's end lets the engine's preview go as `EngineGpuPreviews` says. A refusal of the GPU's
+/// (`CraftError.Gpu`) loses the preview, with that refusal, until a frame is shown again.
 struct GpuFeed: PreviewFeed {
     let gpu: GpuPreview
     let preview: Int64
@@ -89,7 +94,7 @@ struct GpuFeed: PreviewFeed {
     func fill(_ params: String, size: PixelSize, spare: CVPixelBuffer?, from buffers: PreviewBuffers) async throws
         -> FilledBuffer?
     {
-        guard let buffer = try spare ?? buffers.take(size) else { return nil }
+        guard let buffer = try buffers.buffer(size, spare: spare, preview: preview, trace: trace) else { return nil }
         return FilledBuffer(buffer: buffer, shown: try await gpu.presented(params, into: buffer) == .shown)
     }
 
@@ -98,19 +103,92 @@ struct GpuFeed: PreviewFeed {
         return true
     }
 
-    /// Lets the engine's preview go, so the engine holds no buffer of a preview that has ended. The engine has one
-    /// preview for all its previews and attaches a preview's buffer again on its every present, so another preview of
-    /// the engine draws on from its next present; the parent orders the end apart from the turn its presents take,
-    /// so a present of another preview that has attached its buffer and not yet drawn can be refused for want of it.
-    /// A failure is noted and changes nothing, since the preview has ended either way.
-    func end() {
-        let (end, preview, trace) = (gpu.end, preview, trace)
-        Task { @MainActor in
+    var engineGpu: GpuPreview? { gpu }
+}
+
+/// The GPU previews of each engine of a host, which share the engine's one preview target: the parent attaches a
+/// preview's buffer on each present of it and holds the last one it drew into until another is attached or its
+/// preview is let go (`endPreview`), which lets go of the target whichever preview attached it. So the engine's
+/// preview is let go only as the last GPU preview of the engine ends, and never under a present of another: a survivor
+/// draws on, its play included. Until the parent gives each preview a target of its own, it may hold the last buffer
+/// of a preview that has ended until a surviving preview's next present attaches its own: one buffer at most.
+///
+/// The parent orders its end apart from the turn its presents take, so the end must not land between a preview's
+/// attach and its present: a preview's first present, which chooses its feed, and the end of the engine's preview are
+/// steps of one turn for each engine, each run once the step asked before it has ended. A preview's own presents need
+/// no turn, since its end waits for its own draw (`Preview.drawEnded`), and no other GPU preview is left by then.
+final class EngineGpuPreviews: @unchecked Sendable {
+    private struct Held {
+        /// The GPU previews of the engine that have not ended.
+        var previews = 0
+        /// Whether the engine has ended, which let go of everything the parent held.
+        var ended = false
+        /// The last step asked of the engine's turn.
+        var last: Task<Void, Never>?
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: [Int64: Held]())
+
+    /// Counts a GPU preview of `engine` in when `takes` says the engine draws into a buffer, asked in the engine's turn.
+    func joined(_ engine: Int64, _ takes: @escaping @Sendable () async -> Bool) async -> Bool {
+        await inTurn(engine) { [state] in
+            guard await takes() else { return false }
+            state.withLock { $0[engine, default: Held()].previews += 1 }
+            return true
+        }
+    }
+
+    /// Counts a GPU preview of `engine` out, and when it was the last, lets the engine's preview go through `end`,
+    /// in the engine's turn, rethrowing the parent's refusal; an engine that has ended is asked nothing.
+    func left(_ engine: Int64, end: @escaping ParentEngineDoor.EndPreviewCall) async throws {
+        try await ended(engine, end: end) { $0.previews -= 1 }
+    }
+
+    /// Asks again for the end a `left` of `engine` was refused, unless the engine has ended or a GPU preview of it has
+    /// been made since, whose presents attach buffers of its own.
+    func endAgain(_ engine: Int64, end: @escaping ParentEngineDoor.EndPreviewCall) async throws {
+        try await ended(engine, end: end) { _ in }
+    }
+
+    /// The engine has ended: nothing of it is to be let go any more.
+    func engineEnded(_ engine: Int64) {
+        state.withLock { $0[engine, default: Held()].ended = true }
+    }
+
+    private func ended(
+        _ engine: Int64, end: @escaping ParentEngineDoor.EndPreviewCall,
+        _ count: @escaping @Sendable (inout Held) -> Void
+    ) async throws {
+        let outcome = await inTurn(engine) { [state] () -> Result<Void, any Error> in
+            let last = state.withLock { held -> Bool in
+                count(&held[engine, default: Held()])
+                let now = held[engine, default: Held()]
+                return now.previews == 0 && !now.ended
+            }
+            guard last else { return .success(()) }
             do {
                 try await end()
+                return .success(())
             } catch {
-                trace(preview, "letting the engine's preview go as the preview ended failed: \(error)")
+                return .failure(error)
             }
         }
+        try outcome.get()
+    }
+
+    /// Runs `step` once every step asked of `engine` before it has ended, and answers what it answered.
+    private func inTurn<Answer: Sendable>(_ engine: Int64, _ step: @escaping @Sendable () async -> Answer) async
+        -> Answer
+    {
+        let mine = state.withLock { held -> Task<Answer, Never> in
+            let before = held[engine, default: Held()].last
+            let mine = Task {
+                await before?.value
+                return await step()
+            }
+            held[engine, default: Held()].last = Task { _ = await mine.value }
+            return mine
+        }
+        return await mine.value
     }
 }
