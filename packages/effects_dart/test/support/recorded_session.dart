@@ -205,6 +205,9 @@ final class RecordedSession {
     ]);
   }();
 
+  /// Every line of the session, its marks among them, in the order it was recorded.
+  List<SessionLine> get everyLine => _lines;
+
   /// The names of the session's cases, in order.
   List<String> get cases => <String>[
     for (final SessionLine line in _lines)

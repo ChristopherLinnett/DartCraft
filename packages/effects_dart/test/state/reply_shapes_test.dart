@@ -183,6 +183,98 @@ void main() {
     });
   });
 
+  group(
+    'a live reply compared whole with the recorded reply of the same call',
+    () {
+      final Map<String, Set<String>> recordedReply = shapeOf(<String, Object?>{
+        'a': 1,
+        'b': <Object?>[
+          <String, Object?>{'c': 'x'},
+        ],
+        'n': null,
+      });
+
+      List<String> mismatches(Object? reply) =>
+          shapeMismatches(recordedReply, shapeOf(reply));
+
+      test('differs by nothing when it is made of the same fields of the same '
+          'kinds, whatever their values', () {
+        expect(
+          mismatches(<String, Object?>{
+            'a': 2.5,
+            'b': <Object?>[
+              <String, Object?>{'c': 'y'},
+              <String, Object?>{'c': 'z'},
+            ],
+            'n': null,
+          }),
+          isEmpty,
+        );
+      });
+
+      test(
+        'names a field the recording holds and the live reply lacks, an entry '
+        'of a list among them',
+        () {
+          expect(mismatches(<String, Object?>{'a': 1, 'n': null}), <String>[
+            '`b` is missing',
+            '`b[]` is missing',
+            '`b[].c` is missing',
+          ]);
+          expect(
+            mismatches(<String, Object?>{'a': 1, 'b': <Object?>[], 'n': null}),
+            <String>['`b[]` is missing', '`b[].c` is missing'],
+          );
+        },
+      );
+
+      test('names a field the live reply holds and the recording does not', () {
+        expect(
+          mismatches(<String, Object?>{
+            'a': 1,
+            'b': <Object?>[
+              <String, Object?>{'c': 'x', 'd': true},
+            ],
+            'n': null,
+          }),
+          <String>['`b[].d` is not in the recording'],
+        );
+      });
+
+      test(
+        'names a field found as other kinds, `null` among them, either way',
+        () {
+          expect(
+            mismatches(<String, Object?>{
+              'a': 'one',
+              'b': <Object?>[
+                <String, Object?>{'c': 'x'},
+              ],
+              'n': 3,
+            }),
+            <String>[
+              '`a` is [text] where the recording holds [number]',
+              '`n` is [number] where the recording holds [null]',
+            ],
+          );
+          expect(
+            mismatches(<String, Object?>{
+              'a': 1,
+              'b': <Object?>[
+                <String, Object?>{'c': 'x'},
+                <String, Object?>{'c': null},
+              ],
+              'n': null,
+            }),
+            <String>[
+              '`b[].c` is [null, text] where the recording holds [text]',
+            ],
+          );
+        },
+      );
+    },
+  );
+
   group('the fields of the scene', () {
     const Map<String, ReadField> scene = <String, ReadField>{
       'held': ReadField(required: true, kinds: <String>{'text'}, inScene: true),

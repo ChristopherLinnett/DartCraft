@@ -9,10 +9,14 @@ import 'dart:io';
 import 'package:craft_gate/craft_gate.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:effects_dart/src/generated/engine_tools.dart';
+
 import '../../example/integration_test/reply_shapes.dart';
+import '../../tool/record_sessions.dart' show tinyPicture;
 import '../../tool/recorded_reads.dart' show recordedReadsPlace;
 import 'read_fields.dart';
 import 'recorded_engine.dart';
+import 'recorded_session.dart';
 
 /// The lines of the scene's recorded session that make the scene: every line that calls a tool,
 /// up to its first case, which holds what was read of it.
@@ -27,6 +31,43 @@ String sceneStepsText() {
     }
     if (step case {'method': 'tools/call'}) {
       text.writeln(line);
+    }
+  }
+  return text.toString();
+}
+
+/// Every line of each recorded session that runs a command, in the order the session ran it, as
+/// one JSON object a line, which the generated text of the same name describes. A line that calls a
+/// tool that is neither a read nor the one that runs a command fails the writing by its session and
+/// number, since a device sends a session's commands alone.
+String recordedCommandsText() {
+  final StringBuffer text = StringBuffer();
+  for (final Object? entry in recordingsIndex()['sessions']! as List<Object?>) {
+    final String name = (entry! as Map<String, Object?>)['name']! as String;
+    for (final SessionLine line in RecordedSession(name).everyLine) {
+      if (line.mark != null ||
+          (line.isRead && line.tool != EngineTools.commandRun)) {
+        continue;
+      }
+      if (line.tool != EngineTools.commandRun) {
+        throw TestFailure(
+          'line ${line.number} of the session $name calls ${line.tool}, which runs no command '
+          'and is no read',
+        );
+      }
+      text.writeln(
+        jsonEncode(<String, Object?>{
+          'session': name,
+          'line': line.number,
+          'command': line.arguments['id'],
+          'params': line.commandParams ?? const <String, Object?>{},
+          'read': line.isRead,
+          if (!line.isRead) ...<String, Object?>{
+            'refused': line.isRefusal,
+            'text': line.text,
+          },
+        }),
+      );
     }
   }
   return text.toString();
@@ -56,6 +97,19 @@ const String pinnedParent = '${Parent.read(pinRepositoryFrom(Directory.current)!
 /// each, as the engine's command line was sent them.
 const String sceneStepsText = r\'\'\'
 ${sceneStepsText()}\'\'\';
+
+/// Every line of each recorded session that runs a command, in the order the session ran it, as
+/// one JSON object a line: the session's name, the line's number in its files, and the command and
+/// its parameters, as they were sent, a path in the folder the session ran in written as
+/// `<container>`. Then `read`, whether the line is the jobs' read, which a round runs as a command
+/// and which applies a task that has ended; and, for every other line, `refused`, whether the
+/// engine refused it, and `text`, the words it refused it with or the reply it answered, as the
+/// stand-ins answer the same call.
+const String recordedCommandsText = r\'\'\'
+${recordedCommandsText()}\'\'\';
+
+/// The picture the folder each session was recorded in holds, which a line imports by its name.
+const String recordedPicture = '$tinyPicture';
 ''');
   });
 }
