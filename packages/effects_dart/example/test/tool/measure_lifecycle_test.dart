@@ -1,20 +1,35 @@
 // The measuring program's own rules, run on the host with stand-in calls: one deadline ends it however a call
-// it waits on stands, naming that call, and the call in flight across a freeze is told by its own times.
+// it waits on stands, naming that call; its last word is the last thing it says, whatever answers late and however
+// its end was written; and the call in flight across a freeze is told by its own times.
 
 import 'dart:async';
+import 'dart:io' show FileSystemException;
 
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../tool/measure_lifecycle.dart'
-    show Waits, beat, callAcross, doneWord, endMeasuring;
+    show MeasuringRun, beat, callAcross, doneWord, endMeasuring;
 
-/// The rows and the lines a run of [endMeasuring] wrote, in their order, each row with its kind.
+/// The rows and the lines a run of [endMeasuring] wrote, each in its order and all of them in one.
 final class Written {
   final List<Map<String, Object?>> rows = <Map<String, Object?>>[];
   final List<String> lines = <String>[];
 
-  void row(String kind, Map<String, Object?> row) =>
-      rows.add(<String, Object?>{'kind': kind, ...row});
+  /// Every row and every line, in the order they were written.
+  final List<Object> all = <Object>[];
+
+  /// A row of [kind], kept with its kind.
+  void row(String kind, Map<String, Object?> row) {
+    final Map<String, Object?> kept = <String, Object?>{'kind': kind, ...row};
+    rows.add(kept);
+    all.add(kept);
+  }
+
+  /// A line said.
+  void say(String line) {
+    lines.add(line);
+    all.add(line);
+  }
 }
 
 /// A call made by a measuring run, as `_freeze` keeps it: from [start] to [end], in milliseconds of the wall clock.
@@ -35,15 +50,15 @@ void main() {
       final Stopwatch took = Stopwatch()..start();
       await endMeasuring(
         limit,
-        (Waits waits) async {
-          await waits.on('the engine\'s start', Future<void>.value);
-          await waits.on(
+        (MeasuringRun run) async {
+          await run.on('the engine\'s start', Future<void>.value);
+          await run.on(
             'the part freeze',
-            () => waits.on('frameBytes call 7', () => Completer<void>().future),
+            () => run.on('frameBytes call 7', () => Completer<void>().future),
           );
         },
         row: written.row,
-        say: written.lines.add,
+        say: written.say,
       ).timeout(limit * 10);
       expect(took.elapsed, greaterThanOrEqualTo(limit));
       expect(written.rows, <Map<String, Object?>>[
@@ -62,15 +77,15 @@ void main() {
       bool answered = false;
       await endMeasuring(
         limit * 4,
-        (Waits waits) async {
-          await waits.on(
+        (MeasuringRun run) async {
+          await run.on(
             'frameBytes call 7',
             () => Future<void>.delayed(limit, () => answered = true),
           );
-          expect(waits.pending, isEmpty);
+          expect(run.pending, isEmpty);
         },
         row: written.row,
-        say: written.lines.add,
+        say: written.say,
       ).timeout(limit * 20);
       expect(answered, isTrue);
       expect(written.rows, <Map<String, Object?>>[
@@ -85,12 +100,12 @@ void main() {
         final Written written = Written();
         await endMeasuring(
           limit,
-          (Waits waits) async {
-            await waits.on('the show after the thaw', Future<void>.value);
+          (MeasuringRun run) async {
+            await run.on('the show after the thaw', Future<void>.value);
             throw StateError('the preview went away');
           },
           row: written.row,
-          say: written.lines.add,
+          say: written.say,
         ).timeout(limit * 10);
         expect(written.rows, <Map<String, Object?>>[
           <String, Object?>{
@@ -101,6 +116,60 @@ void main() {
         expect(written.lines, <String>[doneWord]);
       },
     );
+  });
+
+  group('the last word', () {
+    const Duration limit = Duration(milliseconds: 300);
+
+    test('comes after every row: a show that answers after the deadline, as in '
+        'the moments before the program exits, writes nothing after it, and a '
+        'call answered before the deadline stands', () async {
+      final Written written = Written();
+      final Completer<void> show = Completer<void>();
+      final Completer<void> tried = Completer<void>();
+      await endMeasuring(
+        limit,
+        (MeasuringRun run) async {
+          run.row('call', <String, Object?>{'n': 1});
+          await run.on('the show after the thaw', () => show.future);
+          run.row('thawed', <String, Object?>{'showAfter': 2});
+          tried.complete();
+        },
+        row: written.row,
+        say: written.say,
+      ).timeout(limit * 10);
+      show.complete();
+      await tried.future.timeout(limit * 10);
+      expect(written.all, <Object>[
+        <String, Object?>{'kind': 'call', 'n': 1},
+        <String, Object?>{
+          'kind': 'overdue',
+          'limitSeconds': limit.inMilliseconds / 1000,
+          'waitingOn': <String>['the show after the thaw'],
+        },
+        doneWord,
+      ]);
+    });
+
+    test('is said when writing the failure throws, and that throw comes after '
+        'it', () async {
+      final Written written = Written();
+      await expectLater(
+        endMeasuring(
+          limit,
+          (_) async => throw StateError('the preview went away'),
+          row: (String kind, Map<String, Object?> row) {
+            if (kind == 'failed') {
+              throw const FileSystemException('the disk is full');
+            }
+            written.row(kind, row);
+          },
+          say: written.say,
+        ).timeout(limit * 10),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(written.all, <Object>[doneWord]);
+    });
   });
 
   group('the call across a freeze', () {

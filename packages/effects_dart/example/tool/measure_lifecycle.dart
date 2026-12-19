@@ -5,6 +5,7 @@
 // folder. Where a part needs a hand, the screen says what the hand is to do next. The program ends itself with
 // `LC1B DONE`, after the part is done or [handLimit] has passed; one deadline, [programLimit], bounds every call it
 // waits on, so a call that never answers ends it too, with an `overdue` row naming that call ([endMeasuring]).
+// `LC1B DONE` is its last line: no row comes after it, whatever answers late.
 //
 // The engine is started with the GPU it prefers, so on Android the preview has the GPU feed where the phone offers
 // one; `start` names the feed it has. For the two parts a hand makes, the preview is asked for the whole of the
@@ -137,7 +138,9 @@ const CompositionState figures = CompositionState(
 late final File _rows;
 final ValueNotifier<String> _say = ValueNotifier<String>('Starting...');
 
-void _row(String kind, Map<String, Object?> row) {
+/// Prints [row] of [kind] and keeps it in the rows' file: the run's own writer, [MeasuringRun.row], is the one way a
+/// part writes a row, and only the end writes here itself.
+void _writeRow(String kind, Map<String, Object?> row) {
   final String line = jsonEncode(<String, Object?>{
     'kind': kind,
     'wallMillis': DateTime.now().millisecondsSinceEpoch,
@@ -160,8 +163,11 @@ Map<String, Object?>? _shown(PreviewShown? shown) => shown == null
         'presentedMicros': shown.presentedMicros,
       };
 
-/// Every status [controller] is told, with the moment it was told on the preview's clock.
-List<Map<String, Object?>> _statusesOf(PreviewController controller) {
+/// Every status [controller] is told, with the moment it was told on the preview's clock, each a row of [run].
+List<Map<String, Object?>> _statusesOf(
+  PreviewController controller,
+  MeasuringRun run,
+) {
   final List<Map<String, Object?>> told = <Map<String, Object?>>[];
   final PreviewHandle handle = controller.handle;
   handle.status.addListener(() {
@@ -172,20 +178,33 @@ List<Map<String, Object?>> _statusesOf(PreviewController controller) {
       'error': ?status.error?.toString(),
     };
     told.add(one);
-    _row('status', one);
+    run.row('status', one);
   });
   return told;
 }
 
-/// The calls a measuring run is waiting on, each named while it is, so that a run its deadline ends can say which
-/// it was.
-final class Waits {
+/// A measuring run: the calls it waits on, each named while it is, so that a run its deadline ends can say which it
+/// was; and the one writer of its rows, which writes nothing once the run has ended, so the program's last word
+/// comes after every row of it.
+final class MeasuringRun {
+  MeasuringRun._(this._write);
+
+  final void Function(String kind, Map<String, Object?> row) _write;
   final List<_Wait> _pending = <_Wait>[];
+  bool _ended = false;
 
   /// The calls waited on now, the outermost first.
   List<String> get pending => <String>[
     for (final _Wait wait in _pending) wait.what,
   ];
+
+  /// Writes [row] of [kind], or nothing once the run has ended: a call that answers after the end, as a show may in
+  /// the moments before the program exits, adds nothing after the last word.
+  void row(String kind, Map<String, Object?> row) {
+    if (!_ended) {
+      _write(kind, row);
+    }
+  }
 
   /// Makes [call] and waits for it, named [what] from before it is made until it has answered, so a call it makes
   /// in its turn is named after it.
@@ -209,33 +228,36 @@ final class _Wait {
 
 /// Runs [measure] under one deadline, [limit], over every call it waits on, and ends as the program ends: with a
 /// `done` row when it ended within it, a `failed` row with what it threw, or an `overdue` row naming the calls it
-/// was still waiting on when the deadline came, the outermost first; and then, whatever came, with [doneWord]. A
-/// call that takes long, as one across a freeze does, is waited for to its end within the deadline.
+/// was still waiting on when the deadline came, the outermost first; and then, whatever came, with [doneWord], its
+/// last word. A call that takes long, as one across a freeze does, is waited for to its end within the deadline.
+///
+/// The run has ended from the moment its measurement ends or the deadline comes, and from then on writes no row of
+/// its own ([MeasuringRun.row]). [doneWord] is said however the end itself was written: a write of it that throws is
+/// thrown after the word.
 Future<void> endMeasuring(
   Duration limit,
-  Future<void> Function(Waits waits) measure, {
-  void Function(String kind, Map<String, Object?> row) row = _row,
+  Future<void> Function(MeasuringRun run) measure, {
+  void Function(String kind, Map<String, Object?> row) row = _writeRow,
   void Function(String line) say = print,
 }) async {
-  final Waits waits = Waits();
+  final MeasuringRun run = MeasuringRun._(row);
   final Completer<List<String>?> ended = Completer<List<String>?>();
-  final Timer deadline = Timer(limit, () {
+  void end(void Function() how) {
     if (!ended.isCompleted) {
-      ended.complete(waits.pending);
+      run._ended = true;
+      how();
     }
-  });
+  }
+
+  final Timer deadline = Timer(
+    limit,
+    () => end(() => ended.complete(run.pending)),
+  );
   unawaited(
-    measure(waits).then(
-      (_) {
-        if (!ended.isCompleted) {
-          ended.complete(null);
-        }
-      },
-      onError: (Object error, StackTrace stack) {
-        if (!ended.isCompleted) {
-          ended.completeError(error, stack);
-        }
-      },
+    measure(run).then(
+      (_) => end(() => ended.complete(null)),
+      onError: (Object error, StackTrace stack) =>
+          end(() => ended.completeError(error, stack)),
     ),
   );
   try {
@@ -252,8 +274,8 @@ Future<void> endMeasuring(
     row('failed', <String, Object?>{'error': '$error'});
   } finally {
     deadline.cancel();
+    say(doneWord);
   }
-  say(doneWord);
 }
 
 Future<void> main() async {
@@ -272,31 +294,38 @@ Future<void> main() async {
     _rows.deleteSync();
   }
   runApp(const _Screen());
-  await endMeasuring(programLimit, (Waits waits) => _measure(part, waits));
+  int code = 0;
+  try {
+    await endMeasuring(programLimit, (MeasuringRun run) => _measure(part, run));
+  } on Object {
+    // The end could not be written, and the last word was said all the same: nothing is printed after it, and the
+    // exit says so.
+    code = 1;
+  }
   _say.value = 'Done: thank you.';
   // The last row has reached the log and the file, and whoever started the program waits for its end.
   await Future<void>.delayed(const Duration(seconds: 2));
-  exit(0);
+  exit(code);
 }
 
 /// The engine started, the composition made and previewed, [part] measured, and the preview and the engine ended,
-/// each call named in [waits] while it is waited on.
-Future<void> _measure(String part, Waits waits) async {
+/// each call named in [run] while it is waited on, and each row written through it.
+Future<void> _measure(String part, MeasuringRun run) async {
   final bool byHand = part == 'turn' || part == 'freeze';
   if (!byHand) {
     // No hand is there to keep the phone awake, and a phone that locks stops the app.
-    await waits.on('keepScreenOn', keepScreenOn);
+    await run.on('keepScreenOn', keepScreenOn);
   }
-  _row('memory', <String, Object?>{
+  run.row('memory', <String, Object?>{
     'at': 'before the engine started',
-    ...await waits.on('memoryNow', memoryNow),
+    ...await run.on('memoryNow', memoryNow),
   });
   final Directory scratch = Directory.systemTemp.createTempSync('lc1b-');
-  final EffectsEngine engine = await waits.on(
+  final EffectsEngine engine = await run.on(
     'the engine\'s start',
     () => EffectsEngine.start(folders: foldersIn('${scratch.path}/container')),
   );
-  final ItemReference comp = await waits.on(
+  final ItemReference comp = await run.on(
     'the composition',
     () => makeSolidComposition(
       engine,
@@ -308,7 +337,7 @@ Future<void> _measure(String part, Waits waits) async {
       solidHeight: figures.height ~/ 2,
     ),
   );
-  final PreviewController controller = await waits.on(
+  final PreviewController controller = await run.on(
     'the preview\'s start',
     () => engine.startPreview(
       pixelSize: byHand
@@ -317,7 +346,7 @@ Future<void> _measure(String part, Waits waits) async {
     ),
   );
   _texture.value = controller.handle.textureId;
-  _row('start', <String, Object?>{
+  run.row('start', <String, Object?>{
     'part': part,
     'system': '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
     'feed': controller.handle.feed.name,
@@ -325,20 +354,20 @@ Future<void> _measure(String part, Waits waits) async {
     'window': _size(_window()),
     'inUse': _size(controller.handle.pixelSize.value),
   });
-  final List<Map<String, Object?>> statuses = _statusesOf(controller);
-  await waits.on(
+  final List<Map<String, Object?>> statuses = _statusesOf(controller, run);
+  await run.on(
     'the part $part',
     () => switch (part) {
-      'freeze' => _freeze(engine, comp, controller, waits),
-      'trips' => _trips(comp, controller),
-      'memory' => _memory(comp, controller),
-      'playhead' => _playhead(comp, controller),
-      'gpu' => _gpu(comp, controller),
-      _ => _turns(comp, controller, statuses),
+      'freeze' => _freeze(engine, comp, controller, run),
+      'trips' => _trips(comp, controller, run),
+      'memory' => _memory(comp, controller, run),
+      'playhead' => _playhead(comp, controller, run),
+      'gpu' => _gpu(comp, controller, run),
+      _ => _turns(comp, controller, statuses, run),
     },
   );
-  await waits.on('the preview\'s end', controller.dispose);
-  await waits.on('the engine\'s shut down', engine.shutDown);
+  await run.on('the preview\'s end', controller.dispose);
+  await run.on('the engine\'s shut down', engine.shutDown);
   scratch.deleteSync(recursive: true);
 }
 
@@ -378,6 +407,7 @@ Future<void> _turns(
   ItemReference comp,
   PreviewController controller,
   List<Map<String, Object?>> statuses,
+  MeasuringRun run,
 ) async {
   final DateTime until = DateTime.now().add(handLimit);
   final PreviewHandle handle = controller.handle;
@@ -389,9 +419,9 @@ Future<void> _turns(
         comp: comp,
         loop: true,
       );
-      _row('played', <String, Object?>{'startMicros': playback.startMicros});
+      run.row('played', <String, Object?>{'startMicros': playback.startMicros});
     } else {
-      _row('shown', <String, Object?>{
+      run.row('shown', <String, Object?>{
         'shown': _shown(await controller.showComp(comp: comp, seconds: 1)),
       });
     }
@@ -402,7 +432,7 @@ Future<void> _turns(
       final int statusesBefore = statuses.length;
       final int drawnBefore = handle.stats.value.drawn;
       if (!await _windowStands(landscape, until)) {
-        _row('timeout', <String, Object?>{
+        run.row('timeout', <String, Object?>{
           'phase': phase,
           'waitingFor': landscape ? 'landscape' : 'portrait',
           'window': _size(_window()),
@@ -416,7 +446,7 @@ Future<void> _turns(
       final PreviewShown? after = playing
           ? await _presentedAfter(controller, inUseAt)
           : await controller.showComp(comp: comp, seconds: 1);
-      _row('turn', <String, Object?>{
+      run.row('turn', <String, Object?>{
         'phase': phase,
         'to': landscape ? 'landscape' : 'portrait',
         'window': _size(asked),
@@ -431,7 +461,7 @@ Future<void> _turns(
       });
     }
     if (playing) {
-      _row('stopped', <String, Object?>{
+      run.row('stopped', <String, Object?>{
         'shown': _shown(await controller.stop()),
       });
     }
@@ -442,10 +472,10 @@ Future<void> _freeze(
   EffectsEngine engine,
   ItemReference comp,
   PreviewController controller,
-  Waits waits,
+  MeasuringRun run,
 ) async {
   final DateTime until = DateTime.now().add(handLimit);
-  final _Life life = _Life();
+  final _Life life = _Life(run);
   WidgetsBinding.instance.addObserver(life);
   await controller.playComp(figures, comp: comp, loop: true);
   _say.value =
@@ -460,14 +490,14 @@ Future<void> _freeze(
     final Duration late = now.difference(last) - beat;
     if (late > standstill) {
       gaps.add((last.millisecondsSinceEpoch, now.millisecondsSinceEpoch));
-      _row('gap', <String, Object?>{
+      run.row('gap', <String, Object?>{
         'fromMillis': last.millisecondsSinceEpoch,
         'toMillis': now.millisecondsSinceEpoch,
         'seconds': late.inMilliseconds / 1000,
       });
     }
     if (now.second % 10 == 0) {
-      _row('beat', <String, Object?>{'life': life.state});
+      run.row('beat', <String, Object?>{'life': life.state});
     }
     last = now;
   });
@@ -478,7 +508,7 @@ Future<void> _freeze(
     final DateTime began = DateTime.now();
     String outcome = 'answered';
     try {
-      await waits.on(
+      await run.on(
         'frameBytes call $asked',
         () => engine.frameBytes(
           comp: comp,
@@ -501,7 +531,7 @@ Future<void> _freeze(
     };
     calls.add(call);
     if (ended.difference(began) > slowCall || outcome != 'answered') {
-      _row('call', call);
+      run.row('call', call);
     }
     if (life.backFor(awayEnough) > settleAfter) {
       break;
@@ -518,11 +548,11 @@ Future<void> _freeze(
   final List<Map<String, Object?>> afterwards = across < 0
       ? const <Map<String, Object?>>[]
       : calls.sublist(across + 1);
-  final PreviewShown? shown = await waits.on(
+  final PreviewShown? shown = await run.on(
     'the show after the thaw',
     () => controller.showComp(comp: comp, seconds: 2),
   );
-  _row('thawed', <String, Object?>{
+  run.row('thawed', <String, Object?>{
     'gaps': gaps.length,
     'longestGapSeconds': longest == null
         ? null
@@ -556,7 +586,11 @@ int callAcross(
       (call['endMillis']! as int) >= gap.$2 - beat.inMilliseconds,
 );
 
-Future<void> _trips(ItemReference comp, PreviewController controller) async {
+Future<void> _trips(
+  ItemReference comp,
+  PreviewController controller,
+  MeasuringRun run,
+) async {
   _say.value = 'Trips off the screen and back.\nNo hand needed.';
   for (final bool playing in <bool>[true, false]) {
     await controller.showComp(comp: comp, seconds: 1);
@@ -571,10 +605,10 @@ Future<void> _trips(ItemReference comp, PreviewController controller) async {
     );
     // A row of each reading, since Android's log cuts a line of more than about a thousand characters.
     final Object? memory = trips.remove('memory');
-    _row('trips', <String, Object?>{'play': playing, ...trips});
+    run.row('trips', <String, Object?>{'play': playing, ...trips});
     if (memory is List<Object?>) {
       for (final Object? reading in memory) {
-        _row('tripMemory', <String, Object?>{
+        run.row('tripMemory', <String, Object?>{
           'play': playing,
           if (reading is Map<String, Object?>) ...reading,
         });
@@ -583,28 +617,36 @@ Future<void> _trips(ItemReference comp, PreviewController controller) async {
   }
 }
 
-Future<void> _memory(ItemReference comp, PreviewController controller) async {
+Future<void> _memory(
+  ItemReference comp,
+  PreviewController controller,
+  MeasuringRun run,
+) async {
   _say.value = 'Memory warnings.\nNo hand needed.';
-  _row('shown', <String, Object?>{
+  run.row('shown', <String, Object?>{
     'shown': _shown(await controller.showComp(comp: comp, seconds: 1)),
     'inUse': _size(controller.handle.pixelSize.value),
   });
-  _row('memory', <String, Object?>{
+  run.row('memory', <String, Object?>{
     'at': 'the composition drawn at its size',
     ...await memoryNow(),
   });
   for (final int? level in Platform.isAndroid ? <int?>[20, 40] : <int?>[null]) {
-    for (int run = 1; run <= 3; run++) {
-      _row('memoryRunsShort', <String, Object?>{
+    for (int time = 1; time <= 3; time++) {
+      run.row('memoryRunsShort', <String, Object?>{
         'level': level,
-        'run': run,
+        'run': time,
         ...await measureMemoryRunsShort(androidLevel: level),
       });
     }
   }
 }
 
-Future<void> _playhead(ItemReference comp, PreviewController controller) async {
+Future<void> _playhead(
+  ItemReference comp,
+  PreviewController controller,
+  MeasuringRun run,
+) async {
   _say.value = 'Plays at three rates and a loop.\nNo hand needed.';
   final PreviewHandle handle = controller.handle;
   final double frame = 1000 / figures.frameRate;
@@ -652,7 +694,7 @@ Future<void> _playhead(ItemReference comp, PreviewController controller) async {
                   : ahead;
             }(),
       ];
-      _row('playhead', <String, Object?>{
+      run.row('playhead', <String, Object?>{
         'jankMillis': jank,
         'rate': rate,
         'loop': loop,
@@ -682,9 +724,13 @@ Future<void> _playhead(ItemReference comp, PreviewController controller) async {
 /// asks the parent's engine to give its GPU up and to take one again.
 const MethodChannel _gpuProbe = MethodChannel('effects_dart_example/gpu_probe');
 
-Future<void> _gpu(ItemReference comp, PreviewController controller) async {
+Future<void> _gpu(
+  ItemReference comp,
+  PreviewController controller,
+  MeasuringRun run,
+) async {
   if (!Platform.isAndroid) {
-    _row('gpu', <String, Object?>{
+    run.row('gpu', <String, Object?>{
       'step': 'not run',
       'why': 'the GPU feed and the probe that gives the GPU up are Android\'s alone',
     });
@@ -709,7 +755,7 @@ Future<void> _gpu(ItemReference comp, PreviewController controller) async {
       'textureId': handle.textureId,
     };
     steps.add(row);
-    _row('gpu', row);
+    run.row('gpu', row);
     return row;
   }
 
@@ -781,7 +827,7 @@ Future<void> _gpu(ItemReference comp, PreviewController controller) async {
   final Map<String, Object?> ready = stands('ready told', <String, Object?>{
     'afterMillis': await statusComes(PreviewState.ready),
   });
-  _row('gpuHeld', <String, Object?>{
+  run.row('gpuHeld', <String, Object?>{
     'feed': handle.feed.name,
     'lostUntilResume': <Map<String, Object?>>[lost, again, resumed].every(
       (Map<String, Object?> row) => row['state'] == PreviewState.lost.name,
@@ -798,6 +844,11 @@ Future<void> _gpu(ItemReference comp, PreviewController controller) async {
 
 /// The app's lifecycle as it is told, and how long it was away from the screen.
 final class _Life with WidgetsBindingObserver {
+  _Life(this.run);
+
+  /// The run each change is a row of.
+  final MeasuringRun run;
+
   String state = 'resumed';
   DateTime? _leftAt;
   DateTime? _backAt;
@@ -807,7 +858,7 @@ final class _Life with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState next) {
     state = next.name;
     final DateTime now = DateTime.now();
-    _row('life', <String, Object?>{'state': state});
+    run.row('life', <String, Object?>{'state': state});
     if (next == AppLifecycleState.resumed) {
       if (_leftAt != null) {
         awaySeconds = now.difference(_leftAt!).inMilliseconds / 1000;
