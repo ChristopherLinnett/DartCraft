@@ -3,6 +3,8 @@ package io.github.christopherlinnett.dartcraft.dart_craft_example
 import io.flutter.plugin.common.EventChannel
 import io.github.christopherlinnett.dartcraft.BlockFunctions
 import io.github.christopherlinnett.dartcraft.BridgeEngine
+import io.github.christopherlinnett.dartcraft.EngineRegistry
+import io.github.christopherlinnett.dartcraft.EngineReply
 import io.github.christopherlinnett.dartcraft.FrameMemory
 import io.github.christopherlinnett.dartcraft.JobEventMessage
 import io.github.christopherlinnett.dartcraft.MainThread
@@ -12,6 +14,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -25,13 +28,69 @@ class FirstFourOnly : BridgeEngine {
     override suspend fun request(
         method: String,
         params: String,
-    ): String = inner.request(method, params)
+    ): EngineReply = inner.request(method, params)
 
     override suspend fun mcp(line: String): String? = inner.mcp(line)
 
     override fun recovery() = inner.recovery()
 
     override suspend fun shutDown() = inner.shutDown()
+}
+
+/** A reply that tells what was asked of it: how long each read was, the thread each ran on, and every close. */
+class WatchedReply(
+    private val inner: EngineReply,
+) : EngineReply by inner {
+    /** The length of each read, in order. */
+    val reads = CopyOnWriteArrayList<Int>()
+
+    /** The thread each read ran on, in order. */
+    val readOn = CopyOnWriteArrayList<String>()
+
+    private val closed = AtomicInteger()
+
+    /** How many times the reply was closed. */
+    val closes: Int get() = closed.get()
+
+    override fun read(
+        offset: Long,
+        into: ByteArray,
+        length: Int,
+    ) {
+        reads.add(length)
+        readOn.add(Thread.currentThread().name)
+        inner.read(offset, into, length)
+    }
+
+    override fun close() {
+        closed.incrementAndGet()
+        inner.close()
+    }
+}
+
+/** The noun [WatchedEngine] registers under. */
+const val WATCHED_NOUN = "watched-replies"
+
+/** The stand-in engine, with the reply of every request it answers watched. */
+class WatchedEngine(
+    private val inner: StandInEngine = StandInEngine(),
+) : BridgeEngine by inner {
+    /** Every reply this engine answered a request with, in the order it answered them. */
+    val replies = CopyOnWriteArrayList<WatchedReply>()
+
+    override suspend fun request(
+        method: String,
+        params: String,
+    ): EngineReply = WatchedReply(inner.request(method, params)).also(replies::add)
+
+    companion object {
+        /** The watched engine started last, for a test that asks what was asked of its replies. */
+        @Volatile var newest: WatchedEngine? = null
+            private set
+
+        /** Registers the watched engine under [WATCHED_NOUN]. */
+        fun register() = EngineRegistry.register(WATCHED_NOUN) { _, _, _ -> WatchedEngine().also { newest = it } }
+    }
 }
 
 /** The name of the thread that stands in for the main thread. */

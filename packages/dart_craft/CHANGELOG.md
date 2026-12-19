@@ -3,6 +3,7 @@
 ## 0.12.0
 
 - Built against CraftBridge `65618abd14c6`, moved from `9c67a660b9b6`. The API surface is unchanged.
+- On Android a request's reply above `nativeReplyBytes` crosses with no copy of it whole in the Java heap: the native side asks the parent's engine for the reply in native memory (`Engine.requestToNative`) and reads it from there into the block Dart takes over 32 KiB at a time, so the heap holds at most that piece of it at once; a smaller reply is read whole, as the bytes the channel carries. An `mcp` line's reply and a job's result are still the parent's `String`, the one form it answers them in. A plugin whose engine is not the parent's answers `BridgeEngine.request` with an `EngineReply`, the reply's UTF-8, which the bridge reads a part at a time and closes once read, where it answered a `String`.
 
 ## 0.11.0
 

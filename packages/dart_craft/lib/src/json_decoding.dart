@@ -30,18 +30,23 @@ const int mcpLineInlineLimit = 22000;
 /// to the document included; the engine and the app go on, and the next call answers. An app asks the engine for
 /// anything larger in parts.
 ///
-/// The native sides hold their own constant of this number, Kotlin's `MAX_REPLY_BYTES` and Swift's
-/// `maxReplyBytes`, and a test holds the three to one. A reply above [nativeReplyBytes] crosses as native memory, as
-/// a frame does, so the channel's own copies of it, which on Android sit in a Java heap that may have little room, are
-/// never made: on a Xiaomi 17 Pro Max, whose heap may grow to 256 MiB, a reply at the limit ended the app with 192 MiB
-/// of it held before that, and now comes back with 216 MiB held. One copy remains in the Android heap, the engine's
-/// own text, because the parent's engine answers a `String`: with 224 MiB held its allocation fails, a typed
-/// [InternalErrorException] with the app going on, as a failure of the host's own allocations is, so a reply is not
-/// safe on a heap with less room than its own text takes. An iPhone 12 Pro, which lets an app use about 3.2 GB, has
-/// far more room: walking up the sizes it carried 384 MB at a peak of 2.2 GB, and the next, 448 MB, never answered,
-/// with the app's Dart stopped and no error to read. So the number is the one the Android heap needs, which leaves an
-/// iPhone room for an app that holds much of its own. A frame is no reply, and carries no such limit: its pixels are
-/// memory Dart is handed, and only their address crosses.
+/// The native sides hold their own constant of this number, Kotlin's `MAX_REPLY_BYTES` and Swift's `maxReplyBytes`, and
+/// a test holds the three to one. A reply above [nativeReplyBytes] crosses as native memory, as a frame does, so the
+/// channel's own copies of it, which on Android sit in a Java heap that may have little room, are never made. On
+/// Android a request's reply is the parent's own native memory, read from there a piece at a time, so no copy of it is
+/// whole in the Java heap: on an API 34 emulator a reply of 16,717,843 bytes crossed with 86,352 bytes of that heap
+/// allocated, where the parent's text of the same reply took 33,456,472; on a Xiaomi 17 Pro Max, in release, with
+/// 69,944 to 119,160 where the text took 33,456,488, and with 248 MiB of its 256 MiB heap held it still crossed, where
+/// the text ran out of memory with 224 MiB held. An `mcp` line's reply and a job's result the parent answers only as a
+/// `String`, so each is in the Android heap once, as that string: on a Xiaomi 17 Pro Max, whose heap may grow to 256
+/// MiB, a reply whose text the heap held ended the app at the limit with 192 MiB held before it crossed as native
+/// memory, and comes back with 216 MiB held; with 224 MiB held the text's allocation fails, a typed
+/// [InternalErrorException] with the app going on, as a failure of the host's own allocations is, so such a reply is
+/// not safe on a heap with less room than its text takes. An iPhone 12 Pro, which lets an app use about 3.2 GB, has far
+/// more room: walking up the sizes it carried 384 MB at a peak of 2.2 GB, and the next, 448 MB, never answered, with
+/// the app's Dart stopped and no error to read. So the number is the one the Android heap needs, which leaves an iPhone
+/// room for an app that holds much of its own. A frame is no reply, and carries no such limit: its pixels are memory
+/// Dart is handed, and only their address crosses.
 const int maxReplyBytes = 16 * 1024 * 1024;
 
 /// The size, in bytes, above which a reply crosses as the address of native memory, as a frame does, and up to which

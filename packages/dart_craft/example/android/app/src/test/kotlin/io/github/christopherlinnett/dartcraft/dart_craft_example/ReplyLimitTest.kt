@@ -48,12 +48,12 @@ class ReplyLimitTest : HostTesting() {
 
     @Test fun `a reply one byte over the limit is refused by name, size and limit, and never copied`() {
         val host = counting()
-        val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
+        val handle = pigeon { host.startEngine(WATCHED_NOUN, options) }
         val error = failure { host.request(SESSION, handle, "big", json("""{"bytes":${MAX_REPLY_BYTES - 1}}""")) }
         assertEquals("reply-too-large", error.code)
         assertEquals(words(MAX_REPLY_BYTES + 1), error.message)
         assertEquals(mapOf("size" to MAX_REPLY_BYTES + 1L, "limit" to MAX_REPLY_BYTES.toLong()), error.details)
-        assertEquals(0, encoded.get())
+        assertEquals(emptyList<Int>(), WatchedEngine.newest!!.replies.single().reads.toList())
     }
 
     @Test fun `a command whose reply is refused has still changed the document`() {
@@ -66,10 +66,11 @@ class ReplyLimitTest : HostTesting() {
 
     @Test fun `the engine goes on after a refusal and the next call answers`() {
         val host = counting()
-        val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
+        val handle = pigeon { host.startEngine(WATCHED_NOUN, options) }
         failure { host.request(SESSION, handle, "big", json("""{"bytes":${MAX_REPLY_BYTES * 2}}""")) }
         assertEquals("""{"after":true}""", pigeon { host.request(SESSION, handle, "echo", json("""{"after":true}""")) }.text())
-        assertEquals(1, encoded.get())
+        // The refused reply was read nowhere, and the next was read whole, once.
+        assertEquals(listOf(0, 1), WatchedEngine.newest!!.replies.map { it.reads.size })
     }
 
     @Test fun `a reply is held to its bytes, not to its characters`() {

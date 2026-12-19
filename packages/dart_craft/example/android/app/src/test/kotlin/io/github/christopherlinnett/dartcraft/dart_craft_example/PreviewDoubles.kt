@@ -8,6 +8,7 @@ import io.github.christopherlinnett.craftbridge.ffi.core.Presented
 import io.github.christopherlinnett.craftbridge.ffi.core.Recovery
 import io.github.christopherlinnett.dartcraft.BridgeEngine
 import io.github.christopherlinnett.dartcraft.EngineGpuCalls
+import io.github.christopherlinnett.dartcraft.EngineReply
 import io.github.christopherlinnett.dartcraft.EnginePreview
 import io.github.christopherlinnett.dartcraft.MainThread
 import io.github.christopherlinnett.dartcraft.Pacer
@@ -349,7 +350,7 @@ class NoPreviewEngine : BridgeEngine {
     override suspend fun request(
         method: String,
         params: String,
-    ): String = inner.request(method, params)
+    ): EngineReply = inner.request(method, params)
 
     override suspend fun mcp(line: String): String? = inner.mcp(line)
 
@@ -378,7 +379,7 @@ class ScriptedEngine(
     override suspend fun request(
         method: String,
         params: String,
-    ): String = throw AssertionError("the engine was asked $method")
+    ): EngineReply = throw AssertionError("the engine was asked $method")
 
     override suspend fun mcp(line: String): String? = throw AssertionError("the engine was handed a line")
 
@@ -532,7 +533,7 @@ class GpuStandIn(
     override suspend fun request(
         method: String,
         params: String,
-    ): String = throw AssertionError("the engine was asked $method")
+    ): EngineReply = throw AssertionError("the engine was asked $method")
 
     override suspend fun mcp(line: String): String? = throw AssertionError("the engine was handed a line")
 

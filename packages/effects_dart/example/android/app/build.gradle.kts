@@ -36,6 +36,8 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Runs the tests under src/androidTest, which need a device and EffectCraft's own native library.
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Whether this is a build made for measuring, which the measuring command says
         // (`flutter build apk -P measuringBuild=true`): only such a build lets a measuring launch take the engine's
         // starts (GpuProbe.kt). Every other build is an ordinary example build.
@@ -58,12 +60,15 @@ kotlin {
 }
 
 dependencies {
-    // EffectCraft's own engine, which the measuring program's GPU probe (GpuProbe.kt) starts and holds: the plugin
-    // keeps it out of what an app compiles against. Its version is the strict one the plugins' parent.gradle.kts sets.
+    // EffectCraft's own engine, which the measuring program's GPU probe (GpuProbe.kt) starts and holds, and the
+    // instrumented tests start and write a document in: the plugin keeps it out of what an app compiles against. Its
+    // version is the strict one the plugins' parent.gradle.kts sets.
     implementation("io.github.christopherlinnett.craftbridge:effects")
     testImplementation("junit:junit:4.13.2")
     // The reader of compiled classes: the test of the plugin's native side reads what the plugin calls with it.
     testImplementation("org.ow2.asm:asm:9.9")
+    // The version Flutter's own integration_test brings, so the two never disagree.
+    androidTestImplementation("androidx.test:runner:1.3.0")
 }
 
 flutter {
