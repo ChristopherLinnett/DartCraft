@@ -65,10 +65,26 @@ Future<void> until(WidgetController editor, Finder finder) async {
   await settleFrames(editor, 'the rest after $finder came');
 }
 
-/// Writes [text] into the one field the screen shows.
+/// Writes [text] into the one field the screen shows, through its controller, which tells the
+/// field's `onChanged` nothing: for a field whose text is read when something else is pressed.
 void write(WidgetController editor, String text) =>
     editor.widget<EditableText>(find.byType(EditableText)).controller.text =
         text;
+
+/// Types [text] into the one field the screen shows as the keyboard's edit reaches it, so the field
+/// tells its `onChanged` as it does when a person types. The edit is handed to the field's own
+/// `updateEditingValue`, where the platform's text input ends, which every build delivers.
+/// `WidgetTester.enterText` sends it through the platform channel under the client id -1, which
+/// only a debug build lets through to a field when no test text input is registered, and the
+/// integration binding registers none: in a profile build the field never hears it.
+void type(WidgetController editor, String text) => editor
+    .state<EditableTextState>(find.byType(EditableText))
+    .updateEditingValue(
+      TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      ),
+    );
 
 /// Makes the project called [name], and waits until it is open.
 Future<void> makeProject(WidgetController editor, String name) async {

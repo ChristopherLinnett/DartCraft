@@ -14,6 +14,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "io.github.christopherlinnett.effectsdart.effects_dart_example"
@@ -32,6 +36,10 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Whether this is a build made for measuring, which the measuring command says
+        // (`flutter build apk -P measuringBuild=true`): only such a build lets a measuring launch take the engine's
+        // starts (GpuProbe.kt). Every other build is an ordinary example build.
+        buildConfigField("boolean", "MEASURING_BUILD", (project.findProperty("measuringBuild") == "true").toString())
     }
 
     buildTypes {
@@ -50,6 +58,9 @@ kotlin {
 }
 
 dependencies {
+    // EffectCraft's own engine, which the measuring program's GPU probe (GpuProbe.kt) starts and holds: the plugin
+    // keeps it out of what an app compiles against. Its version is the strict one the plugins' parent.gradle.kts sets.
+    implementation("io.github.christopherlinnett.craftbridge:effects")
     testImplementation("junit:junit:4.13.2")
     // The reader of compiled classes: the test of the plugin's native side reads what the plugin calls with it.
     testImplementation("org.ow2.asm:asm:9.9")

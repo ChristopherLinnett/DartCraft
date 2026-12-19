@@ -1,5 +1,7 @@
 name: app_trip
-description: The trip off the screen of both examples' integration tests, held once for both.
+description: >-
+  The trip off the screen of both examples' integration tests, and what both
+  examples' measuring programs measure of a preview, held once for both.
 publish_to: none
 resolution: workspace
 
@@ -11,6 +13,9 @@ dependencies:
   # and each example's integration tests take the plugin as they take any other.
   flutter:
     sdk: flutter
+  # The preview whose trips and memory the measures read, of whichever engine an example previews.
+  dart_craft:
+    path: ../../packages/dart_craft
 
 flutter:
   plugin:
