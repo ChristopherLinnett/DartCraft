@@ -180,18 +180,11 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
             let end = self.state.withLock { held -> Task<Void, any Error>? in
                 guard let taken = held.engines.removeValue(forKey: handle) else { return nil }
                 let engine = taken.engine
+                // This task is the engine's end a preview's end reads from here on (`engineEnd(of:in:)`).
                 let end = Task<Void, any Error> {
                     self.jobs.engineEnded(handle)
-                    // A preview's end that meets this one completes on what the parent answers it.
-                    let ended = Answer<Void>()
-                    self.previews.engineEnded(handle, engineEnd: ended)
-                    do {
-                        try await engine.shutDown()
-                    } catch {
-                        ended.give(.failure(error))
-                        throw error
-                    }
-                    ended.give(.success(()))
+                    self.previews.engineEnded(handle)
+                    try await engine.shutDown()
                 }
                 held.ended.remember(handle, recovery: taken.recovery, end: end)
                 return end
@@ -269,8 +262,7 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
             let held = try Self.held(handle, in: self.state)
             return try await self.previews.create(
                 asking: session, handle: handle, engine: held.engine, cpuOnly: held.gpu == .cpuOnly,
-                asked: PixelSize(size),
-                running: { [state = self.state] in state.withLock { $0.engines[handle] != nil } })
+                asked: PixelSize(size), engineEnd: { [state = self.state] in Self.engineEnd(of: handle, in: state) })
         }
     }
 
@@ -361,6 +353,12 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
 
     private static func engine(_ handle: Int64, in state: OSAllocatedUnfairLock<State>) throws -> any BridgeEngine {
         try held(handle, in: state).engine
+    }
+
+    /// The end of the engine under `handle` once it was taken out to end, as `EngineEnd` says: taken out and remembered
+    /// in one step of `shutDown`, so it is in the one place or the other.
+    private static func engineEnd(of handle: Int64, in state: OSAllocatedUnfairLock<State>) -> Task<Void, any Error>? {
+        state.withLock { held in held.engines[handle] != nil ? nil : held.ended.end(of: handle) ?? Task {} }
     }
 
     private static func held(_ handle: Int64, in state: OSAllocatedUnfairLock<State>) throws -> Held {

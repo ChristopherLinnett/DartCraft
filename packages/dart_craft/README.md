@@ -194,6 +194,8 @@ await preview.dispose();
   whatever the preview had, since only a frame shown makes it `ready`; the next frame shown clears it, and a
   listener of the status hears both however close together they come. `PreviewPlayback` is the play's clock and says
   nothing of its end: the status does. A `show` the engine refuses fails by itself and leaves the status as it was.
+  Neither holds for a loss of the feed: a GPU or buffer failure (on iOS a GPU preview's `CraftError.Gpu`, after its
+  first present) makes the status `lost` with that error, a show's or a play's frame alike.
   The picture drawn again at a new size or on the app's return has no call either: when the engine refuses it and
   the surface is not what failed, the refusal is the status's error in the same way, and the picture is not asked
   for again until the size or the surface changes again. On Android that status is `ready`; on iOS it keeps the

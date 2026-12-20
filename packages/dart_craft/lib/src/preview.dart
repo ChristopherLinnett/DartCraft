@@ -515,7 +515,11 @@ final class PreviewController {
   Future<void> dispose() => _disposal ??= _dispose();
 
   Future<void> _dispose() async {
-    handle._status.value = const PreviewStatus(PreviewState.disposed);
+    // A disposed preview keeps the feed that drew the last frame it showed.
+    handle._status.value = PreviewStatus(
+      PreviewState.disposed,
+      feed: handle._status.value.feed,
+    );
     // From here on nothing the native side tells or answers names this preview or a source of its.
     _previews._controllers.remove(_id);
     _sources.clear();

@@ -29,6 +29,8 @@ final class PreviewHost: @unchecked Sendable {
     private struct State {
         var previews: [Int64: Preview] = [:]
         var session: Int64?
+        /// Whether the app is off the screen, which a preview made meanwhile starts with.
+        var offScreen = false
     }
 
     /// One count for the process, so an id is never two previews' even across Flutter engines.
@@ -82,20 +84,28 @@ final class PreviewHost: @unchecked Sendable {
 
     /// The app has left the screen. Called on the main thread.
     func leftScreen() {
-        for preview in held() { preview.leftScreen() }
+        for preview in screen(on: false) { preview.leftScreen() }
     }
 
     /// The app is coming back to the screen. Called on the main thread.
     func backOnScreen() {
-        for preview in held() { preview.backOnScreen() }
+        for preview in screen(on: true) { preview.backOnScreen() }
+    }
+
+    /// Notes whether the app is `on` the screen, and answers the previews held, in one step.
+    private func screen(on: Bool) -> [Preview] {
+        state.withLock { held in
+            held.offScreen = !on
+            return Array(held.previews.values)
+        }
     }
 
     /// Makes a preview of `engine`, held under `handle` and started without a GPU when `cpuOnly`, asking a texture of
-    /// `asked`, for the Dart isolate `asking` names, while `running` says the engine has not been taken out to end: the
+    /// `asked`, for the Dart isolate `asking` names, while `engineEnd` says the engine has not been taken out to end: the
     /// bridge's own record of its engines, so no record of an ended one is kept here.
     func create(
         asking: Int64, handle: Int64, engine: any BridgeEngine, cpuOnly: Bool, asked: PixelSize,
-        running: @escaping @Sendable () -> Bool
+        engineEnd: @escaping EngineEnd
     ) async throws -> PreviewMessage {
         // A host with no texture registry, as a unit test's is, has nowhere to register a preview's texture.
         guard let textures else {
@@ -127,21 +137,26 @@ final class PreviewHost: @unchecked Sendable {
         // Registered and held in one step of the main thread, where a newer session lets the previews it ends go: a
         // preview whose session moved on, or whose engine was taken out to end, while it was made is let go in that
         // step and refused, having drawn nothing. Held under the lock `engineEnded` takes, so an engine's end finds
-        // every preview held before it was taken out.
+        // every preview held before it was taken out, and in the step the app's trips are told in, so a preview made
+        // off the screen starts off it.
         let refusal = await onMain { [state, gpuPreviews] () -> PigeonError? in
             preview.register()
-            let refusal = state.withLock { held -> PigeonError? in
-                if held.session != asking { return unknownPreview(id) }
-                if !running() { return notStarted(handle) }
+            let held = state.withLock { held -> Result<Bool, PigeonError> in
+                if held.session != asking { return .failure(unknownPreview(id)) }
+                if engineEnd() != nil { return .failure(notStarted(handle)) }
                 held.previews[id] = preview
-                if preview.engineGpu != nil { gpuPreviews.join(handle) }
-                return nil
+                if preview.engineGpu != nil { gpuPreviews.join(handle, id, engineEnd: engineEnd) }
+                return .success(held.offScreen)
             }
-            if refusal != nil {
+            switch held {
+            case .success(let offScreen):
+                if offScreen { preview.leftScreen() }
+                return nil
+            case .failure(let refusal):
                 preview.close()
                 preview.release()
+                return refusal
             }
-            return refusal
         }
         if let refusal { throw refusal }
         return preview.message
@@ -152,7 +167,11 @@ final class PreviewHost: @unchecked Sendable {
         let frames = FrameFeed(preview: preview, engine: engine, trace: trace)
         if !cpuOnly {
             if let gpu = (engine as? any GpuPreviewing)?.gpuPreview {
-                return GpuFeed(gpu: gpu, frames: frames, preview: preview, trace: trace)
+                return GpuFeed(
+                    gpu: gpu, frames: frames, preview: preview, trace: trace,
+                    leftGpu: { [gpuPreviews, trace] in
+                        gpuPreviews.movedToFrames(handle, preview, end: gpu.end, trace: trace)
+                    })
             } else {
                 trace(
                     preview, "the engine under this preview has no GPU preview of its own, so this preview draws frames"
@@ -197,9 +216,9 @@ final class PreviewHost: @unchecked Sendable {
         let ends = previews.map { preview -> Task<Result<Void, any Error>, Never> in
             guard let gpu = preview.engineGpu else { return Task { .success(()) } }
             return Task { [gpuPreviews] () -> Result<Void, any Error> in
-                await preview.drawEnded()
                 do {
-                    try await gpuPreviews.left(preview.engineHandle, end: gpu.end)
+                    try await gpuPreviews.end(
+                        preview.engineHandle, preview.id, after: { await preview.drawEnded() }, end: gpu.end)
                     return .success(())
                 } catch {
                     return .failure(error)
@@ -226,11 +245,11 @@ final class PreviewHost: @unchecked Sendable {
         }
     }
 
-    /// The engine under `handle` has been taken out to end, and `engineEnd` answers what came of its end: its previews
-    /// can draw nothing more, and an end of one of them that meets it completes on it.
-    func engineEnded(_ handle: Int64, engineEnd: Answer<Void>) {
+    /// The engine under `handle` has been taken out to end: its previews can draw nothing more, and an end of one of them
+    /// under way completes on the engine's end.
+    func engineEnded(_ handle: Int64) {
         let previews = state.withLock { held -> [Preview] in
-            gpuPreviews.engineEnding(handle, engineEnd)
+            gpuPreviews.engineEnding(handle)
             return held.previews.values.filter { $0.engineHandle == handle }
         }
         for preview in previews { preview.engineEnded() }

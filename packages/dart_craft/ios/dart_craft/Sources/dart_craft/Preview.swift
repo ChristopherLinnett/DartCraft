@@ -139,8 +139,8 @@ final class Preview: @unchecked Sendable {
 
     private enum Outcome {
         /// `shown` says whether the buffer holds the frame: a GPU feed's engine can answer that it drew none, and the
-        /// texture is then given nothing. `by` is the feed that drew it.
-        case drawn(presentedMicros: Int64, renderMillis: Double, generation: Int, shown: Bool, by: PreviewFeedMessage)
+        /// texture is then given nothing.
+        case drawn(presentedMicros: Int64, renderMillis: Double, generation: Int, shown: Bool)
         /// The app left the screen, the size changed or the preview ended before the engine was asked or before the
         /// buffer was set: nothing landed.
         case skipped
@@ -152,8 +152,10 @@ final class Preview: @unchecked Sendable {
     }
 
     /// A failure of the feed's own, as its present or its buffer failed, apart from one of building the request.
+    /// `holding` is the generation the draw was fitted to, which a refused picture drawn again is not asked for at.
     private struct FeedFailure: Error {
         let failure: any Error
+        let holding: Int
     }
 
     let id: Int64
@@ -501,7 +503,7 @@ final class Preview: @unchecked Sendable {
         // nothing and waits for its return, where it would otherwise take the moved generation for its own. The app can
         // have left and come back by then, which only a play's frame must not outlive: its play is over.
         let begun = state.withLock {
-            offScreen || ended || ask.play?.over == true ? nil : (generation, asked)
+            offScreen || ended || engineGone || ask.play?.over == true ? nil : (generation, asked)
         }
         guard let begun else { return .skipped }
         let (seen, fitting) = begun
@@ -542,46 +544,57 @@ final class Preview: @unchecked Sendable {
         let spared = spare.flatMap { $0.size == target ? $0.buffer : nil }
         // Read again by the feed in the step that asks the engine, so a draw the preview's end, the app leaving or a new
         // size overtook asks nothing of it.
-        let current: DrawCurrent = { [self] in state.withLock { !ended && !offScreen && generation == holding } }
+        let current: DrawCurrent = { [self] in state.withLock { isCurrent(holding) } }
         let filled: FilledBuffer?
         do {
             filled = try await feed.fill(request.params, size: target, spare: spared, from: buffers, current: current)
         } catch is DrawNoLongerCurrent {
             return .skipped
         } catch {
-            throw FeedFailure(failure: error)
+            throw FeedFailure(failure: error, holding: holding)
         }
         guard let filled else { return .dropped(generation: holding) }
-        // A frame the engine drew none of puts nothing into the texture: what the texture shows stays as it was.
-        if filled.shown {
-            let buffer = filled.buffer
-            let set = state.withLock { () -> Bool in
-                if generation != holding { return false }
-                texture.set(buffer)
+        // What the present comes to is decided in one step, from the state as it is now: a draw no longer current is
+        // drawn again, or settled, as a skipped one is, whether the engine drew its frame or not. A frame shown goes
+        // into the texture with the feed that drew it; one the engine drew none of puts nothing there.
+        let stands = state.withLock { () -> Bool in
+            guard isCurrent(holding) else { return false }
+            if filled.shown {
+                texture.set(filled.buffer)
+                drewBy = filled.by
                 // Flutter takes a new frame's announcement on the platform thread alone. It is handed over here, under
                 // the lock, so that it is in that thread's queue before anything that ends the preview can be.
                 main(0) { [textures, textureId] in textures.frameAvailable(textureId) }
-                return true
             }
-            guard set else { return .skipped }
+            return true
         }
+        guard stands else { return .skipped }
         let presented = now()
         return .drawn(
             presentedMicros: presented, renderMillis: Double(presented - began) / 1000, generation: holding,
-            shown: filled.shown, by: filled.by)
+            shown: filled.shown)
+    }
+
+    /// Whether a draw fitted to `holding` may still ask the engine or put a frame in the texture: the preview has not
+    /// ended, the app is on the screen, the engine has not ended, and nothing moved the generation. Called under
+    /// `state`.
+    private func isCurrent(_ holding: Int) -> Bool {
+        !ended && !offScreen && !engineGone && generation == holding
     }
 
     /// Takes `outcome` as what became of `ask`, and answers what to draw next.
     private func settle(_ ask: Ask, _ outcome: Outcome) -> Ask? {
         state.withLock {
             switch outcome {
-            case .drawn(let presentedMicros, let renderMillis, let generation, let shown, let by):
-                if shown { drewBy = by }
+            case .drawn(let presentedMicros, let renderMillis, let generation, let shown):
                 drew(ask, presentedMicros, renderMillis, generation, shown: shown)
             case .skipped:
                 // A frame of a play that has ended has its `stop` waiting for it, and the app may never come back.
                 if ended || ask.play?.over == true {
                     leave(ask, nil)
+                } else if engineGone {
+                    // The engine ended under the draw, which asks nothing of it again.
+                    leave(ask, notStarted(engineHandle))
                 } else if waiting == nil {
                     // Drawn again at the new size, or when the app is back, unless a newer request waits.
                     waiting = ask
@@ -655,6 +668,8 @@ final class Preview: @unchecked Sendable {
     private func failed(_ ask: Ask, _ thrown: any Error, _ seen: Int) {
         let fromFeed = (thrown as? FeedFailure)?.failure
         let failure = fromFeed ?? thrown
+        // A picture drawn again is refused at the generation it was fitted to, or, failing before that, began at.
+        let attempted = (thrown as? FeedFailure)?.holding ?? seen
         let error = crossing(failure)
         // A buffer that cannot be had, or drawn into, changes the state, as does a present the feed says loses it; a
         // failure to build the request is never a loss. A request the engine refuses fails by itself, which is all a
@@ -670,7 +685,7 @@ final class Preview: @unchecked Sendable {
         if ask.isRedraw {
             // Drawn again only when the surface changes again, never at once: an engine that keeps refusing would
             // otherwise be asked for the same picture as fast as it can refuse.
-            redrawFailedAt = seen
+            redrawFailedAt = attempted
             // Nobody asked for this picture, so the status is the one place its refusal can be told, as a play's is,
             // and the next frame shown clears it.
             if !lost && !ended && !engineGone && !offScreen { told(error, serving: ask) }

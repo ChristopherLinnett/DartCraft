@@ -1401,15 +1401,22 @@ void main() {
   });
 
   group('dispose', () {
-    test('ends the preview natively, says so in the status, and every later '
-        'call is a typed failure that asks nothing', () async {
+    test('ends the preview natively, says so in the status with the feed that '
+        'drew its last frame, and every later call is a typed failure that '
+        'asks nothing', () async {
       final controller = await created();
+      await host.reportPreview(
+        const PreviewReport(
+          preview: 1,
+          status: PreviewStatus(PreviewState.ready, feed: PreviewFeed.gpu),
+        ),
+      );
       host.onPreviewEnd((_) {});
       await controller.dispose();
       expect(host.previewEnds, [1]);
       expect(
         controller.handle.status.value,
-        const PreviewStatus(PreviewState.disposed),
+        const PreviewStatus(PreviewState.disposed, feed: PreviewFeed.gpu),
       );
       host.calls.clear();
       const words = 'disposed: the preview has been disposed';

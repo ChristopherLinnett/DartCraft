@@ -316,6 +316,8 @@ struct ScriptedEngine: BridgeEngine, PreviewRequests {
     var refusal: CraftError?
     /// Held at when set: a request the engine has built and not answered, until the test lets it through.
     var building: Gate?
+    /// What a request is built as from now on, in place of `params`, when a test set it.
+    var sized: Shared<PreviewParams>?
 
     func request(_ method: String, params: String) async throws -> String { "{}" }
     func mcp(_ line: String) async throws -> String? { nil }
@@ -328,7 +330,7 @@ struct ScriptedEngine: BridgeEngine, PreviewRequests {
     func previewParams(source: Data, seconds: Double, width: Int, height: Int) async throws -> PreviewParams {
         if let refusal { throw refusal }
         await building?.pass()
-        return params
+        return sized?.value ?? params
     }
 }
 
