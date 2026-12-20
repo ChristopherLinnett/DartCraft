@@ -186,16 +186,44 @@ void main() {
   group(
     'a live reply compared whole with the recorded reply of the same call',
     () {
-      final Map<String, Set<String>> recordedReply = shapeOf(<String, Object?>{
+      const Map<String, Object?> recordedReply = <String, Object?>{
         'a': 1,
         'b': <Object?>[
           <String, Object?>{'c': 'x'},
         ],
         'n': null,
-      });
+      };
 
       List<String> mismatches(Object? reply) =>
-          shapeMismatches(recordedReply, shapeOf(reply));
+          shapeMismatches(recordedReply, reply);
+
+      test('names the reply itself when it is of another kind than the '
+          'recorded one, a scalar among them, and nothing for another value of '
+          'the same kind', () {
+        for (final (Object? reply, String kind) in <(Object?, String)>[
+          (null, 'null'),
+          (false, 'bool'),
+          ('50', 'text'),
+          (<String, Object?>{}, 'object'),
+          (<Object?>[50.0], 'list'),
+        ]) {
+          expect(shapeMismatches(50.0, reply), <String>[
+            'the reply is $kind where the recording holds number',
+            if (reply is List<Object?>) '`[]` is not in the recording',
+          ], reason: '$reply');
+        }
+        expect(shapeMismatches(50.0, 60), isEmpty);
+        expect(shapeMismatches(50.0, 0.5), isEmpty);
+        expect(shapeMismatches(null, null), isEmpty);
+        expect(mismatches(null), <String>[
+          'the reply is null where the recording holds object',
+          '`a` is missing',
+          '`b` is missing',
+          '`b[]` is missing',
+          '`b[].c` is missing',
+          '`n` is missing',
+        ]);
+      });
 
       test('differs by nothing when it is made of the same fields of the same '
           'kinds, whatever their values', () {

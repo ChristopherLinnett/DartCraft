@@ -126,22 +126,27 @@ List<String> shapeDifferences(
   return differences;
 }
 
-/// How [live], the shape of the reply a real engine gave a call, differs from [recorded], the shape
-/// of the reply the recordings hold for the same call, which a stand-in answers it with: each field
-/// one of them holds and the other does not, and each field found as other kinds, as a line that
-/// names the field. Empty when the two are made of the same fields, each of the same kinds.
-List<String> shapeMismatches(
-  Map<String, Set<String>> recorded,
-  Map<String, Set<String>> live,
-) {
+/// How [live], the reply a real engine gave a call, differs in what it is made of from [recorded],
+/// the reply the recordings hold for the same call, which a stand-in answers it with, as lines that
+/// each name what differs: the reply itself first, when it is of another kind (a number against
+/// `null`, an object against text), since a shape holds the fields of a reply and not the reply;
+/// then each field one of them holds and the other does not, and each field found as other kinds.
+/// Empty when the two are of one kind and made of the same fields, each of the same kinds, whatever
+/// their values.
+List<String> shapeMismatches(Object? recorded, Object? live) {
   List<String> sorted(Set<String> kinds) => kinds.toList()..sort();
-  final List<String> mismatches = <String>[];
+  final List<String> mismatches = <String>[
+    if (kindOf(live) != kindOf(recorded))
+      'the reply is ${kindOf(live)} where the recording holds ${kindOf(recorded)}',
+  ];
+  final Map<String, Set<String>> recordedShape = shapeOf(recorded);
+  final Map<String, Set<String>> liveShape = shapeOf(live);
   for (final String path in <String>{
-    ...recorded.keys,
-    ...live.keys,
+    ...recordedShape.keys,
+    ...liveShape.keys,
   }.toList()..sort()) {
-    final Set<String>? was = recorded[path];
-    final Set<String>? found = live[path];
+    final Set<String>? was = recordedShape[path];
+    final Set<String>? found = liveShape[path];
     if (found == null) {
       mismatches.add('`$path` is missing');
     } else if (was == null) {

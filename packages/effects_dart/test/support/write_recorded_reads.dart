@@ -39,7 +39,9 @@ String sceneStepsText() {
 /// Every line of each recorded session that runs a command, in the order the session ran it, as
 /// one JSON object a line, which the generated text of the same name describes. A line that calls a
 /// tool that is neither a read nor the one that runs a command fails the writing by its session and
-/// number, since a device sends a session's commands alone.
+/// number, since a device sends a session's commands alone. A jobs' read that the recording
+/// refused fails the writing the same way: a read line carries no refusal to the device, and the
+/// replay asks every read it sends to be answered, so that refusal could only be silently lost.
 String recordedCommandsText() {
   final StringBuffer text = StringBuffer();
   for (final Object? entry in recordingsIndex()['sessions']! as List<Object?>) {
@@ -53,6 +55,13 @@ String recordedCommandsText() {
         throw TestFailure(
           'line ${line.number} of the session $name calls ${line.tool}, which runs no command '
           'and is no read',
+        );
+      }
+      if (line.isRead && line.isRefusal) {
+        throw TestFailure(
+          "line ${line.number} of the session $name is the jobs' read, which the "
+          'recording refused: a read line holds no refusal for the device, and the '
+          'replay asks every read it sends to be answered',
         );
       }
       text.writeln(
