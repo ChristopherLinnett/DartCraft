@@ -1,6 +1,8 @@
 // A recorded session of the engine's own command line, replayed: the stand-in the controllers'
 // tests run over. It answers each call with the line the engine answered it with, at the point of
-// the session the call was made at, and refuses a call the recording does not hold next.
+// the session the call was made at, and refuses a call the recording does not hold next. A call the
+// engine refused it throws as the typed error the SDKs throw, of the kind and in the sentence the
+// parent's host command line answered it with, which the recording holds beside the session.
 
 import 'dart:convert';
 import 'dart:io';
@@ -11,6 +13,9 @@ import 'package:effects_dart/src/state/document_reads.dart';
 import 'package:effects_dart/src/state/json_value.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../example/integration_test/recorded_commands.dart' show Refusal;
+import '../../example/integration_test/refusal_kind.dart';
+import '../../tool/record_sessions.dart' show refusalsKey;
 import 'reads.dart';
 import 'recorded_engine.dart';
 import 'recording_transport.dart';
@@ -34,7 +39,7 @@ const String _mergeKey = 'merge';
 
 /// One line of a session: what was sent and what the engine answered.
 final class SessionLine {
-  SessionLine._(this.number, this.sent, String answered)
+  SessionLine._(this.number, this.sent, String answered, this.refusal)
     : reply = asBridgeAnswers(_toolOf(sent), answered);
 
   static String _toolOf(Map<String, Object?> sent) => switch (sent) {
@@ -92,6 +97,51 @@ final class SessionLine {
     {'result': {'isError': final bool isError}} => isError,
     _ => throw TestFailure('line $number of the session was not answered'),
   };
+
+  /// How the SDKs refuse the line's command, as the parent's host command line answered it, for a
+  /// command the engine refused; `null` for every other line.
+  final Refusal? refusal;
+}
+
+/// Matches the typed error [session] threw for the command it answered last: of the kind and in
+/// the sentence its recording holds for that line, as [refusalKind] names a typed error's kind.
+/// What a recorded refusal is held by in a test, read from the recording when the error comes, so
+/// no test writes the kind or the words of a refusal itself.
+Matcher refusedAsRecorded(RecordedSession session) =>
+    _RefusedAsRecorded(session);
+
+final class _RefusedAsRecorded extends Matcher {
+  const _RefusedAsRecorded(this.session);
+
+  final RecordedSession session;
+
+  /// The refusal the recording holds for the command the session answered last.
+  Refusal? get _recorded => session.answered.lastOrNull?.line.refusal;
+
+  @override
+  bool matches(Object? item, Map<Object?, Object?> matchState) {
+    final Refusal? recorded = _recorded;
+    return item is CraftException &&
+        recorded != null &&
+        refusalKind(item) == recorded.kind &&
+        item.message == recorded.message;
+  }
+
+  @override
+  Description describe(Description description) => description.add(
+    'the refusal the session ${session.name} recorded for its last command: '
+    '${_recorded ?? 'none'}',
+  );
+
+  @override
+  Description describeMismatch(
+    Object? item,
+    Description mismatchDescription,
+    Map<Object?, Object?> matchState,
+    bool verbose,
+  ) => mismatchDescription.add(
+    item is CraftException ? 'is ${asRefusal(item)}' : 'is no typed error',
+  );
 }
 
 /// The line the engine answered the first command of the case [name] of the session [session]
@@ -195,15 +245,71 @@ final class RecordedSession {
     if (steps.length != replies.length) {
       throw TestFailure('the session $name has not a reply for each step');
     }
-    return List<SessionLine>.unmodifiable(<SessionLine>[
-      for (int index = 0; index < steps.length; index++)
-        SessionLine._(
-          index + 1,
-          jsonDecode(steps[index]) as Map<String, Object?>,
-          replies[index],
-        ),
-    ]);
+    final Map<int, Refusal> refusals = _refusalsOf(name);
+    final List<SessionLine> lines = List<SessionLine>.unmodifiable(
+      <SessionLine>[
+        for (int index = 0; index < steps.length; index++)
+          SessionLine._(
+            index + 1,
+            jsonDecode(steps[index]) as Map<String, Object?>,
+            replies[index],
+            refusals.remove(index + 1),
+          ),
+      ],
+    );
+    // A command the engine refused is thrown as the SDKs refuse it, so each needs the refusal the
+    // parent's host command line gave it, and no other line has one.
+    for (final SessionLine line in lines) {
+      final bool refusedCommand = line.command != null && line.isRefusal;
+      if (refusedCommand != (line.refusal != null)) {
+        throw TestFailure(
+          refusedCommand
+              ? 'line ${line.number} of the session $name runs a command the engine refused, '
+                    'and the recordings hold no refusal of the SDKs for it: record the session '
+                    'again with tool/record_sessions.dart'
+              : 'the recordings hold a refusal of the SDKs for line ${line.number} of the '
+                    'session $name, which runs no command the engine refused',
+        );
+      }
+    }
+    if (refusals.isNotEmpty) {
+      throw TestFailure(
+        'the recordings hold a refusal of the SDKs for lines the session $name does not hold: '
+        '${refusals.keys.join(', ')}',
+      );
+    }
+    return lines;
   }();
+
+  /// The refusals the index lists for the session [name], by the line each is of, read as the
+  /// recorder writes them ([refusalsKey]).
+  static Map<int, Refusal> _refusalsOf(String name) {
+    final Object? entry = (recordingsIndex()['sessions']! as List<Object?>)
+        .firstWhere(
+          (Object? session) => session is Map && session['name'] == name,
+          orElse: () =>
+              throw TestFailure('the recordings list no session $name'),
+        );
+    final Map<int, Refusal> refusals = <int, Refusal>{};
+    for (final Object? listed
+        in (entry! as Map<String, Object?>)[refusalsKey] as List<Object?>? ??
+            const <Object?>[]) {
+      if (listed
+          case {
+            'line': final int line,
+            Refusal.answerKey: final Object? refused,
+          }
+          when Refusal.fromJson(refused) != null) {
+        refusals[line] = Refusal.fromJson(refused)!;
+      } else {
+        throw TestFailure(
+          'the recordings list a refusal of the session $name that is no line and refusal: '
+          '$listed',
+        );
+      }
+    }
+    return refusals;
+  }
 
   /// Every line of the session, its marks among them, in the order it was recorded.
   List<SessionLine> get everyLine => _lines;
@@ -325,13 +431,10 @@ final class RecordedSession {
     answered.add((command: command, params: sentParams, line: line));
     _next = index + 1;
     _readFrom(_next);
-    final String text = line.text;
-    if (line.isRefusal) {
-      // The words are the engine's own. Which kind of failure the bridge makes of them is the
-      // parent's to say, on a device: here every refusal is the failed command it is.
-      throw CommandFailedException(command, text, message: '$command: $text');
+    if (line.refusal case final Refusal refusal) {
+      throw typedRefusal(refusal, command);
     }
-    return jsonDecode(text);
+    return jsonDecode(line.text);
   }
 
   /// [params] with the key of the undo step a controller made up replaced by the one the recipe

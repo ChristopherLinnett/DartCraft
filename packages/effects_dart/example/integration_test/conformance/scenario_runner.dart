@@ -19,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart' show TestFailure;
 import 'package:integration_waits/waits.dart';
 
 import '../pixels.dart';
+import '../refusal_kind.dart';
 import '../support.dart' show namesIn;
 import 'corpus.dart';
 import 'corpus_files.dart' show containerMarker;
@@ -135,27 +136,11 @@ Folders engineFolders(String container, {String? plugins}) {
   );
 }
 
-/// The kind of [error], as the plug-in's callers tell failures apart and the corpus's expectations
-/// name them. Exhaustive, so a kind the core gains is named here before this builds.
-String kindOf(CraftException error) => switch (error) {
-  InvalidParamsException() => 'InvalidParams',
-  CommandFailedException() => 'CommandFailed',
-  NotFoundException() => 'NotFound',
-  UnsupportedException() => 'Unsupported',
-  CancelledException() => 'Cancelled',
-  IoException() => 'Io',
-  GpuException() => 'Gpu',
-  ReplyTooLargeException() => 'ReplyTooLarge',
-  InternalErrorException() => 'Internal',
-  BusyException() => 'Busy',
-  ProjectReplacedException() => 'ProjectReplaced',
-};
-
 /// A call that failed, as the document its step prints: a failure is an answer a scenario can
 /// check, as the desktop's is.
 Map<String, Object?> documentOf(CraftException error) => <String, Object?>{
   'error': error.message,
-  'kind': kindOf(error),
+  'kind': refusalKind(error),
 };
 
 /// An index into an array as RFC 6901 writes one: decimal digits with no leading zero, where Dart's

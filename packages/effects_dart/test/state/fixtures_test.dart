@@ -13,8 +13,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../example/integration_test/conformance/corpus_files.dart'
     show containerMarker;
+import '../../example/integration_test/recorded_commands.dart' show Refusal;
 import '../../tool/record_sessions.dart'
-    show crc32Of, picturesKey, refusedKey, tinyPicture;
+    show crc32Of, picturesKey, refusalsKey, refusedKey, tinyPicture;
 import '../support/recorded_engine.dart';
 
 void main() {
@@ -193,7 +194,8 @@ void main() {
   group('a recorded session', () {
     test('is listed: the controllers\' two, the one of none, the three of the '
         'history, of a layer\'s time and of the jobs, the scene that reaches '
-        'every field, and the inspector\'s scene of its every call', () {
+        'every field, the inspector\'s scene of its every call, and the '
+        'refusals the example\'s stand-ins of the engine make', () {
       expect(
         sessions.map((Map<String, Object?> session) => session['name']),
         <String>[
@@ -205,6 +207,7 @@ void main() {
           'st35.jobs',
           'st4.scene',
           'ed.inspector',
+          'ed.refusals',
         ],
       );
     });
@@ -255,6 +258,47 @@ void main() {
         expect(session[refusedKey] ?? <int>[], refused, reason: name);
       }
     });
+
+    test(
+      'holds, for each line it lists as refused and for no other, the kind '
+      'and the sentence the SDKs refuse it with, in the order of the lines',
+      () {
+        int listed = 0;
+        for (final Map<String, Object?> session in sessions) {
+          final String name = session['name']! as String;
+          final List<Object?> refusals =
+              session[refusalsKey] as List<Object?>? ?? const <Object?>[];
+          expect(
+            <Object?>[
+              for (final Object? refusal in refusals)
+                (refusal! as Map<String, Object?>)['line'],
+            ],
+            session[refusedKey] ?? <int>[],
+            reason: name,
+          );
+          for (final Object? refusal in refusals) {
+            expect(
+              refusal,
+              isA<Map<String, Object?>>()
+                  .having(
+                    (Map<String, Object?> entry) => entry.keys,
+                    'its keys',
+                    <String>['line', Refusal.answerKey],
+                  )
+                  .having(
+                    (Map<String, Object?> entry) =>
+                        Refusal.fromJson(entry[Refusal.answerKey]),
+                    'its refusal',
+                    isNotNull,
+                  ),
+              reason: name,
+            );
+            listed++;
+          }
+        }
+        expect(listed, greaterThan(0), reason: 'the sessions record refusals');
+      },
+    );
 
     test('holds replies that are the same line when read and written again, so '
         'a named change writes a reply as the engine does', () {

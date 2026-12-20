@@ -6,6 +6,7 @@
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../integration_test/recorded_refusals.dart' show recordedAs;
 import 'stand_in_engine.dart';
 
 void main() {
@@ -87,12 +88,11 @@ void main() {
             as String;
     final String original = idOf(0);
     final String solid = idOf(1);
+    // The engine's words for a refusal of the call's parameters name the refusal the recordings
+    // hold the SDKs giving, the states' ids among them: the stand-in counts its states from its
+    // first as a fresh engine does.
     Matcher refusedIn(String command, String reason) => throwsA(
-      isA<CommandFailedException>().having(
-        (CommandFailedException e) => e.message,
-        'message',
-        StandInHistory.refusedParams(command, reason).message,
-      ),
+      recordedAs(command, 'invalid parameters for `$command`: $reason'),
     );
 
     for (final String command in <String>[

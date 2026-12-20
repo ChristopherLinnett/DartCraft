@@ -7,6 +7,8 @@
 // integration tests that hold the recordings to a real engine, and it imports nothing of the
 // package, so that all of them can read it.
 
+import 'dart:convert';
+
 /// The kind of [value]: the word a shape holds for it. A whole number and a fraction are both a
 /// `number`: a shape says what a reply is made of, never how the engine wrote a number of it.
 String kindOf(Object? value) => switch (value) {
@@ -38,11 +40,23 @@ String itemPath(String path) => '$path[]';
 /// reply may hold none of them, and so no read is held to find one.
 bool isEntryPath(String path) => path.endsWith('[]') || path.endsWith('{id}');
 
-/// Every field path of [json], with the kinds of value the paths held.
-Map<String, Set<String>> shapeOf(Object? json) {
+/// The word a shape of values holds for [value], where a comparison holds what a field says and not
+/// only what it is made of, as a refusal's kind and words are held: an object or a list by its
+/// kind, since its fields are held one by one, and any other value as JSON writes it.
+String valueWord(Object? value) => switch (value) {
+  Map<String, Object?>() || List<Object?>() => kindOf(value),
+  _ => jsonEncode(value),
+};
+
+/// Every field path of [json], with the words [word] gives the values the paths held: their kinds,
+/// unless another word is asked for.
+Map<String, Set<String>> shapeOf(
+  Object? json, {
+  String Function(Object? value) word = kindOf,
+}) {
   final Map<String, Set<String>> shape = <String, Set<String>>{};
   void walk(Object? value, String path) {
-    shape.putIfAbsent(path, () => <String>{}).add(kindOf(value));
+    shape.putIfAbsent(path, () => <String>{}).add(word(value));
     switch (value) {
       case final Map<String, Object?> object:
         for (final MapEntry<String, Object?> field in object.entries) {
@@ -133,14 +147,21 @@ List<String> shapeDifferences(
 /// then each field one of them holds and the other does not, and each field found as other kinds.
 /// Empty when the two are of one kind and made of the same fields, each of the same kinds, whatever
 /// their values.
-List<String> shapeMismatches(Object? recorded, Object? live) {
+///
+/// With [word] [valueWord], each field is held to what it says too, so two values differ where
+/// their fields do, to the letter.
+List<String> shapeMismatches(
+  Object? recorded,
+  Object? live, {
+  String Function(Object? value) word = kindOf,
+}) {
   List<String> sorted(Set<String> kinds) => kinds.toList()..sort();
   final List<String> mismatches = <String>[
-    if (kindOf(live) != kindOf(recorded))
-      'the reply is ${kindOf(live)} where the recording holds ${kindOf(recorded)}',
+    if (word(live) != word(recorded))
+      'the reply is ${word(live)} where the recording holds ${word(recorded)}',
   ];
-  final Map<String, Set<String>> recordedShape = shapeOf(recorded);
-  final Map<String, Set<String>> liveShape = shapeOf(live);
+  final Map<String, Set<String>> recordedShape = shapeOf(recorded, word: word);
+  final Map<String, Set<String>> liveShape = shapeOf(live, word: word);
   for (final String path in <String>{
     ...recordedShape.keys,
     ...liveShape.keys,

@@ -19,7 +19,8 @@ import 'support/recorded_engine.dart' show fixtures;
 
 /// A stand-in for the engine's command line: it answers each line it is sent with a reply that
 /// holds the line's id and, in a result, an address that differs in every run, and it ends when
-/// its input does, or within 5 seconds of hearing nothing. A line of the method `where` is answered
+/// its input does, or within 5 seconds of hearing nothing. A line of the method `refuse`, and a
+/// call of a command whose id begins `refuse.`, is refused. A line of the method `where` is answered
 /// with the arguments the stand-in was started with, whether the line named [tinyPicture] by its
 /// path in the folder the stand-in runs in and held no marker, and that folder's path twice: in a
 /// string of the reply, and in a string of the JSON text one of its strings holds. A line of the
@@ -32,7 +33,7 @@ while IFS= read -r -t 5 line; do
   id=$(printf '%s' "$line" | sed -E 's/^\{"jsonrpc":"2.0","id":("[^"]*"|[0-9]+),.*/\1/')
   if [[ "$line" == *'"method":"fail"'* ]]; then
     printf '{"error":{"message":"refused"},"id":%s,"jsonrpc":"2.0"}\n' "$id"
-  elif [[ "$line" == *'"method":"refuse"'* ]]; then
+  elif [[ "$line" == *'"method":"refuse"'* || "$line" == *'"id":"refuse.'* ]]; then
     printf '{"id":%s,"jsonrpc":"2.0","result":{"isError":true}}\n' "$id"
   elif [ "${line:0:1}" = '[' ]; then
     answers=''
@@ -88,7 +89,9 @@ Directory scratchFixtures({int sessions = 2}) {
   index['sessions'] = kept;
   // The stand-in refuses no line of a session, which the index lists refusals of.
   for (final Object? session in kept) {
-    (session! as Map<String, Object?>).remove(refusedKey);
+    (session! as Map<String, Object?>)
+      ..remove(refusedKey)
+      ..remove(refusalsKey);
   }
   for (final Object? session in kept) {
     for (final String part in <String>['steps', 'replies']) {
@@ -131,6 +134,46 @@ Directory scratchFixtures({int sessions = 2}) {
   return scratch;
 }
 
+/// A session of its own the scratch [fixtures] list last, named `own`, whose lines are [steps] and
+/// whose index entry lists [refused] as refused, its replies not recorded yet.
+void addSession(
+  Directory fixtures,
+  List<String> steps, {
+  List<int> refused = const <int>[],
+}) {
+  final File sent = File(p.join(fixtures.path, 'own.steps.jsonl'))
+    ..writeAsStringSync('${steps.join('\n')}\n');
+  final File answered = File(p.join(fixtures.path, 'own.replies.jsonl'))
+    ..createSync();
+  final Map<String, Object?> index = readIndex(fixtures);
+  (index['sessions']! as List<Object?>).add(<String, Object?>{
+    'name': 'own',
+    'steps': entryOf(sent),
+    'replies': entryOf(answered),
+    refusedKey: refused,
+  });
+  File(p.join(fixtures.path, recordingIndex))
+      .writeAsStringSync(indexText(index));
+}
+
+/// A line of a session that runs [command] with [params], numbered [id].
+String commandLine(int id, String command, [String params = '{}']) =>
+    '{"jsonrpc":"2.0","id":$id,"method":"tools/call","params":{"name":"command_run",'
+    '"arguments":{"id":"$command","params":$params}}}';
+
+/// The lines of the session [addSession] makes in the tests of its refusals: a mark, a read, a
+/// command that names a file of the folder it runs in, a command the engine refuses, a mark, the
+/// jobs' read and another command it refuses.
+final List<String> ownSession = <String>[
+  mark('setup: own'),
+  call(2),
+  commandLine(3, 'comp.new', '{"name":"A","path":"<container>/tiny.png"}'),
+  commandLine(4, 'refuse.NotFound', '{"layer":9}'),
+  mark('case: own'),
+  commandLine(6, 'jobs.list'),
+  commandLine(7, 'refuse.CommandFailed'),
+];
+
 /// The stand-in engine as a file, or the engine [script] says as one.
 File engineFile([String script = standInEngine]) {
   final Directory scratch = Directory.systemTemp.createTempSync(
@@ -143,16 +186,54 @@ File engineFile([String script = standInEngine]) {
   return file;
 }
 
+/// A stand-in for the parent's host command line of the SDKs' answers: started with [answersFlag]
+/// in a folder that holds [tinyPicture], or it says what it lacks and ends, it answers each call it
+/// is sent on a line of its own, and it ends when its input does, or within 5 seconds of hearing
+/// nothing. A call of a command whose id begins `refuse.` is refused, in the kind the id names after
+/// it and a sentence that names the folder it runs in; every other call is answered with a reply.
+/// It never starts the real program.
+const String standInAnswers = r'''#!/bin/bash
+[ "$*" = "--answers" ] || { echo "not asked for answers: $*" >&2; exit 3; }
+[ -f tiny.png ] || { echo "no tiny.png in $(pwd -P)" >&2; exit 4; }
+while IFS= read -r -t 5 line; do
+  if [[ "$line" =~ \"command\":\"refuse\.([A-Za-z]+)\" ]]; then
+    printf '{"refused":{"kind":"%s","message":"cannot read %s/gone.png"}}\n' "${BASH_REMATCH[1]}" "$(pwd -P)"
+  else
+    printf '{"comp":1}\n'
+  fi
+done
+''';
+
+/// The stand-in of the parent's host command line as a file, or the one [script] says as one.
+File answersFile([String script = standInAnswers]) {
+  final Directory scratch = Directory.systemTemp.createTempSync(
+    'stand-in-answers-',
+  );
+  addTearDown(() => scratch.deleteSync(recursive: true));
+  final File file = File(
+    p.join(scratch.path, 'craftbridge-effects-conformance'),
+  )..writeAsStringSync(script);
+  Process.runSync('chmod', <String>['+x', file.path]);
+  return file;
+}
+
 /// The command [record_sessions.dart] is handed a move of the pin: the folder of a built parent
-/// that holds [script] as the engine's command line and names [engine] as its engine, which is
-/// what the command reads the commit it records at from.
-Directory builtParent(String script, String engine) {
+/// that holds [script] as the engine's command line, the stand-in of the host command line of the
+/// SDKs' answers unless [answers] is false, and names [engine] as its engine, which is what the
+/// command reads the commit it records at from.
+Directory builtParent(String script, String engine, {bool answers = true}) {
   final Directory built = Directory.systemTemp.createTempSync('built-parent-');
   addTearDown(() => built.deleteSync(recursive: true));
   final File command = File(p.join(built.path, builtParentCommandLine))
     ..createSync(recursive: true)
     ..writeAsStringSync(script);
   Process.runSync('chmod', <String>['+x', command.path]);
+  if (answers) {
+    final File host = File(p.join(built.path, builtParentAnswers))
+      ..createSync(recursive: true)
+      ..writeAsStringSync(standInAnswers);
+    Process.runSync('chmod', <String>['+x', host.path]);
+  }
   File(p.join(built.path, builtParentModels, 'api-surface.json'))
     ..createSync(recursive: true)
     ..writeAsStringSync('{"pin": "$engine"}');
@@ -715,7 +796,13 @@ void main() {
           if (file.path.endsWith('.steps.jsonl'))
             file.path: (file as File).readAsStringSync(),
       };
-      await record(engineFile(), fixtures, 'abc123', pause: noPause);
+      await record(
+        engineFile(),
+        fixtures,
+        'abc123',
+        answers: answersFile(),
+        pause: noPause,
+      );
       final Map<String, Object?> index = readIndex(fixtures);
       expect(index[recordingEngineKey], 'abc123');
       // Every note and every recipe stay as they were: only the engine, the numbers of each
@@ -797,7 +884,13 @@ void main() {
     test('keeps as a single reply the line of the answers to a recipe that the index names, '
         'a batch\'s whole, and makes the pictures a recipe lists', () async {
       final Directory fixtures = scratchFixtures(sessions: 1);
-      await record(engineFile(), fixtures, 'abc123', pause: noPause);
+      await record(
+        engineFile(),
+        fixtures,
+        'abc123',
+        answers: answersFile(),
+        pause: noPause,
+      );
       Object? kept(String file) =>
           jsonDecode(File(p.join(fixtures.path, file)).readAsStringSync());
       expect(kept('scene.call.json'), containsPair('id', 2));
@@ -832,7 +925,13 @@ void main() {
         entryIn(index, 'recipes')[refusedKey] = refused;
         File(p.join(fixtures.path, recordingIndex))
             .writeAsStringSync(indexText(index));
-        return record(engineFile(), fixtures, 'abc123', pause: noPause);
+        return record(
+          engineFile(),
+          fixtures,
+          'abc123',
+          answers: answersFile(),
+          pause: noPause,
+        );
       }
 
       await expectLater(
@@ -861,7 +960,13 @@ void main() {
         File(p.join(fixtures.path, recordingIndex))
             .writeAsStringSync(indexText(index));
         await expectLater(
-          () => record(engineFile(), fixtures, 'abc123', pause: noPause),
+          () => record(
+            engineFile(),
+            fixtures,
+            'abc123',
+            answers: answersFile(),
+            pause: noPause,
+          ),
           throwsA(
             isA<RecordingFailure>().having(
               (RecordingFailure failure) => failure.message,
@@ -874,6 +979,119 @@ void main() {
           ),
           reason: 'line $line',
         );
+      }
+    });
+
+    test('writes, for each line a session lists as refused, the kind and the sentence the '
+        'parent\'s host command line refuses it with, the folder it ran in written back, and no '
+        'refusal for a session that lists none', () async {
+      final Directory fixtures = scratchFixtures(sessions: 1);
+      addSession(fixtures, ownSession, refused: <int>[4, 7]);
+      await record(
+        engineFile(),
+        fixtures,
+        'abc123',
+        answers: answersFile(),
+        pause: noPause,
+      );
+      final Map<String, Object?> index = readIndex(fixtures);
+      expect(entryNamed(index, 'sessions', 'own')[refusalsKey], <Object?>[
+        <String, Object?>{
+          'line': 4,
+          'refused': <String, Object?>{
+            'kind': 'NotFound',
+            'message': 'cannot read <container>/gone.png',
+          },
+        },
+        <String, Object?>{
+          'line': 7,
+          'refused': <String, Object?>{
+            'kind': 'CommandFailed',
+            'message': 'cannot read <container>/gone.png',
+          },
+        },
+      ]);
+      expect(
+        entryNamed(index, 'sessions', 'ct.timeline').containsKey(refusalsKey),
+        isFalse,
+      );
+    });
+
+    test('sends the parent\'s host command line each line of a session that runs a command, the '
+        'jobs\' read among them, as an exec sends it, with the folder it runs in written in, and '
+        'nothing else', () async {
+      final Directory fixtures = scratchFixtures(sessions: 1);
+      addSession(fixtures, ownSession, refused: <int>[4, 7]);
+      final File heard = File(p.join(fixtures.path, 'heard'));
+      await record(
+        engineFile(),
+        fixtures,
+        'abc123',
+        answers: answersFile(
+          standInAnswers.replaceFirst(
+            'while IFS= read -r -t 5 line; do\n',
+            'while IFS= read -r -t 5 line; do\n'
+                '  printf \'%s\\n\' "\$line" >> "${heard.path}"\n'
+                '  printf \'%s\\n\' "\$(pwd -P)" >> "${heard.path}.folder"\n',
+          ),
+        ),
+        pause: noPause,
+      );
+      final String folder = File('${heard.path}.folder')
+          .readAsLinesSync()
+          .first;
+      expect(heard.readAsLinesSync(), <String>[
+        'exec {"command":"comp.new","params":{"name":"A","path":"$folder/tiny.png"}}',
+        'exec {"command":"refuse.NotFound","params":{"layer":9}}',
+        'exec {"command":"jobs.list","params":{}}',
+        'exec {"command":"refuse.CommandFailed","params":{}}',
+      ]);
+    });
+
+    test('fails, naming the session and the line, when the parent\'s host command line refuses '
+        'a line the index does not list, or answers one it lists, and writes nothing', () async {
+      // Where the engine's command line refuses a call: the lines the index lists, so that the
+      // host command line is what fails the recording.
+      const String refusedByTheEngine = '"\$line" == *\'"id":"refuse.\'*';
+      for (final (List<int> refused, String engineRefuses, String failure)
+          in <(List<int>, String, String)>[
+            (
+              <int>[4],
+              '"\$line" == *\'"id":"refuse.NotFound"\'*',
+              'own, line 7: the parent\'s host command line refused the line: '
+                  '{"refused":{"kind":"CommandFailed","message":',
+            ),
+            (
+              <int>[3, 4, 7],
+              '$refusedByTheEngine || "\$line" == *\'"id":3,\'*',
+              'own, line 3: the index lists the line as refused, and the parent\'s host command '
+                  'line answered it: {"comp":1}',
+            ),
+          ]) {
+        // The session of its own alone, so the engine's refusals named here meet no other.
+        final Directory fixtures = scratchFixtures(sessions: 0);
+        addSession(fixtures, ownSession, refused: refused);
+        final String before = filesOf(fixtures);
+        await expectLater(
+          () => record(
+            engineFile(
+              standInEngine.replaceFirst(refusedByTheEngine, engineRefuses),
+            ),
+            fixtures,
+            'abc123',
+            answers: answersFile(),
+            pause: noPause,
+          ),
+          throwsA(
+            isA<RecordingFailure>().having(
+              (RecordingFailure failure) => failure.message,
+              'message',
+              startsWith(failure),
+            ),
+          ),
+          reason: '$refused',
+        );
+        expect(filesOf(fixtures), before, reason: '$refused');
       }
     });
 
@@ -1031,6 +1249,7 @@ void main() {
               File('/nowhere/effectcraft-cli'),
               fixtures,
               'abc123',
+              answers: answersFile(),
               pause: noPause,
             ),
             throwsA(
@@ -1055,7 +1274,13 @@ void main() {
       );
       final String before = filesOf(fixtures);
       await expectLater(
-        () => record(engineFile(), fixtures, 'abc123', pause: noPause),
+        () => record(
+          engineFile(),
+          fixtures,
+          'abc123',
+          answers: answersFile(),
+          pause: noPause,
+        ),
         throwsA(refusedIn('scene, line 4')),
       );
       expect(filesOf(fixtures), before);
@@ -1078,7 +1303,13 @@ void main() {
       );
       final String before = filesOf(fixtures);
       await expectLater(
-        () => record(engineFile(), fixtures, 'abc123', pause: noPause),
+        () => record(
+          engineFile(),
+          fixtures,
+          'abc123',
+          answers: answersFile(),
+          pause: noPause,
+        ),
         throwsA(refusedIn('ct.inspector, line 3')),
       );
       expect(filesOf(fixtures), before);
@@ -1093,7 +1324,13 @@ void main() {
           (first['steps']! as Map<String, Object?>)['file']! as String;
       File(p.join(fixtures.path, recipe)).deleteSync();
       await expectLater(
-        () => record(engineFile(), fixtures, 'abc123', pause: noPause),
+        () => record(
+          engineFile(),
+          fixtures,
+          'abc123',
+          answers: answersFile(),
+          pause: noPause,
+        ),
         throwsA(
           isA<RecordingFailure>().having(
             (RecordingFailure failure) => failure.message,
@@ -1104,7 +1341,13 @@ void main() {
       );
       File(p.join(fixtures.path, recordingIndex)).writeAsStringSync('{');
       await expectLater(
-        () => record(engineFile(), fixtures, 'abc123', pause: noPause),
+        () => record(
+          engineFile(),
+          fixtures,
+          'abc123',
+          answers: answersFile(),
+          pause: noPause,
+        ),
         throwsA(
           isA<RecordingFailure>().having(
             (RecordingFailure failure) => failure.message,
@@ -1115,7 +1358,13 @@ void main() {
       );
       File(p.join(fixtures.path, recordingIndex)).deleteSync();
       await expectLater(
-        () => record(engineFile(), fixtures, 'abc123', pause: noPause),
+        () => record(
+          engineFile(),
+          fixtures,
+          'abc123',
+          answers: answersFile(),
+          pause: noPause,
+        ),
         throwsA(
           isA<RecordingFailure>().having(
             (RecordingFailure failure) => failure.message,
@@ -1134,8 +1383,20 @@ void main() {
       () async {
         final Directory first = scratchFixtures(sessions: 1);
         final Directory second = scratchFixtures(sessions: 1);
-        await record(engineFile(), first, 'abc123', pause: noPause);
-        await record(engineFile(), second, 'abc123', pause: noPause);
+        await record(
+          engineFile(),
+          first,
+          'abc123',
+          answers: answersFile(),
+          pause: noPause,
+        );
+        await record(
+          engineFile(),
+          second,
+          'abc123',
+          answers: answersFile(),
+          pause: noPause,
+        );
         final String repliesFile =
             (((readIndex(first)['sessions']! as List<Object?>).single!
                         as Map<String, Object?>)['replies']!
@@ -1177,6 +1438,7 @@ void main() {
         engineFile(),
         fixtures,
         pinned,
+        answers: answersFile(),
         pause: noPause,
         only: <String>{'ct.timeline'},
       );
@@ -1223,6 +1485,7 @@ void main() {
         engineFile(),
         fixtures,
         listed[recordingEngineKey]! as String,
+        answers: answersFile(),
         pause: noPause,
         only: <String>{'scene', 'ct.inspector'},
       );
@@ -1279,6 +1542,7 @@ void main() {
             File('/nowhere/effectcraft-cli'),
             fixtures,
             readIndex(fixtures)[recordingEngineKey]! as String,
+            answers: answersFile(),
             pause: noPause,
             only: only.toSet(),
           ),
@@ -1304,6 +1568,7 @@ void main() {
           File('/nowhere/effectcraft-cli'),
           fixtures,
           'abc123',
+          answers: answersFile(),
           pause: noPause,
           only: <String>{'ct.timeline'},
         ),
@@ -1347,6 +1612,7 @@ void main() {
               engineFile(engineThatSaysItRan(ran)),
               fixtures,
               readIndex(fixtures)[recordingEngineKey]! as String,
+              answers: answersFile(),
               pause: noPause,
               only: <String>{'ct.timeline'},
             ),
@@ -1399,6 +1665,7 @@ void main() {
         ),
         fixtures,
         listed[recordingEngineKey]! as String,
+        answers: answersFile(),
         pause: noPause,
         only: <String>{'ct.timeline'},
       );
@@ -1419,6 +1686,178 @@ void main() {
         holds['replies'],
         entryOf(File(p.join(fixtures.path, repliesFileOf(entry)))),
       );
+    });
+  });
+
+  group('the SDKs\' refusals', () {
+    test('are asked of each line of a session that runs a command, as an exec sends it, by the '
+        'number of the line, and of no mark and no other read', () {
+      expect(execCalls(ownSession), <({int line, String text})>[
+        (
+          line: 3,
+          text: 'exec {"command":"comp.new","params":{"name":"A","path":"<container>/tiny.png"}}',
+        ),
+        (
+          line: 4,
+          text: 'exec {"command":"refuse.NotFound","params":{"layer":9}}',
+        ),
+        (line: 6, text: 'exec {"command":"jobs.list","params":{}}'),
+        (line: 7, text: 'exec {"command":"refuse.CommandFailed","params":{}}'),
+      ]);
+    });
+
+    test('refuse, by its line, a session that writes a whole number as a real one, which an '
+        'app\'s exec writes whole, and take a real one that is not whole', () {
+      for (final String value in <String>[
+        '50.0',
+        '[1, 2.0]',
+        '{"a": {"b": -3.0}}',
+      ]) {
+        expect(
+          () => execCalls(<String>[
+            mark('setup: own'),
+            commandLine(2, 'prop.set', '{"value":$value}'),
+          ]),
+          throwsA(
+            isA<RecordingFailure>().having(
+              (RecordingFailure failure) => failure.message,
+              'message',
+              startsWith('line 2 holds '),
+            ),
+          ),
+          reason: value,
+        );
+      }
+      expect(
+        execCalls(<String>[commandLine(1, 'prop.set', '{"value":[50,2.5]}')]),
+        <({int line, String text})>[
+          (
+            line: 1,
+            text: 'exec {"command":"prop.set","params":{"value":[50,2.5]}}',
+          ),
+        ],
+      );
+    });
+
+    const List<({int line, String text})> calls = <({int line, String text})>[
+      (line: 3, text: 'exec a'),
+      (line: 4, text: 'exec b'),
+    ];
+    const String refusal =
+        '{"refused":{"kind":"NotFound","message":"no /run/rec-q7/a.png"}}';
+
+    test(
+      'are each listed line\'s kind and sentence, with the folder written back',
+      () {
+        expect(
+          checkRefusals(
+            's',
+            calls,
+            <String>['{"comp":1}', refusal],
+            folder: '/run/rec-q7',
+            refused: <int>[4],
+          ),
+          <Object?>[
+            <String, Object?>{
+              'line': 4,
+              'refused': <String, Object?>{
+                'kind': 'NotFound',
+                'message': 'no <container>/a.png',
+              },
+            },
+          ],
+        );
+      },
+    );
+
+    for (final (
+          String what,
+          List<String> answered,
+          List<int> refused,
+          String failure,
+        )
+        in <(String, List<String>, List<int>, String)>[
+          (
+            'a refusal of a line the index does not list',
+            <String>['{"comp":1}', refusal],
+            <int>[],
+            "s, line 4: the parent's host command line refused the line: $refusal",
+          ),
+          (
+            'an answer to a line it lists',
+            <String>['{"comp":1}', refusal],
+            <int>[3, 4],
+            "s, line 3: the index lists the line as refused, and the parent's host command line "
+                'answered it: {"comp":1}',
+          ),
+          (
+            'a listed line it was not sent',
+            <String>['{"comp":1}', refusal],
+            <int>[2, 4],
+            "s, line 2: the index lists the line as refused, and it runs no command the parent's "
+                'host command line is sent',
+          ),
+          (
+            'an answer that is no JSON',
+            <String>['{"comp":1}', 'refused'],
+            <int>[4],
+            "s, line 4: the parent's host command line answered no JSON: refused",
+          ),
+          (
+            'answers that are not one for each call',
+            <String>[refusal],
+            <int>[4],
+            "s: the parent's host command line gave 1 answers to 2 calls",
+          ),
+          (
+            'a refusal that names the folder in a way that is not written back',
+            <String>[
+              '{"comp":1}',
+              '{"refused":{"kind":"NotFound","message":"no rec-q7/a.png"}}',
+            ],
+            <int>[4],
+            'line 4: the engine named the folder it ran in, /run/rec-q7, in a way',
+          ),
+        ]) {
+      test('fail the recording by name for $what', () {
+        expect(
+          () => checkRefusals(
+            's',
+            calls,
+            answered,
+            folder: '/run/rec-q7',
+            refused: refused,
+          ),
+          throwsA(
+            isA<RecordingFailure>().having(
+              (RecordingFailure failure) => failure.message,
+              'message',
+              startsWith(failure),
+            ),
+          ),
+        );
+      });
+    }
+
+    test('are answered by a refusal alone, an object of the refusal and nothing else', () {
+      for (final String answer in <String>[
+        '{"refused":{"kind":"NotFound","message":"x"},"comp":1}',
+        '{"refused":{"kind":"NotFound"}}',
+        '{"refused":"NotFound"}',
+        '[{"refused":{"kind":"NotFound","message":"x"}}]',
+      ]) {
+        expect(
+          checkRefusals(
+            's',
+            calls,
+            <String>['{"comp":1}', answer],
+            folder: '/run/rec-q7',
+            refused: const <int>[],
+          ),
+          isEmpty,
+          reason: '$answer is a reply',
+        );
+      }
     });
   });
 
@@ -1447,6 +1886,33 @@ void main() {
           "tool/record_sessions.dart: the built parent in ${built.path} holds no engine's command line "
           '($builtParentCommandLine): it was built before the command made one, and the command adds it '
           'to a parent built before: $parentBuildCommand ',
+        ),
+      );
+      expect(filesOf(fixtures), before);
+    });
+
+    test('refuses a parent built before it held the host command line of the SDKs\' answers, '
+        'naming it, and records nothing', () async {
+      final Directory fixtures = scratchFixtures();
+      final String before = filesOf(fixtures);
+      final Directory built = builtParent(
+        standInEngine,
+        readIndex(fixtures)[recordingEngineKey]! as String,
+        answers: false,
+      );
+      final ProcessResult result = await Process.run('dart', <String>[
+        'run',
+        'tool/record_sessions.dart',
+        built.path,
+        fixtures.path,
+      ]);
+      expect(result.exitCode, 1);
+      expect(
+        result.stderr,
+        startsWith(
+          'tool/record_sessions.dart: the built parent in ${built.path} holds no host command '
+          "line of the SDKs' answers ($builtParentAnswers): it was built before the command made "
+          'one, and the command adds it to a parent built before: $parentBuildCommand ',
         ),
       );
       expect(filesOf(fixtures), before);

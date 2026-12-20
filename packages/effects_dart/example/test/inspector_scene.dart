@@ -7,6 +7,7 @@ import 'dart:math';
 
 import 'package:effects_dart/effects_dart.dart';
 
+import '../integration_test/recorded_refusals.dart';
 import 'inspector_session.dart';
 import 'stand_in_engine.dart';
 
@@ -429,11 +430,14 @@ final class InspectorScene {
         label,
   ];
 
-  /// The refusal of [command], for what is wrong with its parameters.
-  static InvalidParamsException refusal(String command, String why) {
-    final String words = 'invalid parameters for `$command`: $why';
-    return InvalidParamsException(words, message: words);
-  }
+  /// The refusal of [command], for what is wrong with its parameters ([parameterWords]), as the
+  /// SDKs refuse it in those words ([recordedRefusal]).
+  static CraftException refusal(String command, String why) =>
+      recordedRefusal(command, parameterWords(command, why));
+
+  /// The engine's own words for a refusal of [command]'s parameters, for what is wrong with them.
+  static String parameterWords(String command, String why) =>
+      'invalid parameters for `$command`: $why';
 
   EngineJson _propertyOf(String command, EngineJson params) {
     _inTheComposition(params);
@@ -483,9 +487,12 @@ final class InspectorScene {
         ];
       case ('scalar', _):
       case _ when parts != null:
+        // The engine names the value as it was sent, which is as the bridge writes it, a whole
+        // number whole.
         throw refusal(
           EngineCommandIds.propSet,
-          'can\'t use ${jsonEncode(value)} for a ${property['type']} property',
+          'can\'t use ${utf8.decode(encodeJson(value))} for a '
+          '${property['type']} property',
         );
       default:
         return value;
@@ -630,11 +637,12 @@ final class InspectorScene {
             });
             final List<EngineJson> keys = _keysOf(of);
             if (keys.isEmpty) {
-              final String words =
-                  'step ${results.length + 1} ($command): '
-                  '${refusal(command, '`${of['name']}` has no keyframes').message}; '
-                  'the batch was rolled back (nothing changed)';
-              throw InvalidParamsException(words, message: words);
+              throw recordedRefusal(
+                EngineCommandIds.engineBatch,
+                'step ${results.length + 1} ($command): '
+                '${parameterWords(command, '`${of['name']}` has no keyframes')}; '
+                'the batch was rolled back (nothing changed)',
+              );
             }
             selected = keys[_nearest(keys, named['time'])];
             final EngineJson warned = _warned(

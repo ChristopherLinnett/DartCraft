@@ -179,12 +179,7 @@ void main() {
 
       await expectLater(
         rig.document.engine.edit.history.goto(index: 99),
-        throwsA(
-          refusedCommand(
-            'edit.history.goto',
-            'invalid parameters for `edit.history.goto`: no state 99 (0..8)',
-          ),
-        ),
+        throwsA(refusedAsRecorded(rig.session)),
       );
       await rig.expectEverySliceIsTheEngines();
       expect(rig.document.history.value, jumped);
@@ -240,22 +235,12 @@ void main() {
 
       await expectLater(
         rig.document.undo(),
-        throwsA(
-          refusedCommand(
-            'edit.undo',
-            'command `edit.undo` is not available right now: nothing to undo',
-          ),
-        ),
+        throwsA(refusedAsRecorded(rig.session)),
       );
       await rig.expectEverySliceIsTheEngines();
       await expectLater(
         rig.document.redo(),
-        throwsA(
-          refusedCommand(
-            'edit.redo',
-            'command `edit.redo` is not available right now: nothing to redo',
-          ),
-        ),
+        throwsA(refusedAsRecorded(rig.session)),
       );
       await rig.expectEverySliceIsTheEngines();
       expect(rig.document.history.value, same(first));
@@ -293,12 +278,7 @@ void main() {
       );
       await expectLater(
         rig.document.redo(),
-        throwsA(
-          refusedCommand(
-            'edit.redo',
-            'command `edit.redo` is not available right now: nothing to redo',
-          ),
-        ),
+        throwsA(refusedAsRecorded(rig.session)),
       );
       await rig.expectEverySliceIsTheEngines();
       rig.session.expectDone();

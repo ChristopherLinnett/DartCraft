@@ -30,21 +30,6 @@ Future<Object?> askTool(
   );
 }
 
-/// What the tool [tool] refuses a call with [arguments] over [send] with, in its own words.
-Future<String> askRefusal(
-  Future<String?> Function(String line) send,
-  String tool,
-  Map<String, Object?> arguments,
-) async {
-  final String line = await _call(send, tool, arguments);
-  if (jsonDecode(line) case {
-    'result': {'isError': true, 'content': [{'text': final String text}, ...]},
-  }) {
-    return text;
-  }
-  throw TestFailure('the engine did not refuse the tool $tool: $line');
-}
-
 Future<String> _call(
   Future<String?> Function(String line) send,
   String tool,

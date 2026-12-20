@@ -48,6 +48,11 @@ void main() {
   /// and prints the path of: an executable file of the sandbox.
   late File commandLine;
 
+  /// The stand-in of the host command line of the SDKs' answers the parent's
+  /// `answers.sh` builds and prints the path of: an executable file of the
+  /// sandbox.
+  late File answers;
+
   /// What the stand-in machine's Flutter answers, and what each JDK's java
   /// does.
   late Map<String, String> reads;
@@ -66,6 +71,7 @@ void main() {
     bool surface = true,
     bool cardScript = true,
     bool oracleScript = true,
+    bool answersScript = true,
     bool corpus = true,
   }) {
     final checkout = TestTree.bare();
@@ -73,6 +79,7 @@ void main() {
     if (cargo != null) checkout.write('rust/Cargo.toml', cargo);
     if (cardScript) checkout.write('tools/birthday-card.sh', '#!/bin/sh\n');
     if (oracleScript) checkout.write('tools/oracle.sh', '#!/bin/sh\n');
+    if (answersScript) checkout.write('tools/answers.sh', '#!/bin/sh\n');
     checkout
       ..write('tools/build-android.sh', '#!/bin/sh\n')
       ..write('tools/build-xcframework.sh', '#!/bin/sh\n')
@@ -107,16 +114,19 @@ void main() {
 
   /// A checkout like [makeCheckout]'s, made when called, that lacks the
   /// script that makes the Birthday Card ([card]), the one that builds the
-  /// engine's command line ([oracle]), or the conformance corpus to copy
+  /// engine's command line ([oracle]), the one that builds the host command
+  /// line of the SDKs' answers ([answers]), or the conformance corpus to copy
   /// ([corpus]).
   TestTree Function() makeCheckoutWithout({
     bool card = false,
     bool oracle = false,
+    bool answers = false,
     bool corpus = false,
   }) =>
       () => makeCheckout(
         cardScript: !card,
         oracleScript: !oracle,
+        answersScript: !answers,
         corpus: !corpus,
       );
 
@@ -142,8 +152,10 @@ void main() {
   /// named in [real].
   ///
   /// The parent's script that makes the Birthday Card writes the file into the
-  /// folder it is given, and the one that builds the engine's command line
-  /// prints [oraclePrints], by default the stand-in program of the sandbox.
+  /// folder it is given, the one that builds the engine's command line prints
+  /// [oraclePrints], by default the stand-in program of the sandbox, and the
+  /// one that builds the host command line of the SDKs' answers prints
+  /// [answersPrints], by default the sandbox's stand-in of that program.
   RecordingShell machine({
     int? Function(String executable, List<String> arguments)? tool,
     bool Function(String executable, List<String> arguments)? scriptedToo,
@@ -151,6 +163,7 @@ void main() {
     void Function(String command)? heard,
     SystemShell? system,
     RunResult Function(String executable)? oraclePrints,
+    RunResult Function(String executable)? answersPrints,
   }) => RecordingShell(
     real: real,
     scriptedToo: scriptedToo,
@@ -164,6 +177,10 @@ void main() {
       if (executable.endsWith('oracle.sh')) {
         return oraclePrints?.call(executable) ??
             RunResult(0, 'compiling the engine\n${commandLine.path}\n', '');
+      }
+      if (executable.endsWith('answers.sh')) {
+        return answersPrints?.call(executable) ??
+            RunResult(0, '${answers.path}\n', '');
       }
       return javas[executable] ??
           (throw ProcessException(executable, arguments, 'No such file', 2));
@@ -239,6 +256,11 @@ void main() {
       ..createSync(recursive: true)
       ..writeAsStringSync('#!/bin/sh\n# the engine\n');
     Process.runSync('chmod', ['755', commandLine.path]);
+    answers =
+        File(p.join(sandbox.path, 'answers', 'craftbridge-effects-conformance'))
+          ..createSync(recursive: true)
+          ..writeAsStringSync('#!/bin/sh\n# answers\n');
+    Process.runSync('chmod', ['755', answers.path]);
     reads = {
       'flutter config --machine': jsonEncode({
         'jdk-dir': jdk,
@@ -360,6 +382,7 @@ void main() {
     for (final (script, bare) in [
       ('birthday-card.sh', makeCheckoutWithout(card: true)),
       ('oracle.sh', makeCheckoutWithout(oracle: true)),
+      ('answers.sh', makeCheckoutWithout(answers: true)),
     ]) {
       test('a checkout with no tools/$script, which makes a part of the '
           'parent', () async {
@@ -1057,6 +1080,8 @@ void main() {
         'parent: running tools/oracle.sh in $here',
         'parent: copying ${commandLine.path} into '
             '${temporary.path}/command-line',
+        'parent: running tools/answers.sh in $here',
+        'parent: copying ${answers.path} into ${temporary.path}/answers',
         'parent: copying the conformance corpus into '
             '${temporary.path}/$corpusFolder',
         'parent: renamed ${temporary.path} to ${finished.path}, and making '
@@ -1086,6 +1111,7 @@ void main() {
         ),
         ('$here/tools/birthday-card.sh ${temporary.path}/template', here),
         ('rsync -a ${commandLine.path} ${temporary.path}/command-line/', here),
+        ('rsync -a ${answers.path} ${temporary.path}/answers/', here),
         (
           'rsync -a $here/$builtParentCorpus $here/$builtParentCorpusFixtures '
               '${temporary.path}/$corpusFolder/',
@@ -1093,20 +1119,21 @@ void main() {
         ),
         ('chmod -R a-w ${finished.path}', parents.path),
       ]);
-      // The script that builds the engine's command line answers by printing
-      // where it is, so it is asked for what it prints.
+      // The scripts that build the engine's command line and the host command
+      // line of the SDKs' answers answer by printing where each is, so each is
+      // asked for what it prints.
       expect(
         shell.captured
             .map((each) => each.command)
-            .where((command) => command.contains('oracle.sh')),
-        ['$here/tools/oracle.sh '],
+            .where((command) => command.contains('/tools/')),
+        ['$here/tools/oracle.sh ', '$here/tools/answers.sh '],
       );
       // The parent's tools are handed the JDK and the SDK Flutter builds
       // with; the machine's own tools are handed nothing.
       expect(shell.ran.map((each) => each.environment), [
         for (var count = 0; count < 3; count++)
           {'JAVA_HOME': jdk, 'ANDROID_HOME': sdk.path},
-        for (var count = 0; count < 6; count++) null,
+        for (var count = 0; count < 7; count++) null,
       ]);
       expect(
         lockSaid,
@@ -1126,6 +1153,16 @@ void main() {
       );
       expect(
         File(at(builtParentCommandLine)).statSync().mode & 0x40,
+        isNot(0),
+        reason: 'and stays a program',
+      );
+      expect(
+        File(at(builtParentAnswers)).readAsBytesSync(),
+        answers.readAsBytesSync(),
+        reason: 'the host command line of the answers is carried byte for byte',
+      );
+      expect(
+        File(at(builtParentAnswers)).statSync().mode & 0x40,
         isNot(0),
         reason: 'and stays a program',
       );
@@ -1150,6 +1187,7 @@ void main() {
           'model',
           'template',
           'command-line',
+          'answers',
           'conformance',
         ]),
       );
@@ -1923,12 +1961,15 @@ void main() {
             '$here',
         'parent: running tools/oracle.sh in $here',
         'parent: copying ${commandLine.path} into ${scratch.path}/command-line',
+        'parent: running tools/answers.sh in $here',
+        'parent: copying ${answers.path} into ${scratch.path}/answers',
         'parent: copying the conformance corpus into '
             '${scratch.path}/$corpusFolder',
         'parent: making ${finished.path} writable to add $all',
         'parent: copying everything but $all into ${finished.path}',
         'parent: copying $builtParentBirthdayCard into ${finished.path}',
         'parent: copying $builtParentCommandLine into ${finished.path}',
+        'parent: copying $builtParentAnswers into ${finished.path}',
         'parent: copying $builtParentCorpus into ${finished.path}',
         'parent: making ${finished.path} read-only again',
         'parent: the folder of parts is removed.',
@@ -1937,6 +1978,7 @@ void main() {
       expect(shell.ran.map((each) => (each.command, each.directory.path)), [
         ('$here/tools/birthday-card.sh ${scratch.path}/template', here),
         ('rsync -a ${commandLine.path} ${scratch.path}/command-line/', here),
+        ('rsync -a ${answers.path} ${scratch.path}/answers/', here),
         (
           'rsync -a $here/$builtParentCorpus $here/$builtParentCorpusFixtures '
               '${scratch.path}/$corpusFolder/',
@@ -1946,6 +1988,7 @@ void main() {
         (
           'rsync -a --exclude $builtParentBirthdayCard '
               '--exclude $builtParentCommandLine '
+              '--exclude $builtParentAnswers '
               '--exclude $builtParentCorpus '
               '${scratch.path}/ ${finished.path}/',
           parents.path,
@@ -1958,6 +2001,11 @@ void main() {
         (
           'rsync -a ${scratch.path}/command-line/effectcraft-cli '
               '${finished.path}/command-line/',
+          parents.path,
+        ),
+        (
+          'rsync -a ${scratch.path}/$builtParentAnswers '
+              '${finished.path}/answers/',
           parents.path,
         ),
         (
@@ -1981,6 +2029,7 @@ void main() {
               .readAsStringSync();
       expect(at(builtParentBirthdayCard), '<card>');
       expect(at(builtParentCommandLine), commandLine.readAsStringSync());
+      expect(at(builtParentAnswers), answers.readAsStringSync());
       expect(
         File(p.join(finished.path, 'maven', 'io', 'core.pom'))
             .readAsStringSync(),
@@ -1994,6 +2043,7 @@ void main() {
           'model',
           'template',
           'command-line',
+          'answers',
           'conformance',
         ]),
       );
@@ -2005,7 +2055,11 @@ void main() {
 
     test('adds only the part it lacks, and leaves the part it holds as it '
         'is', () async {
-      builtBefore([builtParentBirthdayCard, builtParentCorpus]);
+      builtBefore([
+        builtParentBirthdayCard,
+        builtParentAnswers,
+        builtParentCorpus,
+      ]);
       expect(await build(['--checkout', here]), 0, reason: said.join('\n'));
       expect(
         said.first,
@@ -2029,7 +2083,11 @@ void main() {
 
     test('adds only the conformance corpus, byte for byte with its fixtures, '
         'and leaves the parts it holds as they are', () async {
-      builtBefore([builtParentBirthdayCard, builtParentCommandLine]);
+      builtBefore([
+        builtParentBirthdayCard,
+        builtParentCommandLine,
+        builtParentAnswers,
+      ]);
       expect(await build(['--checkout', here]), 0, reason: said.join('\n'));
       expect(said, [
         'parent: ${finished.path} was built before the command made '
@@ -2055,7 +2113,11 @@ void main() {
         'chmod -R a-w ${finished.path}',
       ]);
       expectCorpusOf(checkout.root, finished);
-      for (final part in [builtParentBirthdayCard, builtParentCommandLine]) {
+      for (final part in [
+        builtParentBirthdayCard,
+        builtParentCommandLine,
+        builtParentAnswers,
+      ]) {
         expect(
           File(p.joinAll([finished.path, ...part.split('/')]))
               .readAsStringSync(),
@@ -2069,7 +2131,11 @@ void main() {
     test('holds no part half in when the copy into the parent ends midway: '
         'the file a part is weighed by goes in last, and the run after finds '
         'the part lacking still and makes it whole', () async {
-      builtBefore([builtParentBirthdayCard, builtParentCommandLine]);
+      builtBefore([
+        builtParentBirthdayCard,
+        builtParentCommandLine,
+        builtParentAnswers,
+      ]);
       // A folder standing where a fixture belongs ends the copy of the
       // folders past the corpus file: rsync lays that file down before the
       // folder of fixtures beside it, so the single copy would end with the
@@ -2156,66 +2222,71 @@ void main() {
       expectUntouched();
     });
 
-    for (final (what, prints, failure) in [
-      (
-        'a path that stands for no file',
-        RunResult(0, '/nowhere/effectcraft-cli\n', ''),
-        'tools/oracle.sh printed no program that stands: '
-            '/nowhere/effectcraft-cli',
-      ),
-      (
-        'nothing',
-        RunResult(0, '\n', ''),
-        'tools/oracle.sh printed no program that stands: nothing',
-      ),
-      (
-        'a failure',
-        RunResult(1, '', 'could not compile\nthe engine\n'),
-        'tools/oracle.sh failed with exit 1',
-      ),
+    for (final (script, part) in [
+      ('oracle.sh', builtParentCommandLine),
+      ('answers.sh', builtParentAnswers),
     ]) {
-      test('is left as it is when the script that builds the engine\'s '
-          'command line prints $what', () async {
+      final program = p.basename(part);
+      RecordingShell printing(RunResult prints) => script == 'oracle.sh'
+          ? machine(oraclePrints: (_) => prints)
+          : machine(answersPrints: (_) => prints);
+      for (final (what, prints, failure) in [
+        (
+          'a path that stands for no file',
+          RunResult(0, '/nowhere/$program\n', ''),
+          'tools/$script printed no program that stands: /nowhere/$program',
+        ),
+        (
+          'nothing',
+          RunResult(0, '\n', ''),
+          'tools/$script printed no program that stands: nothing',
+        ),
+        (
+          'a failure',
+          RunResult(1, '', 'could not compile\nthe engine\n'),
+          'tools/$script failed with exit 1',
+        ),
+      ]) {
+        test('is left as it is when tools/$script, which builds a program it '
+            'holds, prints $what', () async {
+          builtBefore();
+          shell = printing(prints);
+          expect(await build(['--checkout', here]), 1);
+          expect(said, contains(startsWith('parent: $failure: ')));
+          if (prints.exitCode != 0) {
+            expect(
+              said,
+              containsAllInOrder([
+                'parent:   could not compile',
+                'parent:   the engine',
+              ]),
+              reason: 'what the script said of its failure is said',
+            );
+          }
+          expect(File(p.join(finished.path, part)).existsSync(), isFalse);
+          expectUntouched();
+        });
+      }
+
+      test('is left as it is when the program tools/$script prints is not '
+          'the one a built parent holds', () async {
         builtBefore();
-        shell = machine(oraclePrints: (_) => prints);
+        final other = File(p.join(sandbox.path, 'engine', 'other-program'))
+          ..writeAsStringSync('x');
+        shell = printing(RunResult(0, '${other.path}\n', ''));
         expect(await build(['--checkout', here]), 1);
-        expect(said, contains(startsWith('parent: $failure: ')));
-        if (prints.exitCode != 0) {
-          expect(
-            said,
-            containsAllInOrder([
-              'parent:   could not compile',
-              'parent:   the engine',
-            ]),
-            reason: 'what the script said of its failure is said',
-          );
-        }
         expect(
-          File(p.join(finished.path, builtParentCommandLine)).existsSync(),
-          isFalse,
+          said,
+          contains(
+            startsWith(
+              'parent: tools/$script built other-program, where a built '
+              'parent holds $program: ',
+            ),
+          ),
         );
         expectUntouched();
       });
     }
-
-    test('is left as it is when the program it prints is not the one a built '
-        'parent holds', () async {
-      builtBefore();
-      final other = File(p.join(sandbox.path, 'engine', 'other-cli'))
-        ..writeAsStringSync('x');
-      shell = machine(oraclePrints: (_) => RunResult(0, '${other.path}\n', ''));
-      expect(await build(['--checkout', here]), 1);
-      expect(
-        said,
-        contains(
-          startsWith(
-            'parent: tools/oracle.sh built other-cli, where a built parent '
-            'holds effectcraft-cli: ',
-          ),
-        ),
-      );
-      expectUntouched();
-    });
 
     test('seals the parent again, and says what may be missing, when the '
         'copy in fails', () async {
@@ -2299,12 +2370,17 @@ void main() {
           what: 'Birthday Card template',
         ),
         (part: 'command-line/effectcraft-cli', what: "engine's command line"),
+        (
+          part: 'answers/craftbridge-effects-conformance',
+          what: "host command line of the SDKs' answers",
+        ),
         (part: 'conformance/effects/corpus.toml', what: 'conformance corpus'),
       ]);
     });
 
     for (final (part, words) in [
       (builtParentCommandLine, "engine's command line"),
+      (builtParentAnswers, "host command line of the SDKs' answers"),
       (builtParentCorpus, 'conformance corpus'),
     ]) {
       test('is asked of a built parent through the pin, which refuses one '
@@ -3087,6 +3163,7 @@ Future<void> main() async {
         ..write('rust/Cargo.toml', '[workspace.package]\nversion = "0.1.0"\n')
         ..write('tools/birthday-card.sh', '#!/bin/sh\n')
         ..write('tools/oracle.sh', '#!/bin/sh\n')
+        ..write('tools/answers.sh', '#!/bin/sh\n')
         ..write(
           'tools/build-android.sh',
           step == 'native build' ? blocked : '#!/bin/sh\n',

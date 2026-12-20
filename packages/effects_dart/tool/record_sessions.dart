@@ -33,6 +33,17 @@
 // which is also the one the fixtures stand at: a run that names some cannot leave the rest holding
 // a commit they were not made at.
 //
+// A session the run records whose index entry lists lines under `refused` is also sent to the
+// parent's host command line, `craftbridge-effects-conformance --answers`, the one the built parent
+// holds, which answers an engine call as the SDKs answer it: each line that runs a command, as an
+// app's `exec` sends it and as `example/integration_test/recorded_commands_test.dart` sends it again
+// on a device, on one engine from an empty project. The kind and the sentence it refuses each listed
+// line with are written under `refusals` of the entry, which is what the stand-ins throw for that
+// line: the engine's command line answers a refusal in its own words alone, and which kind of
+// failure the SDKs make of it, and in which words, is the parent's to say. A recipe's lines call the
+// engine's other tools, which no method of the SDKs' request door takes, so a recipe keeps its
+// refusals in the engine's words alone, and no stand-in throws one.
+//
 // Every number of an entry the run records is the run's, the steps file's lines, bytes, crc32 and
 // sha256 among them, so that adding lines to a recipe writes no number by hand. Those of a steps
 // file are read once, of the bytes the run sends, before anything is sent: an index written after
@@ -61,10 +72,13 @@ import 'dart:typed_data';
 
 import 'package:craft_gate/craft_gate.dart';
 import 'package:crypto/crypto.dart';
+import 'package:effects_dart/src/engine_methods.dart';
+import 'package:effects_dart/src/generated/engine_tools.dart';
 import 'package:path/path.dart' as p;
 
 import '../example/integration_test/conformance/corpus_files.dart'
     show containerMarker;
+import '../example/integration_test/recorded_commands.dart' show Refusal;
 
 /// How long the sender waits after the engine answered a mark, a line whose id is text: the
 /// engine's tasks advance with time and not with calls, so a task one case started has ended by
@@ -100,6 +114,15 @@ const String picturesKey = 'pictures';
 /// The key of an index entry of a session or a recipe that lists the lines, counted from one, whose
 /// call the engine refuses there, as the recipe means it to.
 const String refusedKey = 'refused';
+
+/// The key of an index entry of a session the run writes for each line the entry lists under
+/// [refusedKey]: the line's number under `line`, and under `refused` the refusal the parent's host
+/// command line answered the line's call with, its kind and its sentence ([Refusal]).
+const String refusalsKey = 'refusals';
+
+/// The flag that has the parent's host command line answer calls as the SDKs answer them, one a
+/// line on its input (the parent's `conformance/effects/README.md`).
+const String answersFlag = '--answers';
 
 /// The CRC-32 of [bytes], as the gzip format's own trailer holds it.
 int crc32Of(List<int> bytes) {
@@ -211,6 +234,60 @@ Future<List<String>> replay(
       throw RecordingFailure('line ${line + 1} of the recipe is no JSON');
     }
   }
+  final ({List<String> answers, String folder}) exchanged = await _exchange(
+    program,
+    // A session without a window reads and writes nothing outside the roots it is given, so the
+    // folder it runs in is both.
+    const <String>[
+      'mcp',
+      '--empty',
+      '--automation-read-root',
+      '.',
+      '--automation-write-root',
+      '.',
+    ],
+    <({int line, String text})>[
+      for (final (int index, String step) in steps.indexed)
+        (line: index + 1, text: step),
+    ],
+    who: 'the engine',
+    environment: (String work) => <String, String>{
+      'EFFECTCRAFT_CONFIG_DIR': p.join(work, 'config'),
+    },
+    pictures: pictures,
+    afterAnswer: (String step) async {
+      if (jsonDecode(step) case {'id': String _}) {
+        await pause();
+      }
+    },
+    wait: wait,
+  );
+  return <String>[
+    for (final (int line, String answer) in exchanged.answers.indexed)
+      _writtenBack(answer, exchanged.folder, line + 1),
+  ];
+}
+
+/// Sends each of [lines] to [program], which [who] names, started with [arguments] in a folder of
+/// its own that holds [tinyPicture] and each of [pictures], with no environment but what
+/// [environment] gives for that folder: each line's text with [containerMarker] written as the
+/// folder's path, once the one before was answered, and [afterAnswer] awaited with the text once
+/// its answer has come. Answers the lines [program] wrote, one for each line, as it wrote them, and
+/// the folder's path as the engine names it, resolved through links, which [markedFolder] writes
+/// back. A failure names the line by its number.
+///
+/// [program] is ended through its own handle only, and only when it does not end by itself within
+/// [wait] of its input being closed.
+Future<({List<String> answers, String folder})> _exchange(
+  File program,
+  List<String> arguments,
+  List<({int line, String text})> lines, {
+  required String who,
+  required Map<String, String> Function(String work) environment,
+  required List<String> pictures,
+  required Future<void> Function(String text) afterAnswer,
+  required Duration wait,
+}) async {
   final Directory work = Directory.systemTemp.createTempSync('record-');
   try {
     for (final String picture in <String>[tinyPicture, ...pictures]) {
@@ -223,20 +300,9 @@ Future<List<String>> replay(
     try {
       engine = await Process.start(
         program.path,
-        // A session without a window reads and writes nothing outside the roots it is given, so
-        // the folder it runs in is both.
-        const <String>[
-          'mcp',
-          '--empty',
-          '--automation-read-root',
-          '.',
-          '--automation-write-root',
-          '.',
-        ],
+        arguments,
         workingDirectory: work.path,
-        environment: <String, String>{
-          'EFFECTCRAFT_CONFIG_DIR': p.join(work.path, 'config'),
-        },
+        environment: environment(work.path),
         includeParentEnvironment: false,
       );
     } on ProcessException catch (error) {
@@ -253,9 +319,9 @@ Future<List<String>> replay(
     );
     final List<String> answers = <String>[];
     try {
-      for (final String step in steps) {
+      for (final (:int line, :String text) in lines) {
         engine.stdin.writeln(
-          step.replaceAll(containerMarker, _inJsonString(folder)),
+          text.replaceAll(containerMarker, _inJsonString(folder)),
         );
         await engine.stdin.flush();
         final bool answered;
@@ -264,25 +330,22 @@ Future<List<String>> replay(
         } on TimeoutException {
           engine.kill();
           throw RecordingFailure(
-            'the engine gave no answer in ${wait.inSeconds} s to line '
-            '${answers.length + 1}: $step',
+            '$who gave no answer in ${wait.inSeconds} s to line $line: $text',
           );
         }
         if (!answered) {
-          // The engine's answers have ended, and it may not have: it is ended as it is at the end of a
-          // recording, and what it complained of can still be on its way until then.
+          // The answers have ended, and the program may not have: it is ended as it is at the end
+          // of a run, and what it complained of can still be on its way until then.
           await engine.stdin.close();
           await _endsWithin(engine, wait);
           await drained.timeout(wait, onTimeout: () {});
           throw RecordingFailure(
-            'the engine ended after ${answers.length} of ${steps.length} '
+            '$who ended after ${answers.length} of ${lines.length} '
             'lines${errors.isEmpty ? '' : ': ${errors.toString().trim()}'}',
           );
         }
         answers.add(replies.current);
-        if (jsonDecode(step) case {'id': String _}) {
-          await pause();
-        }
+        await afterAnswer(text);
       }
     } finally {
       await engine.stdin.close();
@@ -292,17 +355,149 @@ Future<List<String>> replay(
     await drained;
     if (code != 0) {
       throw RecordingFailure(
-        'the engine ended with exit code $code'
+        '$who ended with exit code $code'
         '${errors.isEmpty ? '' : ': ${errors.toString().trim()}'}',
       );
     }
-    return <String>[
-      for (final (int line, String answer) in answers.indexed)
-        _writtenBack(answer, folder, line + 1),
-    ];
+    return (answers: answers, folder: folder);
   } finally {
     work.deleteSync(recursive: true);
   }
+}
+
+/// The calls of [steps], the lines of a session, that run a command, as an app's `exec` makes each
+/// and as `example/integration_test/recorded_commands_test.dart` sends them again on a device: the
+/// line's number from one, and the call as the parent's host command line reads it, the method
+/// [EngineMethods.exec], a space and the command's envelope ([commandEnvelope]) as JSON. A line runs
+/// a command when it calls the tool [EngineTools.commandRun], the jobs' read among them; a mark and
+/// every other read is no call, and changes nothing that a later call meets.
+///
+/// An app's `exec` writes a whole number whole (`encodeJson` of `dart_craft`), where `dart:convert`
+/// writes a whole number held as a real one with its fraction, and the engine names a refused value
+/// as it was written: so a line whose parameters hold a whole number written as a real one, which
+/// would reach the engine here in other words than on a device, is refused by its line.
+List<({int line, String text})> execCalls(
+  List<String> steps,
+) => <({int line, String text})>[
+  for (final (int index, String step) in steps.indexed)
+    if (jsonDecode(step) case {
+      'method': 'tools/call',
+      'params': {
+        'name': EngineTools.commandRun,
+        'arguments':
+            {'id': final String command} &&
+            final Map<String, Object?> arguments,
+      },
+    })
+      (
+        line: index + 1,
+        text: switch (_wholeRealIn(arguments['params'])) {
+          final double whole => throw RecordingFailure(
+            'line ${index + 1} holds $whole, a whole number written as a real one, which an '
+            "app's `exec` writes whole: write it ${whole.toInt()}, as the engine is sent it",
+          ),
+          null =>
+            '${EngineMethods.exec} '
+                '${jsonEncode(commandEnvelope(command, arguments['params'] ?? const <String, Object?>{}))}',
+        },
+      ),
+];
+
+/// The first number of [value] that is whole and held as a real one, or `null` where it holds none.
+double? _wholeRealIn(Object? value) => switch (value) {
+  final double number when number == number.truncateToDouble() => number,
+  final Map<String, Object?> object =>
+    object.values.map(_wholeRealIn).nonNulls.firstOrNull,
+  final List<Object?> list => list.map(_wholeRealIn).nonNulls.firstOrNull,
+  _ => null,
+};
+
+/// Sends [calls], the calls of a session that run a command ([execCalls]), to [answers], the
+/// parent's host command line, run with [answersFlag] in a folder of its own that holds
+/// [tinyPicture] and each of [pictures], which is the container of the one engine it starts.
+/// Answers what it wrote for each call, in order, and that folder's path, which a refusal it keeps
+/// is written back from ([checkRefusals]).
+Future<({List<String> answers, String folder})> askAnswers(
+  File answers,
+  List<({int line, String text})> calls, {
+  List<String> pictures = const <String>[],
+  Duration wait = engineWait,
+}) => _exchange(
+  answers,
+  const <String>[answersFlag],
+  calls,
+  who: "the parent's host command line",
+  environment: (String work) => const <String, String>{},
+  pictures: pictures,
+  afterAnswer: (String _) async {},
+  wait: wait,
+);
+
+/// Holds [answered], what the parent's host command line answered [calls] with in [folder], to the
+/// lines [refused] lists of the session [session]: a refusal on each listed line and on no other,
+/// and a listed line that is a call. Answers, for each listed line, the entry [refusalsKey] lists
+/// it by: its number, and the refusal ([Refusal]) with [folder] written back as [containerMarker],
+/// as a reply of a recording is. Throws a [RecordingFailure] naming the session and the line
+/// otherwise.
+List<Map<String, Object?>> checkRefusals(
+  String session,
+  List<({int line, String text})> calls,
+  List<String> answered, {
+  required String folder,
+  required List<int> refused,
+}) {
+  if (answered.length != calls.length) {
+    throw RecordingFailure(
+      "$session: the parent's host command line gave ${answered.length} answers to "
+      '${calls.length} calls',
+    );
+  }
+  final Map<int, Refusal> refusals = <int, Refusal>{};
+  for (final (int index, (:int line, text: _)) in calls.indexed) {
+    final String where = '$session, line $line';
+    final String answer = answered[index];
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(answer);
+    } on FormatException {
+      throw RecordingFailure(
+        "$where: the parent's host command line answered no JSON: $answer",
+      );
+    }
+    final bool listed = refused.contains(line);
+    if (Refusal.answeredIn(decoded) == null) {
+      if (listed) {
+        throw RecordingFailure(
+          "$where: the index lists the line as refused, and the parent's host command line "
+          'answered it: $answer',
+        );
+      }
+      continue;
+    }
+    if (!listed) {
+      throw RecordingFailure(
+        "$where: the parent's host command line refused the line: $answer",
+      );
+    }
+    // What is kept is written back as a reply of a recording is, so it holds no path of this
+    // machine.
+    refusals[line] = Refusal.answeredIn(
+      jsonDecode(_writtenBack(answer, folder, line)),
+    )!;
+  }
+  return <Map<String, Object?>>[
+    for (final int line in refused)
+      <String, Object?>{
+        'line': line,
+        Refusal.answerKey:
+            (refusals[line] ??
+                    (throw RecordingFailure(
+                      '$session, line $line: the index lists the line as refused, and it runs '
+                      "no command the parent's host command line is sent",
+                    )))
+                .toJson(),
+      },
+  ];
 }
 
 /// [answer], the engine's reply to [line], with [folder] written back as [containerMarker]. The
@@ -563,10 +758,11 @@ bool _matchesEntry(File file, Map<String, Object?> entry) {
 
 /// Records the sessions and the recipes [only] names — every one the index of [fixtures] lists,
 /// when [only] names none — with [program], and writes their replies, the single replies the
-/// recipes' answers hold, every number of the entries it records and the engine commit [engine]
-/// once every one of them has been answered whole. The index and every file of lines it names are
-/// read before anything is sent, and a name of [only] that is no session and no recipe is refused
-/// there, before anything is sent either. What a run does not record stays as it was: the replies of
+/// recipes' answers hold, the refusals of each session it records, which [answers], the parent's
+/// host command line, gives the lines the session lists as refused ([refusalsKey]), every number of
+/// the entries it records and the engine commit [engine] once every one of them has been answered
+/// whole. The index and every file of lines it names are read before anything is sent, and a name
+/// of [only] that is no session and no recipe is refused there, before anything is sent either. What a run does not record stays as it was: the replies of
 /// a session it leaves, and the single replies of a recipe it leaves, with the numbers of them. A
 /// run that names some starts only from a folder that stands whole at its index: every file it
 /// leaves must match the entry beside it, or it refuses naming any — a whole run that wrote its
@@ -576,6 +772,7 @@ Future<void> record(
   File program,
   Directory fixtures,
   String engine, {
+  required File answers,
   MarkPause pause = waitAfterMark,
   Duration wait = engineWait,
   Set<String> only = const <String>{},
@@ -716,17 +913,48 @@ Future<void> record(
     return replies;
   }
 
+  // What the SDKs make of each line a session lists as refused: the session's commands sent again
+  // to the parent's host command line, as a device sends them, and its refusals held to the list.
+  Future<List<Map<String, Object?>>> refusalsOf(_Listed session) async {
+    final List<({int line, String text})> calls = execCalls(session.steps);
+    stdout.writeln(
+      "asking the parent's host command line of session ${session.name}: "
+      '${calls.length} commands',
+    );
+    final ({List<String> answers, String folder}) asked = await askAnswers(
+      answers,
+      calls,
+      pictures: session.pictures,
+      wait: wait,
+    );
+    return checkRefusals(
+      session.name,
+      calls,
+      asked.answers,
+      folder: asked.folder,
+      refused: session.refused,
+    );
+  }
+
   final Map<String, String> written = <String, String>{
     for (final MapEntry<String, _Listed> session in sessions.entries)
       if (records(session.value.name))
         session.key: '${(await answersTo(session.value)).join('\n')}\n',
   };
-  final Map<String, List<String>> answers = <String, List<String>>{
+  final Map<String, List<Map<String, Object?>>> refusals =
+      <String, List<Map<String, Object?>>>{
+        for (final MapEntry<String, _Listed> session in sessions.entries)
+          if (records(session.value.name) && session.value.refused.isNotEmpty)
+            session.key: await refusalsOf(session.value),
+      };
+  final Map<String, List<String>> recipeAnswers = <String, List<String>>{
     for (final _Listed recipe in recipes.values)
       if (records(recipe.name)) recipe.name: await answersTo(recipe),
   };
   for (final (:String file, :String recipe, :int line) in singles) {
-    if (answers.containsKey(recipe)) written[file] = answers[recipe]![line - 1];
+    if (recipeAnswers.containsKey(recipe)) {
+      written[file] = recipeAnswers[recipe]![line - 1];
+    }
   }
   for (final MapEntry<String, String> reply in written.entries) {
     _writeWhole(File(p.join(fixtures.path, reply.key)), reply.value);
@@ -741,6 +969,13 @@ Future<void> record(
     session.value.entry
       ..['steps'] = session.value.stepsEntry
       ..['replies'] = entryOf(File(p.join(fixtures.path, session.key)));
+    // A session that lists no refusal keeps none, so no entry vouches for a refusal it no longer
+    // makes.
+    if (refusals[session.key] case final List<Map<String, Object?>> made) {
+      session.value.entry[refusalsKey] = made;
+    } else {
+      session.value.entry.remove(refusalsKey);
+    }
   }
   for (final _Listed recipe in recipes.values) {
     if (!records(recipe.name)) continue;
@@ -827,12 +1062,12 @@ Future<void> main(List<String> arguments) async {
         'this tool lies in no repository with a parent.yaml',
       );
     }
-    final File program = Parent.read(repository)
-        .madePart(built, builtParentCommandLine);
+    final Parent pin = Parent.read(repository);
     await record(
-      program,
+      pin.madePart(built, builtParentCommandLine),
       Directory(line.fixtures),
       engineCommitIn(built),
+      answers: pin.madePart(built, builtParentAnswers),
       only: line.only,
     );
   } on RecordingFailure catch (failure) {

@@ -1,6 +1,8 @@
-// One step of the engine's `run`, and the one writer of the envelope the engine reads a command in.
+// One step of the engine's `run`, written in the envelope the engine reads a command in.
 
 import 'package:dart_craft/dart_craft.dart';
+
+import 'engine_methods.dart';
 
 /// One step of an `EffectsEngine.run`: the id of a command and the parameters it takes.
 ///
@@ -20,8 +22,5 @@ final class RunStep implements JsonRepresentable {
 
   /// The step as the engine takes it: the command's id and its parameters.
   @override
-  Map<String, Object?> toJson() => <String, Object?>{
-    'command': command,
-    'params': params,
-  };
+  Map<String, Object?> toJson() => commandEnvelope(command, params);
 }
