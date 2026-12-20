@@ -389,6 +389,8 @@ final class StandInBufferPreview: @unchecked Sendable {
     let endHolding = Shared<Gate?>(nil)
     /// What the engine's own end is refused with, when a test set it.
     let shutDownFailure = Shared<CraftError?>(nil)
+    /// Where the engine's own end waits, once it has been asked, when a test set a gate.
+    let shutDownHolding = Shared<Gate?>(nil)
     let events = Shared<[String]>([])
     private let target = Shared<CVPixelBuffer?>(nil)
 
@@ -429,7 +431,10 @@ final class StandInBufferPreview: @unchecked Sendable {
             request: { _, _ in throw unexpected }, mcp: { _ in throw unexpected },
             frame: { _, _ in FrameBytes(width: 2, height: 2, format: .bgra8Premultiplied, data: Data(count: 16)) },
             job: { _, _, _ in throw unexpected }, recovery: { throw unexpected },
-            shutDown: { [shutDownFailure] in if let failure = shutDownFailure.value { throw failure } },
+            shutDown: { [shutDownFailure, shutDownHolding] in
+                await shutDownHolding.value?.pass()
+                if let failure = shutDownFailure.value { throw failure }
+            },
             previewInto: previewInto ? present : nil, endPreview: endPreview ? end : nil
         ).asBridgeEngine(previewRequests: requests)
     }

@@ -101,11 +101,10 @@ final class PreviewHost: @unchecked Sendable {
     }
 
     /// Makes a preview of `engine`, held under `handle` and started without a GPU when `cpuOnly`, asking a texture of
-    /// `asked`, for the Dart isolate `asking` names, while `engineEnd` says the engine has not been taken out to end: the
-    /// bridge's own record of its engines, so no record of an ended one is kept here.
+    /// `asked`, for the Dart isolate `asking` names, while the engine has not been taken out to end: `engineEnd` is the
+    /// engine's own end, which its GPU previews hold, so no record of an ended engine is kept here.
     func create(
-        asking: Int64, handle: Int64, engine: any BridgeEngine, cpuOnly: Bool, asked: PixelSize,
-        engineEnd: @escaping EngineEnd
+        asking: Int64, handle: Int64, engine: any BridgeEngine, cpuOnly: Bool, asked: PixelSize, engineEnd: EngineEnd
     ) async throws -> PreviewMessage {
         // A host with no texture registry, as a unit test's is, has nowhere to register a preview's texture.
         guard let textures else {
@@ -143,7 +142,7 @@ final class PreviewHost: @unchecked Sendable {
             preview.register()
             let held = state.withLock { held -> Result<Bool, PigeonError> in
                 if held.session != asking { return .failure(unknownPreview(id)) }
-                if engineEnd() != nil { return .failure(notStarted(handle)) }
+                if engineEnd.isTakenOut { return .failure(notStarted(handle)) }
                 held.previews[id] = preview
                 if preview.engineGpu != nil { gpuPreviews.join(handle, id, engineEnd: engineEnd) }
                 return .success(held.offScreen)

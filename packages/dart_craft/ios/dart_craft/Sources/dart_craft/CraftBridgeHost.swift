@@ -26,6 +26,8 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
         let gpu: EngineGpu
         /// What the engine's `recovery` answered at its start, kept for after its end.
         let recovery: KeptRecovery
+        /// The engine's end, which its GPU previews hold.
+        let end = EngineEnd()
     }
 
     private struct State {
@@ -175,16 +177,17 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
     func shutDown(handle: Int64) async throws {
         try await bridged {
             // Taken out first, so a call made while the engine ends is refused as not started rather than waiting on an
-            // engine that is going, and remembered in the same step, so a second shut down always finds it in the one
-            // place or the other. Whichever call takes it out is the one that ends it.
+            // engine that is going, and in the same step its end, which its previews hold, is taken out and the engine is
+            // remembered, so a second shut down always finds it in the one place or the other. Whichever call takes it
+            // out is the one that ends it.
             let end = self.state.withLock { held -> Task<Void, any Error>? in
                 guard let taken = held.engines.removeValue(forKey: handle) else { return nil }
                 let engine = taken.engine
-                // This task is the engine's end a preview's end reads from here on (`engineEnd(of:in:)`).
+                taken.end.takeOut()
                 let end = Task<Void, any Error> {
                     self.jobs.engineEnded(handle)
                     self.previews.engineEnded(handle)
-                    try await engine.shutDown()
+                    try await Self.ended(engine, taken.end).get()
                 }
                 held.ended.remember(handle, recovery: taken.recovery, end: end)
                 return end
@@ -262,7 +265,7 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
             let held = try Self.held(handle, in: self.state)
             return try await self.previews.create(
                 asking: session, handle: handle, engine: held.engine, cpuOnly: held.gpu == .cpuOnly,
-                asked: PixelSize(size), engineEnd: { [state = self.state] in Self.engineEnd(of: handle, in: state) })
+                asked: PixelSize(size), engineEnd: held.end)
         }
     }
 
@@ -310,17 +313,19 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
     @discardableResult
     func detach() -> Task<Void, Never> {
         previews.detach()
-        let ending = state.withLock { held -> [any BridgeEngine] in
+        let ending = state.withLock { held -> [(handle: Int64, taken: Held)] in
             held.detached = true
             held.ended.clear()
             defer { held.engines.removeAll() }
-            return held.engines.values.map(\.engine)
+            for taken in held.engines.values { taken.end.takeOut() }
+            return held.engines.map { (handle: $0.key, taken: $0.value) }
         }
-        return Task.detached {
-            for engine in ending {
+        return Task.detached { [previews] in
+            for (handle, taken) in ending {
                 // One engine that cannot end must not leave the others running; nothing is left to report a failure to,
-                // since the Flutter engine this host answered is gone.
-                try? await engine.shutDown()
+                // since the Flutter engine this host answered is gone, but an end of a preview of it under way answers.
+                previews.engineEnded(handle)
+                _ = await Self.ended(taken.engine, taken.end)
             }
         }
     }
@@ -355,10 +360,17 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
         try held(handle, in: state).engine
     }
 
-    /// The end of the engine under `handle` once it was taken out to end, as `EngineEnd` says: taken out and remembered
-    /// in one step of `shutDown`, so it is in the one place or the other.
-    private static func engineEnd(of handle: Int64, in state: OSAllocatedUnfairLock<State>) -> Task<Void, any Error>? {
-        state.withLock { held in held.engines[handle] != nil ? nil : held.ended.end(of: handle) ?? Task {} }
+    /// Shuts `engine` down, gives `end` what the parent answered, and answers it.
+    private static func ended(_ engine: any BridgeEngine, _ end: EngineEnd) async -> Result<Void, any Error> {
+        let answered: Result<Void, any Error>
+        do {
+            try await engine.shutDown()
+            answered = .success(())
+        } catch {
+            answered = .failure(error)
+        }
+        end.ended(answered)
+        return answered
     }
 
     private static func held(_ handle: Int64, in state: OSAllocatedUnfairLock<State>) throws -> Held {

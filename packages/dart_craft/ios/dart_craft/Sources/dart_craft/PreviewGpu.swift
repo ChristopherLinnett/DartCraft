@@ -140,9 +140,25 @@ final class GpuFeed: PreviewFeed, @unchecked Sendable {
     var engineGpu: GpuPreview? { gpu }
 }
 
-/// The engine's end, once the bridge has taken the engine out to end it: nil while it runs, and an ended task for one
-/// the bridge no longer remembers.
-typealias EngineEnd = @Sendable () -> Task<Void, any Error>?
+/// An engine's end as what depends on it holds it, made with the engine: the bridge takes it out in the step that
+/// removes the engine from its table, and gives it what the parent's shutdown answered. A preview of the engine holds
+/// it from its making, so nothing that waits on the engine's end looks it up in a store that may have let it go.
+final class EngineEnd: @unchecked Sendable {
+    private let takenOut = OSAllocatedUnfairLock(initialState: false)
+    private let answer = Answer<Void>()
+
+    /// Whether the bridge has taken the engine out to end it.
+    var isTakenOut: Bool { takenOut.withLock { $0 } }
+
+    /// The engine is being ended. Called in the step that removes it from the bridge's table.
+    func takeOut() { takenOut.withLock { $0 = true } }
+
+    /// The parent's shutdown answered `result`.
+    func ended(_ result: Result<Void, any Error>) { answer.give(result) }
+
+    /// What the parent's shutdown answered, once it has.
+    func value() async throws { try await answer.value() }
+}
 
 /// The GPU previews of each engine of a host, which share the engine's one preview target: the parent attaches a
 /// preview's buffer on each present of it and holds the last one it drew into until another is attached or its
@@ -170,6 +186,7 @@ final class EngineGpuPreviews: @unchecked Sendable {
         var previews: Set<Int64> = []
         /// What answers each end under way.
         var ending: [ObjectIdentifier: Answer<Void>] = [:]
+        /// The engine's end, held from the first preview joined.
         let engineEnd: EngineEnd
     }
 
@@ -177,13 +194,13 @@ final class EngineGpuPreviews: @unchecked Sendable {
     private enum Leaving {
         case nothing
         case end
-        case engineEnd(Task<Void, any Error>)
+        case engineEnd
     }
 
     private let state = OSAllocatedUnfairLock(initialState: [Int64: Held]())
 
-    /// Joins `preview` of `engine`, whose end `engineEnd` says, as it is made on the GPU feed.
-    func join(_ engine: Int64, _ preview: Int64, engineEnd: @escaping EngineEnd) {
+    /// Joins `preview` of `engine`, whose end is `engineEnd`, as it is made on the GPU feed.
+    func join(_ engine: Int64, _ preview: Int64, engineEnd: EngineEnd) {
         state.withLock { _ = $0[engine, default: Held(engineEnd: engineEnd)].previews.insert(preview) }
     }
 
@@ -195,20 +212,19 @@ final class EngineGpuPreviews: @unchecked Sendable {
     ) async throws {
         let released = Answer<Void>()
         let key = ObjectIdentifier(released)
-        let ended = state.withLock { held -> Task<Void, any Error>?? in
-            guard held[engine] != nil else { return nil }
+        let engineEnd = state.withLock { held -> EngineEnd? in
             held[engine]?.ending[key] = released
-            return held[engine]?.engineEnd()
+            return held[engine]?.engineEnd
         }
         // A preview the engine no longer counts, as one that moved to frames, has nothing of the parent's to let go.
-        guard let ended else { return }
+        guard let engineEnd else { return }
         defer {
             state.withLock { held in
                 held[engine]?.ending[key] = nil
                 Self.forget(engine, in: &held)
             }
         }
-        if let ended { Self.answer(released, as: ended) }
+        if engineEnd.isTakenOut { Self.answer(released, as: engineEnd) }
         Task { [state] in
             await drawEnded()
             let leaving = state.withLock { Self.leave(engine, preview, in: &$0) }
@@ -221,7 +237,7 @@ final class EngineGpuPreviews: @unchecked Sendable {
                 released.give(.success(()))
             } catch {
                 // An end the bridge's own end of the engine overtook is answered by that end.
-                if state.withLock({ $0[engine]?.engineEnd() }) == nil { released.give(.failure(error)) }
+                if !engineEnd.isTakenOut { released.give(.failure(error)) }
             }
         }
         try await released.value()
@@ -242,11 +258,11 @@ final class EngineGpuPreviews: @unchecked Sendable {
 
     /// The bridge has taken `engine` out to end it: every end of its previews under way answers as its end answers.
     func engineEnding(_ engine: Int64) {
-        let (waiting, ended) = state.withLock { held in
-            (held[engine].map { Array($0.ending.values) } ?? [], held[engine]?.engineEnd())
+        let (waiting, engineEnd) = state.withLock { held in
+            (held[engine].map { Array($0.ending.values) } ?? [], held[engine]?.engineEnd)
         }
-        guard let ended else { return }
-        for released in waiting { Self.answer(released, as: ended) }
+        guard let engineEnd else { return }
+        for released in waiting { Self.answer(released, as: engineEnd) }
     }
 
     /// Takes `preview` of `engine` off the GPU feed, and answers what that asks of the parent. Called under the lock.
@@ -254,13 +270,20 @@ final class EngineGpuPreviews: @unchecked Sendable {
         guard let record = held[engine], record.previews.contains(preview) else { return .nothing }
         held[engine]?.previews.remove(preview)
         defer { forget(engine, in: &held) }
-        if let ended = record.engineEnd() { return .engineEnd(ended) }
+        if record.engineEnd.isTakenOut { return .engineEnd }
         return record.previews.count == 1 ? .end : .nothing
     }
 
-    /// Gives `released` what `ended` answers, once it does.
-    private static func answer(_ released: Answer<Void>, as ended: Task<Void, any Error>) {
-        Task { released.give(await ended.result) }
+    /// Gives `released` what the engine's end answers, once it does.
+    private static func answer(_ released: Answer<Void>, as engineEnd: EngineEnd) {
+        Task {
+            do {
+                try await engineEnd.value()
+                released.give(.success(()))
+            } catch {
+                released.give(.failure(error))
+            }
+        }
     }
 
     /// Drops the record of `engine` once nothing needs it. Called under the lock.

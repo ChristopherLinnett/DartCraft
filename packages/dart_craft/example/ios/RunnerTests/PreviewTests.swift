@@ -2345,6 +2345,54 @@ import UIKit
         #expect(standIn.events.value == ["presented", "end"])
     }
 
+    @Test func anEndOfAGpuPreviewWaitsForItsEnginesEndThoughTheBridgeNoLongerRemembersThatEngine() async throws {
+        let standIn = StandInBufferPreview()
+        standIn.shutDownFailure.value = .Internal(detail: "the session did not end cleanly")
+        let held = Gate()
+        standIn.shutDownHolding.value = held
+        let engine = try await gpuEngine(standIn)
+        let made = try await created(of: engine)
+        let shuttingDown = Task { try await host.shutDown(handle: engine) }
+        await held.arrival()
+        // As many later engines end as the bridge remembers ended engines, so it lets this one go from that memory.
+        for _ in 0..<EndedEngines.defaultLimit {
+            try await host.shutDown(handle: try await Self.started(ScriptedEngine(), on: host))
+        }
+        let ending = Task { try await host.endPreview(preview: made.preview) }
+        let answered = Shared(false)
+        Task {
+            _ = try? await ending.value
+            answered.value = true
+        }
+        // The end may not answer while the engine's own end is still held; one that does is let through below.
+        let early = try await answeredWithin(answered)
+        held.open()
+        #expect(!early)
+        // The engine's end answers it, its refusal included.
+        let refused = await failure { try await ending.value }
+        #expect(refused?.code == "internal" && refused?.message?.contains("did not end cleanly") == true)
+        #expect(await failure { try await shuttingDown.value }?.code == "internal")
+    }
+
+    @Test func anEndOfAGpuPreviewHeldAtTheParentAsTheHostDetachesAnswersAsItsEnginesEnd() async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await created(of: try await gpuEngine(standIn))
+        let gate = Gate()
+        standIn.endHolding.value = gate
+        let ending = Task { try await host.endPreview(preview: made.preview) }
+        await gate.arrival()
+        await MainActor.run { _ = host.detach() }
+        let settled = Shared(false)
+        Task {
+            _ = try? await ending.value
+            settled.value = true
+        }
+        let released = try await answeredWithin(settled)
+        gate.open()
+        #expect(released)
+        try await ending.value
+    }
+
     @Test func aRefusedEndOfTheEnginesPreviewFailsThePreviewsEndOnceAndNothingKeepsIt() async throws {
         let standIn = StandInBufferPreview()
         let engine = try await gpuEngine(standIn)
