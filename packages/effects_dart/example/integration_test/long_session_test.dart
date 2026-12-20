@@ -1,5 +1,6 @@
 // A long edit session on a device, over a real engine, through the document and every controller
-// of the package: compositions and layers made, moved, trimmed, split and reordered; values,
+// of the package: compositions and layers made, moved, trimmed, split and reordered, each of these
+// timeline steps but a cancelled drag taken back by one undo and given again by its redo; values,
 // keyframes, effects and expressions; text; undo and redo, jumps in the history and a branch; an id
 // the engine gives out again after an undone creation; a background import; saves, a reopen and
 // another project opened; an export with a read of the jobs sent while it renders; a play, a pause
@@ -9,7 +10,9 @@
 // edits or an effect holds, of everything the engine lists. A slice of what the engine no longer
 // holds is closed. Nothing here asks the document to refresh, so a slice is current only if a round
 // that followed its step read it, and a slice left stale fails the step that staled it, by the
-// step's name. Nothing in this file asks which platform it runs on.
+// step's name. After the undo of a timeline step the engine answers what it answered before the
+// step, and after its redo what it answered after it, as `expectSameDocument` holds the two: one
+// undo took the whole step back. Nothing in this file asks which platform it runs on.
 
 import 'dart:async';
 import 'dart:io';
@@ -80,6 +83,10 @@ final class Session {
   /// How many steps the session has taken.
   int steps = 0;
 
+  /// What the engine answered when every slice was last found to agree with it: after the last
+  /// step, with the slices held after it.
+  late EngineAnswers agreed;
+
   /// Takes the step [name] by [action], and then holds every slice to the engine, as [settle] does.
   /// A failure of [action]'s own is named by the step, as one of the comparison's is.
   Future<T> step<T>(
@@ -115,7 +122,7 @@ final class Session {
   /// fails naming [moment] and the last difference. Then holds a slice of everything the engine
   /// lists that none holds, and waits for those in turn.
   Future<void> settle(String moment, {bool anotherDocument = false}) async {
-    final EngineAnswers agreed = await agreeing(
+    agreed = await agreeing(
       slices,
       core,
       moment,
@@ -123,13 +130,34 @@ final class Session {
       anotherDocument: anotherDocument,
     );
     if (slices.holdEverything(agreed)) {
-      await agreeing(
+      agreed = await agreeing(
         slices,
         core,
         '$moment, with the slices held after it',
         everything: everything,
       );
     }
+  }
+
+  /// Takes the step [name] by [action], as [step] does, then one undo of it and its redo, each a
+  /// step of its own: after the undo the engine answers what it answered before [action], and
+  /// after the redo what it answered after it, as [expectSameDocument] holds them. So one undo
+  /// took the whole of the step back, and the session goes on from the step.
+  Future<T> takenBackWhole<T>(String name, Future<T> Function() action) async {
+    final EngineAnswers before = agreed;
+    final T done = await step(name, action);
+    final EngineAnswers made = agreed;
+    await step(
+      'one undo of $name',
+      () => answered(document.undo(), 'the undo'),
+    );
+    expectSameDocument(before, agreed, 'step $steps, one undo of $name');
+    await step(
+      'the redo of $name',
+      () => answered(document.redo(), 'the redo'),
+    );
+    expectSameDocument(made, agreed, 'step $steps, the redo of $name');
+    return done;
   }
 
   /// Steps back through every step the history holds, and forward again through each.
@@ -304,21 +332,21 @@ void main() {
     );
 
     // The timeline's calls and drags.
-    await session.step(
+    await session.takenBackWhole(
       'Front moved half a second later',
       () => answered(
         timeline.move(composition: main, layers: <int>[front], by: 0.5),
         'the move',
       ),
     );
-    await session.step(
+    await session.takenBackWhole(
       'the backdrop moved to start at 1 s',
       () => answered(
         timeline.move(composition: main, layers: <int>[back], to: 1),
         'the move',
       ),
     );
-    await session.step(
+    await session.takenBackWhole(
       'Front trimmed at both ends',
       () => answered(
         timeline.trim(
@@ -330,7 +358,7 @@ void main() {
         'the trim',
       ),
     );
-    await session.step(
+    await session.takenBackWhole(
       'the backdrop trimmed by amounts',
       () => answered(
         timeline.trim(
@@ -342,21 +370,21 @@ void main() {
         'the trim',
       ),
     );
-    await session.step(
+    await session.takenBackWhole(
       'the title reordered to the top',
       () => answered(
         timeline.reorder(composition: main, layers: <int>[title], index: 1),
         'the reorder',
       ),
     );
-    await session.step(
+    await session.takenBackWhole(
       'the null reordered above the backdrop',
       () => answered(
         timeline.reorder(composition: main, layers: <int>[handle], above: back),
         'the reorder',
       ),
     );
-    await session.step(
+    await session.takenBackWhole(
       'the nested composition sent to the back',
       () => answered(
         timeline.reorder(
@@ -367,14 +395,14 @@ void main() {
         'the reorder',
       ),
     );
-    final int half = (await session.step(
+    final int half = (await session.takenBackWhole(
       'the backdrop split at the playhead',
       () => answered(
         timeline.split(composition: main, layers: <int>[back]),
         'the split',
       ),
     )).single;
-    await session.step(
+    await session.takenBackWhole(
       'Front dragged later',
       () => drag(
         timeline.beginMove(
@@ -385,7 +413,7 @@ void main() {
         <double>[0.1, 0.2, 0.5],
       ),
     );
-    await session.step(
+    await session.takenBackWhole(
       'the title\'s start dragged',
       () => drag(
         timeline.beginTrimIn(
@@ -394,6 +422,29 @@ void main() {
           frameRate: 30,
         ),
         <double>[0.5, 1],
+      ),
+    );
+    await session.takenBackWhole(
+      'the starts of the title and the null dragged earlier, the null held at '
+      'the composition\'s start and the title going on, then back a little',
+      () => drag(
+        timeline.beginTrimIn(
+          composition: main,
+          layers: <int>[title, handle],
+          frameRate: 30,
+        ),
+        <double>[-0.5, -0.25],
+      ),
+    );
+    await session.takenBackWhole(
+      'the end of Front dragged earlier',
+      () => drag(
+        timeline.beginTrimOut(
+          composition: main,
+          layers: <int>[front],
+          frameRate: 30,
+        ),
+        <double>[-0.5, -1],
       ),
     );
     await session.step(
