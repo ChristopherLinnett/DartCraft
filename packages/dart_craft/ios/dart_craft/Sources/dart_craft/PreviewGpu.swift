@@ -178,30 +178,46 @@ final class EngineEnd: @unchecked Sendable {
 /// taken out, or that is under way as the bridge takes it out, answers as the engine's end answers, done or refused,
 /// whatever its own draw or its own call of the parent still waits for. A refusal of the parent's end, with the engine
 /// running, is the end's error, once, and nothing keeps it: what the parent still holds is that one buffer, which it
-/// lets go itself at the engine's next attach, as it gives its GPU up in the background, or as the engine ends. An
-/// engine's record is kept only while one of its previews is on the GPU feed or an end of one is under way.
+/// lets go itself at the engine's next attach, as it gives its GPU up in the background, or as the engine ends.
+///
+/// **A preview that moves to frames keeps what its leaving released**, in its own entry, until its own end, which
+/// answers as that does: the parent's end, where it was the last on the GPU feed, its refusal included; the engine's
+/// end, where the engine was taken out; done at once, where another preview still holds the target. No other preview
+/// waits on it. An engine's record is kept while any preview made on its GPU feed has not ended, or an end is under way.
 final class EngineGpuPreviews: @unchecked Sendable {
+    /// Where a preview made on the GPU feed stands.
+    private enum Member {
+        case onGpu
+        /// Moved to frames, with what its leaving of the GPU feed released.
+        case moved(released: Answer<Void>)
+    }
+
     private struct Held {
-        /// The engine's previews on the GPU feed.
-        var previews: Set<Int64> = []
-        /// What answers each end under way.
+        /// The engine's previews made on the GPU feed that have not ended.
+        var previews: [Int64: Member] = [:]
+        /// What answers each end under way, a move's included.
         var ending: [ObjectIdentifier: Answer<Void>] = [:]
         /// The engine's end, held from the first preview joined.
         let engineEnd: EngineEnd
     }
 
-    /// What a preview's leaving asks of the parent.
+    /// What a preview's leaving asks of the target's release owners.
     private enum Leaving {
-        case nothing
+        /// Nothing: another preview still holds the target.
+        case kept
+        /// The parent's end: it was the last on the GPU feed.
         case end
+        /// The engine's end: the engine was taken out.
         case engineEnd
+        /// What its move to frames released.
+        case moved(Answer<Void>)
     }
 
     private let state = OSAllocatedUnfairLock(initialState: [Int64: Held]())
 
     /// Joins `preview` of `engine`, whose end is `engineEnd`, as it is made on the GPU feed.
     func join(_ engine: Int64, _ preview: Int64, engineEnd: EngineEnd) {
-        state.withLock { _ = $0[engine, default: Held(engineEnd: engineEnd)].previews.insert(preview) }
+        state.withLock { $0[engine, default: Held(engineEnd: engineEnd)].previews[preview] = .onGpu }
     }
 
     /// Ends `preview` of `engine` once `drawEnded` has answered, as the type says; throws what the release owner that
@@ -213,10 +229,12 @@ final class EngineGpuPreviews: @unchecked Sendable {
         let released = Answer<Void>()
         let key = ObjectIdentifier(released)
         let engineEnd = state.withLock { held -> EngineEnd? in
+            guard held[engine]?.previews[preview] != nil else { return nil }
             held[engine]?.ending[key] = released
             return held[engine]?.engineEnd
         }
-        // A preview the engine no longer counts, as one that moved to frames, has nothing of the parent's to let go.
+        // Every preview made on the GPU feed is joined in the step that holds it, and stays until this end: one that is
+        // not was never held, and so never drew.
         guard let engineEnd else { return }
         defer {
             state.withLock { held in
@@ -224,34 +242,46 @@ final class EngineGpuPreviews: @unchecked Sendable {
                 Self.forget(engine, in: &held)
             }
         }
-        if engineEnd.isTakenOut { Self.answer(released, as: engineEnd) }
+        if engineEnd.isTakenOut { Self.answer(released, as: engineEnd.value) }
         Task { [state] in
             await drawEnded()
-            let leaving = state.withLock { Self.leave(engine, preview, in: &$0) }
-            guard case .end = leaving else {
-                if case .nothing = leaving { released.give(.success(())) }
-                return
-            }
-            do {
-                try await end()
-                released.give(.success(()))
-            } catch {
-                // An end the bridge's own end of the engine overtook is answered by that end.
-                if !engineEnd.isTakenOut { released.give(.failure(error)) }
+            switch state.withLock({ Self.leave(engine, preview, in: &$0) }) {
+            case .kept: released.give(.success(()))
+            // The engine's end answers it, from the step that took the engine out on.
+            case .engineEnd: break
+            case .moved(let moved): Self.answer(released, as: moved.value)
+            case .end: Self.ended(released, by: end, engineEnd: engineEnd)
             }
         }
         try await released.value()
     }
 
     /// `preview` of `engine` has moved to frames: it leaves the GPU previews at once, and where it was the last, the
-    /// engine's preview is let go, a refusal of which `trace` notes, as no call waits for it.
+    /// engine's preview is let go. What that released is kept for the preview's own end, as the type says, and a refusal
+    /// of it is noted by `trace` too.
     func movedToFrames(
         _ engine: Int64, _ preview: Int64, end: @escaping ParentEngineDoor.EndPreviewCall, trace: @escaping PreviewTrace
     ) {
-        guard case .end = state.withLock({ Self.leave(engine, preview, in: &$0) }) else { return }
-        Task {
-            do { try await end() } catch {
-                trace(preview, "letting the engine's preview go as this preview moved to frames failed: \(error)")
+        let moved = Answer<Void>()
+        let (leaving, engineEnd) = state.withLock { held in
+            (Self.leave(engine, preview, in: &held, movingTo: moved), held[engine]?.engineEnd)
+        }
+        guard let engineEnd else { return }
+        switch leaving {
+        case .kept: moved.give(.success(()))
+        case .engineEnd: Self.answer(moved, as: engineEnd.value)
+        // A preview moves to frames once.
+        case .moved: break
+        case .end:
+            Task { [state] in
+                Self.ended(moved, by: end, engineEnd: engineEnd) { error in
+                    trace(preview, "letting the engine's preview go as this preview moved to frames failed: \(error)")
+                }
+                try? await moved.value()
+                state.withLock { held in
+                    held[engine]?.ending[ObjectIdentifier(moved)] = nil
+                    Self.forget(engine, in: &held)
+                }
             }
         }
     }
@@ -262,23 +292,51 @@ final class EngineGpuPreviews: @unchecked Sendable {
             (held[engine].map { Array($0.ending.values) } ?? [], held[engine]?.engineEnd)
         }
         guard let engineEnd else { return }
-        for released in waiting { Self.answer(released, as: engineEnd) }
+        for released in waiting { Self.answer(released, as: engineEnd.value) }
     }
 
-    /// Takes `preview` of `engine` off the GPU feed, and answers what that asks of the parent. Called under the lock.
-    private static func leave(_ engine: Int64, _ preview: Int64, in held: inout [Int64: Held]) -> Leaving {
-        guard let record = held[engine], record.previews.contains(preview) else { return .nothing }
-        held[engine]?.previews.remove(preview)
+    /// Takes `preview` of `engine` off the GPU feed, at its end or, `movingTo` frames, keeping `moved` in its entry for
+    /// its end, and answers what that asks of the target's release owners; a move's parent end is kept as under way.
+    /// Called under the lock.
+    private static func leave(
+        _ engine: Int64, _ preview: Int64, in held: inout [Int64: Held], movingTo moved: Answer<Void>? = nil
+    ) -> Leaving {
+        // An entry is made as the preview is held and taken only by its own end, which comes once.
+        guard let record = held[engine], let member = record.previews[preview] else { return .kept }
+        held[engine]?.previews[preview] = moved.map { .moved(released: $0) }
         defer { forget(engine, in: &held) }
         if record.engineEnd.isTakenOut { return .engineEnd }
-        return record.previews.count == 1 ? .end : .nothing
+        if case .moved(let released) = member { return .moved(released) }
+        let survivor = record.previews.contains { other, member in
+            if case .onGpu = member { other != preview } else { false }
+        }
+        if survivor { return .kept }
+        if let moved { held[engine]?.ending[ObjectIdentifier(moved)] = moved }
+        return .end
     }
 
-    /// Gives `released` what the engine's end answers, once it does.
-    private static func answer(_ released: Answer<Void>, as engineEnd: EngineEnd) {
+    /// Asks the parent's `end` and gives `released` what it answered; a refusal is `refused`'s too. A refusal of an end
+    /// the engine's own end overtook is left to that end, which answers `released` (`engineEnding`).
+    private static func ended(
+        _ released: Answer<Void>, by end: @escaping ParentEngineDoor.EndPreviewCall, engineEnd: EngineEnd,
+        refused: @escaping @Sendable (any Error) -> Void = { _ in }
+    ) {
         Task {
             do {
-                try await engineEnd.value()
+                try await end()
+                released.give(.success(()))
+            } catch {
+                refused(error)
+                if !engineEnd.isTakenOut { released.give(.failure(error)) }
+            }
+        }
+    }
+
+    /// Gives `released` what `value` answers, once it does: the engine's end, or a moved preview's release.
+    private static func answer(_ released: Answer<Void>, as value: @escaping @Sendable () async throws -> Void) {
+        Task {
+            do {
+                try await value()
                 released.give(.success(()))
             } catch {
                 released.give(.failure(error))

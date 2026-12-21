@@ -2374,6 +2374,66 @@ import UIKit
         #expect(await failure { try await shuttingDown.value }?.code == "internal")
     }
 
+    @Test func anEndOfAPreviewThatMovedToFramesAsItsEngineWasTakenOutAnswersAsTheEnginesEnd() async throws {
+        let standIn = StandInBufferPreview()
+        standIn.shutDownFailure.value = .Internal(detail: "the session did not end cleanly")
+        let shutDown = Gate()
+        standIn.shutDownHolding.value = shutDown
+        let engine = try await gpuEngine(standIn)
+        let made = try await created(of: engine)
+        let present = Gate()
+        standIn.holding.value = present
+        standIn.answers.value = [.failure(.Internal(detail: "the surface could not be made"))]
+        let drawing = showing(made, 1)
+        await present.arrival()
+        let shuttingDown = Task { try await host.shutDown(handle: engine) }
+        await shutDown.arrival()
+        // The first present fails as the engine is taken out, so the preview moves to frames.
+        present.open()
+        _ = try? await drawing.value
+        try await noDrawsInFlight("the moved draw has ended")
+        let ending = Task { try await host.endPreview(preview: made.preview) }
+        try await expectEndAnswersOnly(after: shutDown, ending)
+        let refused = await failure { try await ending.value }
+        #expect(refused?.code == "internal" && refused?.message?.contains("did not end cleanly") == true)
+        _ = await failure { try await shuttingDown.value }
+    }
+
+    @Test func anEndUnderWayAsItsPreviewMovesToFramesAnswersAsTheReleaseTheMoveAsked() async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn)
+        let present = Gate()
+        standIn.holding.value = present
+        standIn.answers.value = [.failure(.Internal(detail: "the surface could not be made"))]
+        let release = Gate()
+        standIn.endHolding.value = release
+        standIn.endFailures.value = [.Internal(detail: "the engine could not let its preview go")]
+        let drawing = showing(made, 1)
+        await present.arrival()
+        // The end is asked while the first present is in flight; the present fails, and the move to frames, the last
+        // preview on the GPU feed, asks the parent to let the engine's preview go.
+        let ending = Task { try await host.endPreview(preview: made.preview) }
+        present.open()
+        await release.arrival()
+        try await expectEndAnswersOnly(after: release, ending)
+        let refused = await failure { try await ending.value }
+        #expect(refused?.code == "internal" && refused?.message?.contains("could not let its preview go") == true)
+        _ = try? await drawing.value
+        #expect(standIn.ends.value == 1)
+    }
+
+    /// Requires `ending` to give no answer while `gate` holds what it depends on, then opens the gate.
+    private func expectEndAnswersOnly(after gate: Gate, _ ending: Task<Void, any Error>) async throws {
+        let answered = Shared(false)
+        Task {
+            _ = try? await ending.value
+            answered.value = true
+        }
+        let early = try await answeredWithin(answered)
+        gate.open()
+        #expect(!early, "the end answered before what it depends on did")
+    }
+
     @Test func anEndOfAGpuPreviewHeldAtTheParentAsTheHostDetachesAnswersAsItsEnginesEnd() async throws {
         let standIn = StandInBufferPreview()
         let made = try await created(of: try await gpuEngine(standIn))
