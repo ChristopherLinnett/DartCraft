@@ -97,9 +97,11 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
             // the listener is no engine Dart is given: the start fails as it refused, and the engine is ended. A shut
             // down that fails has ended the engine all the same, and the refusal is what Dart is told.
             let tasks = self.tasks
+            tasks.follow(handle)
             do {
                 try await engine.listenForTasks { tasks.post(handle: handle, event: $0) }
             } catch {
+                tasks.forget(handle)
                 try? await engine.shutDown()
                 throw error
             }
@@ -110,6 +112,7 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
             if detached {
                 // The Flutter engine went while this start ran: nothing is left to call the engine, and nothing would
                 // end it.
+                tasks.forget(handle)
                 try await engine.shutDown()
                 throw PigeonError(
                     code: "not-started",
@@ -194,6 +197,7 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
                 let engine = taken.engine
                 let end = Task<Void, any Error> {
                     self.jobs.engineEnded(handle)
+                    self.tasks.forget(handle)
                     self.previews.engineEnded(handle)
                     try await engine.shutDown()
                 }
@@ -323,6 +327,7 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
             held.detached = true
             held.ended.clear()
             defer { held.engines.removeAll() }
+            for handle in held.engines.keys { tasks.forget(handle) }
             return held.engines.values.map(\.engine)
         }
         return Task.detached {

@@ -203,6 +203,35 @@ void main() {
     );
   });
 
+  group('the native side\'s first word, TasksMissed, as it begins to send', () {
+    test(
+      'reaches a document that has read nothing yet, which reads once',
+      () async {
+        final Harness h = Harness();
+        h.transport.tell(const TasksMissed());
+        await settle();
+        expect(h.rounds, <List<String>>[eagerReads]);
+        await settle();
+        expect(h.transport.lines, hasLength(1), reason: 'and nothing more');
+        h.expectAllAnswered();
+      },
+    );
+
+    test(
+      'and a first listener\'s own ask beside it are read by the one round',
+      () async {
+        final Harness h = Harness();
+        h.transport.tell(const TasksMissed());
+        Calls(h.document.project);
+        await settle();
+        expect(h.rounds, <List<String>>[
+          <String>[...eagerReads, readProject],
+        ]);
+        h.expectAllAnswered();
+      },
+    );
+  });
+
   group('a word of the engine\'s background tasks', () {
     late Harness h;
 

@@ -8,6 +8,8 @@ import io.github.christopherlinnett.craftbridge.ffi.core.TaskEvent
 import io.github.christopherlinnett.craftbridge.ffi.core.TaskListener
 import io.github.christopherlinnett.dartcraft.BridgeEngine
 import io.github.christopherlinnett.dartcraft.EngineRegistry
+import io.github.christopherlinnett.dartcraft.MAX_TASK_BACKLOG_BYTES
+import io.github.christopherlinnett.dartcraft.MAX_TASK_BACKLOG_WORDS
 import io.github.christopherlinnett.dartcraft.TaskEventMessage
 import io.github.christopherlinnett.dartcraft.TaskEventSender
 import io.github.christopherlinnett.dartcraft.asBridgeEngine
@@ -105,22 +107,104 @@ class TasksTest : HostTesting() {
         TellsTasks.started[1].tell(TaskEvent.Missed)
         TellsTasks.started[0].tell(TaskEvent.Missed)
         heard.awaitEvents { it.size == 2 }
-        assertEquals(listOf(second, first), heard.events.map { it.handle })
+        // One send names engines in the order the host followed them, not the order their words were told, so what
+        // holds for each engine is its own word under its own handle, in whatever order the two reach the sink.
+        assertEquals(listOf(missed(second)), heard.events.filter { it.handle == second })
+        assertEquals(listOf(missed(first)), heard.events.filter { it.handle == first })
     }
 
-    @Test fun `a word with nobody listening is dropped`() {
+    /** A sender on a main thread of the test's own, following the engines under [handles]. */
+    private fun manualSender(
+        time: ManualMain,
+        vararg handles: Long,
+    ) = TaskEventSender(time).apply { handles.forEach(::follow) }
+
+    private fun missed(handle: Long) = TaskEventMessage(handle, null)
+
+    @Test fun `a listener that becomes ready late hears Missed first for each engine, and no word told before it`() {
         val time = ManualMain()
-        val one = TaskEventSender(time)
-        one.post(1, TaskEvent.Missed)
+        val one = manualSender(time, 1, 2)
+        // Told while nobody listens, as between Dart's listen and this side hearing of it.
+        one.post(1, TaskEvent.Landed(record))
+        one.post(2, TaskEvent.Missed)
         time.advance()
+        assertEquals(emptyList<TaskEventMessage>(), heard.events.toList())
         one.onListen(null, heard.sink)
+        one.post(1, TaskEvent.Landed("""{"id":"task:2"}"""))
+        time.advance()
+        assertEquals(listOf(missed(1), landed(1, """{"id":"task:2"}"""), missed(2)), heard.events.toList())
+    }
+
+    @Test fun `no word told to one listener reaches the next, whatever the main thread has not sent yet`() {
+        val time = ManualMain()
+        val one = manualSender(time, 1)
+        val first = RecordingSink<TaskEventMessage>()
+        one.onListen(null, first.sink)
+        time.advance()
+        one.post(1, TaskEvent.Landed(record))
+        // The listener goes and another comes before the main thread sends what waits.
+        one.onCancel(null)
+        one.onListen(null, heard.sink)
+        time.advance()
+        assertEquals(listOf(missed(1)), first.events.toList())
+        assertEquals(listOf(missed(1)), heard.events.toList())
+    }
+
+    @Test fun `past the bound in words an engine's backlog is one Missed, and later words follow it`() {
+        val time = ManualMain()
+        val one = manualSender(time, 1, 2)
+        one.onListen(null, heard.sink)
+        time.advance()
+        heard.events.clear()
+        repeat(MAX_TASK_BACKLOG_WORDS) { one.post(1, TaskEvent.Landed("""{"n":$it}""")) }
+        one.post(2, TaskEvent.Landed(record))
+        time.advance()
+        assertEquals(MAX_TASK_BACKLOG_WORDS + 1, heard.events.size)
+        heard.events.clear()
+        repeat(MAX_TASK_BACKLOG_WORDS + 1) { one.post(1, TaskEvent.Landed("""{"n":$it}""")) }
+        one.post(1, TaskEvent.Landed(record))
+        one.post(2, TaskEvent.Landed(record))
+        time.advance()
+        assertEquals(listOf(missed(1), landed(1), landed(2)), heard.events.toList())
+    }
+
+    @Test fun `past the bound in bytes an engine's backlog is one Missed, a record over it alone among them`() {
+        val time = ManualMain()
+        val one = manualSender(time, 1)
+        one.onListen(null, heard.sink)
+        time.advance()
+        heard.events.clear()
+        val half = "x".repeat(MAX_TASK_BACKLOG_BYTES / 2)
+        one.post(1, TaskEvent.Landed(half))
+        one.post(1, TaskEvent.Landed(half))
+        time.advance()
+        assertEquals(listOf(landed(1, half), landed(1, half)), heard.events.toList())
+        heard.events.clear()
+        one.post(1, TaskEvent.Landed(half))
+        one.post(1, TaskEvent.Landed(half + "x"))
         one.post(1, TaskEvent.Landed(record))
         time.advance()
-        one.onCancel(null)
-        one.post(1, TaskEvent.Missed)
+        assertEquals(listOf(missed(1), landed(1)), heard.events.toList())
+        heard.events.clear()
+        one.post(1, TaskEvent.Landed("x".repeat(MAX_TASK_BACKLOG_BYTES + 1)))
         time.advance()
-        assertEquals(listOf(landed(1)), heard.events.toList())
-        assertEquals(listOf(0L, 0L, 0L), time.delays)
+        assertEquals(listOf(missed(1)), heard.events.toList())
+    }
+
+    @Test fun `one send at a time takes every word that waits, and a word of an engine not followed is dropped`() {
+        val time = ManualMain()
+        val one = manualSender(time, 1)
+        one.onListen(null, heard.sink)
+        one.post(1, TaskEvent.Landed(record))
+        one.post(7, TaskEvent.Landed(record))
+        one.post(1, TaskEvent.Landed(record))
+        time.advance()
+        assertEquals(listOf(missed(1), landed(1), landed(1)), heard.events.toList())
+        assertEquals(listOf(0L), time.delays)
+        one.forget(1)
+        one.post(1, TaskEvent.Landed(record))
+        time.advance()
+        assertEquals(3, heard.events.size)
     }
 
     @Test fun `an engine that refuses the listener is ended, and its start fails as it refused`() {

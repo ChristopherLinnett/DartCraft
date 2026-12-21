@@ -274,17 +274,6 @@ final class ManualMain: @unchecked Sendable {
     /// Waits until something has been posted, from whatever thread posts it.
     func awaitFirstPost() async { await firstPost.heard() }
 
-    /// Runs what has come due, the newest post first: a main thread that runs two sends in the other order than they
-    /// were posted.
-    func advanceNewestFirst() {
-        let due = lock.withLock { () -> [@Sendable () -> Void] in
-            let ready = posted.filter { $0.due <= time }.map(\.work)
-            posted.removeAll { $0.due <= time }
-            return ready
-        }
-        for work in due.reversed() { work() }
-    }
-
     /// Moves the time on by `millis` and runs what has come due, in the order it was posted.
     func advance(_ millis: Int64 = 0) {
         let due = lock.withLock { () -> [@Sendable () -> Void] in

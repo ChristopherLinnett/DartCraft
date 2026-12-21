@@ -830,7 +830,11 @@ void main() {
         standsAt: () => told,
       );
 
-      final (TaskEvent word, bool shownBefore) = told.single;
+      // A run whose first document this is hears a `TasksMissed` first, as the native side begins
+      // to send: no landing, and told before the import began.
+      final (TaskEvent word, bool shownBefore) = told
+          .where(((TaskEvent, bool) heard) => heard.$1 is TaskLanded)
+          .single;
       expect(
         shownBefore,
         isFalse,

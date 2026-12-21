@@ -82,9 +82,11 @@ class CraftBridgeHost(
             // Listened to before Dart is told the handle, so no task Dart starts lands untold. An engine that refuses
             // the listener is no engine Dart is given: the start fails as it refused, and the engine is ended. A shut
             // down that fails has ended the engine all the same, and the refusal is what Dart is told.
+            tasks.follow(handle)
             try {
                 engine.listenForTasks { tasks.post(handle, it) }
             } catch (@Suppress("TooGenericExceptionCaught") failure: Throwable) {
+                tasks.forget(handle)
                 runCatching { engine.shutDown() }
                 throw failure
             }
@@ -96,6 +98,7 @@ class CraftBridgeHost(
             if (refused) {
                 // The Flutter engine went while this start ran: nothing is left to call the engine, and nothing
                 // would end it.
+                tasks.forget(handle)
                 engine.shutDown()
                 throw FlutterError("not-started", "the Flutter engine this engine was started for has detached", null)
             }
@@ -168,6 +171,7 @@ class CraftBridgeHost(
             }
             try {
                 jobs.engineEnded(handle)
+                tasks.forget(handle)
                 previews.engineEnded(handle)
                 held.engine.shutDown()
             } finally {
@@ -272,7 +276,7 @@ class CraftBridgeHost(
             synchronized(table) {
                 detached = true
                 ended.clear()
-                engines.keys.toList().mapNotNull { engines.remove(it) }
+                engines.keys.toList().mapNotNull { handle -> engines.remove(handle)?.also { tasks.forget(handle) } }
             }
         previews.detach()
         return CoroutineScope(Dispatchers.IO).launch {

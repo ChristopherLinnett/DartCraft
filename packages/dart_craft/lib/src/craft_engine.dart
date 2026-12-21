@@ -285,10 +285,23 @@ final class CraftEngine {
   ///
   /// A background task lands by itself: the engine applies it to its document with no call of the app's, and then
   /// says so, so this is how an app that keeps anything of the document hears that it changed. The native side
-  /// listens to the engine from its start, and hands every word on as the engine says it, in order. A word said while
-  /// no Dart listens, as between a restart of the Dart code and its first listen, is not kept. Any number of listeners
-  /// may listen, at any time, and each hears every word from then on. An engine that has ended says nothing more, and
-  /// neither does one whose Craft plugin tells of no task.
+  /// listens to the engine from its start, and sends its words to this Dart on the main thread, in the order the
+  /// engine said them. What a listener hears, in the order of time:
+  ///
+  /// - **When the native side begins to send,** which is when this Dart first listens to any engine's words, or first
+  ///   again after none listened or after a restart of the Dart code, each engine's first word is [TasksMissed]: the
+  ///   native side hears that Dart listens only some time after Dart does, and a task that landed between the two is
+  ///   told by nothing else. A word said before that, while no Dart listened, is not kept, and a word sent to the Dart
+  ///   that listened before never reaches the next.
+  /// - **Then each word as the engine says it.** A listener that joins while words already flow hears every word from
+  ///   then on, and nothing that landed before it listened.
+  /// - **Where the main thread falls behind,** an engine's words that wait to be sent past [maxTaskBacklogWords] words
+  ///   or [maxTaskBacklogBytes] bytes of records are let go and told as one [TasksMissed] in their place, the words
+  ///   said after it following it. So a landing can be told only within a [TasksMissed], with no record.
+  ///
+  /// So an app that reads what it keeps again on each [TasksMissed] misses no landing. Any number of listeners may
+  /// listen, at any time. An engine that has ended says nothing more, and neither does one whose Craft plugin tells of
+  /// no task.
   ///
   /// A landing whose record is not JSON is told as an [InternalErrorException] in its place: the task landed all the
   /// same. Nothing else fails the stream.

@@ -162,33 +162,107 @@ private final class Told: @unchecked Sendable {
         engines[1].tell(.missed)
         engines[0].tell(.missed)
         try await heardWords { $0.count == 2 }
-        #expect(heard.events.map(\.handle) == [second, first])
+        // One send names engines in the order the host followed them, not the order their words were told, so what
+        // holds for each engine is its own word under its own handle, in whatever order the two reach the sink.
+        #expect(heard.events.filter { $0.handle == second } == [missed(second)])
+        #expect(heard.events.filter { $0.handle == first } == [missed(first)])
     }
 
-    @Test func wordsGoInTheOrderTheyWereToldWhateverOrderTheMainThreadRunsTheSendsIn() {
-        let time = ManualMain()
+    /// A sender on a main thread of the test's own, following the engines under `handles`.
+    private func manualSender(_ time: ManualMain, _ handles: Int64...) -> TaskEventSender {
         let one = TaskEventSender(main: { delay, work in time.post(delay, work) })
-        one.onListen(withArguments: nil, sink: heard.sink)
-        one.post(handle: 1, event: .landed(record: record))
-        one.post(handle: 1, event: .missed)
-        // The send posted last runs first: it takes every word that waits, the oldest first.
-        time.advanceNewestFirst()
-        #expect(heard.events == [landed(1, record), TaskEventMessage(handle: 1, landed: nil)])
-        #expect(time.delays == [0, 0])
+        for handle in handles { one.follow(handle) }
+        return one
     }
 
-    @Test func aWordWithNobodyListeningIsDropped() {
+    private func missed(_ handle: Int64) -> TaskEventMessage { TaskEventMessage(handle: handle, landed: nil) }
+
+    @Test func aListenerThatBecomesReadyLateHearsMissedFirstForEachEngineAndNoWordToldBeforeIt() {
         let time = ManualMain()
-        let one = TaskEventSender(main: { delay, work in time.post(delay, work) })
-        one.post(handle: 1, event: .missed)
-        time.advance()
-        one.onListen(withArguments: nil, sink: heard.sink)
+        let one = manualSender(time, 1, 2)
+        // Told while nobody listens, as between Dart's listen and this side hearing of it.
         one.post(handle: 1, event: .landed(record: record))
+        one.post(handle: 2, event: .missed)
         time.advance()
+        #expect(heard.events.isEmpty)
+        one.onListen(withArguments: nil, sink: heard.sink)
+        one.post(handle: 1, event: .landed(record: #"{"id":"task:2"}"#))
+        time.advance()
+        #expect(heard.events == [missed(1), landed(1, #"{"id":"task:2"}"#), missed(2)])
+    }
+
+    @Test func noWordToldToOneListenerReachesTheNextWhateverTheMainThreadHasNotSentYet() {
+        let time = ManualMain()
+        let one = manualSender(time, 1)
+        let first = RecordingSink<TaskEventMessage>()
+        one.onListen(withArguments: nil, sink: first.sink)
+        time.advance()
+        one.post(handle: 1, event: .landed(record: record))
+        // The listener goes and another comes before the main thread sends what waits.
         one.onCancel(withArguments: nil)
-        one.post(handle: 1, event: .missed)
+        one.onListen(withArguments: nil, sink: heard.sink)
         time.advance()
-        #expect(heard.events == [landed(1, record)])
+        #expect(first.events == [missed(1)])
+        #expect(heard.events == [missed(1)])
+    }
+
+    @Test func pastTheBoundInWordsAnEnginesBacklogIsOneMissedAndLaterWordsFollowIt() {
+        let time = ManualMain()
+        let one = manualSender(time, 1, 2)
+        let sink = RecordingSink<TaskEventMessage>()
+        one.onListen(withArguments: nil, sink: sink.sink)
+        time.advance()
+        #expect(sink.events == [missed(1), missed(2)])
+        for n in 0..<maxTaskBacklogWords { one.post(handle: 1, event: .landed(record: #"{"n":\#(n)}"#)) }
+        one.post(handle: 2, event: .landed(record: record))
+        time.advance()
+        #expect(sink.events.count == 2 + maxTaskBacklogWords + 1)
+        let after = RecordingSink<TaskEventMessage>()
+        one.onCancel(withArguments: nil)
+        one.onListen(withArguments: nil, sink: after.sink)
+        time.advance()
+        let listened = after.events.count
+        for n in 0...maxTaskBacklogWords { one.post(handle: 1, event: .landed(record: #"{"n":\#(n)}"#)) }
+        one.post(handle: 1, event: .landed(record: record))
+        one.post(handle: 2, event: .landed(record: record))
+        time.advance()
+        #expect(Array(after.events.dropFirst(listened)) == [missed(1), landed(1, record), landed(2, record)])
+    }
+
+    @Test func pastTheBoundInBytesAnEnginesBacklogIsOneMissedARecordOverItAloneAmongThem() {
+        let time = ManualMain()
+        let one = manualSender(time, 1)
+        one.onListen(withArguments: nil, sink: heard.sink)
+        time.advance()
+        let half = String(repeating: "x", count: maxTaskBacklogBytes / 2)
+        one.post(handle: 1, event: .landed(record: half))
+        one.post(handle: 1, event: .landed(record: half))
+        time.advance()
+        #expect(Array(heard.events.dropFirst()) == [landed(1, half), landed(1, half)])
+        one.post(handle: 1, event: .landed(record: half))
+        one.post(handle: 1, event: .landed(record: half + "x"))
+        one.post(handle: 1, event: .landed(record: record))
+        time.advance()
+        #expect(Array(heard.events.dropFirst(3)) == [missed(1), landed(1, record)])
+        one.post(handle: 1, event: .landed(record: String(repeating: "x", count: maxTaskBacklogBytes + 1)))
+        time.advance()
+        #expect(Array(heard.events.dropFirst(5)) == [missed(1)])
+    }
+
+    @Test func oneSendAtATimeTakesEveryWordThatWaitsAndAWordOfAnEngineNotFollowedIsDropped() {
+        let time = ManualMain()
+        let one = manualSender(time, 1)
+        one.onListen(withArguments: nil, sink: heard.sink)
+        one.post(handle: 1, event: .landed(record: record))
+        one.post(handle: 7, event: .landed(record: record))
+        one.post(handle: 1, event: .landed(record: record))
+        time.advance()
+        #expect(heard.events == [missed(1), landed(1, record), landed(1, record)])
+        #expect(time.delays == [0])
+        one.forget(1)
+        one.post(handle: 1, event: .landed(record: record))
+        time.advance()
+        #expect(heard.events.count == 3)
     }
 
     @Test func anEngineThatRefusesTheListenerIsEndedAndItsStartFailsAsItRefused() async throws {

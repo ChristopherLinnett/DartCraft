@@ -2,30 +2,103 @@ package io.github.christopherlinnett.dartcraft
 
 import io.github.christopherlinnett.craftbridge.ffi.core.TaskEvent
 
+/** The most words of one engine that wait for the main thread to send them; past it they are told as one `Missed`. */
+const val MAX_TASK_BACKLOG_WORDS = 64
+
+/** The most bytes of records of one engine that wait for the main thread; past it they are told as one `Missed`. */
+const val MAX_TASK_BACKLOG_BYTES = 1024 * 1024
+
 /**
  * The one place a word of an engine's background tasks is sent to Dart: each task that lands, with its record, and
- * each word that tasks may have landed untold, of every engine the host started, each naming its engine.
+ * each word that tasks may have landed untold, of every engine the host follows, each naming its engine.
  *
  * An engine tells its listener on its own thread, between two calls. Flutter takes a message for Dart on the main
- * thread alone, and on Android a send from any other throws, so every send is posted to [main], in the order the
- * engine told them. None is paced or replaced, as a job's progress is: each is one task, told once, and whoever keeps
- * anything of the engine's document reads it again for each.
+ * thread alone, and on Android a send from any other throws, so the words wait for [main], one send at a time, which
+ * takes every word that waits, each engine's in the order it told them.
+ *
+ * A listener is told from the moment it is ready and never what came before: a word told while nobody listens is
+ * dropped, and a listener's first word for every engine is `Missed`, since a task may have landed before it was ready
+ * (Dart listens before this side hears that it does). So a Dart that reads its document again on `Missed` misses no
+ * landing, and no word of one listener reaches the next.
+ *
+ * What waits for the main thread is bounded for each engine: past [MAX_TASK_BACKLOG_WORDS] words or
+ * [MAX_TASK_BACKLOG_BYTES] bytes of records, the engine's backlog is dropped and told as one `Missed`, which a Dart
+ * answers by reading again what the records would have said. One engine that lands tasks faster than the main thread
+ * sends them holds no more than that.
  */
 class TaskEventSender(
     private val main: MainThread = MainLooper,
 ) : TaskEventsStreamHandler() {
-    /** Set by Flutter on the main thread, and read there by every send. */
-    @Volatile private var sink: PigeonEventSink<TaskEventMessage>? = null
+    /** What one engine has still to send: a `Missed` first, when one waits, then its records in order. */
+    private class Backlog {
+        var missed = false
+        val records = ArrayDeque<ByteArray>()
+        var bytes = 0L
+
+        /** Drops the records that wait, and tells a `Missed` in their place. */
+        fun collapse() {
+            missed = true
+            records.clear()
+            bytes = 0
+        }
+
+        /** Adds [record], unless it would pass the bound, which collapses the backlog. */
+        fun add(record: ByteArray) {
+            if (records.size >= MAX_TASK_BACKLOG_WORDS || bytes + record.size > MAX_TASK_BACKLOG_BYTES) {
+                collapse()
+                return
+            }
+            records.addLast(record)
+            bytes += record.size
+        }
+
+        /** The words that wait, a `Missed` as no record, and nothing waits after. */
+        fun take(): List<ByteArray?> {
+            val words = (if (missed) listOf<ByteArray?>(null) else emptyList()) + records
+            missed = false
+            records.clear()
+            bytes = 0
+            return words
+        }
+    }
+
+    private val lock = Any()
+
+    /** Set by Flutter on the main thread, and read there by every send. Guarded by [lock], as all below is. */
+    private var sink: PigeonEventSink<TaskEventMessage>? = null
+
+    /** What each engine the host follows has still to send. */
+    private val engines = LinkedHashMap<Long, Backlog>()
+
+    /** Whether a send is on its way to the main thread: it takes every word that waits when it runs. */
+    private var sending = false
 
     override fun onListen(
         p0: Any?,
         sink: PigeonEventSink<TaskEventMessage>,
     ) {
-        this.sink = sink
+        synchronized(lock) {
+            this.sink = sink
+            engines.values.forEach(Backlog::collapse)
+            sendSoon()
+        }
     }
 
     override fun onCancel(p0: Any?) {
-        sink = null
+        synchronized(lock) {
+            sink = null
+            engines.values.forEach { it.take() }
+        }
+    }
+
+    /** Begins taking the words of the engine under [handle], which has just started. */
+    fun follow(handle: Long) {
+        synchronized(lock) { engines[handle] = Backlog() }
+    }
+
+    /** Drops what the engine under [handle] has still to send, and whatever it tells later: it has ended. */
+    fun forget(handle: Long) {
+        synchronized(lock) { engines.remove(handle) }
     }
 
     /** Hands [event] of the engine under [handle] over to be sent, from the engine's own thread. */
@@ -33,14 +106,39 @@ class TaskEventSender(
         handle: Long,
         event: TaskEvent,
     ) {
-        // No `else`: a word the parent adds does not compile until it is told.
-        val landed =
+        synchronized(lock) {
+            val backlog = engines[handle] ?: return
+            // Nobody listens: dropped, and the next listener begins with a `Missed`.
+            if (sink == null) return
+            // No `else`: a word the parent adds does not compile until it is told.
             when (event) {
-                is TaskEvent.Landed -> event.record.toByteArray(Charsets.UTF_8)
-                is TaskEvent.Missed -> null
+                is TaskEvent.Landed -> backlog.add(event.record.toByteArray(Charsets.UTF_8))
+                is TaskEvent.Missed -> backlog.collapse()
             }
-        val message = TaskEventMessage(handle = handle, landed = landed)
-        // Nobody listens between a restart of Dart and its next listen: the word is dropped.
-        main.post(0) { sink?.success(message) }
+            sendSoon()
+        }
+    }
+
+    /** Posts a send to the main thread, unless one is on its way. Called under [lock]. */
+    private fun sendSoon() {
+        if (sending) return
+        sending = true
+        main.post(0) { send() }
+    }
+
+    /**
+     * Sends every word that waits, on the main thread, where Flutter also tells this of a listener, so no listener
+     * comes or goes between the words taken and their send.
+     */
+    private fun send() {
+        val (listener, words) =
+            synchronized(lock) {
+                sending = false
+                sink to engines.map { (handle, backlog) -> handle to backlog.take() }
+            }
+        listener ?: return
+        for ((handle, told) in words) {
+            for (landed in told) listener.success(TaskEventMessage(handle = handle, landed = landed))
+        }
     }
 }

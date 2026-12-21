@@ -3,6 +3,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dart_craft/dart_craft.dart';
@@ -10,6 +11,13 @@ import 'package:dart_craft/src/generated/bridge.g.dart';
 import 'package:dart_craft/src/tasks.dart';
 import 'package:dart_craft/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support/declared_number.dart';
+
+const _kotlin =
+    'android/src/main/kotlin/io/github/christopherlinnett/dartcraft/'
+    'TaskEventSender.kt';
+const _swift = 'ios/dart_craft/Sources/dart_craft/TaskEventSender.swift';
 
 /// A landing's record, as the engine writes the one it keeps of a task that has ended.
 const Map<String, Object?> record = {
@@ -24,6 +32,42 @@ Uint8List crossed(Object? record) =>
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('the backlog of an engine\'s words is one bound on each side', () {
+    test('Kotlin and Swift hold the words Dart does', () {
+      expect(
+        declaredNumber(
+          File(_kotlin).readAsStringSync(),
+          'const val MAX_TASK_BACKLOG_WORDS',
+        ),
+        maxTaskBacklogWords,
+      );
+      expect(
+        declaredNumber(
+          File(_swift).readAsStringSync(),
+          'let maxTaskBacklogWords',
+        ),
+        maxTaskBacklogWords,
+      );
+    });
+
+    test('Kotlin and Swift hold the bytes Dart does', () {
+      expect(
+        declaredNumber(
+          File(_kotlin).readAsStringSync(),
+          'const val MAX_TASK_BACKLOG_BYTES',
+        ),
+        maxTaskBacklogBytes,
+      );
+      expect(
+        declaredNumber(
+          File(_swift).readAsStringSync(),
+          'let maxTaskBacklogBytes',
+        ),
+        maxTaskBacklogBytes,
+      );
+    });
+  });
 
   group('an engine over the stand-in host', () {
     late StandInHost host;

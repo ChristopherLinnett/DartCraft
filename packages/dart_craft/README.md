@@ -81,8 +81,9 @@ then ends, moment by moment.
 
 A background task an engine runs with no call of the app's, such as an import, lands by itself: the engine applies it
 to its document and says so. `engine.tasks` hears each word from the moment it is listened to, a `TaskLanded` with the
-engine's record of the task, or `TasksMissed` where so many landed at once that some may have gone untold; an app that
-keeps anything of the document reads it again when told, and polls for nothing.
+engine's record of the task, or `TasksMissed` where some may have gone untold: first, as the native side begins to send,
+and wherever so many landed at once, or waited to be sent, that their records were let go. An app that keeps anything of
+the document reads it again when told, and polls for nothing.
 
 ### What ends what
 

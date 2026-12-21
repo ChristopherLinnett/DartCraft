@@ -3,7 +3,7 @@
 ## 0.14.0
 
 - Built against CraftBridge `99d5677b873c`, moved from `6b44b5942f36`. The API surface changed: 0 added, 0 removed, 7 changed, 1 breaking; the next release is a major version.
-- An engine tells of its background tasks as they land: `CraftEngine.tasks` hears a `TaskLanded`, with the engine's record of the task read as JSON, for each task the engine applies to its document by itself, and `TasksMissed` where tasks may have landed untold. The native side listens to each engine through the parent's `listenForTasks` from its start, and sends every word on the main thread, in order, on the bridge's new task stream; `StandInHost.reportTask` tells one in a host test. `BridgeEngine` gains `listenForTasks`, which listens to nothing by default, and Swift's `ParentEngineDoor` takes the parent's call as `listenForTasks`.
+- An engine tells of its background tasks as they land: `CraftEngine.tasks` hears a `TaskLanded`, with the engine's record of the task read as JSON, for each task the engine applies to its document by itself, and `TasksMissed` where tasks may have landed untold. The native side listens to each engine through the parent's `listenForTasks` from its start, and sends every word on the main thread, in order, on the bridge's new task stream: each engine's first word to a Dart that has just begun to listen is `TasksMissed`, no word reaches a listener that came after it was told, and an engine's words that wait past `maxTaskBacklogWords` or `maxTaskBacklogBytes` are told as one `TasksMissed`; `StandInHost.reportTask` tells one in a host test. `BridgeEngine` gains `listenForTasks`, which listens to nothing by default, and Swift's `ParentEngineDoor` takes the parent's call as `listenForTasks`.
 
 ## 0.13.0
 

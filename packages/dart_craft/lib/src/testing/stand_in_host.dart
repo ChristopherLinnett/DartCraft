@@ -1012,8 +1012,10 @@ final class StandInHost {
   /// Tells the engine under [handle] [event], as the native side tells a word of an engine's background tasks unasked,
   /// and completes once Dart has heard it. A landing's record crosses as the JSON [encodeJson] writes of it.
   ///
-  /// A real host tells only what its engine said, in the order it said it. Here the test says it, and a word told while
-  /// nothing listens to the engines' words is dropped, as a real host drops one.
+  /// A real host tells only what its engine said, in the order it said it, and tells every engine it holds
+  /// [TasksMissed] first when Dart begins to listen, and in place of a backlog past [maxTaskBacklogWords] or
+  /// [maxTaskBacklogBytes] (`CraftEngine.tasks`). Here the test says every word, those among them, and a word told
+  /// while nothing listens to the engines' words is dropped, as a real host drops one.
   ///
   /// Throws a [StateError] when nothing that runs now can hear it: an engine's words were first listened to in an
   /// earlier test ([install]), or in a `runAsync` this call is outside of.
