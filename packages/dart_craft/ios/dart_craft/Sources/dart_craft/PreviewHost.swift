@@ -14,9 +14,9 @@ import os
 ///
 /// **A preview's end is one path** (`ending`): the preview closes and lets its texture go at once, and a GPU
 /// preview's end follows its own draw under way before it is counted out of its engine and, as the last, lets the
-/// engine's preview go, as `EngineGpuPreviews` says. No end waits for another preview's. A Dart call's end completes on
-/// the parent's answer, and a refusal of it is the call's error, once; an end that meets its engine's own end completes
-/// on that.
+/// engine's preview go, as `EngineGpuPreviews` says. No end waits for another preview's. A Dart call's end answers as
+/// the one operation `EngineGpuPreviews` gives it, a refusal of that being the call's error, once, and it completes at
+/// once where it is given none.
 ///
 /// **A session** is one Dart isolate's previews. A preview asked under a session this host has not seen ends every
 /// preview of the one before: a Dart that restarted holds none of them any more, and their textures, plays and
@@ -244,14 +244,9 @@ final class PreviewHost: @unchecked Sendable {
         }
     }
 
-    /// The engine under `handle` has been taken out to end: its previews can draw nothing more, and an end of one of them
-    /// under way completes on the engine's end.
+    /// The engine under `handle` has been taken out to end: its previews can draw nothing more.
     func engineEnded(_ handle: Int64) {
-        let previews = state.withLock { held -> [Preview] in
-            gpuPreviews.engineEnding(handle)
-            return held.previews.values.filter { $0.engineHandle == handle }
-        }
-        for preview in previews { preview.engineEnded() }
+        for preview in held() where preview.engineHandle == handle { preview.engineEnded() }
     }
 
     /// Ends every preview at once. Called on the main thread, when the Flutter engine goes, which ends its engines

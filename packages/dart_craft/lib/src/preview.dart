@@ -505,9 +505,12 @@ final class PreviewController {
   }
 
   /// Ends every play and lets the texture go; later calls answer a typed error. Completes once the native side has
-  /// ended the preview, which on iOS includes the engine letting go of its preview into a buffer when this was the
-  /// engine's last preview on the GPU, and fails with the native side's refusal of that, once: the preview is
-  /// disposed either way, and disposing again does nothing more.
+  /// ended the preview. On iOS a preview that drew on the GPU answers whether its target, the engine's preview into a
+  /// buffer, was let go, by the one operation that let it go: the parent's end asked for it, where it was the engine's
+  /// last preview on the GPU (at its dispose, or as it moved to frames); otherwise the engine's end, where the engine
+  /// was being shut down; otherwise none, and it completes at once, as another preview still holds the target. It
+  /// fails with that operation's refusal, once; a shut down's own result is the shut down's. The preview is disposed
+  /// either way, and disposing again does nothing more.
   ///
   /// A call asked before the dispose and not answered by then answers as if it had not been done: `show`, `stop`
   /// and `currentShown` with null, `setPixelSize` with the size left as it was; a `play` that had not started

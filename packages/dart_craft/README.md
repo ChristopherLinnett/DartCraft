@@ -105,8 +105,11 @@ are at most `maxReplyBytes` together: where a newer engine's report leaves an ol
 did not end cleanly: it has ended all the same, and nothing is left to retry.
 
 A preview of an ended engine refuses `show` and `play` as `not-started`; its last frame, its size and its `dispose`
-still answer. Every call on a preview that has been disposed is refused with a message that begins `disposed`, but a
-second `dispose`, which does nothing.
+still answer. On iOS the `dispose` of a preview that drew on the GPU answers as the one operation that let its target
+go: the parent's end asked for it, where it was the engine's last such preview, even when the engine is shut down
+meanwhile; otherwise the engine's end, where the engine was being shut down; it is done at once where another preview
+still holds the target. A shut down's own result is its caller's. Every call on a preview that has been disposed is
+refused with a message that begins `disposed`, but a second `dispose`, which does nothing.
 
 One rendered frame is asked for in the form the app uses it in. Its pixels never cross the channel: the native side
 answers where they are, and Dart takes that memory over.

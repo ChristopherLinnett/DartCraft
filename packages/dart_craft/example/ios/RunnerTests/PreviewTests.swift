@@ -2355,19 +2355,13 @@ import UIKit
         let shuttingDown = Task { try await host.shutDown(handle: engine) }
         await held.arrival()
         // As many later engines end as the bridge remembers ended engines, so it lets this one go from that memory.
-        for _ in 0..<EndedEngines.defaultLimit {
-            try await host.shutDown(handle: try await Self.started(ScriptedEngine(), on: host))
+        try await opening(held) {
+            for _ in 0..<EndedEngines.defaultLimit {
+                try await host.shutDown(handle: try await Self.started(ScriptedEngine(), on: host))
+            }
         }
         let ending = Task { try await host.endPreview(preview: made.preview) }
-        let answered = Shared(false)
-        Task {
-            _ = try? await ending.value
-            answered.value = true
-        }
-        // The end may not answer while the engine's own end is still held; one that does is let through below.
-        let early = try await answeredWithin(answered)
-        held.open()
-        #expect(!early)
+        try await expectEndAnswersOnly(after: held, ending)
         // The engine's end answers it, its refusal included.
         let refused = await failure { try await ending.value }
         #expect(refused?.code == "internal" && refused?.message?.contains("did not end cleanly") == true)
@@ -2391,7 +2385,7 @@ import UIKit
         // The first present fails as the engine is taken out, so the preview moves to frames.
         present.open()
         _ = try? await drawing.value
-        try await noDrawsInFlight("the moved draw has ended")
+        try await opening(shutDown) { try await noDrawsInFlight("the moved draw has ended") }
         let ending = Task { try await host.endPreview(preview: made.preview) }
         try await expectEndAnswersOnly(after: shutDown, ending)
         let refused = await failure { try await ending.value }
@@ -2410,9 +2404,15 @@ import UIKit
         standIn.endFailures.value = [.Internal(detail: "the engine could not let its preview go")]
         let drawing = showing(made, 1)
         await present.arrival()
-        // The end is asked while the first present is in flight; the present fails, and the move to frames, the last
-        // preview on the GPU feed, asks the parent to let the engine's preview go.
+        // The end is asked while the first present is in flight, and has let the texture go, so it waits for that draw;
+        // the present then fails, and the move to frames, the last preview on the GPU feed, asks the parent to let the
+        // engine's preview go.
         let ending = Task { try await host.endPreview(preview: made.preview) }
+        try await opening(present, release) {
+            try await eventually("the end has let the preview's texture go") {
+                textures.calls.value.contains("unregister \(made.textureId)")
+            }
+        }
         present.open()
         await release.arrival()
         try await expectEndAnswersOnly(after: release, ending)
@@ -2422,35 +2422,61 @@ import UIKit
         #expect(standIn.ends.value == 1)
     }
 
-    /// Requires `ending` to give no answer while `gate` holds what it depends on, then opens the gate.
+    /// Requires `ending` to give no answer while `gate` holds what it depends on, then opens the gate, whatever came.
     private func expectEndAnswersOnly(after gate: Gate, _ ending: Task<Void, any Error>) async throws {
+        defer { gate.open() }
         let answered = Shared(false)
         Task {
             _ = try? await ending.value
             answered.value = true
         }
-        let early = try await answeredWithin(answered)
-        gate.open()
-        #expect(!early, "the end answered before what it depends on did")
+        #expect(try await !answeredWithin(answered), "the end answered before what it depends on did")
     }
 
-    @Test func anEndOfAGpuPreviewHeldAtTheParentAsTheHostDetachesAnswersAsItsEnginesEnd() async throws {
+    /// Runs `body`, opening `gates` where it fails, so nothing a gate held is left waiting.
+    private func opening(_ gates: Gate..., body: () async throws -> Void) async throws {
+        do {
+            try await body()
+        } catch {
+            for gate in gates { gate.open() }
+            throw error
+        }
+    }
+
+    @Test func anEndHeldAtTheParentAsTheHostDetachesAnswersAsThatParentEnd() async throws {
         let standIn = StandInBufferPreview()
         let made = try await created(of: try await gpuEngine(standIn))
-        let gate = Gate()
-        standIn.endHolding.value = gate
+        standIn.endFailures.value = [.Internal(detail: "engine is closed")]
+        let release = Gate()
+        standIn.endHolding.value = release
         let ending = Task { try await host.endPreview(preview: made.preview) }
-        await gate.arrival()
+        await release.arrival()
         await MainActor.run { _ = host.detach() }
-        let settled = Shared(false)
-        Task {
-            _ = try? await ending.value
-            settled.value = true
+        try await expectEndAnswersOnly(after: release, ending)
+        let refused = await failure { try await ending.value }
+        #expect(refused?.message?.contains("engine is closed") == true)
+    }
+
+    @Test func anEndWaitingForItsDrawAsTheHostDetachesAnswersAsTheEnginesEnd() async throws {
+        let standIn = StandInBufferPreview()
+        standIn.shutDownFailure.value = .Internal(detail: "the session did not end cleanly")
+        let made = try await gpuPreview(standIn)
+        let present = Gate()
+        standIn.holding.value = present
+        let drawing = showing(made, 1)
+        await present.arrival()
+        let ending = Task { try await host.endPreview(preview: made.preview) }
+        try await opening(present) {
+            try await eventually("the end has let the preview's texture go") {
+                textures.calls.value.contains("unregister \(made.textureId)")
+            }
         }
-        let released = try await answeredWithin(settled)
-        gate.open()
-        #expect(released)
-        try await ending.value
+        await MainActor.run { _ = host.detach() }
+        present.open()
+        _ = try? await drawing.value
+        // Its draw ended after the engine was taken out, and no parent end was asked for it: the engine's end answers.
+        let refused = await failure { try await ending.value }
+        #expect(refused?.message?.contains("did not end cleanly") == true && standIn.ends.value == 0)
     }
 
     @Test func aRefusedEndOfTheEnginesPreviewFailsThePreviewsEndOnceAndNothingKeepsIt() async throws {
@@ -2470,31 +2496,25 @@ import UIKit
         #expect(afterTheEnd?.code == "unknown-preview" && standIn.ends.value == 1)
     }
 
-    @Test(arguments: [nil, CraftError.Internal(detail: "the session did not end cleanly")])
-    func anEndOfTheEnginesPreviewThatMeetsTheEnginesOwnEndAnswersAsThatEnd(_ engineEnd: CraftError?) async throws {
+    @Test(arguments: [nil, CraftError.Internal(detail: "engine is closed")])
+    func anEndWhoseParentEndWasAskedBeforeItsEngineWasTakenOutAnswersAsThatParentEnd(_ parentEnd: CraftError?)
+        async throws
+    {
         let standIn = StandInBufferPreview()
-        standIn.shutDownFailure.value = engineEnd
+        // The engine's end answers the other way, so the test tells the two apart.
+        standIn.shutDownFailure.value = parentEnd == nil ? .Internal(detail: "the session did not end cleanly") : nil
+        standIn.endFailures.value = parentEnd.map { [$0] } ?? []
         let engine = try await gpuEngine(standIn)
         let made = try await created(of: engine)
-        // The parent refuses an end that reaches it once the engine has closed.
-        standIn.endFailures.value = [.Internal(detail: "engine is closed")]
-        let gate = Gate()
-        standIn.endHolding.value = gate
+        let release = Gate()
+        standIn.endHolding.value = release
         let ending = Task { try await host.endPreview(preview: made.preview) }
-        await gate.arrival()
+        await release.arrival()
         let ended = await failure { try await host.shutDown(handle: engine) }
-        // The engine's end answers the preview's end while the parent's own end of it is still held.
-        let settled = Shared(false)
-        Task {
-            _ = try? await ending.value
-            settled.value = true
-        }
-        let released = try await answeredWithin(settled)
-        gate.open()
-        #expect(released)
+        try await expectEndAnswersOnly(after: release, ending)
         let answered = await failure { try await ending.value }
-        #expect(answered?.code == ended?.code && answered?.message == ended?.message)
-        #expect((ended == nil) == (engineEnd == nil) && standIn.ends.value == 1)
+        #expect((answered == nil) == (parentEnd == nil) && (ended == nil) == (parentEnd != nil))
+        #expect(answered.map { $0.message?.contains("engine is closed") == true } ?? true)
     }
 
     @Test func aNewSessionsPreviewOfAnotherEngineWaitsForNoDrawOfTheOldOnesAndTheirTexturesGoAtOnce() async throws {

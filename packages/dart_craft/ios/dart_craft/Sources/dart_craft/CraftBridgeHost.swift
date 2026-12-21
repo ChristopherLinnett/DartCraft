@@ -313,18 +313,18 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
     @discardableResult
     func detach() -> Task<Void, Never> {
         previews.detach()
-        let ending = state.withLock { held -> [(handle: Int64, taken: Held)] in
+        let ending = state.withLock { held -> [Held] in
             held.detached = true
             held.ended.clear()
             defer { held.engines.removeAll() }
             for taken in held.engines.values { taken.end.takeOut() }
-            return held.engines.map { (handle: $0.key, taken: $0.value) }
+            return Array(held.engines.values)
         }
-        return Task.detached { [previews] in
-            for (handle, taken) in ending {
+        return Task.detached {
+            for taken in ending {
                 // One engine that cannot end must not leave the others running; nothing is left to report a failure to,
-                // since the Flutter engine this host answered is gone, but an end of a preview of it under way answers.
-                previews.engineEnded(handle)
+                // since the Flutter engine this host answered is gone, but an end of a preview that answers as the
+                // engine's end has it.
                 _ = await Self.ended(taken.engine, taken.end)
             }
         }
