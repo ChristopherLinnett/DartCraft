@@ -241,10 +241,11 @@ const String sceneStepsText = r'''
 /// one JSON object a line: the session's name, the line's number in its files, and the command and
 /// its parameters, as they were sent, a path in the folder the session ran in written as
 /// `<container>`. Then `read`, whether the line is the jobs' read, which a round runs as a command
-/// and which applies a task that has ended; and, for every other line, `text`, the reply the engine
-/// answered, or its own words for a line it refused, with `refused`, the kind and the sentence the
-/// SDKs refuse that line with, as the parent's host command line answered it: what the stand-ins
-/// answer the same call with, and throw for a refusal in the same words.
+/// and the replay still sends because the sessions were recorded on EffectCraft's command line,
+/// where a task that has ended is applied only at that read; and, for every other line, `text`, the
+/// reply the engine answered, or its own words for a line it refused, with `refused`, the kind and
+/// the sentence the SDKs refuse that line with, as the parent's host command line answered it: what
+/// the stand-ins answer the same call with, and throw for a refusal in the same words.
 const String recordedCommandsText = r'''
 {"session":"ct.timeline","line":1,"command":"comp.new","params":{"name":"Main","width":640,"height":360,"frameRate":30,"duration":10},"read":false,"text":"{\"comp\":1}"}
 {"session":"ct.timeline","line":2,"command":"layer.newSolid","params":{"name":"A","color":"#ff0000"},"read":false,"text":"{\"layer\":4}"}

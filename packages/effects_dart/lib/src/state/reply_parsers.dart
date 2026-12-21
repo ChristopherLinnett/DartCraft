@@ -26,7 +26,7 @@ final class JobsAnswer {
   /// The tasks that run.
   final List<EngineTask> running;
 
-  /// The tasks that have finished, which the read that lists one has applied to the document.
+  /// The tasks that have finished, each landed in the engine's document by the time it was listed.
   final List<FinishedTask> finished;
 
   /// The ids of the tasks that run.

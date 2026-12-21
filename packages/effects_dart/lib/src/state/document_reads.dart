@@ -67,8 +67,8 @@ sealed class DocumentRead<R extends Object> {
   ToolCall get call => ToolCall(tool, arguments);
 }
 
-/// The read of the background jobs, which also applies the ones that have finished: the first read
-/// of every round, so that every read after it sees what a finished job made.
+/// The read of the background jobs: the first read of every round, so that every read after it sees
+/// what each task it lists as finished made.
 final class ReadJobs extends DocumentRead<JobsAnswer> {
   /// The read of the jobs.
   const ReadJobs();

@@ -180,8 +180,8 @@ final class EngineAnswers {
       Future<Object?> reply,
       String what,
     ) async => asMap(await answered(reply, '$what, asked of the engine'));
-    // The jobs first, as a round reads them: the read that first lists a finished task applies it,
-    // so every read after it sees what the task made.
+    // The jobs first, as a round reads them, so every read after it sees what each task it lists as
+    // finished made.
     final Map<String, Object?> jobs = await asked(
       engine.jobs.list(),
       'the jobs',
