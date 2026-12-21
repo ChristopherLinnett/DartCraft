@@ -150,8 +150,9 @@ final class HeldExecutor: TaskExecutor, @unchecked Sendable {
     private let ended = Shared(0)
     private let steps = HeldBack<UnownedJob>()
 
-    /// Whether no step of the task runs or waits here now: the task waits on something outside the executor.
-    var idle: Bool { waiting == 0 && begun.value == ended.value }
+    /// Whether the task has run a step, and no step of it runs or waits here now: the task waits on something outside
+    /// the executor.
+    var idle: Bool { ended.value > 0 && waiting == 0 && begun.value == ended.value }
 
     /// How many steps wait for the test to let them go.
     var waiting: Int { steps.waiting }
@@ -171,6 +172,34 @@ final class HeldExecutor: TaskExecutor, @unchecked Sendable {
             ended.change { $0 += 1 }
         }
     }
+}
+
+/// A call in a task of its own, which a test goes on from once the call waits: the call runs on a `HeldExecutor`, at
+/// once up to its first wait. A show or a stop waits only once the preview has taken it in, so it has reached the
+/// preview by then. Whatever wakes the call wakes it on that executor in the step that does so, so a call idle there
+/// and unfinished has been given no answer.
+@available(iOS 18, *)
+final class WaitingCall<Value: Sendable>: Sendable {
+    let task: Task<Value, any Error>
+    private let executor: HeldExecutor
+    private let finished: Shared<Bool>
+
+    init(_ call: @escaping @Sendable () async throws -> Value) {
+        let (executor, finished) = (HeldExecutor(), Shared(false))
+        self.executor = executor
+        self.finished = finished
+        task = Task(executorPreference: executor) {
+            defer { finished.value = true }
+            return try await call()
+        }
+    }
+
+    /// Whether the call has its answer.
+    var answered: Bool { finished.value }
+
+    /// Whether the call waits, with no answer given. The executor is read first: a step that ends between the two
+    /// readings has finished the call by the second.
+    var waits: Bool { executor.idle && !finished.value }
 }
 
 /// Pacers the test ticks by hand.

@@ -5,35 +5,112 @@
 // middle, and the wait for a drawing put into the texture only after a moment the preview's own
 // clock tells. Every test of both files set all of this up the same way, and a test of one file
 // must find the scene as the other would make it, so the scene stands here as one definition and
-// each test file keeps only what is its own.
+// each test file keeps only what is its own. Its figures, and the pixels a readback of it is held
+// to, are read from the app's asset `sceneAsset`.
 
+import 'dart:convert';
 import 'dart:developer' show Timeline;
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/engine_platforms.dart' show effectsNoun;
 import 'package:effects_dart/src/state/reply_parsers.dart';
 import 'package:effects_dart/src/state/reply_value.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'engine_questions.dart';
 import 'support.dart';
 
-/// The size of the compositions these tests make, in which a solid of half the size lies in the
-/// middle.
-const int width = 320;
-const int height = 180;
+/// Where the scene's figures and the pixels its readback is held to are written, once, for these
+/// tests and for `GpuPreviewAcceptanceTests` in the example's `ios/RunnerTests`, which holds the
+/// GPU feed on iOS to the same scene and the same pixels, read from the app's bundle.
+const String sceneAsset = 'assets/preview_scene.json';
+
+/// The figures of [sceneAsset], each as its type.
+typedef _Figures = ({
+  int width,
+  int height,
+  HexColor solid,
+  int solidWidth,
+  int solidHeight,
+  double shownAt,
+  Pixel solidPixel,
+  Pixel nothing,
+  int tolerance,
+});
+
+/// What the first [PreviewScene.start] of the run read of [sceneAsset].
+_Figures? _figures;
+
+/// Reads [sceneAsset] into [_figures], once, each figure as its type, or fails naming the asset.
+Future<void> _readFigures() async {
+  if (_figures != null) return;
+  Pixel pixel(Object? read) => switch (read) {
+    {'b': final int b, 'g': final int g, 'r': final int r, 'a': final int a} =>
+      (b: b, g: g, r: r, a: a),
+    _ => throw FormatException('$sceneAsset holds no pixel', read),
+  };
+  final Object? read = jsonDecode(
+    await answered(rootBundle.loadString(sceneAsset), 'the scene asset'),
+  );
+  _figures = switch (read) {
+    {
+      'width': final int width,
+      'height': final int height,
+      'solid': {
+        'color': final String color,
+        'width': final int solidWidth,
+        'height': final int solidHeight,
+      },
+      'shownAt': final num shownAt,
+      'pixels': {
+        'solid': final Object? solidPixel,
+        'nothing': final Object? nothing,
+      },
+      'tolerance': final int tolerance,
+    } =>
+      (
+        width: width,
+        height: height,
+        solid: HexColor(color),
+        solidWidth: solidWidth,
+        solidHeight: solidHeight,
+        shownAt: shownAt.toDouble(),
+        solidPixel: pixel(solidPixel),
+        nothing: pixel(nothing),
+        tolerance: tolerance,
+      ),
+    _ => throw FormatException('$sceneAsset holds no scene', read),
+  };
+}
+
+/// What [_readFigures] read, which a test reads only once it has started a scene.
+_Figures get _read =>
+    _figures ??
+    (throw StateError('no scene was started, which reads $sceneAsset'));
+
+/// The size of the compositions these tests make, in whose middle the solid lies.
+int get width => _read.width;
+int get height => _read.height;
 
 /// The size the preview is asked to keep the composition to: the composition's own, so what is
 /// drawn is whole.
-const Size previewPixels = Size(320, 180);
+Size get previewPixels => Size(width.toDouble(), height.toDouble());
 
 /// What the solid is, as the engine is asked for it.
-const HexColor solid = HexColor('#2060c0');
+HexColor get solid => _read.solid;
+
+/// The time of the composition whose frame the scene's readback reads.
+double get shownAt => _read.shownAt;
+
+/// The solid, and a part of the picture that holds nothing, each as a pixel of it reads back.
+Pixel get solidPixel => _read.solidPixel;
+Pixel get nothing => _read.nothing;
 
 /// How far a channel may be from the one expected: the engine's colour handling and the rounding
 /// of a premultiplied byte.
-const int tolerance = 3;
+int get tolerance => _read.tolerance;
 
 /// Holds each channel of [pixel] to [expected] within [tolerance], naming [what] was read.
 void expectPixel(Pixel pixel, Pixel expected, String what) {
@@ -52,17 +129,20 @@ void expectPixel(Pixel pixel, Pixel expected, String what) {
 /// that started it: the engine shuts down, every preview disposes.
 final class PreviewScene {
   /// Starts the engine with [gpu] and finds its core handle beside it.
-  static Future<PreviewScene> start(GpuChoice gpu) async => PreviewScene._(
-    engine: await made(
-      EffectsEngine.start(gpu: gpu),
-      'the started engine',
-      end: (held) => held.shutDown(),
-    ),
-    core: (await answered(
-      CraftEngine.running(noun: effectsNoun),
-      'the running engines',
-    )).single,
-  );
+  static Future<PreviewScene> start(GpuChoice gpu) async {
+    await _readFigures();
+    return PreviewScene._(
+      engine: await made(
+        EffectsEngine.start(gpu: gpu),
+        'the started engine',
+        end: (held) => held.shutDown(),
+      ),
+      core: (await answered(
+        CraftEngine.running(noun: effectsNoun),
+        'the running engines',
+      )).single,
+    );
+  }
 
   PreviewScene._({required this.engine, required this.core});
 
@@ -72,10 +152,11 @@ final class PreviewScene {
   /// The core's own handle of the same engine, for what a test asks past the facade.
   final CraftEngine core;
 
-  /// A preview of the engine kept to [pixels], disposed of with the test that made it.
-  Future<PreviewController> previewing([Size pixels = previewPixels]) async {
+  /// A preview of the engine kept to [pixels], or to [previewPixels], disposed of with the test that
+  /// made it.
+  Future<PreviewController> previewing([Size? pixels]) async {
     final PreviewController controller = await made(
-      engine.startPreview(pixelSize: pixels),
+      engine.startPreview(pixelSize: pixels ?? previewPixels),
       'the started preview',
       end: (held) => held.dispose(),
     );
@@ -90,8 +171,8 @@ final class PreviewScene {
         width: width,
         height: height,
         color: solid,
-        solidWidth: width ~/ 2,
-        solidHeight: height ~/ 2,
+        solidWidth: _read.solidWidth,
+        solidHeight: _read.solidHeight,
       );
 
   /// The composition's own figures, as the document's `settings` slice reads them.

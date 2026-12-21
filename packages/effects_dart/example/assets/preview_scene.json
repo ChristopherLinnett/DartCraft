@@ -1,0 +1,11 @@
+{
+  "width": 320,
+  "height": 180,
+  "solid": { "color": "#2060c0", "width": 160, "height": 90 },
+  "shownAt": 0.5,
+  "pixels": {
+    "solid": { "b": 192, "g": 96, "r": 32, "a": 255 },
+    "nothing": { "b": 0, "g": 0, "r": 0, "a": 0 }
+  },
+  "tolerance": 3
+}

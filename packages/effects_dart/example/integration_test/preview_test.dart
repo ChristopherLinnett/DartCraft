@@ -15,10 +15,6 @@ import 'engine_questions.dart';
 import 'preview_scene.dart';
 import 'support.dart';
 
-/// The solid, and a part of the picture that holds nothing, each as a pixel of it reads back.
-const Pixel solidPixel = (b: 0xc0, g: 0x60, r: 0x20, a: 0xff);
-const Pixel nothing = (b: 0, g: 0, r: 0, a: 0);
-
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -36,14 +32,16 @@ void main() {
         // preview on the GPU feed where its platform offers the engine a target to draw into, and on frames where it
         // does not. Either way the frame read below is drawn by the feed the preview started on, as its status says,
         // so a GPU preview that fell back to frames fails here, and the texture is held to the engine's frame of the
-        // same request, which is what the frame feed puts there.
+        // same request, which is what the frame feed puts there. That an engine with its GPU preferred starts on the
+        // GPU feed on iOS is held where iOS alone runs, by `GpuPreviewAcceptanceTests` in the example's
+        // `ios/RunnerTests`, on this scene and these pixels.
         final PreviewFeed started = controller.handle.feed;
         if (gpu == GpuChoice.cpuOnly) expect(started, PreviewFeed.frame);
         final PreviewShown? shown = await answered(
-          controller.showComp(comp: comp, seconds: 0.5),
+          controller.showComp(comp: comp, seconds: shownAt),
           'the shown frame',
         );
-        expect(shown?.seconds, 0.5);
+        expect(shown?.seconds, shownAt);
         expect(
           controller.handle.status.value.feed,
           started,
@@ -62,7 +60,7 @@ void main() {
         final FrameData frame = await answered(
           scene.engine.frameBytes(
             comp: comp,
-            time: 0.5,
+            time: shownAt,
             maxSide: pixels.width.round(),
             transparent: true,
           ),

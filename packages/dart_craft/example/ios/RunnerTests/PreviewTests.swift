@@ -122,6 +122,33 @@ import UIKit
         return Task { try await show(preview, seconds, token: token, source: source) }
     }
 
+    /// The same show, once it has reached the preview and waits there for its answer: see `WaitingCall`.
+    @available(iOS 18, *)
+    private func waitingShow(_ preview: PreviewMessage, _ seconds: Double) async throws
+        -> WaitingCall<PreviewShownMessage?>
+    {
+        let token = nextToken()
+        return try await waiting("the show waits for its answer") { try await show(preview, seconds, token: token) }
+    }
+
+    /// A stop, once it has reached the preview and waits there for the frame being drawn: see `WaitingCall`.
+    @available(iOS 18, *)
+    private func waitingStop(_ preview: PreviewMessage) async throws -> WaitingCall<PreviewShownMessage?> {
+        let token = nextToken()
+        return try await waiting("the stop waits for the frame being drawn") {
+            try await host.stopPreview(preview: preview.preview, token: token).shown
+        }
+    }
+
+    @available(iOS 18, *)
+    private func waiting<Value: Sendable>(_ what: String, _ call: @escaping @Sendable () async throws -> Value)
+        async throws -> WaitingCall<Value>
+    {
+        let started = WaitingCall(call)
+        try await eventually(what) { started.waits }
+        return started
+    }
+
     private func play(
         from: Double = 0, fps: Double = 30, rate: Double = 1, until: Double? = nil, loop: Bool = false,
         reportShown: Bool = true
@@ -732,6 +759,7 @@ import UIKit
 
     // MARK: the generation
 
+    @available(iOS 18, *)
     @Test func leavingTheScreenOvertakesARenderWhichIsDrawnWhenTheAppIsBack() async throws {
         let preview = try await created()
         let rendering = Gate()
@@ -743,16 +771,16 @@ import UIKit
         engine.gate.value = nil
         rendering.open()
         // A request made while the app is off the screen waits with it, and the newest of them is the one drawn.
-        let later = showing(preview, 2)
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(textures.buffer(preview.textureId) == nil && drawnCount() == 0)
+        let later = try await waitingShow(preview, 2)
+        try await noDrawsInFlight("the overtaken render has ended")
+        #expect(later.waits && textures.buffer(preview.textureId) == nil && drawnCount() == 0)
         let refused = await failure {
             _ = try await host.playPreview(preview: preview.preview, token: 50, source: source(), play: play())
         }
         #expect(refused?.code == "preview-lost")
         #expect(refused?.message == "the preview has no surface to play on until the app is back on the screen")
         await MainActor.run { previews.backOnScreen() }
-        #expect(try await later.value?.seconds == 2)
+        #expect(try await later.task.value?.seconds == 2)
         #expect(try await asked.value == nil)
         #expect(pixels(preview)?.seconds(x: 100, y: 5) == 2)
         #expect(await states() == [.lost, .ready])
@@ -1111,6 +1139,7 @@ import UIKit
         #expect(try await vsync(Self.t0 + 1_000_000, drawsFrame: false))
     }
 
+    @available(iOS 18, *)
     @Test func stopEndsThePacerAnswersTheLastFrameDrawnAndIsFinal() async throws {
         let preview = try await created()
         _ = try await played(preview, play(reportShown: false))
@@ -1119,17 +1148,11 @@ import UIKit
         engine.gate.value = rendering
         pacers.vsync(Self.t0 + 100_000)
         await rendering.arrival()
-        let stopped = Shared(false)
-        let stopping = Task {
-            defer { stopped.value = true }
-            return try await host.stopPreview(preview: preview.preview, token: nextToken()).shown
-        }
-        try await Task.sleep(for: .milliseconds(100))
         // The stop waits for the frame of the play that is being drawn, so that its answer is final.
-        #expect(!stopped.value)
+        let stopping = try await waitingStop(preview)
         engine.gate.value = nil
         rendering.open()
-        let last = try await stopping.value
+        let last = try await stopping.task.value
         #expect(last?.seconds == 0.1)
         #expect(pacers.started.value[0].stopped.value)
         // A vsync that was already on its way finds the play over, and a play that tells no frames told none.
@@ -1225,6 +1248,7 @@ import UIKit
         #expect(answer.shown?.token == 1 && answer.released == [])
     }
 
+    @available(iOS 18, *)
     @Test func aStopAnswersWhenTheAppLeavesFromUnderTheFrameItWaitsFor() async throws {
         let preview = try await created()
         _ = try await played(preview, play(reportShown: false))
@@ -1233,18 +1257,13 @@ import UIKit
         engine.gate.value = rendering
         pacers.vsync(Self.t0 + 100_000)
         await rendering.arrival()
-        let stopped = Shared(false)
-        let stopping = Task {
-            defer { stopped.value = true }
-            return try await host.stopPreview(preview: preview.preview, token: nextToken()).shown
-        }
-        try await Task.sleep(for: .milliseconds(100))
+        let stopping = try await waitingStop(preview)
         await MainActor.run { previews.leftScreen() }
         engine.gate.value = nil
         rendering.open()
         // With the app away for good the stop still answers, with the last frame that was drawn.
-        try await eventually("the stop answers") { stopped.value }
-        #expect(try await stopping.value?.seconds == 0)
+        try await eventually("the stop answers") { stopping.answered }
+        #expect(try await stopping.task.value?.seconds == 0)
         await MainActor.run { previews.backOnScreen() }
         try await eventually("the last frame is drawn again") { self.drawnCount() == 2 }
     }
@@ -2131,15 +2150,16 @@ import UIKit
         #expect(told?.state == .lost && told?.feed == .gpu)
     }
 
+    @available(iOS 18, *)
     @Test func aPreviewMadeWhileTheAppIsOffTheScreenAsksNothingOfTheEngineUntilItIsBack() async throws {
         let standIn = StandInBufferPreview()
         let engine = try await gpuEngine(standIn)
         await MainActor.run { previews.leftScreen() }
-        let drawing = showing(try await created(of: engine), 1)
+        let drawing = try await waitingShow(try await created(of: engine), 1)
         try await noDrawsInFlight("the show has waited or drawn")
-        #expect(standIn.presents.value.isEmpty)
+        #expect(drawing.waits && standIn.presents.value.isEmpty)
         await MainActor.run { previews.backOnScreen() }
-        #expect(try await drawing.value?.seconds == 1 && standIn.presents.value.count == 1)
+        #expect(try await drawing.task.value?.seconds == 1 && standIn.presents.value.count == 1)
     }
 
     @Test func aPictureRefusedAsItIsDrawnAgainAtANewContentSizeIsNotAskedForAgainAtOnce() async throws {
